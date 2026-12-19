@@ -8,9 +8,9 @@ internal sealed partial class FileChecker
 {
     private const int LastShiftCount = 63;
 
-    private void ReportWrittenShiftCount(BinarySyntax shift)
+    private void ReportWrittenShiftCount(BinarySyntax shift, bool maths)
     {
-        if (WrittenNumber(shift.Right) is not long count || count is >= 0 and <= LastShiftCount
+        if (WrittenNumber(shift.Right, maths) is not long count || count is >= 0 and <= LastShiftCount
             || !_types.TryGetValue(shift.Node, out AgniType? type) || type.Plain != AgniType.IntType)
         {
             return;

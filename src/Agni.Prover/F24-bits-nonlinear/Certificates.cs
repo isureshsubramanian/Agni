@@ -208,6 +208,11 @@ public static class AlgebraCertificates
             foreach (PsatzPiece piece in certificate.Pieces)
             {
                 (Poly whole, Rational shrink) = Whole(piece.Base);
+                if (whole.Terms.Any(t => !Fits(t.Coefficient.Numerator, limits)))
+                {
+                    return null;
+                }
+
                 Rational weight = piece.Weight * shrink * shrink;
                 if (!whole.IsConstant)
                 {
@@ -289,7 +294,9 @@ public static class AlgebraCertificates
         private static Term Zero => Term.Number(BigInteger.Zero);
 
         private static bool Fits(BigInteger value, AlgebraLimits? limits) =>
-            limits is null || BigInteger.Abs(value).GetBitLength() < limits.KernelMaxBits;
+            limits is null
+            || (BigInteger.Abs(value).GetBitLength() < limits.KernelMaxBits
+                && BigInteger.Abs(value).ToString(CultureInfo.InvariantCulture).Length <= limits.KernelMaxDigits);
 
         private (int Step, Term Term) Product(CertificateWriter writer, IReadOnlyList<int> product, IReadOnlyList<int> inequalitySteps, Dictionary<int, int> ready, Dictionary<(int, int), (int Step, Term Product)> pairs)
         {
@@ -492,9 +499,10 @@ internal sealed partial class Refuter
         }
 
         int mark = writer.Steps;
-        if (found.Facts.Emit(writer, found.Certificate) is not int step)
+        if (found.Facts.Emit(writer, found.Certificate, limits: Algebra) is not int step)
         {
             writer.Truncate(mark);
+            AlgebraReason = SolverReason.CertificateTooLarge;
             return null;
         }
 

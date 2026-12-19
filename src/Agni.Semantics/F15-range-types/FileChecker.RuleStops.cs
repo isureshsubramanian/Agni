@@ -25,7 +25,7 @@ internal sealed partial class FileChecker
             }
 
             CheckRuleStops(binary.Right, range, rightGuards, stopped, maths);
-            if (HasWrittenNumberStop(node) || !_types.TryGetValue(node, out AgniType? type) || (type != AgniType.IntType && type != AgniType.Byte))
+            if (HasWrittenNumberStop(node, maths) || !_types.TryGetValue(node, out AgniType? type) || (type != AgniType.IntType && type != AgniType.Byte))
             {
                 return;
             }
@@ -48,7 +48,8 @@ internal sealed partial class FileChecker
             if (safe && maths && binary.Operator.Kind == TokenKind.LessLess && LosesBits(a, b.High) is { } limit)
             {
                 string left = Formatter.OneLine(_tree, binary.Left);
-                stopped(binary.Operator, $"{left} >= {-limit} and {left} <= {limit - 1}", true);
+                string right = Formatter.OneLine(_tree, binary.Right);
+                stopped(binary.Operator, a.Low == a.High ? $"{right} >= 0 and {right} <= {LastSafeShift(a.Low)}" : $"{left} >= {-limit} and {left} <= {limit - 1}", true);
             }
 
             if (!safe)
@@ -65,7 +66,7 @@ internal sealed partial class FileChecker
         {
             var unary = new UnarySyntax(node);
             CheckRuleStops(unary.Operand, range, guards, stopped, maths);
-            if (unary.Operator.Kind == TokenKind.Minus && !HasWrittenNumberStop(node) && _types.TryGetValue(node, out AgniType? type) && type == AgniType.IntType
+            if (unary.Operator.Kind == TokenKind.Minus && !HasWrittenNumberStop(node, maths) && _types.TryGetValue(node, out AgniType? type) && type == AgniType.IntType
                 && RuleBounds(unary.Operand, guards).Low == long.MinValue && !RuleExcludes(unary.Operand, long.MinValue, guards))
             {
                 stopped(unary.Operator, "value != -9223372036854775808", false);
@@ -143,6 +144,17 @@ internal sealed partial class FileChecker
     {
         BigInteger limit = BigInteger.One << (63 - (int)count);
         return value.Low < -limit || value.High > limit - 1 ? limit : null;
+    }
+
+    private static int LastSafeShift(BigInteger value)
+    {
+        int count = 0;
+        while (count < 63 && LosesBits((value, value), count + 1) is null)
+        {
+            count++;
+        }
+
+        return count;
     }
 
     private static void AddRuleGuards(SyntaxNode node, List<SyntaxNode> guards)

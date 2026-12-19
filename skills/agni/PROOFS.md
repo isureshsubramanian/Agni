@@ -272,7 +272,7 @@ A `for` loop's bound value is not available in its invariant, including the inde
   `a * c <= b * c` from `a <= b` and `c >= 0`; `x * x >= 0`; `2 * a * b <= a * a + b * b`;
   `a * (b + c) == a * b + a * c`; for `count > 0`, `total / count` gives
   `result * count <= total and total < (result + 1) * count` and `total % count` lies between
-  `-count` and `count`. `agni check` proves these too.
+  `-count` and `count`. `agni check` and `agni build` prove these too.
 - **The algebra solver**, only in `agni verify`: equations put into each other (`z == x * x * x * x`
   from `y == x * x` and `z == y * y`), a square hidden in an expression (`x * (10 - x) <= 25`),
   sums of squares (`(a*c + b*d) * (a*c + b*d) <= (a*a + b*b) * (c*c + d*d)`), and equations
@@ -472,7 +472,8 @@ arithmetic check is still checked every time the program runs.
   (with `requires x >= 0 and x <= 1000` it is Proved by trying every value); true inequalities
   that are no sum of squares, such as `x*x*x*x*y*y + x*x*y*y*y*y + 1 >= 3*x*x*y*y`; and goals
   above the solver's limits.
-- **Bit facts the prover cannot settle** read "it uses bit operations or shifts, and what the prover knows about them (masks, signs, widths and shifts by a fixed amount) does not settle it; limits on the inputs (from range types or requires) often help", sometimes followed by "here a bit mask is not a run of ones (such as 0xFF, 0xF0 or ~0xFF)" or "here a shift is by an amount that is not known". In lemmas and `calc`, `x << n` with n not a written number always reads so. Give the inputs limits (`requires x >= 0 and x <= 255`) so every value can be tried. "a '<<' in the promise may lose bits when it is checked as the program runs" means the promise needs limits that keep `x << k` inside 64 bits.
+- **Bit facts the prover cannot settle** read "it uses bit operations or shifts, and what the prover knows about them (masks, signs, widths and shifts by a fixed amount) does not settle it; limits on the inputs (from range types or requires) often help", sometimes followed by "here a bit mask is not a run of ones (such as 0xFF, 0xF0 or ~0xFF)" or "here the shift amount can take more than one value, and shifts are worked out only for a fixed amount". In lemmas and `calc`, `x << n` with n not a written number always reads so. Give the inputs limits (`requires x >= 0 and x <= 255`) so every value can be tried. "a '<<' in the promise may lose bits when it is checked as the program runs" means the promise needs limits that keep `x << k` inside 64 bits.
+- If `agni verify` finds inputs for which the promise's or invariant's own `<<` really loses bits when run, it shows that line Broken with those inputs.
 - **A sum in a function that calls itself, or in a loop,** needs an upper bound to be Proved. For
   `n + sum_to(n - 1)` write `requires n >= 0 and n <= 1000`, `ensures result <= 1000 * n` and
   `decreases n` (see `sum_to.agni`); without the upper-bound `ensures` the `+` is `not sure`. In a

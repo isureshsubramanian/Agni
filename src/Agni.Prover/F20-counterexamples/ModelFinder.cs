@@ -138,6 +138,8 @@ internal sealed class ModelSearch
 
     private int tries;
 
+    private bool nearby;
+
     public ModelSearch(IReadOnlyList<Formula> literals, IReadOnlyList<string> inputs, long budget)
     {
         this.literals = literals;
@@ -178,6 +180,20 @@ internal sealed class ModelSearch
         }
 
         Dictionary<string, BigInteger>? found = Choose(0, new Dictionary<string, BigInteger>(StringComparer.Ordinal));
+        if (found is null)
+        {
+            nearby = true;
+            tries = 0;
+            try
+            {
+                found = Choose(0, new Dictionary<string, BigInteger>(StringComparer.Ordinal));
+            }
+            catch (SearchTooLong)
+            {
+                found = null;
+            }
+        }
+
         return found is null ? null : Shrink(found);
     }
 
@@ -230,6 +246,11 @@ internal sealed class ModelSearch
         }
 
         int plain = candidates.Count;
+        if (nearby)
+        {
+            candidates.AddRange(new[] { first - 1, first + 1 }.Where(v => !candidates.Contains(v) && (bounds.Low is not { } low || low <= v) && (bounds.High is not { } high || v <= high)));
+        }
+
         if (bits)
         {
             candidates.AddRange(BitValues.Where(v => !candidates.Contains(v) && (bounds.Low is not { } low || low <= v) && (bounds.High is not { } high || v <= high)));

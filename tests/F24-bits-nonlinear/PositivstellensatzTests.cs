@@ -132,7 +132,7 @@ internal static class PositivstellensatzTests
         {
             ProvedKit.IsProved(verify, function, promise);
             Check.Equal(!needsSolver, ProvedKit.Promise(check, function, promise).Proved, function + ": agni check proves it only without the algebra solver");
-            Check.True(!needsSolver || !ProvedKit.Promise(build, function, promise).Proved, function + ": the build does not run the algebra solver");
+            Check.Equal(!needsSolver, ProvedKit.Promise(build, function, promise).Proved, function + ": agni build proves it only without the algebra solver, as agni check does");
         }
 
         ProvedKit.AllOverflowsProved(verify, "mix");
@@ -143,7 +143,6 @@ internal static class PositivstellensatzTests
             ("r11", "ensures (x * x * x - x) % 3 == 0", "solver-no-proof"),
             ("r14", "ensures x * x * x * x * y * y + x * x * y * y * y * y + 1 >= 3 * x * x * y * y", "solver-no-proof"),
             ("r15", "ensures (a + b) * (a + b) == a * a + b * b", "solver-no-proof"),
-            ("r16", "ensures result << 4 == x * 16", ""),
             ("r18", "ensures x >= 0", "solver-out-of-steps"),
         ];
         foreach ((string function, string promise, string code) in notSure)
@@ -153,11 +152,13 @@ internal static class PositivstellensatzTests
             Check.Equal(code, SolverReason.CodeIn(verdict.Reason) ?? "", function + " reason code; reason: " + verdict.Reason);
         }
 
-        Check.Contains(Limits.NoBitsLost, ProvedKit.Promise(verify, "r16", "ensures result << 4 == x * 16").Reason);
         foreach ((string function, string promise, string inputs) in (ValueTuple<string, string, string>[])
         [
             ("r6", "ensures a * c <= b * c", "a = 0, b = 1, c = -1"),
             ("r7", "ensures result * y == x", "x = 1, y = -2"),
+            ("r6wide", "ensures a * c <= b * c", "a = 0, b = 1, c = -1"),
+            ("r7wide", "ensures result * y == x", "x = 1, y = -2"),
+            ("r16", "ensures result << 4 == x * 16", "x = -576460752303423489"),
             ("r15fn", "ensures result == a * a + b * b", "a = 1, b = -1"),
         ])
         {
@@ -206,6 +207,7 @@ internal static class PositivstellensatzTests
             ("products", limits.MaxProducts, 2_000),
             ("reduction work", limits.ReductionWork, 50_000),
             ("large-number skip", limits.LargeNumberBits, 62),
+            ("written-number digits from the kernel", limits.KernelMaxDigits, ProofKernel.MaxDigits),
             ("file work", SolverBudget.Default.FileWork, 50_000_000),
         ];
         foreach ((string name, long actual, long expected) in defaults)
@@ -252,7 +254,7 @@ internal static class PositivstellensatzTests
         Check.True(!AutoProver.Prove(parrilo, []).Found, "without a solver budget level 2 never runs");
     }
 
-    private static Formula Read(string text)
+    internal static Formula Read(string text)
     {
         int at = 0;
         return ToFormula(Parse(text, ref at));

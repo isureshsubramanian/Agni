@@ -64,6 +64,8 @@ internal static class NonLinearLevelOneTests
             ("r14", "ensures x * x * x * x * y * y + x * x * y * y * y * y + 1 >= 3 * x * x * y * y"),
             ("r15", "ensures (a + b) * (a + b) == a * a + b * b"),
             ("r7", "ensures result * y == x"),
+            ("r6wide", "ensures a * c <= b * c"),
+            ("r7wide", "ensures result * y == x"),
             ("r15fn", "ensures result == a * a + b * b"),
             ("r16", "ensures result << 4 == x * 16"),
             ("r18", "ensures x >= 0"),

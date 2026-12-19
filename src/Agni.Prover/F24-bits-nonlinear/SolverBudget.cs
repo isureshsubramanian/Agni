@@ -38,7 +38,7 @@ public sealed record SolverBudget
 
     public long FileWork { get; init; } = 50_000_000;
 
-    public AlgebraLimits Limits(int kernelMaxBits, int kernelMaxDegree, int kernelMaxMonomials) => new()
+    public AlgebraLimits Limits(int kernelMaxBits, int kernelMaxDigits, int kernelMaxDegree, int kernelMaxMonomials) => new()
     {
         MaxDegree = MaxDegree,
         MaxUnknowns = MaxUnknowns,
@@ -46,6 +46,7 @@ public sealed record SolverBudget
         ReductionWork = ReductionWork,
         LargeNumberBits = LargeNumberBits,
         KernelMaxBits = kernelMaxBits,
+        KernelMaxDigits = kernelMaxDigits,
         KernelMaxDegree = kernelMaxDegree,
         KernelMaxMonomials = kernelMaxMonomials,
         Groebner = new GroebnerLimits(GroebnerMaxBasis, GroebnerMaxDegree, GroebnerWorkUnits)
@@ -58,7 +59,7 @@ public sealed record SolverBudget
         Sdp = new SdpLimits(SdpMaxIterations, SdpMaxSide, SdpRoundingChecks, SdpMaxWork),
     };
 
-    public AlgebraLimits KernelLimits() => Limits(ProofKernel.MaxBits, ProofKernel.MaxDegree, ProofKernel.MaxMonomials);
+    public AlgebraLimits KernelLimits() => Limits(ProofKernel.MaxBits, ProofKernel.MaxDigits, ProofKernel.MaxDegree, ProofKernel.MaxMonomials);
 }
 
 public sealed class SolverAccount(SolverBudget budget)

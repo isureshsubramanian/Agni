@@ -68,15 +68,15 @@ public sealed record ProofTrust(string Function, CoreProof? Step, string Callee)
 
 public static class Limits
 {
-    public const string NonLinear = "it multiplies two values that are both unknown; a product is proved only from known limits on both values (from range types, requires, loop facts or invariants), and here those limits do not settle it; other facts about products need non-linear arithmetic, which Agni cannot prove yet";
+    public const string NonLinear = "it multiplies two values that are both unknown; a product is proved only from known limits on both values (from range types, requires, loop facts or invariants), and here those limits do not settle it; other facts about products need non-linear arithmetic";
 
-    public const string TwoProducts = "it compares two products of values that are both unknown; known limits on both values bound each product on its own, but comparing two products needs non-linear arithmetic, which Agni cannot prove yet";
+    public const string TwoProducts = "it compares two products of values that are both unknown; known limits on both values bound each product on its own, but comparing two products needs non-linear arithmetic";
 
     public const string Bits = "it uses bit operations or shifts, and what the prover knows about them (masks, signs, widths and shifts by a fixed amount) does not settle it; limits on the inputs (from range types or requires) often help";
 
     public const string BitMask = Bits + "; here a bit mask is not a run of ones (such as 0xFF, 0xF0 or ~0xFF)";
 
-    public const string ShiftAmount = Bits + "; here a shift is by an amount that is not known";
+    public const string ShiftAmount = Bits + "; here the shift amount can take more than one value, and shifts are worked out only for a fixed amount";
 
     public const string PromiseShiftCount = "a shift count inside the promise may be outside 0 to 63 when it is checked as the program runs";
 

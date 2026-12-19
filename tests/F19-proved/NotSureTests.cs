@@ -27,14 +27,14 @@ internal static class NotSureTests
             ("unbounded product",
                 "fn area(w: Int, h: Int) -> Int\n    requires w >= 0 and h >= 0\n    ensures result >= 0\n{\n    return w * h\n}\n",
                 "area", "one multiplication", "w * h is not proved to fit", "ensures result >= 0",
-                "non-linear arithmetic, which Agni cannot prove yet", null, true),
+                "non-linear arithmetic", null, true),
             ("unbounded sum",
                 "fn add(a: Int, b: Int) -> Int {\n    return a + b\n}\n",
                 "add", "one addition", "a + b may overflow", null, null, 0, false),
             ("partially bounded product",
                 "fn scale(q: Int, p: Int) -> Int\n    requires q >= 0 and q <= 1000 and p >= 0\n{\n    return q * p\n}\n",
                 "scale", "one multiplication", "q * p may overflow when p is large", null,
-                "non-linear arithmetic, which Agni cannot prove yet", null, false),
+                "non-linear arithmetic", null, false),
         ];
         foreach (var row in cases)
         {

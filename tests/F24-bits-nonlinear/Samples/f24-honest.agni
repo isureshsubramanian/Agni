@@ -16,6 +16,18 @@ fn r7(x: Int, y: Int) -> Int
     ensures result * y == x
 { return x / y }
 
+// R6 with wide limits: Broken quickly, a = 0, b = 1, c = -1; the search for failing inputs runs before the solver.
+fn r6wide(a: Int, b: Int, c: Int) -> Int
+    requires a <= b and a >= -1000 and a <= 1000 and b >= -1000 and b <= 1000 and c >= -1000 and c <= 1000
+    ensures a * c <= b * c
+{ return 0 }
+
+// R7 with limits: Broken, x = 1, y = -2.
+fn r7wide(x: Int, y: Int) -> Int
+    requires y != 0 and x >= -1000 and x <= 1000 and y >= -1000 and y <= 1000
+    ensures result * y == x
+{ return x / y }
+
 // R9: the '*' overflows; Broken, w = 3037000500, h = 3037000500.
 fn r9(w: Int, h: Int) -> Int
     requires w >= 1 and w <= 3037000500 and h >= 1 and h <= 3037000500
@@ -36,7 +48,7 @@ fn r15fn(a: Int, b: Int) -> Int
     ensures result == a*a + b*b
 { return (a + b) * (a + b) }
 
-// R16: a '<<' in the promise with no limits on x may lose bits; not sure.
+// R16: a '<<' in the promise with no limits on x loses bits when run; Broken, x = -576460752303423489.
 fn r16(x: Int) -> Int
     ensures result << 4 == x * 16
 { return x }

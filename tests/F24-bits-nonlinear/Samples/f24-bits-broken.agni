@@ -100,3 +100,43 @@ fn tried_mask(x: Int, y: Int) -> Int
 {
     return (x * y) & 0xFF
 }
+
+// The promise's own '<<' loses bits: Broken, x = -3.
+fn own_shift(x: Int) -> Int
+    ensures (result << 62) != 7
+{
+    return x
+}
+
+// The invariant's own '<<' loses bits after a time round the loop: Broken, not kept, n = 1.
+fn lost_kept(n: Int) -> Int
+    requires n >= 1 and n <= 10
+    ensures result == 0
+{
+    var i = 0
+    var k = 1
+    while i < n
+        invariant (k << 62) >= -100
+        decreases n - i
+    {
+        i += 1
+        k = k * 2
+    }
+    return i
+}
+
+// The invariant's own '<<' loses bits at the start: Broken, fails at the start, n = 1.
+fn lost_start(n: Int) -> Int
+    requires n >= 1 and n <= 10
+    ensures result == 0
+{
+    var i = 0
+    var k = 2
+    while i < n
+        invariant (k << 62) >= -100
+        decreases n - i
+    {
+        i += 1
+    }
+    return i
+}

@@ -31,6 +31,8 @@ public sealed record AlgebraLimits
 
     public required int KernelMaxBits { get; init; }
 
+    public required int KernelMaxDigits { get; init; }
+
     public required int KernelMaxDegree { get; init; }
 
     public required int KernelMaxMonomials { get; init; }
@@ -177,7 +179,14 @@ public static class Positivstellensatz
             }
 
             int highest = Math.Max(1, problem.Inequalities.Select(static g => g.TotalDegree).DefaultIfEmpty(1).Max());
-            for (int degree = 2 * ((highest + 1) / 2); degree <= limits.MaxDegree; degree += 2)
+            int lowest = 2 * ((highest + 1) / 2);
+            if (lowest > limits.MaxDegree)
+            {
+                Reason = SolverReason.TooLarge;
+                return null;
+            }
+
+            for (int degree = lowest; degree <= limits.MaxDegree; degree += 2)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (Squares(products, degree / 2) is PsatzCertificate squares)

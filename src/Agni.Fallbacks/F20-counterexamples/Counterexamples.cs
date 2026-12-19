@@ -442,6 +442,11 @@ internal sealed partial class Replay
             return false;
         }
 
+        if (obligation.Kind is ObligationKind.Requires or ObligationKind.Ensures && OwnShiftStop(obligation.Helper, stop))
+        {
+            return true;
+        }
+
         string expected = obligation.Kind == ObligationKind.Requires
             ? ProgramStop.Format(StopKind.RequiresBroken, program.Locate(check.Span), PromiseChecks.RequiresDetails(check.Promiser, check.Description))
             : ProgramStop.Format(StopKind.EnsuresBroken, program.Locate(check.Span), PromiseChecks.EnsuresDetails(check.Promiser, check.Description));

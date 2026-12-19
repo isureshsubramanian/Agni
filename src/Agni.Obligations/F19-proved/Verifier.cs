@@ -225,7 +225,7 @@ public static class Verifier
 
     private static string? Skipped(Obligation obligation, ProofEffort effort)
     {
-        if (effort.ForBuild && obligation.Operation is null)
+        if (effort.ForBuild && obligation.Operation is null && obligation.Limitation is not (Limits.NonLinear or Limits.TwoProducts))
         {
             return obligation.Limitation ?? CannotHold;
         }
@@ -240,7 +240,25 @@ public static class Verifier
         ArgumentNullException.ThrowIfNull(obligation);
         int stepBudget = effort.StepBudget;
         SolverAccount? solver = effort.Account ?? (effort.Solver is { } budget ? new SolverAccount(budget) : null);
+        long earlier = 0;
+        if (solver is not null && obligation.Inputs.Count > 0 && SolverMayRun(obligation))
+        {
+            ProofAttempt quick = AutoProver.Prove(obligation.Goal, obligation.Assumptions, stepBudget, effort.WorkBudget, null, cancellationToken);
+            if (quick.Found)
+            {
+                return (Judge(obligation, quick.Certificate!, stepBudget), quick.Work);
+            }
+
+            if (quick.Open.Count > 0 && Candidates.Pick(new ObligationResult(obligation, false, obligation.Limitation ?? quick.Reason, null), quick.Open) is { Candidate: not null } failing)
+            {
+                return (failing, quick.Work);
+            }
+
+            earlier = quick.Work;
+        }
+
         ProofAttempt attempt = AutoProver.Prove(obligation.Goal, obligation.Assumptions, stepBudget, effort.WorkBudget, solver, cancellationToken);
+        attempt = attempt with { Work = attempt.Work + earlier };
         if (!attempt.Found)
         {
             string reason = attempt.SolverReason is { } solverReason && obligation.Limitation is null or Limits.NonLinear or Limits.TwoProducts
@@ -257,6 +275,10 @@ public static class Verifier
 
         return (Judge(obligation, attempt.Certificate!, stepBudget), attempt.Work);
     }
+
+    private static bool SolverMayRun(Obligation obligation) =>
+        obligation.Assumptions.Prepend(obligation.Goal).SelectMany(Logic.TermsOf).Any(static t =>
+            Logic.IsProduct(t) || (t.Kind is TermKind.Divide or TermKind.Remainder && !t.Args[1].IsNumber));
 
     public static ObligationResult Judge(Obligation obligation, string certificate, int stepBudget)
     {

@@ -11,9 +11,9 @@ internal sealed partial class FileChecker
 
     private const string SmallestInt = "-9223372036854775808";
 
-    private void CheckWrittenNumbers() => CheckWrittenNumbers(_tree.Root);
+    private void CheckWrittenNumbers() => CheckWrittenNumbers(_tree.Root, false);
 
-    private void CheckWrittenNumbers(SyntaxNode node)
+    private void CheckWrittenNumbers(SyntaxNode node, bool maths)
     {
         switch (node.Kind)
         {
@@ -21,14 +21,24 @@ internal sealed partial class FileChecker
             case SyntaxKind.FunctionDeclaration when new FunctionSyntax(node).IsLemma:
             case SyntaxKind.CallExpression when IsLemmaCall(node):
                 return;
+            case SyntaxKind.Promise when TreeReader.Has(node, TokenKind.RequiresKeyword) || TreeReader.Has(node, TokenKind.EnsuresKeyword):
+            case SyntaxKind.LoopPromise when TreeReader.Has(node, TokenKind.InvariantKeyword):
+            case SyntaxKind.TypeDeclaration:
+                maths = true;
+                break;
             case SyntaxKind.BinaryExpression when new BinarySyntax(node).Operator.Kind is TokenKind.LessLess or TokenKind.GreaterGreater:
-                ReportWrittenShiftCount(new BinarySyntax(node));
+                ReportWrittenShiftCount(new BinarySyntax(node), maths);
+                if (maths)
+                {
+                    ReportWrittenMathsShift(new BinarySyntax(node));
+                }
+
                 break;
             case SyntaxKind.BinaryExpression when new BinarySyntax(node).Operator.Kind is TokenKind.Plus or TokenKind.Minus or TokenKind.Star or TokenKind.Slash or TokenKind.Percent:
-                ReportWrittenArithmetic(new BinarySyntax(node));
+                ReportWrittenArithmetic(new BinarySyntax(node), maths);
                 break;
             case SyntaxKind.UnaryExpression when new UnarySyntax(node).Operator.Kind == TokenKind.Minus:
-                ReportWrittenNegation(new UnarySyntax(node));
+                ReportWrittenNegation(new UnarySyntax(node), maths);
                 break;
             default:
                 break;
@@ -36,11 +46,22 @@ internal sealed partial class FileChecker
 
         foreach (SyntaxNode child in node.ChildNodes())
         {
-            CheckWrittenNumbers(child);
+            CheckWrittenNumbers(child, maths);
         }
     }
 
-    private void ReportWrittenArithmetic(BinarySyntax binary)
+    private void ReportWrittenMathsShift(BinarySyntax shift)
+    {
+        if (!IsIntNode(shift.Node) || WrittenNumber(shift.Left, true) is not long left || WrittenNumber(shift.Right, true) is not long count
+            || count is < 0 or > LastShiftCount || Combine(TokenKind.LessLess, left, count, true) is not null)
+        {
+            return;
+        }
+
+        ReportWrittenOverflow(shift.Node, Formatter.OneLine(_tree, shift.Node), (BigInteger)left << (int)count, mathsShift: true);
+    }
+
+    private void ReportWrittenArithmetic(BinarySyntax binary, bool maths)
     {
         if (!IsIntNode(binary.Node))
         {
@@ -62,12 +83,12 @@ internal sealed partial class FileChecker
             return;
         }
 
-        if (WrittenNumber(binary.Left) is not long left || WrittenNumber(binary.Right) is not long right)
+        if (WrittenNumber(binary.Left, maths) is not long left || WrittenNumber(binary.Right, maths) is not long right)
         {
             return;
         }
 
-        if (Combine(op, left, right) is not null)
+        if (Combine(op, left, right, maths) is not null)
         {
             return;
         }
@@ -82,9 +103,9 @@ internal sealed partial class FileChecker
         ReportWrittenOverflow(binary.Node, written, exact);
     }
 
-    private void ReportWrittenNegation(UnarySyntax unary)
+    private void ReportWrittenNegation(UnarySyntax unary, bool maths)
     {
-        if (!IsIntNode(unary.Node) || RuleEvaluator.WrittenValue(unary.Node) is long || WrittenNumber(unary.Operand) is not long.MinValue)
+        if (!IsIntNode(unary.Node) || RuleEvaluator.WrittenValue(unary.Node) is long || WrittenNumber(unary.Operand, maths) is not long.MinValue)
         {
             return;
         }
@@ -92,23 +113,24 @@ internal sealed partial class FileChecker
         ReportWrittenOverflow(unary.Node, Formatter.OneLine(_tree, unary.Node), -(BigInteger)long.MinValue);
     }
 
-    private void ReportWrittenOverflow(SyntaxNode node, string written, BigInteger exact)
+    private void ReportWrittenOverflow(SyntaxNode node, string written, BigInteger exact, bool mathsShift = false)
     {
         string value = exact.ToString(CultureInfo.InvariantCulture);
         string side = exact.Sign > 0 ? "above the largest Int, " + LargestInt : "below the smallest Int, " + SmallestInt;
+        string meaning = mathsShift ? " (in a promise, a loop invariant or a type rule, '<<' multiplies by a power of two and must not lose bits)" : "";
         Report(
             DiagnosticCodes.WrittenNumbersOverflow,
             node.Span,
-            $"'{written}' works out to {value}, which is {side}, so this line would always stop the program. "
+            $"'{written}' works out to {value}{meaning}, which is {side}, so this line would always stop the program. "
             + "Change the numbers so the answer fits in an Int.");
     }
 
-    private bool IsWrittenZeroDivision(BinarySyntax binary) =>
-        binary.Operator.Kind is TokenKind.Slash or TokenKind.Percent && WrittenNumber(binary.Right) is 0;
+    private bool IsWrittenZeroDivision(BinarySyntax binary, bool maths = false) =>
+        binary.Operator.Kind is TokenKind.Slash or TokenKind.Percent && WrittenNumber(binary.Right, maths) is 0;
 
-    private bool HasWrittenNumberStop(SyntaxNode node) => node.DescendantNodesAndSelf().Any(IsWrittenNumberStop);
+    private bool HasWrittenNumberStop(SyntaxNode node, bool maths = false) => node.DescendantNodesAndSelf().Any(n => IsWrittenNumberStop(n, maths));
 
-    private bool IsWrittenNumberStop(SyntaxNode node)
+    private bool IsWrittenNumberStop(SyntaxNode node, bool maths)
     {
         node = TreeReader.Unwrap(node);
         if (!IsIntNode(node))
@@ -118,12 +140,14 @@ internal sealed partial class FileChecker
 
         if (node.Kind == SyntaxKind.UnaryExpression && new UnarySyntax(node) is var unary)
         {
-            return unary.Operator.Kind == TokenKind.Minus && RuleEvaluator.WrittenValue(node) is not long && WrittenNumber(unary.Operand) is long.MinValue;
+            return unary.Operator.Kind == TokenKind.Minus && RuleEvaluator.WrittenValue(node) is not long && WrittenNumber(unary.Operand, maths) is long.MinValue;
         }
 
         if (node.Kind == SyntaxKind.BinaryExpression && new BinarySyntax(node) is { Operator.Kind: TokenKind.LessLess or TokenKind.GreaterGreater } shift)
         {
-            return WrittenNumber(shift.Right) is long count && count is < 0 or > LastShiftCount;
+            return WrittenNumber(shift.Right, maths) is long count
+                && (count is < 0 or > LastShiftCount
+                    || (maths && shift.Operator.Kind == TokenKind.LessLess && WrittenNumber(shift.Left, maths) is long shifted && Combine(TokenKind.LessLess, shifted, count, true) is null));
         }
 
         if (node.Kind != SyntaxKind.BinaryExpression || new BinarySyntax(node) is not { Operator.Kind: TokenKind.Plus or TokenKind.Minus or TokenKind.Star or TokenKind.Slash or TokenKind.Percent } binary)
@@ -131,14 +155,14 @@ internal sealed partial class FileChecker
             return false;
         }
 
-        return IsWrittenZeroDivision(binary)
-            || (WrittenNumber(binary.Left) is long left && WrittenNumber(binary.Right) is long right && Combine(binary.Operator.Kind, left, right) is null);
+        return IsWrittenZeroDivision(binary, maths)
+            || (WrittenNumber(binary.Left, maths) is long left && WrittenNumber(binary.Right, maths) is long right && Combine(binary.Operator.Kind, left, right, maths) is null);
     }
 
     private bool IsIntNode(SyntaxNode node) =>
         _types.TryGetValue(node, out AgniType? type) && type.Plain == AgniType.IntType;
 
-    private long? WrittenNumber(SyntaxNode expression)
+    private long? WrittenNumber(SyntaxNode expression, bool maths = false)
     {
         SyntaxNode node = TreeReader.Unwrap(expression);
         if (_types.TryGetValue(node, out AgniType? type) && type.Plain != AgniType.IntType)
@@ -157,7 +181,7 @@ internal sealed partial class FileChecker
                     return written;
                 }
 
-                return (unary.Operator.Kind, WrittenNumber(unary.Operand)) switch
+                return (unary.Operator.Kind, WrittenNumber(unary.Operand, maths)) switch
                 {
                     (TokenKind.Minus, long value) when value != long.MinValue => -value,
                     (TokenKind.Tilde, long value) => ~value,
@@ -165,16 +189,22 @@ internal sealed partial class FileChecker
                 };
             case SyntaxKind.BinaryExpression:
                 var binary = new BinarySyntax(node);
-                return WrittenNumber(binary.Left) is long left && WrittenNumber(binary.Right) is long right
-                    ? Combine(binary.Operator.Kind, left, right)
+                return WrittenNumber(binary.Left, maths) is long left && WrittenNumber(binary.Right, maths) is long right
+                    ? Combine(binary.Operator.Kind, left, right, maths)
                     : null;
             default:
                 return null;
         }
     }
 
-    private static long? Combine(TokenKind op, long left, long right)
+    private static long? Combine(TokenKind op, long left, long right, bool maths = false)
     {
+        if (maths && op == TokenKind.LessLess && right is >= 0 and <= LastShiftCount)
+        {
+            BigInteger exact = (BigInteger)left << (int)right;
+            return exact >= long.MinValue && exact <= long.MaxValue ? (long)exact : null;
+        }
+
         try
         {
             return op switch

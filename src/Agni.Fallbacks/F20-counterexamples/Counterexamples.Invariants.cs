@@ -45,7 +45,8 @@ internal sealed partial class Replay
             }
 
             string expected = StopOf(check, check.Description);
-            InvariantStop? found = invariantStops.FirstOrDefault(s => string.Equals(s.Stop, expected, StringComparison.Ordinal));
+            InvariantStop? found = invariantStops.FirstOrDefault(s => string.Equals(s.Stop, expected, StringComparison.Ordinal))
+                ?? invariantStops.FirstOrDefault(s => OwnShiftStop(loop.Promise.Helper, s.Stop));
             if (found is null)
             {
                 continue;
@@ -72,6 +73,31 @@ internal sealed partial class Replay
         return changed is null ? loops : changed;
     }
 
+    private bool OwnShiftStop(string? helper, string stop)
+    {
+        if (helper is null || !MathsShiftPlaces.Has(helper) || program.FindFunction(helper) is not { } function)
+        {
+            return false;
+        }
+
+        string head = ProgramStop.Prefix + CheckedProgram.BitsLostDetails(MathsShiftPlaces.Where(program, helper)) + " at ";
+        if (!stop.StartsWith(head, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        string where = stop[head.Length..];
+        for (int offset = function.Span.Start; offset < function.Span.End; offset++)
+        {
+            if (string.Equals(program.Locate(new Agni.Diagnostics.TextSpan(offset, 0)).ToString(), where, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static string? TestName(string caller) =>
         caller.StartsWith("test \"", StringComparison.Ordinal) && caller.EndsWith('"') && caller.Length > 7 ? caller[6..^1] : null;
 
@@ -80,22 +106,44 @@ internal sealed partial class Replay
 
     private async Task<LoopFailure> WhenAsync(CoreFunction owner, CoreCheck check, InvariantStop found, CancellationToken cancellationToken)
     {
+        if (!string.Equals(found.Stop, StopOf(check, check.Description), StringComparison.Ordinal))
+        {
+            CoreRunResult once = await RunCopyAsync(owner, owner with { Body = StartOnly(owner.Body, check) }, found, cancellationToken).ConfigureAwait(false);
+            string first = (once.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
+            return once.Outcome == CoreRunOutcome.Stopped && string.Equals(first, found.Stop, StringComparison.Ordinal)
+                ? LoopFailure.Start
+                : LoopFailure.Kept;
+        }
+
         CoreCheck kept = check with { Description = check.Description + KeptMark };
-        CoreFunction marked = owner with { Body = Mark(owner.Body, check, kept) };
+        CoreRunResult run = await RunCopyAsync(owner, owner with { Body = Mark(owner.Body, check, kept) }, found, cancellationToken).ConfigureAwait(false);
+        string stop = (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
+        return run.Outcome == CoreRunOutcome.Stopped && string.Equals(stop, StopOf(check, kept.Description), StringComparison.Ordinal)
+            ? LoopFailure.Kept
+            : LoopFailure.Start;
+    }
+
+    private async Task<CoreRunResult> RunCopyAsync(CoreFunction owner, CoreFunction marked, InvariantStop found, CancellationToken cancellationToken)
+    {
         CoreProgram copy = program with
         {
             Functions = [.. program.Functions.Select(f => ReferenceEquals(f, owner) ? marked : f)],
             Tests = [.. program.Tests.Select(t => ReferenceEquals(t, owner) ? marked : t)],
         };
         var limits = new CoreRunLimits { StepBudget = Counterexamples.StepBudget };
-        CoreRunResult run = found.Test is { } test
+        return found.Test is { } test
             ? await CoreInterpreter.RunTestAsync(copy, test, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false)
             : await CoreInterpreter.CallAsync(copy, found.Function!.Name, found.Values, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
-        string stop = (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
-        return run.Outcome == CoreRunOutcome.Stopped && string.Equals(stop, StopOf(check, kept.Description), StringComparison.Ordinal)
-            ? LoopFailure.Kept
-            : LoopFailure.Start;
     }
+
+    private static List<CoreStatement> StartOnly(IReadOnlyList<CoreStatement> statements, CoreCheck check) =>
+        [.. statements.Select(s => s switch
+        {
+            CoreIf choice => choice with { Then = StartOnly(choice.Then, check), Else = StartOnly(choice.Else, check) },
+            CoreLoop loop when loop.Before.Any(b => ReferenceEquals(b, check)) => loop with { Condition = new CoreConstant(CoreType.Bool, false, loop.Condition.Span) },
+            CoreLoop loop => loop with { Before = StartOnly(loop.Before, check), Body = StartOnly(loop.Body, check), Next = StartOnly(loop.Next, check) },
+            _ => s,
+        })];
 
     private static CoreCheck? FindCheck(IReadOnlyList<CoreStatement> statements, CoreLoopPromise promise)
     {

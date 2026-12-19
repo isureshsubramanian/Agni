@@ -218,6 +218,11 @@ internal static class WalkerBitsTests
             ("type Small = Int where value >= 0 and value <= 10\n\ntype Tiny = Small where value <= 5\n\nfn f(x: Small, y: Tiny) -> Int {\n    return x / 0 + y % (2 - 2)\n}\n", [Agni.Diagnostics.DiagnosticCodes.WrittenDivisionByZero.Code, Agni.Diagnostics.DiagnosticCodes.WrittenDivisionByZero.Code]),
             ("fn f(b: Byte) -> Int {\n    return b / 0\n}\n", [Agni.Diagnostics.DiagnosticCodes.OperatorNotForType.Code]),
             ("fn f(x: Int) -> Int {\n    let k = 70\n    return x >> k\n}\n", []),
+            ("type Review24Top = Int where value < (1 << 63)\n", [Agni.Diagnostics.DiagnosticCodes.WrittenNumbersOverflow.Code]),
+            ("fn review24(x: Int) -> Int\n    ensures result < (1 << 63)\n{\n    return x\n}\n", [Agni.Diagnostics.DiagnosticCodes.WrittenNumbersOverflow.Code]),
+            ("fn review24(n: Int) -> Int {\n    var i = 0\n    while i < n\n        invariant i < (3 << 62)\n        decreases n - i\n    {\n        i += 1\n    }\n    return i\n}\n", [Agni.Diagnostics.DiagnosticCodes.WrittenNumbersOverflow.Code]),
+            ("fn f(x: Int) -> Int\n    ensures result < (1 << 62) and result > -(1 << 62) - (1 << 62)\n{\n    return 0\n}\n", []),
+            ("type S = Int where value >= 0 and value <= 63 and (1 << value) > 0\n", [Agni.Diagnostics.DiagnosticCodes.RangeRuleMayStop.Code]),
         ])
         {
             Check.SameItems(codes, CoreKit.Checked(source, "f24.agni").AllDiagnostics.Where(static d => d.Severity == Agni.Diagnostics.Severity.Error).Select(static d => d.Code), source);
@@ -263,7 +268,7 @@ internal static class WalkerBitsTests
             (Limits.Bits, "limits on the inputs (from range types or requires) often help"),
             (Limits.BitMask, Limits.Bits),
             (Limits.BitMask, "not a run of ones"),
-            (Limits.ShiftAmount, "an amount that is not known"),
+            (Limits.ShiftAmount, "the shift amount can take more than one value"),
             (Limits.ShiftCount, "0 to 63"),
             (Limits.NoBitsLost, "'<<' in the promise may lose bits"),
             (Limits.InvariantNoBitsLost, "'<<' in the invariant may lose bits"),
@@ -271,6 +276,8 @@ internal static class WalkerBitsTests
             (Limits.SolverBudget, "the algebra solver ran out of steps"),
             (Limits.SolverUnknowns(9, 6), "too many unknowns for the algebra solver: 9 (most 6)"),
             (Limits.NoSumOfSquares, "no sum-of-squares proof found; a lemma may help"),
+            (Limits.NonLinear, "other facts about products need non-linear arithmetic"),
+            (Limits.TwoProducts, "comparing two products needs non-linear arithmetic"),
         ])
         {
             Check.Contains(part, text);
@@ -283,7 +290,7 @@ internal static class WalkerBitsTests
             Check.Contains(text.TrimEnd(' ', ':'), proofs);
         }
 
-        foreach (string text in (string[])[Limits.Bits, "here a bit mask is not a run of ones", "here a shift is by an amount that is not known", Limits.NoBitsLost])
+        foreach (string text in (string[])[Limits.Bits, "here a bit mask is not a run of ones", "here the shift amount can take more than one value, and shifts are worked out only for a fixed amount", Limits.NoBitsLost])
         {
             Check.Contains(text, proofs);
         }

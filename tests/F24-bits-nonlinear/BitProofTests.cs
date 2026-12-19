@@ -119,9 +119,17 @@ internal static class BitProofTests
             ("tried_cubes", "ensures result != 3", "x = 5, y = 0"),
             ("tried_squares", "ensures result != 4", "x = 2"),
             ("tried_mask", "ensures (result ^ 0x0F) != 0x0C", "x = 3, y = 1"),
+            ("own_shift", "ensures (result << 62) != 7", "x = -3"),
         ])
         {
             CounterexampleKit.IsBroken(report, function, promise, inputs);
+        }
+
+        foreach ((string function, string reason) in (ValueTuple<string, string>[]) [("lost_kept", "is not kept when run with n = 1"), ("lost_start", "fails at the start when run with n = 1")])
+        {
+            LoopVerdict loop = report.Loops.Single(l => string.Equals(l.Function, function, StringComparison.Ordinal) && l.Promise.IsInvariant);
+            Check.True(loop.IsBroken, function + ": a run that stops at the invariant's own '<<' shows it Broken: " + loop.Reason);
+            Check.Equal(reason, loop.Reason, function + " reason");
         }
 
         IsProved(report, "r10", "ensures (x << 1) >> 1 == x");
