@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Agni.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Agni.Diagnostics/Agni.Diagnostics.csproj" />
+    <ProjectReference Include="../Agni.Syntax/Agni.Syntax.csproj" />
+    <ProjectReference Include="../Agni.Semantics/Agni.Semantics.csproj" />
+  </ItemGroup>
+</Project>

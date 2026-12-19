@@ -10,6 +10,7 @@
     <ProjectReference Include="../src/Agni.TestRunner/Agni.TestRunner.csproj" />
     <ProjectReference Include="../src/Agni.Diagnostics/Agni.Diagnostics.csproj" />
     <ProjectReference Include="../src/Agni.Cli/Agni.Cli.csproj" />
+    <ProjectReference Include="../src/Agni.Core/Agni.Core.csproj" />
     <ProjectReference Include="../src/Agni.Emit/Agni.Emit.csproj" />
     <ProjectReference Include="../src/Agni.Metadata/Agni.Metadata.csproj" />
     <ProjectReference Include="../src/Agni.Runtime/Agni.Runtime.csproj" />

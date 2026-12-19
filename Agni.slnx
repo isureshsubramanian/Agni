@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Agni.Cli/Agni.Cli.csproj" />
+    <Project Path="src/Agni.Core/Agni.Core.csproj" />
     <Project Path="src/Agni.Diagnostics/Agni.Diagnostics.csproj" />
     <Project Path="src/Agni.Emit/Agni.Emit.csproj" />
     <Project Path="src/Agni.Metadata/Agni.Metadata.csproj" />
