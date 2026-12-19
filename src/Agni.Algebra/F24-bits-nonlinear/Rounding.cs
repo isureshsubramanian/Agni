@@ -71,16 +71,18 @@ public static class Rounding
         return TryExact(new Projector(problem), problem, x, denominator, iteration);
     }
 
+    private const string Contradiction = "the conditions on the squares contradict each other";
+
     public static RoundingSearch Search(SdpProblem problem, SdpLimits limits)
     {
         ArgumentNullException.ThrowIfNull(problem);
         ArgumentNullException.ThrowIfNull(limits);
-        var projector = new Projector(problem);
-        if (!projector.Consistent)
+        if (problem.Constraints.Any(static c => c.Entries.Count == 0 && !c.RightSide.IsZero))
         {
-            return new RoundingSearch(SdpOutcome.NotRepresentable, "the conditions on the squares contradict each other", null, 0, 0, 0);
+            return new RoundingSearch(SdpOutcome.NotRepresentable, Contradiction, null, 0, 0, 0);
         }
 
+        Projector? projector = null;
         int checks = 0;
         ExactSdpSolution? found = null;
         bool exhausted = false;
@@ -88,6 +90,11 @@ public static class Rounding
         if (found is not null)
         {
             return new RoundingSearch(SdpOutcome.Found, "found", found, numeric.Iterations, checks, numeric.Work);
+        }
+
+        if (projector is { Consistent: false })
+        {
+            return new RoundingSearch(SdpOutcome.NotRepresentable, Contradiction, null, numeric.Iterations, checks, numeric.Work);
         }
 
         string reason = numeric.Outcome switch
@@ -107,6 +114,12 @@ public static class Rounding
             if (!(iterate.PrimalResidual <= ResidualForRounding))
             {
                 return false;
+            }
+
+            projector ??= new Projector(problem);
+            if (!projector.Consistent)
+            {
+                return true;
             }
 
             foreach (BigInteger denominator in Denominators)
