@@ -21,6 +21,25 @@ public sealed class AgniSet<T>
         }
     }
 
+    public AgniSet<T> Add(T item)
+    {
+        var result = new AgniSet<T>(Items());
+        if (result._members.Add(item))
+        {
+            result._order.Add(item);
+        }
+
+        return result;
+    }
+
+    public AgniSet<T> Remove(T item)
+    {
+        var result = new AgniSet<T>(Items());
+        result._members.Remove(item);
+        result._order.Remove(item);
+        return result;
+    }
+
     public long Length => _order.Count;
 
     public bool Contains(T item) => _members.Contains(item);

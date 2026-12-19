@@ -30,6 +30,8 @@ public sealed class AgniMap<TKey, TValue> : ISharedValue
         return this;
     }
 
+    public TValue Value(TKey key) => _entries[key];
+
     public bool ContainsKey(TKey key) => _entries.ContainsKey(key);
 
     public AgniOption<TValue> Get(TKey key) =>

@@ -43,6 +43,15 @@ internal sealed partial class CoreMachine
                 return (long)((CoreMapValue)a[0]!).Values.Count;
             case CoreOperation.MapContains:
                 return ((CoreMapValue)a[0]!).Values.ContainsKey(a[1]!);
+            case CoreOperation.MapValue:
+                return ((CoreMapValue)a[0]!).Values[a[1]!];
+            case CoreOperation.SetAdd:
+            case CoreOperation.SetRemove:
+                var set = (CoreSetValue)a[0]!;
+                bool add = primitive.Operation == CoreOperation.SetAdd;
+                return add
+                    ? set.Members.Contains(a[1]!) ? set : new CoreSetValue(set.Items.Add(a[1]), set.Members.Add(a[1]!))
+                    : new CoreSetValue(set.Items.Remove(a[1]), set.Members.Remove(a[1]!));
             case CoreOperation.MapGet:
                 return ((CoreMapValue)a[0]!).Values.TryGetValue(a[1]!, out object? found)
                     ? new CoreDataValue(primitive.Type.Name, BuiltInTypes.Some, [found])

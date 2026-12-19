@@ -15,6 +15,7 @@ internal sealed partial class FunctionLowerer
         CoreType sourceType = TypeOf(source);
         TextSpan at = source.Span;
         CoreExpression items;
+        CoreLocal? map = null;
         SyntaxNode place = Unwrap(source);
         if (sourceType.Kind == CoreTypeKind.List && place.Kind == SyntaxKind.NameExpression
             && _file.SymbolOf(place) is LocalSymbol or ParameterSymbol && !_file.SnapshotLoops.Contains(statement))
@@ -24,7 +25,14 @@ internal sealed partial class FunctionLowerer
         else
         {
             CoreExpression value = LowerValue(source, into);
-            CoreType listType = sourceType.Kind == CoreTypeKind.Set ? CoreType.ListOf(sourceType.Arguments[0]) : sourceType;
+            if (sourceType.Kind == CoreTypeKind.Map)
+            {
+                map = Temporary(sourceType, at);
+                into.Add(Set(map, value, at));
+                value = new CorePrimitive(CoreOperation.MapKeys, [new CoreRead(map, at)], CoreType.ListOf(sourceType.Arguments[0]), at);
+            }
+
+            CoreType listType = sourceType.Kind == CoreTypeKind.Map ? value.Type : sourceType.Kind == CoreTypeKind.Set ? CoreType.ListOf(sourceType.Arguments[0]) : sourceType;
             if (sourceType.Kind == CoreTypeKind.Set)
             {
                 value = new CorePrimitive(CoreOperation.SetItems, [value], listType, at);
@@ -46,6 +54,13 @@ internal sealed partial class FunctionLowerer
         if (value2 is not null)
         {
             body.Add(Set(value2, new CorePrimitive(CoreOperation.ListGet, [items, new CoreRead(index, at)], item, at), value2.Span));
+        }
+
+        if (map is not null && new ForSyntax(statement).Pair is { } pair && _file.SymbolOf(pair) is LocalSymbol second)
+        {
+            CoreLocal local = Declare(second, CoreLocalKind.LoopValue);
+            body.Add(Set(local, new CorePrimitive(CoreOperation.MapValue,
+                [new CoreRead(map, at), new CorePrimitive(CoreOperation.ListGet, [items, new CoreRead(index, at)], item, at)], local.Type, at), at));
         }
 
         _loops.Push(id);

@@ -220,7 +220,7 @@ assert        = "assert" expr ;
 while         = "while" expr block ;
 (* for x in xs goes through a list in order, or a set in the order its items first appeared in
    the list it was made from. The loop works on the list as it was when the loop started. *)
-for           = "for" ( NAME | "_" ) "in" ( range | expr ) block ;
+for           = "for" ( NAME | "_" | map_loop_binding ) "in" ( range | expr ) block ;
 mut_call      = "mut" postfix ;
 range         = bit_or ".." bit_or ;
 
@@ -284,3 +284,5 @@ pattern       = "_" | NAME | [ "-" ] INT | TEXT | "true" | "false"
      type than Int, Float, Text or Byte,
      use and modules, methods and properties of .NET objects, creating .NET objects,
      invariant / decreases, forall / exists, lemma, calc, refines, keeper, parallel, with, yield. *)
+
+map_loop_binding = "(" ( NAME | "_" ) "," ( NAME | "_" ) ")" ;

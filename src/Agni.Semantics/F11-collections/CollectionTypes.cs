@@ -8,6 +8,8 @@ public enum CollectionOperation
     None,
 
     ListPush,
+    SetAdd,
+    SetRemove,
 
     ListContains,
 
@@ -271,6 +273,8 @@ public static class CollectionTypes
 
         if (receiver.Kind == TypeKind.Set)
         {
+            methods.Add("add", Method("add", [("item", receiver.Element!)], AgniType.Nothing, CollectionOperation.SetAdd, changes: true));
+            methods.Add("remove", Method("remove", [("item", receiver.Element!)], AgniType.Nothing, CollectionOperation.SetRemove, changes: true));
             methods.Add("contains", Method("contains", [("item", receiver.Element!)], AgniType.Bool, CollectionOperation.SetContains, changes: false));
             return methods;
         }

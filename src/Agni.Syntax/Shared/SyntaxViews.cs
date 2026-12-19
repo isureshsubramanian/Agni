@@ -199,7 +199,9 @@ public readonly record struct ForSyntax
 
     public SyntaxNode Node { get; }
 
-    public SyntaxToken Name => (SyntaxToken)Node.Children[1];
+    public SyntaxToken Name => Node.Children[1] is SyntaxNode pair ? (SyntaxToken)pair.Children[1] : (SyntaxToken)Node.Children[1];
+
+    public SyntaxNode? Pair => Node.Children[1] as SyntaxNode;
 
     public SyntaxNode Source => SyntaxFacts.NodeAt(Node, 3);
 

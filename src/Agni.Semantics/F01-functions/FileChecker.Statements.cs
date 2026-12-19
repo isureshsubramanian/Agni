@@ -641,7 +641,9 @@ internal sealed partial class FileChecker
 
     private void CheckFor(SyntaxNode statement)
     {
-        SyntaxToken? nameToken = TreeReader.NameToken(statement);
+        var syntax = new ForSyntax(statement);
+        SyntaxToken? nameToken = syntax.Name.Kind == TokenKind.Name ? syntax.Name : null;
+        LocalSymbol? second = null;
         SyntaxNode? source = TreeReader.FirstExpression(statement);
         AgniType itemType = AgniType.Error;
         if (source is not null && IsBroken(source))
@@ -661,10 +663,34 @@ internal sealed partial class FileChecker
 
                 _types[range] = AgniType.Error;
                 itemType = AgniType.IntType;
+                if (syntax.Pair is { } rangePair)
+                {
+                    Report(DiagnosticCodes.CannotLoopOver, source.Span, "A key/value loop requires a map.");
+                    SyntaxToken secondName = (SyntaxToken)rangePair.Children[3];
+                    second = new LocalSymbol(TextOf(secondName), SymbolKind.LoopValue, AgniType.Error, statement, secondName.Span);
+                    _symbols[rangePair] = second;
+                }
             }
             else
             {
-                itemType = LoopItemType(source, CheckValue(source));
+                AgniType sourceType = CheckValue(source);
+                if (syntax.Pair is { } pair)
+                {
+                    SyntaxToken secondName = (SyntaxToken)pair.Children[3];
+                    if (sourceType.Kind != TypeKind.Map && !sourceType.IsError)
+                    {
+                        Report(DiagnosticCodes.CannotLoopOver, source.Span, "A key/value loop requires a map.");
+                    }
+
+                    itemType = sourceType.Kind == TypeKind.Map ? sourceType.Key! : AgniType.Error;
+                    second = new LocalSymbol(TextOf(secondName), SymbolKind.LoopValue,
+                        sourceType.Kind == TypeKind.Map ? sourceType.Element! : AgniType.Error, statement, secondName.Span);
+                    _symbols[pair] = second;
+                }
+                else
+                {
+                    itemType = LoopItemType(source, sourceType);
+                }
             }
         }
 
@@ -681,7 +707,7 @@ internal sealed partial class FileChecker
             _symbols[statement] = loopValue;
         }
 
-        CheckLoopBody(TreeReader.Block(statement), loopValue);
+        CheckLoopBody(TreeReader.Block(statement), loopValue, second);
         if (source is not null && !itemType.IsError)
         {
             NoteSnapshotLoop(statement, source, TreeReader.Block(statement));
@@ -712,7 +738,7 @@ internal sealed partial class FileChecker
         }
     }
 
-    private void CheckLoopBody(SyntaxNode? body, LocalSymbol? loopValue)
+    private void CheckLoopBody(SyntaxNode? body, LocalSymbol? loopValue, LocalSymbol? second = null)
     {
         if (body is null || body.Kind != SyntaxKind.Block || _body is null)
         {
@@ -724,6 +750,11 @@ internal sealed partial class FileChecker
         if (loopValue is not null)
         {
             DeclareLocal(loopValue);
+        }
+
+        if (second is not null)
+        {
+            DeclareLocal(second);
         }
 
         _body.LoopDepth++;

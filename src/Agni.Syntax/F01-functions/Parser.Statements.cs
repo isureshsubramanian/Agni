@@ -344,7 +344,18 @@ public sealed partial class Parser
 
     private SyntaxNode ParseFor()
     {
-        var children = new List<SyntaxElement> { Take(), ExpectNameOrUnderscore(), Expect(TokenKind.InKeyword), ParseCondition() };
+        var children = new List<SyntaxElement> { Take() };
+        if (Kind == TokenKind.OpenParen)
+        {
+            children.Add(new SyntaxNode(SyntaxKind.LetNameList, [Take(), ExpectNameOrUnderscore(), Expect(TokenKind.Comma), ExpectNameOrUnderscore(), Expect(TokenKind.CloseParen)]));
+        }
+        else
+        {
+            children.Add(ExpectNameOrUnderscore());
+        }
+
+        children.Add(Expect(TokenKind.InKeyword));
+        children.Add(ParseCondition());
         ParseLoopPromises(children);
         children.Add(ParseBlock());
         return new SyntaxNode(SyntaxKind.ForStatement, children);

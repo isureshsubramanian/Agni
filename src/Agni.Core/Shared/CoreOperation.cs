@@ -48,6 +48,9 @@ public enum CoreOperation
     ListGet,
     ListSlice,
     ListPush,
+    SetAdd,
+    SetRemove,
+    MapValue,
 
     MapMake,
     MapLength,

@@ -963,6 +963,8 @@ Range rules must not overflow or divide by zero. Put guards first in an and chai
 
 Sets print as `Set([1, 2])`, with distinct items in first-added order.
 
+Loop over a map with `for (key, value) in m` (keys in the order they were added; one name alone is refused). Change a set with `mut s.add(x)` and `mut s.remove(x)`; adding an item already there or removing a missing one changes nothing.
+
 List items can supply context for sibling empty lists and None, as in `[[], [9]]` and `[None, Some(1)]`.
 
 Agents never pass `--clear`; only people clear re-review flags after re-reading the promises.

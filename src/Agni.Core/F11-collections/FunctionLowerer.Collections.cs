@@ -90,6 +90,8 @@ internal sealed partial class FunctionLowerer
         CoreOperation operation = function.Collection switch
         {
             CollectionOperation.ListPush => CoreOperation.ListPush,
+            CollectionOperation.SetAdd => CoreOperation.SetAdd,
+            CollectionOperation.SetRemove => CoreOperation.SetRemove,
             CollectionOperation.ListSet => CoreOperation.ListSet,
             _ => CoreOperation.MapSet,
         };
