@@ -133,7 +133,8 @@ internal static class CliCheckBuildTests
         Check.Contains("'notes.txt' is not an Agni file: Agni files end in .agni.", wrong.Error);
         ProcessResult two = await kit.AgniAsync(cancellationToken, "fmt", "a.agni", "b.agni").ConfigureAwait(false);
         Check.Equal(2, two.ExitCode, "two files");
-        Check.Contains("'agni fmt' takes one file, but 2 were given.", two.Error);
+        Check.Contains("'agni fmt' takes one .agni file and nothing after it, but 'b.agni' came after 'a.agni'.", two.Error);
+        Check.Contains("Agni programs cannot read extra words yet.", two.Error);
         Check.SameItems(["notes.txt"], kit.FileNames(), "nothing written");
     }
 

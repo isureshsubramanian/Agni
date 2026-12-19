@@ -18,7 +18,8 @@ internal static class CodeGenOutputTests
         using CodeGenKit kit = CodeGenKit.Open("pdbmap");
         ProgramFiles files = await kit.CompileOrFailAsync(MappedSource, "pdbmap.agni", cancellationToken).ConfigureAwait(false);
         (string document, int[] lines, string[] locals) = ReadDebugInfo(files, "main");
-        Check.Equal("pdbmap.agni", document, "the source document named in the debug file");
+        Check.True(Path.IsPathFullyQualified(document), "the debug file records the full path (D-171); got " + document);
+        Check.Equal(Path.GetFullPath("pdbmap.agni"), document, "the source document named in the debug file");
         Check.SameItems([2, 3, 4, 5, 7, 8], lines, "lines with a sequence point in main");
         Check.SameItems(["a", "b"], locals, "local names in the debug file");
     }

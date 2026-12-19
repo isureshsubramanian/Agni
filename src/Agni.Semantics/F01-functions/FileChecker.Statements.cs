@@ -5,6 +5,8 @@ namespace Agni.Semantics;
 
 internal sealed partial class FileChecker
 {
+    private static readonly string CommentStart = new('/', 2);
+
     private SyntaxNode? _finalStatementOfValueFunction;
     private SyntaxNode? _currentBlock;
 
@@ -275,6 +277,12 @@ internal sealed partial class FileChecker
         bool ignored = kind == SymbolKind.LetValue && (nameToken is null || nameToken.IsMissing)
             && TreeReader.FirstTokenOf(statement, TokenKind.Underscore) is not null;
         AgniType valueType = value is null ? AgniType.Error : ignored ? CheckValueOrNothing(value) : CheckValue(value);
+        if (ignored && value is not null && valueType.Kind == TypeKind.Nothing)
+        {
+            ReportNothingIgnored(statement, value);
+            return;
+        }
+
         if (declared is not null && value is not null)
         {
             ExpectType(declared, valueType, value, $"'{(nameToken is null ? "this value" : TextOf(nameToken))}' is declared as {declared}");
@@ -419,7 +427,11 @@ internal sealed partial class FileChecker
         AgniType actual = expected.Kind == TypeKind.Nothing ? CheckValueOrNothing(value) : CheckValue(value);
         if (expected.Kind == TypeKind.Nothing)
         {
-            if (actual.Kind is not (TypeKind.Nothing or TypeKind.Error))
+            if (actual.Kind == TypeKind.Nothing)
+            {
+                ReportReturnOfNothing(statement, value);
+            }
+            else if (actual.Kind != TypeKind.Error)
             {
                 string owner = _body.IsTest ? "A test" : $"Function '{_body.Name}'";
                 Report(
@@ -432,6 +444,54 @@ internal sealed partial class FileChecker
         }
 
         ExpectType(expected, actual, value, $"Function '{_body.Name}' gives back {expected}");
+    }
+
+    private void ReportNothingIgnored(SyntaxNode statement, SyntaxNode value)
+    {
+        SyntaxNode inner = TreeReader.Unwrap(value);
+        string what = inner.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(inner, out Symbol? called)
+            ? $"'{called.Name}' gives nothing back"
+            : "This gives nothing back (Nothing)";
+        var removal = TextSpan.FromBounds(statement.Span.Start, value.Span.Start);
+        bool noComment = !_file.Text.AsSpan(removal.Start, removal.Length).Contains(CommentStart, StringComparison.Ordinal);
+        TextSpan underline = TreeReader.FirstTokenOf(statement, TokenKind.Equal) is { IsMissing: false } equal
+            ? TextSpan.FromBounds(statement.Span.Start, equal.Span.End)
+            : removal;
+        Report(
+            DiagnosticCodes.NothingToIgnore,
+            underline,
+            $"{what}, so there is no result to ignore with 'let _ = '. Call it on a line of its own.",
+            fixes: [new SuggestedFix("Remove 'let _ = '", [new TextEdit(Location(removal), string.Empty)], isMachineSafe: noComment)]);
+    }
+
+    private void ReportReturnOfNothing(SyntaxNode statement, SyntaxNode value)
+    {
+        SyntaxNode inner = TreeReader.Unwrap(value);
+        string owner = _body is { IsTest: true } ? "This test" : $"Function '{_body?.Name}'";
+        string what = inner.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(inner, out Symbol? called)
+            ? $"'{called.Name}' gives nothing back either"
+            : "this gives nothing back (Nothing)";
+        string text = _file.Text;
+        int lineStart = statement.Span.Start;
+        while (lineStart > 0 && text[lineStart - 1] != '\n')
+        {
+            lineStart--;
+        }
+
+        string indent = text[lineStart..statement.Span.Start];
+        bool startsLine = indent.All(c => c is ' ' or '\t');
+        int lineEnd = text.IndexOf('\n', value.Span.End);
+        string newLine = lineEnd > 0 && text[lineEnd - 1] == '\r' ? "\r\n" : "\n";
+        string valueText = text.Substring(value.Span.Start, value.Span.Length);
+        var fix = new SuggestedFix(
+            "Call it on its own line, then write 'return'",
+            [new TextEdit(Location(TextSpan.FromBounds(statement.Span.Start, value.Span.End)), $"{valueText}{newLine}{(startsLine ? indent : string.Empty)}return")],
+            isMachineSafe: startsLine);
+        Report(
+            DiagnosticCodes.NoValueToUse,
+            value.Span,
+            $"{owner} gives nothing back, and {what}, so there is no answer for 'return' to hand back. Call it on a line of its own, then write 'return' on the next line.",
+            fixes: [fix]);
     }
 
     private void CheckCondition(SyntaxNode? condition, string keyword)

@@ -13,14 +13,18 @@ internal static class SingleFileCommands
 {
     private static readonly UTF8Encoding Utf8NoMark = new(false);
 
+    public const string ExtraWordsRefused = "Agni programs cannot read extra words yet.";
+
+    public const string CheckOption = "--check";
+
     public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt";
 
     public static string? Detail(string name) => name switch
     {
         "check" => "Checks one file for errors and writes nothing. Promises are checked from feature F19.",
         "build" => "Writes name.dll, name.pdb, name.runtimeconfig.json and Agni.Runtime.dll into a bin folder next to the file. Nothing is written when the file has errors.",
-        "run" => "Builds into a temporary folder and runs the program; words after the file go to the program. The exit code is the program's own: 0, the number main gives back, or 70 when Agni stopped the program. Ctrl+C gives 130.",
-        "fmt" => "Rewrites the file in the one standard layout. A file with syntax errors is left as it is.",
+        "run" => "Builds into a temporary folder and runs the program. Nothing may follow the file name, because Agni programs cannot read extra words yet. The exit code is the program's own: 0, the number main gives back, or 70 when Agni stopped the program. Ctrl+C gives 130.",
+        "fmt" => "Rewrites the file in the one standard layout. A file with syntax errors is left as it is. With --check nothing is changed: it gives 0 when the file is already in the standard layout and 1 when it is not.",
         _ => null,
     };
 
@@ -35,12 +39,13 @@ internal static class SingleFileCommands
             return problems;
         }
 
-        if (command != "run" && operands.Count > 1)
+        string path = operands[0];
+        if (operands.Count > 1)
         {
-            problems.Add(string.Create(CultureInfo.InvariantCulture, $"'agni {command}' takes one file, but {operands.Count} were given."));
+            string extra = string.Join(' ', operands.Skip(1).Select(word => $"'{word}'"));
+            problems.Add($"'agni {command}' takes one .agni file and nothing after it, but {extra} came after '{path}'. {ExtraWordsRefused}");
         }
 
-        string path = operands[0];
         if (!path.EndsWith(".agni", StringComparison.Ordinal))
         {
             problems.Add($"'{path}' is not an Agni file: Agni files end in .agni.");
@@ -85,7 +90,8 @@ internal static class SingleFileCommands
         {
             "check" => await CheckAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             "build" => await BuildAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
-            "run" => await RunAsync(source, [.. input.Operands.Skip(1)], input.Json, output, error, cancellationToken).ConfigureAwait(false),
+            "run" => await RunAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
+            _ when input.Options.ContainsKey(CheckOption) => await FormatCheckAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             _ => await FormatAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
         };
     }
@@ -143,7 +149,6 @@ internal static class SingleFileCommands
 
     private static async Task<int> RunAsync(
         SourceInput source,
-        IReadOnlyList<string> arguments,
         bool json,
         TextWriter output,
         TextWriter error,
@@ -162,12 +167,12 @@ internal static class SingleFileCommands
             if (!json)
             {
                 await WriteDiagnosticsAsync(error, result.Diagnostics, result.Problems, cancellationToken).ConfigureAwait(false);
-                return await ProgramRunner.RunAsync(dotnet, result.Files!.ProgramPath, arguments, output, error, cancellationToken).ConfigureAwait(false);
+                return await ProgramRunner.RunAsync(dotnet, result.Files!.ProgramPath, [], output, error, cancellationToken).ConfigureAwait(false);
             }
 
             using var programOutput = new StringWriter(CultureInfo.InvariantCulture);
             using var programError = new StringWriter(CultureInfo.InvariantCulture);
-            int code = await ProgramRunner.RunAsync(dotnet, result.Files!.ProgramPath, arguments, programOutput, programError, cancellationToken)
+            int code = await ProgramRunner.RunAsync(dotnet, result.Files!.ProgramPath, [], programOutput, programError, cancellationToken)
                 .ConfigureAwait(false);
             await WriteJsonAsync(output, "run", source.Path, "ran", code, result.Diagnostics, result.Problems, w =>
             {
@@ -219,6 +224,27 @@ internal static class SingleFileCommands
         return ExitCodes.Success;
     }
 
+    private static async Task<int> FormatCheckAsync(SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        FormatResult result = Formatter.FormatText(source.Text, source.Path);
+        bool inLayout = result.IsFormatted && !source.HasByteOrderMark && string.Equals(result.Text, source.Text, StringComparison.Ordinal);
+        int code = inLayout ? ExitCodes.Success : ExitCodes.Failures;
+        string status = !result.IsFormatted ? "not-formatted" : inLayout ? "unchanged" : "needs-formatting";
+        if (json)
+        {
+            await WriteFormatJsonAsync(output, source.Path, status, false, code, result.IsFormatted ? null : result.Reason, cancellationToken).ConfigureAwait(false);
+            return code;
+        }
+
+        string message = !result.IsFormatted
+            ? $"{source.Path} could not be checked. {result.Reason}"
+            : inLayout
+                ? $"{source.Path} is already in the standard layout."
+                : $"{source.Path} is not in the standard layout. Run 'agni fmt {source.Path}' to rewrite it.";
+        await (inLayout ? output : error).WriteLineAsync(message.AsMemory(), cancellationToken).ConfigureAwait(false);
+        return code;
+    }
+
     private static async Task<CompileResult> CompileAsync(SourceInput source, string folder, CancellationToken cancellationToken)
     {
         string root = DotnetHost.Root() ?? string.Empty;
@@ -241,7 +267,8 @@ internal static class SingleFileCommands
     {
         if (json)
         {
-            await WriteJsonAsync(output, command, path, "errors", ExitCodes.Failures, result.Diagnostics, result.Problems, _ => { }, cancellationToken)
+            string status = command == "run" ? "not-built" : "errors";
+            await WriteJsonAsync(output, command, path, status, ExitCodes.Failures, result.Diagnostics, result.Problems, _ => { }, cancellationToken)
                 .ConfigureAwait(false);
         }
         else

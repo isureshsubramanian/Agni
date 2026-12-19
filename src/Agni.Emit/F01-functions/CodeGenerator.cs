@@ -45,7 +45,7 @@ public static class CodeGenerator
         }
 
         var writer = new ProgramWriter(catalog, profile, programName, new Version(1, 0, 0, 0));
-        SourceDocument document = writer.AddDocument(program.Source.Path, program.Source.Text);
+        SourceDocument document = writer.AddDocument(Path.GetFullPath(program.Source.Path), program.Source.Text);
         ClassWriter type = writer.DefineStaticClass(string.Empty, programName);
         var methods = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
         foreach (CoreFunction function in program.Functions)

@@ -26,7 +26,7 @@ public static class CommandCatalog
     [
         new("new", "create a new Agni project", "F02", [], "<name>"),
         new("build", "compile a project", "F02", [], "[path]"),
-        new("run", "build and run a program", "F02", [], "<file.agni> [arguments]"),
+        new("run", "build and run a program", "F02", [], "<file.agni>"),
         new("test", "run the tests of a project", "F03",
             [
                 new("--feature", "<id>", "run only the tests of one feature"),
@@ -34,7 +34,8 @@ public static class CommandCatalog
                 new("--generated", null, "run the generated tests"),
             ],
             "[name filter]"),
-        new("fmt", "format source files", "F02", [], "[path]"),
+        new("fmt", "format source files", "F02",
+            [new("--check", null, "change nothing; fail when a file is not in the standard layout")], "[path]"),
         new("check", "check the code and its promises", "F19", [], "[path]"),
         new("verify", "prove the promises of the code", "F19",
             [new("--bounded", "<n>", "check by trying all cases up to size n")], "[path]"),

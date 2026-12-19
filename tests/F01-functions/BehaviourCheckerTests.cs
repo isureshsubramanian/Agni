@@ -56,7 +56,7 @@ internal static class BehaviourCheckerTests
     private static async Task Calls_that_give_nothing_still_stand_alone(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        string source = Say + "fn twice() {\n    say()\n    (say())\n    return say()\n}\n\nfn main() {\n    let _ = say()\n    twice()\n    print(\"done\")\n}\n";
+        string source = Say + "fn twice() {\n    say()\n    (say())\n    say()\n    return\n}\n\nfn main() {\n    say()\n    twice()\n    print(\"done\")\n}\n";
         CheckedFile file = CheckText(source);
         Accepted(file);
         CoreProgram program = CoreLowering.Lower(file);

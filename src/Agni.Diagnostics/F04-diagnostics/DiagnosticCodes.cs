@@ -320,7 +320,15 @@ public static class DiagnosticCodes
         "No value to use",
         "A function that has no '-> Type', such as 'print', gives nothing back, so there is no result to store, "
         + "pass on, compare or insert into a text. 'let x = print(\"a\")' is therefore an error. Call such a "
-        + "function on a line of its own, as in 'print(\"a\")'.");
+        + "function on a line of its own, as in 'print(\"a\")'. The same holds for 'return say_hello()' in a function "
+        + "that gives nothing back: the fix calls 'say_hello()' on its own line and writes 'return' on the next.");
+
+    public static readonly DiagnosticCodeInfo NothingToIgnore = new(
+        "AGNI2023",
+        "Nothing to ignore",
+        "'let _ = ' throws away a result on purpose. A function that has no '-> Type', such as 'print', gives no "
+        + "result, so there is nothing to throw away, and writing 'let _ = ' in front suggests it was thought to "
+        + "give one. Call such a function on a line of its own; the fix removes 'let _ = '.");
 
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
@@ -374,6 +382,7 @@ public static class DiagnosticCodes
         TestNameUsedTwice,
         UnderscoreNotAName,
         NoValueToUse,
+        NothingToIgnore,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)
