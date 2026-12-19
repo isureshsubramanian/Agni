@@ -3,4 +3,3 @@ step: 3
 goal: (<= 0 x)
 assumption: (<= 0 x)
 assumption: (<= x 65536)
-pending: cases

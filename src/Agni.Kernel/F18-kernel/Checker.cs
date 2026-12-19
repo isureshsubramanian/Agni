@@ -27,6 +27,8 @@ internal sealed class Checker
 
     private long linWork;
 
+    private long polyWork;
+
     public Checker(int budget)
     {
         this.budget = budget;
@@ -412,6 +414,9 @@ internal sealed class Checker
 
                 return c;
             }
+
+            case "bits" or "mask" or "field" or "shift" or "eval" or "cases":
+                return BitRules.Apply(rule, reader, Fact, ref polyWork);
 
             default:
                 throw new Refusal($"'{rule}' is not a rule of the kernel");

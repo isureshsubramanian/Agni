@@ -1,4 +1,3 @@
 verdict: refused
 step: 2
 goal: (and (implies (and (<= -36028797018963968 x) (<= x 36028797018963968)) (= (shl x 8) (* 256 x))) (and (<= -9223372036854775808 (shl x 8)) (<= (shl x 8) 9223372036854775807)))
-pending: shift

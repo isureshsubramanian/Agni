@@ -3,4 +3,3 @@ step: 3
 goal: (<= (f h) (f h))
 assumption: (<= 0 h)
 assumption: (<= h 255)
-pending: cases

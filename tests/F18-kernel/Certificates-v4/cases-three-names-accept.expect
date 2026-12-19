@@ -7,4 +7,3 @@ assumption: (<= 0 y)
 assumption: (<= y 15)
 assumption: (<= 0 z)
 assumption: (<= z 15)
-pending: cases
