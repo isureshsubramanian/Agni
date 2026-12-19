@@ -89,25 +89,25 @@ internal sealed partial class FileChecker
 
     private void CheckRuleStopsOnce(RangeTypeSymbol range)
     {
-        var stops = new List<(TextSpan Span, string Reason, string? Guard)>();
+        var stops = new List<(TextSpan Span, string Reason, string? Instead, string? Guard)>();
         CheckRuleStops(range.Rule, range, [], (operation, guard) =>
-            stops.Add((operation.Span, operation.Kind is TokenKind.LessLess or TokenKind.GreaterGreater ? "use an out-of-range shift count" : "overflow or divide by zero", guard)));
+            stops.Add((operation.Span, operation.Kind is TokenKind.LessLess or TokenKind.GreaterGreater ? "use a shift count outside 0 to 63 and stop the program" : "overflow or divide by zero and stop the program", null, guard)));
         foreach (SyntaxNode node in range.Rule.DescendantNodesAndSelf())
         {
-            string? reason = node.Kind switch
+            (string Reason, string Instead)? found = node.Kind switch
             {
-                SyntaxKind.IndexExpression => "go past the end of a list or miss a key when indexing or slicing; use .get(i)",
-                SyntaxKind.QuantifierExpression => "take too long in a forall or exists, which a rule cannot use",
+                SyntaxKind.IndexExpression => ("go past the end of a list or miss a key when indexing or slicing, and stop the program", "read the item with .get(i), which gives an absent value instead of stopping"),
+                SyntaxKind.QuantifierExpression => ("run for a very long time in a forall or exists, which a rule cannot use", "write the rule without forall or exists"),
                 SyntaxKind.CallExpression when _symbols.TryGetValue(node, out Symbol? symbol) && ReferenceEquals(symbol, BuiltIns.Round)
-                    => "overflow when rounding a Float to Int",
+                    => ("overflow when rounding a Float to Int and stop the program", "check that the Float is in range earlier in the rule, joined with 'and'"),
                 SyntaxKind.CallExpression when _symbols.TryGetValue(node, out Symbol? symbol) && ReferenceEquals(symbol, BuiltIns.Unwrap)
-                    => "find no value in .unwrap(); handle the absent value instead",
+                    => ("find no value in .unwrap() and stop the program", "handle the absent value instead of calling .unwrap()"),
                 _ => null,
             };
-            if (reason is not null)
+            if (found is { } stop)
             {
                 TextSpan span = node.Kind == SyntaxKind.IndexExpression && node.ChildToken(TokenKind.OpenBracket) is { } open ? open.Span : node.Span;
-                stops.Add((span, reason, null));
+                stops.Add((span, stop.Reason, stop.Instead, null));
             }
         }
 
@@ -119,12 +119,14 @@ internal sealed partial class FileChecker
         stops.Sort((a, b) => a.Span.Start.CompareTo(b.Span.Start));
         string[] guards = [.. stops.Select(s => s.Guard).OfType<string>().Distinct(StringComparer.Ordinal)];
         string[] reasons = [.. stops.Select(s => s.Reason).Distinct(StringComparer.Ordinal)];
-        string where = stops.Count == 1 ? "This operation" : $"This rule could stop the program in {stops.Count} places. The first operation";
+        string[] insteads = [.. stops.Select(s => s.Instead).OfType<string>().Distinct(StringComparer.Ordinal)];
+        string where = stops.Count == 1 ? $"This operation in the rule of {range.Name} could" : $"The rule of {range.Name} could stop the program in {stops.Count} places (the first is marked): it could";
         string ways = string.Join("; or ", reasons);
         string guardText = string.Join(" and ", guards);
+        string instead = insteads.Length > 0 ? "; " + string.Join("; ", insteads) : "";
         string message = guards.Length > 0
-            ? $"{where} in the rule of {range.Name} could {ways} and stop the program. Add an earlier guard, as in '{guardText} and ({range.RuleText})'."
-            : $"{where} in the rule of {range.Name} could {ways} and stop the program.";
+            ? $"{where} {ways}{instead}. Add an earlier guard, as in '{guardText} and ({range.RuleText})'."
+            : $"{where} {ways}{instead}.";
         IReadOnlyList<SuggestedFix>? fixes = guards.Length > 0
             ? [new SuggestedFix("Add a guard before the rule", [new TextEdit(Location(range.Rule.Span), $"{guardText} and ({range.RuleText})")], isMachineSafe: false)]
             : null;

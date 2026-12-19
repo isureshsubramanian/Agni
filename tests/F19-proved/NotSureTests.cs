@@ -117,4 +117,16 @@ internal static class NotSureTests
         VerificationReport report = Verify("fn pay(n: Int) -> Int\n    requires n > 0\n{\n    return n\n}\n", cancellationToken);
         NotSure(report, "pay", "requires n > 0", "nothing in this file calls");
     }
+
+    [Test]
+    private static async Task A_result_from_a_function_value_names_the_function_value(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = Verify(
+            "fn apply_once(f: fn(Int) -> Int, x: Int) -> Int\n    ensures result >= 0\n{\n    return f(x)\n}\n",
+            cancellationToken);
+        NotSure(report, "apply_once", "ensures result >= 0", "a call through a function value returns");
+        PromiseVerdict verdict = Promise(report, "apply_once", "ensures result >= 0");
+        Check.True(!verdict.Reason.Contains("decimals or text", StringComparison.Ordinal), "the reason is not about decimals or text:\n" + verdict.Reason);
+    }
 }

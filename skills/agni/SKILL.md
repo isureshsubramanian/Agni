@@ -855,6 +855,9 @@ same program gives the same bytes on Windows, macOS and Linux.
   the loop starts and stays true each time round. `--bounded n` gives `Bounded` with the bound
   (`"verdict": "Bounded", "bound": 8` in `--json`); when every loop is shown to stop within n
   rounds the promise is `Proved` instead. `Bounded` is not `Proved`: your target is always `Proved`.
+- A `not sure` line under a `requires` names the call the prover could not check, such as
+  `the call on line 8, column 13 in main: the prover found a case it could not rule out`: it could
+  not show that this call meets the `requires`. Look at what that caller knows about its arguments.
 - Add `--json` to any command for one machine-readable answer. Its `"status"` tells what happened:
   - `check`: `checked` or `errors`
   - `run`: `ran` (the program's printed lines are in `"output"` and `"error"`), or `not-built`
@@ -871,6 +874,22 @@ same program gives the same bytes on Windows, macOS and Linux.
   often a suggested fix. In `--json` the fixes are exact text edits. A fix marked
   **machine-safe** can be applied as it is; read any other fix before applying it.
 
+### Verdict words
+
+From lowest to highest: Guarded, Tested, Bounded, Proved. Broken and the reasons are notes.
+
+| Word | Meaning | What to do |
+|---|---|---|
+| `Proved` | `agni verify` showed it holds for every input that meets the `requires` lines | nothing: this is the target |
+| `Broken` | Agni found inputs that break it, ran them and saw the stop; the inputs are shown under it | fix the code or tighten a `requires`; never weaken the promise to pass |
+| `Bounded 8` | only with `--bounded 8`: nothing breaks it while each loop runs at most 8 times and calls go at most 8 deep; beyond that it is not proved | add `invariant` and `decreases` lines until it is `Proved` |
+| `not sure` | the prover could not decide; the line below gives the reason | do what the reason says (an `invariant`, a `decreases`, a bound in a `requires`); if it names a limit listed under "What `agni verify` cannot prove yet", leave it |
+| `no caller yet` | a `requires` that nothing in the file calls, so no call was checked against it | nothing; calls are checked once they exist |
+| `Tested` | `agni test --generated` made up inputs and none broke it; not a proof | aim for `Proved` |
+| `Guarded` | not proved, only checked each time the program runs (a broken one stops it); the lowest level, named in `AGNI3043` | aim for `Proved`; the run-time check stays |
+
+Every promise and arithmetic check that is not `Proved` keeps its run-time check.
+
 ### The approval lock
 
 People approve promises; you do not. When `name.baseline.json` sits next to `name.agni`, it is
@@ -881,6 +900,14 @@ lower verdict (`AGNI3043`), a new `foreign` binding (`AGNI3044`), more taken on 
 function do not count. Never write, edit or delete a baseline file: put the approved promise
 back, or stop and ask a person to approve the new sheet. `agni contracts name.agni --approve`
 writes the baseline and lists what changed; it is the person's approval, so never run it. Only people approve. A new `foreign` binding is reported as `AGNI3044` alone.
+
+Changing one function can lower the verdict of another. If `pay` calls `account.withdraw(fee)`
+and its `requires fee > 0` becomes `requires fee >= 0`, the call can now pass `0`, so the
+untouched `requires amount > 0 and amount <= balance` of `withdraw` is no longer Proved. `agni
+check` then reports both: `AGNI3040` at the changed line of `pay`, and `AGNI3043` at the line of
+`withdraw` ("is now Guarded, but a person approved it as Proved"). `agni verify` shows which call
+breaks it (`Broken: fails when run as pay with account = Account(balance: 0), fee = 0` on the
+contract sheet). Put the old promise back, or fix the caller; a person approves anything lower.
 
 A person may list functions as important in the baseline (`"important": ["withdraw"]`). An
 important function needs two different names recorded by people with `--approve --by <name>`;
@@ -988,9 +1015,10 @@ and never edit or delete an approved example; make the code give the approved re
 Each item below was seen with the tool. None of them breaks the program: an unproved promise or
 arithmetic check is still checked every time the program runs.
 
-- **`a * b` of two unknown values** stays `not sure`, with "needs non-linear arithmetic, which
-  comes with F24", even when both have `requires` bounds
-  (`requires a >= 0 and a <= 1000`). The run-time check stays, so a real overflow still stops the
+- **`a * b` of two unknown values** stays `not sure`, with "it multiplies two values that are
+  both unknown; proofs about that need non-linear arithmetic, which comes with F24", even when both
+  have `requires` bounds (`requires a >= 0 and a <= 1000`) and even when both are range-typed
+  values (`p * q` with `p: Percent, q: Percent`). The run-time check stays, so a real overflow still stops the
   program (`whole-number overflow in 5000000000 * 5000000000`). Multiplying by a written number
   (`n * 2`, `1000 * n`) is fine. Keep the inputs small enough that the product fits and accept
   `not sure` for that line.
@@ -999,6 +1027,20 @@ arithmetic check is still checked every time the program runs.
   `decreases n` (see `sum_to.agni`); without the upper-bound `ensures` the `+` is `not sure`. In a
   loop, say what stays true with `invariant`; a loop without one leaves its `+` and the promises
   that depend on it `not sure`.
+- **A range type's rule is a fact for the prover.** Inside `fn f(p: Percent)` with `type Percent =
+  Int where value >= 0 and value <= 100`, `p + 1 <= 101` and `p * 10 <= 1000` are Proved with no
+  `requires`. Only a product of two unknown values (above) still needs F24.
+- **A `requires forall` checked at a call with a written list of two or more items**, such as
+  `total([120, 250, 75])`, is `not sure` ("the call on line ... in main: the prover found a case it
+  could not rule out"): the prover does not yet check each item of a written list against a
+  `forall`. A written list of zero or one item, and `xs.length` of any written list, are Proved.
+  Accept the `not sure`; the `requires` is still checked when the program runs (see
+  `sum_list.agni`).
+- **A promise that depends on what a function value returns** (`return f(x)` for a parameter
+  `f: fn(Int) -> Int`) is `not sure`: "it depends on what a call through a function value returns,
+  and the prover cannot see which function will be passed". A function that calls a function value
+  may not finish, so its other promises are `not sure` too. Calling one inside a promise is refused
+  (`AGNI2800`).
 - **A `requires` shows `not sure`** with "it is called from a promise or through a function value,
   and those calls are not checked against it yet" when a promise calls the function. Its calls
   from other functions and from `test` blocks are still checked. The `requires` is still
@@ -1007,9 +1049,14 @@ arithmetic check is still checked every time the program runs.
 - **Maps** are not followed: a promise about a map, or about items of a list that are not whole
   numbers, is `not sure` ("which the prover does not follow yet"). Write the promise on a whole
   number you compute from it.
+- **Maps and loops, the exact words:** "it depends on maps, or on items of a list or set that are
+  not whole numbers, which the prover does not follow yet"; "it depends on a value changed inside a
+  loop that has no invariant line; say what stays true with 'invariant'".
 - **`Float` and `Text`**: a promise or arithmetic check that depends on a `Float` or a `Text` is
-  `not sure` ("decimals or text, which the prover handles from F25"). `.length` and other `.`
-  fields on a value inside a promise are refused (`AGNI1108`).
+  `not sure` ("it depends on decimals or text, which the prover handles from F25"). Promises may
+  read `xs.length`, `m.length`, `s.length`, `xs[i]`, `xs[a..b]`, `.contains(...)`, `.get(...)` and a
+  record's fields (`account.balance`). `.length` of a `Text` is refused everywhere, in promises and
+  in code (`AGNI1108`).
 
 ## Not available yet
 
@@ -1077,6 +1124,7 @@ tests pass `agni test`, and all are in the standard layout.
 | `promises.agni` | `requires`, `ensures`, `result`, `old(...)`, and a broken promise stopping the program |
 | `largest.agni` | a `while` loop with `invariant` and `decreases`, `forall` and `exists` in promises, proved by `agni verify` |
 | `sum_to.agni` | a function that calls itself with `decreases`; an upper-bound `ensures` makes every promise and arithmetic check Proved |
+| `sum_list.agni` | adding up a list: item bounds in `requires forall`, `invariant sum <= 100000 * i`, every `+` Proved; a record `mut fn` with `old(...)` called through a `mut` parameter |
 | `quantities.agni` | a range type, its rule checked inside the program, and `Quantity.from` turning outside text into a `Result` |
 | `shopping.agni` | lists, maps, sets, `[i]`, `[a..b]`, `.push`, `.set`, `.get`, `.contains`, `for` over a list, `==` and printing a list, a generic function that takes a function value |
 

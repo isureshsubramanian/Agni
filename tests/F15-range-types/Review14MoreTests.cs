@@ -19,6 +19,18 @@ internal static class Review14MoreTests
     }
 
     [Test]
+    private static async Task A_rule_that_could_stop_says_what_goes_wrong_and_what_to_write_instead(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        cancellationToken.ThrowIfCancellationRequested();
+        Diagnostic loop = OnlyError("type Wide = Int where value >= 0 and forall i in 0..value: i >= 0\n", DiagnosticCodes.RangeRuleMayStop);
+        Check.Equal("This operation in the rule of Wide could run for a very long time in a forall or exists, which a rule cannot use; write the rule without forall or exists.", loop.Message);
+        Diagnostic unwrap = OnlyError("type Some9 = Int where Some(value).unwrap() > 0\n", DiagnosticCodes.RangeRuleMayStop);
+        Check.Equal("This operation in the rule of Some9 could find no value in .unwrap() and stop the program; handle the absent value instead of calling .unwrap().", unwrap.Message);
+        Check.True(!loop.Message.Contains("and stop the program.", StringComparison.Ordinal), "a rule that cannot finish is not said to stop:\n" + loop.Message);
+    }
+
+    [Test]
     private static async Task A_rule_that_could_stop_in_several_ways_gets_one_error_listing_each(CancellationToken cancellationToken)
     {
         await Task.Yield();

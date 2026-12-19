@@ -222,6 +222,9 @@ internal sealed partial class Walker
                 return Fresh(primitive.Type, "collection", path, 0);
             case CoreOperation.Print:
                 return NothingSym.Value;
+            case CoreOperation.CallValue:
+                path.Note(Limits.FunctionValue);
+                return Fresh(primitive.Type, "value", path, 0);
             default:
                 path.Note(Limits.DecimalsAndText);
                 return Fresh(primitive.Type, "value", path, 0);

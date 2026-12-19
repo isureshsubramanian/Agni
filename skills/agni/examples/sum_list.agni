@@ -1,0 +1,47 @@
+// Adding up a list. The requires line bounds every item and the invariant bounds the sum so far,
+// so agni verify proves that no '+' can overflow. The call with a written list in main stays
+// not sure for the forall until the prover checks each written item; it is checked as it runs.
+fn total(prices: List<Int>) -> Int
+    requires forall p in prices: p >= 0 and p <= 100000
+    ensures result >= 0 and result <= 100000 * prices.length
+{
+    var sum = 0
+    var i = 0
+    while i < prices.length
+        invariant 0 <= i and i <= prices.length
+        invariant sum >= 0 and sum <= 100000 * i
+        decreases prices.length - i
+    {
+        sum += prices[i]
+        i += 1
+    }
+    return sum
+}
+
+// A record's mut fn promises what it does to its field with old(...); pay calls it through a
+// mut parameter and promises the same about the account it was given.
+record Account {
+    balance: Int
+
+    mut fn withdraw(amount: Int)
+        requires amount > 0 and amount <= balance
+        ensures balance == old(balance) - amount
+    {
+        balance -= amount
+    }
+}
+
+fn pay(mut account: Account, fee: Int)
+    requires fee > 0 and fee <= account.balance
+    ensures account.balance == old(account.balance) - fee
+{
+    mut account.withdraw(fee)
+}
+
+fn main() {
+    print("{total([120, 250, 75])}")
+    print("{total([])}")
+    var account = Account(balance: 500)
+    pay(mut account, 120)
+    print("{account.balance}")
+}

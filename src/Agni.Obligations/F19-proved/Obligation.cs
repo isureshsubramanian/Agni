@@ -48,6 +48,8 @@ public static class Limits
 
     public const string DecimalsAndText = "it depends on decimals or text, which the prover handles from F25";
 
+    public const string FunctionValue = "it depends on what a call through a function value returns, and the prover cannot see which function will be passed, so it knows nothing about the result (such a call may also not finish, D-273)";
+
     public const string Collections = "it depends on maps, or on items of a list or set that are not whole numbers, which the prover does not follow yet";
 
     public const string Division = "it divides by a value that is not a fixed number, which the prover cannot follow yet";
