@@ -37,6 +37,7 @@ public static class BoundedVerifier
         var summaries = new List<FunctionSummary>();
         var cutoffs = new List<(string Function, Obligation Cutoff)>();
         var tallies = new Dictionary<string, BoundedTally>(StringComparer.Ordinal);
+        var trusts = new List<ProofTrust>();
         foreach (CoreFunction function in program.Functions)
         {
             if (CoreWalk.IsPromiseHelper(function.Name) || CoreDataNames.IsHelper(function.Name))
@@ -63,12 +64,13 @@ public static class BoundedVerifier
 
             obligations.AddRange(walker.Found.Select(o => o with { Inputs = walker.Inputs }));
             cutoffs.AddRange(walker.Cutoffs.Select(c => (function.Name, c)));
+            trusts.AddRange(walker.Trusts);
             tallies[function.Name] = tally;
             summaries.Add(new FunctionSummary(function.Name, null, null));
         }
 
-        List<FunctionSummary> tests = ObligationGenerator.TestCallers(program, facts, obligations);
-        VerificationReport report = Verifier.ProveAll(program, new ObligationSet(obligations, summaries) { Tests = tests }, ProofEffort.Full, cancellationToken, progress);
+        List<FunctionSummary> tests = ObligationGenerator.TestCallers(program, facts, obligations, trusts);
+        VerificationReport report = Verifier.ProveAll(program, new ObligationSet(obligations, summaries) { Tests = tests, Trusts = trusts }, ProofEffort.Full, cancellationToken, progress);
         var loopsLeft = new HashSet<string>(StringComparer.Ordinal);
         var tried = new Dictionary<string, bool>(StringComparer.Ordinal);
         foreach ((string name, Obligation cutoff) in cutoffs)

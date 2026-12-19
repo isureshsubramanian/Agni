@@ -45,6 +45,15 @@ public sealed record FunctionSummary(string Name, string? MayNotFinish, string? 
 public sealed record ObligationSet(IReadOnlyList<Obligation> Obligations, IReadOnlyList<FunctionSummary> Functions)
 {
     public IReadOnlyList<FunctionSummary> Tests { get; init; } = [];
+
+    public IReadOnlyList<ProofTrust> Trusts { get; init; } = [];
+}
+
+public sealed record ProofTrust(string Function, CoreProof? Step, string Callee)
+{
+    public bool Same(ProofTrust other) =>
+        other is not null && string.Equals(Function, other.Function, StringComparison.Ordinal) && ReferenceEquals(Step, other.Step)
+        && string.Equals(Callee, other.Callee, StringComparison.Ordinal);
 }
 
 public static class Limits

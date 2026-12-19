@@ -17,6 +17,7 @@ public static class ObligationGenerator
         var facts = new ProgramFacts(program);
         var obligations = new List<Obligation>();
         var functions = new List<FunctionSummary>();
+        var trusts = new List<ProofTrust>();
         foreach (CoreFunction function in program.Functions)
         {
             if (CoreWalk.IsPromiseHelper(function.Name) || CoreDataNames.IsHelper(function.Name))
@@ -29,6 +30,7 @@ public static class ObligationGenerator
             if (walker.Walk())
             {
                 obligations.AddRange(walker.Found.Select(o => o with { Inputs = walker.Inputs }));
+                trusts.AddRange(walker.Trusts);
                 functions.Add(new FunctionSummary(function.Name, mayNotFinish, null));
             }
             else
@@ -37,11 +39,11 @@ public static class ObligationGenerator
             }
         }
 
-        List<FunctionSummary> tests = TestCallers(program, facts, obligations);
-        return new ObligationSet(obligations, functions) { Tests = tests };
+        List<FunctionSummary> tests = TestCallers(program, facts, obligations, trusts);
+        return new ObligationSet(obligations, functions) { Tests = tests, Trusts = trusts };
     }
 
-    internal static List<FunctionSummary> TestCallers(CoreProgram program, ProgramFacts facts, List<Obligation> obligations)
+    internal static List<FunctionSummary> TestCallers(CoreProgram program, ProgramFacts facts, List<Obligation> obligations, List<ProofTrust> trusts)
     {
         var tests = new List<FunctionSummary>();
         foreach (CoreFunction test in program.Tests)
@@ -51,6 +53,7 @@ public static class ObligationGenerator
             {
                 string caller = "test \"" + test.Name + "\"";
                 obligations.AddRange(walker.Found.Where(static o => o.Kind is ObligationKind.Requires or ObligationKind.ProofStep).Select(o => o with { Function = caller, Test = test.Name }));
+                trusts.AddRange(walker.Trusts.Select(t => t with { Function = caller }));
                 tests.Add(new FunctionSummary(test.Name, null, null));
             }
             else
@@ -136,7 +139,7 @@ internal sealed partial class Walker
             var arguments = new List<Sym>();
             foreach (CoreLocal parameter in function.Parameters)
             {
-                Sym value = FreshReal(parameter.Type, parameter.RangeType, parameter.Name, path);
+                Sym value = function.IsLemma ? LemmaInput(parameter, path) : FreshReal(parameter.Type, parameter.RangeType, parameter.Name, path);
                 path.Locals = path.Locals.SetItem(parameter.Index, value);
                 arguments.Add(value);
             }
@@ -341,6 +344,11 @@ internal sealed partial class Walker
             });
         }
 
+        if (Proving(path) && check.Kind != CoreCheckKind.Ensures)
+        {
+            return;
+        }
+
         path.Assume(condition);
     }
 
@@ -401,7 +409,11 @@ internal sealed partial class Walker
             case CoreTypeKind.IntType:
             {
                 Term term = Term.Name(names.Fresh(hint));
-                path.Assume(Ranges.Int(term));
+                if (!Proving(path))
+                {
+                    path.Assume(Ranges.Int(term));
+                }
+
                 return new IntSym(term);
             }
 

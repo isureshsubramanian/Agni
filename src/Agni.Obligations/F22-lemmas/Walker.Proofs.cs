@@ -20,6 +20,8 @@ internal sealed partial class Walker
 
     private int unfolds;
 
+    public List<ProofTrust> Trusts { get; } = [];
+
     private bool Proving(PathState path) => function.IsLemma || path.Proving.Count > 0;
 
     private Continuation StartProof(CoreProof proof, PathState path, Continuation next)
@@ -68,12 +70,52 @@ internal sealed partial class Walker
 
         for (int i = 0; i < Cutoffs.Count; i++)
         {
-            Cutoffs[i] = WithoutMarkers(Cutoffs[i]);
+            Cutoffs[i] = WithoutProofFacts(Cutoffs[i]);
         }
 
         for (int i = 0; i < HintGoals.Count; i++)
         {
-            HintGoals[i] = HintGoals[i] with { Obligation = WithoutMarkers(HintGoals[i].Obligation) };
+            HintGoals[i] = HintGoals[i] with { Obligation = WithoutProofFacts(HintGoals[i].Obligation) };
+        }
+    }
+
+    private Obligation WithoutProofFacts(Obligation obligation)
+    {
+        var kept = new List<Formula>(obligation.Assumptions.Count);
+        int depth = 0;
+        bool any = false;
+        foreach (Formula fact in obligation.Assumptions)
+        {
+            if (proofStarts.ContainsKey(fact))
+            {
+                depth++;
+                any = true;
+            }
+            else if (proofEnds.ContainsKey(fact))
+            {
+                depth = Math.Max(0, depth - 1);
+                any = true;
+            }
+            else if (depth == 0)
+            {
+                kept.Add(fact);
+            }
+        }
+
+        return any ? obligation with { Assumptions = kept } : obligation;
+    }
+
+    private void Trust(CoreFunction callee, PathState path)
+    {
+        if (callee.IsLemma || CoreWalk.IsPromiseHelper(callee.Name) || CoreDataNames.IsHelper(callee.Name))
+        {
+            return;
+        }
+
+        var trust = new ProofTrust(function.Name, path.Proving.Count > 0 ? path.Proving[^1] : null, callee.Name);
+        if (!Trusts.Any(t => t.Same(trust)))
+        {
+            Trusts.Add(trust);
         }
     }
 
@@ -196,12 +238,13 @@ internal sealed partial class Walker
                 case CoreCheck check:
                 {
                     Formula holds = Formula.False;
-                    Guarded(guard, path, () =>
+                    Formula before = guard;
+                    Guarded(before, path, () =>
                     {
                         holds = Truth(check.Condition, scope, path, promise: false);
                         return NothingSym.Value;
                     });
-                    path.Assume(Formula.IfThen(guard, holds));
+                    guard = Formula.Both(guard, holds);
                     break;
                 }
 

@@ -38,6 +38,29 @@ internal sealed partial class Walker
             : data.IsChoice ? Formula.Both(when, Formula.Equal(tag, Term.Number(dataCase.Index)))
             : when;
 
+    private Sym LemmaInput(CoreLocal parameter, PathState path)
+    {
+        Sym value = Fresh(parameter.Type, parameter.Name, path, 0);
+        AssumeRange(parameter.RangeType, value, Formula.True, path);
+        return value;
+    }
+
+    private void LemmaArguments(CoreCall call, CoreFunction lemma, List<Sym> values, PathState path)
+    {
+        for (int i = 0; i < lemma.Parameters.Count && i < values.Count; i++)
+        {
+            if (lemma.Parameters[i].RangeType is not { } rangeType)
+            {
+                continue;
+            }
+
+            Formula rule = RuleOf(rangeType, values[i], path) ?? Formula.False;
+            string limit = "the value given for '" + lemma.Parameters[i].Name + "' may break the rule of its type " + rangeType
+                + "; a lemma never runs, so each call must show that its inputs keep their rules";
+            Found.Add(new Obligation(function.Name, ObligationKind.ProofStep, null, null, call.Span, rule, path.Facts, limit));
+        }
+    }
+
     private void AssumeRange(string? rangeType, Sym value, Formula when, PathState path)
     {
         if (rangeType is null || when.Kind == FormulaKind.False)
@@ -45,6 +68,14 @@ internal sealed partial class Walker
             return;
         }
 
+        if (RuleOf(rangeType, value, path) is { } rule)
+        {
+            path.Assume(Formula.IfThen(when, rule));
+        }
+    }
+
+    private Formula? RuleOf(string rangeType, Sym value, PathState path)
+    {
         PathState probe = path.Copy();
         int known = probe.Limits.Count;
         var rules = new List<Formula>();
@@ -59,7 +90,7 @@ internal sealed partial class Walker
             {
                 if (facts.Find(range.Helper) is null)
                 {
-                    return;
+                    return null;
                 }
 
                 insideRule.Add(range.Helper);
@@ -83,12 +114,12 @@ internal sealed partial class Walker
 
         if (probe.Limits.Count > known || rules.Count == 0)
         {
-            return;
+            return null;
         }
 
         path.Facts = probe.Facts;
         path.Memo = probe.Memo;
-        path.Assume(Formula.IfThen(when, Formula.AllOf(rules)));
+        return Formula.AllOf(rules);
     }
 
     private Sym? RuleCall(CoreCall call, CoreFunction callee, List<Sym> values, PathState path)

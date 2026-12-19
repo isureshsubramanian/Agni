@@ -67,7 +67,7 @@ public static class CodeGenerator
             return Outcome.Failed<ProgramWriter>(string.Join(" ", wrappers.Problems));
         }
 
-        var context = new CodeGenContext(program, document, library.Value, methods) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog, Runtime = runtime };
+        var context = new CodeGenContext(program, document, library.Value, methods) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog, Runtime = runtime, Entries = entries };
         CodeGenBody.WriteFunctions(context, entries);
 
         CoreFunction main = program.Main!;
@@ -161,7 +161,16 @@ internal sealed record CodeGenContext(
 
     public RuntimeData Runtime { get; init; } = null!;
 
+    public IReadOnlyDictionary<string, MethodWriter> Entries { get; init; } = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
+
     private IReadOnlySet<string>? keepsChecks;
+
+    private IReadOnlySet<CoreType>? leaving;
+
+    public MethodWriter FunctionValueTarget(CoreFunctionValue made) =>
+        Entries.TryGetValue(made.Function, out MethodWriter? entry) && LeavingFunctions.Leaves(leaving ??= LeavingFunctions.From(Program), made.Type)
+            ? entry
+            : Methods[made.Function];
 
     public bool KeepsChecks(string function) => (keepsChecks ??= CheckedReach.From(Program)).Contains(function);
 }

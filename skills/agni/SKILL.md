@@ -722,7 +722,9 @@ fn largest(values: List<Int>) -> Int
   yet, so it was not checked when the loop is first reached". When an invariant is not proved,
   the other promises of that function (other invariants, `decreases`, `ensures`, calls and
   arithmetic checks) are proved again without it; what still holds is Proved, and what needs it
-  stays not sure with "it relies on 'invariant ...' in f, which is not proved". So one weak
+  stays not sure with "it relies on 'invariant ...' in f, which is not proved". A case the prover
+  finds without the invariant is run like any other case: if the run breaks the promise it is
+  Broken with the inputs (a run that stops at the false invariant first is not). So one weak
   invariant never sinks a promise that does not need it, and `--all-proved` still fails until the
   weak invariant is proved or removed. A loop that changes a value and has no
   invariant leaves the promises that depend on it not sure; a `while` loop or a function that calls
@@ -764,6 +766,13 @@ fn fast_double(n: Int) -> Int
   so the prover sees its body (`slow_double(n)` is `slow_double(n - 1) + 2` when `n > 0`).
 - A lemma is called on a line of its own, in a function, a lemma or a `test`; never as a value,
   inside a promise or in an inline function (`AGNI3180`).
+- Proof code is pure maths. A lemma's `Int` inputs and the results of calls inside a lemma or
+  `calc` have no 64-bit limits, so a lemma never makes `x + 1` look safe from overflow. An input
+  of a range type (`q: Pos`) must keep its rule at each lemma call, as a `requires` must.
+- Proof code trusts only Proved promises: it uses another function's `ensures` only when they and
+  every check inside that function are Proved (not `Broken`, `not sure` or only checked as the
+  program runs). A function opened up in proof code tells its body only for inputs that pass its
+  `assert`s and checks, and a call inside a lemma must meet the callee's `requires`.
 - `calc { a == b <= c }` proves each step on its own, then gives the fact from the first to the
   last term (`a <= c`). Use `==` with `<` and `<=`, or `==` with `>` and `>=`, not both
   (`AGNI3183`); a term may start a new line. Terms are whole numbers.
@@ -1056,7 +1065,9 @@ same program gives the same bytes on Windows, macOS and Linux.
   stops the call with the usual `a value does not fit Quantity where ...` message at the parameter;
   records keep public constructors. Calls from Agni code (direct calls, function values, tests)
   skip these entry checks, and functions that are not `pub` have none, because Agni values were
-  checked when made. `agni check` counts promises on its
+  checked when made. A function value made from a `pub fn` whose type .NET can reach (in a `pub`
+  parameter or result, or a record field inside one) points at the checked method, so .NET calls
+  through it are checked too. `agni check` counts promises on its
   `Promises:` line and the contract sheet shows the breaking inputs under the promise.
 - Loops without written invariants: the prover tries simple range facts by itself (such as
   `0 <= i` or `i <= n` for a counter) and uses one only after the kernel checked that it holds when

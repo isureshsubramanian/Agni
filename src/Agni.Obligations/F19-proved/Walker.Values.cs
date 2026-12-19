@@ -504,6 +504,12 @@ internal sealed partial class Walker
             return looked;
         }
 
+        bool proving = Proving(path);
+        if (proving && callee.IsLemma && !promise)
+        {
+            LemmaArguments(call, callee, values, path);
+        }
+
         bool changes = call.Arguments.Any(static a => a is CoreRef);
         string key = call.Function + "(" + string.Join(",", values.Select(static v => v.Key)) + ")";
         bool remember = !changes && facts.IsSteady(call.Function);
@@ -512,9 +518,14 @@ internal sealed partial class Walker
             return earlier;
         }
 
-        Sym result = promise
+        Sym result = promise || proving
             ? Fresh(call.Type, callee.Name.Replace('.', '_') + "_result", path, 0)
             : FreshReal(call.Type, callee.ReturnRange, callee.Name.Replace('.', '_') + "_result", path);
+        if (proving && !promise && callee.ReturnRange is { } returned && !callee.IsLemma)
+        {
+            AssumeRange(returned, result, Formula.True, path);
+            Trust(callee, path);
+        }
         var after = new List<Sym>(values);
         for (int i = 0; i < call.Arguments.Count; i++)
         {
@@ -559,6 +570,10 @@ internal sealed partial class Walker
             foreach (CorePromise ensures in callee.Promises.Where(static p => p.Kind == CorePromiseKind.Ensures))
             {
                 path.Assume(Inline(ensures.Helper, given, path));
+                if (proving)
+                {
+                    Trust(callee, path);
+                }
             }
 
             checking = outer;

@@ -77,13 +77,13 @@ internal sealed partial class Replay
                 if (broken is not null)
                 {
                     fill.Done = true;
-                    results[fill.Position] = fill.Result with { Counterexample = broken };
+                    results[fill.Position] = Broke(fill.Result, broken);
                     changed = true;
                 }
             }
         }
 
-        foreach (PendingFill fill in pending.Where(static f => !f.Done && f.Runs > 0))
+        foreach (PendingFill fill in pending.Where(static f => !f.Done && f.Runs > 0 && !f.Result.ReliesOnUnproved))
         {
             int tried = fill.Runs + (fill.RanFirst ? 1 : 0);
             results[fill.Position] = fill.Result with

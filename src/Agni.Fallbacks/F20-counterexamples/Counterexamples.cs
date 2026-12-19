@@ -150,9 +150,14 @@ internal sealed partial class Replay
         }
 
         return broken is not null
-            ? result with { Counterexample = broken }
-            : result with { Reason = result.Reason + "; " + note };
+            ? Broke(result, broken)
+            : result.ReliesOnUnproved ? result : result with { Reason = result.Reason + "; " + note };
     }
+
+    private static ObligationResult Broke(ObligationResult result, Counterexample broken) =>
+        result.ReliesOnUnproved
+            ? result with { Counterexample = broken, ReliesOnUnproved = false, Reason = Verifier.CannotHold }
+            : result with { Counterexample = broken };
 
     private async Task<(Counterexample? Broken, string Note)> TryAsync(Obligation obligation, Candidate candidate, FillChoice choice, CancellationToken cancellationToken)
     {

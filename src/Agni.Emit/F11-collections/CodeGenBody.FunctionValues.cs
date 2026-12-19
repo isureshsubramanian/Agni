@@ -18,7 +18,7 @@ internal sealed partial class CodeGenBody
             WriteExpression(made.Captures);
         }
 
-        _method.LoadFunction(_context.Methods[made.Function], [.. made.TypeArguments.Select(CodeGenerator.ClrTypeOf)]);
+        _method.LoadFunction(_context.FunctionValueTarget(made), [.. made.TypeArguments.Select(CodeGenerator.ClrTypeOf)]);
         ClrType type = CodeGenerator.ClrTypeOf(made.Type);
         _method.NewObject(_context.Runtime.Method(type, ".ctor", ObjectType, ClrType.FromPrimitive(PrimitiveTypeCode.IntPtr)));
     }

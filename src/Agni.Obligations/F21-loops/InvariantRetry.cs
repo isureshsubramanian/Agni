@@ -43,7 +43,7 @@ internal static class InvariantRetry
             unusable = retried.Functions.Where(static f => f.TooComplex is not null).Select(static f => f.Name).ToHashSet(StringComparer.Ordinal);
             again = prove(retried.Obligations);
             List<ObligationResult> probe = Merge(program, first, settled, again, weak, unproved, dropped, only, unusable);
-            var probeSet = new ObligationSet([.. probe.Select(static r => r.Obligation)], set.Functions) { Tests = set.Tests };
+            var probeSet = new ObligationSet([.. probe.Select(static r => r.Obligation)], set.Functions) { Tests = set.Tests, Trusts = set.Trusts };
             List<ObligationResult> probeSettled = ProofSteps.Settle(program, probeSet, probe).Results;
             var newly = LoopVerdicts.Judge(program, probeSet, probeSettled)
                 .Where(l => l.Promise.IsInvariant && !l.Proved && only.Contains(l.Function) && !unusable.Contains(l.Function) && !dropped.Contains(l.Promise.Helper))
@@ -59,7 +59,7 @@ internal static class InvariantRetry
         }
 
         List<ObligationResult> results = Merge(program, first, settled, again, weak, unproved, dropped, only, unusable);
-        return new Outcome(new ObligationSet([.. results.Select(static r => r.Obligation)], set.Functions) { Tests = set.Tests }, results, only);
+        return new Outcome(new ObligationSet([.. results.Select(static r => r.Obligation)], set.Functions) { Tests = set.Tests, Trusts = set.Trusts }, results, only);
     }
 
     private static List<ObligationResult> Merge(
@@ -149,7 +149,6 @@ internal static class InvariantRetry
             Proved = false,
             Reason = reason,
             Certificate = null,
-            Candidate = null,
             CandidateProblem = null,
             Counterexample = null,
             ReliesOnUnproved = true,

@@ -57,7 +57,7 @@ public static class ProofSteps
         }
 
         var results = new List<ObligationResult>(found);
-        if (owners.Count == 0)
+        if (owners.Count == 0 && !program.Functions.Any(static f => f.IsLemma))
         {
             return (results, []);
         }
@@ -81,6 +81,15 @@ public static class ProofSteps
                 if (results[i].Proved && judge.Endless(results[i].Obligation.Function) is { } endless)
                 {
                     results[i] = results[i] with { Proved = false, Reason = "the lemma uses " + endless + ", which may not finish, so facts about it cannot be trusted", Certificate = null };
+                    changed = true;
+                }
+            }
+
+            for (int i = 0; i < results.Count; i++)
+            {
+                if (results[i].Proved && results[i].Obligation.Kind == ObligationKind.Ensures && judge.LemmaBody(results[i].Obligation.Function) is { } weak)
+                {
+                    results[i] = results[i] with { Proved = false, Reason = weak, Certificate = null };
                     changed = true;
                 }
             }
@@ -125,6 +134,10 @@ public static class ProofSteps
 
         private readonly Dictionary<string, string?> lemmas = new(StringComparer.Ordinal);
 
+        private readonly Dictionary<string, string?> trusted = new(StringComparer.Ordinal);
+
+        private readonly Dictionary<string, string?> bodies = new(StringComparer.Ordinal);
+
         private IReadOnlyList<ObligationResult> results = [];
 
         public StepJudge(CoreProgram program, ObligationSet set, List<(string Function, CoreProof Step)> owners)
@@ -144,6 +157,8 @@ public static class ProofSteps
             results = now;
             status.Clear();
             lemmas.Clear();
+            trusted.Clear();
+            bodies.Clear();
         }
 
         public string? Endless(string function) =>
@@ -209,6 +224,11 @@ public static class ProofSteps
                         ? "its 'requires' is not shown at this call: " + result.Reason
                         : result.Reason;
                 }
+            }
+
+            if (Distrusted(owner, step) is { } distrusted)
+            {
+                return distrusted;
             }
 
             if (step.Kind == CoreProofKind.LemmaCall && step.Lemma is { } lemma && !string.Equals(lemma, owner, StringComparison.Ordinal))
@@ -279,6 +299,11 @@ public static class ProofSteps
                 return unfinished;
             }
 
+            if (LemmaBody(name) is { } body)
+            {
+                return body;
+            }
+
             foreach (ObligationResult result in results.Where(r => r.Obligation.Kind == ObligationKind.Ensures && string.Equals(r.Obligation.Function, name, StringComparison.Ordinal)))
             {
                 if (!result.Proved)
@@ -288,6 +313,116 @@ public static class ProofSteps
             }
 
             return facts.MayNotFinish(name, Finishes) is { } endless ? Limits.CalleeMayNotFinish + " (" + endless + ")" : null;
+        }
+
+        public string? LemmaBody(string name)
+        {
+            if (facts.Find(name) is not { IsLemma: true })
+            {
+                return null;
+            }
+
+            if (bodies.TryGetValue(name, out string? known))
+            {
+                return known;
+            }
+
+            bodies[name] = "it depends on itself through the promises it uses";
+            string? why = ComputeLemmaBody(name);
+            bodies[name] = why;
+            return why;
+        }
+
+        private string? ComputeLemmaBody(string name)
+        {
+            foreach (ObligationResult result in results.Where(r => r.Obligation.Kind == ObligationKind.Requires && r.Obligation.Proof is null
+                && string.Equals(r.Obligation.Function, name, StringComparison.Ordinal)))
+            {
+                if (!result.Proved)
+                {
+                    return "its 'requires' is not shown at a call in the lemma: " + result.Reason;
+                }
+            }
+
+            return Distrusted(name, null);
+        }
+
+        private string? Distrusted(string owner, CoreProof? step)
+        {
+            foreach (ProofTrust trust in set.Trusts.Where(t => string.Equals(t.Function, owner, StringComparison.Ordinal) && ReferenceEquals(t.Step, step)))
+            {
+                if (Trusted(trust.Callee) is { } why)
+                {
+                    return "it uses what " + program.ShownName(trust.Callee) + " promises, and proof code trusts a promise only when it is Proved: " + why;
+                }
+            }
+
+            return null;
+        }
+
+        private string? Trusted(string name)
+        {
+            if (trusted.TryGetValue(name, out string? known))
+            {
+                return known;
+            }
+
+            trusted[name] = "its promises are proved only by proof code that uses them, which goes round in a circle";
+            string? why = ComputeTrusted(name);
+            trusted[name] = why;
+            return why;
+        }
+
+        private string? ComputeTrusted(string name)
+        {
+            if (facts.Find(name) is not { } callee)
+            {
+                return "it was not found";
+            }
+
+            if (Crowded(name) is { } crowded)
+            {
+                return crowded;
+            }
+
+            if (!Finishes(callee) || facts.MayNotFinish(name, Finishes) is not null)
+            {
+                return "it may not finish";
+            }
+
+            if (CoreWalk.Statements(callee.Body).OfType<CoreCheck>().FirstOrDefault(static c => c.Kind is CoreCheckKind.Assert or CoreCheckKind.Present or CoreCheckKind.RangeRule) is { } check)
+            {
+                return "a check inside it is only made as the program runs (" + Verifier.Where(program, check.Span) + ")";
+            }
+
+            foreach (ObligationResult result in results.Where(r => string.Equals(r.Obligation.Function, name, StringComparison.Ordinal)))
+            {
+                if (!result.Proved)
+                {
+                    string where = Verifier.Where(program, result.Obligation.Span);
+                    return result.Obligation.Kind == ObligationKind.Ensures
+                        ? (result.Counterexample is not null ? "its 'ensures' is broken (at the return on " + where + ")" : "its 'ensures' is not proved at the return on " + where + ": " + result.Reason)
+                        : "a check inside it on " + where + " is not proved: " + result.Reason;
+                }
+
+                foreach (CoreProof step in result.Obligation.ReliesOn)
+                {
+                    if (Status(step) is { } weak)
+                    {
+                        return "it relies on " + Describe(step) + ", which is not proved: " + weak;
+                    }
+                }
+            }
+
+            foreach ((string function, CoreProof step) in owners.Where(o => string.Equals(o.Function, name, StringComparison.Ordinal)))
+            {
+                if (Status(step) is { } weak)
+                {
+                    return "it relies on " + Describe(step) + ", which is not proved: " + weak;
+                }
+            }
+
+            return null;
         }
 
         private bool Finishes(CoreFunction callee)
@@ -364,6 +499,11 @@ public static class ProofSteps
                 {
                     return "it uses " + callee.Name + ", which may not finish";
                 }
+            }
+
+            if (Distrusted(owner, step) is { } distrusted)
+            {
+                return distrusted;
             }
 
             return Own(step).FirstOrDefault(r => !r.Proved && r.Obligation.Kind != ObligationKind.ProofStep) is { } other ? other.Reason : null;

@@ -137,6 +137,7 @@ public static class RangeHints
         var facts = new ProgramFacts(program);
         var obligations = new List<Obligation>();
         var functions = new List<FunctionSummary>();
+        var trusts = new List<ProofTrust>();
         var proved = new Dictionary<string, bool>(StringComparer.Ordinal);
         int goals = 0;
         foreach (CoreFunction function in program.Functions)
@@ -208,10 +209,11 @@ public static class RangeHints
 
             verified?.AddRange(walker.Mode.Hints.Select(h => new VerifiedHint(function.Name, h.Describe(function))));
             obligations.AddRange(walker.Found.Select(o => o with { Inputs = walker.Inputs }));
+            trusts.AddRange(walker.Trusts);
             functions.Add(new FunctionSummary(function.Name, mayNotFinish, null));
         }
 
-        List<FunctionSummary> tests = only is null ? ObligationGenerator.TestCallers(program, facts, obligations) : [];
-        return new ObligationSet(obligations, functions) { Tests = tests };
+        List<FunctionSummary> tests = only is null ? ObligationGenerator.TestCallers(program, facts, obligations, trusts) : [];
+        return new ObligationSet(obligations, functions) { Tests = tests, Trusts = trusts };
     }
 }
