@@ -3,4 +3,3 @@ step: 6
 goal: (<= (* x (+ x 1)) 6)
 assumption: (<= 0 x)
 assumption: (<= x 2)
-pending: plin

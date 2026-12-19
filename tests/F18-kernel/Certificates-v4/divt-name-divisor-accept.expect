@@ -3,4 +3,3 @@ step: 12
 goal: (<= (* (/ t c) c) t)
 assumption: (< 0 c)
 assumption: (<= 0 t)
-pending: divt plin

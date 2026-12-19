@@ -3,4 +3,3 @@ step: 9
 goal: (= z (* x (* x (* x x))))
 assumption: (= y (* x x))
 assumption: (= z (* y y))
-pending: plin

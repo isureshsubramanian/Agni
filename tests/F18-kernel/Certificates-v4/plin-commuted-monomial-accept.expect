@@ -1,4 +1,3 @@
 verdict: accepted
 step: 2
 goal: (<= (* x y) (* y x))
-pending: plin

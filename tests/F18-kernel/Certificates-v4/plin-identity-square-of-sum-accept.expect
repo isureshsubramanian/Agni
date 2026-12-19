@@ -1,4 +1,3 @@
 verdict: accepted
 step: 7
 goal: (= (* (+ a b) (+ a b)) (+ (+ (* a a) (* 2 (* a b))) (* b b)))
-pending: plin

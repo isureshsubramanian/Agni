@@ -1,4 +1,3 @@
 verdict: refused
 step: 2
 goal: (<= (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x x)))))))))))))))) (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x x)))))))))))))))))
-pending: plin

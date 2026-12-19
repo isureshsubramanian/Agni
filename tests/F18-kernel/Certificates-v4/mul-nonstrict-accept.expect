@@ -3,4 +3,3 @@ step: 5
 goal: (<= 0 (* (- b a) c))
 assumption: (<= 0 (- b a))
 assumption: (<= 0 c)
-pending: mul

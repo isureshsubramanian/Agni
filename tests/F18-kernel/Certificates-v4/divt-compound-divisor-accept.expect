@@ -2,4 +2,3 @@ verdict: accepted
 step: 4
 goal: (and (= t (+ (* (+ c 1) (/ t (+ c 1))) (% t (+ c 1)))) (and (implies (<= 0 t) (<= 0 (% t (+ c 1)))) (and (implies (<= t 0) (<= (% t (+ c 1)) 0)) (and (implies (< 0 (+ c 1)) (and (< (% t (+ c 1)) (+ c 1)) (< (- 0 (+ c 1)) (% t (+ c 1))))) (implies (< (+ c 1) 0) (and (< (+ c 1) (% t (+ c 1))) (< (% t (+ c 1)) (- 0 (+ c 1)))))))))
 assumption: (not (= (+ c 1) 0))
-pending: divt

@@ -2,4 +2,3 @@ verdict: refused
 step: 2
 goal: (<= (* x y) -1)
 assumption: (<= (* 2 (* x y)) 1)
-pending: plin

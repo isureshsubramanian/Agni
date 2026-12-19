@@ -29,6 +29,8 @@ internal sealed class Checker
 
     private long polyWork;
 
+    private readonly Polynomials polyForms = new();
+
     public Checker(int budget)
     {
         this.budget = budget;
@@ -417,6 +419,8 @@ internal sealed class Checker
 
             case "bits" or "mask" or "field" or "shift" or "eval" or "cases":
                 return BitRules.Apply(rule, reader, Fact, ref polyWork);
+            case "plin" or "mul" or "sq" or "divt":
+                return NonLinearRules.Apply(rule, reader, Fact, polyForms, ref polyWork);
 
             default:
                 throw new Refusal($"'{rule}' is not a rule of the kernel");
