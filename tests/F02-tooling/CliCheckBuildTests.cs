@@ -134,7 +134,7 @@ internal static class CliCheckBuildTests
         ProcessResult two = await kit.AgniAsync(cancellationToken, "fmt", "a.agni", "b.agni").ConfigureAwait(false);
         Check.Equal(2, two.ExitCode, "two files");
         Check.Contains("'agni fmt' takes one .agni file and nothing after it, but 'b.agni' came after 'a.agni'.", two.Error);
-        Check.Contains("Agni programs cannot read extra words yet.", two.Error);
+        Check.True(!two.Error.Contains("Agni programs cannot read extra words yet.", StringComparison.Ordinal), "only run gives the program reason");
         Check.SameItems(["notes.txt"], kit.FileNames(), "nothing written");
     }
 

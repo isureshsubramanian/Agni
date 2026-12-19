@@ -43,7 +43,8 @@ internal static class SingleFileCommands
         if (operands.Count > 1)
         {
             string extra = string.Join(' ', operands.Skip(1).Select(word => $"'{word}'"));
-            problems.Add($"'agni {command}' takes one .agni file and nothing after it, but {extra} came after '{path}'. {ExtraWordsRefused}");
+            string reason = command == "run" ? " " + ExtraWordsRefused : string.Empty;
+            problems.Add($"'agni {command}' takes one .agni file and nothing after it, but {extra} came after '{path}'.{reason}");
         }
 
         if (!path.EndsWith(".agni", StringComparison.Ordinal))

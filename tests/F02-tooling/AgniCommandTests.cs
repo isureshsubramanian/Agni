@@ -127,7 +127,7 @@ internal static class AgniCommandTests
         JsonElement root = doc.RootElement;
         Check.Equal("build", root.GetProperty("command").GetString(), "command");
         Check.True(!root.GetProperty("ok").GetBoolean(), "ok is false");
-        Check.Equal("not-built", root.GetProperty("status").GetString(), "status");
+        Check.Equal("not-available", root.GetProperty("status").GetString(), "status");
         Check.Equal("F02", root.GetProperty("feature").GetString(), "feature");
         Check.Equal(3, root.GetProperty("exitCode").GetInt32(), "exitCode");
         Check.Contains("not built yet", root.GetProperty("message").GetString()!);

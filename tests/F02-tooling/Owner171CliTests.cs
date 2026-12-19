@@ -141,7 +141,8 @@ internal static class Owner171CliTests
         {
             ProcessResult result = await kit.AgniAsync(cancellationToken, command, "cli-hello.agni", "extra").ConfigureAwait(false);
             Check.Equal(2, result.ExitCode, command + " exit code");
-            Check.Contains(ExtraWords, result.Error);
+            Check.Contains($"'agni {command}' takes one .agni file and nothing after it, but 'extra' came after 'cli-hello.agni'.", result.Error);
+            Check.True(!result.Error.Contains(ExtraWords, StringComparison.Ordinal), command + " does not mention programs");
         }
 
         Check.SameItems(["cli-hello.agni"], kit.FileNames(), "nothing written");
