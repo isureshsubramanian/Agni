@@ -287,6 +287,21 @@ public sealed partial class Parser
             return new SyntaxNode(SyntaxKind.NotYetSupported, [keyword, ParseExpression()]);
         });
 
+    private SyntaxNode ParseBindingPromise() =>
+        OwnStatement(() =>
+        {
+            SyntaxToken keyword = Take();
+            if (!_statementBroken)
+            {
+                Report(
+                    DiagnosticCodes.PromiseOnBinding,
+                    keyword.Span,
+                    $"A binding to .NET cannot carry '{TextOf(keyword.Token)}': Agni trusts no promise across the boundary to .NET. Put the promise on an Agni function that calls the binding.");
+            }
+
+            return new SyntaxNode(SyntaxKind.NotYetSupported, [keyword, ParseExpression()]);
+        });
+
     private SyntaxNode ParseGenericParameters()
     {
         SyntaxToken open = Take();

@@ -11,7 +11,7 @@ internal static class AsyncCheckTests
     [Test(Smoke = true)]
     private static async Task Samples_check_without_errors(CancellationToken cancellationToken)
     {
-        foreach (string name in new[] { "async-sequence", "async-failures", "async-record", "async-dotnet" })
+        foreach (string name in new[] { "async-sequence", "async-failures", "async-record", "async-dotnet", "async-file" })
         {
             await BindingKit.AcceptedAsync(await AsyncKit.SampleAsync(name, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
         }
@@ -108,32 +108,36 @@ internal static class AsyncCheckTests
     }
 
     [Test]
-    private static async Task Waiting_inside_a_test_is_not_available_yet(CancellationToken cancellationToken)
+    private static async Task Waiting_inside_a_test_is_allowed_and_a_missing_await_there_has_a_safe_fix(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Diagnostic error = RejectedWith(AsyncKit.Load + "test \"loads\" {\n    assert await load() == 5\n}\n", DiagnosticCodes.NotYetSupported);
-        Check.Equal("await", Underlined(error), "underlined");
-        Diagnostic call = RejectedWith(AsyncKit.Load + "test \"loads\" {\n    assert load() == 5\n}\n", DiagnosticCodes.NotYetSupported);
+        Accepted(CheckText(AsyncKit.Load + "test \"loads\" {\n    assert await load() == 5\n}\n"));
+        CheckedFile file = CheckText(AsyncKit.Load + "test \"loads\" {\n    assert load() == 5\n}\n");
+        Diagnostic call = Only(file, DiagnosticCodes.AwaitMissing);
         Check.Equal("load()", Underlined(call), "underlined");
+        Check.True(call.Fixes.Single().IsMachineSafe, "a test may wait, so writing 'await' is all it takes");
+        Accepted(CheckText(ApplySafeFixes(file)));
     }
 
     [Test]
-    private static async Task An_async_main_gives_back_nothing(CancellationToken cancellationToken)
+    private static async Task An_async_main_may_give_back_an_exit_code(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Diagnostic error = RejectedWith("async fn main() -> Int {\n    return 0\n}\n", DiagnosticCodes.MainShape);
-        Check.Contains("'async fn main()'", error.Message);
+        Accepted(CheckText(AsyncKit.Load + "async fn main() -> Int {\n    return await load()\n}\n"));
+        Diagnostic error = RejectedWith("async fn main() -> Text {\n    return \"no\"\n}\n", DiagnosticCodes.MainShape);
+        Check.Contains("exit code", error.Message);
     }
 
     [Test]
-    private static async Task Changing_parameters_on_an_async_function_are_not_available_yet(CancellationToken cancellationToken)
+    private static async Task Changing_parameters_on_an_async_function_are_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Diagnostic parameter = RejectedWith("async fn bump(mut n: Int) {\n    n += 1\n}\n\nasync fn main() {\n    var x = 1\n    await bump(mut x)\n}\n", DiagnosticCodes.NotYetSupported);
+        Diagnostic parameter = RejectedWith("async fn bump(mut n: Int) {\n    n += 1\n}\n\nasync fn main() {\n    var x = 1\n    await bump(mut x)\n}\n", DiagnosticCodes.AsyncCannotChange);
         Check.Equal("mut", Underlined(parameter), "underlined");
+        Check.True(!parameter.Message.Contains("not yet", StringComparison.Ordinal), "a decided refusal (D-233), not a later feature");
         Diagnostic member = RejectedWith(
             "record Counter {\n    n: Int\n\n    async mut fn bump() {\n        n += 1\n    }\n}\n\nfn main() {\n}\n",
-            DiagnosticCodes.NotYetSupported);
+            DiagnosticCodes.AsyncCannotChange);
         Check.Equal("async", Underlined(member), "underlined");
     }
 

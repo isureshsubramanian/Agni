@@ -40,6 +40,11 @@ internal static class ForeignInvoker
             passed[i] = (int)whole;
         }
 
+        if (target.PassesNoCancel)
+        {
+            passed = [.. passed, CancellationToken.None];
+        }
+
         object? value;
         TextWriter? previous = ConsoleRoute.Enter(output);
         try
@@ -127,6 +132,11 @@ internal static class ForeignInvoker
         }
 
         Type[] parameters = [.. target.ParameterTypes.Select((p, i) => target.IsNarrowed(i) ? typeof(int) : ClrTypeOf(p))];
+        if (target.PassesNoCancel)
+        {
+            parameters = [.. parameters, typeof(CancellationToken)];
+        }
+
         MethodInfo? method = type.GetMethod(target.MemberName, BindingFlags.Public | BindingFlags.Static, parameters);
         Type answer = target.NarrowedReturn ? typeof(int) : ClrTypeOf(target.ReturnType);
         if (method is null || method.ReturnType != ForeignWaiting.Returned(answer, target.Wait))

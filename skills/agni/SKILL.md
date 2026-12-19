@@ -217,7 +217,7 @@ fn greet(name: Text) {
 
 ### main
 
-A program starts at `main`, which has one of these three shapes:
+A program starts at `main`, which has one of these shapes (`async fn main() -> Int` also works):
 
 ```agni
 fn main() {
@@ -308,9 +308,12 @@ async fn main() {
 - A .NET method that gives back a `Task` or `ValueTask` is bound with `async fn`, and one that
   answers at once without it (`AGNI2703`). Its failure arrives at the `await`, as a `Result` or as
   a stop, the same as for a method that answers at once.
-- `async fn main()` gives back nothing. A test cannot wait yet, and an `async fn` cannot have a
-  `mut` parameter or be a `mut fn` yet. .NET methods that also take a `CancellationToken`
-  (such as `System.IO.File.ReadAllTextAsync`) cannot be bound yet.
+- `async fn main()` gives back nothing; `async fn main() -> Int` gives back the exit code. A test
+  may wait: `assert await load() == 5`.
+- An `async fn` cannot have a `mut` parameter, and there is no `async mut fn` (`AGNI2704`).
+- A .NET method whose last parameter is an optional `CancellationToken` is bound without it;
+  Agni passes "no cancelling": `async fn ReadAllTextAsync(path: Text) -> Result<Text, ForeignError>`
+  in `foreign "System.IO.File"`.
 
 ## Absent values and failures: `T?` and `Result`
 
@@ -516,9 +519,10 @@ fn main() {
   (`add_line(mut cart.order, 5)`, `mut cart.order.add_tip(5)`).
 - One call never changes the same value twice: `merge(mut a, mut a)` is refused, and so is a change
   inside another change of the same value (`f(mut p.a, g(mut p.a))`, `x += g(mut x)`,
-  `p.a = g(mut p)`); make the calls on separate lines.
+  `p.a = g(mut p)`, `x = g(mut x)`, `f(mut x, take(owned x))`); make the calls on separate lines.
 - `frozen r.c` freezes only that field: changing `r.c`, a field inside it, or the whole `r` is refused.
-- `frozen` that does nothing (on a `let`, on a written value like `frozen 5`, twice) is refused.
+- `frozen` that does nothing (on a `let`, a parameter without `mut`/`owned`, a `for` value, a
+  written value like `frozen 5`, `frozen -5` or `frozen None`, twice) is refused.
 - After `archive(owned order)`, using `order` is refused; giving a `var` a new value makes it usable again.
 - `mut fn` exists only inside a record and gives back nothing.
 - Inside a `mut fn`, another `mut fn` of the same record is called with `mut` in front: `mut add(n)`
@@ -531,7 +535,8 @@ fn main() {
 
 A promise says what a function needs from its caller (`requires`) and what it guarantees when
 it gives back (`ensures`). Promises sit between the function's first line and its `{`, one per
-line, each starting with one space after the word:
+line, each starting with one space after the word. All `requires` lines come before all
+`ensures` lines (`AGNI2805`, with a fix that moves the line):
 
 ```agni
 fn percent_of(part: Int, whole: Int) -> Int
@@ -565,8 +570,9 @@ Agni stopped the program: the caller broke the promise requires whole > 0 of per
 Agni stopped the program: percent_of broke its promise ensures result >= 0 and result <= 100 at main.agni:5:5
 ```
 
-- Not yet: `requires` on `main`, `decreases`, loop `invariant`s, `forall` / `exists`, and
-  promises on `foreign` lines.
+- `main` has no `requires` (no caller to blame, `AGNI2804`); use `assert` instead. A `foreign`
+  line has no promises (`AGNI2806`); put them on an Agni function that calls it.
+- Not yet: `decreases`, loop `invariant`s, `forall` / `exists`.
 
 ## Built-in functions
 
@@ -698,7 +704,7 @@ back, or stop and ask a person to approve the new sheet.
 | `AGNI2012` | a result is not used | use it, or write `let _ = ` |
 | `AGNI2013` | an `if` that gives a value has no `else` | add the `else` |
 | `AGNI2016` | a name in the wrong style, or with `_` first, last or twice in a row | `lower_case_with_underscores` |
-| `AGNI2017` | `main` has the wrong shape | `fn main()` or `fn main() -> Int` |
+| `AGNI2017` | `main` has the wrong shape | `fn main()` or `fn main() -> Int`, `async` in front if it waits |
 | `AGNI2018` | `-> Nothing` written | remove it |
 | `AGNI2022` | using the result of something that gives nothing | call it on its own line |
 | `AGNI2023` | `let _ = ` in front of something that gives nothing | remove `let _ = ` |
@@ -730,10 +736,14 @@ back, or stop and ask a person to approve the new sheet.
 | `AGNI2701` | `await` in a function that is not `async` | write `async fn` |
 | `AGNI2702` | `await` in front of something that does not wait | remove `await` |
 | `AGNI2703` | a .NET binding whose `async` does not match the method | add or remove `async` |
+| `AGNI2704` | a `mut` parameter on an `async fn`, or `async mut fn` | give the new value back instead |
 | `AGNI2800` | a promise calls something with a side effect, or changes a value | work it out without the side effect |
 | `AGNI2801` | `result` outside `ensures`, or in a function that gives nothing back | move it into an `ensures` line |
 | `AGNI2802` | `old(...)` outside `ensures`, or inside another `old(...)` | use it only in `ensures` |
 | `AGNI2803` | `return` or `?` inside a promise | use `match` |
+| `AGNI2804` | `requires` on `main` | `assert` at the start of `main` |
+| `AGNI2805` | a `requires` line after an `ensures` line | move it up |
+| `AGNI2806` | a promise on a `foreign` line | put it on an Agni function that calls the binding |
 | `AGNI2900` | `[]` or `[:]` where its type is not known | write the type: `var names: List<Text> = []` |
 | `AGNI2901` | the wrong types in `< >`: `Map<Text>`, `List`, `Int<Text>` | `List<Item>`, `Map<Key, Value>` |
 | `AGNI2902` | a call of a generic function where no argument tells a type parameter | pass an argument whose type names it |

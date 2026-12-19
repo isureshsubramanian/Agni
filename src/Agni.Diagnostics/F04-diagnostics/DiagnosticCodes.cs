@@ -334,8 +334,8 @@ public static class DiagnosticCodes
     public static readonly DiagnosticCodeInfo MainShape = new(
         "AGNI2017",
         "Wrong shape for 'main'",
-        "A program starts at 'main', which is written 'fn main()' or 'fn main() -> Int'; the Int becomes the "
-        + "program's exit code. 'main' takes no parameters and gives back nothing or an Int.");
+        "A program starts at 'main', which is written 'fn main()' or 'fn main() -> Int', with 'async' in front when it "
+        + "waits; the Int becomes the program's exit code. 'main' takes no parameters and gives back nothing or an Int.");
 
     public static readonly DiagnosticCodeInfo NothingReturnWritten = new(
         "AGNI2018",
@@ -678,6 +678,13 @@ public static class DiagnosticCodes
         + "the call needs 'await'. A .NET method that gives back its answer at once is bound without 'async'. Add or "
         + "remove 'async' so the binding matches the method.");
 
+    public static readonly DiagnosticCodeInfo AsyncCannotChange = new(
+        "AGNI2704",
+        "An async function cannot change a value it is given",
+        "An 'async' function may pause while it waits, and other code runs during the pause. A 'mut' parameter, or an "
+        + "'async mut fn' that changes its record, would let the value change under that other code, so the two do not "
+        + "go together, as in C#. Give the changed value back instead, or split the waiting from the change.");
+
     public static readonly DiagnosticCodeInfo PromiseHasSideEffect = new(
         "AGNI2800",
         "A promise uses something with a side effect",
@@ -707,6 +714,25 @@ public static class DiagnosticCodes
         "A promise is a condition that is either true or false; it cannot make the function give back a value. "
         + "'return' and '?' (which gives a failure or an absent value back to the caller) are not allowed inside "
         + "'requires' or 'ensures'. Use 'match' to look inside a value that may be absent or a failure.");
+
+    public static readonly DiagnosticCodeInfo RequiresOnMain = new(
+        "AGNI2804",
+        "'main' cannot have a 'requires' line",
+        "A 'requires' line is a promise the caller keeps, and a broken one names the caller. No Agni code calls 'main', "
+        + "so there is no one to blame. Check the condition at the start of 'main' with 'assert' instead.");
+
+    public static readonly DiagnosticCodeInfo RequiresAfterEnsures = new(
+        "AGNI2805",
+        "'requires' after 'ensures'",
+        "A function's 'requires' lines say what the caller promises, and its 'ensures' lines what the function promises "
+        + "back. All 'requires' lines come first, then all 'ensures' lines, so a reader finds them in the same order "
+        + "everywhere. Move the 'requires' line up.");
+
+    public static readonly DiagnosticCodeInfo PromiseOnBinding = new(
+        "AGNI2806",
+        "A binding to .NET has no promises",
+        "Agni trusts no promise across the boundary to .NET (D-25), so a 'foreign' line cannot carry 'requires', "
+        + "'ensures' or 'decreases'. Write an Agni function that calls the binding and put the promises on that function.");
 
     public static readonly DiagnosticCodeInfo CollectionTypeNotKnown = new(
         "AGNI2900",
@@ -895,10 +921,14 @@ public static class DiagnosticCodes
         AwaitOutsideAsync,
         NothingToAwait,
         ForeignAsyncMismatch,
+        AsyncCannotChange,
         PromiseHasSideEffect,
         ResultOutsideEnsures,
         OldOutsideEnsures,
         PromiseLeaves,
+        RequiresOnMain,
+        RequiresAfterEnsures,
+        PromiseOnBinding,
         CollectionTypeNotKnown,
         TypeArgumentsShape,
         TypeParameterNotKnown,

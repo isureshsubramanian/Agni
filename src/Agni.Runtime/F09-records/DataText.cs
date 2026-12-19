@@ -49,4 +49,36 @@ public static class DataText
 
         return quoted.Append('"').ToString();
     }
+
+    public static string OneLine(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (!text.Any(char.IsControl))
+        {
+            return text;
+        }
+
+        var line = new StringBuilder(text.Length + 8);
+        foreach (char c in text)
+        {
+            if (c == '\n')
+            {
+                line.Append("\\n");
+            }
+            else if (c == '\t')
+            {
+                line.Append("\\t");
+            }
+            else if (char.IsControl(c))
+            {
+                line.Append("\\u{").Append(((int)c).ToString("X", CultureInfo.InvariantCulture)).Append('}');
+            }
+            else
+            {
+                line.Append(c);
+            }
+        }
+
+        return line.ToString();
+    }
 }

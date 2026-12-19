@@ -10,7 +10,9 @@ internal sealed partial class FileChecker
 
     private void CheckPromises(BodyContext context)
     {
-        foreach (SyntaxNode node in context.Declaration.ChildNodes().Where(n => n.Kind == SyntaxKind.Promise))
+        SyntaxNode[] promises = [.. context.Declaration.ChildNodes().Where(n => n.Kind == SyntaxKind.Promise)];
+        ReportRequiresAfterEnsures(promises);
+        foreach (SyntaxNode node in promises)
         {
             var promise = new PromiseSyntax(node);
             if (promise.Condition is not { } condition)
@@ -20,7 +22,10 @@ internal sealed partial class FileChecker
 
             if (promise.IsRequires && context.Owner is null && string.Equals(context.Name, MainName, StringComparison.Ordinal))
             {
-                ReportNotYetSupported(promise.Keyword.Span, "A 'requires' line on 'main', which no Agni code calls, is");
+                Report(
+                    DiagnosticCodes.RequiresOnMain,
+                    promise.Keyword.Span,
+                    "'main' cannot have a 'requires' line: a broken 'requires' names the caller, and no Agni code calls 'main'. Check the condition with 'assert' at the start of 'main' instead.");
                 continue;
             }
 
@@ -35,6 +40,67 @@ internal sealed partial class FileChecker
                 _insideOld = false;
             }
         }
+    }
+
+    private void ReportRequiresAfterEnsures(SyntaxNode[] promises)
+    {
+        int firstEnsures = Array.FindIndex(promises, p => !new PromiseSyntax(p).IsRequires);
+        if (firstEnsures < 0)
+        {
+            return;
+        }
+
+        SyntaxNode[] late = [.. promises.Skip(firstEnsures + 1).Where(p => new PromiseSyntax(p).IsRequires)];
+        if (late.Length == 0)
+        {
+            return;
+        }
+
+        SuggestedFix? fix = null;
+        TextSpan? target = WholeLine(promises[firstEnsures]);
+        TextSpan?[] moved = [.. late.Select(WholeLine)];
+        if (target is { } before && moved.All(m => m is not null))
+        {
+            string text = _file.Text;
+            var edits = new List<TextEdit> { new(Location(new TextSpan(before.Start, 0)), string.Concat(moved.Select(m => text.Substring(m!.Value.Start, m.Value.Length)))) };
+            edits.AddRange(moved.Select(m => new TextEdit(Location(m!.Value), string.Empty)));
+            fix = new SuggestedFix("Move the 'requires' line above the 'ensures' lines", edits, isMachineSafe: true);
+        }
+
+        Report(
+            DiagnosticCodes.RequiresAfterEnsures,
+            new PromiseSyntax(late[0]).Keyword.Span,
+            "All 'requires' lines come before all 'ensures' lines: what the caller promises first, then what the function promises back. Move this line up.",
+            [Related(new PromiseSyntax(promises[firstEnsures]).Keyword.Span, "the first 'ensures' line")],
+            fix is null ? null : [fix]);
+    }
+
+    private TextSpan? WholeLine(SyntaxNode node)
+    {
+        string text = _file.Text;
+        int start = node.Span.Start;
+        while (start > 0 && text[start - 1] is ' ' or '\t')
+        {
+            start--;
+        }
+
+        if (start > 0 && text[start - 1] != '\n')
+        {
+            return null;
+        }
+
+        int end = node.Span.End;
+        while (end < text.Length && text[end] is ' ' or '\t' or '\r')
+        {
+            end++;
+        }
+
+        if (end >= text.Length || text[end] != '\n')
+        {
+            return null;
+        }
+
+        return TextSpan.FromBounds(start, end + 1);
     }
 
     private AgniType CheckResultName(SyntaxToken token)

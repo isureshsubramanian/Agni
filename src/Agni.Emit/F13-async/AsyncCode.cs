@@ -66,6 +66,30 @@ internal static class AsyncCode
         writer.SetEntryPoint(entry);
     }
 
+    public static void WriteWaitForExitCode(MethodWriter entry, ReferenceCatalog catalog)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        Outcome<ClrType> program = catalog.FindType("Agni.Runtime.AsyncProgram");
+        if (!program.Succeeded)
+        {
+            throw new InvalidOperationException(string.Join(" ", program.Problems));
+        }
+
+        entry.Call(Find(catalog, program.Value, "WaitForExitCode", [TaskOf(catalog, ClrType.AgniInt)]));
+    }
+
+    public static void WriteWaitForTest(MethodWriter entry, ReferenceCatalog catalog)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        Outcome<ClrType> program = catalog.FindType("Agni.Runtime.AsyncProgram");
+        if (!program.Succeeded)
+        {
+            throw new InvalidOperationException(string.Join(" ", program.Problems));
+        }
+
+        entry.Call(Find(catalog, program.Value, "Wait", [TaskOf(catalog, ClrType.Void)]));
+    }
+
     private static ClrType Helpers(ReferenceCatalog catalog)
     {
         Outcome<ClrType> helpers = catalog.FindType(HelpersName);

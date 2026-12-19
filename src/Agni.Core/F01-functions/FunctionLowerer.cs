@@ -61,7 +61,11 @@ internal sealed partial class FunctionLowerer
             [.. _locals],
             statements,
             node.Span,
-            test.NameSpan);
+            test.NameSpan)
+        {
+            IsAsync = body.DescendantNodesAndSelf().Any(n => n.Kind == SyntaxKind.UnaryExpression
+                && n.ChildTokens().FirstOrDefault() is { Kind: TokenKind.AwaitKeyword }),
+        };
     }
 
     private List<CoreStatement> LowerBody(SyntaxNode body, CoreType returnType)

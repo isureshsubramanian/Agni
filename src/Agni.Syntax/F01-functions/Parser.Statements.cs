@@ -111,8 +111,15 @@ public sealed partial class Parser
 
         if (IsStatementStart(Kind))
         {
-            if (_lastErrorTokenIndex == _position || NextTokenOnNewLine())
+            if (NextTokenOnNewLine())
             {
+                return;
+            }
+
+            if (_lastErrorTokenIndex == _position)
+            {
+                _statementBroken = true;
+                into.Add(SkipRestOfLine(DiagnosticCodes.ExpectedEndOfLine, string.Empty));
                 return;
             }
 
@@ -120,6 +127,17 @@ public sealed partial class Parser
             if (lineStart == _secondStatementLineStart)
             {
                 _statementBroken = true;
+                into.Add(SkipRestOfLine(DiagnosticCodes.ExpectedEndOfLine, string.Empty));
+                return;
+            }
+
+            if (Kind is TokenKind.AwaitKeyword or TokenKind.FrozenKeyword or TokenKind.NotKeyword
+                && PeekKind(1) is TokenKind.NewLine or TokenKind.EndOfFile)
+            {
+                Report(
+                    DiagnosticCodes.ExpectedEndOfLine,
+                    Current.Span,
+                    $"{DescribeCurrent()} is written in front of the value it applies to, not after it, as in 'await load()' or 'not done'.");
                 into.Add(SkipRestOfLine(DiagnosticCodes.ExpectedEndOfLine, string.Empty));
                 return;
             }

@@ -33,7 +33,7 @@ public static class ProgramStop
             StopKind.UnwrappedFailure => "unwrapped a failure",
             _ => "unknown failure",
         };
-        string middle = string.IsNullOrEmpty(details) ? string.Empty : (kind == StopKind.UnwrappedFailure ? ": " : " in ") + details;
+        string middle = string.IsNullOrEmpty(details) ? string.Empty : (kind == StopKind.UnwrappedFailure ? ": " + DataText.OneLine(details) : " in " + details);
         return Prefix + phrase + middle + " at " + location + "\n";
     }
 

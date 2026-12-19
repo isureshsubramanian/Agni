@@ -66,7 +66,7 @@ internal sealed partial class FileChecker
             case SyntaxKind.BinaryExpression:
                 return CheckBinary(expression);
             case SyntaxKind.UnaryExpression:
-                return CheckUnary(expression);
+                return CheckUnary(expression, expected);
             case SyntaxKind.CallExpression:
                 return CheckCall(expression, expected);
             case SyntaxKind.IfExpression:
@@ -202,7 +202,7 @@ internal sealed partial class FileChecker
         Report(DiagnosticCodes.UnknownName, token.Span, message, fixes: fix is null ? null : [fix]);
     }
 
-    private AgniType CheckUnary(SyntaxNode expression)
+    private AgniType CheckUnary(SyntaxNode expression, AgniType? expected)
     {
         SyntaxToken? op = expression.ChildTokens().FirstOrDefault();
         SyntaxNode? operand = TreeReader.FirstExpression(expression);
@@ -213,7 +213,7 @@ internal sealed partial class FileChecker
 
         if (op.Kind == TokenKind.FrozenKeyword)
         {
-            AgniType frozen = CheckValue(operand);
+            AgniType frozen = CheckValue(operand, expected);
             ReportFrozenWithoutEffect(op, operand, frozen);
             return frozen;
         }
@@ -704,7 +704,7 @@ internal sealed partial class FileChecker
         {
             if (TreeReader.FirstExpression(argument) is { } value)
             {
-                CheckValue(value);
+                CheckValue(value, AgniType.Error);
             }
         }
     }

@@ -24,7 +24,10 @@ internal sealed partial class FileChecker
 
         if (changesOwner)
         {
-            ReportNotYetSupported(asyncKeyword.Span, "An 'async mut fn', a record function that both waits and changes the record, is");
+            Report(
+                DiagnosticCodes.AsyncCannotChange,
+                asyncKeyword.Span,
+                "A function cannot be both 'async' and 'mut fn': it may pause while it waits, and the record must not change under other code during the pause. Make the change in a 'mut fn' without 'async', and do the waiting in an 'async fn'.");
             return true;
         }
 
@@ -33,25 +36,15 @@ internal sealed partial class FileChecker
             if (parameter.Marker == ParameterMarker.Mut && parameter.Declaration is { } declaration
                 && TreeReader.FirstTokenOf(declaration, TokenKind.MutKeyword) is { } mutKeyword)
             {
-                ReportNotYetSupported(mutKeyword.Span, "A 'mut' parameter on an 'async' function is");
+                Report(
+                    DiagnosticCodes.AsyncCannotChange,
+                    mutKeyword.Span,
+                    $"An 'async' function cannot have a 'mut' parameter: it may pause while it waits, and '{parameter.Name}' must not change under other code during the pause. Give the new value back instead.");
                 break;
             }
         }
 
         return true;
-    }
-
-    private void CheckAsyncMainShape(bool isAsync, AgniType returnType, SyntaxNode? returnTypeNode)
-    {
-        if (!isAsync || returnTypeNode is null || _broken.Contains(returnTypeNode) || returnType.Kind != TypeKind.IntType)
-        {
-            return;
-        }
-
-        Report(
-            DiagnosticCodes.MainShape,
-            returnTypeNode.Span,
-            "'main' is written 'fn main()', 'fn main() -> Int' or 'async fn main()'; an 'async fn main()' gives back nothing.");
     }
 
     private AgniType CheckAwait(SyntaxNode expression, SyntaxToken op, SyntaxNode operand)
@@ -88,12 +81,6 @@ internal sealed partial class FileChecker
             return type;
         }
 
-        if (_body is { IsTest: true })
-        {
-            ReportNotYetSupported(op.Span, "Waiting with 'await' inside a test is");
-            return type;
-        }
-
         if (_body is { IsAsync: false } context)
         {
             SuggestedFix? fix = MakeAsyncEdit(context) is { } edit
@@ -111,15 +98,9 @@ internal sealed partial class FileChecker
 
     private bool CheckAwaitedCall(SyntaxNode call, FunctionSymbol function)
     {
-        if (!function.IsAsync || _awaitedCalls.Contains(call))
+        if (!function.IsAsync || _awaitedCalls.Contains(call) || AwaitWrittenAfter(call))
         {
             return true;
-        }
-
-        if (_body is { IsTest: true })
-        {
-            ReportNotYetSupported(call.Span, $"Calling the 'async' function '{function.Name}' inside a test is");
-            return false;
         }
 
         var insert = new TextEdit(Location(new TextSpan(call.Span.Start, 0)), "await ");
@@ -143,6 +124,21 @@ internal sealed partial class FileChecker
 
         Report(DiagnosticCodes.AwaitMissing, call.Span, message, [Related(function.NameSpan, "the 'async' function is declared here")], [fix]);
         return true;
+    }
+
+    private bool AwaitWrittenAfter(SyntaxNode call)
+    {
+        string text = _file.Text;
+        int at = call.Span.End;
+        while (at < text.Length && text[at] is ' ' or '\t')
+        {
+            at++;
+        }
+
+        const string Await = "await";
+        int end = at + Await.Length;
+        return string.CompareOrdinal(text, at, Await, 0, Await.Length) == 0
+            && (end >= text.Length || !(char.IsLetterOrDigit(text[end]) || text[end] == '_'));
     }
 
     private TextEdit? MakeAsyncEdit(BodyContext context)

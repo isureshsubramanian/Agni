@@ -56,7 +56,10 @@ public static class CodeGenTests
         var tests = new List<MethodWriter>();
         for (int i = 0; i < program.Tests.Count; i++)
         {
-            tests.Add(type.DefineMethod("$test" + SelectorFor(i), ClrType.Void, []));
+            string name = "$test" + SelectorFor(i);
+            tests.Add(program.Tests[i].IsAsync
+                ? type.DefineAsyncMethod(name, AsyncCode.TaskOf(catalog, ClrType.Void), [])
+                : type.DefineMethod(name, ClrType.Void, []));
         }
 
         var runtime = new RuntimeData(catalog, data);
@@ -90,6 +93,11 @@ public static class CodeGenTests
             entry.Call(library.Value.TextEquals);
             entry.Branch(ILOpCode.Brfalse, next);
             entry.Call(tests[i]);
+            if (program.Tests[i].IsAsync)
+            {
+                AsyncCode.WriteWaitForTest(entry, catalog);
+            }
+
             entry.LoadInt32(0);
             entry.Return();
             entry.MarkLabel(next);

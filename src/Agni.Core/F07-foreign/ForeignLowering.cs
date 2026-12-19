@@ -19,6 +19,7 @@ internal static class ForeignLowering
             binding.NarrowedReturn)
         {
             Shape = ShapeOf(binding.ReturnForm),
+            PassesNoCancel = binding.PassesNoCancel,
             Wait = binding.Wait switch
             {
                 ForeignWait.Task => CoreWait.Task,

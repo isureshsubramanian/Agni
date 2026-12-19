@@ -10,6 +10,8 @@ internal static class ForeignWrappers
 {
     private const string ChecksType = "Agni.Runtime.ForeignChecks";
 
+    private const string CancelName = "System.Threading.CancellationToken";
+
     private static ClrType Int32 => ClrType.ExitCode;
 
     public static Outcome<IReadOnlyDictionary<string, MethodWriter>> Define(
@@ -78,7 +80,19 @@ internal static class ForeignWrappers
             return Outcome.Failed<MethodTarget>(string.Join(" ", owner.Problems));
         }
 
-        Outcome<MethodTarget> method = catalog.FindMethod(owner.Value, target.MemberName, [.. target.ParameterTypes.Select((p, i) => target.IsNarrowed(i) ? Int32 : CodeGenerator.ClrTypeOf(p))]);
+        List<ClrType> parameters = [.. target.ParameterTypes.Select((p, i) => target.IsNarrowed(i) ? Int32 : CodeGenerator.ClrTypeOf(p))];
+        if (target.PassesNoCancel)
+        {
+            Outcome<ClrType> cancel = catalog.FindType(CancelName);
+            if (!cancel.Succeeded)
+            {
+                return Outcome.Failed<MethodTarget>(string.Join(" ", cancel.Problems));
+            }
+
+            parameters.Add(cancel.Value);
+        }
+
+        Outcome<MethodTarget> method = catalog.FindMethod(owner.Value, target.MemberName, parameters);
         if (!method.Succeeded)
         {
             return method;
@@ -133,6 +147,7 @@ internal static class ForeignWrappers
             converted[i] = slot;
         }
 
+        LocalSlot? noCancel = target.PassesNoCancel ? writer.DeclareLocal(helpers.Catalog!.FindType(CancelName).Value, null) : null;
         CodeLabel tryStart = writer.DefineLabel();
         CodeLabel handler = writer.DefineLabel();
         CodeLabel afterTry = writer.DefineLabel();
@@ -148,6 +163,11 @@ internal static class ForeignWrappers
             {
                 writer.LoadArgument(i);
             }
+        }
+
+        if (noCancel is not null)
+        {
+            writer.LoadLocal(noCancel);
         }
 
         writer.Call(method);

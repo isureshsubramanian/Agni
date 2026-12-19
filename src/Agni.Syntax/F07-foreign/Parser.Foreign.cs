@@ -187,7 +187,7 @@ public sealed partial class Parser
 
         while (Kind is TokenKind.RequiresKeyword or TokenKind.EnsuresKeyword or TokenKind.DecreasesKeyword)
         {
-            children.Add(ParsePromise("Promises ('requires', 'ensures', 'decreases') on a binding are"));
+            children.Add(ParseBindingPromise());
         }
 
         if (Kind == TokenKind.OpenBrace || (Kind == TokenKind.NewLine && PeekKind(1) == TokenKind.OpenBrace))

@@ -71,13 +71,26 @@ public static class ForeignTypes
         return primitive.Code == PrimitiveTypeCode.Int32 ? ParameterFit.Narrowed : ParameterFit.Exact;
     }
 
+    public static bool EndsWithOptionalCancel(ForeignMember member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        return member.Parameters.Length > 0
+            && member.Parameters[^1] is { IsOptional: true, IsParams: false, Passing: ParameterPassing.Value, Type: NamedType { FullName: "System.Threading.CancellationToken" } };
+    }
+
+    public static IReadOnlyList<ForeignParameter> Bound(ForeignMember member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        return EndsWithOptionalCancel(member) ? [.. member.Parameters.Take(member.Parameters.Length - 1)] : member.Parameters;
+    }
+
     public static bool CanBind(ForeignMember member)
     {
         ArgumentNullException.ThrowIfNull(member);
         return member.Kind == ForeignMemberKind.Method
             && member.IsStatic
             && member.GenericParameters.IsEmpty
-            && member.Parameters.All(p => p.Passing == ParameterPassing.Value && p.Type is PrimitiveType { Code: not PrimitiveTypeCode.Void } t && FromPrimitive(t.Code) is not null)
+            && Bound(member).All(p => p.Passing == ParameterPassing.Value && p.Type is PrimitiveType { Code: not PrimitiveTypeCode.Void } t && FromPrimitive(t.Code) is not null)
             && Of(ForeignWaits.Result(member.ReturnType)).HasAgniType;
     }
 }

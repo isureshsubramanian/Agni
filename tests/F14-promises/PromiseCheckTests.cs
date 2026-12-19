@@ -167,13 +167,40 @@ internal static class PromiseCheckTests
     }
 
     [Test]
-    private static async Task Requires_on_main_and_decreases_are_not_yet_supported(CancellationToken cancellationToken)
+    private static async Task Requires_on_main_is_refused_and_decreases_is_not_yet_supported(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Diagnostic main = RejectedWith("fn main()\n    requires true\n{\n    print(\"hi\")\n}\n", DiagnosticCodes.NotYetSupported);
+        Diagnostic main = RejectedWith("fn main()\n    requires true\n{\n    print(\"hi\")\n}\n", DiagnosticCodes.RequiresOnMain);
         Check.Equal("requires", Underlined(main), "underlined");
+        Check.Contains("no Agni code calls 'main'", main.Message);
+        RejectedWith("async fn main()\n    requires true\n{\n    print(\"hi\")\n}\n", DiagnosticCodes.RequiresOnMain);
         Accepted(CheckText("fn main()\n    ensures true\n{\n    print(\"hi\")\n}\n"));
         CheckedFile decreases = CheckText("fn down(n: Int) -> Int\n    decreases n\n{\n    return n\n}\n");
         Check.Equal(DiagnosticCodes.NotYetSupported.Code, Codes(decreases));
+    }
+
+    [Test]
+    private static async Task Requires_after_ensures_is_moved_up_by_a_safe_fix(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        CheckedFile file = CheckText(
+            "fn half(n: Int) -> Int\n    ensures result >= 0\n    requires n >= 0\n    ensures result <= n\n    requires n < 100\n{\n    return n / 2\n}\n\nfn main() {\n    print(\"{half(4)}\")\n}\n");
+        Diagnostic error = Only(file, DiagnosticCodes.RequiresAfterEnsures);
+        Check.Equal("requires", Underlined(error), "underlined");
+        Check.True(error.Fixes.Single().IsMachineSafe, "moving the line keeps every promise");
+        string fixedText = ApplySafeFixes(file);
+        Check.Contains("fn half(n: Int) -> Int\n    requires n >= 0\n    requires n < 100\n    ensures result >= 0\n    ensures result <= n\n{", fixedText);
+        Accepted(CheckText(fixedText));
+    }
+
+    [Test]
+    private static async Task A_promise_on_a_dotnet_binding_is_refused_for_good(CancellationToken cancellationToken)
+    {
+        Diagnostic error = await Agni.Tests.Foreign.BindingKit.RejectedWithAsync(
+            "foreign \"System.Math\" {\n    fn Abs(number: Int) -> Int\n        requires number > 0\n}\n\nfn main() {\n    print(\"{Abs(-1)}\")\n}\n",
+            DiagnosticCodes.PromiseOnBinding,
+            cancellationToken).ConfigureAwait(false);
+        Check.Equal("requires", Underlined(error), "underlined");
+        Check.True(!error.Message.Contains("not yet", StringComparison.Ordinal), "a decided refusal (D-25, D-233)");
     }
 }

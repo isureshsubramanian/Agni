@@ -113,6 +113,7 @@ internal sealed partial class FileChecker
         IReadOnlyList<bool>? narrowedParameters = null;
         bool narrowedReturn = false;
         ForeignWait wait = ForeignWait.Task;
+        bool leavesOutCancel = false;
         if (usable && location is not null && typeName is not null && name.Length > 0)
         {
             ComparedMethod? matched = CompareWithDotnet(typeName, nameToken!, header, parameters, declared, parameterList, returnTypeNode, isAsync);
@@ -121,6 +122,7 @@ internal sealed partial class FileChecker
             narrowedParameters = matched?.NarrowedParameters;
             narrowedReturn = matched?.NarrowedReturn ?? false;
             wait = matched?.Wait ?? ForeignWait.Task;
+            leavesOutCancel = matched?.LeavesOutCancel ?? false;
         }
 
         if (name.Length > 0 && (typeName is null || headerBroken))
@@ -150,6 +152,7 @@ internal sealed partial class FileChecker
             narrowedReturn)
         {
             Wait = isAsync ? wait : ForeignWait.None,
+            PassesNoCancel = leavesOutCancel,
         };
         var function = new FunctionSymbol(
             name,
@@ -375,7 +378,8 @@ internal sealed partial class FileChecker
             exact.DeclaringType.Assembly,
             [.. exactFits.Select(f => f == ParameterFit.Narrowed)],
             ForeignTypes.Of(ForeignWaits.Result(exact.ReturnType)).Narrowed,
-            wait);
+            wait,
+            ForeignTypes.Bound(exact).Count < exact.Parameters.Length);
     }
 
     private static (ForeignMember? Member, ParameterFit[] Fits) ChooseOverload(
@@ -388,7 +392,8 @@ internal sealed partial class FileChecker
         ForeignMember? chosen = null;
         ParameterFit[] chosenFits = [];
         int fewestNarrowed = int.MaxValue;
-        foreach (ForeignMember candidate in statics.Where(m => m.Parameters.Length == parameters.Count))
+        bool chosenLeavesOut = false;
+        foreach (ForeignMember candidate in statics.Where(m => ForeignTypes.Bound(m).Count == parameters.Count))
         {
             if (matchResult && ((ForeignWaits.Of(candidate.ReturnType) != ForeignWait.None) != isAsync
                 || ForeignTypes.Of(ForeignWaits.Result(candidate.ReturnType)).Type != declared.Type))
@@ -396,18 +401,20 @@ internal sealed partial class FileChecker
                 continue;
             }
 
-            ParameterFit[] fits = [.. candidate.Parameters.Select((p, i) => ForeignTypes.Fit(parameters[i].Type, p))];
+            ParameterFit[] fits = [.. ForeignTypes.Bound(candidate).Select((p, i) => ForeignTypes.Fit(parameters[i].Type, p))];
             if (fits.Any(f => f == ParameterFit.None))
             {
                 continue;
             }
 
             int narrowed = fits.Count(f => f == ParameterFit.Narrowed);
-            if (narrowed < fewestNarrowed)
+            bool leavesOut = ForeignTypes.Bound(candidate).Count < candidate.Parameters.Length;
+            if (narrowed < fewestNarrowed || (narrowed == fewestNarrowed && chosenLeavesOut && !leavesOut))
             {
                 chosen = candidate;
                 chosenFits = fits;
                 fewestNarrowed = narrowed;
+                chosenLeavesOut = leavesOut;
             }
         }
 
@@ -498,14 +505,14 @@ internal sealed partial class FileChecker
                 : $" {others.Length} other forms use .NET types that have no Agni type yet, such as {example}.";
         }
 
-        ForeignMember[] sameCount = [.. bindable.Where(m => m.Parameters.Length == parameters.Count)];
+        ForeignMember[] sameCount = [.. bindable.Where(m => ForeignTypes.Bound(m).Count == parameters.Count)];
         ForeignMember? suggestion = sameCount.Length == 1 ? sameCount[0] : bindable.Length == 1 ? bindable[0] : null;
         SuggestedFix? fix = null;
         if (suggestion is not null && parameterList is not null && (ForeignWaits.Of(suggestion.ReturnType) != ForeignWait.None) == TreeReader.Has(header, TokenKind.AsyncKeyword))
         {
             int end = returnTypeNode?.Span.End ?? parameterList.Span.End;
             var span = TextSpan.FromBounds(nameToken.Span.Start, end);
-            IReadOnlyList<string>? names = suggestion.Parameters.Length == parameters.Count ? [.. parameters.Select(p => p.Name)] : null;
+            IReadOnlyList<string>? names = ForeignTypes.Bound(suggestion).Count == parameters.Count ? [.. parameters.Select(p => p.Name)] : null;
             string replacement = SuggestedHeader(suggestion, names);
             fix = new SuggestedFix($"Bind 'fn {replacement}'", [new TextEdit(Location(span), replacement)], isMachineSafe: false);
         }
@@ -519,7 +526,7 @@ internal sealed partial class FileChecker
 
     private static string SuggestedHeader(ForeignMember member, IReadOnlyList<string>? names)
     {
-        IEnumerable<string> parameters = member.Parameters.Select((p, i) =>
+        IEnumerable<string> parameters = ForeignTypes.Bound(member).Select((p, i) =>
         {
             string parameterName = names is not null && names[i].Length > 0
                 ? names[i]
@@ -619,7 +626,7 @@ internal sealed partial class FileChecker
         _ => BuiltInTypes.ResultOf(BuiltInTypes.OptionOf(declared.Type), BuiltInTypes.ForeignError),
     };
 
-    private sealed record ComparedMethod(string Library, IReadOnlyList<bool> NarrowedParameters, bool NarrowedReturn, ForeignWait Wait);
+    private sealed record ComparedMethod(string Library, IReadOnlyList<bool> NarrowedParameters, bool NarrowedReturn, ForeignWait Wait, bool LeavesOutCancel);
 
     private sealed record BindingReturn(AgniType Type, ForeignReturnForm Form, SyntaxNode? TypeNode);
 }

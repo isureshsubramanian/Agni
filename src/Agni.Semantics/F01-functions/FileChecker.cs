@@ -152,7 +152,6 @@ internal sealed partial class FileChecker
         if (string.Equals(name, MainName, StringComparison.Ordinal))
         {
             CheckMainShape(parameters, parameterList, returnType, returnTypeNode);
-            CheckAsyncMainShape(isAsync, returnType, returnTypeNode);
         }
 
         _typeParameters = [];
@@ -297,7 +296,7 @@ internal sealed partial class FileChecker
         }
         if (TreeReader.Block(node) is { } body)
         {
-            bodies.Add((body, new BodyContext("test", AgniType.Nothing, IsTest: true, node, null), []));
+            bodies.Add((body, new BodyContext("test", AgniType.Nothing, IsTest: true, node, null) { IsAsync = true }, []));
         }
     }
 

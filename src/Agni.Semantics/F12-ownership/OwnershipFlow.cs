@@ -117,7 +117,7 @@ internal sealed class OwnershipFlow
         {
             if (op.Kind == TokenKind.Equal)
             {
-                FlowState? after = Value(value, state);
+                FlowState? after = WhileChanging(new Place(symbol, place, [], Replaced: true), value, state);
                 if (after is not null)
                 {
                     CheckChange(symbol, [], place.Span, after);
@@ -232,6 +232,14 @@ internal sealed class OwnershipFlow
         FunctionSymbol? function = _symbols.TryGetValue(call, out Symbol? found) ? found as FunctionSymbol : null;
         var changes = new List<Place>();
         FlowState? current = state;
+        if (callee is { Kind: SyntaxKind.NameExpression } && function is { ChangesOwner: true } && current is not null)
+        {
+            foreach (FrozenPlace frozenField in current.Frozen.Keys.Where(k => k.Root is FieldSymbol).ToList())
+            {
+                CheckChange(frozenField.Root, [], callee.Span, current, $"'mut {function.Name}()' changes every field of this record.");
+            }
+        }
+
         if (callee is { Kind: SyntaxKind.FieldAccessExpression })
         {
             SyntaxNode? receiver = TreeReader.FirstExpression(callee);
@@ -268,6 +276,7 @@ internal sealed class OwnershipFlow
             else if (marker == ParameterMarker.Owned && TreeReader.Unwrap(value) is { Kind: SyntaxKind.NameExpression } name && LocalOf(name) is { } handed)
             {
                 CheckOverlap(changes, new Place(handed, name, []), value.Span);
+                CheckInsideChange(new Place(handed, name, []), value.Span, outer, handOver: true);
                 current.Moved.TryAdd(handed, arguments[i].Span);
             }
         }
@@ -430,7 +439,7 @@ internal sealed class OwnershipFlow
             [new RelatedLocation(new SourceLocation(_file, handedOver), "handed over here")]);
     }
 
-    private void CheckChange(Symbol symbol, IReadOnlyList<string> path, TextSpan at, FlowState state)
+    private void CheckChange(Symbol symbol, IReadOnlyList<string> path, TextSpan at, FlowState state, string? through = null)
     {
         if (_silent > 0 || state.FrozenOverlapping(symbol, path) is not { } frozen || !_reportedFrozen.Add(symbol))
         {
@@ -439,7 +448,9 @@ internal sealed class OwnershipFlow
 
         string name = frozen.Key.Path.Length == 0 ? symbol.Name : symbol.Name + "." + frozen.Key.Path;
         string written = string.Join('.', [symbol.Name, .. path]);
-        string changed = written.Length < name.Length ? $" Changing '{written}' would change it too." : string.Empty;
+        string changed = through is not null
+            ? " " + through
+            : written.Length < name.Length ? $" Changing '{written}' would change it too." : string.Empty;
 
         _report(
             DiagnosticCodes.ChangedAfterFrozen,
@@ -448,7 +459,7 @@ internal sealed class OwnershipFlow
             [new RelatedLocation(new SourceLocation(_file, frozen.Value), "made frozen here")]);
     }
 
-    private void CheckInsideChange(Place place, TextSpan at, int outer)
+    private void CheckInsideChange(Place place, TextSpan at, int outer, bool handOver = false)
     {
         if (_silent > 0)
         {
@@ -457,16 +468,17 @@ internal sealed class OwnershipFlow
 
         foreach (Place enclosing in _changing.Take(outer))
         {
-            if (!ReferenceEquals(enclosing.Root, place.Root) || !enclosing.Overlaps(place))
+            if (!ReferenceEquals(enclosing.Root, place.Root) || !enclosing.Overlaps(place) || (handOver && enclosing.Replaced))
             {
                 continue;
             }
 
             string outerText = string.Join('.', [enclosing.Root.Name, .. enclosing.Path]);
+            string doing = handOver ? "hand over" : "change";
             _report(
                 DiagnosticCodes.TwoChangesAtOnce,
                 at,
-                $"'{outerText}' is already being changed here, so this call inside it cannot also change '{string.Join('.', [place.Root.Name, .. place.Path])}': one change would undo or hide the other. Make the calls on separate lines, one after the other.",
+                $"'{outerText}' is already being changed here, so this call inside it cannot also {doing} '{string.Join('.', [place.Root.Name, .. place.Path])}': one change would undo or hide the other. Make the calls on separate lines, one after the other.",
                 [new RelatedLocation(new SourceLocation(_file, enclosing.RootNode.Span), "the change this call is inside")]);
             return;
         }
@@ -508,7 +520,7 @@ internal sealed class OwnershipFlow
         public List<FlowState?> Continues { get; } = [];
     }
 
-    private sealed record Place(Symbol Root, SyntaxNode RootNode, IReadOnlyList<string> Path)
+    private sealed record Place(Symbol Root, SyntaxNode RootNode, IReadOnlyList<string> Path, bool Replaced = false)
     {
         public bool Overlaps(Place other)
         {

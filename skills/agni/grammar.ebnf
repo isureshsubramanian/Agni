@@ -61,7 +61,7 @@
      Nothing is written only inside Result<Nothing, E>, and its Ok is written Ok(); a match handles
      every case, and no arm is hidden by the arms above it; a pattern text has no {inserted values};
      a record or case value gives every field by name, in the declared order; a program has exactly one main, written
-     fn main() or fn main() -> Int; a test name has no {inserted values} and is used once;
+     fn main() or fn main() -> Int, with async in front when it waits; a test name has no {inserted values} and is used once;
      whole numbers fit in 64 bits; a \u{...} escape names a real character (at most 10FFFF);
      a call writes mut or owned in front of an argument exactly where the parameter says mut or owned;
      a mut argument, and the value before the dot of a mut call, is a var, a mut or owned parameter, or a
@@ -69,13 +69,15 @@
      one call never changes the same value twice; a value handed over with owned is not used again, unless a
      var is first given a new value; a value made frozen with frozen is not changed again;
      every call of an async fn or an async binding has await right in front of it, await is written
-     only there and only inside an async fn (not in a test), an async fn has no mut parameter and is
-     not a mut fn, async fn main() gives back nothing, and a binding is async exactly when its .NET
-     method gives back a Task or a ValueTask.
+     only there and only inside an async fn or a test, an async fn has no mut parameter and is
+     not a mut fn, and a binding is async exactly when its .NET method gives back a Task or a
+     ValueTask; a binding leaves out a last optional CancellationToken parameter of its .NET method.
      a promise is a Bool; result and old(...) appear only in an ensures line, result only when the
      function gives back a value, and old(...) never holds old(...) or result; a promise calls no
      function with a side effect (print, a foreign call, or a function that makes one), passes
-     nothing with mut or owned, changes no parameter or field, and holds no return and no ?.
+     nothing with mut or owned, changes no parameter or field, and holds no return and no ?;
+     all requires lines come before all ensures lines; main has no requires line, and a binding
+     has no promises.
      The layout (spaces, blank lines, indentation) is fixed by "agni fmt", not by this grammar. *)
 
 
@@ -249,6 +251,6 @@ pattern       = "_" | NAME | [ "-" ] INT | TEXT | "true" | "false"
      Set, for over a list, reading a map with m[k], .get and .set on a list, == on lists and maps, printing a whole list or map,
      generic functions inside a record, limits on a type parameter such as <T: Ordered>, == and printing on a value of a type parameter,
      owned in front of a field or a mut parameter, interface, type ... where,
-     use and modules, methods and properties of .NET objects, creating .NET objects, await in a test, requires on main,
-     promises on a foreign line, invariant / decreases, forall / exists, value, lemma, calc, refines, keeper, parallel, with, yield,
+     use and modules, methods and properties of .NET objects, creating .NET objects,
+     invariant / decreases, forall / exists, value, lemma, calc, refines, keeper, parallel, with, yield,
      functions as values. *)

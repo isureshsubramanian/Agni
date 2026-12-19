@@ -45,7 +45,13 @@ internal sealed partial class FileChecker
         {
             SyntaxKind.LiteralExpression or SyntaxKind.TextExpression => $"'{TextOf(inner)}' is written here, so nothing else holds it or could change it.",
             SyntaxKind.UnaryExpression when inner.ChildTokens().FirstOrDefault() is { Kind: TokenKind.FrozenKeyword } => "the value is already 'frozen'.",
+            SyntaxKind.UnaryExpression when inner.ChildTokens().FirstOrDefault() is { Kind: TokenKind.Minus }
+                && TreeReader.FirstExpression(inner) is { Kind: SyntaxKind.LiteralExpression } => $"'{TextOf(inner)}' is written here, so nothing else holds it or could change it.",
+            SyntaxKind.NameExpression when _symbols.TryGetValue(inner, out Symbol? written) && written.Kind == SymbolKind.Case && written.Name == "None"
+                => "'None' is written here, so nothing else holds it or could change it.",
             _ when PlaceSymbol(inner) is { Kind: SymbolKind.LetValue } value => $"'{value.Name}' is a 'let' value, which can never change anyway.",
+            _ when PlaceSymbol(inner) is ParameterSymbol { Marker: ParameterMarker.None } parameter => $"'{parameter.Name}' is a parameter without 'mut' or 'owned', which can never change anyway.",
+            _ when PlaceSymbol(inner) is { Kind: SymbolKind.LoopValue } item => $"'{item.Name}' is a 'for' loop's value, which can never change anyway.",
             _ => null,
         };
         if (why is null)

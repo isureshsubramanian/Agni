@@ -27,6 +27,8 @@ public sealed record CoreForeignTarget(
 
     public CoreWait Wait { get; init; }
 
+    public bool PassesNoCancel { get; init; }
+
     public CoreType GivesBack => Shape switch
     {
         CoreForeignShape.Plain => ReturnType,
@@ -46,7 +48,8 @@ public sealed record CoreForeignTarget(
     public string Key =>
         FullMemberName + "(" + string.Join(", ", ParameterTypes.Select((p, i) => IsNarrowed(i) ? "Int32" : p.Name)) + ") -> " + (NarrowedReturn ? "Int32" : ReturnType.Name)
         + (Shape == CoreForeignShape.Plain ? string.Empty : " as " + Shape)
-        + (Wait == CoreWait.None ? string.Empty : " after " + Wait);
+        + (Wait == CoreWait.None ? string.Empty : " after " + Wait)
+        + (PassesNoCancel ? " without cancelling" : string.Empty);
 
     public bool Equals(CoreForeignTarget? other) =>
         other is not null

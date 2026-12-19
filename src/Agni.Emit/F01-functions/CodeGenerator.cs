@@ -30,10 +30,9 @@ public static class CodeGenerator
         {
             problems.Add("The program has no 'fn main()', so there is nowhere for it to start.");
         }
-        else if (main.Parameters.Count != 0 || main.ReturnType.Kind is not (CoreTypeKind.Nothing or CoreTypeKind.IntType)
-            || (main.IsAsync && main.ReturnType.Kind != CoreTypeKind.Nothing))
+        else if (main.Parameters.Count != 0 || main.ReturnType.Kind is not (CoreTypeKind.Nothing or CoreTypeKind.IntType))
         {
-            problems.Add("'main' must be written 'fn main()', 'fn main() -> Int' or 'async fn main()' (D-130).");
+            problems.Add("'main' must be written 'fn main()' or 'fn main() -> Int', with or without 'async' (D-130, D-233).");
         }
 
         return problems;
@@ -82,7 +81,7 @@ public static class CodeGenerator
         }
 
         CoreFunction main = program.Main!;
-        if (main.IsAsync)
+        if (main.IsAsync && main.ReturnType.Kind != CoreTypeKind.IntType)
         {
             AsyncCode.WriteEntry(type, catalog, library.Value, methods[main.Name], writer);
         }
@@ -92,6 +91,11 @@ public static class CodeGenerator
             Agni.Runtime.SourceLocation at = program.Locate(main.NameSpan);
             entry.Call(library.Value.UseUtf8);
             entry.Call(methods[main.Name]);
+            if (main.IsAsync)
+            {
+                AsyncCode.WriteWaitForExitCode(entry, catalog);
+            }
+
             entry.LoadText(main.Name);
             entry.LoadText(at.File);
             entry.LoadInt32(at.Line);

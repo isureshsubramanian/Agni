@@ -7,4 +7,10 @@ public static class AsyncProgram
         ArgumentNullException.ThrowIfNull(main);
         main.GetAwaiter().GetResult();
     }
+
+    public static long WaitForExitCode(Task<long> main)
+    {
+        ArgumentNullException.ThrowIfNull(main);
+        return main.GetAwaiter().GetResult();
+    }
 }
