@@ -59,7 +59,14 @@ public sealed class LiftedFunctions
 {
     public const string Prefix = "$fn$";
 
+    public LiftedFunctions()
+    {
+        Entry = new EntryChecks(Functions);
+    }
+
     public List<CoreFunction> Functions { get; } = [];
+
+    internal EntryChecks Entry { get; }
 
     private int _next;
 

@@ -25,6 +25,9 @@ internal sealed partial class FunctionLowerer
         CoreType returnType = CoreLowering.TypeOf(function.ReturnType);
         List<CoreStatement> prologue = StartEnsures(function, member.QualifiedName);
         List<CoreStatement> statements = FinishEnsures(prologue, LowerBody(new FunctionSyntax(node).Body, returnType), parameters, returnType);
+        List<CoreStatement> entry = function.IsPublic
+            ? EntryFor([(member.Owner.Type, receiver, function.NameSpan), .. function.Parameters.Select((p, i) => (p.Type, parameters[i + 1], p.NameSpan))])
+            : [];
         return new CoreFunction(
             member.QualifiedName,
             CoreFunctionKind.Function,
@@ -38,6 +41,7 @@ internal sealed partial class FunctionLowerer
         {
             IsAsync = function.IsAsync,
             Promises = Describe(_file, function, member.QualifiedName),
+            EntryChecks = entry,
         };
     }
 

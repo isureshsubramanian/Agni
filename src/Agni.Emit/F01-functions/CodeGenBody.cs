@@ -29,6 +29,7 @@ internal sealed partial class CodeGenBody
             _slots[local.Index] = _method.DeclareLocal(CodeGenerator.ClrTypeOf(local.Type), name);
         }
 
+        WriteStatements(_function.EntryChecks);
         WriteStatements(_function.Body);
         if (_reachable)
         {

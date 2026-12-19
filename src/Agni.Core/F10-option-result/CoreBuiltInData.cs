@@ -29,15 +29,35 @@ public static class CoreBuiltInData
     public static CoreType OptionType(CoreType element)
     {
         ArgumentNullException.ThrowIfNull(element);
-        return CoreType.Data(CoreTypeKind.Choice, OptionPrefix + element.Name, [element]);
+        return OptionType(element, element.Name);
     }
 
     public static CoreType ResultType(CoreType success, CoreType failure)
     {
         ArgumentNullException.ThrowIfNull(success);
         ArgumentNullException.ThrowIfNull(failure);
-        return CoreType.Data(CoreTypeKind.Choice, ResultPrefix + success.Name + "$" + failure.Name, [success, failure]);
+        return ResultType(success, failure, success.Name, failure.Name);
     }
+
+    internal static CoreType OptionType(CoreType element, string elementKey) =>
+        CoreType.Data(CoreTypeKind.Choice, OptionPrefix + elementKey, [element]);
+
+    internal static CoreType ResultType(CoreType success, CoreType failure, string successKey, string failureKey) =>
+        CoreType.Data(CoreTypeKind.Choice, ResultPrefix + successKey + "$" + failureKey, [success, failure]);
+
+    internal static CoreType OptionOf(AgniType element) => OptionType(CoreLowering.TypeOf(element), KeyOf(element));
+
+    internal static CoreType ResultOf(AgniType success, AgniType failure) =>
+        ResultType(CoreLowering.TypeOf(success), CoreLowering.TypeOf(failure), KeyOf(success), KeyOf(failure));
+
+    internal static string KeyOf(AgniType type) => type.Kind switch
+    {
+        TypeKind.Range => type.Name,
+        TypeKind.List => "List<" + KeyOf(type.Element!) + ">",
+        TypeKind.Set => "Set<" + KeyOf(type.Element!) + ">",
+        TypeKind.Map => "Map<" + KeyOf(type.Key!) + ", " + KeyOf(type.Element!) + ">",
+        _ => CoreLowering.TypeOf(type).Name,
+    };
 
     public static CoreDataType? Describe(AgniType type)
     {
@@ -48,7 +68,7 @@ public static class CoreBuiltInData
             case TypeKind.Option:
                 CoreType element = CoreLowering.TypeOf(type.Element!);
                 return new CoreDataType(
-                    OptionType(element).Name,
+                    OptionOf(type.Element!).Name,
                     IsChoice: true,
                     IsPublic: true,
                     [new CoreCase(BuiltInTypes.Some, 0, [new CoreField(BuiltInTypes.ValueField, element) { RangeType = type.Element!.Range?.Name, RangeShape = CoreLowering.RangeShapeOf(type.Element!) }]), new CoreCase(BuiltInTypes.None, 1, [])],
@@ -59,7 +79,7 @@ public static class CoreBuiltInData
                 CoreType failure = CoreLowering.TypeOf(type.Failure!);
                 IReadOnlyList<CoreField> kept = success == CoreType.Nothing ? [] : [new CoreField(BuiltInTypes.ValueField, success) { RangeType = type.Element!.Range?.Name, RangeShape = CoreLowering.RangeShapeOf(type.Element!) }];
                 return new CoreDataType(
-                    ResultType(success, failure).Name,
+                    ResultOf(type.Element!, type.Failure!).Name,
                     IsChoice: true,
                     IsPublic: true,
                     [new CoreCase(BuiltInTypes.Ok, 0, kept), new CoreCase(BuiltInTypes.Err, 1, [new CoreField(BuiltInTypes.ErrorField, failure) { RangeType = type.Failure!.Range?.Name, RangeShape = CoreLowering.RangeShapeOf(type.Failure!) }])],

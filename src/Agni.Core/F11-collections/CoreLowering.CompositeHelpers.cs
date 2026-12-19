@@ -29,21 +29,22 @@ public static partial class CoreLowering
             }
 
             CoreType type = TypeOf(used);
+            CoreType? option = used.Kind == TypeKind.Map ? CoreBuiltInData.OptionOf(used.Element!) : null;
             if (!CoreCollectionNames.CannotCompare(type, types))
             {
-                made.TryAdd(CoreDataNames.EqualsFunction(type.Name), EqualsOf(type));
+                made.TryAdd(CoreDataNames.EqualsFunction(type.Name), EqualsOf(type, option));
             }
 
             if (!CoreCollectionNames.CannotPrint(type, types))
             {
-                made.TryAdd(CoreDataNames.TextFunction(type.Name), TextOf(type));
+                made.TryAdd(CoreDataNames.TextFunction(type.Name), TextOf(type, option));
             }
         }
 
         return [.. made.Values];
     }
 
-    private static CoreFunction EqualsOf(CoreType type)
+    private static CoreFunction EqualsOf(CoreType type, CoreType? found)
     {
         TextSpan at = default;
         var left = new CoreLocal(0, "left", type, CoreLocalKind.Parameter, at);
@@ -71,7 +72,7 @@ public static partial class CoreLowering
         {
             case CoreTypeKind.Map:
                 CoreType value = type.Arguments[1];
-                CoreType option = CoreBuiltInData.OptionType(value);
+                CoreType option = found ?? CoreBuiltInData.OptionType(value);
                 CoreExpression mine = new CoreGetField(new CorePrimitive(CoreOperation.MapGet, [new CoreRead(left, at), current], option, at), BuiltInTypes.Some, 0, value, at);
                 CoreExpression theirs = new CoreGetField(new CorePrimitive(CoreOperation.MapGet, [new CoreRead(right, at), current], option, at), BuiltInTypes.Some, 0, value, at);
                 same = new CoreChoose(
@@ -109,7 +110,7 @@ public static partial class CoreLowering
         return new CoreFunction(CoreDataNames.EqualsFunction(type.Name), CoreFunctionKind.Function, false, [left, right], CoreType.Bool, [left, right, index, count, items], body, at, at);
     }
 
-    private static CoreFunction TextOf(CoreType type)
+    private static CoreFunction TextOf(CoreType type, CoreType? option)
     {
         TextSpan at = default;
         var value = new CoreLocal(0, "value", type, CoreLocalKind.Parameter, at);
@@ -126,7 +127,7 @@ public static partial class CoreLowering
         if (isMap)
         {
             CoreType entry = type.Arguments[1];
-            var found = new CorePrimitive(CoreOperation.MapGet, [new CoreRead(value, at), current], CoreBuiltInData.OptionType(entry), at);
+            var found = new CorePrimitive(CoreOperation.MapGet, [new CoreRead(value, at), current], option ?? CoreBuiltInData.OptionType(entry), at);
             pieces.Add(new CoreConstant(CoreType.Text, ": ", at));
             pieces.Add(ItemText(entry, new CoreGetField(found, BuiltInTypes.Some, 0, entry, at), at));
         }

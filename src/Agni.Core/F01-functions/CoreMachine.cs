@@ -60,6 +60,11 @@ internal sealed partial class CoreMachine
         var frame = new Frame(new object?[function.Locals.Count]);
         Array.Copy(arguments, frame.Locals, arguments.Length);
         WrapReferences(function, frame.Locals);
+        if (function.EntryChecks.Count > 0)
+        {
+            Execute(function.EntryChecks, frame);
+        }
+
         Execute(function.Body, frame);
         _depth--;
         return frame.Result;

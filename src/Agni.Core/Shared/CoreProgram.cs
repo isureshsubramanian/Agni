@@ -32,6 +32,8 @@ public sealed record CoreFunction(
     public CoreLoopPromise? Decreases { get; init; }
 
     public bool IsLemma { get; init; }
+
+    public IReadOnlyList<CoreStatement> EntryChecks { get; init; } = [];
 }
 
 public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> Functions, IReadOnlyList<CoreFunction> Tests)

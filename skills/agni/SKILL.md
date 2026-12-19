@@ -933,7 +933,12 @@ same program gives the same bytes on Windows, macOS and Linux.
   reach (through calls, or through a call of a function value), which keep them. In the built
   .NET program only `pub fn`s are public methods; every other function (including `main`) is an
   `internal` method that C# code cannot call, so a .NET caller can reach Agni code only through a
-  `pub fn` and its kept checks. `agni check` counts promises on its
+  `pub fn` and its kept checks. A `pub fn` also checks on entry every value it receives that has a
+  range type: plain range parameters and range-typed fields inside records, choices, `T?`,
+  `Result`, lists, sets and maps, at any depth. A value from C# that breaks a rule stops the call
+  with the usual `a value does not fit Quantity where ...` message at the parameter; records keep
+  public constructors. Functions that are not `pub` do no entry checks, because Agni values were
+  checked when made. `agni check` counts promises on its
   `Promises:` line and the contract sheet shows the breaking inputs under the promise.
 - Loops without written invariants: the prover tries simple range facts by itself (such as
   `0 <= i` or `i <= n` for a counter) and uses one only after the kernel checked that it holds when

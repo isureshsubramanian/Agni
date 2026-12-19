@@ -1,3 +1,4 @@
+using Agni.Diagnostics;
 using Agni.Semantics;
 using Agni.Syntax;
 
@@ -55,6 +56,42 @@ internal sealed partial class FunctionLowerer
         }
 
         return answer;
+    }
+
+    private List<CoreStatement> EntryFor(IReadOnlyList<(AgniType Type, CoreLocal Local, TextSpan Span)> received)
+    {
+        var checks = new List<CoreStatement>();
+        foreach ((AgniType type, CoreLocal local, TextSpan span) in received)
+        {
+            if (type.Kind == TypeKind.Range && type.Range is { } range)
+            {
+                foreach (RangeTypeSymbol step in range.Chain)
+                {
+                    checks.Add(new CoreCheck(CoreCheckKind.RangeRule, new CoreCall(step.Helper, [new CoreRead(local, span)], CoreType.Bool, span), step.RuleText, span)
+                    {
+                        Promiser = step.Name,
+                    });
+                }
+            }
+            else if (EntryChecks.HoldsRange(type))
+            {
+                CoreLocal held = Temporary(CoreType.Text, span);
+                checks.Add(new CoreSet(held, new CoreCall(_lifted.Entry.HelperFor(type), [new CoreRead(local, span)], CoreType.Text, span), span));
+                foreach (RangeTypeSymbol step in EntryChecks.RangesIn(type))
+                {
+                    checks.Add(new CoreCheck(
+                        CoreCheckKind.RangeRule,
+                        new CorePrimitive(CoreOperation.NotEqual, [new CoreRead(held, span), new CoreConstant(CoreType.Text, step.Name, span)], CoreType.Bool, span),
+                        step.RuleText,
+                        span)
+                    {
+                        Promiser = step.Name,
+                    });
+                }
+            }
+        }
+
+        return checks;
     }
 
     public CoreFunction LowerRuleHelper(RangeTypeSymbol range)

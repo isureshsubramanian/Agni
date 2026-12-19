@@ -35,6 +35,9 @@ internal sealed partial class FunctionLowerer
         SyntaxNode body = new FunctionSyntax(node).Body;
         List<CoreStatement> prologue = StartEnsures(function, function.Name);
         List<CoreStatement> statements = FinishEnsures(prologue, LowerBody(body, returnType), parameters, returnType);
+        List<CoreStatement> entry = function.IsPublic && !_proofOnly
+            ? EntryFor([.. function.Parameters.Select((p, i) => (p.Type, parameters[i], p.NameSpan))])
+            : [];
         return new CoreFunction(
             function.Name,
             CoreFunctionKind.Function,
@@ -51,6 +54,7 @@ internal sealed partial class FunctionLowerer
             TypeParameters = _typeParameters,
             ReturnRange = function.ReturnType.Kind == TypeKind.Range ? function.ReturnType.Name : null,
             Decreases = LowerFunctionDecreases(node, function),
+            EntryChecks = entry,
         };
     }
 

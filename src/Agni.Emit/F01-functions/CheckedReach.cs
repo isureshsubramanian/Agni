@@ -72,6 +72,7 @@ internal static class CheckedReach
         }
 
         var expressions = new List<CoreExpression>();
+        Statements(function.EntryChecks, expressions, calls);
         Statements(function.Body, expressions, calls);
         var pending = new Stack<CoreExpression>(expressions);
         while (pending.Count > 0)

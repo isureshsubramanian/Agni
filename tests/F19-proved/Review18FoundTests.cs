@@ -93,7 +93,7 @@ internal static class Review18FoundTests
         Check.True(plain.IsBroken, "Some(0) breaks plain: " + plain.Reason);
         OverflowVerdict ranged = ProvedKit.Overflows(report, "inv").Single();
         Check.True(!ranged.IsBroken, "Some(0) is not a value of Pos?, so inv is not Broken: " + ranged.Reason);
-        Check.Contains("breaks the rule of Pos (value > 0) in the value inside Some of o", ranged.Reason);
+        Check.True(ranged.Proved, "Pos? has its own internal type (D-316), so the rule of Pos is a fact inside Some: " + ranged.Reason);
     }
 
     [Test]

@@ -59,10 +59,13 @@ public static class CoreDataNames
 
     public const string TextPrefix = "$text$";
 
+    public const string FitsPrefix = "$fits$";
+
     public static string EqualsFunction(string typeName) => EqualsPrefix + typeName;
 
     public static string TextFunction(string typeName) => TextPrefix + typeName;
 
     public static bool IsHelper(string functionName) =>
-        functionName.StartsWith(EqualsPrefix, StringComparison.Ordinal) || functionName.StartsWith(TextPrefix, StringComparison.Ordinal);
+        functionName.StartsWith(EqualsPrefix, StringComparison.Ordinal) || functionName.StartsWith(TextPrefix, StringComparison.Ordinal)
+        || functionName.StartsWith(FitsPrefix, StringComparison.Ordinal);
 }
