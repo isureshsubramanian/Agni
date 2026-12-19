@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 
 namespace Agni.TestRunner;
 
@@ -22,6 +23,8 @@ public static class ProcessRun
             RedirectStandardInput = true,
             UseShellExecute = false,
             CreateNoWindow = true,
+            StandardOutputEncoding = new UTF8Encoding(false),
+            StandardErrorEncoding = new UTF8Encoding(false),
         };
         foreach (string argument in arguments)
         {
