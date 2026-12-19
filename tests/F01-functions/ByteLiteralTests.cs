@@ -22,64 +22,96 @@ internal static class ByteLiteralTests
 
     private const string Expected = "65 255 0 9 200 7 true true false\n";
 
-    [Test(Smoke = true)]
-    private static async Task D195_a_written_number_becomes_a_byte_where_a_byte_is_expected(CancellationToken cancellationToken)
+    [Test]
+    private static async Task Byte_literal_typing_and_execution(CancellationToken cancellationToken)
     {
-        await Task.Yield();
-        Accepted(CheckText(Program));
+        (string Label, string Name, string Source, string Output)[] programs =
+        [
+            ("D195 the program runs compiled with byte values", "byte-literal", Program, Expected),
+        ];
+        await FunctionRows.RunAsync(
+            programs,
+            static row => row.Label,
+            static (row, token) => CodeGenKit.PrintsAsync(row.Name, row.Source, row.Output, token),
+            cancellationToken).ConfigureAwait(false);
+
+        (string Label, Func<CancellationToken, Task> Verify)[] scenarios =
+        [
+            (
+                "D195 the checker reads the literal as a byte",
+                static (_) =>
+                {
+                    CheckedFile file = CheckBody("let a: Byte = 65\nprint(\"{a.to_int() + 1}\")");
+                    Accepted(file);
+                    return Task.CompletedTask;
+                }),
+            (
+                "D195 the program runs in the interpreter with byte values",
+                static async cancellationToken =>
+                {
+                    CoreKit.Run run = await CoreKit.RunAsync(Program, cancellationToken).ConfigureAwait(false);
+                    CoreKit.Finished(run);
+                    Check.Equal(Expected, run.Output, "interpreted output");
+                }),
+            (
+                "D195 the core form holds byte constants",
+                static (_) =>
+                {
+                    CoreProgram program = CoreKit.Lower("fn main() {\n    let a: Byte = 65\n    print(\"{a}\")\n}\n");
+                    Check.Contains("65", CorePrinter.Print(program));
+                    return Task.CompletedTask;
+                }),
+            (
+                "D195 a number outside 0 to 255 is an error",
+                static (_) =>
+                {
+                    Diagnostic big = BodyRejectedWith("let b: Byte = 256\nprint(\"{b}\")", DiagnosticCodes.NumberDoesNotFitByte);
+                    Check.Equal("AGNI2300", big.Code);
+                    Check.Contains("256", big.Message);
+                    Check.Equal("256", Underlined(big));
+                    Diagnostic negative = BodyRejectedWith("let b: Byte = -1\nprint(\"{b}\")", DiagnosticCodes.NumberDoesNotFitByte);
+                    Check.Equal("-1", Underlined(negative));
+                    BodyRejectedWith("var b: Byte = 0\nb = 300\nprint(\"{b}\")", DiagnosticCodes.NumberDoesNotFitByte);
+                    BodyRejectedWith("let b: Byte = 1\nprint(\"{b == 999}\")", DiagnosticCodes.NumberDoesNotFitByte);
+                    RejectedWith("fn f() -> Byte {\n    return 1000\n}\n", DiagnosticCodes.NumberDoesNotFitByte);
+                    RejectedWith("fn f(b: Byte) -> Byte {\n    return b\n}\nfn main() {\n    print(\"{f(256)}\")\n}\n", DiagnosticCodes.NumberDoesNotFitByte);
+                    return Task.CompletedTask;
+                }),
+            (
+                "D195 a computed int never becomes a byte",
+                static (_) =>
+                {
+                    BodyRejectedWith("let n = 65\nlet b: Byte = n\nprint(\"{b}\")", DiagnosticCodes.TypeMismatch);
+                    BodyRejectedWith("let b: Byte = 60 + 5\nprint(\"{b}\")", DiagnosticCodes.TypeMismatch);
+                    BodyRejectedWith("let n = 65\nlet b: Byte = 1\nprint(\"{b == n}\")", DiagnosticCodes.TypeMismatch);
+                    BodyRejectedWith("let b: Byte = 1.5\nprint(\"{b}\")", DiagnosticCodes.TypeMismatch);
+                    return Task.CompletedTask;
+                }),
+        ];
+        await FunctionRows.RunAsync(
+            scenarios,
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken).ConfigureAwait(false);
     }
 
-    [Test]
-    private static async Task D195_the_checker_reads_the_literal_as_a_byte(CancellationToken cancellationToken)
+    internal static Task CheckSmokeRowsAsync(CancellationToken cancellationToken)
     {
-        await Task.Yield();
-        CheckedFile file = CheckBody("let a: Byte = 65\nprint(\"{a.to_int() + 1}\")");
-        Accepted(file);
-    }
+        (string Label, Action Verify)[] scenarios =
+        [
+            (
+                "D195 a written number becomes a byte where a byte is expected",
+                static () =>
+                {
+                    Accepted(CheckText(Program));
+                }),
+        ];
+        FunctionRows.Run(
+            scenarios,
+            static row => row.Label,
+            static row => row.Verify(),
+            cancellationToken);
 
-    [Test]
-    private static async Task D195_the_program_runs_in_the_interpreter_with_byte_values(CancellationToken cancellationToken)
-    {
-        CoreKit.Run run = await CoreKit.RunAsync(Program, cancellationToken).ConfigureAwait(false);
-        CoreKit.Finished(run);
-        Check.Equal(Expected, run.Output, "interpreted output");
-    }
-
-    [Test]
-    private static Task D195_the_program_runs_compiled_with_byte_values(CancellationToken cancellationToken) =>
-        CodeGenKit.PrintsAsync("byte-literal", Program, Expected, cancellationToken);
-
-    [Test]
-    private static async Task D195_the_core_form_holds_byte_constants(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        CoreProgram program = CoreKit.Lower("fn main() {\n    let a: Byte = 65\n    print(\"{a}\")\n}\n");
-        Check.Contains("65", CorePrinter.Print(program));
-    }
-
-    [Test]
-    private static async Task D195_a_number_outside_0_to_255_is_an_error(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic big = BodyRejectedWith("let b: Byte = 256\nprint(\"{b}\")", DiagnosticCodes.NumberDoesNotFitByte);
-        Check.Equal("AGNI2300", big.Code);
-        Check.Contains("256", big.Message);
-        Check.Equal("256", Underlined(big));
-        Diagnostic negative = BodyRejectedWith("let b: Byte = -1\nprint(\"{b}\")", DiagnosticCodes.NumberDoesNotFitByte);
-        Check.Equal("-1", Underlined(negative));
-        BodyRejectedWith("var b: Byte = 0\nb = 300\nprint(\"{b}\")", DiagnosticCodes.NumberDoesNotFitByte);
-        BodyRejectedWith("let b: Byte = 1\nprint(\"{b == 999}\")", DiagnosticCodes.NumberDoesNotFitByte);
-        RejectedWith("fn f() -> Byte {\n    return 1000\n}\n", DiagnosticCodes.NumberDoesNotFitByte);
-        RejectedWith("fn f(b: Byte) -> Byte {\n    return b\n}\nfn main() {\n    print(\"{f(256)}\")\n}\n", DiagnosticCodes.NumberDoesNotFitByte);
-    }
-
-    [Test]
-    private static async Task D195_a_computed_int_never_becomes_a_byte(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        BodyRejectedWith("let n = 65\nlet b: Byte = n\nprint(\"{b}\")", DiagnosticCodes.TypeMismatch);
-        BodyRejectedWith("let b: Byte = 60 + 5\nprint(\"{b}\")", DiagnosticCodes.TypeMismatch);
-        BodyRejectedWith("let n = 65\nlet b: Byte = 1\nprint(\"{b == n}\")", DiagnosticCodes.TypeMismatch);
-        BodyRejectedWith("let b: Byte = 1.5\nprint(\"{b}\")", DiagnosticCodes.TypeMismatch);
+        return Task.CompletedTask;
     }
 }

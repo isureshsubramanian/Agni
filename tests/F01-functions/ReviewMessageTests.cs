@@ -7,7 +7,7 @@ namespace Agni.Tests.Functions;
 
 internal static class ReviewMessageTests
 {
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_return_of_an_Int_in_a_function_that_gives_nothing_says_an_Int(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -16,7 +16,7 @@ internal static class ReviewMessageTests
         Check.DoesNotContain("a Int", d.Message);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_parameter_named_underscore_is_one_clear_error(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -24,7 +24,7 @@ internal static class ReviewMessageTests
         Check.Contains("'_' cannot name a parameter", d.Message);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Let_result_and_let_value_say_the_names_are_built_in(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -38,7 +38,7 @@ internal static class ReviewMessageTests
         Check.Contains("'type' is a reserved word", reserved.Message);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_surrogate_half_escape_says_why_it_is_not_a_character(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -47,7 +47,7 @@ internal static class ReviewMessageTests
         Check.DoesNotContain("one to six hexadecimal digits", d.Message);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_prefixed_number_that_is_too_big_has_a_plain_message(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -56,7 +56,7 @@ internal static class ReviewMessageTests
         Check.Contains("the largest Int is 9223372036854775807.", d.Message);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task The_smallest_Int_with_a_method_call_points_to_brackets(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -65,7 +65,7 @@ internal static class ReviewMessageTests
         Accepted(CheckBody("    let a = (-9223372036854775808).to_float()\n    let b = -9223372036854775808\n    print(\"{a} {b}\")"));
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Plus_plus_and_minus_minus_name_the_replacement(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -75,7 +75,7 @@ internal static class ReviewMessageTests
         Check.Contains("'c -= 1'", minus.Message);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Double_ampersand_and_double_bar_name_and_and_or(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -86,7 +86,7 @@ internal static class ReviewMessageTests
         Check.Contains("Agni writes 'or', not '||'", or.Message);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Two_values_in_one_text_insert_offer_two_fixes_neither_machine_safe(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -101,7 +101,7 @@ internal static class ReviewMessageTests
         Accepted(CheckText(escaped));
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task D206_long_operator_chains_prefix_runs_and_else_if_chains_do_not_count_toward_the_nesting_limit(CancellationToken cancellationToken)
     {
         await Task.Yield();

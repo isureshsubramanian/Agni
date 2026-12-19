@@ -42,141 +42,172 @@ internal static class CrashTests
         "foreign \"System.Console\" {\n    fn WriteLine(x: Nothing)\n}\n\nfn main() {\n}\n",
     ];
 
-    [Test(Smoke = true)]
-    private static async Task An_if_used_as_a_value_whose_every_block_returns_is_refused_at_the_if(CancellationToken cancellationToken)
+    [Test]
+    private static async Task Branch_exit_and_nothing_value_regressions(CancellationToken cancellationToken)
     {
-        await Task.Yield();
-        Diagnostic d = RejectedWith(Refused[0], DiagnosticCodes.NoValueToUse);
-        Check.Equal("if", Underlined(d));
-        Check.Equal(2, d.Location.Start.Line, "line of the 'if'");
-        Check.Contains(LeavesEveryWay, d.Message);
-        Check.Contains("Write the 'if' as a statement", d.Message);
+        (string Label, string Name, string Source, string Output)[] programs =
+        [
+            ("A byte if with a literal branch compiles and runs", "crash-byte-if", Accepted[2], "3\n"),
+        ];
+        await FunctionRows.RunAsync(
+            programs,
+            static row => row.Label,
+            static (row, token) => CodeGenKit.PrintsAsync(row.Name, row.Source, row.Output, token),
+            cancellationToken).ConfigureAwait(false);
+
+        (string Label, Func<CancellationToken, Task> Verify)[] scenarios =
+        [
+            (
+                "An if value that leaves with break or continue is refused the same way",
+                static (_) =>
+                {
+                    Diagnostic d = RejectedWith(Refused[11], DiagnosticCodes.NoValueToUse);
+                    Check.Contains(LeavesEveryWay, d.Message);
+                    Check.Contains("'break' or 'continue'", d.Message);
+                    return Task.CompletedTask;
+                }),
+            (
+                "Every value position of an if that always leaves reports one error",
+                static (_) =>
+                {
+                    foreach (string source in Refused.Skip(4).Take(9))
+                    {
+                        Diagnostic d = RejectedWith(source, DiagnosticCodes.NoValueToUse);
+                        Check.Contains(LeavesEveryWay, d.Message);
+                        Check.Equal("if", Underlined(d), source);
+                    }
+                    return Task.CompletedTask;
+                }),
+            (
+                "A parenthesised if that always returns is one error not a missing return too",
+                static (_) =>
+                {
+                    Diagnostic d = RejectedWith(Refused[12], DiagnosticCodes.NoValueToUse);
+                    Check.Contains(LeavesEveryWay, d.Message);
+                    return Task.CompletedTask;
+                }),
+            (
+                "D172 let underscore in front of an if that always leaves is AGNI2023 with the safe fix",
+                static (_) =>
+                {
+                    CheckedFile file = CheckText(Refused[13]);
+                    Diagnostic d = Only(file, DiagnosticCodes.NothingToIgnore);
+                    Check.True(d.Fixes.Single().IsMachineSafe, "removing 'let _ = ' keeps the meaning");
+                    string fixedText = ApplySafeFixes(file);
+                    Check.Equal("fn main() {\n    let c = true\n    if c { return } else { return }\n}\n", fixedText);
+                    CheckerKit.Accepted(CheckText(fixedText));
+                    return Task.CompletedTask;
+                }),
+            (
+                "A let or var declared as Nothing is one AGNI2024 and no follow on error",
+                static (_) =>
+                {
+                    Diagnostic let = RejectedWith(Refused[2], DiagnosticCodes.NothingIsNotAValueType);
+                    Check.Contains("A 'let' value cannot have the type Nothing", let.Message);
+                    Diagnostic var = RejectedWith(Refused[3], DiagnosticCodes.NothingIsNotAValueType);
+                    Check.Contains("A 'var' variable cannot have the type Nothing", var.Message);
+                    BodyRejectedWith("    let _: Nothing = print(\"a\")", DiagnosticCodes.NothingIsNotAValueType);
+                    CheckedFile used = CheckText("fn f(x: Nothing) -> Int {\n    let y = x\n    return 1\n}\n\nfn main() {\n    print(\"{f(1)}\")\n}\n");
+                    Check.Equal("AGNI2024", Codes(used), "uses of the broken parameter are not reported again (D-193)");
+                    return Task.CompletedTask;
+                }),
+            (
+                "A binding parameter of type Nothing is AGNI2024",
+                static (_) =>
+                {
+                    Diagnostic[] errors = [.. CheckText(Refused[15]).AllDiagnostics.Where(d => d.Severity == Severity.Error)];
+                    Check.Equal("AGNI2024", string.Join(",", errors.Select(d => d.Code)), "the only error");
+                    Check.Contains("A binding's parameter cannot have the type Nothing", errors[0].Message);
+                    return Task.CompletedTask;
+                }),
+            (
+                "A function without an arrow still gives nothing and runs",
+                static async cancellationToken =>
+                {
+                    CoreKit.Run run = await CoreKit.RunAsync("fn say() {\n    print(\"hi\")\n}\n\nfn main() {\n    say()\n}\n", cancellationToken).ConfigureAwait(false);
+                    CoreKit.Finished(run);
+                    Check.Equal("hi\n", run.Output);
+                }),
+            (
+                "A byte literal in a later branch of a byte if is taken as a byte",
+                static async cancellationToken =>
+                {
+                    CoreKit.Run run = await CoreKit.RunAsync(Accepted[3], cancellationToken).ConfigureAwait(false);
+                    CoreKit.Finished(run);
+                    Check.Equal("5\n", run.Output);
+                    Diagnostic d = RejectedWith(Refused[14], DiagnosticCodes.NumberDoesNotFitByte);
+                    Check.Equal("300", Underlined(d));
+                }),
+            (
+                "D90 an inner if that always returns ends a value block like return does",
+                static async cancellationToken =>
+                {
+                    CoreKit.Run run = await CoreKit.RunAsync(Accepted[0], cancellationToken).ConfigureAwait(false);
+                    CoreKit.Finished(run);
+                    Check.Equal("3\n", run.Output);
+                    CoreKit.Run other = await CoreKit.RunAsync(Accepted[1], cancellationToken).ConfigureAwait(false);
+                    CoreKit.Finished(other);
+                    Check.Equal("1\n", other.Output);
+                }),
+            (
+                "Everything the checker accepts here lowers and runs and everything else is refused",
+                static async cancellationToken =>
+                {
+                    foreach (string source in Accepted)
+                    {
+                        CheckedFile file = CheckText(source);
+                        CheckerKit.Accepted(file);
+                        CoreProgram program = CoreLowering.Lower(file);
+                        Check.True(program.Main is not null, "lowered: " + source);
+                        CoreKit.Run run = await CoreKit.RunAsync(source, cancellationToken).ConfigureAwait(false);
+                        CoreKit.Finished(run);
+                    }
+
+                    foreach (string source in Refused)
+                    {
+                        CheckedFile file = CheckText(source);
+                        Check.True(file.HasErrors, "refused with an error: " + source);
+                    }
+                }),
+        ];
+        await FunctionRows.RunAsync(
+            scenarios,
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken).ConfigureAwait(false);
     }
 
-    [Test]
-    private static async Task An_if_value_that_leaves_with_break_or_continue_is_refused_the_same_way(CancellationToken cancellationToken)
+    internal static Task CheckSmokeRowsAsync(CancellationToken cancellationToken)
     {
-        await Task.Yield();
-        Diagnostic d = RejectedWith(Refused[11], DiagnosticCodes.NoValueToUse);
-        Check.Contains(LeavesEveryWay, d.Message);
-        Check.Contains("'break' or 'continue'", d.Message);
-    }
+        (string Label, Action Verify)[] scenarios =
+        [
+            (
+                "An if used as a value whose every block returns is refused at the if",
+                static () =>
+                {
+                    Diagnostic d = RejectedWith(Refused[0], DiagnosticCodes.NoValueToUse);
+                    Check.Equal("if", Underlined(d));
+                    Check.Equal(2, d.Location.Start.Line, "line of the 'if'");
+                    Check.Contains(LeavesEveryWay, d.Message);
+                    Check.Contains("Write the 'if' as a statement", d.Message);
+                }),
+            (
+                "A parameter of type Nothing is AGNI2024 at the type",
+                static () =>
+                {
+                    Diagnostic d = RejectedWith(Refused[1], DiagnosticCodes.NothingIsNotAValueType);
+                    Check.Equal("AGNI2024", d.Code);
+                    Check.Equal("Nothing", Underlined(d));
+                    Check.Contains("A parameter cannot have the type Nothing", d.Message);
+                    Check.True(DiagnosticCodes.Find("AGNI2024") is { Title: "'Nothing' is not the type of a value" }, "AGNI2024 is registered");
+                }),
+        ];
+        FunctionRows.Run(
+            scenarios,
+            static row => row.Label,
+            static row => row.Verify(),
+            cancellationToken);
 
-    [Test]
-    private static async Task Every_value_position_of_an_if_that_always_leaves_reports_one_error(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        foreach (string source in Refused.Skip(4).Take(9))
-        {
-            Diagnostic d = RejectedWith(source, DiagnosticCodes.NoValueToUse);
-            Check.Contains(LeavesEveryWay, d.Message);
-            Check.Equal("if", Underlined(d), source);
-        }
-    }
-
-    [Test]
-    private static async Task A_parenthesised_if_that_always_returns_is_one_error_not_a_missing_return_too(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic d = RejectedWith(Refused[12], DiagnosticCodes.NoValueToUse);
-        Check.Contains(LeavesEveryWay, d.Message);
-    }
-
-    [Test]
-    private static async Task D172_let_underscore_in_front_of_an_if_that_always_leaves_is_AGNI2023_with_the_safe_fix(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        CheckedFile file = CheckText(Refused[13]);
-        Diagnostic d = Only(file, DiagnosticCodes.NothingToIgnore);
-        Check.True(d.Fixes.Single().IsMachineSafe, "removing 'let _ = ' keeps the meaning");
-        string fixedText = ApplySafeFixes(file);
-        Check.Equal("fn main() {\n    let c = true\n    if c { return } else { return }\n}\n", fixedText);
-        CheckerKit.Accepted(CheckText(fixedText));
-    }
-
-    [Test(Smoke = true)]
-    private static async Task A_parameter_of_type_Nothing_is_AGNI2024_at_the_type(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic d = RejectedWith(Refused[1], DiagnosticCodes.NothingIsNotAValueType);
-        Check.Equal("AGNI2024", d.Code);
-        Check.Equal("Nothing", Underlined(d));
-        Check.Contains("A parameter cannot have the type Nothing", d.Message);
-        Check.True(DiagnosticCodes.Find("AGNI2024") is { Title: "'Nothing' is not the type of a value" }, "AGNI2024 is registered");
-    }
-
-    [Test]
-    private static async Task A_let_or_var_declared_as_Nothing_is_one_AGNI2024_and_no_follow_on_error(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic let = RejectedWith(Refused[2], DiagnosticCodes.NothingIsNotAValueType);
-        Check.Contains("A 'let' value cannot have the type Nothing", let.Message);
-        Diagnostic var = RejectedWith(Refused[3], DiagnosticCodes.NothingIsNotAValueType);
-        Check.Contains("A 'var' variable cannot have the type Nothing", var.Message);
-        BodyRejectedWith("    let _: Nothing = print(\"a\")", DiagnosticCodes.NothingIsNotAValueType);
-        CheckedFile used = CheckText("fn f(x: Nothing) -> Int {\n    let y = x\n    return 1\n}\n\nfn main() {\n    print(\"{f(1)}\")\n}\n");
-        Check.Equal("AGNI2024", Codes(used), "uses of the broken parameter are not reported again (D-193)");
-    }
-
-    [Test]
-    private static async Task A_binding_parameter_of_type_Nothing_is_AGNI2024(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic[] errors = [.. CheckText(Refused[15]).AllDiagnostics.Where(d => d.Severity == Severity.Error)];
-        Check.Equal("AGNI2024", string.Join(",", errors.Select(d => d.Code)), "the only error");
-        Check.Contains("A binding's parameter cannot have the type Nothing", errors[0].Message);
-    }
-
-    [Test]
-    private static async Task A_function_without_an_arrow_still_gives_nothing_and_runs(CancellationToken cancellationToken)
-    {
-        CoreKit.Run run = await CoreKit.RunAsync("fn say() {\n    print(\"hi\")\n}\n\nfn main() {\n    say()\n}\n", cancellationToken).ConfigureAwait(false);
-        CoreKit.Finished(run);
-        Check.Equal("hi\n", run.Output);
-    }
-
-    [Test]
-    private static async Task A_byte_literal_in_a_later_branch_of_a_byte_if_is_taken_as_a_byte(CancellationToken cancellationToken)
-    {
-        CoreKit.Run run = await CoreKit.RunAsync(Accepted[3], cancellationToken).ConfigureAwait(false);
-        CoreKit.Finished(run);
-        Check.Equal("5\n", run.Output);
-        Diagnostic d = RejectedWith(Refused[14], DiagnosticCodes.NumberDoesNotFitByte);
-        Check.Equal("300", Underlined(d));
-    }
-
-    [Test]
-    private static async Task A_byte_if_with_a_literal_branch_compiles_and_runs(CancellationToken cancellationToken) =>
-        await CodeGenKit.PrintsAsync("crash-byte-if", Accepted[2], "3\n", cancellationToken).ConfigureAwait(false);
-
-    [Test]
-    private static async Task D90_an_inner_if_that_always_returns_ends_a_value_block_like_return_does(CancellationToken cancellationToken)
-    {
-        CoreKit.Run run = await CoreKit.RunAsync(Accepted[0], cancellationToken).ConfigureAwait(false);
-        CoreKit.Finished(run);
-        Check.Equal("3\n", run.Output);
-        CoreKit.Run other = await CoreKit.RunAsync(Accepted[1], cancellationToken).ConfigureAwait(false);
-        CoreKit.Finished(other);
-        Check.Equal("1\n", other.Output);
-    }
-
-    [Test]
-    private static async Task Everything_the_checker_accepts_here_lowers_and_runs_and_everything_else_is_refused(CancellationToken cancellationToken)
-    {
-        foreach (string source in Accepted)
-        {
-            CheckedFile file = CheckText(source);
-            CheckerKit.Accepted(file);
-            CoreProgram program = CoreLowering.Lower(file);
-            Check.True(program.Main is not null, "lowered: " + source);
-            CoreKit.Run run = await CoreKit.RunAsync(source, cancellationToken).ConfigureAwait(false);
-            CoreKit.Finished(run);
-        }
-
-        foreach (string source in Refused)
-        {
-            CheckedFile file = CheckText(source);
-            Check.True(file.HasErrors, "refused with an error: " + source);
-        }
+        return Task.CompletedTask;
     }
 }

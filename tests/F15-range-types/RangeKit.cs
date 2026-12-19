@@ -41,17 +41,17 @@ internal static class RangeKit
         return line.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + column.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    public static Diagnostic OnlyError(string text, DiagnosticCodeInfo code)
+    public static Diagnostic OnlyError(string text, DiagnosticCodeInfo code, string? label = null)
     {
         Diagnostic[] errors = [.. CheckerKit.CheckText(text).AllDiagnostics.Where(d => d.Severity == Severity.Error)];
-        Check.True(errors.Length == 1 && errors[0].Code == code.Code, $"expected exactly one {code.Code} but got:\n" + DiagnosticText.Format(errors));
+        Check.True(errors.Length == 1 && errors[0].Code == code.Code, (label is null ? string.Empty : label + ": ") + $"expected exactly one {code.Code} but got:\n" + DiagnosticText.Format(errors));
         return errors[0];
     }
 
-    public static void NoErrors(string text)
+    public static void NoErrors(string text, string? label = null)
     {
         Diagnostic[] errors = [.. CheckerKit.CheckText(text).AllDiagnostics.Where(d => d.Severity == Severity.Error)];
-        Check.True(errors.Length == 0, "expected no errors but got:\n" + DiagnosticText.Format(errors));
+        Check.True(errors.Length == 0, (label is null ? string.Empty : label + ": ") + "expected no errors but got:\n" + DiagnosticText.Format(errors));
     }
 
     public static string Unmarked(string source) => source.Replace("@", string.Empty, StringComparison.Ordinal);

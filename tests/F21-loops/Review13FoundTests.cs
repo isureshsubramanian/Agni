@@ -29,7 +29,7 @@ internal static class Review13FoundTests
         Check.True(!found!.Proved, $"the overflow check in {function} at {where} is not proved safe, but it is: {found.Reason}");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_call_fact_from_inside_an_empty_forall_in_a_requires_does_not_prove_an_overflow_safe(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -38,7 +38,7 @@ internal static class Review13FoundTests
         NotProvedSafe(report, "g", "line 10, column 14", program);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_call_fact_from_inside_an_empty_forall_in_an_invariant_does_not_prove_an_overflow_safe(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -47,7 +47,7 @@ internal static class Review13FoundTests
         NotProvedSafe(report, "f", "line 15, column 14", program);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task The_compiled_program_stops_like_the_interpreter_after_an_empty_forall_requires(CancellationToken cancellationToken)
     {
         string source = EmptyForallRequires + "fn main() {\n    print(\"{g(9_223_372_036_854_775_807)}\")\n}\n";
@@ -60,7 +60,7 @@ internal static class Review13FoundTests
             cancellationToken).ConfigureAwait(false);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task An_exists_that_reads_outside_the_list_before_its_witness_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -71,7 +71,7 @@ internal static class Review13FoundTests
         NotSure(report, "h", "ensures exists i in -1..1: xs[i] > 0", string.Empty);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_negated_forall_that_reads_outside_the_list_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -82,7 +82,7 @@ internal static class Review13FoundTests
         NotSure(report, "k", "ensures (xs.length == 1 or xs[1] == 7) and not (forall i in 0..2: xs[i] > 0)", string.Empty);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Verify_does_not_crash_on_an_ensures_that_calls_its_own_function(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("r13-self-ensures");
@@ -95,7 +95,7 @@ internal static class Review13FoundTests
         Check.Contains("not sure  f  ensures f(n) == result", result.Output);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Verify_does_not_crash_on_two_ensures_that_call_each_other(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("r13-mutual-ensures");
@@ -108,7 +108,7 @@ internal static class Review13FoundTests
         Check.Contains("not sure  f  ensures g(n) == result", result.Output);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_function_that_calls_itself_through_a_function_value_is_not_proved_to_finish(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -121,7 +121,7 @@ internal static class Review13FoundTests
         NotSure(report, "uses", "ensures result == 1", "may not finish");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_caller_of_a_function_value_is_not_proved_when_the_value_may_not_finish(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -133,7 +133,7 @@ internal static class Review13FoundTests
         NotSure(report, "apply", "ensures result == 1", "may not finish");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task An_invariant_whose_own_arithmetic_can_overflow_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();

@@ -12,17 +12,18 @@ namespace Agni.Tests.Foreign;
 internal static class BindingRunTests
 {
     [Test(Smoke = true)]
-    private static async Task Math_bindings_give_the_same_output_interpreted_and_compiled(CancellationToken cancellationToken)
+    private static async Task Binding_samples_give_the_same_output_interpreted_and_compiled(CancellationToken cancellationToken)
     {
-        string text = await File.ReadAllTextAsync(BindingKit.SamplePath("maths"), cancellationToken).ConfigureAwait(false);
-        await BindingKit.SameEverywhereAsync("binding-maths", text, "9 3 12\n4 11\n4.0 1024.0 2.0\n", 0, null, cancellationToken).ConfigureAwait(false);
-    }
-
-    [Test]
-    private static async Task String_bindings_give_the_same_output_interpreted_and_compiled(CancellationToken cancellationToken)
-    {
-        string text = await File.ReadAllTextAsync(BindingKit.SamplePath("text"), cancellationToken).ConfigureAwait(false);
-        await BindingKit.SameEverywhereAsync("binding-text", text, "teapot\ntrue false\ntrue true false\n", 0, null, cancellationToken).ConfigureAwait(false);
+        (string Label, string Output)[] rows =
+        [
+            ("maths", "9 3 12\n4 11\n4.0 1024.0 2.0\n"),
+            ("text", "teapot\ntrue false\ntrue true false\n"),
+        ];
+        foreach (var row in rows)
+        {
+            string text = await File.ReadAllTextAsync(BindingKit.SamplePath(row.Label), cancellationToken).ConfigureAwait(false);
+            await BindingKit.SameEverywhereAsync("binding-" + row.Label, text, row.Output, 0, null, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     [Test(Smoke = true)]
@@ -47,32 +48,29 @@ internal static class BindingRunTests
     }
 
     [Test(Smoke = true)]
-    private static async Task A_dotnet_error_stops_the_program_with_the_same_message_everywhere(CancellationToken cancellationToken)
-    {
-        string text = "foreign \"System.Math\" {\n    fn Abs(n: Int) -> Int\n}\n\nfn main() {\n    let smallest = -9223372036854775807 - 1\n    print(\"before\")\n    print(\"{Abs(smallest)}\")\n}\n";
-        await BindingKit.SameEverywhereAsync(
-            "abs-stop",
-            text,
-            "before\n",
-            ProgramStop.ExitCode,
-            "Agni stopped the program: a .NET method failed in System.Math.Abs (System.OverflowException) at abs-stop.agni:8:13",
-            cancellationToken).ConfigureAwait(false);
-    }
-
-    [Test]
-    private static async Task Reading_a_missing_file_through_a_plain_binding_stops_the_program(CancellationToken cancellationToken)
+    private static async Task Dotnet_failures_stop_the_program_the_same_way_everywhere(CancellationToken cancellationToken)
     {
         string folder = Repo.NewTempFolder("binding-missing");
         string path = BindingKit.Quoted(Path.Combine(folder, "absent.txt"));
-        string text = "foreign \"System.IO.File\" {\n    fn ReadAllText(path: Text) -> Text\n}\n\n"
-            + $"fn main() {{\n    print(ReadAllText(\"{path}\"))\n}}\n";
-        await BindingKit.SameEverywhereAsync(
-            "missing-file",
-            text,
-            string.Empty,
-            ProgramStop.ExitCode,
-            "Agni stopped the program: a .NET method failed in System.IO.File.ReadAllText (System.IO.FileNotFoundException) at missing-file.agni:6:11",
-            cancellationToken).ConfigureAwait(false);
+        (string Label, string Source, string Output, string Error)[] rows =
+        [
+            ("abs-stop", "foreign \"System.Math\" {\n    fn Abs(n: Int) -> Int\n}\n\nfn main() {\n    let smallest = -9223372036854775807 - 1\n    print(\"before\")\n    print(\"{Abs(smallest)}\")\n}\n",
+                "before\n", "Agni stopped the program: a .NET method failed in System.Math.Abs (System.OverflowException) at abs-stop.agni:8:13"),
+            ("missing-file", "foreign \"System.IO.File\" {\n    fn ReadAllText(path: Text) -> Text\n}\n\n"
+                + $"fn main() {{\n    print(ReadAllText(\"{path}\"))\n}}\n",
+                string.Empty, "Agni stopped the program: a .NET method failed in System.IO.File.ReadAllText (System.IO.FileNotFoundException) at missing-file.agni:6:11"),
+        ];
+        foreach (var row in rows)
+        {
+            try
+            {
+                await BindingKit.SameEverywhereAsync(row.Label, row.Source, row.Output, ProgramStop.ExitCode, row.Error, cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
     }
 
     [Test]

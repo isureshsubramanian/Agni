@@ -26,29 +26,45 @@ internal static class CompiledTests
     }
 
     [Test]
-    private static async Task A_pub_function_keeps_its_proved_arithmetic_checks_in_the_compiled_program(CancellationToken cancellationToken)
+    private static async Task Compiled_and_interpreted_arithmetic_agree_with_runtime_checks(CancellationToken cancellationToken)
     {
-        string source = Program.Replace("fn scale(", Examples.ExamplesKit.Intent("Scales a number.") + "pub fn scale(", StringComparison.Ordinal)
+        string publicSource = Program.Replace("fn scale(", Examples.ExamplesKit.Intent("Scales a number.") + "pub fn scale(", StringComparison.Ordinal)
             + Examples.ExamplesKit.Intent("Adds a fee.") + "pub fn fee(amount: Int) -> Int\n    requires amount >= 0 and amount <= 1_000_000\n{\n    return amount * 2 + 25\n}\n\n"
             + "fn main() {\n    print(\"{add_fee(5)} {add(1, 2)} {scale(4)} {sum_to(4)} {fee(5)}\")\n}\n";
-        Dictionary<string, int> checkedCalls = await CheckedArithmeticCallsAsync("d276pub", source, cancellationToken).ConfigureAwait(false);
-        Check.Equal(0, checkedCalls["add_fee"], "a function that is not pub still drops its proved check");
-        Check.Equal(3, checkedCalls["scale"], "pub scale keeps the checks of *, - and negation although they are proved");
-        Check.Equal(2, checkedCalls["fee"], "pub fee keeps both proved checks");
-        await BehaviourKit.SameAsInterpreterAsync("d276same", source, "30 3 -11 6 35\n", 0, null, cancellationToken).ConfigureAwait(false);
-    }
+        string overflowingSource = Program
+            + "fn main() {\n    print(\"{add_fee(5)} {scale(4)} {scale(-100)} {sum_to(10)}\")\n    print(\"{add(9_223_372_036_854_775_807, 1)}\")\n}\n";
+        (string Label, string Name, string Source, string Output, int ExitCode, string? Stop,
+            (string Function, int Count, string Message)[] CheckedCalls)[] cases =
+        [
+            ("public arithmetic", "d276same", publicSource, "30 3 -11 6 35\n", 0, null,
+                [
+                    ("add_fee", 0, "a function that is not pub still drops its proved check"),
+                    ("scale", 3, "pub scale keeps the checks of *, - and negation although they are proved"),
+                    ("fee", 2, "pub fee keeps both proved checks"),
+                ]),
+            ("overflowing addition", "f19agree", overflowingSource, "30 -11 301 45\n", 70,
+                "Agni stopped the program: whole-number overflow in 9223372036854775807 + 1 at f19agree.agni:9:14", []),
+        ];
+        foreach (var row in cases)
+        {
+            try
+            {
+                if (row.CheckedCalls.Length > 0)
+                {
+                    Dictionary<string, int> actual = await CheckedArithmeticCallsAsync("d276pub", row.Source, cancellationToken).ConfigureAwait(false);
+                    foreach (var expected in row.CheckedCalls)
+                    {
+                        Check.Equal(expected.Count, actual[expected.Function], expected.Message);
+                    }
+                }
 
-    [Test]
-    private static async Task Compiled_and_interpreted_programs_still_agree(CancellationToken cancellationToken)
-    {
-        string source = Program + "fn main() {\n    print(\"{add_fee(5)} {scale(4)} {scale(-100)} {sum_to(10)}\")\n    print(\"{add(9_223_372_036_854_775_807, 1)}\")\n}\n";
-        await BehaviourKit.SameAsInterpreterAsync(
-            "f19agree",
-            source,
-            "30 -11 301 45\n",
-            70,
-            "Agni stopped the program: whole-number overflow in 9223372036854775807 + 1 at f19agree.agni:9:14",
-            cancellationToken).ConfigureAwait(false);
+                await BehaviourKit.SameAsInterpreterAsync(row.Name, row.Source, row.Output, row.ExitCode, row.Stop, cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 
     internal static async Task<Dictionary<string, int>> CheckedArithmeticCallsAsync(string name, string source, CancellationToken cancellationToken)

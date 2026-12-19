@@ -13,37 +13,49 @@ internal static class ProverPointsTests
     private const string Quantity = "type Quantity = Int where value >= 1 and value <= 1000\n\n";
 
     [Test]
-    private static async Task A_range_typed_parameter_meets_its_rule_inside_the_function(CancellationToken cancellationToken)
+    private static async Task Range_rules_are_used_at_the_right_points(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        VerificationReport report = Verify(
-            Quantity + "type Few = Quantity where value <= 10\n\n"
-            + "fn total(q: Quantity) -> Int\n    ensures result >= 3 and result <= 3000\n{\n    return q * 3\n}\n\n"
-            + "fn few(f: Few) -> Int\n    ensures result <= 10 and result >= 1\n{\n    return f\n}\n\n"
-            + "fn plain(q: Int) -> Int\n    ensures result >= 3\n{\n    return q * 3\n}\n",
+        CheckProofCases(
+            [
+                new("parameters and base types",
+                    Quantity + "type Few = Quantity where value <= 10\n\n"
+                    + "fn total(q: Quantity) -> Int\n    ensures result >= 3 and result <= 3000\n{\n    return q * 3\n}\n\n"
+                    + "fn few(f: Few) -> Int\n    ensures result <= 10 and result >= 1\n{\n    return f\n}\n\n"
+                    + "fn plain(q: Int) -> Int\n    ensures result >= 3\n{\n    return q * 3\n}\n",
+                    [
+                        new("total", "ensures result >= 3 and result <= 3000"),
+                        new("few", "ensures result <= 10 and result >= 1"),
+                        new("plain", "ensures result >= 3", string.Empty)
+                    ], OverflowFunction: "total", Replay: true),
+                new("fields and call results",
+                    Quantity + "record Order {\n    qty: Quantity\n    note: Int\n}\n\n"
+                    + "fn line(o: Order) -> Int\n    ensures result >= 1\n{\n    return o.qty\n}\n\n"
+                    + "fn loose(o: Order) -> Int\n    ensures result >= 1\n{\n    return o.note\n}\n\n"
+                    + "fn pick(n: Int) -> Quantity {\n    if n >= 1 and n <= 1000 {\n        return n\n    }\n    return 1\n}\n\n"
+                    + "fn uses(n: Int) -> Int\n    ensures result <= 1001\n{\n    return pick(n) + 1\n}\n",
+                    [
+                        new("line", "ensures result >= 1"),
+                        new("loose", "ensures result >= 1", string.Empty),
+                        new("uses", "ensures result <= 1001")
+                    ], OverflowFunction: "uses"),
+                new("untaken choice case",
+                    "fn nothing(n: Int) -> Bool {\n    return n > 0 and n < 0\n}\n\ntype Never = Int where nothing(value)\n\n"
+                    + "choice Pick {\n    Gone(n: Never)\n    Here(m: Int)\n}\n\n"
+                    + "fn which(p: Pick) -> Int\n    ensures result == 1\n{\n    return 2\n}\n\n"
+                    + "fn made(m: Int) -> Int\n    ensures result == 1\n{\n    let p = Here(m: m)\n    return 2\n}\n",
+                    [
+                        new("which", "ensures result == 1", string.Empty),
+                        new("made", "ensures result == 1", string.Empty)
+                    ]),
+                new("function in a range rule",
+                    "fn small(n: Int) -> Bool {\n    return n >= 0 and n <= 100\n}\n\ntype Pct = Int where small(value)\n\n"
+                    + "fn double(p: Pct) -> Int\n    ensures result <= 200\n{\n    return p + p\n}\n",
+                    [
+                        new("double", "ensures result <= 200")
+                    ], OverflowFunction: "double", Replay: true),
+            ],
             cancellationToken);
-        IsProved(report, "total", "ensures result >= 3 and result <= 3000");
-        AllOverflowsProved(report, "total");
-        IsProved(report, "few", "ensures result <= 10 and result >= 1");
-        NotSure(report, "plain", "ensures result >= 3", string.Empty);
-        EveryProofPassesTheKernel(report);
-    }
-
-    [Test]
-    private static async Task A_range_typed_field_and_a_range_typed_call_result_meet_their_rules(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        VerificationReport report = Verify(
-            Quantity + "record Order {\n    qty: Quantity\n    note: Int\n}\n\n"
-            + "fn line(o: Order) -> Int\n    ensures result >= 1\n{\n    return o.qty\n}\n\n"
-            + "fn loose(o: Order) -> Int\n    ensures result >= 1\n{\n    return o.note\n}\n\n"
-            + "fn pick(n: Int) -> Quantity {\n    if n >= 1 and n <= 1000 {\n        return n\n    }\n    return 1\n}\n\n"
-            + "fn uses(n: Int) -> Int\n    ensures result <= 1001\n{\n    return pick(n) + 1\n}\n",
-            cancellationToken);
-        IsProved(report, "line", "ensures result >= 1");
-        NotSure(report, "loose", "ensures result >= 1", string.Empty);
-        IsProved(report, "uses", "ensures result <= 1001");
-        AllOverflowsProved(report, "uses");
     }
 
     [Test]
@@ -64,33 +76,6 @@ internal static class ProverPointsTests
             Check.Equal(CoreRunOutcome.Stopped, run.Outcome, name + "(0) stops at the rule of Quantity");
             Check.Contains("Quantity", run.StopMessage ?? string.Empty);
         }
-    }
-
-    [Test]
-    private static async Task A_range_rule_of_a_case_not_taken_is_not_assumed(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        VerificationReport report = Verify(
-            "fn nothing(n: Int) -> Bool {\n    return n > 0 and n < 0\n}\n\ntype Never = Int where nothing(value)\n\n"
-            + "choice Pick {\n    Gone(n: Never)\n    Here(m: Int)\n}\n\n"
-            + "fn which(p: Pick) -> Int\n    ensures result == 1\n{\n    return 2\n}\n\n"
-            + "fn made(m: Int) -> Int\n    ensures result == 1\n{\n    let p = Here(m: m)\n    return 2\n}\n",
-            cancellationToken);
-        NotSure(report, "which", "ensures result == 1", string.Empty);
-        NotSure(report, "made", "ensures result == 1", string.Empty);
-    }
-
-    [Test]
-    private static async Task A_range_rule_that_calls_a_function_gives_what_that_function_checks(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        VerificationReport report = Verify(
-            "fn small(n: Int) -> Bool {\n    return n >= 0 and n <= 100\n}\n\ntype Pct = Int where small(value)\n\n"
-            + "fn double(p: Pct) -> Int\n    ensures result <= 200\n{\n    return p + p\n}\n",
-            cancellationToken);
-        IsProved(report, "double", "ensures result <= 200");
-        AllOverflowsProved(report, "double");
-        EveryProofPassesTheKernel(report);
     }
 
     [Test]
@@ -152,33 +137,32 @@ internal static class ProverPointsTests
     }
 
     [Test]
-    private static async Task Old_in_a_called_function_promise_means_the_value_before_that_call(CancellationToken cancellationToken)
+    private static async Task Old_values_are_evaluated_at_each_call(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        string bump = "fn bump(mut k: Int)\n    requires k < 1000 and k > -1000\n    ensures k == old(k) + 1\n{\n    k = k + 1\n}\n\n";
-        VerificationReport report = Verify(
-            bump
-            + "fn twice(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n + 2\n{\n    var k = n\n    bump(mut k)\n    bump(mut k)\n    return k\n}\n\n"
-            + "fn wrong(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n + 1\n{\n    var k = n\n    bump(mut k)\n    bump(mut k)\n    return k\n}\n\n"
-            + "fn same(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n\n{\n    var k = n\n    bump(mut k)\n    return k\n}\n",
+        const string Bump = "fn bump(mut k: Int)\n    requires k < 1000 and k > -1000\n    ensures k == old(k) + 1\n{\n    k = k + 1\n}\n\n";
+        CheckProofCases(
+            [
+                new("old parameter on repeated calls",
+                    Bump
+                    + "fn twice(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n + 2\n{\n    var k = n\n    bump(mut k)\n    bump(mut k)\n    return k\n}\n\n"
+                    + "fn wrong(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n + 1\n{\n    var k = n\n    bump(mut k)\n    bump(mut k)\n    return k\n}\n\n"
+                    + "fn same(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n\n{\n    var k = n\n    bump(mut k)\n    return k\n}\n",
+                    [
+                        new("twice", "ensures result == n + 2"),
+                        new("wrong", "ensures result == n + 1", string.Empty),
+                        new("same", "ensures result == n", string.Empty),
+                        new("bump", "requires k < 1000 and k > -1000"),
+                    ], Replay: true),
+                new("old expression using call arguments",
+                    "record Acct {\n    bal: Int\n}\n\n"
+                    + "fn pay(mut a: Acct, n: Int)\n    requires n >= 0 and n <= 100 and a.bal >= 0 and a.bal <= 1000\n    ensures a.bal == old(a.bal + n)\n{\n    a.bal = a.bal + n\n}\n\n"
+                    + "fn spend(b: Int) -> Int\n    requires b >= 0 and b <= 1000\n    ensures result == b + 5\n{\n    var a = Acct(bal: b)\n    pay(mut a, 5)\n    return a.bal\n}\n",
+                    [
+                        new("spend", "ensures result == b + 5"),
+                    ]),
+            ],
             cancellationToken);
-        IsProved(report, "twice", "ensures result == n + 2");
-        NotSure(report, "wrong", "ensures result == n + 1", string.Empty);
-        NotSure(report, "same", "ensures result == n", string.Empty);
-        IsProved(report, "bump", "requires k < 1000 and k > -1000");
-        EveryProofPassesTheKernel(report);
-    }
-
-    [Test]
-    private static async Task Old_of_an_expression_is_worked_out_from_the_arguments_at_the_call(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        VerificationReport report = Verify(
-            "record Acct {\n    bal: Int\n}\n\n"
-            + "fn pay(mut a: Acct, n: Int)\n    requires n >= 0 and n <= 100 and a.bal >= 0 and a.bal <= 1000\n    ensures a.bal == old(a.bal + n)\n{\n    a.bal = a.bal + n\n}\n\n"
-            + "fn spend(b: Int) -> Int\n    requires b >= 0 and b <= 1000\n    ensures result == b + 5\n{\n    var a = Acct(bal: b)\n    pay(mut a, 5)\n    return a.bal\n}\n",
-            cancellationToken);
-        IsProved(report, "spend", "ensures result == b + 5");
     }
 
     [Test]

@@ -11,7 +11,7 @@ internal static class Review14FoundTests
 {
     private const string Small = "type Small = Int where value >= 1 and value <= 9\n\n";
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_rule_that_rounds_a_float_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -20,7 +20,7 @@ internal static class Review14FoundTests
         OnlyError("type Big = Int where value.to_float().round() > 0\n\nfn main() {\n    print(\"{Big.from(9223372036854775807)}\")\n}\n", DiagnosticCodes.RangeRuleMayStop);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_rule_that_indexes_or_slices_a_list_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -29,7 +29,7 @@ internal static class Review14FoundTests
         OnlyError("type Cut = Int where [1, 2, 3][1..value].length > 0\n\nfn main() {\n    print(\"{Cut.from(7)}\")\n}\n", DiagnosticCodes.RangeRuleMayStop);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_rule_that_unwraps_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -37,7 +37,7 @@ internal static class Review14FoundTests
         OnlyError("type Found = Int where [1, 2, 3].get(value).unwrap() > 0\n\nfn main() {\n    print(\"{Found.from(7)}\")\n}\n", DiagnosticCodes.RangeRuleMayStop);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Generated_tests_give_list_and_map_items_only_values_that_keep_their_rule(CancellationToken cancellationToken)
     {
         const string source = Small
@@ -50,7 +50,7 @@ internal static class Review14FoundTests
         GeneratedKit.Survives(report, "nested_bad");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Approval_examples_give_list_items_only_values_that_keep_their_rule(CancellationToken cancellationToken)
     {
         const string source = Small + "fn total(xs: List<Small>) -> Int\n    ensures result >= 0\n{\n    var t = 0\n    for x in xs {\n        t += x\n    }\n    return t\n}\n";
@@ -64,7 +64,7 @@ internal static class Review14FoundTests
         }
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static Task An_if_whose_first_branch_is_a_range_value_gives_the_plain_type_that_is_wanted(CancellationToken cancellationToken) =>
         RunsAsync(
             "r14if",
@@ -73,7 +73,7 @@ internal static class Review14FoundTests
             "0 0\n",
             cancellationToken);
 
-    [Test]
+    [Test(FullGate = true)]
     private static Task A_match_whose_first_arm_is_a_range_value_gives_the_plain_type_that_is_wanted(CancellationToken cancellationToken) =>
         RunsAsync(
             "r14match",
@@ -82,7 +82,7 @@ internal static class Review14FoundTests
             "0\n",
             cancellationToken);
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_written_zero_in_a_match_arm_of_an_int_function_is_not_checked_against_the_range_type(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -90,7 +90,7 @@ internal static class Review14FoundTests
         NoErrors(Small + "fn opt(o: Small?) -> Int {\n    return match o {\n        Some(v) => v\n        None => 0\n    }\n}\n\nfn main() {\n    print(\"{opt(None)}\")\n}\n");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_divisor_bounded_by_earlier_guards_is_accepted(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -99,7 +99,7 @@ internal static class Review14FoundTests
         NoErrors("type Digit = Byte where value.to_int() * 2 <= 18\n\nfn main() {\n    let d: Digit = 9\n    print(\"{d}\")\n}\n");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task The_guard_the_refusal_suggests_makes_the_rule_accepted(CancellationToken cancellationToken)
     {
         await Task.Yield();

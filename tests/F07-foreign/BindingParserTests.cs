@@ -33,35 +33,38 @@ internal static class BindingParserTests
     }
 
     [Test]
-    private static async Task A_missing_type_name_is_AGNI1170(CancellationToken cancellationToken)
+    private static async Task Invalid_foreign_syntax_reports_the_expected_diagnostics(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        SyntaxTree tree = Parser.Parse(new SourceFile("t.agni", "foreign {\n    fn Max(a: Int, b: Int) -> Int\n}\n"));
-        Check.SameItems([DiagnosticCodes.ForeignNeedsTypeName.Code], tree.Diagnostics.Select(d => d.Code));
-        SyntaxTree inserted = Parser.Parse(new SourceFile("t.agni", "foreign \"System.{name}\" {\n}\n"));
-        Check.SameItems([DiagnosticCodes.ForeignNeedsTypeName.Code], inserted.Diagnostics.Select(d => d.Code));
-    }
+        (string Label, string Source, string Code, int? Line, string? FixedText)[] rows =
+        [
+            ("missing type name", "foreign {\n    fn Max(a: Int, b: Int) -> Int\n}\n", DiagnosticCodes.ForeignNeedsTypeName.Code, null, null),
+            ("interpolated type name", "foreign \"System.{name}\" {\n}\n", DiagnosticCodes.ForeignNeedsTypeName.Code, null, null),
+            ("nonbinding line", "foreign \"System.Math\" {\n    let x = 1\n    fn Max(a: Int, b: Int) -> Int\n}\n", DiagnosticCodes.ForeignOnlyFunctionLines.Code, 2, null),
+            ("binding body", "foreign \"System.Math\" {\n    fn Max(a: Int, b: Int) -> Int {\n        return a\n    }\n}\n",
+                DiagnosticCodes.ForeignFunctionHasBody.Code, null, "foreign \"System.Math\" {\n    fn Max(a: Int, b: Int) -> Int\n}\n"),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            SyntaxTree tree = Parser.Parse(new SourceFile("t.agni", row.Source));
+            if (row.FixedText is null)
+            {
+                Check.SameItems([row.Code], tree.Diagnostics.Select(d => d.Code), row.Label);
+                if (row.Line is int line)
+                {
+                    Check.Equal(line, tree.Diagnostics[0].Location.Start.Line, row.Label);
+                }
 
-    [Test]
-    private static async Task Other_lines_inside_a_foreign_block_are_AGNI1171(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        SyntaxTree tree = Parser.Parse(new SourceFile("t.agni", "foreign \"System.Math\" {\n    let x = 1\n    fn Max(a: Int, b: Int) -> Int\n}\n"));
-        Check.SameItems([DiagnosticCodes.ForeignOnlyFunctionLines.Code], tree.Diagnostics.Select(d => d.Code));
-        Check.Equal(2, tree.Diagnostics[0].Location.Start.Line);
-    }
+                continue;
+            }
 
-    [Test]
-    private static async Task A_binding_with_a_body_is_AGNI1172_and_the_fix_removes_it(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        string text = "foreign \"System.Math\" {\n    fn Max(a: Int, b: Int) -> Int {\n        return a\n    }\n}\n";
-        SyntaxTree tree = Parser.Parse(new SourceFile("t.agni", text));
-        Diagnostic only = tree.Diagnostics.Single();
-        Check.Equal(DiagnosticCodes.ForeignFunctionHasBody.Code, only.Code);
-        FixResult fixedText = FixApplier.Apply(tree.File, tree.Diagnostics);
-        Check.True(fixedText.Succeeded && fixedText.AppliedFixes == 1, "the machine-safe fix applies");
-        Check.Equal("foreign \"System.Math\" {\n    fn Max(a: Int, b: Int) -> Int\n}\n", fixedText.Text);
-        Check.Equal(0, Parser.Parse(new SourceFile("t.agni", fixedText.Text)).Diagnostics.Count, "the fixed text parses cleanly");
+            Check.Equal(1, tree.Diagnostics.Count, row.Label);
+            Check.Equal(row.Code, tree.Diagnostics.Single().Code, row.Label);
+            FixResult fixedText = FixApplier.Apply(tree.File, tree.Diagnostics);
+            Check.True(fixedText.Succeeded && fixedText.AppliedFixes == 1, row.Label + ": the machine-safe fix applies");
+            Check.Equal(row.FixedText, fixedText.Text, row.Label);
+            Check.Equal(0, Parser.Parse(new SourceFile("t.agni", fixedText.Text)).Diagnostics.Count, row.Label + ": the fixed text parses cleanly");
+        }
     }
 }

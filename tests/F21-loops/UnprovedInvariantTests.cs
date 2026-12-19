@@ -178,7 +178,7 @@ internal static class UnprovedInvariantTests
         Check.Contains("not sure  overdue  invariant forall l in late: l.due < today\n", strict.Output);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Nothing_proved_with_unproved_invariants_left_out_is_broken_when_run_without_them(CancellationToken cancellationToken)
     {
         var random = new Random(321);

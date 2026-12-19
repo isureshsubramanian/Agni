@@ -13,7 +13,7 @@ internal static class RandomCertificateTests
     private static Task Random_valid_certificates_and_planted_faults_large_set(CancellationToken cancellationToken) =>
         RunAsync(0, LargeProblemCount, LargeMutantCount, cancellationToken);
 
-    [Test]
+    [Test(FullGate = true)]
     private static Task Random_valid_certificates_and_planted_faults_small_sample(CancellationToken cancellationToken) =>
         RunAsync(1_000_000, 40, 10, cancellationToken);
 

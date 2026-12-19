@@ -29,23 +29,27 @@ internal static class RecordsRunTests
             cancellationToken);
 
     [Test]
-    private static Task Changing_a_nested_field_changes_only_that_variable(CancellationToken cancellationToken) =>
-        RecordsKit.RunsAsync(
-            "nestedset",
-            "record Point {\n    x: Int\n    y: Int\n}\n\nrecord Box {\n    corner: Point\n    label: Text\n}\n\n"
-            + "fn main() {\n    let first = Box(corner: Point(x: 1, y: 2), label: \"a\")\n    var second = first\n"
-            + "    second.corner.x = 10\n    second.corner.y *= 3\n    second.label = \"{second.label}b\"\n    print(\"{first}\")\n    print(\"{second}\")\n}\n",
-            "Box(corner: Point(x: 1, y: 2), label: \"a\")\nBox(corner: Point(x: 10, y: 6), label: \"ab\")\n",
-            cancellationToken);
-
-    [Test]
-    private static Task A_value_passed_to_a_function_is_not_changed_by_it(CancellationToken cancellationToken) =>
-        RecordsKit.RunsAsync(
-            "passcopy",
-            "record Counter {\n    count: Int\n}\n\nfn bump(counter: Counter) -> Counter {\n    var changed = counter\n    changed.count += 1\n    return changed\n}\n\n"
-            + "fn main() {\n    let start = Counter(count: 1)\n    let next = bump(start)\n    print(\"{start.count} {next.count}\")\n}\n",
-            "1 2\n",
-            cancellationToken);
+    private static async Task Record_updates_preserve_value_copies(CancellationToken cancellationToken)
+    {
+        (string Label, string Source, string Output)[] rows =
+        [
+            (
+                "nestedset",
+                "record Point {\n    x: Int\n    y: Int\n}\n\nrecord Box {\n    corner: Point\n    label: Text\n}\n\n"
+                + "fn main() {\n    let first = Box(corner: Point(x: 1, y: 2), label: \"a\")\n    var second = first\n"
+                + "    second.corner.x = 10\n    second.corner.y *= 3\n    second.label = \"{second.label}b\"\n    print(\"{first}\")\n    print(\"{second}\")\n}\n",
+                "Box(corner: Point(x: 1, y: 2), label: \"a\")\nBox(corner: Point(x: 10, y: 6), label: \"ab\")\n"),
+            (
+                "passcopy",
+                "record Counter {\n    count: Int\n}\n\nfn bump(counter: Counter) -> Counter {\n    var changed = counter\n    changed.count += 1\n    return changed\n}\n\n"
+                + "fn main() {\n    let start = Counter(count: 1)\n    let next = bump(start)\n    print(\"{start.count} {next.count}\")\n}\n",
+                "1 2\n"),
+        ];
+        foreach (var row in rows)
+        {
+            await RecordsKit.RunsAsync(row.Label, row.Source, row.Output, cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     [Test]
     private static Task Equality_compares_every_field_and_a_float_nan_is_never_equal(CancellationToken cancellationToken) =>
@@ -59,24 +63,28 @@ internal static class RecordsRunTests
             cancellationToken);
 
     [Test]
-    private static Task A_match_where_every_arm_returns_ends_the_function(CancellationToken cancellationToken) =>
-        RecordsKit.RunsAsync(
-            "armsreturn",
-            "choice Light {\n    Red\n    Amber\n    Green\n}\n\nfn wait(light: Light) -> Int {\n    match light {\n        Red => return 30\n"
-            + "        Amber => {\n            return 5\n        }\n        else => return 0\n    }\n}\n\n"
-            + "fn main() {\n    print(\"{wait(Red)} {wait(Amber)} {wait(Green)}\")\n}\n",
-            "30 5 0\n",
-            cancellationToken);
-
-    [Test]
-    private static Task A_match_statement_only_runs_the_first_arm_that_fits(CancellationToken cancellationToken) =>
-        RecordsKit.RunsAsync(
-            "firstarm",
-            "fn main() {\n    var i = 0\n    while i < 4 {\n        match i {\n            0 => print(\"zero\")\n            1 => {\n                print(\"one\")\n            }\n"
-            + "            n => print(\"other {n}\")\n        }\n        i += 1\n    }\n    let word = \"b\"\n    let size = match word {\n"
-            + "        \"a\" => 1\n        \"b\" => 2\n        else => 3\n    }\n    print(\"{size}\")\n}\n",
-            "zero\none\nother 2\nother 3\n2\n",
-            cancellationToken);
+    private static async Task Match_arms_control_execution(CancellationToken cancellationToken)
+    {
+        (string Label, string Source, string Output)[] rows =
+        [
+            (
+                "armsreturn",
+                "choice Light {\n    Red\n    Amber\n    Green\n}\n\nfn wait(light: Light) -> Int {\n    match light {\n        Red => return 30\n"
+                + "        Amber => {\n            return 5\n        }\n        else => return 0\n    }\n}\n\n"
+                + "fn main() {\n    print(\"{wait(Red)} {wait(Amber)} {wait(Green)}\")\n}\n",
+                "30 5 0\n"),
+            (
+                "firstarm",
+                "fn main() {\n    var i = 0\n    while i < 4 {\n        match i {\n            0 => print(\"zero\")\n            1 => {\n                print(\"one\")\n            }\n"
+                + "            n => print(\"other {n}\")\n        }\n        i += 1\n    }\n    let word = \"b\"\n    let size = match word {\n"
+                + "        \"a\" => 1\n        \"b\" => 2\n        else => 3\n    }\n    print(\"{size}\")\n}\n",
+                "zero\none\nother 2\nother 3\n2\n"),
+        ];
+        foreach (var row in rows)
+        {
+            await RecordsKit.RunsAsync(row.Label, row.Source, row.Output, cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     [Test]
     private static Task Text_fields_print_quoted_with_escapes(CancellationToken cancellationToken) =>

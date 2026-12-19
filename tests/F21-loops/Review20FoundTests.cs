@@ -12,7 +12,7 @@ internal static class Review20FoundTests
         + "        x += 1\n        i += 1\n    }\n    assert need(x) == x\n}\n\n"
         + "fn main() {\n    print(\"{need(1)}\")\n}\n";
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_requires_met_only_through_an_unproved_invariant_in_a_test_loop_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -21,7 +21,7 @@ internal static class Review20FoundTests
         Check.True(!need.Proved, "x reaches 20, so the call need(x) is safe only because of the invariant x <= 10, which is false; the requires must not be Proved (D-262 point 9)");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task An_invariant_of_a_loop_in_a_test_gets_a_verdict(CancellationToken cancellationToken)
     {
         await Task.Yield();

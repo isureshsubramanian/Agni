@@ -39,14 +39,24 @@ internal static class OwnerDecision316Tests
     }
 
     [Test]
-    private static Task An_optional_range_value_is_proved_in_a_file_that_also_uses_the_plain_optional(CancellationToken cancellationToken) =>
-        ApartAsync(Options, "Some(0)", cancellationToken);
-
-    [Test]
-    private static Task A_result_of_a_range_value_is_proved_in_a_file_that_also_uses_the_plain_result(CancellationToken cancellationToken) =>
-        ApartAsync(Results, "Ok(0)", cancellationToken);
-
-    [Test]
-    private static Task A_list_of_optional_range_values_is_proved_in_a_file_that_also_uses_the_plain_optional(CancellationToken cancellationToken) =>
-        ApartAsync(PlainFirst, "Some(0)", cancellationToken);
+    private static async Task Range_types_keep_their_rules_alongside_plain_types(CancellationToken cancellationToken)
+    {
+        (string Label, string Source, string Counterexample)[] cases =
+        [
+            ("optional", Options, "Some(0)"),
+            ("result", Results, "Ok(0)"),
+            ("list of optionals", PlainFirst, "Some(0)"),
+        ];
+        foreach (var row in cases)
+        {
+            try
+            {
+                await ApartAsync(row.Source, row.Counterexample, cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
+    }
 }

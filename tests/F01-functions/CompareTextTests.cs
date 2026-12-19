@@ -48,99 +48,124 @@ internal static class CompareTextTests
 
     private const string Expected = "-1 1 0\n0 -1 1 1 1\n-1 1 0\n1\n";
 
-    [Test(Smoke = true)]
-    private static Task Texts_are_ordered_by_character_code(CancellationToken cancellationToken)
-    {
-        foreach ((string first, string second, long expected) in Pairs)
-        {
-            Check.Equal(expected, AgniText.Compare(first, second), $"compare_text({Show(first)}, {Show(second)})");
-        }
-
-        return Task.CompletedTask;
-    }
-
     [Test]
-    private static Task The_order_is_the_order_of_whole_characters_not_of_utf16_units(CancellationToken cancellationToken)
+    private static async Task Text_ordering_and_compare_text(CancellationToken cancellationToken)
     {
-        Check.True(string.CompareOrdinal(LastBasic, Smile) > 0, "UTF-16 units put U+FFFF after the emoji");
-        Check.Equal(-1L, AgniText.Compare(LastBasic, Smile), "compare_text puts U+FFFF first");
-        string[] texts = ["", "a", "A", "Zebra", "apple", "é", "ß", "\uD7FF", "\uE000", LastBasic, Smile, "\U00010000", "a" + Smile, "a\uFFFD", "😀a", "日本"];
-        foreach (string first in texts)
-        {
-            foreach (string second in texts)
-            {
-                Check.Equal((long)Math.Sign(ByCodePoint(first, second)), AgniText.Compare(first, second), $"compare_text({Show(first)}, {Show(second)})");
-                Check.Equal(-AgniText.Compare(second, first), AgniText.Compare(first, second), $"swapped {Show(first)} and {Show(second)}");
-            }
-        }
+        (string Label, Func<CancellationToken, Task> Verify)[] scenarios =
+        [
+            (
+                "The order is the order of whole characters not of utf16 units",
+                static (_) =>
+                {
+                    Check.True(string.CompareOrdinal(LastBasic, Smile) > 0, "UTF-16 units put U+FFFF after the emoji");
+                    Check.Equal(-1L, AgniText.Compare(LastBasic, Smile), "compare_text puts U+FFFF first");
+                    string[] texts = ["", "a", "A", "Zebra", "apple", "é", "ß", "\uD7FF", "\uE000", LastBasic, Smile, "\U00010000", "a" + Smile, "a\uFFFD", "😀a", "日本"];
+                    foreach (string first in texts)
+                    {
+                        foreach (string second in texts)
+                        {
+                            Check.Equal((long)Math.Sign(ByCodePoint(first, second)), AgniText.Compare(first, second), $"compare_text({Show(first)}, {Show(second)})");
+                            Check.Equal(-AgniText.Compare(second, first), AgniText.Compare(first, second), $"swapped {Show(first)} and {Show(second)}");
+                        }
+                    }
 
-        return Task.CompletedTask;
+                    return Task.CompletedTask;
+                }),
+            (
+                "Compiled compare text matches the interpreter also with the culture of another country",
+                static async cancellationToken =>
+                {
+                    CheckedFile checkedFile = Checker.Check(Parser.Parse(new SourceFile("compare.agni", Program)));
+                    Check.True(!checkedFile.HasErrors, DiagnosticText.Format(checkedFile.AllDiagnostics));
+                    using var interpreted = new StringWriter();
+                    CoreRunResult expected = await CoreInterpreter.RunMainAsync(CoreLowering.Lower(checkedFile), interpreted, limits: null, cancellationToken).ConfigureAwait(false);
+                    Check.Equal(Expected, interpreted.ToString().ReplaceLineEndings("\n"), "interpreted output");
+                    Check.Equal(0, expected.ExitCode ?? 0, "interpreted exit code");
+
+                    using CodeGenKit kit = CodeGenKit.Open("compare-text");
+                    var files = await kit.CompileOrFailAsync(Program, "compare.agni", cancellationToken).ConfigureAwait(false);
+                    ProcessResult plain = await kit.RunAsync(files, cancellationToken).ConfigureAwait(false);
+                    Check.Equal(0, plain.ExitCode, "exit code. " + plain.Error);
+                    Check.Equal(Expected, plain.Output, "compiled output");
+
+                    string config = Directory.GetFiles(kit.OutputFolder, "*.runtimeconfig.json").Single();
+                    string invariant = await File.ReadAllTextAsync(config, cancellationToken).ConfigureAwait(false);
+                    Check.Contains("\"System.Globalization.Invariant\": true", invariant);
+                    await File.WriteAllTextAsync(config, invariant.Replace("\"System.Globalization.Invariant\": true", "\"System.Globalization.Invariant\": false", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+                    foreach (string culture in (string[])["tr_TR.UTF-8", "sv_SE.UTF-8", "de_DE.UTF-8", "ja_JP.UTF-8"])
+                    {
+                        var environment = new Dictionary<string, string?>(StringComparer.Ordinal) { ["LANG"] = culture, ["LC_ALL"] = culture };
+                        ProcessResult run = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [files.ProgramPath], kit.Folder, environment, cancellationToken).ConfigureAwait(false);
+                        if (run.ExitCode != 0 && run.Error.Contains("ICU", StringComparison.Ordinal))
+                        {
+                            return;
+                        }
+
+                        Check.Equal(0, run.ExitCode, $"exit code under {culture}. " + run.Error);
+                        Check.Equal(Expected, run.Output.ReplaceLineEndings("\n"), $"compiled output under the culture {culture}");
+                    }
+                }),
+            (
+                "Compare text takes two texts and gives an int",
+                static (_) =>
+                {
+                    Accepted(CheckText("fn first(a: Text, b: Text) -> Bool {\n    return compare_text(a, b) < 0\n}\n"));
+                    RejectedWith("fn f() -> Int {\n    return compare_text(\"a\", 1)\n}\n", DiagnosticCodes.TypeMismatch);
+                    RejectedWith("fn f() -> Int {\n    return compare_text(\"a\")\n}\n", DiagnosticCodes.WrongArgumentCount);
+                    RejectedWith("fn f() -> Text {\n    return compare_text(\"a\", \"b\")\n}\n", DiagnosticCodes.TypeMismatch);
+                    Diagnostic own = Only(CheckText("fn compare_text(a: Text, b: Text) -> Int {\n    return 0\n}\n"), DiagnosticCodes.FunctionDeclaredTwice);
+                    Check.Contains("built-in", own.Message);
+                    return Task.CompletedTask;
+                }),
+        ];
+        await FunctionRows.RunAsync(
+            scenarios,
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken).ConfigureAwait(false);
     }
 
-    [Test(Smoke = true)]
-    private static async Task Compare_text_gives_the_right_answers_when_interpreted(CancellationToken cancellationToken)
+    internal static async Task CheckSmokeRowsAsync(CancellationToken cancellationToken)
     {
-        CoreKit.Run run = await CoreKit.RunAsync(Program, cancellationToken, path: "compare.agni").ConfigureAwait(false);
-        CoreKit.Finished(run);
-        Check.Equal(Expected, run.Output, "output");
-    }
+        (string Label, Func<CancellationToken, Task> Verify)[] scenarios =
+        [
+            (
+                "Texts are ordered by character code",
+                static (_) =>
+                {
+                    foreach ((string first, string second, long expected) in Pairs)
+                    {
+                        Check.Equal(expected, AgniText.Compare(first, second), $"compare_text({Show(first)}, {Show(second)})");
+                    }
 
-    [Test]
-    private static async Task Compiled_compare_text_matches_the_interpreter_also_with_the_culture_of_another_country(CancellationToken cancellationToken)
-    {
-        CheckedFile checkedFile = Checker.Check(Parser.Parse(new SourceFile("compare.agni", Program)));
-        Check.True(!checkedFile.HasErrors, DiagnosticText.Format(checkedFile.AllDiagnostics));
-        using var interpreted = new StringWriter();
-        CoreRunResult expected = await CoreInterpreter.RunMainAsync(CoreLowering.Lower(checkedFile), interpreted, limits: null, cancellationToken).ConfigureAwait(false);
-        Check.Equal(Expected, interpreted.ToString().ReplaceLineEndings("\n"), "interpreted output");
-        Check.Equal(0, expected.ExitCode ?? 0, "interpreted exit code");
-
-        using CodeGenKit kit = CodeGenKit.Open("compare-text");
-        var files = await kit.CompileOrFailAsync(Program, "compare.agni", cancellationToken).ConfigureAwait(false);
-        ProcessResult plain = await kit.RunAsync(files, cancellationToken).ConfigureAwait(false);
-        Check.Equal(0, plain.ExitCode, "exit code. " + plain.Error);
-        Check.Equal(Expected, plain.Output, "compiled output");
-
-        string config = Directory.GetFiles(kit.OutputFolder, "*.runtimeconfig.json").Single();
-        string invariant = await File.ReadAllTextAsync(config, cancellationToken).ConfigureAwait(false);
-        Check.Contains("\"System.Globalization.Invariant\": true", invariant);
-        await File.WriteAllTextAsync(config, invariant.Replace("\"System.Globalization.Invariant\": true", "\"System.Globalization.Invariant\": false", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
-        foreach (string culture in (string[])["tr_TR.UTF-8", "sv_SE.UTF-8", "de_DE.UTF-8", "ja_JP.UTF-8"])
-        {
-            var environment = new Dictionary<string, string?>(StringComparer.Ordinal) { ["LANG"] = culture, ["LC_ALL"] = culture };
-            ProcessResult run = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [files.ProgramPath], kit.Folder, environment, cancellationToken).ConfigureAwait(false);
-            if (run.ExitCode != 0 && run.Error.Contains("ICU", StringComparison.Ordinal))
-            {
-                return;
-            }
-
-            Check.Equal(0, run.ExitCode, $"exit code under {culture}. " + run.Error);
-            Check.Equal(Expected, run.Output.ReplaceLineEndings("\n"), $"compiled output under the culture {culture}");
-        }
-    }
-
-    [Test]
-    private static async Task Compare_text_takes_two_texts_and_gives_an_int(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Accepted(CheckText("fn first(a: Text, b: Text) -> Bool {\n    return compare_text(a, b) < 0\n}\n"));
-        RejectedWith("fn f() -> Int {\n    return compare_text(\"a\", 1)\n}\n", DiagnosticCodes.TypeMismatch);
-        RejectedWith("fn f() -> Int {\n    return compare_text(\"a\")\n}\n", DiagnosticCodes.WrongArgumentCount);
-        RejectedWith("fn f() -> Text {\n    return compare_text(\"a\", \"b\")\n}\n", DiagnosticCodes.TypeMismatch);
-        Diagnostic own = Only(CheckText("fn compare_text(a: Text, b: Text) -> Int {\n    return 0\n}\n"), DiagnosticCodes.FunctionDeclaredTwice);
-        Check.Contains("built-in", own.Message);
-    }
-
-    [Test(Smoke = true)]
-    private static async Task Ordering_operators_on_text_stay_refused_and_point_to_compare_text(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        foreach (string op in (string[])["<", "<=", ">", ">="])
-        {
-            Diagnostic d = RejectedWith($"fn f(a: Text, b: Text) -> Bool {{\n    return a {op} b\n}}\n", DiagnosticCodes.OperatorNotForType);
-            Check.Contains("compare_text(a, b)", d.Message);
-            Check.Contains("by character code", d.Message);
-        }
+                    return Task.CompletedTask;
+                }),
+            (
+                "Compare text gives the right answers when interpreted",
+                static async cancellationToken =>
+                {
+                    CoreKit.Run run = await CoreKit.RunAsync(Program, cancellationToken, path: "compare.agni").ConfigureAwait(false);
+                    CoreKit.Finished(run);
+                    Check.Equal(Expected, run.Output, "output");
+                }),
+            (
+                "Ordering operators on text stay refused and point to compare text",
+                static (_) =>
+                {
+                    foreach (string op in (string[])["<", "<=", ">", ">="])
+                    {
+                        Diagnostic d = RejectedWith($"fn f(a: Text, b: Text) -> Bool {{\n    return a {op} b\n}}\n", DiagnosticCodes.OperatorNotForType);
+                        Check.Contains("compare_text(a, b)", d.Message);
+                        Check.Contains("by character code", d.Message);
+                    }
+                    return Task.CompletedTask;
+                }),
+        ];
+        await FunctionRows.RunAsync(
+            scenarios,
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken).ConfigureAwait(false);
     }
 
     private static int ByCodePoint(string first, string second)

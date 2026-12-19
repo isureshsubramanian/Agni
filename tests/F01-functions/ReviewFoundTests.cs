@@ -8,7 +8,7 @@ namespace Agni.Tests.Functions;
 
 internal static class ReviewFoundTests
 {
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Smallest_int_literal_with_a_method_call_never_flips_its_sign(CancellationToken cancellationToken)
     {
         const string Source = "fn main() {\n    let a = -9223372036854775808.to_float()\n    print(\"{a}\")\n}\n";
@@ -26,7 +26,7 @@ internal static class ReviewFoundTests
         Check.Equal("-9.223372036854776e18\n", run.Output, "a negative number converted to a decimal stays negative");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Smallest_int_literal_with_a_method_call_matches_the_compiled_program(CancellationToken cancellationToken)
     {
         const string Source = "fn main() {\n    print(\"{-9223372036854775808.to_float()}\")\n}\n";
@@ -43,7 +43,7 @@ internal static class ReviewFoundTests
         Check.Equal("-9.223372036854776e18\n", compiled.Output, "compiled output");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Let_underscore_of_an_if_that_gives_nothing_is_AGNI2023_with_a_safe_fix(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -55,7 +55,7 @@ internal static class ReviewFoundTests
         Accepted(CheckText(fixedText));
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Let_underscore_of_an_if_with_a_return_branch_and_a_nothing_branch_is_AGNI2023(CancellationToken cancellationToken)
     {
         await Task.Yield();

@@ -8,7 +8,7 @@ namespace Agni.Tests.RangeTypes;
 
 internal static class Review7FoundTests
 {
-    [Test]
+    [Test(FullGate = true)]
     private static Task A_range_value_can_be_matched_against_a_written_number(CancellationToken cancellationToken) =>
         RunsAsync(
             "r7match",
@@ -17,7 +17,7 @@ internal static class Review7FoundTests
             "five\nseven\n",
             cancellationToken);
 
-    [Test]
+    [Test(FullGate = true)]
     private static Task A_range_text_can_be_matched_against_a_written_text(CancellationToken cancellationToken) =>
         RunsAsync(
             "r7matchtext",
@@ -25,7 +25,7 @@ internal static class Review7FoundTests
             "A\n",
             cancellationToken);
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_refused_written_value_is_shown_the_way_it_is_written(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -37,7 +37,7 @@ internal static class Review7FoundTests
         Check.Contains("The value -0.0 does not fit Nonzero", zero.Message);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Generated_tests_give_a_range_parameter_only_values_that_keep_its_rule(CancellationToken cancellationToken)
     {
         const string source = "type Small = Int where value >= 1 and value <= 9\n\nfn twice(q: Small) -> Int\n    ensures result >= 2\n{\n    return q * 2\n}\n\n"

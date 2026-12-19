@@ -90,30 +90,38 @@ internal static class LoopProvedTests
     }
 
     [Test]
-    private static async Task A_measure_that_does_not_get_smaller_is_named(CancellationToken cancellationToken)
+    private static async Task Invalid_decreases_measures_explain_why_termination_is_unproved(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        VerificationReport report = LoopKit.Verify(Shrinking.Replace("decreases n - i", "decreases i", StringComparison.Ordinal), cancellationToken);
-        LoopFails(report, "count_up", "decreases i", LoopFailure.Shrink, "one time round the loop may not make it smaller");
-        NotSure(report, "count_up", "ensures result == n", "that it always finishes is not proved: 'decreases i' does not shrink");
-    }
-
-    [Test]
-    private static async Task A_measure_that_may_go_below_zero_is_named(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        VerificationReport report = LoopKit.Verify(Shrinking.Replace("decreases n - i", "decreases 0 - i", StringComparison.Ordinal), cancellationToken);
-        LoopFails(report, "count_up", "decreases 0 - i", LoopFailure.Shrink, "it may be below 0 while the loop goes on");
-    }
-
-    [Test]
-    private static async Task A_call_to_itself_that_does_not_shrink_names_the_call(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        const string Source = "fn spin(n: Int) -> Int\n    requires n >= 0 and n <= 10\n    ensures result == 0\n    decreases n\n{\n    if n == 0 {\n        return 0\n    }\n    return spin(n)\n}\n";
-        VerificationReport report = LoopKit.Verify(Source, cancellationToken);
-        LoopFails(report, "spin", "decreases n", LoopFailure.Shrink, "at the call on " + Position(Source, "spin(n)\n"));
-        NotSure(report, "spin", "ensures result == 0", "that it always finishes is not proved");
+        const string Spin = "fn spin(n: Int) -> Int\n    requires n >= 0 and n <= 10\n    ensures result == 0\n    decreases n\n{\n    if n == 0 {\n        return 0\n    }\n    return spin(n)\n}\n";
+        (string Label, string Source, string Function, string Measure, string Reason, string? Promise, string? PromiseReason)[] cases =
+        [
+            ("increasing loop measure", Shrinking.Replace("decreases n - i", "decreases i", StringComparison.Ordinal),
+                "count_up", "decreases i", "one time round the loop may not make it smaller", "ensures result == n",
+                "that it always finishes is not proved: 'decreases i' does not shrink"),
+            ("negative loop measure", Shrinking.Replace("decreases n - i", "decreases 0 - i", StringComparison.Ordinal),
+                "count_up", "decreases 0 - i", "it may be below 0 while the loop goes on", null, null),
+            ("non-shrinking recursive call", Spin,
+                "spin", "decreases n", "at the call on " + Position(Spin, "spin(n)\n"), "ensures result == 0",
+                "that it always finishes is not proved"),
+        ];
+        foreach (var row in cases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                VerificationReport report = LoopKit.Verify(row.Source, cancellationToken);
+                LoopFails(report, row.Function, row.Measure, LoopFailure.Shrink, row.Reason);
+                if (row.Promise is string promise && row.PromiseReason is string reason)
+                {
+                    NotSure(report, row.Function, promise, reason);
+                }
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test]

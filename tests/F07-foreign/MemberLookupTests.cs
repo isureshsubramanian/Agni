@@ -89,16 +89,37 @@ internal static class MemberLookupTests
     }
 
     [Test(Smoke = true)]
-    private static async Task Missing_type_and_missing_member_are_plain_words_problems(CancellationToken cancellationToken)
+    private static async Task Member_lookup_reports_why_names_are_refused(CancellationToken cancellationToken)
     {
-        ReferenceSet references = await ReferencePack.OpenAsync(cancellationToken).ConfigureAwait(false);
-        MemberLookupResult noType = ForeignLookup.FindMembers(references, "System.IO.Fiel", "ReadAllText");
-        Check.True(!noType.Found && noType.Members.IsEmpty, "no type");
-        Check.Contains("No public type named 'System.IO.Fiel' was found", noType.Problem!);
+        (string Label, string Type, string Member, string? ExactProblem, string? ProblemPart, bool? EmptyMembers)[] rows =
+        [
+            ("missing type", "System.IO.Fiel", "ReadAllText", null, "No public type named 'System.IO.Fiel' was found", true),
+            ("missing member", "System.IO.File", "ReadAllTxt", "The type 'System.IO.File' has no public method, property or constructor named 'ReadAllTxt'.", null, true),
+            ("wrong case", "System.IO.File", "readalltext", null, "Did you mean 'ReadAllText'? Names are case-sensitive.", null),
+            ("blank type", " ", "ReadAllText", "No type name was given.", null, null),
+            ("empty member", "System.IO.File", string.Empty, "No member name was given.", null, null),
+            ("space in member", "System.IO.File", "Read AllText", null, "contains a space", null),
+            ("property accessor", "System.Environment", "get_NewLine", null, null, false),
+        ];
+        foreach (var row in rows)
+        {
+            ReferenceSet references = await ReferencePack.OpenAsync(cancellationToken).ConfigureAwait(false);
+            MemberLookupResult result = ForeignLookup.FindMembers(references, row.Type, row.Member);
+            if (row.EmptyMembers is bool emptyMembers)
+            {
+                Check.True(!result.Found && (!emptyMembers || result.Members.IsEmpty), row.Label);
+            }
 
-        MemberLookupResult noMember = ForeignLookup.FindMembers(references, "System.IO.File", "ReadAllTxt");
-        Check.True(!noMember.Found && noMember.Members.IsEmpty, "no member");
-        Check.Equal("The type 'System.IO.File' has no public method, property or constructor named 'ReadAllTxt'.", noMember.Problem);
+            if (row.ExactProblem is string exact)
+            {
+                Check.Equal(exact, result.Problem, row.Label);
+            }
+
+            if (row.ProblemPart is string part)
+            {
+                Check.True(result.Problem?.Contains(part, StringComparison.Ordinal) == true, $"{row.Label}: expected '{part}' in '{result.Problem}'");
+            }
+        }
     }
 
     [Test]
@@ -107,30 +128,5 @@ internal static class MemberLookupTests
         ReferenceSet references = await ReferencePack.OpenAsync(cancellationToken).ConfigureAwait(false);
         TypeLookupResult result = ForeignLookup.FindType(references, "System.File");
         Check.Contains("Did you mean System.IO.File?", result.Problem!);
-    }
-
-    [Test]
-    private static async Task Wrong_case_member_suggests_the_right_name(CancellationToken cancellationToken)
-    {
-        ReferenceSet references = await ReferencePack.OpenAsync(cancellationToken).ConfigureAwait(false);
-        MemberLookupResult result = ForeignLookup.FindMembers(references, "System.IO.File", "readalltext");
-        Check.Contains("Did you mean 'ReadAllText'? Names are case-sensitive.", result.Problem!);
-    }
-
-    [Test]
-    private static async Task Empty_names_are_refused_in_plain_words(CancellationToken cancellationToken)
-    {
-        ReferenceSet references = await ReferencePack.OpenAsync(cancellationToken).ConfigureAwait(false);
-        Check.Equal("No type name was given.", ForeignLookup.FindMembers(references, " ", "ReadAllText").Problem);
-        Check.Equal("No member name was given.", ForeignLookup.FindMembers(references, "System.IO.File", string.Empty).Problem);
-        Check.Contains("contains a space", ForeignLookup.FindMembers(references, "System.IO.File", "Read AllText").Problem!);
-    }
-
-    [Test]
-    private static async Task Property_accessor_methods_are_not_listed_as_methods(CancellationToken cancellationToken)
-    {
-        ReferenceSet references = await ReferencePack.OpenAsync(cancellationToken).ConfigureAwait(false);
-        MemberLookupResult result = ForeignLookup.FindMembers(references, "System.Environment", "get_NewLine");
-        Check.True(!result.Found, "get_NewLine is the property NewLine, not a method of its own");
     }
 }

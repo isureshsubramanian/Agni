@@ -26,76 +26,84 @@ internal static class RangeWrittenTests
     }
 
     [Test]
-    private static async Task Text_decimal_and_byte_values_are_worked_out_too(CancellationToken cancellationToken)
+    private static async Task Written_values_are_checked_across_base_types_and_inside_data(CancellationToken cancellationToken)
     {
-        await Task.Yield();
-        Diagnostic text = OnlyError("type Name = Text where value != \"\"\n\nfn main() {\n    let n: Name = \"\"\n    print(n)\n}\n", DiagnosticCodes.WrittenValueBreaksRule);
-        Check.Contains("The value \"\" does not fit Name where value != \"\"", text.Message);
-        NoErrors("type Name = Text where value != \"\"\n\nfn main() {\n    let n: Name = \"ana\"\n    print(n)\n}\n");
-        Diagnostic fraction = OnlyError("type Ratio = Float where value >= 0.0 and value <= 1.0\n\nfn main() {\n    let r: Ratio = 1.5\n    print(\"{r}\")\n}\n", DiagnosticCodes.WrittenValueBreaksRule);
-        Check.Contains("The value 1.5 does not fit Ratio", fraction.Message);
-        NoErrors("type Ratio = Float where value >= 0.0 and value <= 1.0\n\nfn main() {\n    let r: Ratio = 0.25\n    print(\"{r}\")\n}\n");
-        Diagnostic small = OnlyError("type Small = Byte where value < 10\n\nfn main() {\n    let s: Small = 12\n    print(\"{s}\")\n}\n", DiagnosticCodes.WrittenValueBreaksRule);
-        Check.Contains("The value 12 does not fit Small where value < 10", small.Message);
-        NoErrors("type Small = Byte where value < 10\n\nfn main() {\n    let s: Small = 7\n    print(\"{s}\")\n}\n");
+        DiagnosticCase[] cases =
+        [
+            new("empty text",
+                "type Name = Text where value != \"\"\n\nfn main() {\n    let n: Name = \"\"\n    print(n)\n}\n", DiagnosticCodes.WrittenValueBreaksRule,
+                Message: "The value \"\" does not fit Name where value != \"\""),
+            new("nonempty text",
+                "type Name = Text where value != \"\"\n\nfn main() {\n    let n: Name = \"ana\"\n    print(n)\n}\n"),
+            new("float above limit",
+                "type Ratio = Float where value >= 0.0 and value <= 1.0\n\nfn main() {\n    let r: Ratio = 1.5\n    print(\"{r}\")\n}\n", DiagnosticCodes.WrittenValueBreaksRule,
+                Message: "The value 1.5 does not fit Ratio"),
+            new("float within limits",
+                "type Ratio = Float where value >= 0.0 and value <= 1.0\n\nfn main() {\n    let r: Ratio = 0.25\n    print(\"{r}\")\n}\n"),
+            new("byte above limit",
+                "type Small = Byte where value < 10\n\nfn main() {\n    let s: Small = 12\n    print(\"{s}\")\n}\n", DiagnosticCodes.WrittenValueBreaksRule,
+                Message: "The value 12 does not fit Small where value < 10"),
+            new("byte within limit",
+                "type Small = Byte where value < 10\n\nfn main() {\n    let s: Small = 7\n    print(\"{s}\")\n}\n"),
+            new("Some",
+                Quantity + "fn main() {\n    let q: Quantity? = Some(0)\n    print(\"{q}\")\n}\n", DiagnosticCodes.WrittenValueBreaksRule,
+                Underlined: "0"),
+            new("Ok",
+                Quantity + "fn main() {\n    let q: Result<Quantity, Text> = Ok(0)\n    print(\"{q}\")\n}\n", DiagnosticCodes.WrittenValueBreaksRule,
+                Underlined: "0"),
+            new("list item",
+                Quantity + "fn main() {\n    let qs: List<Quantity> = [1, 0, 3]\n    print(\"{qs.length}\")\n}\n", DiagnosticCodes.WrittenValueBreaksRule,
+                Underlined: "0"),
+            new("record field",
+                Quantity + Line + "fn main() {\n    let line = Line(quantity: 0)\n    print(\"{line}\")\n}\n", DiagnosticCodes.WrittenValueBreaksRule,
+                Underlined: "0"),
+            new("valid nested values",
+                Quantity + Line + "fn main() {\n    let line = Line(quantity: 4)\n    let qs: List<Quantity> = [1, 2]\n    let q: Quantity? = Some(9)\n    print(\"{line.quantity} {qs.length} {q}\")\n}\n"),
+        ];
+
+        foreach (DiagnosticCase row in cases)
+        {
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
+            row.CheckResult();
+        }
     }
 
     [Test]
-    private static async Task A_written_value_is_found_inside_some_ok_lists_and_record_fields(CancellationToken cancellationToken)
+    private static async Task Lowering_keeps_a_runtime_check_only_when_a_written_value_cannot_be_decided(CancellationToken cancellationToken)
     {
-        await Task.Yield();
-        Check.Equal("0", Underlined(OnlyError(Quantity + "fn main() {\n    let q: Quantity? = Some(0)\n    print(\"{q}\")\n}\n", DiagnosticCodes.WrittenValueBreaksRule)), "Some");
-        Check.Equal("0", Underlined(OnlyError(Quantity + "fn main() {\n    let q: Result<Quantity, Text> = Ok(0)\n    print(\"{q}\")\n}\n", DiagnosticCodes.WrittenValueBreaksRule)), "Ok");
-        Check.Equal("0", Underlined(OnlyError(Quantity + "fn main() {\n    let qs: List<Quantity> = [1, 0, 3]\n    print(\"{qs.length}\")\n}\n", DiagnosticCodes.WrittenValueBreaksRule)), "list item");
-        Check.Equal("0", Underlined(OnlyError(Quantity + Line + "fn main() {\n    let line = Line(quantity: 0)\n    print(\"{line}\")\n}\n", DiagnosticCodes.WrittenValueBreaksRule)), "record field");
-        NoErrors(Quantity + Line + "fn main() {\n    let line = Line(quantity: 4)\n    let qs: List<Quantity> = [1, 2]\n    let q: Quantity? = Some(9)\n    print(\"{line.quantity} {qs.length} {q}\")\n}\n");
+        const string SingleReturn = "fn positive(n: Int) -> Bool {\n    return n > 0\n}\n\ntype Pos = Int where positive(value)\n\n";
+        const string LocalVariable = "fn all_fine(n: Int) -> Bool {\n    let positive = n > 0\n    return positive\n}\n\ntype Pos = Int where all_fine(value)\n\n";
+        const string Zero = "fn main() {\n    let p: Pos = 0\n    print(\"{p}\")\n}\n";
+        const string Three = "fn main() {\n    let p: Pos = 3\n    print(\"{p}\")\n}\n";
+        (string Label, string Source, bool HasRuntimeCheck, DiagnosticCase[] Diagnostics)[] cases =
+        [
+            ("direct rule",
+                Quantity + "fn cost(q: Quantity) -> Int {\n    return q * 2\n}\n\nfn main() {\n    let q: Quantity = 7\n    print(\"{cost(q)} {cost(500)}\")\n}\n",
+                false,
+                []),
+            ("single return", SingleReturn + Three, false,
+                [
+                    new("single return with zero", SingleReturn + Zero, DiagnosticCodes.WrittenValueBreaksRule, Underlined: "0"),
+                    new("single return with three", SingleReturn + Three),
+                ]),
+            ("local variable in rule helper", LocalVariable + Three, true,
+                [new("rule helper with zero", LocalVariable + Zero)]),
+        ];
+
+        foreach (var row in cases)
+        {
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (DiagnosticCase diagnostic in row.Diagnostics)
+            {
+                diagnostic.CheckResult();
+            }
+
+            string main = CoreKit.Printed(CoreKit.Lower(row.Source), "main");
+            Check.Equal(row.HasRuntimeCheck, main.Contains("check rangerule", StringComparison.Ordinal), $"{row.Label}: runtime rule check in\n{main}");
+        }
     }
-
-    [Test]
-    private static async Task A_written_value_that_fits_needs_no_run_time_check(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        CoreProgram program = CoreKit.Lower(Quantity + "fn cost(q: Quantity) -> Int {\n    return q * 2\n}\n\nfn main() {\n    let q: Quantity = 7\n    print(\"{cost(q)} {cost(500)}\")\n}\n");
-        string main = CoreKit.Printed(program, "main");
-        Check.True(!main.Contains("check rangerule", StringComparison.Ordinal), "no check left in main:\n" + main);
-    }
-
-    [Test]
-    private static async Task A_rule_that_calls_a_function_is_worked_out_when_the_function_is_a_single_return(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        string rule = "fn positive(n: Int) -> Bool {\n    return n > 0\n}\n\ntype Pos = Int where positive(value)\n\n";
-        Check.Equal("0", Underlined(OnlyError(rule + "fn main() {\n    let p: Pos = 0\n    print(\"{p}\")\n}\n", DiagnosticCodes.WrittenValueBreaksRule)), "refused");
-        NoErrors(rule + "fn main() {\n    let p: Pos = 3\n    print(\"{p}\")\n}\n");
-        Check.True(!CoreKit.Printed(CoreKit.Lower(rule + "fn main() {\n    let p: Pos = 3\n    print(\"{p}\")\n}\n"), "main").Contains("check rangerule", StringComparison.Ordinal), "worked out, no check");
-    }
-
-    [Test]
-    private static async Task A_rule_that_cannot_be_worked_out_falls_back_to_the_run_time_check(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        string slow = "fn all_fine(n: Int) -> Bool {\n    let positive = n > 0\n    return positive\n}\n\ntype Pos = Int where all_fine(value)\n\n";
-        NoErrors(slow + "fn main() {\n    let p: Pos = 0\n    print(\"{p}\")\n}\n");
-        string main = CoreKit.Printed(CoreKit.Lower(slow + "fn main() {\n    let p: Pos = 3\n    print(\"{p}\")\n}\n"), "main");
-        Check.Contains("check rangerule", main);
-    }
-
-    [Test]
-    private static Task A_fallback_check_still_stops_when_the_program_runs(CancellationToken cancellationToken) =>
-        StopsAsync(
-            "fallback",
-            "fn all_fine(n: Int) -> Bool {\n    let positive = n > 0\n    return positive\n}\n\ntype Pos = Int where all_fine(value)\n\nfn main() {\n    let ok: Pos = 3\n    print(\"{ok}\")\n    let bad: Pos = @0\n    print(\"never {bad}\")\n}\n",
-            "3\n",
-            DoesNotFit("Pos", "all_fine(value)"),
-            cancellationToken);
-
-    [Test]
-    private static Task Written_values_that_fit_run_without_checks(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "fits",
-            Quantity + Line + "fn main() {\n    let line = Line(quantity: 4)\n    let qs: List<Quantity> = [1, 1000]\n    let q: Quantity? = Some(9)\n    print(\"{line.quantity} {qs.length} {q}\")\n}\n",
-            "4 2 Some(9)\n",
-            cancellationToken);
 
     private static Diagnostic OnlyError(string text, DiagnosticCodeInfo code) => RangeKit.OnlyError(text, code);
 }

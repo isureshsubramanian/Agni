@@ -11,7 +11,7 @@ internal static class Review8MoreTests
         "record Deep {\n    a: Box1\n}\n\nrecord Box1 {\n    b: Box2\n}\n\nrecord Box2 {\n    c: Box3\n}\n\n"
         + "record Box3 {\n    d: Box4\n}\n\nrecord Box4 {\n    v: Float\n}\n\n";
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_promise_whose_own_arithmetic_can_overflow_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -23,7 +23,7 @@ internal static class Review8MoreTests
         IsProved(report, "safe", "ensures result + 1 > x");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_promise_that_can_divide_by_zero_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -35,7 +35,7 @@ internal static class Review8MoreTests
         IsProved(report, "exact", "ensures result == n / d");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_requires_whose_own_arithmetic_can_overflow_at_a_call_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -46,7 +46,7 @@ internal static class Review8MoreTests
         NotSure(report, "g", "requires x + 1 > 0", "the promise's own arithmetic may overflow or divide by zero");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_promise_whose_arithmetic_overflows_stops_the_program_as_the_verdict_warns(CancellationToken cancellationToken)
     {
         string source = "fn top(x: Int) -> Int\n    ensures result + 1 > x\n{\n    return x\n}\n\n"
@@ -60,7 +60,7 @@ internal static class Review8MoreTests
             cancellationToken).ConfigureAwait(false);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_caller_of_a_function_with_a_loop_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -76,7 +76,7 @@ internal static class Review8MoreTests
         IsProved(report, "calls_plain", "ensures result == n");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_caller_of_functions_proved_to_finish_is_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -92,7 +92,7 @@ internal static class Review8MoreTests
         NotSure(report, "uses_spin", "ensures result == 5", "calls a function that may not finish (spin)");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_caller_of_a_recursive_function_or_one_reached_through_a_value_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -105,7 +105,7 @@ internal static class Review8MoreTests
         NotSure(report, "by_value", "ensures result == 7", "calls a function that may not finish (down)");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_function_that_calls_itself_through_an_inline_function_may_not_finish(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -115,7 +115,7 @@ internal static class Review8MoreTests
         NotSure(report, "spin", "ensures result == 1", "decreases");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_float_nested_deeper_than_the_prover_follows_is_not_proved_equal_to_itself(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -132,7 +132,7 @@ internal static class Review8MoreTests
         IsProved(report, "texts", "ensures result");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_mut_call_in_an_if_condition_changes_the_local_before_both_branches(CancellationToken cancellationToken)
     {
         await Task.Yield();

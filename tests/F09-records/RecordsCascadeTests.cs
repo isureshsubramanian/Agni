@@ -11,49 +11,38 @@ internal static class RecordsCascadeTests
 
     private const string Main = "\nfn main() {\n    print(\"{area(Circle(radius: 1.0))}\")\n}\n";
 
-    [Test]
-    private static async Task A_field_without_a_type_gives_one_error_and_its_record_is_still_known(CancellationToken cancellationToken)
+    [Test(Smoke = true)]
+    private static async Task Broken_data_declarations_do_not_cascade(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        OnlyError(
-            CheckText("record Point {\n    x: Int\n    y:\n}\n\nfn main() {\n    let p = Point(x: 1, y: 2)\n    print(\"{p.x} {p.z}\")\n}\n"),
-            DiagnosticCodes.ExpectedType);
+        (string Label, string Source, DiagnosticCodeInfo Error)[] rows =
+        [
+            ("field without a type", "record Point {\n    x: Int\n    y:\n}\n\nfn main() {\n    let p = Point(x: 1, y: 2)\n    print(\"{p.x} {p.z}\")\n}\n", DiagnosticCodes.ExpectedType),
+            ("case with unclosed brackets", "choice Shape {\n    Circle(radius: Float\n    Square(side: Float)\n}\n\nfn area(s: Shape) -> Float {\n    match s {\n        Circle(r) => return r\n        Square(x) => return x\n    }\n}\n" + Main, DiagnosticCodes.MissingToken),
+            ("line that is not a case", "choice Shape {\n    Circle(radius: Float)\n    42\n}\n\nfn area(s: Shape) -> Float {\n    match s {\n        Circle(r) => return r\n    }\n}\n" + Main, DiagnosticCodes.ExpectedCase),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            OnlyError(CheckText(row.Source), row.Error, row.Label);
+        }
     }
 
-    [Test]
-    private static async Task A_case_whose_brackets_are_left_open_gives_one_error(CancellationToken cancellationToken)
+    [Test(Smoke = true)]
+    private static async Task Broken_match_arms_do_not_cascade(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        OnlyError(
-            CheckText("choice Shape {\n    Circle(radius: Float\n    Square(side: Float)\n}\n\nfn area(s: Shape) -> Float {\n    match s {\n        Circle(r) => return r\n        Square(x) => return x\n    }\n}\n" + Main),
-            DiagnosticCodes.MissingToken);
-    }
-
-    [Test]
-    private static async Task A_line_in_a_choice_that_is_not_a_case_hides_the_missing_case_error(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        OnlyError(
-            CheckText("choice Shape {\n    Circle(radius: Float)\n    42\n}\n\nfn area(s: Shape) -> Float {\n    match s {\n        Circle(r) => return r\n    }\n}\n" + Main),
-            DiagnosticCodes.ExpectedCase);
-    }
-
-    [Test]
-    private static async Task A_missing_pattern_gives_one_error_and_no_missing_case(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        OnlyError(
-            CheckText(Shapes + "fn area(s: Shape) -> Float {\n    return match s {\n        => 1.0\n        Square(x) => x * x\n    }\n}\n" + Main),
-            DiagnosticCodes.ExpectedPattern);
-    }
-
-    [Test]
-    private static async Task A_missing_arrow_in_an_arm_gives_one_error(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        OnlyError(
-            CheckText(Shapes + "fn area(s: Shape) -> Float {\n    return match s {\n        Circle(r) 3.0 * r\n        Square(x) => x * x\n    }\n}\n" + Main),
-            DiagnosticCodes.MissingToken);
+        (string Label, string Source, bool IsBody, DiagnosticCodeInfo Error)[] rows =
+        [
+            ("missing pattern", Shapes + "fn area(s: Shape) -> Float {\n    return match s {\n        => 1.0\n        Square(x) => x * x\n    }\n}\n" + Main, false, DiagnosticCodes.ExpectedPattern),
+            ("missing arrow", Shapes + "fn area(s: Shape) -> Float {\n    return match s {\n        Circle(r) 3.0 * r\n        Square(x) => x * x\n    }\n}\n" + Main, false, DiagnosticCodes.MissingToken),
+            ("unfinished value", "let x = 3\nlet n = match x {\n    0 => \"zero\"\n    _ => \"many\" +\n}\nprint(n)", true, DiagnosticCodes.ExpectedExpression),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            OnlyError(row.IsBody ? CheckBody(row.Source) : CheckText(row.Source), row.Error, row.Label);
+        }
     }
 
     [Test]
@@ -62,13 +51,6 @@ internal static class RecordsCascadeTests
         await Task.Yield();
         CheckedFile file = CheckText(Shapes + "fn area(s: Shape) -> Float {\n    let a = match s {\n        Circle(r) => 3.0 * r +\n        Square(x) => x * x\n    }\n    let b: Int = \"no\"\n    return a\n}\n" + Main);
         Check.Equal("AGNI1110,AGNI2005", Codes(file), "the broken arm and the separate mistake on a later line");
-    }
-
-    [Test]
-    private static async Task A_value_left_open_in_an_arm_gives_one_error(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        OnlyError(CheckBody("let x = 3\nlet n = match x {\n    0 => \"zero\"\n    _ => \"many\" +\n}\nprint(n)"), DiagnosticCodes.ExpectedExpression);
     }
 
     [Test]
@@ -96,12 +78,12 @@ internal static class RecordsCascadeTests
         Check.True(d.Fixes.Count == 1 && d.Fixes[0].IsMachineSafe, "the fix deletes the comma");
     }
 
-    private static Diagnostic OnlyError(CheckedFile file, DiagnosticCodeInfo code)
+    private static Diagnostic OnlyError(CheckedFile file, DiagnosticCodeInfo code, string? label = null)
     {
         Diagnostic[] errors = [.. file.AllDiagnostics.Where(d => d.Severity == Severity.Error)];
         Check.True(
             errors.Length == 1 && errors[0].Code == code.Code,
-            $"expected exactly one {code.Code} but got:\n" + DiagnosticText.Format(errors));
+            $"{(label is null ? string.Empty : label + ": ")}expected exactly one {code.Code} but got:\n" + DiagnosticText.Format(errors));
         return errors[0];
     }
 }

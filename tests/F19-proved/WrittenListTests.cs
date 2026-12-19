@@ -17,60 +17,81 @@ internal static class WrittenListTests
     private static string Items(int count) => string.Join(", ", Enumerable.Range(1, count));
 
     [Test]
-    private static async Task A_forall_is_proved_item_by_item_for_a_written_list(CancellationToken cancellationToken)
+    private static async Task Written_items_can_prove_quantified_requires(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        VerificationReport report = Verify(Total + MainOf("    print(\"{total([120, 250, 75])}\")\n    print(\"{total([])}\")\n    let xs = [0, 100000]\n    print(\"{total(xs)}\")\n"), cancellationToken);
-        IsProved(report, "total", Forall);
-        EveryProofPassesTheKernel(report);
+        CheckProofCases(
+            [
+                new("all written items satisfy bounds",
+                    Total + MainOf("    print(\"{total([120, 250, 75])}\")\n    print(\"{total([])}\")\n    let xs = [0, 100000]\n    print(\"{total(xs)}\")\n"),
+                    [
+                        new("total", Forall)
+                    ], Replay: true),
+                new("one written item satisfies bounds",
+                    SomeBig + MainOf("    print(\"{some_big([1, 20, 3])}\")\n"),
+                    [
+                        new("some_big", "requires exists x in xs: x > 10")
+                    ], Replay: true),
+            ],
+            cancellationToken);
     }
 
     [Test]
-    private static async Task An_exists_is_proved_when_one_written_item_meets_it(CancellationToken cancellationToken)
+    private static async Task Written_list_requires_depend_on_the_items_the_prover_can_follow(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        VerificationReport report = Verify(SomeBig + MainOf("    print(\"{some_big([1, 20, 3])}\")\n"), cancellationToken);
-        IsProved(report, "some_big", "requires exists x in xs: x > 10");
-        EveryProofPassesTheKernel(report);
-    }
+        (string Label, int? MostItems, ProofCase[] Cases)[] cases =
+        [
+            ("quantifier has no proof", null,
+                [
+                    new("negative item", Total + MainOf("    print(\"{total([120, -5, 75])}\")\n"),
+                        [new("total", Forall, "the call on line 8")]),
+                    new("item above upper limit", Total + MainOf("    print(\"{total([100001])}\")\n"),
+                        [new("total", Forall, "the call on line 8")]),
+                    new("no witness", SomeBig + MainOf("    print(\"{some_big([1, 2, 10])}\")\n"),
+                        [new("some_big", "requires exists x in xs: x > 10", "the call on line 8")]),
+                    new("empty list has no witness", SomeBig + MainOf("    print(\"{some_big([])}\")\n"),
+                        [new("some_big", "requires exists x in xs: x > 10", "the call on line 8")]),
+                ]),
+            ("mutation and slicing", null,
+                [
+                    new("negative item pushed", Total + MainOf("    var xs = [1, 2]\n    mut xs.push(-3)\n    print(\"{total(xs)}\")\n"),
+                        [new("total", Forall, "the call on line 10")]),
+                    new("slice includes negative item", Total + MainOf("    let xs = [1, -2, 3]\n    print(\"{total(xs[1..3])}\")\n"),
+                        [new("total", Forall, "the call on line 9")]),
+                    new("slice excludes negative item", Total + MainOf("    let xs = [1, -2, 3]\n    print(\"{total(xs[2..3])}\")\n"),
+                        [new("total", Forall)]),
+                ]),
+            ("item from a parameter", null,
+                [
+                    new("unbounded parameter", Total + "fn f(a: Int) -> Int {\n    return total([1, a])\n}\n\n" + MainOf("    print(\"{f(2)}\")\n"),
+                        [new("total", Forall, "the call on line 8, column 12 in f")]),
+                    new("bounded parameter", Total + "fn g(a: Int) -> Int\n    requires a >= 1 and a <= 9\n{\n    return total([1, a])\n}\n\n" + MainOf("    print(\"{g(2)}\")\n"),
+                        [new("total", Forall)]),
+                ]),
+            ("item count limit", 32,
+                [
+                    new("at limit", Total + MainOf("    print(\"{total([" + Items(32) + "])}\")\n"),
+                        [new("total", Forall)]),
+                    new("above limit", Total + MainOf("    print(\"{total([" + Items(33) + "])}\")\n"),
+                        [new("total", Forall, "the prover found a case it could not rule out")]),
+                ]),
+        ];
+        foreach (var row in cases)
+        {
+            try
+            {
+                if (row.MostItems is int mostItems)
+                {
+                    Check.Equal(mostItems, WrittenLists.MostItems, "the most written items followed one by one");
+                }
 
-    [Test]
-    private static async Task A_written_item_that_breaks_the_forall_is_never_proved(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        NotSure(Verify(Total + MainOf("    print(\"{total([120, -5, 75])}\")\n"), cancellationToken), "total", Forall, "the call on line 8");
-        NotSure(Verify(Total + MainOf("    print(\"{total([100001])}\")\n"), cancellationToken), "total", Forall, "the call on line 8");
-        NotSure(Verify(SomeBig + MainOf("    print(\"{some_big([1, 2, 10])}\")\n"), cancellationToken), "some_big", "requires exists x in xs: x > 10", "the call on line 8");
-        NotSure(Verify(SomeBig + MainOf("    print(\"{some_big([])}\")\n"), cancellationToken), "some_big", "requires exists x in xs: x > 10", "the call on line 8");
-    }
-
-    [Test]
-    private static async Task A_written_list_changed_after_it_was_written_is_not_followed_by_its_old_items(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        NotSure(Verify(Total + MainOf("    var xs = [1, 2]\n    mut xs.push(-3)\n    print(\"{total(xs)}\")\n"), cancellationToken), "total", Forall, "the call on line 10");
-        NotSure(Verify(Total + MainOf("    let xs = [1, -2, 3]\n    print(\"{total(xs[1..3])}\")\n"), cancellationToken), "total", Forall, "the call on line 9");
-        IsProved(Verify(Total + MainOf("    let xs = [1, -2, 3]\n    print(\"{total(xs[2..3])}\")\n"), cancellationToken), "total", Forall);
-    }
-
-    [Test]
-    private static async Task A_written_item_the_prover_does_not_know_stays_not_sure(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        VerificationReport report = Verify(Total + "fn f(a: Int) -> Int {\n    return total([1, a])\n}\n\n" + MainOf("    print(\"{f(2)}\")\n"), cancellationToken);
-        NotSure(report, "total", Forall, "the call on line 8, column 12 in f");
-        IsProved(
-            Verify(Total + "fn g(a: Int) -> Int\n    requires a >= 1 and a <= 9\n{\n    return total([1, a])\n}\n\n" + MainOf("    print(\"{g(2)}\")\n"), cancellationToken),
-            "total",
-            Forall);
-    }
-
-    [Test]
-    private static async Task Items_are_followed_up_to_the_limit_of_written_items(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Check.Equal(32, WrittenLists.MostItems, "the most written items followed one by one");
-        IsProved(Verify(Total + MainOf("    print(\"{total([" + Items(32) + "])}\")\n"), cancellationToken), "total", Forall);
-        NotSure(Verify(Total + MainOf("    print(\"{total([" + Items(33) + "])}\")\n"), cancellationToken), "total", Forall, "the prover found a case it could not rule out");
+                CheckProofCases(row.Cases, cancellationToken);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 }

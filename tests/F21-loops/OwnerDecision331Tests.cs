@@ -27,9 +27,9 @@ internal static class OwnerDecision331Tests
         + "        invariant 0 <= i and i <= n\n        invariant t == 0\n        decreases n - i\n    {\n        i += 1\n        t += 1\n    }\n    return needs_zero(t)\n}\n";
 
     private const string TrueButHard =
-        "fn needs_small(x: Int) -> Int\n    requires x >= 0 and x <= 10000\n{\n    return x\n}\n\n"
-        + "fn squares(n: Int) -> Int\n    requires n >= 0 and n <= 100\n{\n    var i = 0\n    var t = 0\n    while i < n\n"
-        + "        invariant 0 <= i and i <= n\n        invariant t == i * i\n        decreases n - i\n    {\n        t += 2 * i + 1\n        i += 1\n    }\n    return needs_small(t)\n}\n";
+        "fn sums(n: Int) -> Int\n    requires n >= 0 and n <= 100\n{\n    var i = 0\n    var x = 0\n    var y = 0\n    while i < n\n"
+        + "        invariant 0 <= i and i <= n\n        invariant x <= 100\n        invariant y >= 0\n        decreases n - i\n    {\n"
+        + "        x += 1\n        y += x\n        i += 1\n    }\n    return y\n}\n";
 
     private const string OtherCheck =
         "fn after(n: Int) -> Int\n    requires n >= 0 and n <= 100\n{\n    var i = 0\n    var t = 0\n    while i < n\n"

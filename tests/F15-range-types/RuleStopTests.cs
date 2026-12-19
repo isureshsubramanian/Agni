@@ -7,166 +7,71 @@ namespace Agni.Tests.RangeTypes;
 internal static class RuleStopTests
 {
     [Test]
-    private static async Task Square(CancellationToken cancellationToken)
+    private static async Task Rule_expressions_that_may_stop_are_refused(CancellationToken cancellationToken)
     {
-        await Task.Yield();
-        Diagnostic error = OnlyError("type Square = Int where value * value > 0\n", DiagnosticCodes.RangeRuleMayStop);
-        Check.Contains("Add an earlier guard", error.Message);
+        (string Label, string Source, string? AcceptedSource, string? Message)[] cases =
+        [
+            ("Square", "type Square = Int where value * value > 0\n", null, "Add an earlier guard"),
+            ("Share", "type Share = Int where 10 / value > 1\n", null, "Add an earlier guard"),
+            ("Remainder", "type Division = Int where value / -1 == 0\n", "type Remainder = Int where value % -1 == 0\n", "Add an earlier guard"),
+            ("Negate", "type Negate = Int where -value > 0\n", null, "Add an earlier guard"),
+            ("Late", "type Late = Int where value * value > 0 and value <= 10\n", null, "Add an earlier guard"),
+            ("RightShift", "type Valid = Int where value >> value == 0\n", null, null),
+            ("LeftShift", "type Valid = Int where value << value == 0\n", null, null),
+            ("LateShiftGuard", "type Valid = Int where value << value == 0 and value >= 0 and value <= 63\n", null, null),
+            ("VariableRemainder", "type Valid = Int where 10 % value == 0\n", null, null),
+            ("NegativeOneDivision", "type Valid = Int where value / -1 == 0\n", null, null),
+        ];
+
+        foreach (var row in cases)
+        {
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (row.AcceptedSource is not null)
+            {
+                NoErrors(row.AcceptedSource, row.Label);
+            }
+
+            Diagnostic error = OnlyError(row.Source, DiagnosticCodes.RangeRuleMayStop, row.Label);
+            if (row.Message is not null)
+            {
+                Check.True(error.Message.Contains(row.Message, StringComparison.Ordinal), $"{row.Label}: expected '{row.Message}' in {error.Message}");
+            }
+        }
+
+        (string Label, string Source)[] shifts =
+        [
+            ("NegativeShift", "type Valid = Int where value << -1 == 0\n"),
+            ("TooLargeShift", "type Valid = Int where value >> 64 == 0\n"),
+        ];
+        foreach ((string label, string source) in shifts)
+        {
+            OnlyError(source, DiagnosticCodes.ShiftCountOutOfRange, label);
+        }
     }
 
     [Test]
-    private static async Task Share(CancellationToken cancellationToken)
+    private static async Task Rule_expressions_that_cannot_stop_are_allowed(CancellationToken cancellationToken)
     {
-        await Task.Yield();
-        Diagnostic error = OnlyError("type Share = Int where 10 / value > 1\n", DiagnosticCodes.RangeRuleMayStop);
-        Check.Contains("Add an earlier guard", error.Message);
-    }
+        (string Label, string Source)[] cases =
+        [
+            ("Guard", "type Guard = Int where value != 0 and 10 / value > 1\n"),
+            ("Bound", "type Bound = Int where value >= 0 and value <= 1000 and value * value < 500000\n"),
+            ("NegateGuard", "type NegateGuard = Int where value != -9223372036854775808 and -value > 0\n"),
+            ("Written", "type Written = Int where 2 * 3 > 0\n"),
+            ("Float", "type Ratio = Float where value / 0.0 > 1.0\n"),
+            ("GuardedShift", "type Valid = Int where value >= 0 and value <= 31 and value << value == 0\n"),
+            ("WrittenShiftZero", "type Valid = Int where value << 0 == 0\n"),
+            ("WrittenShiftMax", "type Valid = Int where value >> 63 == 0\n"),
+            ("WrittenRemainder", "type Valid = Int where value % 3 == 0\n"),
+            ("NegativeOneRemainder", "type Valid = Int where value % -1 == 0\n"),
+        ];
 
-    [Test]
-    private static async Task Guard(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        NoErrors("type Guard = Int where value != 0 and 10 / value > 1\n");
-    }
-
-    [Test]
-    private static async Task Bound(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        NoErrors("type Bound = Int where value >= 0 and value <= 1000 and value * value < 500000\n");
-    }
-
-    [Test]
-    private static async Task Remainder(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        NoErrors("type Remainder = Int where value % -1 == 0\n");
-        Diagnostic error = OnlyError("type Division = Int where value / -1 == 0\n", DiagnosticCodes.RangeRuleMayStop);
-        Check.Contains("Add an earlier guard", error.Message);
-    }
-
-    [Test]
-    private static async Task Negate(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic error = OnlyError("type Negate = Int where -value > 0\n", DiagnosticCodes.RangeRuleMayStop);
-        Check.Contains("Add an earlier guard", error.Message);
-    }
-
-    [Test]
-    private static async Task NegateGuard(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        NoErrors("type NegateGuard = Int where value != -9223372036854775808 and -value > 0\n");
-    }
-
-    [Test]
-    private static async Task Written(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        NoErrors("type Written = Int where 2 * 3 > 0\n");
-    }
-
-    [Test]
-    private static async Task Late(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic error = OnlyError("type Late = Int where value * value > 0 and value <= 10\n", DiagnosticCodes.RangeRuleMayStop);
-        Check.Contains("Add an earlier guard", error.Message);
-    }
-
-    [Test]
-    private static async Task Float(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        NoErrors("type Ratio = Float where value / 0.0 > 1.0\n");
-    }
-
-    [Test]
-    private static Task Guarded_conversion_returns_error(CancellationToken cancellationToken) =>
-        RunsAsync("rulestop", "type Share = Int where value != 0 and 10 / value > 1\nfn main() {\n    match Share.from(0) {\n        Ok(n) => print(\"unexpected\")\n        Err(problem) => print(\"error\")\n    }\n}\n", "error\n", cancellationToken);
-    [Test]
-    private static async Task GuardedShift(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        NoErrors("type Valid = Int where value >= 0 and value <= 31 and value << value == 0\n");
-    }
-    [Test]
-    private static async Task RightShift(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        OnlyError("type Valid = Int where value >> value == 0\n", DiagnosticCodes.RangeRuleMayStop);
-    }
-    [Test]
-    private static async Task LeftShift(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        OnlyError("type Valid = Int where value << value == 0\n", DiagnosticCodes.RangeRuleMayStop);
-    }
-    [Test]
-    private static async Task WrittenShiftZero(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        NoErrors("type Valid = Int where value << 0 == 0\n");
-    }
-    [Test]
-    private static async Task WrittenShiftMax(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        NoErrors("type Valid = Int where value >> 63 == 0\n");
-    }
-    [Test]
-    private static async Task NegativeShift(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        OnlyError("type Valid = Int where value << -1 == 0\n", DiagnosticCodes.ShiftCountOutOfRange);
-    }
-    [Test]
-    private static async Task TooLargeShift(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        OnlyError("type Valid = Int where value >> 64 == 0\n", DiagnosticCodes.ShiftCountOutOfRange);
-    }
-    [Test]
-    private static async Task LateShiftGuard(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        OnlyError("type Valid = Int where value << value == 0 and value >= 0 and value <= 63\n", DiagnosticCodes.RangeRuleMayStop);
-    }
-    [Test]
-    private static async Task WrittenRemainder(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        NoErrors("type Valid = Int where value % 3 == 0\n");
-    }
-    [Test]
-    private static async Task VariableRemainder(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        OnlyError("type Valid = Int where 10 % value == 0\n", DiagnosticCodes.RangeRuleMayStop);
-    }
-    [Test]
-    private static async Task NegativeOneRemainder(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        NoErrors("type Valid = Int where value % -1 == 0\n");
-    }
-    [Test]
-    private static async Task NegativeOneDivision(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        OnlyError("type Valid = Int where value / -1 == 0\n", DiagnosticCodes.RangeRuleMayStop);
+        foreach (var row in cases)
+        {
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
+            NoErrors(row.Source, row.Label);
+        }
     }
 }

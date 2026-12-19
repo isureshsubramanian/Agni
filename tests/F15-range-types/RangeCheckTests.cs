@@ -19,21 +19,24 @@ internal static class RangeCheckTests
         Check.Equal("Parse(\"5\").unwrap()", Underlined(error), "underlined");
         Check.Contains("comes straight from the .NET method 'Parse'", error.Message);
         Check.Contains("Quantity.from(...)", error.Message);
-    }
 
-    [Test]
-    private static async Task An_unchecked_conversion_is_found_behind_question_marks_brackets_and_arguments(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic passed = OnlyError(
-            Quantity + Parse + "fn read(text: Text) -> Result<Quantity, ForeignError> {\n    return Ok((Parse(text)?))\n}\n",
-            DiagnosticCodes.UncheckedConversion);
-        Check.Equal("(Parse(text)?)", Underlined(passed), "underlined");
-        Diagnostic argument = OnlyError(
-            Quantity + Abs + "fn cost(q: Quantity) -> Int {\n    return q\n}\n\nfn main() {\n    print(\"{cost(Abs(-3))}\")\n}\n",
-            DiagnosticCodes.UncheckedConversion);
-        Check.Equal("Abs(-3)", Underlined(argument), "underlined");
-        NoErrors((Quantity + Abs + "fn cost(q: Quantity) -> Int {\n    return q\n}\n\nfn main() {\n    match Quantity.from(Abs(-3)) {\n        Ok(q) => print(\"{cost(q)}\")\n        Err(problem) => print(problem)\n    }\n}\n"));
+        DiagnosticCase[] cases =
+        [
+            new("question mark and brackets",
+                Quantity + Parse + "fn read(text: Text) -> Result<Quantity, ForeignError> {\n    return Ok((Parse(text)?))\n}\n", DiagnosticCodes.UncheckedConversion,
+                Underlined: "(Parse(text)?)"),
+            new("foreign call in argument",
+                Quantity + Abs + "fn cost(q: Quantity) -> Int {\n    return q\n}\n\nfn main() {\n    print(\"{cost(Abs(-3))}\")\n}\n", DiagnosticCodes.UncheckedConversion,
+                Underlined: "Abs(-3)"),
+            new("checked argument",
+                (Quantity + Abs + "fn cost(q: Quantity) -> Int {\n    return q\n}\n\nfn main() {\n    match Quantity.from(Abs(-3)) {\n        Ok(q) => print(\"{cost(q)}\")\n        Err(problem) => print(problem)\n    }\n}\n")),
+        ];
+
+        foreach (DiagnosticCase row in cases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            row.CheckResult();
+        }
     }
 
     [Test(Smoke = true)]
@@ -49,26 +52,57 @@ internal static class RangeCheckTests
     }
 
     [Test]
-    private static async Task Calling_the_type_like_a_record_is_refused(CancellationToken cancellationToken)
+    private static async Task Invalid_range_type_uses_are_reported(CancellationToken cancellationToken)
     {
-        await Task.Yield();
-        Diagnostic error = RejectedWith(Quantity + "fn main() {\n    let q = Quantity(5)\n    print(\"{q}\")\n}\n", DiagnosticCodes.RangeTypeCalled);
-        Check.Equal("Quantity", Underlined(error), "underlined");
-        Check.Contains("Quantity.from(...)", error.Message);
-    }
+        string bump = "fn bump(mut n: Int) {\n    n += 1\n}\n\n";
+        string grow = "fn grow(mut q: Quantity) {\n    q += 1\n}\n\n";
+        DiagnosticCase[] cases =
+        [
+            new("record-style call",
+                Quantity + "fn main() {\n    let q = Quantity(5)\n    print(\"{q}\")\n}\n", DiagnosticCodes.RangeTypeCalled,
+                IncludeWarnings: true,
+                Underlined: "Quantity",
+                Message: "Quantity.from(...)"),
+            new("unknown conversion",
+                Quantity + "fn main() {\n    let q = Quantity.make(5)\n    print(\"{q}\")\n}\n", DiagnosticCodes.RangeTypeFunctionUnknown,
+                IncludeWarnings: true,
+                Underlined: "make",
+                Fix: "from"),
+            new("extra conversion argument",
+                Quantity + "fn main() {\n    let q = Quantity.from(5, 6)\n    print(\"{q}\")\n}\n", DiagnosticCodes.WrongArgumentCount,
+                IncludeWarnings: true,
+                Message: "takes 1 argument"),
+            new("text conversion argument",
+                Quantity + "fn main() {\n    let q = Quantity.from(\"5\")\n    print(\"{q}\")\n}\n", DiagnosticCodes.TypeMismatch,
+                IncludeWarnings: true,
+                Underlined: "\"5\""),
+            new("range passed to plain mut",
+                Quantity + bump + "fn main() {\n    var q: Quantity = 3\n    bump(mut q)\n    print(\"{q}\")\n}\n", DiagnosticCodes.TypeMismatch,
+                IncludeWarnings: true,
+                Underlined: "q",
+                Message: "changed in place with 'mut'"),
+            new("plain passed to range mut",
+                Quantity + grow + "fn main() {\n    var n = 3\n    grow(mut n)\n    print(\"{n}\")\n}\n", DiagnosticCodes.TypeMismatch,
+                IncludeWarnings: true),
+            new("range passed to range mut",
+                Quantity + grow + "fn main() {\n    var q: Quantity = 3\n    grow(mut q)\n    print(\"{q}\")\n}\n",
+                IncludeWarnings: true),
+            new("list element mismatch",
+                Quantity + "fn main() {\n    let plain: List<Int> = [1, 2]\n    let qs: List<Quantity> = plain\n    print(\"{qs.length}\")\n}\n", DiagnosticCodes.TypeMismatch,
+                IncludeWarnings: true,
+                Message: "declared as List<Quantity>"),
+            new("text assigned to integer range",
+                Quantity + "fn main() {\n    let q: Quantity = \"five\"\n    print(\"{q}\")\n}\n", DiagnosticCodes.TypeMismatch,
+                IncludeWarnings: true,
+                Message: "'q' is declared as Quantity, but this is Text"),
+        ];
 
-    [Test]
-    private static async Task A_range_type_has_only_the_from_conversion(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic error = RejectedWith(Quantity + "fn main() {\n    let q = Quantity.make(5)\n    print(\"{q}\")\n}\n", DiagnosticCodes.RangeTypeFunctionUnknown);
-        Check.Equal("make", Underlined(error), "underlined");
-        Check.Equal("from", error.Fixes.Single().Edits.Single().Replacement, "fix");
-        Check.True(!error.Fixes.Single().IsMachineSafe, "the fix changes what the line gives back, so it is not machine-safe");
-        Diagnostic count = RejectedWith(Quantity + "fn main() {\n    let q = Quantity.from(5, 6)\n    print(\"{q}\")\n}\n", DiagnosticCodes.WrongArgumentCount);
-        Check.Contains("takes 1 argument", count.Message);
-        Diagnostic text = RejectedWith(Quantity + "fn main() {\n    let q = Quantity.from(\"5\")\n    print(\"{q}\")\n}\n", DiagnosticCodes.TypeMismatch);
-        Check.Equal("\"5\"", Underlined(text), "underlined");
+        foreach (DiagnosticCase row in cases)
+        {
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
+            row.CheckResult();
+        }
     }
 
     [Test(Smoke = true)]
@@ -92,49 +126,50 @@ internal static class RangeCheckTests
     }
 
     [Test]
-    private static async Task A_range_variable_cannot_be_changed_in_place_as_its_plain_base(CancellationToken cancellationToken)
+    private static async Task Invalid_range_type_declarations_are_reported(CancellationToken cancellationToken)
     {
-        await Task.Yield();
-        string bump = "fn bump(mut n: Int) {\n    n += 1\n}\n\n";
-        Diagnostic error = RejectedWith(Quantity + bump + "fn main() {\n    var q: Quantity = 3\n    bump(mut q)\n    print(\"{q}\")\n}\n", DiagnosticCodes.TypeMismatch);
-        Check.Equal("q", Underlined(error), "underlined");
-        Check.Contains("changed in place with 'mut'", error.Message);
-        string grow = "fn grow(mut q: Quantity) {\n    q += 1\n}\n\n";
-        RejectedWith(Quantity + grow + "fn main() {\n    var n = 3\n    grow(mut n)\n    print(\"{n}\")\n}\n", DiagnosticCodes.TypeMismatch);
-        Accepted(CheckText(Quantity + grow + "fn main() {\n    var q: Quantity = 3\n    grow(mut q)\n    print(\"{q}\")\n}\n"));
-    }
+        DiagnosticCase[] cases =
+        [
+            new("list base",
+                "type Few = List<Int> where value.length < 3\n", DiagnosticCodes.NotYetSupported,
+                IncludeWarnings: true,
+                Message: "A range type over List<Int>"),
+            new("bool base",
+                "type Yes = Bool where value\n", DiagnosticCodes.NotYetSupported,
+                IncludeWarnings: true,
+                Message: "A range type over Bool"),
+            new("record base",
+                "record Point {\n    x: Int\n}\n\ntype Right = Point where value.x > 0\n", DiagnosticCodes.NotYetSupported,
+                IncludeWarnings: true,
+                Message: "A range type over"),
+            new("value outside a rule",
+                "fn main() {\n    print(\"{value}\")\n}\n", DiagnosticCodes.NotYetSupported,
+                IncludeWarnings: true),
+            new("duplicate record name",
+                Quantity + "record Quantity {\n    n: Int\n}\n", DiagnosticCodes.TypeDeclaredTwice,
+                IncludeWarnings: true,
+                Message: "the type 'Quantity'"),
+            new("built-in name",
+                "type Int = Int where value > 0\n", DiagnosticCodes.TypeDeclaredTwice,
+                IncludeWarnings: true),
+            new("lowercase name",
+                "type quantity = Int where value > 0\n", DiagnosticCodes.NameStyle,
+                IncludeWarnings: true,
+                Message: "write 'Quantity'"),
+            new("unknown function",
+                "type Odd = Int where nosuch(value)\n", DiagnosticCodes.UnknownName,
+                IncludeWarnings: true),
+            new("unknown base type",
+                "type Odd = Nope where value > 0\n", DiagnosticCodes.UnknownType,
+                IncludeWarnings: true),
+        ];
 
-    [Test]
-    private static async Task Types_inside_lists_and_absent_values_must_match_exactly(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic list = RejectedWith(Quantity + "fn main() {\n    let plain: List<Int> = [1, 2]\n    let qs: List<Quantity> = plain\n    print(\"{qs.length}\")\n}\n", DiagnosticCodes.TypeMismatch);
-        Check.Contains("declared as List<Quantity>", list.Message);
-        Diagnostic text = RejectedWith(Quantity + "fn main() {\n    let q: Quantity = \"five\"\n    print(\"{q}\")\n}\n", DiagnosticCodes.TypeMismatch);
-        Check.Contains("'q' is declared as Quantity, but this is Text", text.Message);
-    }
-
-    [Test]
-    private static async Task What_is_not_decided_yet_is_refused_as_not_yet_supported(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Check.Contains("A range type over List<Int>", RejectedWith("type Few = List<Int> where value.length < 3\n", DiagnosticCodes.NotYetSupported).Message);
-        Check.Contains("A range type over Bool", RejectedWith("type Yes = Bool where value\n", DiagnosticCodes.NotYetSupported).Message);
-        Check.Contains("A range type over", RejectedWith("record Point {\n    x: Int\n}\n\ntype Right = Point where value.x > 0\n", DiagnosticCodes.NotYetSupported).Message);
-        RejectedWith("fn main() {\n    print(\"{value}\")\n}\n", DiagnosticCodes.NotYetSupported);
-    }
-
-    [Test]
-    private static async Task A_range_type_name_follows_the_type_name_rules(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic twice = RejectedWith(Quantity + "record Quantity {\n    n: Int\n}\n", DiagnosticCodes.TypeDeclaredTwice);
-        Check.Contains("the type 'Quantity'", twice.Message);
-        RejectedWith("type Int = Int where value > 0\n", DiagnosticCodes.TypeDeclaredTwice);
-        Diagnostic style = RejectedWith("type quantity = Int where value > 0\n", DiagnosticCodes.NameStyle);
-        Check.Contains("write 'Quantity'", style.Message);
-        RejectedWith("type Odd = Int where nosuch(value)\n", DiagnosticCodes.UnknownName);
-        RejectedWith("type Odd = Nope where value > 0\n", DiagnosticCodes.UnknownType);
+        foreach (DiagnosticCase row in cases)
+        {
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
+            row.CheckResult();
+        }
     }
 
     [Test]

@@ -58,7 +58,7 @@ internal static class Review20FoundTests
 
     private static Func<T> Returning<T>(T value) => () => value;
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task The_prover_takes_the_rule_of_a_line_given_back_by_a_function_value_as_checked(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -67,7 +67,7 @@ internal static class Review20FoundTests
         Check.True(divide.Proved, "inner's divide is Proved from the rule of Qty, which is what makes the next two tests matter");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static Task A_line_given_back_by_a_dotnet_function_value_is_checked_before_agni_code_uses_it(CancellationToken cancellationToken) =>
         WithProgramAsync(
             program =>
@@ -81,7 +81,7 @@ internal static class Review20FoundTests
             },
             cancellationToken);
 
-    [Test]
+    [Test(FullGate = true)]
     private static Task A_function_value_of_a_pub_function_given_to_dotnet_checks_what_dotnet_passes(CancellationToken cancellationToken) =>
         WithProgramAsync(
             program =>
@@ -109,7 +109,7 @@ internal static class Review20FoundTests
         + "pub fn top(n: Node) -> Int {\n    return n.q\n}\n\n"
         + "fn main() {\n    print(\"{top(Node(q: 1, kids: []))}\")\n}\n";
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_node_that_holds_itself_from_dotnet_does_not_keep_the_entry_check_running(CancellationToken cancellationToken)
     {
         using CodeGenKit kit = CodeGenKit.Open("r20cycle");

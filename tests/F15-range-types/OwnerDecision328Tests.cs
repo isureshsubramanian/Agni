@@ -89,40 +89,47 @@ internal static class OwnerDecision328Tests
             ?? throw new CheckFailedException("the program has no method " + name);
 
     [Test]
-    private static Task A_function_value_returned_to_dotnet_runs_the_entry_checks(CancellationToken cancellationToken) =>
+    private static Task Function_values_that_reach_dotnet_check_their_arguments(CancellationToken cancellationToken) =>
         WithProgramAsync(
             program =>
             {
-                var handed = (Func<long, long>)Call(program, "handler");
-                StopCapture.NotStopped(() => Check.Equal(8L, handed(4), "a good quantity passes through the handed-over function"));
-                Check.Equal(TwiceStop, StopCapture.Stopped(() => handed(0)).Message, "a bad quantity from .NET through the handed-over function stops with the entry message");
-                Check.Equal("twice", handed.Method.Name, "the handed-over function is the checked pub method");
-            },
-            cancellationToken);
+                (string Label, Func<(Func<long, object> Call, string? Method)> Bind, long Good, long Bad, long Expected, string? CheckedMethod)[] cases =
+                [
+                    ("return value", () =>
+                    {
+                        var handed = (Func<long, long>)Call(program, "handler");
+                        return (qty => handed(qty), handed.Method.Name);
+                    }, 4, 0, 8, "twice"),
+                    ("record field", () =>
+                    {
+                        object tool = Call(program, "tool");
+                        Type type = tool.GetType();
+                        object? field = type.GetProperty("run")?.GetValue(tool) ?? type.GetField("run")?.GetValue(tool);
+                        var run = field as Func<long, long> ?? throw new CheckFailedException("the record field run is not a .NET function");
+                        return (qty => run(qty), null);
+                    }, 3, -1, 6, null),
+                    ("callback", () => (qty => Call(program, "hand", (Func<Func<long, long>, long>)(f => f(qty))), null), 5, 0, 10, null),
+                ];
 
-    [Test]
-    private static Task A_function_value_in_a_record_returned_to_dotnet_runs_the_entry_checks(CancellationToken cancellationToken) =>
-        WithProgramAsync(
-            program =>
-            {
-                object tool = Call(program, "tool");
-                Type type = tool.GetType();
-                object? field = type.GetProperty("run")?.GetValue(tool) ?? type.GetField("run")?.GetValue(tool);
-                var run = field as Func<long, long> ?? throw new CheckFailedException("the record field run is not a .NET function");
-                Check.Equal(6L, run(3), "a good quantity passes");
-                Check.Equal(TwiceStop, StopCapture.Stopped(() => run(-1)).Message, "a bad quantity from .NET through the record field stops with the entry message");
-            },
-            cancellationToken);
+                foreach (var row in cases)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
+                    {
+                        (Func<long, object> call, string? method) = row.Bind();
+                        StopCapture.NotStopped(() => Check.Equal(row.Expected, call(row.Good), "a good quantity passes"));
+                        Check.Equal(TwiceStop, StopCapture.Stopped(() => call(row.Bad)).Message, "a bad quantity stops at entry");
+                        if (row.CheckedMethod is not null)
+                        {
+                            Check.Equal(row.CheckedMethod, method, "the handed-over function is the checked pub method");
+                        }
+                    }
+                    catch (CheckFailedException error)
+                    {
+                        throw new CheckFailedException(row.Label + ": " + error.Message, error);
+                    }
+                }
 
-    [Test]
-    private static Task A_function_value_given_to_a_dotnet_callback_runs_the_entry_checks(CancellationToken cancellationToken) =>
-        WithProgramAsync(
-            program =>
-            {
-                Func<Func<long, long>, long> good = f => f(5);
-                Func<Func<long, long>, long> bad = f => f(0);
-                StopCapture.NotStopped(() => Check.Equal(10L, Call(program, "hand", good), "a good quantity passes"));
-                Check.Equal(TwiceStop, StopCapture.Stopped(() => Call(program, "hand", bad)).Message, "a .NET callback calling the function it was given with a bad quantity stops");
             },
             cancellationToken);
 

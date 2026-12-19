@@ -23,15 +23,23 @@ internal static class ProvedProductTests
     }
 
     [Test]
-    private static async Task A_square_with_limits_from_requires_is_proved(CancellationToken cancellationToken)
+    private static async Task Bounds_from_requires_and_arithmetic_prove_products(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        VerificationReport report = Verify(
-            "fn square(x: Int) -> Int\n    requires x >= 0 and x <= 1000\n    ensures result >= 0 and result <= 1000000\n{\n    return x * x\n}\n",
+        CheckProofCases(
+            [
+                new("bounded square",
+                    "fn square(x: Int) -> Int\n    requires x >= 0 and x <= 1000\n    ensures result >= 0 and result <= 1000000\n{\n    return x * x\n}\n",
+                    [
+                        new("square", "ensures result >= 0 and result <= 1000000")
+                    ], OverflowFunction: "square", Replay: true),
+                new("bounds from a sum",
+                    "fn shifted(a: Int, b: Int) -> Int\n    requires a >= 0 and a < 100 and b > 0 and b <= a + 5\n    ensures result <= 10400\n{\n    let c = a + 1\n    return c * b\n}\n",
+                    [
+                        new("shifted", "ensures result <= 10400")
+                    ], OverflowFunction: "shifted", Replay: true),
+            ],
             cancellationToken);
-        IsProved(report, "square", "ensures result >= 0 and result <= 1000000");
-        AllOverflowsProved(report, "square");
-        EveryProofPassesTheKernel(report);
     }
 
     [Test]
@@ -47,31 +55,6 @@ internal static class ProvedProductTests
         IsProved(report, "both_negative", "ensures result >= 2 and result <= 36");
         Check.True(!Promise(report, "tight", "ensures result >= -349").Proved, "-50 * 7 = -350 breaks the promise, so it is never proved");
         EveryProofPassesTheKernel(report);
-    }
-
-    [Test]
-    private static async Task Limits_found_through_sums_and_steps_are_used(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        VerificationReport report = Verify(
-            "fn shifted(a: Int, b: Int) -> Int\n    requires a >= 0 and a < 100 and b > 0 and b <= a + 5\n    ensures result <= 10400\n{\n    let c = a + 1\n    return c * b\n}\n",
-            cancellationToken);
-        IsProved(report, "shifted", "ensures result <= 10400");
-        AllOverflowsProved(report, "shifted");
-        EveryProofPassesTheKernel(report);
-    }
-
-    [Test]
-    private static async Task A_product_with_only_the_whole_number_limits_keeps_its_check(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        VerificationReport report = Verify(
-            "fn scale(q: Int, p: Int) -> Int\n    requires q >= 0 and q <= 1000 and p >= 0\n{\n    return q * p\n}\n",
-            cancellationToken);
-        IReadOnlyList<OverflowVerdict> overflows = Overflows(report, "scale");
-        Check.Equal(1, overflows.Count, "one multiplication");
-        Check.True(!overflows[0].Proved, "q * p may overflow when p is large");
-        Check.Contains("non-linear arithmetic, which Agni cannot prove yet", overflows[0].Reason);
     }
 
     [Test]

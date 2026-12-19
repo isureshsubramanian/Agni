@@ -6,36 +6,32 @@ namespace Agni.Tests.Kernel;
 internal static class KernelTrapTests
 {
     [Test(Smoke = true)]
-    private static Task Variable_capture_when_filling_in_a_for_all(CancellationToken cancellationToken) =>
-        CertificateCases.ExpectAsync(cancellationToken, "trap-capture", "alpha-refuse", "alpha-accept");
-
-    [Test]
-    private static Task A_new_name_already_in_use(CancellationToken cancellationToken) =>
-        CertificateCases.ExpectAsync(cancellationToken, "trap-not-fresh", "trap-not-fresh-bound-name");
-
-    [Test]
-    private static Task Rewriting_under_a_binder_of_the_same_name(CancellationToken cancellationToken) =>
-        CertificateCases.ExpectAsync(cancellationToken, "trap-subst-under-binder");
+    private static Task Binders_prevent_capture_and_unsafe_rewrites(CancellationToken cancellationToken) =>
+        CertificateCases.ExpectRowsAsync(
+            [
+                ("variable capture", ["trap-capture", "alpha-refuse", "alpha-accept"]),
+                ("name freshness", ["trap-not-fresh", "trap-not-fresh-bound-name"]),
+                ("substitution under a binder", ["trap-subst-under-binder"]),
+            ],
+            cancellationToken);
 
     [Test(Smoke = true)]
-    private static Task A_step_citing_itself_or_a_later_step(CancellationToken cancellationToken) =>
-        CertificateCases.ExpectAsync(cancellationToken, "trap-cites-itself", "trap-cites-later");
-
-    [Test]
-    private static Task Two_steps_with_one_number(CancellationToken cancellationToken) =>
-        CertificateCases.ExpectAsync(cancellationToken, "trap-two-steps-one-number", "trap-step-skipped");
+    private static Task Step_references_and_numbering_must_be_valid(CancellationToken cancellationToken) =>
+        CertificateCases.ExpectRowsAsync(
+            [
+                ("self and forward references", ["trap-cites-itself", "trap-cites-later"]),
+                ("duplicate and skipped numbers", ["trap-two-steps-one-number", "trap-step-skipped"]),
+            ],
+            cancellationToken);
 
     [Test(Smoke = true)]
-    private static Task A_sneaked_in_extra_assumption(CancellationToken cancellationToken) =>
-        CertificateCases.ExpectAsync(
-            cancellationToken,
-            "trap-extra-assumption-number",
-            "trap-extra-assumption-open-scope",
-            "trap-closed-scope-cited");
-
-    [Test]
-    private static Task A_proof_of_a_different_goal(CancellationToken cancellationToken) =>
-        CertificateCases.ExpectAsync(cancellationToken, "trap-different-goal", "goal-refuse");
+    private static Task Proofs_must_use_the_given_assumptions_and_goal(CancellationToken cancellationToken) =>
+        CertificateCases.ExpectRowsAsync(
+            [
+                ("extra assumptions and scopes", ["trap-extra-assumption-number", "trap-extra-assumption-open-scope", "trap-closed-scope-cited"]),
+                ("different goal", ["trap-different-goal", "goal-refuse"]),
+            ],
+            cancellationToken);
 
     [Test]
     private static Task Number_overflow(CancellationToken cancellationToken) =>

@@ -76,24 +76,22 @@ internal static class OwnerDecision315Tests
     private static string Stopped(Action action) => StopCapture.Stopped(action).Message;
 
     [Test]
-    private static Task A_dotnet_caller_cannot_pass_a_record_whose_field_breaks_its_rule(CancellationToken cancellationToken) =>
+    private static Task Public_functions_check_record_arguments_from_dotnet(CancellationToken cancellationToken) =>
         WithProgramAsync(
             program =>
             {
-                StopCapture.NotStopped(() => Check.Equal(2L, Call(program, "count", Line(program, "tea", 2)), "a good record passes"));
-                string message = Stopped(() => Call(program, "count", Line(program, "tea", 0)));
-                Check.Equal(Stop(14, 14), message, "the call stops at the parameter with the range message");
-            },
-            cancellationToken);
-
-    [Test]
-    private static Task A_proved_division_in_a_pub_function_stays_safe_for_dotnet_callers(CancellationToken cancellationToken) =>
-        WithProgramAsync(
-            program =>
-            {
-                StopCapture.NotStopped(() => Check.Equal(25L, Call(program, "share", Line(program, "tea", 4)), "a good record passes"));
-                string message = Stopped(() => Call(program, "share", Line(program, "tea", 0)));
-                Check.Equal(Stop(19, 14), message, "the entry check stops the call before the division can see 0");
+                (string Function, long GoodQuantity, long Expected, int Line, int Column, string StopContext)[] cases =
+                [
+                    ("count", 2, 2, 14, 14, "the call stops at the parameter with the range message"),
+                    ("share", 4, 25, 19, 14, "the entry check stops the call before the division can see 0"),
+                ];
+                foreach (var row in cases)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    StopCapture.NotStopped(() => Check.Equal(row.Expected, Call(program, row.Function, Line(program, "tea", row.GoodQuantity)), row.Function + ": a good record passes"));
+                    string message = Stopped(() => Call(program, row.Function, Line(program, "tea", 0)));
+                    Check.Equal(Stop(row.Line, row.Column), message, row.Function + ": " + row.StopContext);
+                }
             },
             cancellationToken);
 

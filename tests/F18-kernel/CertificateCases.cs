@@ -26,6 +26,23 @@ internal static class CertificateCases
     public static KernelResult Run(CertificateCase test) =>
         ProofKernel.Check(test.Goal, test.Assumptions, test.Certificate, test.Budget);
 
+    public static async Task ExpectRowsAsync(
+        (string Label, string[] Cases)[] rows,
+        CancellationToken cancellationToken)
+    {
+        foreach ((string label, string[] cases) in rows)
+        {
+            try
+            {
+                await ExpectAsync(cancellationToken, cases).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     public static async Task ExpectAsync(CancellationToken cancellationToken, params string[] names)
     {
         foreach (string name in names)

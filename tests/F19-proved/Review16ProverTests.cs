@@ -7,7 +7,7 @@ namespace Agni.Tests.Proved;
 
 internal static class Review16ProverTests
 {
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Whole_number_arithmetic_after_printing_text_is_not_blamed_on_text(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -25,7 +25,7 @@ internal static class Review16ProverTests
         Check.True(overflows[1].Proved, "a + 1 with a == 2 fits: " + overflows[1].Reason);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Each_operation_the_prover_does_not_follow_names_its_own_reason(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -39,7 +39,7 @@ internal static class Review16ProverTests
         Check.Contains(Limits.Captured, reasons);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Verify_names_a_function_value_by_where_it_is_made(CancellationToken cancellationToken)
     {
         const string Source =
@@ -59,7 +59,7 @@ internal static class Review16ProverTests
         Check.Equal(Source, await File.ReadAllTextAsync(Path.Combine(kit.Folder, "values.agni"), cancellationToken).ConfigureAwait(false), "nothing is saved for a function value");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task An_addition_of_bit_results_that_can_overflow_is_not_tried_but_still_reported(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -71,7 +71,7 @@ internal static class Review16ProverTests
         Check.Contains(Limits.Bits, overflow.Reason);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_function_with_inputs_and_bit_results_is_still_tried_and_replayed(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f19-verify-bits-broken");

@@ -14,36 +14,55 @@ internal static class HiddenFunctionsTests
         + "fn main() {\n    print(\"{add_one(4)} {twice(3)}\")\n}\n";
 
     [Test]
-    private static async Task A_dotnet_caller_sees_only_pub_functions(CancellationToken cancellationToken)
+    private static async Task Private_functions_across_call_boundaries(CancellationToken cancellationToken)
     {
-        using CodeGenKit kit = CodeGenKit.Open("d307hidden");
-        ProgramFiles files = await kit.CompileOrFailAsync(Source, "d307hidden.agni", cancellationToken).ConfigureAwait(false);
-        byte[] image = await File.ReadAllBytesAsync(files.ProgramPath, cancellationToken).ConfigureAwait(false);
-        var context = new AssemblyLoadContext("d307hidden", isCollectible: true);
-        try
-        {
-            using var stream = new MemoryStream(image);
-            Assembly program = context.LoadFromStream(stream);
-            Type type = program.GetType("d307hidden") ?? throw new CheckFailedException("the program has no class 'd307hidden'");
-            MethodInfo addOne = type.GetMethod("add_one", BindingFlags.Public | BindingFlags.Static)
-                ?? throw new CheckFailedException("the pub function add_one is not public in .NET");
-            Check.Equal(5L, addOne.Invoke(null, [4L]), "a .NET caller can run the pub function");
-            Check.True(type.GetMethod("twice", BindingFlags.Public | BindingFlags.Static) is null, "a .NET caller cannot see the non-pub function twice");
-            Check.True(type.GetMethod("main", BindingFlags.Public | BindingFlags.Static) is null, "a .NET caller cannot see main");
-            MethodInfo twice = type.GetMethod("twice", BindingFlags.NonPublic | BindingFlags.Static)
-                ?? throw new CheckFailedException("the non-pub function twice is missing");
-            Check.True(twice.IsAssembly, "the non-pub function twice is assembly-only (internal)");
-            string[] visible = [.. type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly).Select(static m => m.Name).Order(StringComparer.Ordinal)];
-            Check.Equal("Main, add_one", string.Join(", ", visible), "only the pub function and the .NET entry point are public");
-            Check.True(program.EntryPoint is not null && program.EntryPoint.Name == "Main", "the program still has its entry point");
-        }
-        finally
-        {
-            context.Unload();
-        }
-    }
+        (string Label, string Name, string Source, string Output, int ExitCode, string? Error)[] programs =
+        [
+            ("Non pub functions still run when called from agni", "d307run", Source, "5 6\n", 0, null),
+        ];
+        await FunctionRows.RunAsync(
+            programs,
+            static row => row.Label,
+            static (row, token) => BehaviourKit.SameAsInterpreterAsync(row.Name, row.Source, row.Output, row.ExitCode, row.Error, token),
+            cancellationToken).ConfigureAwait(false);
 
-    [Test]
-    private static Task Non_pub_functions_still_run_when_called_from_agni(CancellationToken cancellationToken) =>
-        BehaviourKit.SameAsInterpreterAsync("d307run", Source, "5 6\n", 0, null, cancellationToken);
+        (string Label, Func<CancellationToken, Task> Verify)[] scenarios =
+        [
+            (
+                "A dotnet caller sees only pub functions",
+                static async cancellationToken =>
+                {
+                    using CodeGenKit kit = CodeGenKit.Open("d307hidden");
+                    ProgramFiles files = await kit.CompileOrFailAsync(Source, "d307hidden.agni", cancellationToken).ConfigureAwait(false);
+                    byte[] image = await File.ReadAllBytesAsync(files.ProgramPath, cancellationToken).ConfigureAwait(false);
+                    var context = new AssemblyLoadContext("d307hidden", isCollectible: true);
+                    try
+                    {
+                        using var stream = new MemoryStream(image);
+                        Assembly program = context.LoadFromStream(stream);
+                        Type type = program.GetType("d307hidden") ?? throw new CheckFailedException("the program has no class 'd307hidden'");
+                        MethodInfo addOne = type.GetMethod("add_one", BindingFlags.Public | BindingFlags.Static)
+                            ?? throw new CheckFailedException("the pub function add_one is not public in .NET");
+                        Check.Equal(5L, addOne.Invoke(null, [4L]), "a .NET caller can run the pub function");
+                        Check.True(type.GetMethod("twice", BindingFlags.Public | BindingFlags.Static) is null, "a .NET caller cannot see the non-pub function twice");
+                        Check.True(type.GetMethod("main", BindingFlags.Public | BindingFlags.Static) is null, "a .NET caller cannot see main");
+                        MethodInfo twice = type.GetMethod("twice", BindingFlags.NonPublic | BindingFlags.Static)
+                            ?? throw new CheckFailedException("the non-pub function twice is missing");
+                        Check.True(twice.IsAssembly, "the non-pub function twice is assembly-only (internal)");
+                        string[] visible = [.. type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly).Select(static m => m.Name).Order(StringComparer.Ordinal)];
+                        Check.Equal("Main, add_one", string.Join(", ", visible), "only the pub function and the .NET entry point are public");
+                        Check.True(program.EntryPoint is not null && program.EntryPoint.Name == "Main", "the program still has its entry point");
+                    }
+                    finally
+                    {
+                        context.Unload();
+                    }
+                }),
+        ];
+        await FunctionRows.RunAsync(
+            scenarios,
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken).ConfigureAwait(false);
+    }
 }

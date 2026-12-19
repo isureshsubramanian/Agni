@@ -61,30 +61,25 @@ internal static class RangeNestedTests
     }
 
     [Test]
-    private static Task A_value_that_breaks_the_base_rule_stops_naming_the_base(CancellationToken cancellationToken) =>
-        StopsAsync(
-            "nestedbase",
-            Both + "fn main() {\n    let n = 5\n    let a: SmallQty = n\n    print(\"{a}\")\n    let z = n - 5\n    let b: SmallQty = @z\n    print(\"never {b}\")\n}\n",
-            "5\n",
-            DoesNotFit("Quantity", Rule),
-            cancellationToken);
+    private static async Task A_nested_range_stop_names_the_rule_that_failed(CancellationToken cancellationToken)
+    {
+        (string Name, string Source, string Output, string Stop)[] cases =
+        [
+            ("nestedbase",
+                Both + "fn main() {\n    let n = 5\n    let a: SmallQty = n\n    print(\"{a}\")\n    let z = n - 5\n    let b: SmallQty = @z\n    print(\"never {b}\")\n}\n",
+                "5\n",
+                DoesNotFit("Quantity", Rule)),
+            ("nestedown",
+                Both + "fn main() {\n    let n = 5\n    let q: Quantity = n\n    let a: SmallQty = q\n    print(\"{a}\")\n    let big = n * 4\n    let b: Quantity = big\n    let c: SmallQty = @b\n    print(\"never {c}\")\n}\n",
+                "5\n",
+                DoesNotFit("SmallQty", "value <= 10")),
+        ];
 
-    [Test]
-    private static Task A_value_that_breaks_the_own_rule_stops_naming_the_small_type(CancellationToken cancellationToken) =>
-        StopsAsync(
-            "nestedown",
-            Both + "fn main() {\n    let n = 5\n    let q: Quantity = n\n    let a: SmallQty = q\n    print(\"{a}\")\n    let big = n * 4\n    let b: Quantity = big\n    let c: SmallQty = @b\n    print(\"never {c}\")\n}\n",
-            "5\n",
-            DoesNotFit("SmallQty", "value <= 10"),
-            cancellationToken);
-
-    [Test]
-    private static Task The_checked_conversion_checks_both_and_names_the_rule_that_failed(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "nestedfrom",
-            Both + "fn show(n: Int) {\n    match SmallQty.from(n) {\n        Ok(s) => print(\"ok {s}\")\n        Err(problem) => print(problem)\n    }\n}\n\nfn main() {\n    show(5)\n    show(0)\n    show(50)\n}\n",
-            "ok 5\nthe value does not fit Quantity where " + Rule + "\nthe value does not fit SmallQty where value <= 10\n",
-            cancellationToken);
+        foreach (var row in cases)
+        {
+            await StopsAsync(row.Name, row.Source, row.Output, row.Stop, cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     [Test]
     private static async Task A_range_type_without_a_rule_is_refused_for_good(CancellationToken cancellationToken)

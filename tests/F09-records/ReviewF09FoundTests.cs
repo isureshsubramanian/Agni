@@ -15,7 +15,7 @@ internal static class ReviewF09FoundTests
     private static Task<string> ReviewSampleAsync(string name, CancellationToken cancellationToken) =>
         File.ReadAllTextAsync(Path.Combine(Repo.Root, "tests", "F09-records", "Samples", "review-" + name + ".agni"), cancellationToken);
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Review_a_value_match_whose_arms_all_leave_is_refused_instead_of_crashing(CancellationToken cancellationToken)
     {
         string source = await ReviewSampleAsync("arms-all-leave", cancellationToken).ConfigureAwait(false);
@@ -24,7 +24,7 @@ internal static class ReviewF09FoundTests
         Check.True(file.AllDiagnostics.All(d => d.Message.Contains("can never give a value", StringComparison.Ordinal)), "the message says why: " + Codes(file));
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Review_a_field_of_type_nothing_is_refused_by_the_checker(CancellationToken cancellationToken)
     {
         string source = await ReviewSampleAsync("nothing-field", cancellationToken).ConfigureAwait(false);
@@ -32,7 +32,7 @@ internal static class ReviewF09FoundTests
         Check.True(file.HasErrors, "a field of type Nothing must be refused before 'agni build' crashes on it");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Review_stray_commas_in_record_and_choice_bodies_are_errors(CancellationToken cancellationToken)
     {
         string source = await ReviewSampleAsync("stray-commas", cancellationToken).ConfigureAwait(false);
@@ -40,7 +40,7 @@ internal static class ReviewF09FoundTests
         Check.True(file.HasErrors, "doubled and leading commas are not a list form: " + Codes(file));
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Review_record_and_choice_bodies_have_one_standard_layout(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -52,7 +52,7 @@ internal static class ReviewF09FoundTests
         Check.Equal(plainRecord, Format("record Point { x: Int, y: Int }\n"), "fields written on one line");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Review_the_every_case_check_does_not_take_exponential_time(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -79,7 +79,7 @@ internal static class ReviewF09FoundTests
         Check.True(clock.Elapsed < TimeSpan.FromSeconds(3), "checking a 25-arm match took " + clock.Elapsed.TotalSeconds + " s");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Review_a_field_named_print_is_refused_like_a_let_named_print(CancellationToken cancellationToken)
     {
         string source = await ReviewSampleAsync("field-hides-print", cancellationToken).ConfigureAwait(false);
@@ -89,7 +89,7 @@ internal static class ReviewF09FoundTests
         Check.True(!codes.Contains("AGNI2010", StringComparison.Ordinal), "print(\"inside\") still means the built-in: " + codes);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Review_a_final_match_arm_that_prints_is_not_called_a_used_result(CancellationToken cancellationToken)
     {
         string source = await ReviewSampleAsync("final-match-print-arm", cancellationToken).ConfigureAwait(false);
@@ -97,7 +97,7 @@ internal static class ReviewF09FoundTests
         Check.Equal("AGNI2011", Codes(file), "only the missing return is reported");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Review_changing_a_field_of_a_call_result_gives_one_error(CancellationToken cancellationToken)
     {
         string source = await ReviewSampleAsync("follow-on", cancellationToken).ConfigureAwait(false);
@@ -105,7 +105,7 @@ internal static class ReviewF09FoundTests
         Check.Equal(1, file.AllDiagnostics.Count(), "one mistake, one error: " + Codes(file));
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Review_a_case_named_like_its_choice_gives_no_contradicting_follow_on_errors(CancellationToken cancellationToken)
     {
         string source = await ReviewSampleAsync("case-clash", cancellationToken).ConfigureAwait(false);

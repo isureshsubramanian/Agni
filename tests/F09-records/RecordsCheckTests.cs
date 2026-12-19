@@ -72,21 +72,28 @@ internal static class RecordsCheckTests
     }
 
     [Test]
-    private static async Task A_wrong_field_label_when_building_is_fixed(CancellationToken cancellationToken)
+    private static async Task Constructor_label_diagnostics_offer_safe_fixes(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        CheckedFile file = CheckText(Line + "fn main() {\n    let tea = Line(nme: \"tea\", cents: 1)\n    print(\"{tea}\")\n}\n");
-        Only(file, DiagnosticCodes.UnknownField);
-        Check.True(ApplySafeFixes(file).Contains("Line(name: \"tea\", cents: 1)", StringComparison.Ordinal), "fixed label");
-    }
-
-    [Test]
-    private static async Task Fields_must_be_labelled_and_the_fix_adds_the_label(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        CheckedFile file = CheckText(Line + "fn main() {\n    let tea = Line(\"tea\", cents: 1)\n    print(\"{tea}\")\n}\n");
-        Only(file, DiagnosticCodes.FieldsNotGiven);
-        Check.True(ApplySafeFixes(file).Contains("Line(name: \"tea\", cents: 1)", StringComparison.Ordinal), "label added");
+        (string Label, string Arguments, DiagnosticCodeInfo Code, string FixedCall)[] rows =
+        [
+            ("misspelled label", "nme: \"tea\", cents: 1", DiagnosticCodes.UnknownField, "Line(name: \"tea\", cents: 1)"),
+            ("missing label", "\"tea\", cents: 1", DiagnosticCodes.FieldsNotGiven, "Line(name: \"tea\", cents: 1)"),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            CheckedFile file = CheckText(Line + $"fn main() {{\n    let tea = Line({row.Arguments})\n    print(\"{{tea}}\")\n}}\n");
+            try
+            {
+                Only(file, row.Code);
+                Check.Contains(row.FixedCall, ApplySafeFixes(file));
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
     }
 
     [Test]
@@ -101,29 +108,35 @@ internal static class RecordsCheckTests
     }
 
     [Test(Smoke = true)]
-    private static async Task A_case_named_twice_is_an_error(CancellationToken cancellationToken)
+    private static async Task Duplicate_and_reserved_data_names_are_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Diagnostic twice = RejectedWith("choice Light {\n    Red\n    Green\n    Red\n}\n", DiagnosticCodes.TypeDeclaredTwice);
-        Check.Equal(4, twice.Location.Start.Line, "the second one is underlined");
-        Check.Equal(1, twice.Related.Count, "points at the first");
-    }
-
-    [Test]
-    private static async Task A_field_named_twice_is_an_error(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        RejectedWith("record Line {\n    name: Text\n    name: Int\n}\n", DiagnosticCodes.FieldDeclaredTwice);
-        RejectedWith("choice Shape {\n    Rect(width: Float, width: Float)\n}\n", DiagnosticCodes.FieldDeclaredTwice);
-    }
-
-    [Test]
-    private static async Task Type_and_case_names_share_one_set_and_built_in_names_are_taken(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        RejectedWith("record Dot {\n    x: Int\n}\n\nchoice Shape {\n    Dot\n    Circle(r: Float)\n}\n", DiagnosticCodes.TypeDeclaredTwice);
-        RejectedWith("record Text {\n    x: Int\n}\n", DiagnosticCodes.TypeDeclaredTwice);
-        RejectedWith("choice Maybe {\n    Some(x: Int)\n    Empty\n}\n", DiagnosticCodes.TypeDeclaredTwice);
+        (string Label, string Source, DiagnosticCodeInfo Code, int? DuplicateLine)[] rows =
+        [
+            ("duplicate case", "choice Light {\n    Red\n    Green\n    Red\n}\n", DiagnosticCodes.TypeDeclaredTwice, 4),
+            ("duplicate record field", "record Line {\n    name: Text\n    name: Int\n}\n", DiagnosticCodes.FieldDeclaredTwice, null),
+            ("duplicate case field", "choice Shape {\n    Rect(width: Float, width: Float)\n}\n", DiagnosticCodes.FieldDeclaredTwice, null),
+            ("record and case share a name", "record Dot {\n    x: Int\n}\n\nchoice Shape {\n    Dot\n    Circle(r: Float)\n}\n", DiagnosticCodes.TypeDeclaredTwice, null),
+            ("built-in record name", "record Text {\n    x: Int\n}\n", DiagnosticCodes.TypeDeclaredTwice, null),
+            ("built-in choice name", "choice Maybe {\n    Some(x: Int)\n    Empty\n}\n", DiagnosticCodes.TypeDeclaredTwice, null),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                Diagnostic diagnostic = RejectedWith(row.Source, row.Code);
+                if (row.DuplicateLine is int line)
+                {
+                    Check.Equal(line, diagnostic.Location.Start.Line, "the second one is underlined");
+                    Check.Equal(1, diagnostic.Related.Count, "points at the first");
+                }
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
     }
 
     [Test]

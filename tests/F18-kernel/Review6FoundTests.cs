@@ -10,7 +10,7 @@ internal static class Review6FoundTests
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Many_cheap_lin_steps_citing_one_big_fact_finish_quickly(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -30,7 +30,7 @@ internal static class Review6FoundTests
         Expect(text.ToString(), "about 0.8 MB of certificate", 3 + (int)(ProofKernel.LinWorkLimit / charge));
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task One_lin_step_citing_a_big_fact_many_times_finishes_quickly(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -48,7 +48,7 @@ internal static class Review6FoundTests
         Expect(text.ToString(), "about 0.25 MB of certificate", 2);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Lin_steps_adding_huge_coefficients_finish_quickly(CancellationToken cancellationToken)
     {
         await Task.Yield();

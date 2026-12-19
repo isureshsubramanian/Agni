@@ -6,22 +6,14 @@ namespace Agni.Tests.Kernel;
 internal static class KernelReaderTests
 {
     [Test(Smoke = true)]
-    private static Task Header_must_name_version_1(CancellationToken cancellationToken) =>
-        CertificateCases.ExpectAsync(cancellationToken, "reader-wrong-header", "reader-no-steps");
-
-    [Test]
-    private static Task Lines_must_be_well_formed(CancellationToken cancellationToken) =>
-        CertificateCases.ExpectAsync(
-            cancellationToken,
-            "reader-empty-line",
-            "reader-unknown-rule",
-            "reader-unbalanced",
-            "reader-trailing-words",
-            "reader-keyword-as-name");
-
-    [Test]
-    private static Task Last_step_must_conclude_false(CancellationToken cancellationToken) =>
-        CertificateCases.ExpectAsync(cancellationToken, "reader-last-step-not-false", "reader-no-final-newline-accept");
+    private static Task Certificate_structure_is_checked(CancellationToken cancellationToken) =>
+        CertificateCases.ExpectRowsAsync(
+            [
+                ("header and empty certificate", ["reader-wrong-header", "reader-no-steps"]),
+                ("line syntax", ["reader-empty-line", "reader-unknown-rule", "reader-unbalanced", "reader-trailing-words", "reader-keyword-as-name"]),
+                ("final step and optional final newline", ["reader-last-step-not-false", "reader-no-final-newline-accept"]),
+            ],
+            cancellationToken);
 
     [Test(Smoke = true)]
     private static Task Step_budget(CancellationToken cancellationToken) =>

@@ -10,6 +10,52 @@ namespace Agni.Tests.Proved;
 
 internal static class ProvedKit
 {
+    internal sealed record PromiseExpectation(string Function, string Text, string? NotSureReason = null);
+
+    internal sealed record ProofCase(
+        string Label,
+        string Source,
+        PromiseExpectation[] Promises,
+        string? OverflowFunction = null,
+        bool Replay = false);
+
+    public static void CheckProofCases(ProofCase[] cases, CancellationToken cancellationToken)
+    {
+        foreach (ProofCase row in cases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                VerificationReport report = Verify(row.Source, cancellationToken);
+                foreach (PromiseExpectation promise in row.Promises)
+                {
+                    if (promise.NotSureReason is string reason)
+                    {
+                        NotSure(report, promise.Function, promise.Text, reason);
+                    }
+                    else
+                    {
+                        IsProved(report, promise.Function, promise.Text);
+                    }
+                }
+
+                if (row.OverflowFunction is string function)
+                {
+                    AllOverflowsProved(report, function);
+                }
+
+                if (row.Replay)
+                {
+                    EveryProofPassesTheKernel(report);
+                }
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     public static string SamplePath(string name) => Path.Combine(Repo.Root, "tests", "F19-proved", "Samples", "proved-" + name + ".agni");
 
     public static Task<string> SampleAsync(string name, CancellationToken cancellationToken) =>

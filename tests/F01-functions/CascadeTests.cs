@@ -7,165 +7,218 @@ namespace Agni.Tests.Functions;
 
 internal static class CascadeTests
 {
-    [Test(Smoke = true)]
-    private static async Task A_comparison_chain_in_an_if_gives_only_the_chain_error(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic d = OnlyError(CheckBody("let a = 1\nlet b = 2\nlet c = 3\nif a < b < c {\n    print(\"yes\")\n}"), DiagnosticCodes.ComparisonsDoNotChain);
-        Check.Equal("<", Underlined(d));
-    }
-
     [Test]
-    private static async Task A_range_chain_in_a_for_gives_only_the_chain_error(CancellationToken cancellationToken)
+    private static Task Diagnostics_after_a_syntax_or_checker_error(CancellationToken cancellationToken)
     {
-        await Task.Yield();
-        Diagnostic d = OnlyError(CheckBody("for i in 1..5..9 {\n    print(\"x\")\n}"), DiagnosticCodes.RangesDoNotChain);
-        Check.Equal("..", Underlined(d));
+        (string Label, (string Source, bool IsBody, DiagnosticCodeInfo Code, string? Underlined)[] Errors)[] singleErrors =
+        [
+            (
+                "A range chain in a for gives only the chain error",
+                [
+                    ("for i in 1..5..9 {\n    print(\"x\")\n}", true, DiagnosticCodes.RangesDoNotChain, ".."),
+                ]),
+            (
+                "An insert left open gives only the insert error",
+                [
+                    ("let cents = 5\nlet message = \"total {cents\nprint(message)", true, DiagnosticCodes.TextInsertNotClosed, null),
+                ]),
+            (
+                "A text left open inside an insert gives only the insert error",
+                [
+                    ("let y = \"{zz\"\nprint(y)", true, DiagnosticCodes.TextInsertNotClosed, null),
+                ]),
+            (
+                "A broken foreign type name hides errors on calls to its bindings",
+                [
+                    (
+                        "foreign \"System.{Math}\" {\n    fn Max(a: Int, b: Int) -> Int\n}\n\nfn main() {\n    let m = Max(3, 9)\n    print(\"{m + \"a\"}\")\n}\n",
+                        false,
+                        DiagnosticCodes.ForeignNeedsTypeName,
+                        null),
+                ]),
+            (
+                "A syntax error hides type errors in the same statement",
+                [
+                    ("var total = 0\ntotal + 1 = 3 + \"a\"", true, DiagnosticCodes.CannotAssign, null),
+                    ("let Total = 1 < 2 < 3\nlet v = Total + 1", true, DiagnosticCodes.ComparisonsDoNotChain, null),
+                    ("let v = if 1 < 2 < 3 { 1 } else { 2 }\nlet w = v + \"a\"", true, DiagnosticCodes.ComparisonsDoNotChain, null),
+                ]),
+        ];
+        FunctionRows.Run(
+            singleErrors,
+            static row => row.Label,
+            static row =>
+        {
+            foreach ((string source, bool isBody, DiagnosticCodeInfo code, string? underlined) in row.Errors)
+            {
+                Diagnostic diagnostic = OnlyError(isBody ? CheckBody(source) : CheckText(source), code);
+                if (underlined is not null)
+                {
+                    Check.Equal(underlined, Underlined(diagnostic));
+                }
+            }
+        },
+            cancellationToken);
+
+        (string Label, string Source, Action<CheckedFile> Verify)[] checkedSources =
+        [
+            (
+                "A broken function header reports once",
+                "fn f(a: Int -> Int {\n    return a + 1\n}\n",
+                static file =>
+                {
+                    Check.Equal(DiagnosticCodes.MissingClosingBracket.Code, ErrorCodes(file));
+                }),
+            (
+                "A reserved name on a declaration gives one error however often it is used",
+                "fn work(n: Int) -> Result<Nothing, Text> {\n    var result: Result<Nothing, Text> = Ok()\n    if n > 1 {\n        result = Err(\"big\")\n    }\n    return result\n}\n",
+                static file =>
+                {
+                    Check.Equal("AGNI1102", ErrorCodes(file));
+                }),
+            (
+                "Each promise line reports on its own",
+                "fn clamp(n: Int, low: Int, high: Int) -> Int\n    requires low <= result\n    ensures old(old(n)) <= result\n{\n    return n\n}\n",
+                static file =>
+                {
+                    Check.Equal(DiagnosticCodes.ResultOutsideEnsures.Code + "," + DiagnosticCodes.OldOutsideEnsures.Code, ErrorCodes(file));
+                }),
+        ];
+        FunctionRows.Run(
+            checkedSources,
+            static row => row.Label,
+            static row => row.Verify(CheckText(row.Source)),
+            cancellationToken);
+
+        (string Label, Action Verify)[] scenarios =
+        [
+            (
+                "A line ending in a broken operator does not swallow the next line",
+                static () =>
+                {
+                    OnlyError(CheckBody("var c = 1\nc++\nprint(\"x\")"), DiagnosticCodes.ExpectedExpression);
+                    CheckedFile file = CheckBody("var c = 1\nlet a = true\nlet b = false\nc++\nif a && b {\n    print(\"x\")\n}");
+                    Check.Equal(DiagnosticCodes.ExpectedExpression.Code + "," + DiagnosticCodes.ExpectedExpression.Code, ErrorCodes(file));
+                }),
+            (
+                "A foreign block missing its close brace gives one error",
+                static () =>
+                {
+                    Check.Equal(DiagnosticCodes.MissingClosingBracket.Code, ErrorCodes(CheckText("foreign \"System.Math\" {\n    fn Max(a: Int, b: Int) -> Int\nfn main() {\n    print(\"x\")\n}\n")));
+                    Check.Equal(DiagnosticCodes.MissingClosingBracket.Code+","+DiagnosticCodes.UnknownName.Code, ErrorCodes(CheckText("foreign \"System.Math\" {\n    fn Max(a: Int, b: Int) -> Int\nfn main() {\n    print(\"x\")\n}\nfn later() {\n    print(nosuch)\n}\n")));
+                }),
+            (
+                "A test name left open does not also break the fixed name rule",
+                static () =>
+                {
+                    Check.Equal(DiagnosticCodes.TextInsertNotClosed.Code, ErrorCodes(CheckText("test \"adds {\n    print(\"x\")\n}\n")));
+                    Check.Equal(DiagnosticCodes.TextInsertNotClosed.Code+","+DiagnosticCodes.UnknownName.Code, ErrorCodes(CheckText("test \"adds {\n    print(\"x\")\n}\nfn later() {\n    print(nosuch)\n}\n")));
+                }),
+            (
+                "A broken type is not also reported as not yet supported",
+                static () =>
+                {
+                    Check.Equal(DiagnosticCodes.MissingToken.Code, ErrorCodes(CheckText("fn f(a: List<Int) {\n}\n")));
+                    Check.Equal(DiagnosticCodes.MissingToken.Code+","+DiagnosticCodes.UnknownName.Code, ErrorCodes(CheckText("fn f(a: List<Int) {\n}\nfn later() {\n    print(nosuch)\n}\n")));
+                }),
+            (
+                "A broken parameter list of main is not also checked for its shape",
+                static () =>
+                {
+                    Check.Equal(DiagnosticCodes.MissingClosingBracket.Code, ErrorCodes(CheckText("fn main(a: Int {\n}\n")));
+                    Check.Equal(DiagnosticCodes.MissingClosingBracket.Code+","+DiagnosticCodes.UnknownName.Code, ErrorCodes(CheckText("fn main(a: Int {\n}\nfn later() {\n    print(nosuch)\n}\n")));
+                }),
+            (
+                "A broken generic list is not also reported as not yet supported",
+                static () =>
+                {
+                    Check.Equal(DiagnosticCodes.UnexpectedToken.Code, ErrorCodes(CheckText("fn f<T(a: Int) {\n}\n")));
+                    Check.Equal(DiagnosticCodes.UnexpectedToken.Code+","+DiagnosticCodes.UnknownName.Code, ErrorCodes(CheckText("fn f<T(a: Int) {\n}\nfn later() {\n    print(nosuch)\n}\n")));
+                }),
+            (
+                "A broken let pattern is not also reported as not yet supported",
+                static () =>
+                {
+                    Check.Equal(DiagnosticCodes.UnexpectedToken.Code, ErrorCodes(CheckText("fn f() {\n    let (a, b = 1\n}\n")));
+                    Check.Equal(DiagnosticCodes.UnexpectedToken.Code+","+DiagnosticCodes.UnknownName.Code, ErrorCodes(CheckText("fn f() {\n    let (a, b = 1\n}\nfn later() {\n    print(nosuch)\n}\n")));
+                }),
+        ];
+        FunctionRows.Run(
+            scenarios,
+            static row => row.Label,
+            static row => row.Verify(),
+            cancellationToken);
+
+        return Task.CompletedTask;
     }
 
-    [Test]
-    private static async Task An_insert_left_open_gives_only_the_insert_error(CancellationToken cancellationToken)
+    internal static Task CheckSmokeRowsAsync(CancellationToken cancellationToken)
     {
-        await Task.Yield();
-        OnlyError(CheckBody("let cents = 5\nlet message = \"total {cents\nprint(message)"), DiagnosticCodes.TextInsertNotClosed);
-    }
+        (string Label, (string Source, bool IsBody, DiagnosticCodeInfo Code, string? Underlined)[] Errors)[] singleErrors =
+        [
+            (
+                "A comparison chain in an if gives only the chain error",
+                [
+                    (
+                        "let a = 1\nlet b = 2\nlet c = 3\nif a < b < c {\n    print(\"yes\")\n}",
+                        true,
+                        DiagnosticCodes.ComparisonsDoNotChain,
+                        "<"),
+                ]),
+            (
+                "A text left open in a call gives only the text error",
+                [
+                    ("print(\"hello)", true, DiagnosticCodes.TextNotClosed, null),
+                ]),
+            (
+                "A value left broken makes later uses quiet",
+                [
+                    ("let x = 1 +\nlet y = x * 2\nlet z: Text = y\nprint(z)", true, DiagnosticCodes.ExpectedExpression, null),
+                    ("let x = (1 + 2\nlet y = x + \"a\"\nprint(\"{y}\")", true, DiagnosticCodes.MissingClosingBracket, null),
+                    ("let x = zz\nlet y = x + 1\nlet z: Text = y\nprint(z)", true, DiagnosticCodes.UnknownName, null),
+                ]),
+        ];
+        FunctionRows.Run(
+            singleErrors,
+            static row => row.Label,
+            static row =>
+        {
+            foreach ((string source, bool isBody, DiagnosticCodeInfo code, string? underlined) in row.Errors)
+            {
+                Diagnostic diagnostic = OnlyError(isBody ? CheckBody(source) : CheckText(source), code);
+                if (underlined is not null)
+                {
+                    Check.Equal(underlined, Underlined(diagnostic));
+                }
+            }
+        },
+            cancellationToken);
 
-    [Test]
-    private static async Task A_text_left_open_inside_an_insert_gives_only_the_insert_error(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        OnlyError(CheckBody("let y = \"{zz\"\nprint(y)"), DiagnosticCodes.TextInsertNotClosed);
-    }
+        (string Label, Action Verify)[] scenarios =
+        [
+            (
+                "Two independent mistakes still give two errors",
+                static () =>
+                {
+                    CheckedFile file = CheckBody("let a = 1 < 2 < 3\nprint(\"hello)\nlet b = totl\nif 1 < 2 < 3 {\n    print(qq)\n}");
+                    Check.Equal(
+                        string.Join(
+                            ",",
+                            DiagnosticCodes.TextNotClosed.Code,
+                            DiagnosticCodes.ComparisonsDoNotChain.Code,
+                            DiagnosticCodes.ComparisonsDoNotChain.Code,
+                            DiagnosticCodes.UnknownName.Code,
+                            DiagnosticCodes.UnknownName.Code),
+                        ErrorCodes(file));
+                }),
+        ];
+        FunctionRows.Run(
+            scenarios,
+            static row => row.Label,
+            static row => row.Verify(),
+            cancellationToken);
 
-    [Test(Smoke = true)]
-    private static async Task A_text_left_open_in_a_call_gives_only_the_text_error(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        OnlyError(CheckBody("print(\"hello)"), DiagnosticCodes.TextNotClosed);
-    }
-
-    [Test]
-    private static async Task A_broken_foreign_type_name_hides_errors_on_calls_to_its_bindings(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        OnlyError(
-            CheckText("foreign \"System.{Math}\" {\n    fn Max(a: Int, b: Int) -> Int\n}\n\nfn main() {\n    let m = Max(3, 9)\n    print(\"{m + \"a\"}\")\n}\n"),
-            DiagnosticCodes.ForeignNeedsTypeName);
-    }
-
-    [Test(Smoke = true)]
-    private static async Task A_value_left_broken_makes_later_uses_quiet(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        OnlyError(CheckBody("let x = 1 +\nlet y = x * 2\nlet z: Text = y\nprint(z)"), DiagnosticCodes.ExpectedExpression);
-        OnlyError(CheckBody("let x = (1 + 2\nlet y = x + \"a\"\nprint(\"{y}\")"), DiagnosticCodes.MissingClosingBracket);
-        OnlyError(CheckBody("let x = zz\nlet y = x + 1\nlet z: Text = y\nprint(z)"), DiagnosticCodes.UnknownName);
-    }
-
-    [Test]
-    private static async Task A_syntax_error_hides_type_errors_in_the_same_statement(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        OnlyError(CheckBody("var total = 0\ntotal + 1 = 3 + \"a\""), DiagnosticCodes.CannotAssign);
-        OnlyError(CheckBody("let Total = 1 < 2 < 3\nlet v = Total + 1"), DiagnosticCodes.ComparisonsDoNotChain);
-        OnlyError(CheckBody("let v = if 1 < 2 < 3 { 1 } else { 2 }\nlet w = v + \"a\""), DiagnosticCodes.ComparisonsDoNotChain);
-    }
-
-    [Test]
-    private static async Task A_broken_function_header_reports_once(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        CheckedFile file = CheckText("fn f(a: Int -> Int {\n    return a + 1\n}\n");
-        Check.Equal(DiagnosticCodes.MissingClosingBracket.Code, ErrorCodes(file));
-    }
-
-    [Test]
-    private static async Task A_reserved_name_on_a_declaration_gives_one_error_however_often_it_is_used(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        CheckedFile file = CheckText("fn work(n: Int) -> Result<Nothing, Text> {\n    var result: Result<Nothing, Text> = Ok()\n    if n > 1 {\n        result = Err(\"big\")\n    }\n    return result\n}\n");
-        Check.Equal("AGNI1102", ErrorCodes(file));
-    }
-
-    [Test(Smoke = true)]
-    private static async Task Two_independent_mistakes_still_give_two_errors(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        CheckedFile file = CheckBody("let a = 1 < 2 < 3\nprint(\"hello)\nlet b = totl\nif 1 < 2 < 3 {\n    print(qq)\n}");
-        Check.Equal(
-            string.Join(
-                ",",
-                DiagnosticCodes.TextNotClosed.Code,
-                DiagnosticCodes.ComparisonsDoNotChain.Code,
-                DiagnosticCodes.ComparisonsDoNotChain.Code,
-                DiagnosticCodes.UnknownName.Code,
-                DiagnosticCodes.UnknownName.Code),
-            ErrorCodes(file));
-    }
-
-    [Test]
-    private static async Task A_line_ending_in_a_broken_operator_does_not_swallow_the_next_line(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        OnlyError(CheckBody("var c = 1\nc++\nprint(\"x\")"), DiagnosticCodes.ExpectedExpression);
-        CheckedFile file = CheckBody("var c = 1\nlet a = true\nlet b = false\nc++\nif a && b {\n    print(\"x\")\n}");
-        Check.Equal(DiagnosticCodes.ExpectedExpression.Code + "," + DiagnosticCodes.ExpectedExpression.Code, ErrorCodes(file));
-    }
-
-    [Test]
-    private static async Task Each_promise_line_reports_on_its_own(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        CheckedFile file = CheckText("fn clamp(n: Int, low: Int, high: Int) -> Int\n    requires low <= result\n    ensures old(old(n)) <= result\n{\n    return n\n}\n");
-        Check.Equal(DiagnosticCodes.ResultOutsideEnsures.Code + "," + DiagnosticCodes.OldOutsideEnsures.Code, ErrorCodes(file));
-    }
-
-    [Test]
-    private static async Task A_foreign_block_missing_its_close_brace_gives_one_error(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Check.Equal(DiagnosticCodes.MissingClosingBracket.Code, ErrorCodes(CheckText("foreign \"System.Math\" {\n    fn Max(a: Int, b: Int) -> Int\nfn main() {\n    print(\"x\")\n}\n")));
-        Check.Equal(DiagnosticCodes.MissingClosingBracket.Code+","+DiagnosticCodes.UnknownName.Code, ErrorCodes(CheckText("foreign \"System.Math\" {\n    fn Max(a: Int, b: Int) -> Int\nfn main() {\n    print(\"x\")\n}\nfn later() {\n    print(nosuch)\n}\n")));
-    }
-
-    [Test]
-    private static async Task A_test_name_left_open_does_not_also_break_the_fixed_name_rule(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Check.Equal(DiagnosticCodes.TextInsertNotClosed.Code, ErrorCodes(CheckText("test \"adds {\n    print(\"x\")\n}\n")));
-        Check.Equal(DiagnosticCodes.TextInsertNotClosed.Code+","+DiagnosticCodes.UnknownName.Code, ErrorCodes(CheckText("test \"adds {\n    print(\"x\")\n}\nfn later() {\n    print(nosuch)\n}\n")));
-    }
-
-    [Test]
-    private static async Task A_broken_type_is_not_also_reported_as_not_yet_supported(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Check.Equal(DiagnosticCodes.MissingToken.Code, ErrorCodes(CheckText("fn f(a: List<Int) {\n}\n")));
-        Check.Equal(DiagnosticCodes.MissingToken.Code+","+DiagnosticCodes.UnknownName.Code, ErrorCodes(CheckText("fn f(a: List<Int) {\n}\nfn later() {\n    print(nosuch)\n}\n")));
-    }
-
-    [Test]
-    private static async Task A_broken_parameter_list_of_main_is_not_also_checked_for_its_shape(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Check.Equal(DiagnosticCodes.MissingClosingBracket.Code, ErrorCodes(CheckText("fn main(a: Int {\n}\n")));
-        Check.Equal(DiagnosticCodes.MissingClosingBracket.Code+","+DiagnosticCodes.UnknownName.Code, ErrorCodes(CheckText("fn main(a: Int {\n}\nfn later() {\n    print(nosuch)\n}\n")));
-    }
-
-    [Test]
-    private static async Task A_broken_generic_list_is_not_also_reported_as_not_yet_supported(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Check.Equal(DiagnosticCodes.UnexpectedToken.Code, ErrorCodes(CheckText("fn f<T(a: Int) {\n}\n")));
-        Check.Equal(DiagnosticCodes.UnexpectedToken.Code+","+DiagnosticCodes.UnknownName.Code, ErrorCodes(CheckText("fn f<T(a: Int) {\n}\nfn later() {\n    print(nosuch)\n}\n")));
-    }
-
-    [Test]
-    private static async Task A_broken_let_pattern_is_not_also_reported_as_not_yet_supported(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Check.Equal(DiagnosticCodes.UnexpectedToken.Code, ErrorCodes(CheckText("fn f() {\n    let (a, b = 1\n}\n")));
-        Check.Equal(DiagnosticCodes.UnexpectedToken.Code+","+DiagnosticCodes.UnknownName.Code, ErrorCodes(CheckText("fn f() {\n    let (a, b = 1\n}\nfn later() {\n    print(nosuch)\n}\n")));
+        return Task.CompletedTask;
     }
 
     private static string ErrorCodes(CheckedFile file) =>

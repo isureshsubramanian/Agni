@@ -18,71 +18,110 @@ internal static class NotSureTests
     }
 
     [Test]
-    private static async Task Multiplying_two_values_without_known_limits_waits_for_F24(CancellationToken cancellationToken)
+    private static async Task Arithmetic_with_unbounded_operands_keeps_its_overflow_check(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        VerificationReport report = Verify(
-            "fn area(w: Int, h: Int) -> Int\n    requires w >= 0 and h >= 0\n    ensures result >= 0\n{\n    return w * h\n}\n",
-            cancellationToken);
-        IsProved(report, "area", "ensures result >= 0");
-        IReadOnlyList<OverflowVerdict> overflows = Overflows(report, "area");
-        Check.Equal(1, overflows.Count, "one multiplication");
-        Check.True(!overflows[0].Proved, "w * h is not proved to fit");
-        Check.Contains("non-linear arithmetic, which Agni cannot prove yet", overflows[0].Reason);
-        EveryProofPassesTheKernel(report);
+        (string Label, string Source, string Function, string CountMessage, string VerdictMessage,
+            string? ProvedPromise, string? Reason, int? ProvedSafeCount, bool Replay)[] cases =
+        [
+            ("unbounded product",
+                "fn area(w: Int, h: Int) -> Int\n    requires w >= 0 and h >= 0\n    ensures result >= 0\n{\n    return w * h\n}\n",
+                "area", "one multiplication", "w * h is not proved to fit", "ensures result >= 0",
+                "non-linear arithmetic, which Agni cannot prove yet", null, true),
+            ("unbounded sum",
+                "fn add(a: Int, b: Int) -> Int {\n    return a + b\n}\n",
+                "add", "one addition", "a + b may overflow", null, null, 0, false),
+            ("partially bounded product",
+                "fn scale(q: Int, p: Int) -> Int\n    requires q >= 0 and q <= 1000 and p >= 0\n{\n    return q * p\n}\n",
+                "scale", "one multiplication", "q * p may overflow when p is large", null,
+                "non-linear arithmetic, which Agni cannot prove yet", null, false),
+        ];
+        foreach (var row in cases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                VerificationReport report = Verify(row.Source, cancellationToken);
+                if (row.ProvedPromise is string promise)
+                {
+                    IsProved(report, row.Function, promise);
+                }
+
+                IReadOnlyList<OverflowVerdict> overflows = Overflows(report, row.Function);
+                Check.Equal(1, overflows.Count, row.CountMessage);
+                Check.True(!overflows[0].Proved, row.VerdictMessage);
+                if (row.Reason is string reason)
+                {
+                    Check.Contains(reason, overflows[0].Reason);
+                }
+
+                if (row.ProvedSafeCount is int provedSafeCount)
+                {
+                    Check.Equal(provedSafeCount, report.ProvedSafe.Count, "no check is left out");
+                }
+
+                if (row.Replay)
+                {
+                    EveryProofPassesTheKernel(report);
+                }
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test]
-    private static async Task Addition_of_two_unbounded_numbers_may_overflow(CancellationToken cancellationToken)
+    private static async Task Loops_and_recursion_leave_promises_not_sure(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        VerificationReport report = Verify("fn add(a: Int, b: Int) -> Int {\n    return a + b\n}\n", cancellationToken);
-        IReadOnlyList<OverflowVerdict> overflows = Overflows(report, "add");
-        Check.Equal(1, overflows.Count, "one addition");
-        Check.True(!overflows[0].Proved, "a + b may overflow");
-        Check.Equal(0, report.ProvedSafe.Count, "no check is left out");
+        CheckProofCases(
+            [
+                new("no invariant",
+                    "fn count(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n\n{\n    var left = n\n    var i = 0\n    while left > 0 {\n        left -= 1\n        i += 1\n    }\n    return i\n}\n",
+                    [
+                        new("count", "ensures result == n", "a loop that has no invariant line")
+                    ]),
+                new("loop without decreases",
+                    "fn wait(n: Int) -> Int\n    ensures result == 0\n{\n    var i = n\n    while i > 0 {\n        i -= 1\n    }\n    return 0\n}\n",
+                    [
+                        new("wait", "ensures result == 0", "that it always finishes is not proved")
+                    ]),
+                new("recursion without decreases",
+                    "fn forever(n: Int) -> Int\n    ensures result == 1\n{\n    return forever(n)\n}\n\nfn factorial(n: Int) -> Int\n    requires n >= 0 and n <= 20\n    ensures result >= 1\n{\n    if n == 0 {\n        return 1\n    }\n    return n * factorial(n - 1)\n}\n",
+                    [
+                        new("forever", "ensures result == 1", "it calls itself and has no decreases line"),
+                        new("factorial", "ensures result >= 1", "it calls itself and has no decreases line")
+                    ]),
+            ],
+            cancellationToken);
     }
 
     [Test]
-    private static async Task A_value_changed_in_a_loop_waits_for_invariants(CancellationToken cancellationToken)
+    private static async Task Unsupported_values_leave_promises_not_sure(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        VerificationReport report = Verify(
-            "fn count(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n\n{\n    var left = n\n    var i = 0\n    while left > 0 {\n        left -= 1\n        i += 1\n    }\n    return i\n}\n",
+        CheckProofCases(
+            [
+                new("float and text",
+                    "fn half(x: Float) -> Float\n    ensures result == x / 2.0\n{\n    return x / 2.0\n}\n\nfn hello(name: Text) -> Text\n    ensures result != name\n{\n    return \"hello {name}\"\n}\n",
+                    [
+                        new("half", "ensures result == x / 2.0", "decimals or text, which Agni cannot prove yet"),
+                        new("hello", "ensures result != name", "decimals or text, which Agni cannot prove yet")
+                    ]),
+                new("map",
+                    "fn size(m: Map<Text, Int>) -> Int\n    ensures result >= 0\n{\n    return m.length\n}\n",
+                    [
+                        new("size", "ensures result >= 0", "it depends on maps")
+                    ]),
+                new("foreign result",
+                    "foreign \"System.Math\" {\n    fn Abs(number: Int) -> Int\n}\n\nfn size(x: Int) -> Int\n    requires x > -100 and x < 100\n    ensures result >= 0\n{\n    return Abs(x)\n}\n",
+                    [
+                        new("size", "ensures result >= 0", "no promise of .NET is trusted")
+                    ]),
+            ],
             cancellationToken);
-        NotSure(report, "count", "ensures result == n", "a loop that has no invariant line");
-    }
-
-    [Test]
-    private static async Task A_promise_of_a_function_with_a_loop_waits_for_decreases(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        VerificationReport report = Verify(
-            "fn wait(n: Int) -> Int\n    ensures result == 0\n{\n    var i = n\n    while i > 0 {\n        i -= 1\n    }\n    return 0\n}\n",
-            cancellationToken);
-        NotSure(report, "wait", "ensures result == 0", "that it always finishes is not proved");
-    }
-
-    [Test]
-    private static async Task A_function_that_calls_itself_waits_for_decreases(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        VerificationReport report = Verify(
-            "fn forever(n: Int) -> Int\n    ensures result == 1\n{\n    return forever(n)\n}\n\nfn factorial(n: Int) -> Int\n    requires n >= 0 and n <= 20\n    ensures result >= 1\n{\n    if n == 0 {\n        return 1\n    }\n    return n * factorial(n - 1)\n}\n",
-            cancellationToken);
-        NotSure(report, "forever", "ensures result == 1", "it calls itself and has no decreases line");
-        NotSure(report, "factorial", "ensures result >= 1", "it calls itself and has no decreases line");
-    }
-
-    [Test]
-    private static async Task Decimals_and_text_wait_for_F25(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        VerificationReport report = Verify(
-            "fn half(x: Float) -> Float\n    ensures result == x / 2.0\n{\n    return x / 2.0\n}\n\nfn hello(name: Text) -> Text\n    ensures result != name\n{\n    return \"hello {name}\"\n}\n",
-            cancellationToken);
-        NotSure(report, "half", "ensures result == x / 2.0", "decimals or text, which Agni cannot prove yet");
-        NotSure(report, "hello", "ensures result != name", "decimals or text, which Agni cannot prove yet");
     }
 
     [Test]
@@ -94,32 +133,37 @@ internal static class NotSureTests
     }
 
     [Test]
-    private static async Task Maps_are_not_followed_yet(CancellationToken cancellationToken)
+    private static async Task Not_sure_reasons_name_the_actual_source(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        VerificationReport report = Verify("fn size(m: Map<Text, Int>) -> Int\n    ensures result >= 0\n{\n    return m.length\n}\n", cancellationToken);
-        NotSure(report, "size", "ensures result >= 0", "it depends on maps");
-    }
-
-    [Test]
-    private static async Task Fields_of_records_in_a_list_name_their_own_reason(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        VerificationReport report = Verify(
-            "record Item {\n    name: Text\n    quantity: Int\n}\n\nfn first(items: List<Item>) -> Int\n    requires items.length > 0\n    ensures result >= 0\n{\n    return items[0].quantity\n}\n",
-            cancellationToken);
-        NotSure(report, "first", "ensures result >= 0", "it depends on fields of records inside a list or set");
-        Check.True(!report.Promises.Single(static p => p.Function == "first" && p.Promise.Text == "ensures result >= 0").Reason.Contains("maps", StringComparison.Ordinal), "no map is named");
-    }
-
-    [Test]
-    private static async Task A_dotnet_result_is_never_trusted(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        VerificationReport report = Verify(
-            "foreign \"System.Math\" {\n    fn Abs(number: Int) -> Int\n}\n\nfn size(x: Int) -> Int\n    requires x > -100 and x < 100\n    ensures result >= 0\n{\n    return Abs(x)\n}\n",
-            cancellationToken);
-        NotSure(report, "size", "ensures result >= 0", "no promise of .NET is trusted");
+        const string PromiseText = "ensures result >= 0";
+        (string Label, string Source, string Function, string Reason, string UnrelatedReason, bool UniquePromise, string Message)[] cases =
+        [
+            ("record field in a list",
+                "record Item {\n    name: Text\n    quantity: Int\n}\n\nfn first(items: List<Item>) -> Int\n    requires items.length > 0\n    ensures result >= 0\n{\n    return items[0].quantity\n}\n",
+                "first", "it depends on fields of records inside a list or set", "maps", true, "no map is named"),
+            ("function value result",
+                "fn apply_once(f: fn(Int) -> Int, x: Int) -> Int\n    ensures result >= 0\n{\n    return f(x)\n}\n",
+                "apply_once", "a call through a function value returns", "decimals or text", false, "the reason is not about decimals or text:\n"),
+        ];
+        foreach (var row in cases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                VerificationReport report = Verify(row.Source, cancellationToken);
+                NotSure(report, row.Function, PromiseText, row.Reason);
+                PromiseVerdict verdict = row.UniquePromise
+                    ? report.Promises.Single(p => p.Function == row.Function && p.Promise.Text == PromiseText)
+                    : Promise(report, row.Function, PromiseText);
+                string message = row.UniquePromise ? row.Message : row.Message + verdict.Reason;
+                Check.True(!verdict.Reason.Contains(row.UnrelatedReason, StringComparison.Ordinal), message);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test]
@@ -128,17 +172,5 @@ internal static class NotSureTests
         await Task.Yield();
         VerificationReport report = Verify("fn pay(n: Int) -> Int\n    requires n > 0\n{\n    return n\n}\n", cancellationToken);
         NotSure(report, "pay", "requires n > 0", "nothing in this file calls");
-    }
-
-    [Test]
-    private static async Task A_result_from_a_function_value_names_the_function_value(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        VerificationReport report = Verify(
-            "fn apply_once(f: fn(Int) -> Int, x: Int) -> Int\n    ensures result >= 0\n{\n    return f(x)\n}\n",
-            cancellationToken);
-        NotSure(report, "apply_once", "ensures result >= 0", "a call through a function value returns");
-        PromiseVerdict verdict = Promise(report, "apply_once", "ensures result >= 0");
-        Check.True(!verdict.Reason.Contains("decimals or text", StringComparison.Ordinal), "the reason is not about decimals or text:\n" + verdict.Reason);
     }
 }

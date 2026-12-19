@@ -19,14 +19,30 @@ internal static class SignatureDetailTests
     }
 
     [Test]
-    private static async Task Int_TryParse_has_an_out_parameter(CancellationToken cancellationToken)
+    private static async Task Nonstandard_parameter_passing_is_read_from_metadata(CancellationToken cancellationToken)
     {
-        IReadOnlyList<ForeignMember> members = await ReferencePack.MembersAsync("System.Int32", "TryParse", cancellationToken).ConfigureAwait(false);
-        ForeignMember simple = ReferencePack.Single(members, "static System.Boolean System.Int32.TryParse(System.String? s, out System.Int32 result)");
-        Check.Equal(ParameterPassing.Value, simple.Parameters[0].Passing);
-        Check.Equal(ParameterPassing.Out, simple.Parameters[1].Passing);
-        Check.Equal("System.Int32", simple.Parameters[1].Type.Describe(), "an out parameter's type is the value's type, not a reference to it");
-        Check.True(members.All(static m => m.Parameters[^1].Passing == ParameterPassing.Out), "every TryParse ends with out result");
+        (string Type, string Member, string Signature, int Index, ParameterPassing Passing)[] rows =
+        [
+            ("System.Int32", "TryParse", "static System.Boolean System.Int32.TryParse(System.String? s, out System.Int32 result)", 0, ParameterPassing.Value),
+            ("System.Int32", "TryParse", "static System.Boolean System.Int32.TryParse(System.String? s, out System.Int32 result)", 1, ParameterPassing.Out),
+            ("System.Threading.Interlocked", "Increment", "static System.Int32 System.Threading.Interlocked.Increment(ref System.Int32 location)", 0, ParameterPassing.Ref),
+            ("System.Threading.Volatile", "Read", "static System.Int32 System.Threading.Volatile.Read(ref readonly System.Int32 location)", 0, ParameterPassing.RefReadOnly),
+        ];
+        foreach (var row in rows)
+        {
+            IReadOnlyList<ForeignMember> members = await ReferencePack.MembersAsync(row.Type, row.Member, cancellationToken).ConfigureAwait(false);
+            ForeignMember overload = ReferencePack.Single(members, row.Signature);
+            string label = $"{row.Type}.{row.Member} parameter {row.Index + 1}";
+            Check.Equal(row.Passing, overload.Parameters[row.Index].Passing, label);
+            if (row.Passing == ParameterPassing.Out)
+            {
+                Check.Equal("System.Int32", overload.Parameters[row.Index].Type.Describe(), label + ": the value's type");
+                Check.True(members.All(static m => m.Parameters[^1].Passing == ParameterPassing.Out), label + ": every overload ends with out result");
+            }
+        }
+
+        IReadOnlyList<ForeignMember> concat = await ReferencePack.MembersAsync("Microsoft.Extensions.Primitives.StringValues", "Concat", cancellationToken).ConfigureAwait(false);
+        Check.True(concat.Any(static m => m.Parameters.Any(static p => p.Passing == ParameterPassing.In)), "StringValues.Concat takes an in parameter");
     }
 
     [Test]
@@ -37,17 +53,6 @@ internal static class SignatureDetailTests
         Check.True(onArray.Parameters[0].Type is ArrayType { IsSingleDimensionZeroBased: true }, "a one-dimension array");
         ReferencePack.Single(members, "static System.String System.IO.Path.Combine(params System.ReadOnlySpan<System.String> paths)");
         Check.Equal(2, members.Count(static m => m.Parameters.Any(static p => p.IsParams)), "params overloads");
-    }
-
-    [Test]
-    private static async Task Ref_in_and_ref_readonly_parameters_are_told_apart(CancellationToken cancellationToken)
-    {
-        IReadOnlyList<ForeignMember> increment = await ReferencePack.MembersAsync("System.Threading.Interlocked", "Increment", cancellationToken).ConfigureAwait(false);
-        Check.Equal(ParameterPassing.Ref, ReferencePack.Single(increment, "static System.Int32 System.Threading.Interlocked.Increment(ref System.Int32 location)").Parameters[0].Passing);
-        IReadOnlyList<ForeignMember> read = await ReferencePack.MembersAsync("System.Threading.Volatile", "Read", cancellationToken).ConfigureAwait(false);
-        Check.Equal(ParameterPassing.RefReadOnly, ReferencePack.Single(read, "static System.Int32 System.Threading.Volatile.Read(ref readonly System.Int32 location)").Parameters[0].Passing);
-        IReadOnlyList<ForeignMember> concat = await ReferencePack.MembersAsync("Microsoft.Extensions.Primitives.StringValues", "Concat", cancellationToken).ConfigureAwait(false);
-        Check.True(concat.Any(static m => m.Parameters.Any(static p => p.Passing == ParameterPassing.In)), "StringValues.Concat takes an in parameter");
     }
 
     [Test]

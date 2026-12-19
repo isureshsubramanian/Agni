@@ -20,25 +20,35 @@ internal static class ReferenceSetTests
     }
 
     [Test(Smoke = true)]
-    private static async Task Forwarded_type_is_followed_to_the_library_that_defines_it(CancellationToken cancellationToken)
+    private static async Task Resolution_follows_type_forwarders_to_the_defining_library(CancellationToken cancellationToken)
     {
+        (string Library, TypeKey Type, string? ExpectedLibrary, bool CheckForwarder)[] rows =
+        [
+            ("System.IO.FileSystem", new TypeKey("System.IO", "File"), "System.Runtime", true),
+            ("mscorlib", new TypeKey("System", "Object"), "System.Runtime", false),
+            ("netstandard", new TypeKey("System", "Object"), "System.Runtime", false),
+            ("No.Such.Library", new TypeKey("System", "Object"), null, false),
+        ];
         ReferenceSet references = await ReferencePack.OpenAsync(cancellationToken).ConfigureAwait(false);
-        var file = new TypeKey("System.IO", "File");
-        LibraryFile fileSystem = references.Library("System.IO.FileSystem")!;
-        Check.True(fileSystem.Forwarders.ContainsKey(file), "System.IO.FileSystem should forward System.IO.File");
-        Check.True(!fileSystem.PublicTypes.ContainsKey(file), "System.IO.FileSystem should not define System.IO.File itself");
-        TypeLocation? resolved = references.Resolve("System.IO.FileSystem", file);
-        Check.Equal("System.Runtime", resolved?.Library.Name, "library that defines System.IO.File");
-    }
+        foreach (var row in rows)
+        {
+            if (row.CheckForwarder)
+            {
+                LibraryFile fileSystem = references.Library(row.Library)!;
+                Check.True(fileSystem.Forwarders.ContainsKey(row.Type), row.Library + " should forward System.IO.File");
+                Check.True(!fileSystem.PublicTypes.ContainsKey(row.Type), row.Library + " should not define System.IO.File itself");
+            }
 
-    [Test]
-    private static async Task Old_style_library_names_forward_the_object_type(CancellationToken cancellationToken)
-    {
-        ReferenceSet references = await ReferencePack.OpenAsync(cancellationToken).ConfigureAwait(false);
-        var objectType = new TypeKey("System", "Object");
-        Check.Equal("System.Runtime", references.Resolve("mscorlib", objectType)?.Library.Name, "via mscorlib");
-        Check.Equal("System.Runtime", references.Resolve("netstandard", objectType)?.Library.Name, "via netstandard");
-        Check.True(references.Resolve("No.Such.Library", objectType) is null, "an unknown library resolves to nothing");
+            TypeLocation? resolved = references.Resolve(row.Library, row.Type);
+            if (row.ExpectedLibrary is null)
+            {
+                Check.True(resolved is null, row.Library + ": an unknown library resolves to nothing");
+            }
+            else
+            {
+                Check.Equal(row.ExpectedLibrary, resolved?.Library.Name, row.Library + ": defining library");
+            }
+        }
     }
 
     [Test]

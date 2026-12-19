@@ -11,11 +11,27 @@ internal static class OwnerDecisionRecordTests
     private const string Order = "record Order {\n    cents: Int\n\n    fn tax() -> Int {\n        return cents / 10\n    }\n\n    fn with_tax(extra: Int) -> Int {\n        return cents + tax() + extra\n    }\n\n    fn total() -> Int {\n        return with_tax(extra: 1)\n    }\n}\n\n";
 
     [Test]
-    private static async Task D208_a_bare_call_inside_a_record_function_finds_the_records_own_function(CancellationToken cancellationToken)
+    private static async Task D208_bare_calls_resolve_to_the_receiving_records_functions(CancellationToken cancellationToken)
     {
-        string text = Order + "fn main() {\n    let o = Order(cents: 200)\n    let p = Order(cents: 50)\n    print(\"{o.total()} {p.total()}\")\n}\n";
-        Accepted(CheckText(text));
-        await RecordsKit.RunsAsync("d208", text, "221 56\n", cancellationToken).ConfigureAwait(false);
+        (string Label, string Source, string Output)[] rows =
+        [
+            ("d208", Order + "fn main() {\n    let o = Order(cents: 200)\n    let p = Order(cents: 50)\n    print(\"{o.total()} {p.total()}\")\n}\n", "221 56\n"),
+            ("d208two", "record A {\n    n: Int\n\n    fn size() -> Int {\n        return n\n    }\n\n    fn twice() -> Int {\n        return size() * 2\n    }\n}\n\n"
+            + "record B {\n    n: Int\n\n    fn size() -> Int {\n        return n + 100\n    }\n\n    fn twice() -> Int {\n        return size() * 2\n    }\n}\n\n"
+            + "fn main() {\n    print(\"{A(n: 1).twice()} {B(n: 1).twice()}\")\n}\n", "2 202\n"),
+        ];
+        foreach (var row in rows)
+        {
+            try
+            {
+                Accepted(CheckText(row.Source));
+                await RecordsKit.RunsAsync(row.Label, row.Source, row.Output, cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
     }
 
     [Test]
@@ -27,16 +43,6 @@ internal static class OwnerDecisionRecordTests
         Check.Equal("tax", Underlined(clash), "the top-level function's name is underlined");
         Check.Equal(1, clash.Related.Count, "the record's function is shown");
         Check.Contains("'tax' is already the name of a function of the record 'Order'", clash.Message);
-    }
-
-    [Test]
-    private static async Task D208_two_records_may_have_functions_with_the_same_name(CancellationToken cancellationToken)
-    {
-        string text = "record A {\n    n: Int\n\n    fn size() -> Int {\n        return n\n    }\n\n    fn twice() -> Int {\n        return size() * 2\n    }\n}\n\n"
-            + "record B {\n    n: Int\n\n    fn size() -> Int {\n        return n + 100\n    }\n\n    fn twice() -> Int {\n        return size() * 2\n    }\n}\n\n"
-            + "fn main() {\n    print(\"{A(n: 1).twice()} {B(n: 1).twice()}\")\n}\n";
-        Accepted(CheckText(text));
-        await RecordsKit.RunsAsync("d208two", text, "2 202\n", cancellationToken).ConfigureAwait(false);
     }
 
     [Test]

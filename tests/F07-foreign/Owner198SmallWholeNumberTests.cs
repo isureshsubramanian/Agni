@@ -17,18 +17,28 @@ internal static class Owner198SmallWholeNumberTests
         await BindingKit.SameEverywhereAsync("owner198-sign", single, "-1 0 1\n", 0, null, cancellationToken).ConfigureAwait(false);
     }
 
-    [Test]
-    private static async Task D188_a_small_whole_number_result_of_an_int_parameter_method_is_accepted(CancellationToken cancellationToken)
-    {
-        string text = "foreign \"System.Math\" {\n    fn Sign(n: Int) -> Int\n}\n\nfn main() {\n    print(\"{Sign(-9000000000)} {Sign(0)} {Sign(5)}\")\n}\n";
-        await BindingKit.SameEverywhereAsync("owner198-sign-int", text, "-1 0 1\n", 0, null, cancellationToken).ConfigureAwait(false);
-    }
-
     [Test(Smoke = true)]
-    private static async Task D188_a_small_whole_number_parameter_takes_an_int(CancellationToken cancellationToken)
+    private static async Task D188_small_whole_numbers_cross_the_foreign_boundary_as_ints(CancellationToken cancellationToken)
     {
-        string text = "foreign \"System.Char\" {\n    fn ConvertFromUtf32(code: Int) -> Text\n}\n\nfn main() {\n    let a = ConvertFromUtf32(65)\n    let b = ConvertFromUtf32(97)\n    print(\"{a}{b}\")\n}\n";
-        await BindingKit.SameEverywhereAsync("owner198-utf32", text, "Aa\n", 0, null, cancellationToken).ConfigureAwait(false);
+        (string Label, string Source, string Output)[] rows =
+        [
+            ("owner198-sign-int",
+                "foreign \"System.Math\" {\n    fn Sign(n: Int) -> Int\n}\n\nfn main() {\n    print(\"{Sign(-9000000000)} {Sign(0)} {Sign(5)}\")\n}\n",
+                "-1 0 1\n"),
+            ("owner198-utf32",
+                "foreign \"System.Char\" {\n    fn ConvertFromUtf32(code: Int) -> Text\n}\n\nfn main() {\n    let a = ConvertFromUtf32(65)\n    let b = ConvertFromUtf32(97)\n    print(\"{a}{b}\")\n}\n",
+                "Aa\n"),
+            ("owner198-compare",
+                "foreign \"System.String\" {\n    fn CompareOrdinal(a: Text, b: Text) -> Int\n}\n\nfn main() {\n    let same = CompareOrdinal(\"a\", \"a\")\n    let less = CompareOrdinal(\"a\", \"b\") < 0\n    print(\"{same} {less}\")\n}\n",
+                "0 true\n"),
+            ("owner198-compare-plain",
+                "foreign \"System.String\" {\n    fn Compare(a: Text, b: Text) -> Int\n}\n\nfn main() {\n    let r = Compare(\"a\", \"a\")\n    print(\"{r}\")\n}\n",
+                "0\n"),
+        ];
+        foreach (var row in rows)
+        {
+            await BindingKit.SameEverywhereAsync(row.Label, row.Source, row.Output, 0, null, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     [Test(Smoke = true)]
@@ -72,14 +82,5 @@ internal static class Owner198SmallWholeNumberTests
         CheckedFile file = await BindingKit.AcceptedAsync(text, cancellationToken).ConfigureAwait(false);
         CoreForeignTarget target = CoreForeignTargets.Of(CoreLowering.Lower(file)).Single();
         Check.Equal("System.Char.ConvertFromUtf32(Int32) -> Text", target.Key);
-    }
-
-    [Test]
-    private static async Task D188_string_compare_gives_a_small_number_as_int(CancellationToken cancellationToken)
-    {
-        string text = "foreign \"System.String\" {\n    fn CompareOrdinal(a: Text, b: Text) -> Int\n}\n\nfn main() {\n    let same = CompareOrdinal(\"a\", \"a\")\n    let less = CompareOrdinal(\"a\", \"b\") < 0\n    print(\"{same} {less}\")\n}\n";
-        await BindingKit.SameEverywhereAsync("owner198-compare", text, "0 true\n", 0, null, cancellationToken).ConfigureAwait(false);
-        string plain = "foreign \"System.String\" {\n    fn Compare(a: Text, b: Text) -> Int\n}\n\nfn main() {\n    let r = Compare(\"a\", \"a\")\n    print(\"{r}\")\n}\n";
-        await BindingKit.SameEverywhereAsync("owner198-compare-plain", plain, "0\n", 0, null, cancellationToken).ConfigureAwait(false);
     }
 }

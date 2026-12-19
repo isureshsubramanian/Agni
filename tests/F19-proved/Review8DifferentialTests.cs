@@ -46,7 +46,7 @@ internal static partial class Review8DifferentialTests
         ("-4_611_686_018_427_387_904", "4_611_686_018_427_387_903"),
     ];
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Every_proved_safe_operation_never_stops_on_edge_inputs(CancellationToken cancellationToken)
     {
         var random = new Random(8);

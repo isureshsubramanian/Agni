@@ -16,26 +16,31 @@ internal static class ReferenceFolderTests
     }
 
     [Test]
-    private static Task Unknown_target_version_is_a_plain_words_problem(CancellationToken cancellationToken)
+    private static Task Unavailable_or_malformed_targets_are_refused(CancellationToken cancellationToken)
     {
-        ReferenceFolderResult result = ReferenceFolders.Locate(ReferencePack.DotnetRoot, "net99.0");
-        Check.True(!result.Found, "net99.0 should not be found");
-        Check.Contains("No reference libraries for net99.0 were found", result.Problem!);
-        Check.Contains(ReferencePack.Target, result.Problem!);
-        Check.Equal((12, 0), ReferenceFolders.ParseTarget("net12.0"));
-        return Task.CompletedTask;
-    }
-
-    [Test]
-    private static Task Malformed_target_names_are_refused(CancellationToken cancellationToken)
-    {
-        foreach (string target in new[] { "net11", "netcoreapp3.1", "net4.8", "NET11.0", "net11.0x", "net.0" })
+        (string Target, string Problem, string? AvailableTarget)[] rows =
+        [
+            ("net99.0", "No reference libraries for net99.0 were found", ReferencePack.Target),
+            ("net11", "'net11' is not a target name", null),
+            ("netcoreapp3.1", "'netcoreapp3.1' is not a target name", null),
+            ("net4.8", "'net4.8' is not a target name", null),
+            ("NET11.0", "'NET11.0' is not a target name", null),
+            ("net11.0x", "'net11.0x' is not a target name", null),
+            ("net.0", "'net.0' is not a target name", null),
+        ];
+        foreach (var row in rows)
         {
-            ReferenceFolderResult result = ReferenceFolders.Locate(ReferencePack.DotnetRoot, target);
-            Check.True(!result.Found, $"'{target}' should be refused");
-            Check.Contains($"'{target}' is not a target name", result.Problem!);
+            cancellationToken.ThrowIfCancellationRequested();
+            ReferenceFolderResult result = ReferenceFolders.Locate(ReferencePack.DotnetRoot, row.Target);
+            Check.True(!result.Found, $"'{row.Target}' should be refused");
+            Check.True(result.Problem?.Contains(row.Problem, StringComparison.Ordinal) == true, $"{row.Target}: {result.Problem}");
+            if (row.AvailableTarget is string available)
+            {
+                Check.True(result.Problem?.Contains(available, StringComparison.Ordinal) == true, $"{row.Target}: expected available target {available} in {result.Problem}");
+            }
         }
 
+        Check.Equal((12, 0), ReferenceFolders.ParseTarget("net12.0"), "net12.0 parses as a valid target");
         return Task.CompletedTask;
     }
 

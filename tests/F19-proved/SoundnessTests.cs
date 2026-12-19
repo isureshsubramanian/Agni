@@ -8,7 +8,7 @@ namespace Agni.Tests.Proved;
 
 internal static class SoundnessTests
 {
-    [Test]
+    [Test(FullGate = true)]
     private static async Task No_promise_that_a_real_input_breaks_is_ever_proved(CancellationToken cancellationToken)
     {
         var random = new Random(19);

@@ -12,79 +12,110 @@ internal static class CodeGenOutputTests
     private const string MappedSource =
         "fn main() {\n    let a = 40\n    var b = a + 2\n    if b > 10 {\n        print(\"big {b}\")\n    }\n    b += 1\n}\n";
 
-    [Test(Smoke = true)]
-    private static async Task Debug_file_maps_each_statement_to_its_agni_line(CancellationToken cancellationToken)
-    {
-        using CodeGenKit kit = CodeGenKit.Open("pdbmap");
-        ProgramFiles files = await kit.CompileOrFailAsync(MappedSource, "pdbmap.agni", cancellationToken).ConfigureAwait(false);
-        (string document, int[] lines, string[] locals) = ReadDebugInfo(files, "main");
-        Check.True(Path.IsPathFullyQualified(document), "the debug file records the full path (D-171); got " + document);
-        Check.Equal(Path.GetFullPath("pdbmap.agni"), document, "the source document named in the debug file");
-        Check.SameItems([2, 3, 4, 5, 7, 8], lines, "lines with a sequence point in main");
-        Check.SameItems(["a", "b"], locals, "local names in the debug file");
-    }
-
     [Test]
-    private static async Task Debug_file_maps_loops_and_functions(CancellationToken cancellationToken)
+    private static async Task Compiler_output_and_debug_information(CancellationToken cancellationToken)
     {
-        const string source = "fn twice(n: Int) -> Int {\n    return n * 2\n}\n\nfn main() {\n    var total = 0\n    for i in 0..3 {\n        total += twice(i)\n    }\n    print(\"{total}\")\n}\n";
-        using CodeGenKit kit = CodeGenKit.Open("pdbloop");
-        ProgramFiles files = await kit.CompileOrFailAsync(source, "pdbloop.agni", cancellationToken).ConfigureAwait(false);
-        (_, int[] twiceLines, _) = ReadDebugInfo(files, "twice");
-        Check.SameItems([2], twiceLines, "lines in twice");
-        (_, int[] mainLines, string[] locals) = ReadDebugInfo(files, "main");
-        foreach (int line in new[] { 6, 7, 8, 10, 11 })
-        {
-            Check.True(mainLines.Contains(line), "main should have a sequence point on line " + line + "; it has " + string.Join(",", mainLines));
-        }
+        (string Label, string Input, Func<string, CancellationToken, Task> Verify)[] fixtures =
+        [
+            (
+                "Debug file maps loops and functions",
+                "pdbloop",
+                static async (input, cancellationToken) =>
+                {
+                    const string source = "fn twice(n: Int) -> Int {\n    return n * 2\n}\n\nfn main() {\n    var total = 0\n    for i in 0..3 {\n        total += twice(i)\n    }\n    print(\"{total}\")\n}\n";
+                    using CodeGenKit kit = CodeGenKit.Open(input);
+                    ProgramFiles files = await kit.CompileOrFailAsync(source, "pdbloop.agni", cancellationToken).ConfigureAwait(false);
+                    (_, int[] twiceLines, _) = ReadDebugInfo(files, "twice");
+                    Check.SameItems([2], twiceLines, "lines in twice");
+                    (_, int[] mainLines, string[] locals) = ReadDebugInfo(files, "main");
+                    foreach (int line in new[] { 6, 7, 8, 10, 11 })
+                    {
+                        Check.True(mainLines.Contains(line), "main should have a sequence point on line " + line + "; it has " + string.Join(",", mainLines));
+                    }
 
-        Check.True(locals.Contains("total") && locals.Contains("i"), "locals total and i are named; got " + string.Join(",", locals));
-        ProcessResult run = await kit.RunAsync(files, cancellationToken).ConfigureAwait(false);
-        Check.Equal("6\n", run.Output, "what the program printed");
+                    Check.True(locals.Contains("total") && locals.Contains("i"), "locals total and i are named; got " + string.Join(",", locals));
+                    ProcessResult run = await kit.RunAsync(files, cancellationToken).ConfigureAwait(false);
+                    Check.Equal("6\n", run.Output, "what the program printed");
+                }),
+            (
+                "Unknown name is returned and nothing is written",
+                "unknown",
+                static async (input, cancellationToken) =>
+                {
+                    using CodeGenKit kit = CodeGenKit.Open(input);
+                    CompileResult result = await kit.CompileAsync("fn main() {\n    print(\"{totl}\")\n}\n", "unknown.agni", cancellationToken).ConfigureAwait(false);
+                    Check.True(!result.Succeeded, "a program with an unknown name must not compile");
+                    Check.True(result.Diagnostics.Any(static d => d.Code == DiagnosticCodes.UnknownName.Code),
+                        "an unknown name is reported; got " + string.Join(",", result.Diagnostics.Select(static d => d.Code)));
+                    Check.True(!Directory.Exists(kit.OutputFolder), "nothing is written for a program with errors");
+                }),
+            (
+                "Program without main is refused",
+                "nomain",
+                static async (input, cancellationToken) =>
+                {
+                    using CodeGenKit kit = CodeGenKit.Open(input);
+                    CompileResult result = await kit.CompileAsync("fn helper() -> Int {\n    return 1\n}\n", "nomain.agni", cancellationToken).ConfigureAwait(false);
+                    Check.True(!result.Succeeded, "a program without main must not be written");
+                    Check.True(result.Problems.Count + result.Diagnostics.Count(static d => d.Severity == Severity.Error) > 0, "the missing main is reported");
+                    Check.True(!Directory.Exists(kit.OutputFolder), "nothing is written without main");
+                }),
+            (
+                "Written files sit together with the runtime library",
+                "files",
+                static async (input, cancellationToken) =>
+                {
+                    using CodeGenKit kit = CodeGenKit.Open(input);
+                    CompileResult result = await kit.CompileAsync("fn main() {\n    print(\"x\")\n}\n", "files.agni", cancellationToken).ConfigureAwait(false);
+                    Check.True(result.Succeeded, string.Join(" ", result.Problems));
+                    foreach (string name in new[] { "files.dll", "files.pdb", "files.runtimeconfig.json", AgniCompiler.RuntimeLibraryName })
+                    {
+                        Check.True(File.Exists(Path.Combine(kit.OutputFolder, name)), name + " is written");
+                    }
+                }),
+        ];
+        await FunctionRows.RunAsync(
+            fixtures,
+            static row => row.Label,
+            static (row, token) => row.Verify(row.Input, token),
+            cancellationToken).ConfigureAwait(false);
     }
 
-    [Test(Smoke = true)]
-    private static async Task Type_error_is_returned_and_nothing_is_written(CancellationToken cancellationToken)
+    internal static async Task CheckSmokeRowsAsync(CancellationToken cancellationToken)
     {
-        using CodeGenKit kit = CodeGenKit.Open("typeerror");
-        CompileResult result = await kit.CompileAsync("fn main() {\n    let x: Int = \"no\"\n}\n", "typeerror.agni", cancellationToken).ConfigureAwait(false);
-        Check.True(!result.Succeeded, "a program with a type error must not compile");
-        Check.True(result.Diagnostics.Any(static d => d.Severity == Severity.Error && d.Code == DiagnosticCodes.TypeMismatch.Code),
-            "a type mismatch is reported; got " + string.Join(",", result.Diagnostics.Select(static d => d.Code)));
-        Check.True(!Directory.Exists(kit.OutputFolder), "nothing is written for a program with errors");
-    }
-
-    [Test]
-    private static async Task Unknown_name_is_returned_and_nothing_is_written(CancellationToken cancellationToken)
-    {
-        using CodeGenKit kit = CodeGenKit.Open("unknown");
-        CompileResult result = await kit.CompileAsync("fn main() {\n    print(\"{totl}\")\n}\n", "unknown.agni", cancellationToken).ConfigureAwait(false);
-        Check.True(!result.Succeeded, "a program with an unknown name must not compile");
-        Check.True(result.Diagnostics.Any(static d => d.Code == DiagnosticCodes.UnknownName.Code),
-            "an unknown name is reported; got " + string.Join(",", result.Diagnostics.Select(static d => d.Code)));
-        Check.True(!Directory.Exists(kit.OutputFolder), "nothing is written for a program with errors");
-    }
-
-    [Test]
-    private static async Task Program_without_main_is_refused(CancellationToken cancellationToken)
-    {
-        using CodeGenKit kit = CodeGenKit.Open("nomain");
-        CompileResult result = await kit.CompileAsync("fn helper() -> Int {\n    return 1\n}\n", "nomain.agni", cancellationToken).ConfigureAwait(false);
-        Check.True(!result.Succeeded, "a program without main must not be written");
-        Check.True(result.Problems.Count + result.Diagnostics.Count(static d => d.Severity == Severity.Error) > 0, "the missing main is reported");
-        Check.True(!Directory.Exists(kit.OutputFolder), "nothing is written without main");
-    }
-
-    [Test]
-    private static async Task Written_files_sit_together_with_the_runtime_library(CancellationToken cancellationToken)
-    {
-        using CodeGenKit kit = CodeGenKit.Open("files");
-        CompileResult result = await kit.CompileAsync("fn main() {\n    print(\"x\")\n}\n", "files.agni", cancellationToken).ConfigureAwait(false);
-        Check.True(result.Succeeded, string.Join(" ", result.Problems));
-        foreach (string name in new[] { "files.dll", "files.pdb", "files.runtimeconfig.json", AgniCompiler.RuntimeLibraryName })
-        {
-            Check.True(File.Exists(Path.Combine(kit.OutputFolder, name)), name + " is written");
-        }
+        (string Label, string Input, Func<string, CancellationToken, Task> Verify)[] fixtures =
+        [
+            (
+                "Debug file maps each statement to its agni line",
+                "pdbmap",
+                static async (input, cancellationToken) =>
+                {
+                    using CodeGenKit kit = CodeGenKit.Open(input);
+                    ProgramFiles files = await kit.CompileOrFailAsync(MappedSource, "pdbmap.agni", cancellationToken).ConfigureAwait(false);
+                    (string document, int[] lines, string[] locals) = ReadDebugInfo(files, "main");
+                    Check.True(Path.IsPathFullyQualified(document), "the debug file records the full path (D-171); got " + document);
+                    Check.Equal(Path.GetFullPath("pdbmap.agni"), document, "the source document named in the debug file");
+                    Check.SameItems([2, 3, 4, 5, 7, 8], lines, "lines with a sequence point in main");
+                    Check.SameItems(["a", "b"], locals, "local names in the debug file");
+                }),
+            (
+                "Type error is returned and nothing is written",
+                "typeerror",
+                static async (input, cancellationToken) =>
+                {
+                    using CodeGenKit kit = CodeGenKit.Open(input);
+                    CompileResult result = await kit.CompileAsync("fn main() {\n    let x: Int = \"no\"\n}\n", "typeerror.agni", cancellationToken).ConfigureAwait(false);
+                    Check.True(!result.Succeeded, "a program with a type error must not compile");
+                    Check.True(result.Diagnostics.Any(static d => d.Severity == Severity.Error && d.Code == DiagnosticCodes.TypeMismatch.Code),
+                        "a type mismatch is reported; got " + string.Join(",", result.Diagnostics.Select(static d => d.Code)));
+                    Check.True(!Directory.Exists(kit.OutputFolder), "nothing is written for a program with errors");
+                }),
+        ];
+        await FunctionRows.RunAsync(
+            fixtures,
+            static row => row.Label,
+            static (row, token) => row.Verify(row.Input, token),
+            cancellationToken).ConfigureAwait(false);
     }
 
     private static (string Document, int[] Lines, string[] Locals) ReadDebugInfo(ProgramFiles files, string methodName)
