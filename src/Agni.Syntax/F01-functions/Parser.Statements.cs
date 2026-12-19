@@ -27,6 +27,17 @@ public sealed partial class Parser
 
         SyntaxToken open = Expect(TokenKind.OpenBrace);
         var children = new List<SyntaxElement> { open };
+        OwnStatement(() =>
+        {
+            _statementBroken = open.IsMissing;
+            ParseStatementsUntilClose(children, open);
+        });
+        LeaveNesting();
+        return new SyntaxNode(SyntaxKind.Block, children);
+    }
+
+    private void ParseStatementsUntilClose(List<SyntaxElement> children, SyntaxToken open)
+    {
         while (true)
         {
             if (Kind == TokenKind.CloseBrace)
@@ -47,12 +58,12 @@ public sealed partial class Parser
                 continue;
             }
 
-            children.Add(ParseStatement());
-            EndStatement(children);
+            OwnStatement(() =>
+            {
+                children.Add(ParseStatement());
+                EndStatement(children);
+            });
         }
-
-        LeaveNesting();
-        return new SyntaxNode(SyntaxKind.Block, children);
     }
 
     private void EndStatement(List<SyntaxElement> into)
@@ -64,7 +75,7 @@ public sealed partial class Parser
 
         if (IsStatementStart(Kind))
         {
-            if (_lastErrorTokenIndex == _position)
+            if (_lastErrorTokenIndex == _position || NextTokenOnNewLine())
             {
                 return;
             }

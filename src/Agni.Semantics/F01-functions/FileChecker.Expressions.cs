@@ -33,7 +33,10 @@ internal sealed partial class FileChecker
         return type;
     }
 
-    private AgniType CheckExpression(SyntaxNode expression) => Record(expression, Compute(expression));
+    private AgniType CheckExpression(SyntaxNode expression) =>
+        Record(expression, IsBroken(expression) ? AgniType.Error : Compute(expression));
+
+    private bool IsBroken(SyntaxNode expression) => expression.Kind != SyntaxKind.IfExpression && _broken.Contains(expression);
 
     private AgniType Compute(SyntaxNode expression)
     {
@@ -525,6 +528,12 @@ internal sealed partial class FileChecker
         }
 
         _symbols[call] = function;
+        if (_brokenBindings.Contains(function))
+        {
+            CheckArgumentsQuietly(arguments);
+            return AgniType.Error;
+        }
+
         CheckArguments(call, function, arguments, argumentList);
         return function.ReturnType;
     }

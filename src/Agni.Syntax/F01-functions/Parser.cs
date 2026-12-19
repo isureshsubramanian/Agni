@@ -17,6 +17,7 @@ public sealed partial class Parser
     private int _lastErrorTokenIndex = -1;
     private int _useInsertAt;
     private bool _movedUseLine;
+    private bool _statementBroken;
 
     private Parser(SourceFile file, IReadOnlyList<Token> tokens)
     {
@@ -78,6 +79,11 @@ public sealed partial class Parser
         }
 
         _position++;
+        if (token.IsMalformed || token.Kind == TokenKind.Unknown)
+        {
+            _statementBroken = true;
+        }
+
         if (!token.IsSynthetic)
         {
             _lastRealEnd = token.Span.End;
@@ -168,6 +174,12 @@ public sealed partial class Parser
         SuggestedFix? fix = null)
     {
         _lastErrorTokenIndex = _position;
+        if (_statementBroken)
+        {
+            return;
+        }
+
+        _statementBroken = true;
         _diagnostics.Add(new Diagnostic(
             code.Code,
             Severity.Error,
@@ -176,6 +188,27 @@ public sealed partial class Parser
             related,
             fix is null ? null : [fix]));
     }
+
+    private T OwnStatement<T>(Func<T> parse)
+    {
+        bool outer = _statementBroken;
+        _statementBroken = false;
+        try
+        {
+            return parse();
+        }
+        finally
+        {
+            _statementBroken = outer;
+        }
+    }
+
+    private void OwnStatement(Action parse) =>
+        OwnStatement(() =>
+        {
+            parse();
+            return true;
+        });
 
     private void ReportNotYetSupported(SyntaxToken keyword, string what) =>
         Report(

@@ -276,7 +276,15 @@ internal sealed partial class FileChecker
         SyntaxNode? value = TreeReader.FirstExpression(statement);
         bool ignored = kind == SymbolKind.LetValue && (nameToken is null || nameToken.IsMissing)
             && TreeReader.FirstTokenOf(statement, TokenKind.Underscore) is not null;
-        AgniType valueType = value is null ? AgniType.Error : ignored ? CheckValueOrNothing(value) : CheckValue(value);
+        bool broken = _broken.Contains(statement);
+        AgniType valueType = value is null ? AgniType.Error
+            : broken ? CheckBrokenValue(value)
+            : ignored ? CheckValueOrNothing(value) : CheckValue(value);
+        if (broken)
+        {
+            declared = AgniType.Error;
+        }
+
         if (ignored && value is not null && valueType.Kind == TypeKind.Nothing)
         {
             ReportNothingIgnored(statement, value);
@@ -288,7 +296,7 @@ internal sealed partial class FileChecker
             ExpectType(declared, valueType, value, $"'{(nameToken is null ? "this value" : TextOf(nameToken))}' is declared as {declared}");
         }
 
-        if (kind != SymbolKind.LetValue && TreeReader.FirstTokenOf(statement, TokenKind.Underscore) is { } underscore)
+        if (!broken && kind != SymbolKind.LetValue && TreeReader.FirstTokenOf(statement, TokenKind.Underscore) is { } underscore)
         {
             ReportUnderscoreAsVariable(underscore, TreeReader.FirstTokenOf(statement, TokenKind.VarKeyword));
         }
@@ -298,16 +306,29 @@ internal sealed partial class FileChecker
             return;
         }
 
-        CheckNameStyle(
-            nameToken,
-            kind == SymbolKind.LetValue ? "a 'let' value" : "a 'var' variable",
-            _currentBlock ?? statement,
-            statement.Span.Start,
-            safeToRename: true);
+        if (!broken)
+        {
+            CheckNameStyle(
+                nameToken,
+                kind == SymbolKind.LetValue ? "a 'let' value" : "a 'var' variable",
+                _currentBlock ?? statement,
+                statement.Span.Start,
+                safeToRename: true);
+        }
 
         var symbol = new LocalSymbol(TextOf(nameToken), kind, declared ?? valueType, statement, nameToken.Span);
         _symbols[statement] = symbol;
         DeclareLocal(symbol);
+    }
+
+    private AgniType CheckBrokenValue(SyntaxNode value)
+    {
+        if (value.Kind == SyntaxKind.IfExpression)
+        {
+            CheckValueOrNothing(value);
+        }
+
+        return Record(value, AgniType.Error);
     }
 
     private void CheckAssignment(SyntaxNode statement)
@@ -318,6 +339,16 @@ internal sealed partial class FileChecker
         SyntaxNode? value = statement.ChildNodes().Skip(1).FirstOrDefault(n => TreeReader.IsExpression(n.Kind));
         if (target is null || op is null)
         {
+            return;
+        }
+
+        if (_broken.Contains(statement))
+        {
+            if (value is not null)
+            {
+                CheckBrokenValue(value);
+            }
+
             return;
         }
 
@@ -516,7 +547,11 @@ internal sealed partial class FileChecker
         SyntaxToken? nameToken = TreeReader.NameToken(statement);
         SyntaxNode? source = TreeReader.FirstExpression(statement);
         AgniType itemType = AgniType.Error;
-        if (source is not null)
+        if (source is not null && IsBroken(source))
+        {
+            CheckExpression(source);
+        }
+        else if (source is not null)
         {
             SyntaxNode range = TreeReader.Unwrap(source);
             if (range.Kind == SyntaxKind.BinaryExpression && TreeReader.OperatorToken(range) is { Kind: TokenKind.DotDot })

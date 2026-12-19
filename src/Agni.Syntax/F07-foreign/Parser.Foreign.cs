@@ -22,7 +22,7 @@ public sealed partial class Parser
             return new SyntaxNode(SyntaxKind.ForeignDeclaration, children);
         }
 
-        children.Add(ParseForeignBody());
+        children.Add(OwnStatement(ParseForeignBody));
         return new SyntaxNode(SyntaxKind.ForeignDeclaration, children);
     }
 
@@ -72,15 +72,17 @@ public sealed partial class Parser
             if (Kind is TokenKind.FnKeyword or TokenKind.AsyncKeyword
                 || (Kind is TokenKind.PubKeyword or TokenKind.MutKeyword && PeekKind(1) is TokenKind.FnKeyword or TokenKind.AsyncKeyword))
             {
-                children.Add(ParseBindingHeader());
-                ReportSecondDeclarationOnLine();
-                if (!AtEndOfStatement && !IsItemStart())
+                OwnStatement(() =>
                 {
-                    children.Add(SkipRestOfLine(
-                        DiagnosticCodes.ForeignOnlyFunctionLines,
-                        $"A binding ends at the end of its line; found {DescribeCurrent()}."));
-                }
-
+                    children.Add(ParseBindingHeader());
+                    ReportSecondDeclarationOnLine();
+                    if (!AtEndOfStatement && !IsItemStart())
+                    {
+                        children.Add(SkipRestOfLine(
+                            DiagnosticCodes.ForeignOnlyFunctionLines,
+                            $"A binding ends at the end of its line; found {DescribeCurrent()}."));
+                    }
+                });
                 continue;
             }
 
@@ -90,9 +92,9 @@ public sealed partial class Parser
                 break;
             }
 
-            children.Add(SkipRestOfLine(
+            children.Add(OwnStatement(() => SkipRestOfLine(
                 DiagnosticCodes.ForeignOnlyFunctionLines,
-                $"Only 'fn' lines that bind a .NET method stand inside a 'foreign' block; found {DescribeCurrent()}."));
+                $"Only 'fn' lines that bind a .NET method stand inside a 'foreign' block; found {DescribeCurrent()}.")));
         }
 
         return new SyntaxNode(SyntaxKind.Block, children);

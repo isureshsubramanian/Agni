@@ -83,12 +83,24 @@ public sealed partial class Parser
                 children.Add(Take());
             }
 
+            if (_statementBroken && NextTokenOnNewLine())
+            {
+                children.Add(new SyntaxNode(SyntaxKind.NameExpression, [SyntaxToken.Missing(TokenKind.Name, MissingPosition())]));
+                return new SyntaxNode(SyntaxKind.BinaryExpression, children);
+            }
+
             children.Add(ParseBinary(level + 1));
             left = new SyntaxNode(SyntaxKind.BinaryExpression, children);
             chained = true;
         }
 
         return left;
+    }
+
+    private bool NextTokenOnNewLine()
+    {
+        int from = Math.Min(_lastRealEnd, Current.Span.Start);
+        return Kind != TokenKind.NewLine && _file.Text.AsSpan(from, Current.Span.Start - from).IndexOfAny('\n', '\r') >= 0;
     }
 
     private SuggestedFix? SplitComparisonFix(SyntaxElement left, SyntaxToken op)

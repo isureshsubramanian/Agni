@@ -291,11 +291,15 @@ internal sealed partial class TokenScanner
                 _kind = continuesText ? TokenKind.TextEnd : TokenKind.TextLiteral;
                 _marks |= TokenMarks.Malformed;
                 _decodedText = _textValue.ToString();
-                Report(
-                    DiagnosticCodes.TextNotClosed,
-                    TextSpan.FromBounds(textStart, _pos),
-                    "This text has no closing double quote before the end of the line.",
-                    Fix("Add the closing double quote", new TextSpan(_pos, 0), "\"", machineSafe: _holes.Count == 0));
+                if (_holes.Count == 0)
+                {
+                    Report(
+                        DiagnosticCodes.TextNotClosed,
+                        TextSpan.FromBounds(textStart, _pos),
+                        "This text has no closing double quote before the end of the line.",
+                        Fix("Add the closing double quote", new TextSpan(_pos, 0), "\"", machineSafe: true));
+                }
+
                 return;
             }
 

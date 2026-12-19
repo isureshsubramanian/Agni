@@ -11,6 +11,7 @@ internal sealed partial class FileChecker
     private const string ForeignErrorName = "ForeignError";
 
     private readonly List<ForeignBinding> _bindings = [];
+    private readonly HashSet<FunctionSymbol> _brokenBindings = new(ReferenceEqualityComparer.Instance);
 
     internal ReferenceSet? References { get; init; }
 
@@ -105,6 +106,15 @@ internal sealed partial class FileChecker
                 returnTypeNode.Span,
                 $"This binding gives back '{_tree.TextOf(returnTypeNode.ChildNode(SyntaxKind.TypeReference) ?? returnTypeNode)}'. Failure values ('Result') and absent values ('?') arrive with F10 (absent values and errors as values), so this binding is not yet supported in this version of the compiler"
                 + (compared ? "; it does match the .NET method." : "."));
+        }
+
+        if (name.Length > 0 && typeName is null)
+        {
+            var unusable = new FunctionSymbol(name, parameters, AgniType.Error, isPublic: false, header, nameToken!.Span);
+            _symbols[header] = unusable;
+            _brokenBindings.Add(unusable);
+            _fileScope.TryDeclare(unusable);
+            return;
         }
 
         if (name.Length == 0 || typeName is null)

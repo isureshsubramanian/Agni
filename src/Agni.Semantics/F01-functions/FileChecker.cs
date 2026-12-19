@@ -19,6 +19,7 @@ internal sealed partial class FileChecker
     private readonly Scope _fileScope = new(ScopeKind.File, null);
     private readonly HashSet<string> _unsupportedTypeNames = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TestSymbol> _testsByTitle = new(StringComparer.Ordinal);
+    private readonly HashSet<SyntaxNode> _broken;
 
     private Scope _scope;
     private BodyContext? _body;
@@ -28,6 +29,7 @@ internal sealed partial class FileChecker
         _tree = tree;
         _file = tree.File;
         _scope = _fileScope;
+        _broken = BrokenSyntax.Find(tree);
         foreach (FunctionSymbol builtIn in BuiltIns.Functions)
         {
             _fileScope.TryDeclare(builtIn);

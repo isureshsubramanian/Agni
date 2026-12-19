@@ -21,25 +21,32 @@ public sealed partial class Parser
             }
             else if (Kind == TokenKind.UseKeyword)
             {
-                children.Add(ParseUseLine(seenItem));
-                if (!seenItem)
+                bool before = !seenItem;
+                OwnStatement(() =>
                 {
-                    _useInsertAt = AfterLine(_lastRealEnd);
-                }
+                    children.Add(ParseUseLine(!before));
+                    if (before)
+                    {
+                        _useInsertAt = AfterLine(_lastRealEnd);
+                    }
 
-                ReportSecondDeclarationOnLine();
+                    ReportSecondDeclarationOnLine();
+                });
             }
             else if (IsItemStart())
             {
-                children.Add(ParseItem());
+                OwnStatement(() =>
+                {
+                    children.Add(ParseItem());
+                    ReportSecondDeclarationOnLine();
+                });
                 seenItem = true;
-                ReportSecondDeclarationOnLine();
             }
             else
             {
-                children.Add(SkipRestOfLine(
+                children.Add(OwnStatement(() => SkipRestOfLine(
                     DiagnosticCodes.ExpectedItem,
-                    $"Expected a declaration such as 'fn' or 'test' here; found {DescribeCurrent()}."));
+                    $"Expected a declaration such as 'fn' or 'test' here; found {DescribeCurrent()}.")));
             }
         }
 
@@ -249,12 +256,13 @@ public sealed partial class Parser
         return new SyntaxNode(SyntaxKind.FunctionDeclaration, children);
     }
 
-    private SyntaxNode ParsePromise(string what)
-    {
-        SyntaxToken keyword = Take();
-        ReportNotYetSupported(keyword, what);
-        return new SyntaxNode(SyntaxKind.NotYetSupported, [keyword, ParseExpression()]);
-    }
+    private SyntaxNode ParsePromise(string what) =>
+        OwnStatement(() =>
+        {
+            SyntaxToken keyword = Take();
+            ReportNotYetSupported(keyword, what);
+            return new SyntaxNode(SyntaxKind.NotYetSupported, [keyword, ParseExpression()]);
+        });
 
     private SyntaxNode ParseGenericParameters()
     {
