@@ -48,9 +48,16 @@ internal sealed class LinearForm
         return builder.ToString();
     }
 
-    public static LinearForm? Of(Term term, Dictionary<string, Term> atoms)
+    public static LinearForm? Of(Term term, Dictionary<string, Term> atoms, IReadOnlySet<string>? products)
     {
         var form = new LinearForm();
+        if (Logic.IsProduct(term) && (products is null || products.Contains(term.Text)))
+        {
+            atoms.TryAdd(term.Text, term);
+            form.Coefficients.Add(term.Text, BigInteger.One);
+            return form;
+        }
+
         switch (term.Kind)
         {
             case TermKind.Number:
@@ -62,8 +69,8 @@ internal sealed class LinearForm
                 return form;
             case TermKind.Add or TermKind.Subtract:
             {
-                LinearForm? left = Of(term.Args[0], atoms);
-                LinearForm? right = Of(term.Args[1], atoms);
+                LinearForm? left = Of(term.Args[0], atoms, products);
+                LinearForm? right = Of(term.Args[1], atoms, products);
                 if (left is null || right is null)
                 {
                     return null;
@@ -75,8 +82,8 @@ internal sealed class LinearForm
 
             case TermKind.Multiply:
             {
-                LinearForm? left = Of(term.Args[0], atoms);
-                LinearForm? right = Of(term.Args[1], atoms);
+                LinearForm? left = Of(term.Args[0], atoms, products);
+                LinearForm? right = Of(term.Args[1], atoms, products);
                 if (left is null || right is null || (left.HasAtoms && right.HasAtoms))
                 {
                     return null;
@@ -90,7 +97,7 @@ internal sealed class LinearForm
         }
     }
 
-    public static (LinearForm Form, bool Equality)? Literal(Formula fact, Dictionary<string, Term> atoms)
+    public static (LinearForm Form, bool Equality)? Literal(Formula fact, Dictionary<string, Term> atoms, IReadOnlySet<string>? products)
     {
         bool negated = fact.Kind == FormulaKind.Not;
         Formula atom = negated ? fact.A : fact;
@@ -99,8 +106,8 @@ internal sealed class LinearForm
             return null;
         }
 
-        LinearForm? left = Of(negated ? atom.Right : atom.Left, atoms);
-        LinearForm? right = Of(negated ? atom.Left : atom.Right, atoms);
+        LinearForm? left = Of(negated ? atom.Right : atom.Left, atoms, products);
+        LinearForm? right = Of(negated ? atom.Left : atom.Right, atoms, products);
         if (left is null || right is null)
         {
             return null;
@@ -151,19 +158,71 @@ internal sealed class Elimination
 
     private readonly CertificateWriter writer;
 
+    private const string Target = "#target";
+
     private readonly Dictionary<string, Term> atoms = new(StringComparer.Ordinal);
 
-    public Elimination(CertificateWriter writer)
+    private readonly IReadOnlySet<string> products;
+
+    public Elimination(CertificateWriter writer, IReadOnlySet<string> products)
     {
         this.writer = writer;
+        this.products = products;
     }
 
     public int? Refute(IEnumerable<(int Step, Formula Fact)> literals)
     {
+        List<Constraint> current = Constraints(literals);
+        return Eliminate(current, null) is { } found && found.Find(static c => c.IsContradiction) is { } contradiction ? EmitFalse(contradiction) : null;
+    }
+
+    public (BigInteger? Low, BigInteger? High) Range(IEnumerable<(int Step, Formula Fact)> literals, Term term)
+    {
+        if (LinearForm.Of(term, atoms, products) is not { } form)
+        {
+            return (null, null);
+        }
+
+        List<Constraint> current = Constraints(literals);
+        LinearForm above = form.Scaled(BigInteger.One);
+        above.Coefficients.Add(Target, BigInteger.MinusOne);
+        current.Add(new Constraint(above, 0, BigInteger.One));
+        current.Add(new Constraint(above.Scaled(BigInteger.MinusOne), 0, BigInteger.MinusOne));
+        if (Eliminate(current, Target) is not { } left || left.Exists(static c => c.IsContradiction))
+        {
+            return (null, null);
+        }
+
+        BigInteger? low = null;
+        BigInteger? high = null;
+        foreach (Constraint constraint in left)
+        {
+            if (constraint.Form.Coefficients.Count != 1 || !constraint.Form.Coefficients.TryGetValue(Target, out BigInteger c))
+            {
+                continue;
+            }
+
+            if (c.Sign > 0)
+            {
+                BigInteger bound = FloorDivide(-constraint.Form.Constant, c);
+                high = high is { } h && h <= bound ? h : bound;
+            }
+            else
+            {
+                BigInteger bound = -FloorDivide(-constraint.Form.Constant, -c);
+                low = low is { } l && l >= bound ? l : bound;
+            }
+        }
+
+        return (low, high);
+    }
+
+    private List<Constraint> Constraints(IEnumerable<(int Step, Formula Fact)> literals)
+    {
         var current = new List<Constraint>();
         foreach ((int step, Formula fact) in literals)
         {
-            if (LinearForm.Literal(fact, atoms) is not { } literal)
+            if (LinearForm.Literal(fact, atoms, products) is not { } literal)
             {
                 continue;
             }
@@ -175,18 +234,23 @@ internal sealed class Elimination
             }
         }
 
+        return current;
+    }
+
+    private List<Constraint>? Eliminate(List<Constraint> current, string? keep)
+    {
         while (true)
         {
             current = Strongest(current);
-            if (current.Find(static c => c.IsContradiction) is { } found)
+            if (current.Exists(static c => c.IsContradiction))
             {
-                return EmitFalse(found);
+                return current;
             }
 
-            string? atom = Choose(current);
+            string? atom = Choose(current, keep);
             if (atom is null)
             {
-                return null;
+                return keep is null ? null : current;
             }
 
             var next = new List<Constraint>();
@@ -264,7 +328,7 @@ internal sealed class Elimination
         return [.. order.Select(k => best[k])];
     }
 
-    private static string? Choose(List<Constraint> constraints)
+    private static string? Choose(List<Constraint> constraints, string? keep)
     {
         var positive = new Dictionary<string, long>(StringComparer.Ordinal);
         var negative = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -282,6 +346,11 @@ internal sealed class Elimination
         long cost = long.MaxValue;
         foreach (string atom in positive.Keys.Order(StringComparer.Ordinal))
         {
+            if (string.Equals(atom, keep, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
             long product = positive[atom] * negative[atom];
             if (product < cost)
             {

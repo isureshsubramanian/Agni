@@ -1,0 +1,9 @@
+agni-certificate 1
+1 hyp 1 : (<= 1 (+ x 1))
+2 hyp 2 : (<= (+ x 1) 10)
+3 hyp 3 : (<= -4 (f y))
+4 hyp 4 : (<= (f y) -1)
+5 mulbound #1 #2 #3 #4 : (and (<= -40 (* (+ x 1) (f y))) (<= (* (+ x 1) (f y)) -1))
+6 goal : (not (<= (* (+ x 1) (f y)) -1))
+7 and-elim #5 : (<= (* (+ x 1) (f y)) -1)
+8 lin #6 1 #7 1 : false

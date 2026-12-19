@@ -89,6 +89,14 @@ internal sealed class CertificateWriter
         return next;
     }
 
+    public void Truncate(int steps)
+    {
+        if (steps < lines.Count - 1)
+        {
+            lines.RemoveRange(steps + 1, lines.Count - 1 - steps);
+        }
+    }
+
     public void Spend(long units)
     {
         work += units;

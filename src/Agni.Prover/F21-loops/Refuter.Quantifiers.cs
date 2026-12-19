@@ -185,7 +185,7 @@ internal sealed partial class Refuter
         var scratch = new CertificateWriter(int.MaxValue, Math.Max(writer.Remaining, 1), writer.CancellationToken);
         try
         {
-            return new Elimination(scratch).Refute(branch.Literals.Append((0, Formula.Below(low, high)))) is not null;
+            return new Elimination(scratch, products).Refute(branch.Literals.Append((0, Formula.Below(low, high)))) is not null;
         }
         catch (OutOfBudget)
         {
@@ -205,11 +205,11 @@ internal sealed partial class Refuter
         int denied = writer.Add("assume", string.Empty, Formula.Not(equal));
         int split = writer.Add("neq", CertificateWriter.Ref(denied), Formula.Or(below, above));
         int first = writer.Add("assume", string.Empty, below);
-        int firstFalse = new Elimination(writer).Refute(branch.Literals.Append((first, below)))
+        int firstFalse = new Elimination(writer, products).Refute(branch.Literals.Append((first, below)))
             ?? throw new OutOfBudget("the whole-number search could not repeat an equality it had found");
         int notBelow = writer.Add("close", CertificateWriter.Ref(first) + " " + CertificateWriter.Ref(firstFalse), Formula.Not(below));
         int second = writer.Add("or-elim", CertificateWriter.Ref(split) + " " + CertificateWriter.Ref(notBelow), above);
-        int secondFalse = new Elimination(writer).Refute(branch.Literals.Append((second, above)))
+        int secondFalse = new Elimination(writer, products).Refute(branch.Literals.Append((second, above)))
             ?? throw new OutOfBudget("the whole-number search could not repeat an equality it had found");
         int notNot = writer.Add("close", CertificateWriter.Ref(denied) + " " + CertificateWriter.Ref(secondFalse), Formula.Not(Formula.Not(equal)));
         return writer.Add("notnot", CertificateWriter.Ref(notNot), equal);

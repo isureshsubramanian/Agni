@@ -16,7 +16,7 @@ internal static class NoParameterRunTests
     private const string Value = "fn main() {\n    let f = fn() -> Int {\n        let big = 4_000_000_000\n        return big * big\n    }\n    print(\"{f()}\")\n}\n";
 
     private const string Loop =
-        "fn main() {\n    var s = Set([1, 2])\n    mut s.add(3)\n    let n = s.length\n    print(\"{n * n}\")\n}\n";
+        "fn main() {\n    var s = Set([1, 2])\n    mut s.add(3)\n    let n = s.length\n    print(\"{n + 9_223_372_036_854_775_800}\")\n}\n";
 
     [Test]
     private static async Task A_division_by_zero_in_a_function_with_no_parameters_is_broken_when_running_it_stops_there(CancellationToken cancellationToken)

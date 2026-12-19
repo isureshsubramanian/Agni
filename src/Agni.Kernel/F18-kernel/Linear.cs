@@ -50,7 +50,7 @@ internal static class Linear
         return value;
     }
 
-    public static long Sum(IReadOnlyList<(Node Fact, BigInteger Factor)> premises, Node result, Dictionary<int, (Form Form, bool Equality)> literals, long workUsed)
+    public static long Sum(IReadOnlyList<(Node Fact, BigInteger Factor)> premises, Node result, Dictionary<int, (Form Form, bool Equality)> literals, HashSet<int> products, long workUsed)
     {
         Refusal.Unless(premises.Count > 0, "lin needs at least one cited step");
         var forms = new List<Form>(premises.Count);
@@ -59,7 +59,7 @@ internal static class Linear
         {
             if (!literals.TryGetValue(fact.Id, out (Form Form, bool Equality) literal))
             {
-                literal = Literal(fact);
+                literal = Literal(fact, products);
                 literals.Add(fact.Id, literal);
             }
 
@@ -96,7 +96,7 @@ internal static class Linear
             divisor = BigInteger.One;
         }
 
-        (Form claimed, bool claimedEquality) = Literal(result);
+        (Form claimed, bool claimedEquality) = Literal(result, products);
         Refusal.Unless(!claimedEquality, "lin may conclude only false or an inequality");
         Refusal.Unless(claimed.Atoms.Count == sum.Atoms.Count, "the result does not have the atoms of the sum");
         foreach ((int atom, BigInteger coefficient) in sum.Atoms)
@@ -117,15 +117,15 @@ internal static class Linear
         return remainder.Sign < 0 ? quotient - 1 : quotient;
     }
 
-    private static (Form Form, bool Equality) Literal(Node fact)
+    private static (Form Form, bool Equality) Literal(Node fact, HashSet<int> products)
     {
         Node atom = fact.Kind == Kind.Not ? fact.A : fact;
         bool negated = fact.Kind == Kind.Not;
         Refusal.Unless(
             atom.Kind is Kind.Le or Kind.Lt || (atom.Kind == Kind.Eq && !negated),
             "lin works only on (<= a b), (< a b), (= a b), (not (<= a b)) and (not (< a b))");
-        Form left = Normal(negated ? atom.B : atom.A, 0);
-        left.Add(Normal(negated ? atom.A : atom.B, 0), BigInteger.MinusOne);
+        Form left = Normal(negated ? atom.B : atom.A, products, 0);
+        left.Add(Normal(negated ? atom.A : atom.B, products, 0), BigInteger.MinusOne);
         bool strict = negated ? atom.Kind == Kind.Le : atom.Kind == Kind.Lt;
         if (strict)
         {
@@ -136,7 +136,7 @@ internal static class Linear
         return (left, atom.Kind == Kind.Eq);
     }
 
-    private static Form Normal(Node term, int depth)
+    private static Form Normal(Node term, HashSet<int> products, int depth)
     {
         Tree.Guard(depth);
         var form = new Form();
@@ -146,15 +146,16 @@ internal static class Linear
                 form.Constant = term.Value;
                 break;
             case Kind.Name or Kind.App or Kind.Div or Kind.Rem:
+            case Kind.Mul when products.Contains(term.Id):
                 form.Atoms.Add(term.Id, BigInteger.One);
                 break;
             case Kind.Add or Kind.Sub:
-                form.Add(Normal(term.A, depth + 1), BigInteger.One);
-                form.Add(Normal(term.B, depth + 1), term.Kind == Kind.Add ? BigInteger.One : BigInteger.MinusOne);
+                form.Add(Normal(term.A, products, depth + 1), BigInteger.One);
+                form.Add(Normal(term.B, products, depth + 1), term.Kind == Kind.Add ? BigInteger.One : BigInteger.MinusOne);
                 break;
             case Kind.Mul:
-                Form left = Normal(term.A, depth + 1);
-                Form right = Normal(term.B, depth + 1);
+                Form left = Normal(term.A, products, depth + 1);
+                Form right = Normal(term.B, products, depth + 1);
                 Refusal.Unless(!left.HasAtoms || !right.HasAtoms, "lin cannot multiply two terms that both contain unknowns");
                 form.Add(left.HasAtoms ? left : right, left.HasAtoms ? right.Constant : left.Constant);
                 break;

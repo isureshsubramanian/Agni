@@ -49,7 +49,7 @@ public sealed record ObligationSet(IReadOnlyList<Obligation> Obligations, IReadO
 
 public static class Limits
 {
-    public const string NonLinear = "it multiplies two values that are both unknown; proofs about that need non-linear arithmetic, which comes with F24";
+    public const string NonLinear = "it multiplies two values that are both unknown, and known limits on both (from range types, requires, loop facts or invariants) were not enough; other proofs about such products need non-linear arithmetic, which comes with F24";
 
     public const string Bits = "it uses bit operations or shifts, which the prover handles from F24";
 

@@ -193,6 +193,7 @@ internal sealed class Branch
         Universals = [.. other.Universals];
         Instances = new HashSet<string>(other.Instances, StringComparer.Ordinal);
         Ground = new Dictionary<string, Term>(other.Ground, StringComparer.Ordinal);
+        Bounded = new HashSet<string>(other.Bounded, StringComparer.Ordinal);
         Rounds = other.Rounds;
     }
 
@@ -203,6 +204,8 @@ internal sealed class Branch
     public Dictionary<string, Term> Ground { get; } = new(StringComparer.Ordinal);
 
     public HashSet<string> Tried { get; } = new(StringComparer.Ordinal);
+
+    public HashSet<string> Bounded { get; } = new(StringComparer.Ordinal);
 
     public int Rounds { get; set; }
 
@@ -259,12 +262,12 @@ internal sealed partial class Refuter
                 }
             }
 
-            if (new Elimination(writer).Refute(branch.Literals) is int arithmetic)
+            if (new Elimination(writer, products).Refute(branch.Literals) is int arithmetic)
             {
                 return arithmetic;
             }
 
-            if (Instantiate(branch, queue) || Congruence(branch, queue))
+            if (BoundProducts(branch, queue) || Instantiate(branch, queue) || Congruence(branch, queue))
             {
                 continue;
             }

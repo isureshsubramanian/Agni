@@ -30,7 +30,20 @@ internal static partial class Review8DifferentialTests
 
     private static readonly long[] Edges =
     [
-        long.MinValue, long.MinValue + 1, -(1L << 62), -1000, -1, 0, 1, 9, 1000, 1L << 62, long.MaxValue - 1, long.MaxValue,
+        long.MinValue, long.MinValue + 1, -(1L << 62), -3_037_000_500, -1000, -2, -1, 0, 1, 2, 9, 1000, 3_037_000_499, 3_037_000_500, 1L << 62, long.MaxValue - 1, long.MaxValue,
+    ];
+
+    private static readonly (string Low, string High)[] ProductRanges =
+    [
+        ("-3_037_000_499", "3_037_000_499"),
+        ("-3_037_000_500", "3_037_000_500"),
+        ("0", "3_037_000_500"),
+        ("-1000", "7"),
+        ("-9", "-2"),
+        ("-2", "2"),
+        ("5", "5"),
+        ("-4_611_686_018_427_387_904", "4_611_686_018_427_387_904"),
+        ("-4_611_686_018_427_387_904", "4_611_686_018_427_387_903"),
     ];
 
     [Test]
@@ -38,6 +51,8 @@ internal static partial class Review8DifferentialTests
     {
         var random = new Random(8);
         int provedSites = 0;
+        int provedProducts = 0;
+        int productStops = 0;
         int runs = 0;
         int programs = 60;
         for (int n = 0; n < programs; n++)
@@ -53,6 +68,7 @@ internal static partial class Review8DifferentialTests
                 report.Promises.Where(static p => p.Proved).Select(static p => p.Function + "|" + p.Promise.Text),
                 StringComparer.Ordinal);
             provedSites += proved.Count;
+            provedProducts += report.Overflows.Count(static o => o.Proved && o.Operation.Operation == CoreOperation.MultiplyInt);
             CoreRunResult test = await CoreInterpreter.RunTestAsync(program, "t", TextWriter.Null, new CoreRunLimits { StepBudget = 20_000 }, cancellationToken).ConfigureAwait(false);
             CheckStop(test, proved, promises, "test t", source);
             foreach (long a in Edges)
@@ -73,11 +89,13 @@ internal static partial class Review8DifferentialTests
                         new CoreRunLimits { StepBudget = 20_000 },
                         cancellationToken).ConfigureAwait(false);
                     CheckStop(run, proved, promises, $"f({a}, {b})", source);
+                    productStops += run.StopMessage is { } stop && ProductOverflow().IsMatch(stop) ? 1 : 0;
                 }
             }
         }
 
         Check.True(provedSites >= 50, $"the programs have proved-safe operations to test ({provedSites} in {programs} programs, {runs} runs)");
+        Check.True(provedProducts >= 10 && productStops >= 1, $"products of bounded values are proved ({provedProducts}) and edge inputs make unproved products overflow ({productStops} stops)");
     }
 
     private static void CheckStop(CoreRunResult run, HashSet<string> proved, HashSet<string> promises, string what, string source)
@@ -102,6 +120,9 @@ internal static partial class Review8DifferentialTests
 
     [GeneratedRegex(@"(?:whole-number overflow|division by zero) in .* at diff\.agni:(\d+):(\d+)")]
     private static partial Regex OverflowAt();
+
+    [GeneratedRegex(@"whole-number overflow in -?\d+ \* -?\d+ at diff\.agni")]
+    private static partial Regex ProductOverflow();
 
     [GeneratedRegex(@"stopped the program: (\S+) broke its promise (.*) at diff\.agni")]
     private static partial Regex BrokePromise();
@@ -172,8 +193,29 @@ internal static partial class Review8DifferentialTests
         private void Statement()
         {
             string c = (++counter).ToString(CultureInfo.InvariantCulture);
-            switch (random.Next(14))
+            switch (random.Next(17))
             {
+                case 14:
+                case 15:
+                {
+                    string m = "m" + c;
+                    string n = "n" + c;
+                    string p = "p" + c;
+                    (string low, string high) = ProductRanges[random.Next(ProductRanges.Length)];
+                    (string low2, string high2) = random.Next(3) == 0 ? (low, high) : ProductRanges[random.Next(ProductRanges.Length)];
+                    string second = random.Next(4) == 0 ? m : n;
+                    text.Append($"    let {m} = {Pick()}\n    let {n} = {Pick()}\n    var {p} = 0\n");
+                    text.Append($"    if {m} >= {low} and {m} <= {high} and {second} >= {low2} and {second} <= {high2} {{\n        {p} = {m} * {second}\n    }}\n");
+                    values.Add(p);
+                    break;
+                }
+
+                case 16:
+                {
+                    text.Append($"    let {Next()} = b * {(random.Next(2) == 0 ? "b" : Pick())}\n");
+                    break;
+                }
+
                 case 12:
                 case 13:
                 {

@@ -18,17 +18,18 @@ internal static class NotSureTests
     }
 
     [Test]
-    private static async Task Multiplying_two_unknown_numbers_waits_for_F24(CancellationToken cancellationToken)
+    private static async Task Multiplying_two_values_without_known_limits_waits_for_F24(CancellationToken cancellationToken)
     {
         await Task.Yield();
         VerificationReport report = Verify(
-            "fn square(x: Int) -> Int\n    requires x >= 0 and x <= 1000\n    ensures result >= 0\n{\n    return x * x\n}\n",
+            "fn area(w: Int, h: Int) -> Int\n    requires w >= 0 and h >= 0\n    ensures result >= 0\n{\n    return w * h\n}\n",
             cancellationToken);
-        NotSure(report, "square", "ensures result >= 0", "F24");
-        IReadOnlyList<OverflowVerdict> overflows = Overflows(report, "square");
+        IsProved(report, "area", "ensures result >= 0");
+        IReadOnlyList<OverflowVerdict> overflows = Overflows(report, "area");
         Check.Equal(1, overflows.Count, "one multiplication");
-        Check.True(!overflows[0].Proved, "x * x is not proved to fit");
+        Check.True(!overflows[0].Proved, "w * h is not proved to fit");
         Check.Contains("non-linear arithmetic, which comes with F24", overflows[0].Reason);
+        EveryProofPassesTheKernel(report);
     }
 
     [Test]
@@ -70,7 +71,7 @@ internal static class NotSureTests
             "fn forever(n: Int) -> Int\n    ensures result == 1\n{\n    return forever(n)\n}\n\nfn factorial(n: Int) -> Int\n    requires n >= 0 and n <= 20\n    ensures result >= 1\n{\n    if n == 0 {\n        return 1\n    }\n    return n * factorial(n - 1)\n}\n",
             cancellationToken);
         NotSure(report, "forever", "ensures result == 1", "it calls itself and has no decreases line");
-        NotSure(report, "factorial", "ensures result >= 1", "F24");
+        NotSure(report, "factorial", "ensures result >= 1", "it calls itself and has no decreases line");
     }
 
     [Test]

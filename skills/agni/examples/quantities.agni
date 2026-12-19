@@ -1,6 +1,7 @@
 // Range types: a kind of value with its rule, written once.
 // Inside the program a plain Int is given where a Quantity is wanted, and the rule is checked there.
 // Text from outside goes through Quantity.from, which gives a Result the program must handle.
+// quantity * unit_cents is proved to fit: both sides have known limits (the rule and the requires).
 type Quantity = Int where value >= 1 and value <= 1000
 
 foreign "System.Int64" {
@@ -8,7 +9,7 @@ foreign "System.Int64" {
 }
 
 fn total_cents(quantity: Quantity, unit_cents: Int) -> Int
-    requires unit_cents >= 0
+    requires unit_cents >= 0 and unit_cents <= 100000000
 {
     return quantity * unit_cents
 }

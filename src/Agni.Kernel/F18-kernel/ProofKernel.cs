@@ -33,6 +33,8 @@ public static class ProofKernel
 
     public const long LinWorkLimit = 200_000;
 
+    public const long MulboundWork = 4;
+
     public static KernelResult Check(string goal, IReadOnlyList<string> assumptions, string certificate) =>
         Check(goal, assumptions, certificate, DefaultStepBudget);
 

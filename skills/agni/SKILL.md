@@ -1091,13 +1091,23 @@ and never edit or delete an approved example; make the code give the approved re
 Each item below was seen with the tool. None of them breaks the program: an unproved promise or
 arithmetic check is still checked every time the program runs.
 
-- **`a * b` of two unknown values** stays `not sure`, with "it multiplies two values that are
-  both unknown; proofs about that need non-linear arithmetic, which comes with F24", even when both
-  have `requires` bounds (`requires a >= 0 and a <= 1000`) and even when both are range-typed
-  values (`p * q` with `p: Percent, q: Percent`). The run-time check stays, so a real overflow still stops the
-  program (`whole-number overflow in 5000000000 * 5000000000`). Multiplying by a written number
-  (`n * 2`, `1000 * n`) is fine. Keep the inputs small enough that the product fits and accept
-  `not sure` for that line.
+- **`a * b` of two unknown values is Proved only when both sides have known limits.** The limits
+  come from range types, `requires`, loop facts and `invariant` lines, and the prover works out the
+  product's limits from them. With `type Quantity = Int where value >= 0 and value <= 1000000` and
+  `type Price = Int where value >= 0 and value <= 100000000`, `quantity * price` in
+  `fn line_value(quantity: Quantity, price: Price) -> Int` is Proved to fit, and so is
+  `ensures result >= 0 and result <= 100000000000000` (record fields of range types work the same
+  way: `item.quantity * item.price_cents`). Negative limits work too (`a` from -50 to 20 times `b`
+  from -3 to 7 lies from -350 to 150). When one side has no upper or lower limit
+  (`requires q >= 0 and q <= 1000 and p >= 0` for `q * p`), the `*` stays `not sure` with "it
+  multiplies two values that are both unknown, and known limits on both ... were not enough; other
+  proofs about such products need non-linear arithmetic, which comes with F24". Fix it by giving
+  both sides limits (a range type or a `requires`). Products of values read from a list of records
+  (`items[i].quantity * items[i].price_cents`) stay `not sure`, because the fields of list items
+  are not followed yet; a `List<Int>` with `requires forall q in qs: q >= 0 and q <= 1000000` works.
+  The run-time check of an unproved product stays, so a real overflow still stops the program
+  (`whole-number overflow in 5000000000 * 5000000000`). Multiplying by a written number
+  (`n * 2`, `1000 * n`) is always fine.
 - **A sum in a function that calls itself, or in a loop,** needs an upper bound to be Proved. For
   `n + sum_to(n - 1)` write `requires n >= 0 and n <= 1000`, `ensures result <= 1000 * n` and
   `decreases n` (see `sum_to.agni`); without the upper-bound `ensures` the `+` is `not sure`. In a
@@ -1105,7 +1115,7 @@ arithmetic check is still checked every time the program runs.
   that depend on it `not sure`.
 - **A range type's rule is a fact for the prover.** Inside `fn f(p: Percent)` with `type Percent =
   Int where value >= 0 and value <= 100`, `p + 1 <= 101` and `p * 10 <= 1000` are Proved with no
-  `requires`. Only a product of two unknown values (above) still needs F24.
+  `requires`. A product of two unknown values needs known limits on both sides (above).
 - **A `requires forall` or `exists` checked at a call with a written list of more than 32
   items** is `not sure`: the prover checks each item of a written list of up to 32 items (such as
   `total([120, 250, 75])` in `sum_list.agni`, which is Proved), but not of a longer one. Accept the
@@ -1200,7 +1210,7 @@ tests pass `agni test`, and all are in the standard layout.
 | `doubling.agni` | a lemma proved by induction, a lemma call and a `calc` step making "the fast version equals the slow one" Proved |
 | `sum_to.agni` | a function that calls itself with `decreases`; an upper-bound `ensures` makes every promise and arithmetic check Proved |
 | `sum_list.agni` | adding up a list: item bounds in `requires forall`, `invariant sum <= 100000 * i`, every `+` Proved; a record `mut fn` with `old(...)` called through a `mut` parameter |
-| `quantities.agni` | a range type, its rule checked inside the program, and `Quantity.from` turning outside text into a `Result` |
+| `quantities.agni` | a range type, its rule checked inside the program, `Quantity.from` turning outside text into a `Result`, and `quantity * unit_cents` proved to fit because both sides have known limits |
 | `shopping.agni` | lists, maps, sets, `[i]`, `[a..b]`, `.push`, `.set`, `.get`, `.contains`, `for` over a list, `==` and printing a list, a generic function that takes a function value |
 
 `grammar.ebnf` is the exact grammar of what the compiler accepts today. When this file and the

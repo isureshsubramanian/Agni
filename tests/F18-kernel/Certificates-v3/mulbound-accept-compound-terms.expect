@@ -1,0 +1,7 @@
+verdict: accepted
+step: 8
+goal: (<= (* (+ x 1) (f y)) -1)
+assumption: (<= 1 (+ x 1))
+assumption: (<= (+ x 1) 10)
+assumption: (<= -4 (f y))
+assumption: (<= (f y) -1)

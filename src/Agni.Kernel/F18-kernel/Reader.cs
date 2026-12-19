@@ -15,7 +15,7 @@ internal sealed class Reader
     {
         "true", "false", "not", "and", "or", "implies", "forall", "exists",
         "hyp", "goal", "assume", "close", "contra", "notnot", "inst", "witness",
-        "alpha", "refl", "subst", "neq", "lin", "agni", "div",
+        "alpha", "refl", "subst", "neq", "lin", "agni", "div", "mulbound",
     };
 
     private static readonly Node[] None = [];

@@ -91,7 +91,7 @@ public sealed class Term : IEquatable<Term>
             return Binary(TermKind.Multiply, "*", constant, other);
         }
 
-        return Apply(Logic.Product, [a, b]);
+        return Binary(TermKind.Multiply, "*", a, b);
     }
 
     public static Term Divide(Term a, Term b) => Binary(TermKind.Divide, "/", a, b);
@@ -296,7 +296,11 @@ public sealed class Formula : IEquatable<Formula>
 
 public static class Logic
 {
-    public const string Product = "mul";
+    public static bool IsProduct(Term term)
+    {
+        ArgumentNullException.ThrowIfNull(term);
+        return term.Kind == TermKind.Multiply && !term.Args[0].IsNumber && !term.Args[1].IsNumber;
+    }
 
     public static BigInteger? Value(Term term)
     {

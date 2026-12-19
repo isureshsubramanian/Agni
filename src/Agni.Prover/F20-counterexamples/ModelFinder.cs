@@ -145,7 +145,7 @@ internal sealed class ModelSearch
                 break;
         }
 
-        if (LinearForm.Literal(literal, atoms) is not { } linear)
+        if (LinearForm.Literal(literal, atoms, null) is not { } linear)
         {
             return;
         }
@@ -588,8 +588,6 @@ internal sealed class ModelSearch
                 return term.Value;
             case TermKind.Name:
                 return values.TryGetValue(term.Text, out BigInteger value) ? value : null;
-            case TermKind.Apply when string.Equals(term.Head, Logic.Product, StringComparison.Ordinal) && term.Args.Count == 2:
-                return Exact(term.Args[0], values) is { } x && Exact(term.Args[1], values) is { } y ? x * y : null;
             case TermKind.Apply:
                 return values.TryGetValue(term.Text, out BigInteger held) ? held : null;
             default:

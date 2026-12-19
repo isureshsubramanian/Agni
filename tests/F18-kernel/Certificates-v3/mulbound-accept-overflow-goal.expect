@@ -1,0 +1,7 @@
+verdict: accepted
+step: 8
+goal: (<= (* q p) 9223372036854775807)
+assumption: (<= 0 q)
+assumption: (<= q 1000000)
+assumption: (<= 0 p)
+assumption: (<= p 100000000)

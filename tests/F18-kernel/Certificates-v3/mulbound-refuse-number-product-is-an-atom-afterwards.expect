@@ -1,0 +1,8 @@
+verdict: refused
+step: 9
+goal: (<= x 3)
+assumption: (<= (* 2 x) 6)
+assumption: (<= 1 2)
+assumption: (<= 2 2)
+assumption: (<= -10 x)
+assumption: (<= x 10)

@@ -258,11 +258,7 @@ internal sealed partial class Walker
     private string? LimitOf(IEnumerable<Term> terms, PathState path, bool division)
     {
         var parts = terms.SelectMany(Logic.SubTerms).ToList();
-        if (parts.Any(static t => t.Kind == TermKind.Apply && string.Equals(t.Head, Logic.Product, StringComparison.Ordinal)))
-        {
-            return Limits.NonLinear;
-        }
-
+        bool product = parts.Any(Logic.IsProduct);
         foreach (Term part in parts)
         {
             if (part.Kind == TermKind.Name && names.Limited.TryGetValue(part.Text, out string? limit))
@@ -270,10 +266,15 @@ internal sealed partial class Walker
                 return limit;
             }
 
-            if (division && part.Kind is TermKind.Divide or TermKind.Remainder && !part.Args[1].IsNumber)
+            if (!product && division && part.Kind is TermKind.Divide or TermKind.Remainder && !part.Args[1].IsNumber)
             {
                 return Limits.Division;
             }
+        }
+
+        if (product)
+        {
+            return Limits.NonLinear;
         }
 
         return path.Limits.FirstOrDefault(static l => !Limits.IsValueLimit(l));

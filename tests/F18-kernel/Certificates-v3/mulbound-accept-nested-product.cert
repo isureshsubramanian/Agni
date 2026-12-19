@@ -1,0 +1,14 @@
+agni-certificate 1
+1 goal : (not (<= (* (* x y) z) 6))
+2 hyp 1 : (<= 1 x)
+3 hyp 2 : (<= x 2)
+4 hyp 3 : (<= 1 y)
+5 hyp 4 : (<= y 3)
+6 hyp 5 : (<= -1 z)
+7 hyp 6 : (<= z 1)
+8 mulbound #2 #3 #4 #5 : (and (<= 1 (* x y)) (<= (* x y) 6))
+9 and-elim #8 : (<= 1 (* x y))
+10 and-elim #8 : (<= (* x y) 6)
+11 mulbound #9 #10 #6 #7 : (and (<= -6 (* (* x y) z)) (<= (* (* x y) z) 6))
+12 and-elim #11 : (<= (* (* x y) z) 6)
+13 lin #1 1 #12 1 : false

@@ -1,0 +1,7 @@
+verdict: refused
+step: 5
+goal: false
+assumption: (<= x -3)
+assumption: (<= 4 x)
+assumption: (<= -5 y)
+assumption: (<= y 2)

@@ -18,6 +18,8 @@ internal static class CertificateCases
 {
     public static string Folder => Path.Combine(Repo.Root, "tests", "F18-kernel", "Certificates");
 
+    public static string Version3Folder => Path.Combine(Repo.Root, "tests", "F18-kernel", "Certificates-v3");
+
     public static KernelResult Run(CertificateCase test) =>
         ProofKernel.Check(test.Goal, test.Assumptions, test.Certificate, test.Budget);
 
@@ -38,21 +40,27 @@ internal static class CertificateCases
             $"{test.Name}: expected {verdict} at step {test.Step} but the kernel said {result.Verdict} at step {result.Step}: {result.Reason}");
     }
 
-    public static async Task<IReadOnlyList<CertificateCase>> LoadAllAsync(CancellationToken cancellationToken)
+    public static Task<IReadOnlyList<CertificateCase>> LoadAllAsync(CancellationToken cancellationToken) =>
+        LoadAllAsync(Folder, cancellationToken);
+
+    public static async Task<IReadOnlyList<CertificateCase>> LoadAllAsync(string folder, CancellationToken cancellationToken)
     {
         var all = new List<CertificateCase>();
-        foreach (string file in Directory.EnumerateFiles(Folder, "*.expect").Order(StringComparer.Ordinal))
+        foreach (string file in Directory.EnumerateFiles(folder, "*.expect").Order(StringComparer.Ordinal))
         {
-            all.Add(await LoadAsync(Path.GetFileNameWithoutExtension(file), cancellationToken).ConfigureAwait(false));
+            all.Add(await LoadAsync(folder, Path.GetFileNameWithoutExtension(file), cancellationToken).ConfigureAwait(false));
         }
 
         return all;
     }
 
-    public static async Task<CertificateCase> LoadAsync(string name, CancellationToken cancellationToken)
+    public static Task<CertificateCase> LoadAsync(string name, CancellationToken cancellationToken) =>
+        LoadAsync(Folder, name, cancellationToken);
+
+    public static async Task<CertificateCase> LoadAsync(string folder, string name, CancellationToken cancellationToken)
     {
-        string certificate = await File.ReadAllTextAsync(Path.Combine(Folder, name + ".cert"), cancellationToken).ConfigureAwait(false);
-        string expect = await File.ReadAllTextAsync(Path.Combine(Folder, name + ".expect"), cancellationToken).ConfigureAwait(false);
+        string certificate = await File.ReadAllTextAsync(Path.Combine(folder, name + ".cert"), cancellationToken).ConfigureAwait(false);
+        string expect = await File.ReadAllTextAsync(Path.Combine(folder, name + ".expect"), cancellationToken).ConfigureAwait(false);
         string? verdict = null;
         string? goal = null;
         int? step = null;

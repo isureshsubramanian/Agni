@@ -56,7 +56,7 @@ internal static class NotReplayedTests
             await ProvedKit.SampleAsync("total", cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
         NoneBroken(report);
         IReadOnlyList<OverflowVerdict> overflows = ProvedKit.Overflows(report, "total_cents");
-        Check.Contains("no concrete inputs could be picked", overflows[0].Reason);
+        Check.True(overflows[0].Proved, "the product of two bounded values is Proved (D-298): " + overflows[0].Reason);
     }
 
     [Test]

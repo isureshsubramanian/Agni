@@ -21,6 +21,8 @@ internal sealed class Checker
 
     private readonly Dictionary<int, (Form Form, bool Equality)> literals = [];
 
+    private readonly HashSet<int> products = [];
+
     private int step;
 
     private long linWork;
@@ -137,6 +139,9 @@ internal sealed class Checker
         Node bounds = reader.Build(Kind.And, "and", above, signs);
         return reader.Build(Kind.And, "and", reader.Build(Kind.Eq, "=", a, sum), reader.Build(Kind.And, "and", below, bounds));
     }
+
+    private static bool Bound(Node low, Node high) =>
+        Tree.Is(low, Kind.Le) && Tree.Is(low.A, Kind.Int) && Tree.Is(high, Kind.Le) && Tree.Is(high.B, Kind.Int) && Tree.Same(low.B, high.A);
 
     private Node Apply(string rule, Node goal)
     {
@@ -368,7 +373,7 @@ internal sealed class Checker
                 }
 
                 Node c = reader.Conclusion();
-                linWork = Linear.Sum(premises, c, literals, linWork);
+                linWork = Linear.Sum(premises, c, literals, products, linWork);
                 return c;
             }
 
@@ -379,6 +384,32 @@ internal sealed class Checker
                 Node c = reader.Conclusion();
                 Refusal.Unless(!k.IsZero, "div needs a divisor other than 0");
                 Need(Tree.Same(c, DivisionFact(a, k)), rule);
+                return c;
+            }
+
+            case "mulbound":
+            {
+                Node lowA = Fact();
+                Node highA = Fact();
+                Node lowB = Fact();
+                Node highB = Fact();
+                Node c = reader.Conclusion();
+                Shape(
+                    Bound(lowA, highA) && Bound(lowB, highB),
+                    rule,
+                    "steps (<= l a), (<= a h), (<= m b) and (<= b k), in this order, where l, h, m and k are whole numbers");
+                linWork += ProofKernel.MulboundWork;
+                Refusal.Unless(linWork <= ProofKernel.LinWorkLimit, $"the lin work limit of {ProofKernel.LinWorkLimit} is used up");
+                BigInteger[] corners = [lowA.A.Value * lowB.A.Value, lowA.A.Value * highB.B.Value, highA.B.Value * lowB.A.Value, highA.B.Value * highB.B.Value];
+                Node product = reader.Build(Kind.Mul, "*", lowA.B, lowB.B);
+                Node least = reader.Build(Kind.Le, "<=", reader.Number(corners.Min()), product);
+                Node most = reader.Build(Kind.Le, "<=", product, reader.Number(corners.Max()));
+                Need(Tree.Same(c, reader.Build(Kind.And, "and", least, most)), rule);
+                if (products.Add(product.Id))
+                {
+                    literals.Clear();
+                }
+
                 return c;
             }
 
