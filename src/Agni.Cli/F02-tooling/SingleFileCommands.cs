@@ -93,6 +93,11 @@ internal static class SingleFileCommands
         }
 
         var source = new SourceInput(path, bytes);
+        if (command.Name is "run" or "build" && HasNoMain(source))
+        {
+            return await RefuseLibraryAsync(command.Name, source.Path, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
         return command.Name switch
         {
             "check" => await CheckAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
@@ -104,12 +109,35 @@ internal static class SingleFileCommands
         };
     }
 
+    private static bool HasNoMain(SourceInput source)
+    {
+        CheckedFile checkedFile = Checker.Check(Parser.Parse(new SourceFile(source.Path, source.Text)));
+        return !checkedFile.HasErrors && checkedFile.Main is null;
+    }
+
+    private static async Task<int> RefuseLibraryAsync(
+        string command, string path, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        string message = $"{path} has no main, so there is nothing to run.";
+        if (json)
+        {
+            await WriteJsonAsync(output, command, path, command == "run" ? "not-built" : "errors", ExitCodes.Failures, [], [message], _ => { }, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        else
+        {
+            await error.WriteLineAsync(message.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        return ExitCodes.Failures;
+    }
+
     private static async Task<int> CheckAsync(SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         SyntaxTree tree = Parser.Parse(new SourceFile(source.Path, source.Text));
         CheckedFile checkedFile = Checker.Check(tree);
         Diagnostic[] diagnostics = [.. checkedFile.AllDiagnostics];
-        IReadOnlyList<string> problems = checkedFile.HasErrors ? [] : CodeGenerator.CheckProgram(CoreLowering.Lower(checkedFile));
+        IReadOnlyList<string> problems = checkedFile.HasErrors || checkedFile.Main is null ? [] : CodeGenerator.CheckProgram(CoreLowering.Lower(checkedFile));
         bool failed = HasErrors(diagnostics, problems);
         int code = failed ? ExitCodes.Failures : ExitCodes.Success;
         if (json)

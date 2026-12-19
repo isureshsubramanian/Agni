@@ -8,13 +8,13 @@ namespace Agni.Cli;
 
 internal static class TestCommand
 {
-    public const string TimeLimitVariable = "AGNI_TEST_TIME_LIMIT_SECONDS";
+    public const string TimeLimitOption = "--time-limit";
 
     public static readonly TimeSpan DefaultTimeLimit = TimeSpan.FromMinutes(10);
 
     public const string Detail =
         "Runs every test in one .agni file, each in its own compiled run, and reports each one. A word after the file runs only the tests whose name contains it, as in 'agni test math.agni double'. "
-        + "Gives 0 when every test passed or the file has no tests, and 1 when a test failed, the file has mistakes, no test name contains the filter, or the time limit of 10 minutes for the whole run ran out.";
+        + "Gives 0 when every test passed or the file has no tests, and 1 when a test failed, the file has mistakes, no test name contains the filter, or the time limit of 10 minutes for the whole run ran out. --time-limit changes the limit, as in '--time-limit 30s' or '--time-limit 5m'; it must be at least 1 second and at most 24 hours.";
 
     private const string Indent = "      ";
 
@@ -29,7 +29,7 @@ internal static class TestCommand
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
-        if (input.Options.Count > 0)
+        if (input.Options.Keys.Any(static o => o != TimeLimitOption))
         {
             return await NotAvailableAsync(input, output, error, cancellationToken).ConfigureAwait(false);
         }
@@ -68,7 +68,7 @@ internal static class TestCommand
                     input.Json, output, error, cancellationToken).ConfigureAwait(false);
             }
 
-            var run = new TestRun(build.Files!.ProgramPath, TimeLimit());
+            var run = new TestRun(build.Files!.ProgramPath, TimeLimit(input));
             var results = new List<TestOutcome>();
             var watch = Stopwatch.StartNew();
             foreach (int index in selected)
@@ -106,12 +106,32 @@ internal static class TestCommand
         }
     }
 
-    internal static TimeSpan TimeLimit()
-    {
-        string? text = Environment.GetEnvironmentVariable(TimeLimitVariable);
-        return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) && seconds is >= 1 and <= 86_400
-            ? TimeSpan.FromSeconds(seconds)
+    internal static TimeSpan TimeLimit(CommandLineInput input) =>
+        input.Options.TryGetValue(TimeLimitOption, out string? text) && text is not null && TryParseTimeLimit(text, out TimeSpan limit)
+            ? limit
             : DefaultTimeLimit;
+
+    internal static bool TryParseTimeLimit(string text, out TimeSpan limit)
+    {
+        limit = DefaultTimeLimit;
+        if (text.Length < 2 || text[^1] is not ('s' or 'm'))
+        {
+            return false;
+        }
+
+        if (!int.TryParse(text.AsSpan(0, text.Length - 1), NumberStyles.None, CultureInfo.InvariantCulture, out int number) || number < 1)
+        {
+            return false;
+        }
+
+        long seconds = text[^1] == 'm' ? number * 60L : number;
+        if (seconds > 86_400)
+        {
+            return false;
+        }
+
+        limit = TimeSpan.FromSeconds(seconds);
+        return true;
     }
 
     internal static string Describe(TimeSpan limit) =>
@@ -140,7 +160,7 @@ internal static class TestCommand
 
     private static async Task<int> NotAvailableAsync(CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
-        string options = string.Join(", ", input.Options.Keys.Order(StringComparer.Ordinal));
+        string options = string.Join(", ", input.Options.Keys.Where(static o => o != TimeLimitOption).Order(StringComparer.Ordinal));
         string message = $"'agni test' with {options} is not built yet. Today it runs the tests of one file, as in 'agni test hello.agni'.";
         if (input.Json)
         {

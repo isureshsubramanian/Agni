@@ -8,7 +8,6 @@ namespace Agni.Tests.InLanguageTests;
 
 internal static class AgniTestCommandTests
 {
-    private const string TimeLimitVariable = "AGNI_TEST_TIME_LIMIT_SECONDS";
 
     [Test(Smoke = true)]
     private static async Task All_passing_tests_are_reported_and_give_0(CancellationToken cancellationToken)
@@ -227,8 +226,7 @@ internal static class AgniTestCommandTests
     {
         using TestKit kit = TestKit.Open("time-limit");
         await kit.CopySampleAsync("test-forever.agni", cancellationToken).ConfigureAwait(false);
-        var environment = new Dictionary<string, string?>(StringComparer.Ordinal) { [TimeLimitVariable] = "3" };
-        ProcessResult result = await kit.AgniWithAsync(environment, cancellationToken, "test", "test-forever.agni").ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "test", "test-forever.agni", "--time-limit", "3s").ConfigureAwait(false);
         Check.Equal(1, result.ExitCode, "exit code");
         Check.Equal(
             "PASS  quick one  (# ms)\n"
@@ -244,8 +242,7 @@ internal static class AgniTestCommandTests
     {
         using TestKit kit = TestKit.Open("time-limit-json");
         await kit.CopySampleAsync("test-forever.agni", cancellationToken).ConfigureAwait(false);
-        var environment = new Dictionary<string, string?>(StringComparer.Ordinal) { [TimeLimitVariable] = "2" };
-        ProcessResult result = await kit.AgniWithAsync(environment, cancellationToken, "test", "test-forever.agni", "--json").ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "test", "test-forever.agni", "--json", "--time-limit", "2s").ConfigureAwait(false);
         Check.Equal(1, result.ExitCode, "exit code");
         using JsonDocument doc = JsonDocument.Parse(result.Output);
         JsonElement root = doc.RootElement;
