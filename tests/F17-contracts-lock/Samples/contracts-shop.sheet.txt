@@ -1,4 +1,4 @@
-Contract sheet for contracts-shop.agni: 6 functions, 0 type rules, 0 .NET bindings.
+Contract sheet for contracts-shop.agni: 6 functions, 0 type rules, 0 unused type rules, 0 .NET bindings.
 
 1. Account.withdraw
    // Takes money out, never more than there is.

@@ -534,7 +534,7 @@ Type facts:
   Only the reading changes, never the promise text the lock compares.
 - The text sheet lists under each type fact "Applies to:" (places such as `f: parameter xs > list item`) and "Calls:" for helper functions a promise or rule uses.
 
-Type rules declared in the file that no function header reaches come after the type facts under `Type rules no function header uses:`, with `Calls:` when they use helpers. They are not counted in the first line's type rules. In `--json` they are in `"declaredTypeRules"`.
+Type rules declared in the file that no function header reaches come after the type facts under `Type rules no function header uses:`, with `Calls:` when they use helpers. The first line counts them on their own, after the type rules: `1 function, 2 type rules, 1 unused type rule, 0 .NET bindings.` In `--json` they are in `"declaredTypeRules"`.
 
 ## The approval lock
 

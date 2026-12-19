@@ -1,4 +1,4 @@
-Contract sheet for contracts-trust.agni: 1 function, 0 type rules, 2 .NET bindings.
+Contract sheet for contracts-trust.agni: 1 function, 0 type rules, 0 unused type rules, 2 .NET bindings.
 
 1. larger_size
    // The larger of two numbers, never negative.

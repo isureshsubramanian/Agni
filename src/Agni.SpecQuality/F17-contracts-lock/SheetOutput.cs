@@ -11,7 +11,9 @@ public static class SheetOutput
         ArgumentNullException.ThrowIfNull(sheet);
         var text = new StringBuilder();
         text.Append(CultureInfo.InvariantCulture, $"Contract sheet for {sheet.Path}: {Count(sheet.Functions.Count, "function")}, ");
+        List<SheetTypeFact> unused = [.. sheet.RulesOutsideTypeFacts()];
         text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.TypeFacts.Count, "type rule")}, ");
+        text.Append(CultureInfo.InvariantCulture, $"{Count(unused.Count, "unused type rule")}, ");
         text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.Foreign.Count, ".NET binding")}.\n");
         int number = 0;
         foreach (SheetFunction function in sheet.Functions)
@@ -65,7 +67,6 @@ public static class SheetOutput
             }
         }
 
-        List<SheetTypeFact> unused = [.. sheet.RulesOutsideTypeFacts()];
         if (unused.Count > 0)
         {
             text.Append("\nType rules no function header uses:\n");
