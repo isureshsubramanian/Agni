@@ -120,6 +120,11 @@ internal sealed class Replay
             return (null, "the candidate inputs were not run, because the function calls .NET, directly or through another function, and such a call may change things outside the program");
         }
 
+        if (function.Parameters.Any(static p => p.Type.Kind == CoreTypeKind.Captures))
+        {
+            return (null, "the candidate inputs were not run, because " + program.ShownName(function.Name) + " uses values from the code around it, which cannot be made from the prover's case yet");
+        }
+
         var made = new List<Generated>();
         foreach (ParameterInput input in obligation.Inputs)
         {

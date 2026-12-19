@@ -52,5 +52,8 @@ public static class CheckedAccess
         ProgramStop.Stop(
             StopKind.IndexOutOfRange,
             location,
-            "a list of " + count.ToString(CultureInfo.InvariantCulture) + " items with index " + index.ToString(CultureInfo.InvariantCulture));
+            ListOf(count) + " with index " + index.ToString(CultureInfo.InvariantCulture));
+
+    public static string ListOf(long count) =>
+        "a list of " + count.ToString(CultureInfo.InvariantCulture) + (count == 1 ? " item" : " items");
 }

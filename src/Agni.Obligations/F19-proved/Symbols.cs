@@ -120,6 +120,8 @@ internal sealed class NameMaker
 {
     private int counter;
 
+    public Dictionary<string, string> Limited { get; } = new(StringComparer.Ordinal);
+
     public string Fresh(string hint)
     {
         counter++;

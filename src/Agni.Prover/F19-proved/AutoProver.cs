@@ -23,24 +23,27 @@ public static class AutoProver
     public static ProofAttempt Prove(Formula goal, IReadOnlyList<Formula> assumptions) =>
         Prove(goal, assumptions, DefaultStepBudget, DefaultWorkBudget);
 
-    public static ProofAttempt Prove(Formula goal, IReadOnlyList<Formula> assumptions, int stepBudget, long workBudget)
+    public static ProofAttempt Prove(Formula goal, IReadOnlyList<Formula> assumptions, int stepBudget, long workBudget) =>
+        Prove(goal, assumptions, stepBudget, workBudget, CancellationToken.None);
+
+    public static ProofAttempt Prove(Formula goal, IReadOnlyList<Formula> assumptions, int stepBudget, long workBudget, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(goal);
         ArgumentNullException.ThrowIfNull(assumptions);
         List<int> relevant = Relevant(goal, assumptions);
-        ProofAttempt first = Attempt(goal, assumptions, relevant, stepBudget, workBudget);
+        ProofAttempt first = Attempt(goal, assumptions, relevant, stepBudget, workBudget, cancellationToken);
         if (first.Found || relevant.Count == assumptions.Count || assumptions.Count > MaxRetryAssumptions)
         {
             return first;
         }
 
-        ProofAttempt second = Attempt(goal, assumptions, [.. Enumerable.Range(0, assumptions.Count)], stepBudget, workBudget);
+        ProofAttempt second = Attempt(goal, assumptions, [.. Enumerable.Range(0, assumptions.Count)], stepBudget, workBudget, cancellationToken);
         return second with { Work = first.Work + second.Work };
     }
 
-    private static ProofAttempt Attempt(Formula goal, IReadOnlyList<Formula> assumptions, List<int> chosen, int stepBudget, long workBudget)
+    private static ProofAttempt Attempt(Formula goal, IReadOnlyList<Formula> assumptions, List<int> chosen, int stepBudget, long workBudget, CancellationToken cancellationToken)
     {
-        var writer = new CertificateWriter(stepBudget, workBudget);
+        var writer = new CertificateWriter(stepBudget, workBudget, cancellationToken);
         try
         {
             var start = new List<(int Step, Formula Fact)>();

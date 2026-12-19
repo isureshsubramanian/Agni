@@ -173,7 +173,7 @@ internal static class CollectionRunTests
             "negindex",
             WithMain("    let xs: List<Byte> = [1]\n    let i = 0 - 1\n    print(\"{xs[i]}\")"),
             string.Empty,
-            "Agni stopped the program: list index out of range in a list of 1 items with index -1 at f11negindex.agni:4:15",
+            "Agni stopped the program: list index out of range in a list of 1 item with index -1 at f11negindex.agni:4:15",
             cancellationToken);
 
     [Test]
@@ -191,6 +191,6 @@ internal static class CollectionRunTests
             "genericindex",
             "fn last<T>(xs: List<T>) -> T {\n    return xs[xs.length]\n}\n\n" + WithMain("    print(last([\"a\"]))"),
             string.Empty,
-            "Agni stopped the program: list index out of range in a list of 1 items with index 1 at f11genericindex.agni:2:14",
+            "Agni stopped the program: list index out of range in a list of 1 item with index 1 at f11genericindex.agni:2:14",
             cancellationToken);
 }

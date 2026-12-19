@@ -68,6 +68,13 @@ public sealed record VerificationReport(
     }
 }
 
+internal sealed record ProofEffort(int StepBudget, long WorkBudget, long FileWorkBudget, bool ForBuild)
+{
+    public static ProofEffort Full { get; } = new(ProofKernel.DefaultStepBudget, AutoProver.DefaultWorkBudget, Verifier.FileWorkBudget, ForBuild: false);
+
+    public static ProofEffort Build { get; } = new(Verifier.BuildStepBudget, Verifier.BuildWorkBudget, Verifier.BuildFileWorkBudget, ForBuild: true);
+}
+
 public static class Verifier
 {
     public const string ProvedReason = "proved";
@@ -76,16 +83,34 @@ public static class Verifier
 
     public const string FileBudgetUsed = "the proof budget for this file was used up before this was tried";
 
+    public const int BuildStepBudget = 20_000;
+
+    public const long BuildWorkBudget = 50_000;
+
+    public const long BuildFileWorkBudget = 400_000;
+
+    public const string CannotHold = "the prover found a case it could not rule out";
+
     public static VerificationReport Verify(CoreProgram program, CancellationToken cancellationToken) =>
         Verify(program, ProofKernel.DefaultStepBudget, cancellationToken);
 
     public static VerificationReport Verify(CoreProgram program, int stepBudget, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
-        return ProveAll(program, RangeHints.Generate(program, stepBudget, cancellationToken), stepBudget, cancellationToken);
+        var effort = ProofEffort.Full with { StepBudget = stepBudget };
+        return ProveAll(program, RangeHints.Generate(program, effort, null, cancellationToken), effort, cancellationToken);
     }
 
-    public static VerificationReport ProveAll(CoreProgram program, ObligationSet set, int stepBudget, CancellationToken cancellationToken)
+    public static VerificationReport VerifyForBuild(CoreProgram program, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        return ProveAll(program, RangeHints.Generate(program, ProofEffort.Build, null, cancellationToken), ProofEffort.Build, cancellationToken);
+    }
+
+    public static VerificationReport ProveAll(CoreProgram program, ObligationSet set, int stepBudget, CancellationToken cancellationToken) =>
+        ProveAll(program, set, ProofEffort.Full with { StepBudget = stepBudget }, cancellationToken);
+
+    internal static VerificationReport ProveAll(CoreProgram program, ObligationSet set, ProofEffort effort, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(set);
@@ -98,13 +123,17 @@ public static class Verifier
             string key = obligation.Goal.Text + "\n" + string.Join("\n", obligation.Assumptions.Select(static a => a.Text));
             if (!cache.TryGetValue(key, out ObligationResult? known))
             {
-                if (work > FileWorkBudget)
+                if (Skipped(obligation, effort) is { } reason)
+                {
+                    known = new ObligationResult(obligation, false, reason, null);
+                }
+                else if (work > effort.FileWorkBudget)
                 {
                     known = new ObligationResult(obligation, false, FileBudgetUsed, null);
                 }
                 else
                 {
-                    (known, long spent) = Attempt(obligation, stepBudget);
+                    (known, long spent) = Attempt(obligation, effort, cancellationToken);
                     work += spent;
                 }
 
@@ -127,12 +156,31 @@ public static class Verifier
         return new VerificationReport(Promises(program, report.Functions, report.Tests, all, [.. report.Loops]), Overflows(all), all) { Functions = report.Functions, Loops = report.Loops, Tests = report.Tests };
     }
 
-    public static ObligationResult Prove(Obligation obligation, int stepBudget) => Attempt(obligation, stepBudget).Result;
+    public static ObligationResult Prove(Obligation obligation, int stepBudget) =>
+        Attempt(obligation, ProofEffort.Full with { StepBudget = stepBudget }, CancellationToken.None).Result;
 
-    private static (ObligationResult Result, long Work) Attempt(Obligation obligation, int stepBudget)
+    internal static ObligationResult Prove(Obligation obligation, ProofEffort effort, CancellationToken cancellationToken) =>
+        Skipped(obligation, effort) is { } reason
+            ? new ObligationResult(obligation, false, reason, null)
+            : Attempt(obligation, effort, cancellationToken).Result;
+
+    private static string? Skipped(Obligation obligation, ProofEffort effort)
+    {
+        if (effort.ForBuild && obligation.Operation is null)
+        {
+            return obligation.Limitation ?? CannotHold;
+        }
+
+        return obligation.Beyond && (effort.ForBuild || (obligation.Inputs.Count == 0 && obligation.Test is null))
+            ? obligation.Limitation ?? CannotHold
+            : null;
+    }
+
+    private static (ObligationResult Result, long Work) Attempt(Obligation obligation, ProofEffort effort, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(obligation);
-        ProofAttempt attempt = AutoProver.Prove(obligation.Goal, obligation.Assumptions, stepBudget, AutoProver.DefaultWorkBudget);
+        int stepBudget = effort.StepBudget;
+        ProofAttempt attempt = AutoProver.Prove(obligation.Goal, obligation.Assumptions, stepBudget, effort.WorkBudget, cancellationToken);
         if (!attempt.Found)
         {
             var open = new ObligationResult(obligation, false, obligation.Limitation ?? attempt.Reason, null);
@@ -188,14 +236,14 @@ public static class Verifier
                     : Requires(program, function, promise, results, crowded.Any(c => facts.Calls(c, function.Name)) || crowdedTests.Any(t => TestCalls(program, t, function.Name)), notVisited);
                 if ((verdict.Proved || string.Equals(verdict.Reason, Limits.MayNotFinishValue, StringComparison.Ordinal)) && promise.Kind == CorePromiseKind.Ensures && facts.MayNotFinish(function.Name, f => Finishes(program, facts, summaries, f, results)) is { } endless)
                 {
-                    verdict = verdict with { Proved = false, Reason = Limits.CalleeMayNotFinish + " (" + endless + ")" };
+                    verdict = verdict with { Proved = false, Reason = Limits.CalleeMayNotFinish + " (" + program.ShownName(endless) + ")" };
                 }
                 else if (verdict.Proved && promise.Kind == CorePromiseKind.Requires && notVisited)
                 {
                     verdict = verdict with { Proved = false, Reason = Limits.UncheckedCaller };
                 }
 
-                verdicts.Add(verdict.Proved ? LoopVerdicts.Relying(verdict, promise.Kind == CorePromiseKind.Ensures, results, loops) : verdict);
+                verdicts.Add(verdict.Proved ? LoopVerdicts.Relying(program, verdict, promise.Kind == CorePromiseKind.Ensures, results, loops) : verdict);
             }
         }
 
@@ -301,14 +349,14 @@ public static class Verifier
 
         if (calls.FirstOrDefault(static r => r.Counterexample is not null) is { } broken)
         {
-            return new PromiseVerdict(function.Name, promise, false, "the call on " + Where(program, broken.Obligation.Span) + " in " + broken.Obligation.Function + " fails " + (broken.Counterexample!.Test is not null ? "when the test is run" : broken.Counterexample.FixedCall ? "when " + broken.Counterexample.Function + "() is run" : "when run with " + broken.Counterexample.Shown))
+            return new PromiseVerdict(function.Name, promise, false, "the call on " + Where(program, broken.Obligation.Span) + " in " + program.ShownName(broken.Obligation.Function) + " fails " + (broken.Counterexample!.Test is not null ? "when the test is run" : broken.Counterexample.FixedCall ? "when " + broken.Counterexample.Function + "() is run" : "when run with " + broken.Counterexample.Shown))
             {
                 Counterexample = broken.Counterexample,
             };
         }
 
         return calls.FirstOrDefault(static r => !r.Proved) is { } failed
-            ? new PromiseVerdict(function.Name, promise, false, "the call on " + Where(program, failed.Obligation.Span) + " in " + failed.Obligation.Function + ": " + failed.Reason)
+            ? new PromiseVerdict(function.Name, promise, false, "the call on " + Where(program, failed.Obligation.Span) + " in " + program.ShownName(failed.Obligation.Function) + ": " + failed.Reason)
             : new PromiseVerdict(function.Name, promise, true, ProvedReason);
     }
 

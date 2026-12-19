@@ -50,6 +50,20 @@ public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> 
     public CoreFunction? FindTest(string name) =>
         Tests.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.Ordinal));
 
+    public string ShownName(string function)
+    {
+        ArgumentNullException.ThrowIfNull(function);
+        if (function.StartsWith(LiftedFunctions.Prefix, StringComparison.Ordinal))
+        {
+            return FindFunction(function) is { } lifted
+                ? "the function value made on line " + Locate(lifted.Span).Line.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : "a function value";
+        }
+
+        int mark = function.IndexOf('$', StringComparison.Ordinal);
+        return mark > 0 ? function[..mark] : function;
+    }
+
     public RuntimeLocation Locate(TextSpan span)
     {
         LinePosition position = Source.GetPosition(Math.Min(span.Start, Source.Text.Length));

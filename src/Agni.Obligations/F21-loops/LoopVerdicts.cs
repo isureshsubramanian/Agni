@@ -91,7 +91,7 @@ public static class LoopVerdicts
         return Limits.Finishing + (promise is null ? open.Reason : "'" + promise.Text + "' " + Describe(program, promise, open));
     }
 
-    internal static PromiseVerdict Relying(PromiseVerdict verdict, bool ensures, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops)
+    internal static PromiseVerdict Relying(CoreProgram program, PromiseVerdict verdict, bool ensures, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops)
     {
         var users = new HashSet<string>(StringComparer.Ordinal);
         if (ensures)
@@ -107,7 +107,7 @@ public static class LoopVerdicts
         LoopVerdict? weak = loops.FirstOrDefault(l => l.Promise.IsInvariant && !l.Proved && users.Contains(l.Function));
         return weak is null
             ? verdict
-            : verdict with { Proved = false, Reason = "it relies on '" + weak.Promise.Text + "' in " + weak.Function + ", which is not proved" };
+            : verdict with { Proved = false, Reason = "it relies on '" + weak.Promise.Text + "' in " + program.ShownName(weak.Function) + ", which is not proved" };
     }
 
     private static bool IsArithmeticOnly(List<ObligationResult> mine, ObligationKind kind) =>

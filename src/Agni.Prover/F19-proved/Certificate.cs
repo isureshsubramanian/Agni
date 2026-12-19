@@ -32,11 +32,14 @@ internal sealed class CertificateWriter
 
     private long work;
 
-    public CertificateWriter(int stepBudget, long workBudget)
+    public CertificateWriter(int stepBudget, long workBudget, CancellationToken cancellationToken = default)
     {
         this.stepBudget = stepBudget;
         this.workBudget = workBudget;
+        CancellationToken = cancellationToken;
     }
+
+    public CancellationToken CancellationToken { get; }
 
     public int Steps => lines.Count - 1;
 
@@ -89,6 +92,7 @@ internal sealed class CertificateWriter
     public void Spend(long units)
     {
         work += units;
+        CancellationToken.ThrowIfCancellationRequested();
         if (work > workBudget)
         {
             throw new OutOfBudget("the proof search used up its budget of " + workBudget.ToString(CultureInfo.InvariantCulture) + " steps");

@@ -148,7 +148,7 @@ public static class CollectionTypes
         return type.Kind is TypeKind.IntType or TypeKind.Text or TypeKind.Byte or TypeKind.Bool or TypeKind.Error;
     }
 
-    public static bool IsMethodName(string name) => name is "push" or "contains" or "get" or "set";
+    public static bool IsMethodName(string name) => name is "push" or "contains" or "get" or "set" or "add" or "remove";
 
     public static FunctionSymbol? FindMethod(AgniType receiver, string name)
     {

@@ -121,7 +121,10 @@ public static class RangeHints
     public static ObligationSet Generate(CoreProgram program, int stepBudget, CancellationToken cancellationToken) =>
         Generate(program, stepBudget, null, cancellationToken);
 
-    public static ObligationSet Generate(CoreProgram program, int stepBudget, List<VerifiedHint>? verified, CancellationToken cancellationToken)
+    public static ObligationSet Generate(CoreProgram program, int stepBudget, List<VerifiedHint>? verified, CancellationToken cancellationToken) =>
+        Generate(program, ProofEffort.Full with { StepBudget = stepBudget }, verified, cancellationToken);
+
+    internal static ObligationSet Generate(CoreProgram program, ProofEffort effort, List<VerifiedHint>? verified, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         var facts = new ProgramFacts(program);
@@ -161,7 +164,7 @@ public static class RangeHints
                     string key = goal.Obligation.Goal.Text + "\n" + string.Join("\n", goal.Obligation.Assumptions.Select(static a => a.Text));
                     if (!proved.TryGetValue(key, out bool holds))
                     {
-                        holds = Verifier.Prove(goal.Obligation, stepBudget).Proved;
+                        holds = Verifier.Prove(goal.Obligation, effort with { ForBuild = false }, cancellationToken).Proved;
                         proved.Add(key, holds);
                     }
 

@@ -57,6 +57,8 @@ public static class CoreCollectionNames
 
 public sealed class LiftedFunctions
 {
+    public const string Prefix = "$fn$";
+
     public List<CoreFunction> Functions { get; } = [];
 
     private int _next;
@@ -65,7 +67,7 @@ public sealed class LiftedFunctions
     {
         ArgumentNullException.ThrowIfNull(owner);
         _next++;
-        return "$fn$" + owner + "$" + _next.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return Prefix + owner + "$" + _next.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
     public string NextPromiseName(string owner, string kind)

@@ -21,7 +21,7 @@ internal sealed partial class CoreMachine
                 long index = (long)a[1]!;
                 return index >= 0 && index < list.Count
                     ? list[(int)index]
-                    : throw Stop(StopKind.IndexOutOfRange, at, "a list of " + AgniText.OfInt(list.Count) + " items with index " + AgniText.OfInt(index));
+                    : throw Stop(StopKind.IndexOutOfRange, at, CheckedAccess.ListOf(list.Count) + " with index " + AgniText.OfInt(index));
             case CoreOperation.ListSlice:
                 var whole = (ImmutableList<object?>)a[0]!;
                 long start = (long)a[1]!;
@@ -71,7 +71,7 @@ internal sealed partial class CoreMachine
                 long place = (long)a[1]!;
                 return place >= 0 && place < changed.Count
                     ? changed.SetItem((int)place, a[2])
-                    : throw Stop(StopKind.IndexOutOfRange, at, "a list of " + AgniText.OfInt(changed.Count) + " items with index " + AgniText.OfInt(place));
+                    : throw Stop(StopKind.IndexOutOfRange, at, CheckedAccess.ListOf(changed.Count) + " with index " + AgniText.OfInt(place));
             case CoreOperation.SetMake:
                 var members = ImmutableHashSet<object>.Empty;
                 var order = ImmutableList<object?>.Empty;

@@ -31,6 +31,8 @@ public sealed record Obligation(
     public CoreCheck? Check { get; init; }
 
     public string? Test { get; init; }
+
+    public bool Beyond { get; init; }
 }
 
 public sealed record FunctionSummary(string Name, string? MayNotFinish, string? TooComplex);
@@ -49,6 +51,12 @@ public static class Limits
     public const string DecimalsAndText = "it depends on decimals or text, which the prover handles from F25";
 
     public const string FunctionValue = "it depends on what a call through a function value returns, and the prover cannot see which function will be passed, so it knows nothing about the result (such a call may also not finish, D-273)";
+
+    public const string SetChanged = "it depends on a set changed by '.add' or '.remove', which the prover does not follow yet";
+
+    public const string ListLookup = "it depends on what '.get' on a list finds, which the prover does not follow yet";
+
+    public const string Captured = "it depends on a value a function value takes from the code around it, which the prover does not follow yet";
 
     public const string Collections = "it depends on maps, or on items of a list or set that are not whole numbers, which the prover does not follow yet";
 
@@ -103,4 +111,7 @@ public static class Limits
     public const string RuleCycle = "a range rule calls functions that call each other in a cycle or too deeply, so the prover does not look inside them";
 
     public const string NoReturn = "no return of the function could be checked";
+
+    public static bool IsValueLimit(string limit) => limit is NonLinear or Bits or DecimalsAndText or FunctionValue or Collections or Division
+        or Foreign or TooLarge or SetChanged or ListLookup or Captured;
 }

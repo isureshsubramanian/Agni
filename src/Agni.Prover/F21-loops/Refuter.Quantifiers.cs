@@ -182,7 +182,7 @@ internal sealed partial class Refuter
 
     private bool Entailed(Branch branch, Term low, Term high)
     {
-        var scratch = new CertificateWriter(int.MaxValue, Math.Max(writer.Remaining, 1));
+        var scratch = new CertificateWriter(int.MaxValue, Math.Max(writer.Remaining, 1), writer.CancellationToken);
         try
         {
             return new Elimination(scratch).Refute(branch.Literals.Append((0, Formula.Below(low, high)))) is not null;

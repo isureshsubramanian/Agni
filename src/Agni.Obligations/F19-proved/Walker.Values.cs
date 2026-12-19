@@ -30,7 +30,9 @@ internal sealed partial class Walker
         }
 
         path.Note(Limits.Unknown);
-        return Term.Name(names.Fresh("unknown"));
+        Term unknown = Term.Name(names.Fresh("unknown"));
+        names.Limited.TryAdd(unknown.Text, Limits.Unknown);
+        return unknown;
     }
 
     private Sym Eval(CoreExpression expression, Dictionary<int, Sym>? scope, PathState path, bool promise)
@@ -86,13 +88,11 @@ internal sealed partial class Walker
                     Eval(argument, scope, path, promise);
                 }
 
-                path.Note(Limits.Foreign);
-                return Fresh(foreign.Type, "dotnet", path, 0);
+                return Limited(Limits.Foreign, foreign.Type, "dotnet", path);
             case CoreAwait awaited:
                 return Eval(awaited.Call, scope, path, promise);
             default:
-                path.Note(Limits.Unknown);
-                return Fresh(expression.Type, "unknown", path, 0);
+                return Limited(Limits.Unknown, expression.Type, "unknown", path);
         }
     }
 
@@ -138,6 +138,7 @@ internal sealed partial class Walker
                 {
                     path.Note(Limits.TooLarge);
                     value = Term.Name(names.Fresh("large"));
+                    names.Limited.TryAdd(value.Text, Limits.TooLarge);
                 }
 
                 if (!promise && primitive.Operation == CoreOperation.DivideInt)
@@ -208,8 +209,7 @@ internal sealed partial class Walker
 
             case CoreOperation.BitAnd or CoreOperation.BitOr or CoreOperation.BitXor or CoreOperation.BitNot
                 or CoreOperation.ShiftLeft or CoreOperation.ShiftRight:
-                path.Note(Limits.Bits);
-                return Fresh(primitive.Type, "bits", path, 0);
+                return Limited(Limits.Bits, primitive.Type, "bits", path);
             case CoreOperation.ListMake or CoreOperation.ListLength or CoreOperation.ListGet or CoreOperation.ListSlice or CoreOperation.ListPush
                 or CoreOperation.ListSet or CoreOperation.SetMake or CoreOperation.SetItems or CoreOperation.SetLength or CoreOperation.SetContains
                 or CoreOperation.MapMake or CoreOperation.MapLength or CoreOperation.MapGet or CoreOperation.MapSet or CoreOperation.MapContains:
@@ -218,17 +218,65 @@ internal sealed partial class Walker
                     return known;
                 }
 
-                path.Note(Limits.Collections);
-                return Fresh(primitive.Type, "collection", path, 0);
+                return Limited(Limits.Collections, primitive.Type, "collection", path);
+            case CoreOperation.MapKeys or CoreOperation.MapValue:
+                return Limited(Limits.Collections, primitive.Type, "collection", path);
+            case CoreOperation.SetAdd or CoreOperation.SetRemove:
+                return Limited(Limits.SetChanged, primitive.Type, "set", path);
+            case CoreOperation.ListTryGet:
+                return Limited(Limits.ListLookup, primitive.Type, "found", path);
+            case CoreOperation.CaptureMake or CoreOperation.CaptureGet:
+                return Limited(Limits.Captured, primitive.Type, "captured", path);
             case CoreOperation.Print:
                 return NothingSym.Value;
             case CoreOperation.CallValue:
-                path.Note(Limits.FunctionValue);
-                return Fresh(primitive.Type, "value", path, 0);
+                return Limited(Limits.FunctionValue, primitive.Type, "value", path);
+            case CoreOperation.AddFloat or CoreOperation.SubtractFloat or CoreOperation.MultiplyFloat or CoreOperation.DivideFloat
+                or CoreOperation.RemainderFloat or CoreOperation.NegateFloat or CoreOperation.IntToFloat or CoreOperation.RoundToInt
+                or CoreOperation.TextOf or CoreOperation.Concat or CoreOperation.QuoteText:
+                return Limited(Limits.DecimalsAndText, primitive.Type, "value", path);
+            case CoreOperation.Less or CoreOperation.LessEqual or CoreOperation.Greater or CoreOperation.GreaterEqual
+                when operand is CoreTypeKind.FloatType or CoreTypeKind.Text:
+                return Limited(Limits.DecimalsAndText, primitive.Type, "value", path);
             default:
-                path.Note(Limits.DecimalsAndText);
-                return Fresh(primitive.Type, "value", path, 0);
+                return Limited(Limits.Unknown, primitive.Type, "value", path);
         }
+    }
+
+    private Sym Limited(string limit, CoreType type, string hint, PathState path)
+    {
+        path.Note(limit);
+        Sym made = Fresh(type, hint, path, 0);
+        if (made is IntSym { Term.Kind: TermKind.Name } number)
+        {
+            names.Limited.TryAdd(number.Term.Text, limit);
+        }
+
+        return made;
+    }
+
+    private string? LimitOf(IEnumerable<Term> terms, PathState path, bool division)
+    {
+        var parts = terms.SelectMany(Logic.SubTerms).ToList();
+        if (parts.Any(static t => t.Kind == TermKind.Apply && string.Equals(t.Head, Logic.Product, StringComparison.Ordinal)))
+        {
+            return Limits.NonLinear;
+        }
+
+        foreach (Term part in parts)
+        {
+            if (part.Kind == TermKind.Name && names.Limited.TryGetValue(part.Text, out string? limit))
+            {
+                return limit;
+            }
+
+            if (division && part.Kind is TermKind.Divide or TermKind.Remainder && !part.Args[1].IsNumber)
+            {
+                return Limits.Division;
+            }
+        }
+
+        return path.Limits.FirstOrDefault(static l => !Limits.IsValueLimit(l));
     }
 
     private Term Arithmetic(CoreOperation operation, List<Sym> values, PathState path)
@@ -437,8 +485,7 @@ internal sealed partial class Walker
 
         if (facts.Find(call.Function) is not { } callee || CoreDataNames.IsHelper(call.Function))
         {
-            path.Note(CoreDataNames.IsHelper(call.Function) ? Limits.DecimalsAndText : Limits.Unknown);
-            return Fresh(call.Type, "call", path, 0);
+            return Limited(CoreDataNames.IsHelper(call.Function) ? Limits.DecimalsAndText : Limits.Unknown, call.Type, "call", path);
         }
 
         if (RuleCall(call, callee, values, path) is { } looked)

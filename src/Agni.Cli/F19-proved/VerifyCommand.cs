@@ -138,6 +138,16 @@ internal static class VerifyCommand
                 continue;
             }
 
+            if (function.Name.StartsWith(LiftedFunctions.Prefix, StringComparison.Ordinal))
+            {
+                results.Add(result with
+                {
+                    Counterexample = null,
+                    Reason = "the compiled program was not checked: a test cannot call " + program.ShownName(function.Name) + " by name, so it is not reported as broken",
+                });
+                continue;
+            }
+
             string body = SavedTest.Body(function, [.. broken.Inputs.Select(static value => value.Text)]);
             string first = broken.Function + " verify failing input";
             string name = first;
@@ -280,22 +290,22 @@ internal static class VerifyCommand
         {
             if (promise.NoCaller)
             {
-                text.Append(NoCallerWord + "  ").Append(promise.Function + "  " + promise.Promise.Text).Append('\n');
+                text.Append(NoCallerWord + "  ").Append(program.ShownName(promise.Function) + "  " + promise.Promise.Text).Append('\n');
                 text.Append("          ").Append(promise.Reason).Append('\n');
                 continue;
             }
 
-            Line(text, promise.Proved, promise.Counterexample, promise.Function + "  " + promise.Promise.Text, promise.Reason, promise.IsBounded ? promise.Bound : null);
+            Line(text, promise.Proved, promise.Counterexample, program.ShownName(promise.Function) + "  " + promise.Promise.Text, promise.Reason, promise.IsBounded ? promise.Bound : null);
         }
 
         foreach (LoopVerdict loop in report.Loops)
         {
-            Line(text, loop.Proved, null, loop.Function + "  " + loop.Promise.Text, loop.Reason, null);
+            Line(text, loop.Proved, null, program.ShownName(loop.Function) + "  " + loop.Promise.Text, loop.Reason, null);
         }
 
         foreach (OverflowVerdict overflow in report.Overflows)
         {
-            Line(text, overflow.Proved, overflow.Counterexample, overflow.Function + "  " + OverflowText(program, overflow), overflow.Reason, overflow.IsBounded ? overflow.Bound : null);
+            Line(text, overflow.Proved, overflow.Counterexample, program.ShownName(overflow.Function) + "  " + OverflowText(program, overflow), overflow.Reason, overflow.IsBounded ? overflow.Bound : null);
         }
 
         return text.ToString();
@@ -336,7 +346,7 @@ internal static class VerifyCommand
         }
     }
 
-    private static void WriteCounterexample(Utf8JsonWriter writer, Counterexample? broken)
+    private static void WriteCounterexample(Utf8JsonWriter writer, CoreProgram program, Counterexample? broken)
     {
         if (broken is null)
         {
@@ -344,7 +354,7 @@ internal static class VerifyCommand
         }
 
         writer.WriteStartObject("counterexample");
-        writer.WriteString("function", broken.Function);
+        writer.WriteString("function", program.ShownName(broken.Function));
         writer.WriteStartArray("inputs");
         foreach (CounterexampleInput input in broken.Inputs)
         {
@@ -379,14 +389,14 @@ internal static class VerifyCommand
         foreach (PromiseVerdict promise in report.Promises)
         {
             writer.WriteStartObject();
-            writer.WriteString("function", promise.Function);
+            writer.WriteString("function", program.ShownName(promise.Function));
             writer.WriteString("kind", promise.Promise.Kind == CorePromiseKind.Requires ? "requires" : "ensures");
             writer.WriteString("text", promise.Promise.Text);
             WritePlace(writer, program, promise.Promise.Span);
             writer.WriteString("verdict", promise.NoCaller ? NoCallerWord : Word(promise.Proved, promise.Counterexample, promise.IsBounded ? promise.Bound : null));
             WriteBound(writer, promise.IsBounded ? promise.Bound : null);
             writer.WriteString("reason", promise.Reason);
-            WriteCounterexample(writer, promise.Counterexample);
+            WriteCounterexample(writer, program, promise.Counterexample);
             writer.WriteEndObject();
         }
 
@@ -395,7 +405,7 @@ internal static class VerifyCommand
         foreach (LoopVerdict loop in report.Loops)
         {
             writer.WriteStartObject();
-            writer.WriteString("function", loop.Function);
+            writer.WriteString("function", program.ShownName(loop.Function));
             writer.WriteString("kind", loop.Promise.IsInvariant ? "invariant" : "decreases");
             writer.WriteString("text", loop.Promise.Text);
             WritePlace(writer, program, loop.Promise.Span);
@@ -419,13 +429,13 @@ internal static class VerifyCommand
         foreach (OverflowVerdict overflow in report.Overflows)
         {
             writer.WriteStartObject();
-            writer.WriteString("function", overflow.Function);
+            writer.WriteString("function", program.ShownName(overflow.Function));
             writer.WriteString("operation", CoreOperations.Symbol(overflow.Operation.Operation));
             WritePlace(writer, program, overflow.Operation.Span);
             writer.WriteString("verdict", Word(overflow.Proved, overflow.Counterexample, overflow.IsBounded ? overflow.Bound : null));
             WriteBound(writer, overflow.IsBounded ? overflow.Bound : null);
             writer.WriteString("reason", overflow.Reason);
-            WriteCounterexample(writer, overflow.Counterexample);
+            WriteCounterexample(writer, program, overflow.Counterexample);
             writer.WriteEndObject();
         }
 

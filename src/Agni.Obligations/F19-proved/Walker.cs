@@ -368,11 +368,12 @@ internal sealed partial class Walker
 
     private void Overflow(CorePrimitive primitive, Term value, PathState path)
     {
-        string? limit = Logic.SubTerms(value).Any(static t => t.Kind == TermKind.Apply && t.Head == Logic.Product)
-            ? Limits.NonLinear
-            : path.Limits.FirstOrDefault();
+        string? limit = LimitOf([value], path, division: true);
         Formula range = Ranges.Int(value);
-        Found.Add(new Obligation(function.Name, ObligationKind.Overflow, null, primitive, primitive.Span, range, path.Facts, limit));
+        Found.Add(new Obligation(function.Name, ObligationKind.Overflow, null, primitive, primitive.Span, range, path.Facts, limit)
+        {
+            Beyond = Beyond.Overflows(value, path.Facts),
+        });
         path.Assume(range);
     }
 

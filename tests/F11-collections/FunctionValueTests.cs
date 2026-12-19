@@ -75,7 +75,7 @@ internal static class FunctionValueTests
             "fnstop",
             WithMain("    let xs = [1]\n    let at = fn(i: Int) -> Int { xs[i] }\n    print(\"{at(0)}\")\n    print(\"{at(4)}\")"),
             "1\n",
-            "Agni stopped the program: list index out of range in a list of 1 items with index 4 at f11fnstop.agni:3:36",
+            "Agni stopped the program: list index out of range in a list of 1 item with index 4 at f11fnstop.agni:3:36",
             cancellationToken);
 
     [Test(Smoke = true)]

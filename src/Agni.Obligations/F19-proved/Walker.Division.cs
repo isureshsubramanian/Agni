@@ -14,7 +14,7 @@ internal sealed partial class Walker
         }
 
         Formula goal = Formula.Negate(Formula.Equal(divisor, Term.Number(BigInteger.Zero)));
-        Found.Add(new Obligation(function.Name, ObligationKind.DivisorNotZero, null, primitive, primitive.Span, goal, path.Facts, OtherLimit(path) ?? Limits.DivisorMayBeZero));
+        Found.Add(new Obligation(function.Name, ObligationKind.DivisorNotZero, null, primitive, primitive.Span, goal, path.Facts, LimitOf([divisor], path, division: false) ?? Limits.DivisorMayBeZero));
         path.Assume(goal);
     }
 
@@ -32,11 +32,8 @@ internal sealed partial class Walker
         Formula goal = Formula.Either(
             Formula.Negate(Formula.Equal(dividend, Term.Number(Ranges.Smallest))),
             Formula.Negate(Formula.Equal(divisor, Term.Number(BigInteger.MinusOne))));
-        Found.Add(new Obligation(function.Name, ObligationKind.Overflow, null, primitive, primitive.Span, goal, path.Facts, OtherLimit(path) ?? Limits.DivisionOverflow));
+        Found.Add(new Obligation(function.Name, ObligationKind.Overflow, null, primitive, primitive.Span, goal, path.Facts, LimitOf([dividend, divisor], path, division: false) ?? Limits.DivisionOverflow));
         path.Assume(goal);
         path.Assume(Ranges.Int(value));
     }
-
-    private static string? OtherLimit(PathState path) =>
-        path.Limits.FirstOrDefault(static l => !string.Equals(l, Limits.Division, StringComparison.Ordinal));
 }
