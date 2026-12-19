@@ -81,6 +81,12 @@ internal sealed partial class FileChecker
             return type;
         }
 
+        if (_inlineFunctions.Count > 0)
+        {
+            ReportNotYetSupported(op.Span, "Waiting with 'await' inside an inline function (whether a function value can wait is not decided yet) is");
+            return type;
+        }
+
         if (_body is { IsAsync: false } context)
         {
             SuggestedFix? fix = MakeAsyncEdit(context) is { } edit

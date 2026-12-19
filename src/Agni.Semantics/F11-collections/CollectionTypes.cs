@@ -16,6 +16,14 @@ public enum CollectionOperation
     MapSet,
 
     MapContains,
+
+    ListGet,
+
+    ListSet,
+
+    SetContains,
+
+    SetMake,
 }
 
 public static class CollectionTypes
@@ -32,6 +40,63 @@ public static class CollectionTypes
     private static readonly ConditionalWeakTable<AgniType, AgniType> Lists = new();
     private static readonly ConditionalWeakTable<AgniType, Dictionary<AgniType, AgniType>> Maps = new();
     private static readonly ConditionalWeakTable<AgniType, Dictionary<string, FunctionSymbol>> Methods = new();
+    private static readonly ConditionalWeakTable<AgniType, AgniType> Sets = new();
+    private static readonly Dictionary<FunctionKey, AgniType> Functions = [];
+
+    public static FunctionSymbol SetMaker { get; } = new(
+        SetName,
+        [new ParameterSymbol("items", AgniType.Error, ParameterMarker.None, null, default(TextSpan))],
+        AgniType.Error,
+        isPublic: true,
+        declaration: null,
+        nameSpan: default,
+        isBuiltIn: true)
+    {
+        Collection = CollectionOperation.SetMake,
+    };
+
+    public static AgniType SetOf(AgniType element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        if (element.IsError || element.Kind == TypeKind.Nothing)
+        {
+            return AgniType.Error;
+        }
+
+        lock (Gate)
+        {
+            if (!Sets.TryGetValue(element, out AgniType? set))
+            {
+                set = AgniType.ForCollection(TypeKind.Set, $"{SetName}<{element.Name}>", null, element);
+                Sets.Add(element, set);
+            }
+
+            return set;
+        }
+    }
+
+    public static AgniType FunctionOf(IReadOnlyList<AgniType> parameters, AgniType result)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(result);
+        if (result.IsError || parameters.Any(p => p.IsError || p.Kind == TypeKind.Nothing))
+        {
+            return AgniType.Error;
+        }
+
+        var key = new FunctionKey([.. parameters, result]);
+        lock (Gate)
+        {
+            if (!Functions.TryGetValue(key, out AgniType? function))
+            {
+                string name = "fn(" + string.Join(", ", parameters.Select(p => p.Name)) + ")" + (result.Kind == TypeKind.Nothing ? string.Empty : " -> " + result.Name);
+                function = AgniType.ForFunction(name, parameters, result);
+                Functions.Add(key, function);
+            }
+
+            return function;
+        }
+    }
 
     public static AgniType ListOf(AgniType element)
     {
@@ -86,7 +151,7 @@ public static class CollectionTypes
     public static FunctionSymbol? FindMethod(AgniType receiver, string name)
     {
         ArgumentNullException.ThrowIfNull(receiver);
-        if (!receiver.IsCollection)
+        if (!receiver.IsCollection && !receiver.IsSet)
         {
             return null;
         }
@@ -106,15 +171,35 @@ public static class CollectionTypes
     public static string MethodList(AgniType receiver)
     {
         ArgumentNullException.ThrowIfNull(receiver);
-        return receiver.Kind == TypeKind.Map
-            ? "'.get(key)', 'mut .set(key, value)', '.contains(key)' and '.length'"
-            : "'mut .push(item)', '.contains(item)', '.length', '[i]' and '[a..b]'";
+        return receiver.Kind switch
+        {
+            TypeKind.Map => "'.get(key)', 'mut .set(key, value)', '.contains(key)' and '.length'",
+            TypeKind.Set => "'.contains(item)' and '.length'",
+            _ => "'mut .push(item)', '.get(i)', 'mut .set(i, item)', '.contains(item)', '.length', '[i]' and '[a..b]'",
+        };
     }
 
-    public static bool HoldsUndecided(AgniType type)
+    public static bool CannotCompare(AgniType type)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return Holds(type, new HashSet<AgniType>(ReferenceEqualityComparer.Instance));
+        return Holds(type, printing: false, new HashSet<AgniType>(ReferenceEqualityComparer.Instance));
+    }
+
+    public static bool CannotPrint(AgniType type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        return Holds(type, printing: true, new HashSet<AgniType>(ReferenceEqualityComparer.Instance));
+    }
+
+    public static string UndecidedPart(AgniType type, bool printing)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        return Find(type, printing, new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) switch
+        {
+            { Kind: TypeKind.Set } => "how a set prints is not decided yet",
+            { Kind: TypeKind.Function } => printing ? "how a function value prints is not decided yet" : "whether two function values can be compared is not decided yet",
+            _ => printing ? "how a value of a type parameter prints is not decided yet" : "comparing values of a type parameter is not decided yet",
+        };
     }
 
     public static bool HoldsTypeParameter(AgniType type)
@@ -123,31 +208,52 @@ public static class CollectionTypes
         return type.Kind switch
         {
             TypeKind.TypeParameter => true,
-            TypeKind.List or TypeKind.Option => HoldsTypeParameter(type.Element!),
+            TypeKind.List or TypeKind.Option or TypeKind.Set => HoldsTypeParameter(type.Element!),
+            TypeKind.Function => HoldsTypeParameter(type.Element!) || type.Parameters.Any(HoldsTypeParameter),
             TypeKind.Map => HoldsTypeParameter(type.Key!) || HoldsTypeParameter(type.Element!),
             TypeKind.Result => HoldsTypeParameter(type.Element!) || HoldsTypeParameter(type.Failure!),
             _ => false,
         };
     }
 
-    private static bool Holds(AgniType type, HashSet<AgniType> seen)
+    private static bool Holds(AgniType type, bool printing, HashSet<AgniType> seen) => Find(type, printing, seen) is not null;
+
+    private static AgniType? Find(AgniType type, bool printing, HashSet<AgniType> seen)
     {
-        if (type.IsCollection || type.Kind == TypeKind.TypeParameter)
+        if (type.Kind is TypeKind.TypeParameter or TypeKind.Function || (printing && type.Kind == TypeKind.Set))
         {
-            return true;
+            return type;
         }
 
-        if (type.Kind is TypeKind.Option or TypeKind.Result)
+        if (type.Kind is TypeKind.List or TypeKind.Set or TypeKind.Option)
         {
-            return Holds(type.Element!, seen) || (type.Failure is { } failure && Holds(failure, seen));
+            return Find(type.Element!, printing, seen);
+        }
+
+        if (type.Kind is TypeKind.Map)
+        {
+            return Find(type.Key!, printing, seen) ?? Find(type.Element!, printing, seen);
+        }
+
+        if (type.Kind is TypeKind.Result)
+        {
+            return Find(type.Element!, printing, seen) ?? (type.Failure is { } failure ? Find(failure, printing, seen) : null);
         }
 
         if (!type.IsData || !seen.Add(type) || type.Data is null)
         {
-            return false;
+            return null;
         }
 
-        return type.Data.Cases.SelectMany(c => c.Fields).Any(f => Holds(f.Type, seen));
+        foreach (FieldSymbol field in type.Data.Cases.SelectMany(c => c.Fields))
+        {
+            if (Find(field.Type, printing, seen) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
     }
 
     private static Dictionary<string, FunctionSymbol> MakeMethods(AgniType receiver)
@@ -158,6 +264,14 @@ public static class CollectionTypes
             AgniType item = receiver.Element!;
             methods.Add("push", Method("push", [("item", item)], AgniType.Nothing, CollectionOperation.ListPush, changes: true));
             methods.Add("contains", Method("contains", [("item", item)], AgniType.Bool, CollectionOperation.ListContains, changes: false));
+            methods.Add("get", Method("get", [("index", AgniType.IntType)], BuiltInTypes.OptionOf(item), CollectionOperation.ListGet, changes: false));
+            methods.Add("set", Method("set", [("index", AgniType.IntType), ("item", item)], AgniType.Nothing, CollectionOperation.ListSet, changes: true));
+            return methods;
+        }
+
+        if (receiver.Kind == TypeKind.Set)
+        {
+            methods.Add("contains", Method("contains", [("item", receiver.Element!)], AgniType.Bool, CollectionOperation.SetContains, changes: false));
             return methods;
         }
 
@@ -182,4 +296,25 @@ public static class CollectionTypes
             ChangesOwner = changes,
             Collection = operation,
         };
+
+    private sealed class FunctionKey(AgniType[] parts) : IEquatable<FunctionKey>
+    {
+        private readonly AgniType[] _parts = parts;
+
+        public bool Equals(FunctionKey? other) =>
+            other is not null && other._parts.Length == _parts.Length && _parts.Zip(other._parts).All(static p => ReferenceEquals(p.First, p.Second));
+
+        public override bool Equals(object? obj) => Equals(obj as FunctionKey);
+
+        public override int GetHashCode()
+        {
+            var hash = new HashCode();
+            foreach (AgniType part in _parts)
+            {
+                hash.Add(RuntimeHelpers.GetHashCode(part));
+            }
+
+            return hash.ToHashCode();
+        }
+    }
 }

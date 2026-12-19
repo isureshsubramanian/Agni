@@ -151,11 +151,13 @@ internal sealed partial class FunctionLowerer
         LocalSymbol? symbol = _file.SymbolOf(statement) as LocalSymbol;
         SyntaxNode source = Expression(statement);
         SyntaxNode range = Unwrap(source);
-        var ends = new BinarySyntax(range);
-        if (ends.Operator.Kind != TokenKind.DotDot)
+        if (range.Kind != SyntaxKind.BinaryExpression || new BinarySyntax(range).Operator.Kind != TokenKind.DotDot)
         {
-            throw Unexpected(range, "is not a range 'a..b'");
+            LowerForEach(statement, symbol, source, into);
+            return;
         }
+
+        var ends = new BinarySyntax(range);
 
         CoreLocal counter = Temporary(CoreType.IntType, ends.Left.Span);
         CoreExpression start = LowerValue(ends.Left, into);

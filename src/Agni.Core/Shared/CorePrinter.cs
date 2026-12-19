@@ -180,6 +180,21 @@ public static partial class CorePrinter
 
                 text.Append(')');
                 break;
+            case CoreFunctionValue made:
+                text.Append("(fn ").Append(made.Function);
+                if (made.TypeArguments.Count > 0)
+                {
+                    text.Append('<').AppendJoin(", ", made.TypeArguments.Select(static t => t.Name)).Append('>');
+                }
+
+                if (made.Captures is not null)
+                {
+                    text.Append(' ');
+                    Expression(text, made.Captures);
+                }
+
+                text.Append(')');
+                break;
             case CoreChoose choose:
                 text.Append("(choose ");
                 Expression(text, choose.Condition);

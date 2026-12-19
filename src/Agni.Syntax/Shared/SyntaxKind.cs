@@ -82,4 +82,7 @@ public enum SyntaxKind
     FieldList,
     MatchBody,
     PatternList,
+
+    FunctionExpression,
+    FunctionTypeParameters,
 }

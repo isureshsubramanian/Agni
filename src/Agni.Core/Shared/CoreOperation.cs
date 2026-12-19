@@ -54,6 +54,19 @@ public enum CoreOperation
     MapGet,
     MapSet,
     MapContains,
+    MapKeys,
+
+    ListTryGet,
+    ListSet,
+
+    SetMake,
+    SetLength,
+    SetContains,
+    SetItems,
+
+    CaptureMake,
+    CaptureGet,
+    CallValue,
 }
 
 public static class CoreOperations
@@ -61,17 +74,18 @@ public static class CoreOperations
     public static bool CanStop(CoreOperation operation) => operation is
         CoreOperation.AddInt or CoreOperation.SubtractInt or CoreOperation.MultiplyInt
         or CoreOperation.DivideInt or CoreOperation.RemainderInt or CoreOperation.NegateInt
-        or CoreOperation.RoundToInt or CoreOperation.ListGet or CoreOperation.ListSlice;
+        or CoreOperation.RoundToInt or CoreOperation.ListGet or CoreOperation.ListSlice or CoreOperation.ListSet or CoreOperation.CallValue;
 
-    public static bool HasEffect(CoreOperation operation) => operation == CoreOperation.Print;
+    public static bool HasEffect(CoreOperation operation) => operation is CoreOperation.Print or CoreOperation.CallValue;
 
     public static int ArgumentCount(CoreOperation operation) => operation switch
     {
         CoreOperation.NegateInt or CoreOperation.BitNot or CoreOperation.NegateFloat or CoreOperation.Not
             or CoreOperation.IntToFloat or CoreOperation.RoundToInt or CoreOperation.ByteToInt or CoreOperation.TextOf or CoreOperation.Print
-            or CoreOperation.QuoteText or CoreOperation.ListLength or CoreOperation.MapLength => 1,
-        CoreOperation.Concat or CoreOperation.ListMake or CoreOperation.MapMake => -1,
-        CoreOperation.ListSlice or CoreOperation.MapSet => 3,
+            or CoreOperation.QuoteText or CoreOperation.ListLength or CoreOperation.MapLength or CoreOperation.MapKeys
+            or CoreOperation.SetMake or CoreOperation.SetLength or CoreOperation.SetItems => 1,
+        CoreOperation.Concat or CoreOperation.ListMake or CoreOperation.MapMake or CoreOperation.CaptureMake or CoreOperation.CallValue => -1,
+        CoreOperation.ListSlice or CoreOperation.MapSet or CoreOperation.ListSet => 3,
         _ => 2,
     };
 

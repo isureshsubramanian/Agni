@@ -118,7 +118,8 @@ public static class StatementEnds
         Token token = tokens[index];
         bool declaration = token.Kind switch
         {
-            TokenKind.FnKeyword or TokenKind.PubKeyword or TokenKind.TestKeyword or TokenKind.AsyncKeyword
+            TokenKind.FnKeyword => index + 1 >= tokens.Count || tokens[index + 1].Kind != TokenKind.OpenParen,
+            TokenKind.PubKeyword or TokenKind.TestKeyword or TokenKind.AsyncKeyword
                 or TokenKind.RecordKeyword or TokenKind.ChoiceKeyword or TokenKind.InterfaceKeyword or TokenKind.TypeKeyword
                 or TokenKind.KeeperKeyword or TokenKind.ForeignKeyword or TokenKind.LemmaKeyword
                 or TokenKind.UseKeyword or TokenKind.RefinesKeyword => true,

@@ -85,6 +85,14 @@ internal sealed partial class FileChecker
 
     private bool Shares(SyntaxNode read, Symbol symbol, Dictionary<SyntaxNode, SyntaxNode> parents)
     {
+        for (SyntaxNode? outer = parents.GetValueOrDefault(read); outer is not null; outer = parents.GetValueOrDefault(outer))
+        {
+            if (outer.Kind == SyntaxKind.FunctionExpression && _captures.TryGetValue(outer, out IReadOnlyList<Symbol>? captured) && captured.Contains(symbol))
+            {
+                return true;
+            }
+        }
+
         SyntaxNode child = read;
         SyntaxNode? parent = parents.GetValueOrDefault(read);
         while (parent is { Kind: SyntaxKind.ParenthesizedExpression })
@@ -103,12 +111,21 @@ internal sealed partial class FileChecker
                 return !isLength && !(call is not null && _symbols.GetValueOrDefault(call) is FunctionSymbol { Collection: not CollectionOperation.None });
             case SyntaxKind.ReturnStatement:
                 return symbol is ParameterSymbol;
+            case SyntaxKind.ForStatement when ReferenceEquals(TreeReader.FirstExpression(parent), child):
+                return _snapshotLoops.Contains(parent);
+            case SyntaxKind.TextHole:
+                return false;
+            case SyntaxKind.BinaryExpression when IsEquality(parent):
+                return false;
             case SyntaxKind.Argument:
                 return SharesAsArgument(parent, parents);
             default:
                 return true;
         }
     }
+
+    private static bool IsEquality(SyntaxNode binary) =>
+        new BinarySyntax(binary).Operator.Kind is TokenKind.EqualEqual or TokenKind.BangEqual;
 
     private bool SharesAsArgument(SyntaxNode argument, Dictionary<SyntaxNode, SyntaxNode> parents)
     {
@@ -120,6 +137,11 @@ internal sealed partial class FileChecker
 
         SyntaxNode? list = parents.GetValueOrDefault(argument);
         SyntaxNode? call = list is null ? null : parents.GetValueOrDefault(list);
+        if (call is not null && ReferenceEquals(_symbols.GetValueOrDefault(call), CollectionTypes.SetMaker))
+        {
+            return false;
+        }
+
         if (call is null || _symbols.GetValueOrDefault(call) is not FunctionSymbol { IsBuiltIn: false, Foreign: null } function)
         {
             return true;

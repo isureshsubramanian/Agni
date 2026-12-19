@@ -285,19 +285,19 @@ internal static class CheckerRejectTests
     private static async Task Later_feature_constructs_give_exactly_one_diagnostic(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        BodyRejectedWith("let xs: Set<Int> = [1, 2, 3]\nlet y = xs", DiagnosticCodes.NotYetSupported);
+        BodyRejectedWith("let xs: Set<Int> = Set([1, 2, 3])\nlet y = xs\nprint(\"{y}\")", DiagnosticCodes.NotYetSupported);
         BodyRejectedWith("let p = Point(x: 1)\nprint(p)", DiagnosticCodes.NotYetSupported);
         BodyRejectedWith("let n = 3\nlet m = n.length", DiagnosticCodes.NotYetSupported);
-        RejectedWith("fn f(xs: List<Int>) -> Int {\n    var t = 0\n    for x in xs {\n        t += x\n    }\n    return t\n}\n", DiagnosticCodes.NotYetSupported);
+        RejectedWith("fn f(xs: Map<Int, Int>) -> Int {\n    var t = 0\n    for x in xs {\n        t += x\n    }\n    return t\n}\n", DiagnosticCodes.NotYetSupported);
         Accepted(CheckText("fn f(xs: List<Int>) -> Int {\n    return match xs {\n        _ => 1\n    }\n}\n"));
     }
 
     [Test]
-    private static async Task For_over_a_non_range_waits_for_collections(CancellationToken cancellationToken)
+    private static async Task For_over_a_plain_value_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Diagnostic d = BodyRejectedWith("let n = 5\nfor x in n {\n}", DiagnosticCodes.NotYetSupported);
-        Check.Contains("'for' over anything but a range", d.Message);
+        Diagnostic d = BodyRejectedWith("let n = 5\nfor x in n {\n}", DiagnosticCodes.CannotLoopOver);
+        Check.Contains("a range 'a..b', a list or a set", d.Message);
     }
 
     [Test]

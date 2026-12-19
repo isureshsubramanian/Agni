@@ -1,4 +1,4 @@
-// Lists, maps and a generic function.
+// Lists, maps, sets, a generic function and function values.
 record Item {
     name: Text
     cents: Int
@@ -14,10 +14,25 @@ fn first<T>(values: List<T>) -> T? {
 
 fn total(items: List<Item>) -> Int {
     var sum = 0
-    for i in 0..items.length {
-        sum += items[i].cents
+    for item in items {
+        sum += item.cents
     }
     return sum
+}
+
+// keep is a function value: any function from T to Bool.
+fn only<T>(values: List<T>, keep: fn(T) -> Bool) -> List<T> {
+    var kept: List<T> = []
+    for v in values {
+        if keep(v) {
+            mut kept.push(v)
+        }
+    }
+    return kept
+}
+
+fn is_cheap(item: Item) -> Bool {
+    return item.cents < 300
 }
 
 fn main() {
@@ -40,6 +55,13 @@ fn main() {
     print("{top.length} {scores.contains(7.0)} {first(top)} {first(saved)}")
     let empty: List<Byte> = []
     print("{first(empty)}")
+
+    print("{only(basket, is_cheap)}")
+    let limit = 300
+    let dear = only(basket, fn(item: Item) -> Bool { item.cents >= limit })
+    print("{dear.length} {saved == basket} {basket.get(5)}")
+    let kinds = Set(["tea", "cake", "tea"])
+    print("{kinds.length} {kinds.contains("tea")}")
 }
 
 test "the total adds every item" {

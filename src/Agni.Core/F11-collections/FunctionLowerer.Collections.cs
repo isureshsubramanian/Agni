@@ -52,7 +52,12 @@ internal sealed partial class FunctionLowerer
     {
         var access = new FieldAccessSyntax(expression);
         CoreExpression target = LowerValue(access.Target, into);
-        CoreOperation operation = target.Type.Kind == CoreTypeKind.Map ? CoreOperation.MapLength : CoreOperation.ListLength;
+        CoreOperation operation = target.Type.Kind switch
+        {
+            CoreTypeKind.Map => CoreOperation.MapLength,
+            CoreTypeKind.Set => CoreOperation.SetLength,
+            _ => CoreOperation.ListLength,
+        };
         return new CorePrimitive(operation, [target], CoreType.IntType, access.Name.Span);
     }
 
@@ -73,6 +78,8 @@ internal sealed partial class FunctionLowerer
                 CollectionOperation.ListContains => new CoreCall(CoreCollectionNames.ContainsFunction(values[0].Type), values, type, call.Span),
                 CollectionOperation.MapGet => new CorePrimitive(CoreOperation.MapGet, values, type, at),
                 CollectionOperation.MapContains => new CorePrimitive(CoreOperation.MapContains, values, type, at),
+                CollectionOperation.SetContains => new CorePrimitive(CoreOperation.SetContains, values, type, at),
+                CollectionOperation.ListGet => new CorePrimitive(CoreOperation.ListTryGet, values, type, at),
                 _ => throw Unexpected(call, $"calls the collection function '{function.Name}', which has no core form"),
             };
         }
@@ -80,7 +87,12 @@ internal sealed partial class FunctionLowerer
         var changed = new List<Lowered> { new([], ReadPlace(place)) };
         changed.AddRange(syntax.Arguments.Select(a => LowerPart(a.Value)));
         List<CoreExpression> operands = Combine(changed, into);
-        CoreOperation operation = function.Collection == CollectionOperation.ListPush ? CoreOperation.ListPush : CoreOperation.MapSet;
+        CoreOperation operation = function.Collection switch
+        {
+            CollectionOperation.ListPush => CoreOperation.ListPush,
+            CollectionOperation.ListSet => CoreOperation.ListSet,
+            _ => CoreOperation.MapSet,
+        };
         var result = new CorePrimitive(operation, operands, operands[0].Type, at);
         if (place.Kind == SyntaxKind.FieldAccessExpression)
         {

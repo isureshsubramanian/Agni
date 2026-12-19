@@ -131,23 +131,28 @@ internal static class CollectionCheckTests
     }
 
     [Test]
-    private static async Task Comparing_or_printing_a_whole_collection_is_not_supported_yet(CancellationToken cancellationToken)
+    private static async Task Printing_a_set_or_a_function_value_and_comparing_function_values_are_not_supported_yet(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        BodyRejectedWith("    let a = [1]\n    let b = [1]\n    print(\"{a == b}\")", DiagnosticCodes.NotYetSupported);
-        BodyRejectedWith("    let a = [1]\n    print(\"{a}\")", DiagnosticCodes.NotYetSupported);
-        BodyRejectedWith("    let m = [\"a\": 1]\n    print(\"{m}\")", DiagnosticCodes.NotYetSupported);
-        RejectedWith("record Box {\n    items: List<Int>\n}\n\nfn main() {\n    let b = Box(items: [1])\n    print(\"{b}\")\n}\n", DiagnosticCodes.NotYetSupported);
-        BodyRejectedWith("    let grid = [[1]]\n    print(\"{grid.contains([1])}\")", DiagnosticCodes.NotYetSupported);
+        Diagnostic set = BodyRejectedWith("    let s = Set([1])\n    print(\"{s}\")", DiagnosticCodes.NotYetSupported);
+        Check.Contains("how a set prints is not decided yet", set.Message);
+        RejectedWith("record Box {\n    items: Set<Int>\n}\n\nfn main() {\n    let b = Box(items: Set([1]))\n    print(\"{b}\")\n}\n", DiagnosticCodes.NotYetSupported);
+        Diagnostic compare = BodyRejectedWith("    let f = fn(x: Int) -> Int { x }\n    print(\"{f == f}\")", DiagnosticCodes.NotYetSupported);
+        Check.Contains("whether two function values can be compared is not decided yet", compare.Message);
+        BodyRejectedWith("    let f = fn(x: Int) -> Int { x }\n    print(\"{f}\")", DiagnosticCodes.NotYetSupported);
+        BodyRejectedWith("    let fs = [fn(x: Int) -> Int { x }]\n    print(\"{fs.contains(fs[0])}\")", DiagnosticCodes.NotYetSupported);
+        Accepted(CheckBody("    let grid = [[1]]\n    print(\"{grid.contains([1])} {grid == [[1]]} {grid}\")"));
     }
 
     [Test]
-    private static async Task Sets_map_indexing_list_get_and_other_map_keys_are_not_supported_yet(CancellationToken cancellationToken)
+    private static async Task Map_indexing_set_changes_and_other_map_keys_are_not_supported_yet(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        BodyRejectedWith("    let s: Set<Int> = [1]", DiagnosticCodes.NotYetSupported);
+        BodyRejectedWith("    let s: Set<Int> = [1]", DiagnosticCodes.TypeMismatch);
         BodyRejectedWith("    let m = [\"a\": 1]\n    let v = m[\"a\"]", DiagnosticCodes.NotYetSupported);
-        BodyRejectedWith("    let xs = [1]\n    let v = xs.get(0)", DiagnosticCodes.NotYetSupported);
+        Diagnostic push = BodyRejectedWith("    var s = Set([1])\n    mut s.push(2)", DiagnosticCodes.NotYetSupported);
+        Check.Contains("changing a set is not decided yet", push.Message);
+        BodyRejectedWith("    let s = Set([1.5])", DiagnosticCodes.NotYetSupported);
         BodyRejectedWith("    let m: Map<Float, Int> = [:]", DiagnosticCodes.NotYetSupported);
         BodyRejectedWith("    let m = [1.5: 1]", DiagnosticCodes.NotYetSupported);
     }

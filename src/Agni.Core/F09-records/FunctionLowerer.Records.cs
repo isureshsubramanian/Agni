@@ -12,6 +12,7 @@ internal sealed partial class FunctionLowerer
     {
         SyntaxNode node = member.Declaration;
         FunctionSymbol function = member.Function;
+        _owner = member.QualifiedName;
         var receiver = new CoreLocal(_locals.Count, "$self", CoreLowering.TypeOf(member.Owner.Type), function.ChangesOwner ? CoreLocalKind.MutParameter : CoreLocalKind.Parameter, member.Owner.NameSpan);
         _locals.Add(receiver);
         _receiver = receiver;
@@ -45,6 +46,7 @@ internal sealed partial class FunctionLowerer
     private CoreExpression ReadSymbol(SyntaxNode expression) => _file.SymbolOf(expression) switch
     {
         CaseSymbol made => new CoreConstruct(CoreLowering.TypeOf(made.Owner.Type), made.Name, [], expression.Span),
+        FunctionSymbol function => NamedFunctionValue(expression, function),
         FieldSymbol field when _receiver is not null => new CoreGetField(
             new CoreRead(_receiver, expression.Span),
             field.Owner.Name,
@@ -107,7 +109,7 @@ internal sealed partial class FunctionLowerer
 
     private static CoreExpression DataEquality(List<CoreExpression> operands, bool negate, TextSpan span)
     {
-        var same = new CoreCall(CoreDataNames.EqualsFunction(operands[0].Type.Name), operands, CoreType.Bool, span);
+        CoreExpression same = CoreLowering.Same(operands[0].Type, operands[0], operands[1], span);
         return negate ? new CorePrimitive(CoreOperation.Not, [same], CoreType.Bool, span) : same;
     }
 

@@ -51,7 +51,7 @@ internal sealed partial class CodeGenBody
     }
 
     private static bool ChangesInPlace(CoreSet set) =>
-        set.Value is CorePrimitive { Operation: CoreOperation.ListPush or CoreOperation.MapSet } change
+        set.Value is CorePrimitive { Operation: CoreOperation.ListPush or CoreOperation.MapSet or CoreOperation.ListSet } change
         && change.Arguments[0] is CoreRead read
         && ReferenceEquals(read.Local, set.Local);
 
@@ -68,6 +68,22 @@ internal sealed partial class CodeGenBody
 
     private bool WriteCollection(CorePrimitive primitive, bool quietFirst)
     {
+        if (primitive.Operation == CoreOperation.ListSet)
+        {
+            WriteOperand(primitive.Arguments[0], quietFirst);
+            WriteExpression(primitive.Arguments[1]);
+            WriteExpression(primitive.Arguments[2]);
+            LoadLocation(primitive.Span);
+            ClrType list = CodeGenerator.ClrTypeOf(primitive.Arguments[0].Type);
+            _method.Call(_context.Runtime.Method(list, "Set", ClrType.AgniInt, CodeGenerator.ClrTypeOf(primitive.Arguments[0].Type.Arguments[0]), _context.Library.SourceLocation));
+            return true;
+        }
+
+        if (WriteSetOrFunction(primitive))
+        {
+            return true;
+        }
+
         if (primitive.Operation is not (CoreOperation.ListMake or CoreOperation.ListLength or CoreOperation.ListGet or CoreOperation.ListSlice
             or CoreOperation.ListPush or CoreOperation.MapMake or CoreOperation.MapLength or CoreOperation.MapGet or CoreOperation.MapSet
             or CoreOperation.MapContains))

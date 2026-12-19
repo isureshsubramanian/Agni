@@ -117,6 +117,26 @@ public static class CodeGenerator
         return Outcome.Ok(writer);
     }
 
+    internal static bool IsFunctionValue(ClrType type) =>
+        (type.Kind == ClrTypeKind.Named && type.Key == "System.Action")
+        || (type.Kind == ClrTypeKind.GenericInstance && type.Element!.Namespace == "System" && (type.Element.Name.StartsWith("Func`", StringComparison.Ordinal) || type.Element.Name.StartsWith("Action`", StringComparison.Ordinal)))
+        || (type.Kind == ClrTypeKind.Array && type.Element!.Equals(ClrType.AnyObject));
+
+    internal static ClrType DelegateOf(CoreType type)
+    {
+        CoreType result = type.Arguments[^1];
+        ClrType[] parameters = [.. type.Arguments.Take(type.Arguments.Count - 1).Select(ClrTypeOf)];
+        bool action = result.Kind == CoreTypeKind.Nothing;
+        ClrType[] arguments = action ? parameters : [.. parameters, ClrTypeOf(result)];
+        if (arguments.Length == 0)
+        {
+            return ClrType.Runtime("System", "Action");
+        }
+
+        string name = (action ? "Action`" : "Func`") + arguments.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return ClrType.GenericInstance(ClrType.Runtime("System", name), arguments);
+    }
+
     internal static ClrType ClrTypeOf(CoreType type) => type.Kind switch
     {
         CoreTypeKind.IntType => ClrType.AgniInt,
@@ -130,6 +150,9 @@ public static class CodeGenerator
         CoreTypeKind.List => RuntimeData.Generic("AgniList", ClrTypeOf(type.Arguments[0])),
         CoreTypeKind.Map => RuntimeData.Generic("AgniMap", ClrTypeOf(type.Arguments[0]), ClrTypeOf(type.Arguments[1])),
         CoreTypeKind.TypeParameter => ClrType.MethodParameter(type.Position),
+        CoreTypeKind.Set => RuntimeData.Generic("AgniSet", ClrTypeOf(type.Arguments[0])),
+        CoreTypeKind.Function => DelegateOf(type),
+        CoreTypeKind.Captures => ClrType.ArrayOf(ClrType.FromPrimitive(System.Reflection.Metadata.PrimitiveTypeCode.Object)),
         _ => ClrType.Void,
     };
 }

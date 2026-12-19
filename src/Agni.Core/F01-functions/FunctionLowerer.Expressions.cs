@@ -56,6 +56,8 @@ internal sealed partial class FunctionLowerer
                 return LowerMatchValue(expression, into);
             case SyntaxKind.OldExpression:
                 return ReadOld(expression);
+            case SyntaxKind.FunctionExpression:
+                return LowerInline(expression, into);
             case SyntaxKind.TryExpression:
                 return LowerTry(expression, into) ?? throw Unexpected(expression, "passes on a failure but its success gives nothing, so it has no value");
             default:
@@ -79,7 +81,7 @@ internal sealed partial class FunctionLowerer
     private static CoreExpression AsText(CoreExpression value, TextSpan span) =>
         value.Type == CoreType.Text
             ? value
-            : value.Type.IsData
+            : value.Type.IsData || value.Type.IsComposite
                 ? new CoreCall(TextHelperName(value.Type), [value], CoreType.Text, span)
                 : new CorePrimitive(CoreOperation.TextOf, [value], CoreType.Text, span);
 
@@ -170,7 +172,7 @@ internal sealed partial class FunctionLowerer
             TokenKind.GreaterEqual => CoreOperation.GreaterEqual,
             _ => null,
         };
-        if (comparison is CoreOperation.Equal or CoreOperation.NotEqual && operandType.IsData)
+        if (comparison is CoreOperation.Equal or CoreOperation.NotEqual && (operandType.IsData || operandType.IsComposite))
         {
             return DataEquality(operands, comparison == CoreOperation.NotEqual, op.Span);
         }
@@ -241,6 +243,17 @@ internal sealed partial class FunctionLowerer
         if (function == BuiltIns.Unwrap && _file.TypeOf(new FieldAccessSyntax(syntax.Callee).Target).Kind == TypeKind.Result)
         {
             return LowerUnwrapResult(call, new FieldAccessSyntax(syntax.Callee), into);
+        }
+
+        if (function.ValueOf is not null)
+        {
+            return LowerValueCall(call, function, into);
+        }
+
+        if (function.Collection == CollectionOperation.SetMake)
+        {
+            CoreExpression items = LowerValue(syntax.Arguments.First().Value, into);
+            return new CorePrimitive(CoreOperation.SetMake, [items], TypeOf(call), syntax.Callee.Span);
         }
 
         if (function.Collection != CollectionOperation.None)

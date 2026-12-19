@@ -289,9 +289,9 @@ internal sealed partial class FileChecker
         FunctionSymbol? method = CollectionTypes.FindMethod(receiverType, name);
         if (method is null)
         {
-            if (receiverType.Kind == TypeKind.List && name is "get" or "set")
+            if (receiverType.Kind == TypeKind.Set && name is "push" or "add" or "remove" or "set" or "get")
             {
-                ReportNotYetSupported(nameToken.Span, $"'.{name}()' on a list (what it does on a list is not decided yet; read an item with 'list[i]') is");
+                ReportNotYetSupported(nameToken.Span, $"'.{name}()' on a set (a set is made once from a list with 'Set(items)'; changing a set is not decided yet) is");
             }
             else
             {
@@ -310,9 +310,9 @@ internal sealed partial class FileChecker
 
         CheckMutMemberCall(call, method);
         CheckArguments(call, method, arguments, argumentList);
-        if (method.Collection == CollectionOperation.ListContains && CollectionTypes.HoldsUndecided(receiverType.Element!))
+        if (method.Collection == CollectionOperation.ListContains && CollectionTypes.CannotCompare(receiverType.Element!))
         {
-            ReportNotYetSupported(nameToken.Span, $"'.contains()' on a list of {receiverType.Element} (it needs '==' on the items, and comparing lists, maps and values of a type parameter is not decided yet) is");
+            ReportNotYetSupported(nameToken.Span, $"'.contains()' on a list of {receiverType.Element} (it needs '==' on the items, and {CollectionTypes.UndecidedPart(receiverType.Element!, printing: false)}) is");
             return AgniType.Error;
         }
 

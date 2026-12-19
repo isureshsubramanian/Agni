@@ -482,6 +482,54 @@ fn main() {
   lists and given back, but not compared, printed or used with operators yet.
 - Reading past the end stops the program: `list index out of range in a list of 3 items with
   index 10`; a slice outside the list stops the same way, `with range 1..5`.
+- `xs.get(i)` gives an `Item?`: `Some(item)`, or `None` when `i` is outside the list; it never
+  stops. `mut xs.set(i, item)` replaces one item and stops like `xs[i]` when `i` is outside.
+- `for item in xs { ... }` goes through a list in order. The loop works on the list as it was when
+  the loop started, even if the body changes `xs`. A loop over a map is not available yet: loop
+  over a list of its keys instead.
+- `==` and `!=` compare lists item by item, maps key by key (in any order) and sets item by item
+  (in any order); nested lists, maps and records holding them work too. Printing shows
+  `[1, 2, 3]`, `["tea", "cake"]`, `["tea": 4]`, `[]` and `[:]`; text items are in quotes, as in a
+  record. A map prints its keys in the order they were first added.
+- A **set** holds each item once: `let s = Set(xs)` makes a `Set<Item>` from a list. It has
+  `s.contains(item)` and `s.length`, and `for item in s` goes through it in the order the items
+  first appeared in the list. A set never changes, and cannot be printed yet. Items are Int, Text,
+  Byte or Bool.
+
+## Function values
+
+```agni
+fn apply<T>(values: List<T>, change: fn(T) -> T) -> List<T> {
+    var made: List<T> = []
+    for v in values {
+        mut made.push(change(v))
+    }
+    return made
+}
+
+fn double(x: Int) -> Int {
+    return x * 2
+}
+
+fn main() {
+    let step = 10
+    print("{apply([1, 2], double)}")                           // a named function, by its name
+    print("{apply([1, 2], fn(x: Int) -> Int { x + step })}")   // an inline function
+}
+```
+
+- `fn(Int) -> Int` is the type of a function value; `fn(Text)` gives back nothing. A named
+  function is passed by its bare name; an inline function is `fn(x: Int) -> Int { x * 2 }`, and
+  the last line of its block is the value it gives back. A function value is called like any
+  function, `f(3)`, without argument names.
+- An inline function may read `let` values and parameters around it. It may not read or change
+  a `var`, a `mut` parameter or an `owned` parameter of the function around it (`AGNI2905`):
+  copy the value into a `let` first.
+- A generic function passed by name takes its types from where it goes: `apply(xs, same)` works,
+  `let f = same` does not (`AGNI2906`); write `let f: fn(Int) -> Int = same`.
+- Not yet: `mut` or `owned` parameters in a function value, passing a function that has `requires`
+  or is `async`, `print`, or bound with `foreign`; `==` or printing a function value; calling one
+  inside a promise; `make()(3)` (keep it in a `let` first).
 
 ## Changing data: `mut`, `owned`, `frozen`
 
@@ -620,8 +668,9 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
 | `x.round()` | Float to the nearest Int, halves away from zero |
 | `b.to_int()` | Byte to Int |
 
-Lists and maps have their own: `xs.length`, `xs[i]`, `xs[a..b]`, `mut xs.push(item)`,
-`xs.contains(item)`, `m.get(key)`, `mut m.set(key, value)`, `m.contains(key)`, `m.length` (see
+Lists, maps and sets have their own: `xs.length`, `xs[i]`, `xs[a..b]`, `mut xs.push(item)`,
+`xs.contains(item)`, `xs.get(i)`, `mut xs.set(i, item)`, `m.get(key)`, `mut m.set(key, value)`,
+`m.contains(key)`, `m.length`, `Set(xs)`, `s.contains(item)`, `s.length` (see
 "Lists, maps and generic functions"). There is nothing else of Agni's own today: no text
 functions, no input. Files and more are reached only through `foreign`.
 
@@ -788,6 +837,9 @@ the person asks you to. A new `foreign` binding is reported as `AGNI3044` alone.
 | `AGNI2901` | the wrong types in `< >`: `Map<Text>`, `List`, `Int<Text>` | `List<Item>`, `Map<Key, Value>` |
 | `AGNI2902` | a call of a generic function where no argument tells a type parameter | pass an argument whose type names it |
 | `AGNI2903` | a note, not an error: this line copies a list or map that was shared | change it before sharing it, if the copy matters |
+| `AGNI2904` | `for` over something that is not a range, a list or a set: `for c in 5` | loop over a range `0..n` or a list |
+| `AGNI2905` | an inline function reads or changes a `var`, `mut` or `owned` value around it | copy it into a `let` first, or pass it in as an argument |
+| `AGNI2906` | a generic function used as a value where its types are not known: `let f = same` | write the type: `let f: fn(Int) -> Int = same` |
 | `AGNI3000` | a value straight from a `foreign` call given where a range type is wanted | `Quantity.from(n)` and handle the `Err` |
 | `AGNI3001` | a `foreign` line that gives back a range type | bind it with the plain type |
 | `AGNI3002` | `Quantity(5)` on a range type | give the plain value, or `Quantity.from(5)` |
@@ -798,8 +850,8 @@ the person asks you to. A new `foreign` binding is reported as `AGNI3044` alone.
 These are designed and will come, but the compiler refuses them today. Do not write them:
 
 - `T?` parameters in a `foreign` line; a `mut fn` that gives back a value
-- sets (`Set<T>`), `for` over a list, `m[key]` on a map, `.get` and `.set` on a list, `==` on
-  lists and maps, printing a whole list or map, map keys other than Int, Text, Byte and Bool
+- changing a set, printing a set, set items or map keys other than Int, Text, Byte and Bool,
+  `for` over a map, `m[key]` on a map
 - limits on a type parameter (`<T: Ordered>`), generic functions inside a record, generic records
   and choices, writing the types at a call (`first<Int>(xs)`), `==`, `<` and printing on a value of
   a type parameter
@@ -809,7 +861,7 @@ These are designed and will come, but the compiler refuses them today. Do not wr
   methods that take a `CancellationToken`
 - `requires` on `main`, `decreases`, `invariant`, `forall`, `exists`, `value` outside a type's rule, promises on
   `foreign` lines; and `lemma`, `calc`, `refines`
-- `keeper`, `parallel`, `with`, `yield`, functions passed as values
+- `keeper`, `parallel`, `with`, `yield`; the function value limits listed under "Function values"
 - text functions such as `compare_text`, reading input (files only through `foreign`)
 
 ## Habits to drop
@@ -860,7 +912,7 @@ tests pass `agni test`, and all are in the standard layout.
 | `waiting.agni` | `async fn`, `await`, an `async` .NET binding, and a failure passed on across an `await` |
 | `promises.agni` | `requires`, `ensures`, `result`, `old(...)`, and a broken promise stopping the program |
 | `quantities.agni` | a range type, its rule checked inside the program, and `Quantity.from` turning outside text into a `Result` |
-| `shopping.agni` | lists, maps, `[i]`, `[a..b]`, `.push`, `.set`, `.get`, `.contains`, a generic function |
+| `shopping.agni` | lists, maps, sets, `[i]`, `[a..b]`, `.push`, `.set`, `.get`, `.contains`, `for` over a list, `==` and printing a list, a generic function that takes a function value |
 
 `grammar.ebnf` is the exact grammar of what the compiler accepts today. When this file and the
 grammar seem to differ, the grammar and `agni check` decide.

@@ -4,7 +4,8 @@
    let / var, if / else, while, for over a range, assert and print, and (from Milestone 2) records, choices and match,
    and changing data safely with mut, owned and frozen, and absent values and failures as values:
    T?, Some / None, Result<T, E>, Ok / Err, ? and .unwrap(), waiting with async and await,
-   and lists, maps and generic functions: List<T>, Map<K, V>, [1, 2], ["a": 1], xs[i], xs[a..b], fn first<T>;
+   and lists, maps and generic functions: List<T>, Map<K, V>, [1, 2], ["a": 1], xs[i], xs[a..b], fn first<T>,
+   for over a list or a set, sets made with Set(xs), and function values: fn(x: Int) -> Int { x * 2 };
    and (from Milestone 3) promises: requires and ensures lines with result and old(...), checked
    while the program runs, and range types: type Quantity = Int where value >= 1 and value <= 1000,
    whose rule is checked wherever a plain value becomes one, with Quantity.from(n) giving a Result.
@@ -172,7 +173,11 @@ promise       = ( "requires" | "ensures" ) expr ;
 parameters    = parameter { "," parameter } [ "," ] ;
 parameter     = [ "mut" | "owned" ] NAME ":" type ;
 type          = ( "Result" "<" type "," type ">" | "List" "<" type ">" | "Map" "<" type "," type ">"
-                | TYPENAME ) [ "?" ] ;
+                | "Set" "<" type ">" | fn_type | TYPENAME ) [ "?" ] ;
+
+(* fn(Int, Text) -> Bool is the type of a function value; fn(Text) gives back nothing. Its
+   parameters have types but no names, and no mut or owned (not decided yet). *)
+fn_type       = "fn" "(" [ type { "," type } [ "," ] ] ")" [ "->" type ] ;
 
 test          = "test" TEXT block ;
 
@@ -209,7 +214,9 @@ assignment    = NAME { "." NAME } ( "=" | "+=" | "-=" | "*=" | "/=" | "%=" ) exp
 return        = "return" [ expr ] ;
 assert        = "assert" expr ;
 while         = "while" expr block ;
-for           = "for" ( NAME | "_" ) "in" range block ;
+(* for x in xs goes through a list in order, or a set in the order its items first appeared in
+   the list it was made from. The loop works on the list as it was when the loop started. *)
+for           = "for" ( NAME | "_" ) "in" ( range | expr ) block ;
 mut_call      = "mut" postfix ;
 range         = bit_or ".." bit_or ;
 
@@ -234,7 +241,12 @@ access        = "." NAME [ "(" [ arguments ] ")" ] ;
    await read(path)? is (await read(path))? . *)
 awaited       = "await" primary { access } { "?" { access } } ;
 primary       = INT | FLOAT | TEXT | "true" | "false" | call | NAME | TYPENAME | "(" expr ")" | if | match
-              | map | list | "result" | "old" "(" expr ")" | "value" ;
+              | map | list | "result" | "old" "(" expr ")" | "value" | fn_value ;
+
+(* An inline function: fn(x: Int) -> Int { x * 2 }. The last line of its block is the value it
+   gives back (return also works). It may read let values and parameters around it, never a var,
+   a mut or an owned parameter. It is called like any function: f(3), with no argument names. *)
+fn_value      = "fn" "(" [ parameters ] ")" [ "->" type ] block ;
 
 (* [1, 2, 3] is a list; ["tea": 4, "cake": 5] is a map; [] and [:] are empty. xs[i] reads one item
    (the first is xs[0]); xs[a..b] is a new list of the items from a up to, not including, b. *)
@@ -259,10 +271,12 @@ pattern       = "_" | NAME | [ "-" ] INT | TEXT | "true" | "false"
    The words below are reserved and designed, but the compiler refuses them today with
    error AGNI1108 ("not yet supported"). They are deliberately not part of the rules above.
      .unwrap() on a Result, ? on a parameter of a foreign line, a mut fn that gives back a value, generic records or choices,
-     Set, for over a list, reading a map with m[k], .get and .set on a list, == on lists and maps, printing a whole list or map,
+     changing a set, set methods other than .contains and .length, printing a set, for over a map, reading a map with m[k],
+     mut or owned in a function value or function type, a var captured by an inline function, calling a function value
+     that is not a plain name (make()(3), r.f(3)), passing a function with requires, a built-in, foreign or async function as a value,
+     == and printing on function values, calling a function value inside a promise,
      generic functions inside a record, limits on a type parameter such as <T: Ordered>, == and printing on a value of a type parameter,
      owned in front of a field or a mut parameter, interface, a type line without where, a range type over another
      type than Int, Float, Text or Byte,
      use and modules, methods and properties of .NET objects, creating .NET objects,
-     invariant / decreases, forall / exists, lemma, calc, refines, keeper, parallel, with, yield,
-     functions as values. *)
+     invariant / decreases, forall / exists, lemma, calc, refines, keeper, parallel, with, yield. *)

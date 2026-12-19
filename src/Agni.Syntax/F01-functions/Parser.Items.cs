@@ -77,7 +77,8 @@ public sealed partial class Parser
 
     private bool IsItemStart() => Kind switch
     {
-        TokenKind.FnKeyword or TokenKind.PubKeyword or TokenKind.TestKeyword or TokenKind.AsyncKeyword
+        TokenKind.FnKeyword => PeekKind(1) != TokenKind.OpenParen,
+        TokenKind.PubKeyword or TokenKind.TestKeyword or TokenKind.AsyncKeyword
             or TokenKind.RecordKeyword or TokenKind.ChoiceKeyword or TokenKind.InterfaceKeyword or TokenKind.TypeKeyword
             or TokenKind.KeeperKeyword or TokenKind.ForeignKeyword or TokenKind.LemmaKeyword
             or TokenKind.UseKeyword or TokenKind.RefinesKeyword => true,
@@ -458,6 +459,11 @@ public sealed partial class Parser
     private SyntaxNode ParseType()
     {
         var children = new List<SyntaxElement>();
+        if (Kind == TokenKind.FnKeyword && PeekKind(1) == TokenKind.OpenParen)
+        {
+            return ParseFunctionType();
+        }
+
         if (Kind is TokenKind.TypeName or TokenKind.Name)
         {
             children.Add(Take());

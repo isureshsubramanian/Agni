@@ -1,0 +1,38 @@
+namespace Agni.Runtime;
+
+public sealed class AgniSet<T>
+    where T : notnull
+{
+    private readonly HashSet<T> _members;
+    private readonly List<T> _order;
+
+    public AgniSet(AgniList<T> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        _members = [];
+        _order = [];
+        for (int i = 0; i < items.Length; i++)
+        {
+            T item = items.ItemAt(i);
+            if (_members.Add(item))
+            {
+                _order.Add(item);
+            }
+        }
+    }
+
+    public long Length => _order.Count;
+
+    public bool Contains(T item) => _members.Contains(item);
+
+    public AgniList<T> Items()
+    {
+        var items = new AgniList<T>(_order.Count);
+        foreach (T item in _order)
+        {
+            items.Add(item);
+        }
+
+        return items;
+    }
+}

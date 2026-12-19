@@ -1,0 +1,6 @@
+fn main() {
+    var total = 0
+    let add = fn(x: Int) -> Int { x + total }
+    total = add(1)
+    print("{total}")
+}

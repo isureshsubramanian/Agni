@@ -14,18 +14,30 @@ public static class CoreCollectionNames
         return ContainsPrefix + list.Arguments[0].Name;
     }
 
-    public static bool HoldsUndecided(CoreType type, IReadOnlyDictionary<string, CoreDataType> types)
+    public static bool CannotCompare(CoreType type, IReadOnlyDictionary<string, CoreDataType> types)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(types);
-        return Holds(type, types, new HashSet<string>(StringComparer.Ordinal));
+        return Holds(type, types, printing: false, new HashSet<string>(StringComparer.Ordinal));
     }
 
-    private static bool Holds(CoreType type, IReadOnlyDictionary<string, CoreDataType> types, HashSet<string> seen)
+    public static bool CannotPrint(CoreType type, IReadOnlyDictionary<string, CoreDataType> types)
     {
-        if (type.IsCollection || type.Kind == CoreTypeKind.TypeParameter)
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(types);
+        return Holds(type, types, printing: true, new HashSet<string>(StringComparer.Ordinal));
+    }
+
+    private static bool Holds(CoreType type, IReadOnlyDictionary<string, CoreDataType> types, bool printing, HashSet<string> seen)
+    {
+        if (type.Kind is CoreTypeKind.TypeParameter or CoreTypeKind.Function or CoreTypeKind.Captures || (printing && type.Kind == CoreTypeKind.Set))
         {
             return true;
+        }
+
+        if (type.IsComposite)
+        {
+            return type.Arguments.Any(a => Holds(a, types, printing, seen));
         }
 
         if (!type.IsData || !seen.Add(type.Name))
@@ -33,13 +45,27 @@ public static class CoreCollectionNames
             return false;
         }
 
-        if (type.Arguments.Any(a => Holds(a, types, seen)))
+        if (type.Arguments.Any(a => Holds(a, types, printing, seen)))
         {
             return true;
         }
 
         return types.TryGetValue(type.Name, out CoreDataType? data)
-            && data.Cases.SelectMany(c => c.Fields).Any(f => Holds(f.Type, types, seen));
+            && data.Cases.SelectMany(c => c.Fields).Any(f => Holds(f.Type, types, printing, seen));
+    }
+}
+
+public sealed class LiftedFunctions
+{
+    public List<CoreFunction> Functions { get; } = [];
+
+    private int _next;
+
+    public string NextName(string owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        _next++;
+        return "$fn$" + owner + "$" + _next.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 }
 
@@ -71,9 +97,7 @@ public static partial class CoreLowering
         var index = new CoreLocal(2, "index", CoreType.IntType, CoreLocalKind.Var, at);
         var count = new CoreLocal(3, "count", CoreType.IntType, CoreLocalKind.Var, at);
         var current = new CorePrimitive(CoreOperation.ListGet, [new CoreRead(items, at), new CoreRead(index, at)], item, at);
-        CoreExpression same = item.IsData
-            ? new CoreCall(CoreDataNames.EqualsFunction(item.Name), [current, new CoreRead(wanted, at)], CoreType.Bool, at)
-            : new CorePrimitive(CoreOperation.Equal, [current, new CoreRead(wanted, at)], CoreType.Bool, at);
+        CoreExpression same = Same(item, current, new CoreRead(wanted, at), at);
         var found = new CoreIf(same, [new CoreJump(CoreJumpKind.Return, null, new CoreConstant(CoreType.Bool, true, at), at)], [], at);
         var loop = new CoreLoop(
             0,

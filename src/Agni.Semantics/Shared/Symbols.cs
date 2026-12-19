@@ -130,6 +130,8 @@ public sealed class FunctionSymbol : Symbol
     public bool IsGeneric => TypeParameters.Count > 0;
 
     public CollectionOperation Collection { get; init; }
+
+    public Symbol? ValueOf { get; init; }
 }
 
 public sealed class TestSymbol : Symbol

@@ -54,6 +54,17 @@ public sealed class CheckedFile
     public IReadOnlyDictionary<SyntaxNode, IReadOnlyList<AgniType>> TypeArguments { get; init; } =
         new Dictionary<SyntaxNode, IReadOnlyList<AgniType>>(ReferenceEqualityComparer.Instance);
 
+    public IReadOnlyDictionary<SyntaxNode, IReadOnlyList<Symbol>> Captures { get; init; } =
+        new Dictionary<SyntaxNode, IReadOnlyList<Symbol>>(ReferenceEqualityComparer.Instance);
+
+    public IReadOnlySet<SyntaxNode> SnapshotLoops { get; init; } = new HashSet<SyntaxNode>(ReferenceEqualityComparer.Instance);
+
+    public IReadOnlyList<Symbol> CapturesOf(SyntaxNode function)
+    {
+        ArgumentNullException.ThrowIfNull(function);
+        return Captures.TryGetValue(function, out IReadOnlyList<Symbol>? found) ? found : [];
+    }
+
     public IReadOnlyList<AgniType> TypeArgumentsOf(SyntaxNode call)
     {
         ArgumentNullException.ThrowIfNull(call);
@@ -97,6 +108,11 @@ public sealed class CheckedFile
             if (type.Key is { } key)
             {
                 Add(key);
+            }
+
+            foreach (AgniType parameter in type.Parameters)
+            {
+                Add(parameter);
             }
 
             foreach (FieldSymbol field in type.Data?.Cases.SelectMany(c => c.Fields) ?? [])

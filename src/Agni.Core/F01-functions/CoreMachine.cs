@@ -199,6 +199,10 @@ internal sealed partial class CoreMachine
                 return outcome.StopMessage is null ? outcome.Value : throw new StopSignal(outcome.StopMessage);
             case CoreConstruct or CoreIsCase or CoreGetField:
                 return EvaluateData(expression, frame);
+            case CoreFunctionValue made:
+                return new CoreClosure(
+                    _functions.TryGetValue(made.Function, out CoreFunction? target) ? target : throw new InvalidOperationException($"The program has no function named '{made.Function}'."),
+                    made.Captures is null ? null : (object?[])Evaluate(made.Captures, frame)!);
             default:
                 throw new NotSupportedException($"Unknown core expression {expression.GetType().Name}.");
         }

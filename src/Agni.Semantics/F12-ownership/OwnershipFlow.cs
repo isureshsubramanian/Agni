@@ -196,6 +196,13 @@ internal sealed class OwnershipFlow
                 return If(expression, state);
             case SyntaxKind.MatchExpression:
                 return Match(expression, state);
+            case SyntaxKind.FunctionExpression:
+                foreach (SyntaxNode name in expression.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.NameExpression))
+                {
+                    Use(name, state);
+                }
+
+                return state;
             case SyntaxKind.TextExpression:
                 foreach (SyntaxNode hole in expression.ChildNodes().Where(n => n.Kind == SyntaxKind.TextHole))
                 {

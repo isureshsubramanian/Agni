@@ -593,7 +593,7 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
-        if (targetType.IsCollection)
+        if (targetType.IsCollection || targetType.IsSet)
         {
             return CheckCollectionField(expression, nameToken, targetType);
         }

@@ -69,7 +69,8 @@ public sealed class ClassWriter
     private static bool IsValueKind(ClrType type) =>
         type.Equals(ClrType.AgniInt) || type.Equals(ClrType.AgniBool) || type.Equals(ClrType.AgniFloat) || type.Equals(ClrType.AgniText)
         || type.Equals(ClrType.AgniByte) || type.Kind is ClrTypeKind.Defined or ClrTypeKind.GenericMethodParameter
-        || (type.Kind == ClrTypeKind.GenericInstance && RuntimeData.IsRuntimeType(type));
+        || (type.Kind == ClrTypeKind.GenericInstance && RuntimeData.IsRuntimeType(type))
+        || CodeGenerator.IsFunctionValue(type);
 
     private static bool IsTask(ClrType type) =>
         (type.Kind == ClrTypeKind.Named && type.Key == "System.Threading.Tasks.Task")

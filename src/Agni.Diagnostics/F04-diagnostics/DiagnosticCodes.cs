@@ -761,6 +761,26 @@ public static class DiagnosticCodes
         + "whole collection. This line changes a list or map that was shared before, so it copies it. To avoid the copy, "
         + "change the collection before sharing it, or hand it over with 'owned'.");
 
+    public static readonly DiagnosticCodeInfo CannotLoopOver = new(
+        "AGNI2904",
+        "A 'for' loop cannot go through this",
+        "A 'for' loop goes through a range of whole numbers ('for i in 0..10'), the items of a list in order "
+        + "('for item in items') or the items of a set. Loop over one of those.");
+
+    public static readonly DiagnosticCodeInfo FunctionValueReachesOut = new(
+        "AGNI2905",
+        "An inline function reaches a value that can change",
+        "An inline function, such as 'fn(x: Int) -> Int { x * 2 }', may read the frozen values around it ('let' values, "
+        + "parameters and loop values) but never a 'var', a 'mut' or 'owned' parameter, and it never changes anything "
+        + "outside itself. Copy what it needs into a 'let' first, or pass it in as an argument.");
+
+    public static readonly DiagnosticCodeInfo FunctionValueTypeNotKnown = new(
+        "AGNI2906",
+        "Type of a function value not known",
+        "A generic function such as 'fn first<T>(xs: List<T>) -> T?' passed by its name needs to know what T is. Use it "
+        + "where a function type is written, for example as the argument for a parameter 'f: fn(List<Int>) -> Int?', or "
+        + "write a small inline function that calls it.");
+
     public static readonly DiagnosticCodeInfo UncheckedConversion = new(
         "AGNI3000",
         "Outside data used as a range type without a check",
@@ -962,6 +982,9 @@ public static class DiagnosticCodes
         TypeArgumentsShape,
         TypeParameterNotKnown,
         CollectionCopied,
+        CannotLoopOver,
+        FunctionValueReachesOut,
+        FunctionValueTypeNotKnown,
         UncheckedConversion,
         ForeignGivesRangeType,
         RangeTypeCalled,

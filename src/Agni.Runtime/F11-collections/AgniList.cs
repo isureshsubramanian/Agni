@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace Agni.Runtime;
 
-public sealed class AgniList<T>
+public sealed class AgniList<T> : ISharedValue
 {
     private T[] _items;
     private int _count;
@@ -51,6 +51,32 @@ public sealed class AgniList<T>
     {
         AgniList<T> target = _shared ? Copy(_count + 1) : this;
         target.Append(item);
+        return target;
+    }
+
+    public AgniOption<T> TryGet(long index)
+    {
+        if (index < 0 || index >= _count)
+        {
+            return new AgniNone<T>();
+        }
+
+        T item = _items[index];
+        if (item is ISharedValue shared)
+        {
+            shared.MarkShared();
+        }
+
+        return new AgniSome<T>(item);
+    }
+
+    void ISharedValue.MarkShared() => _shared = true;
+
+    public AgniList<T> Set(long index, T item, SourceLocation location)
+    {
+        int at = CheckedAccess.Index(index, _count, location);
+        AgniList<T> target = _shared ? Copy(_count) : this;
+        target._items[at] = item;
         return target;
     }
 

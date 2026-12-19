@@ -5,7 +5,7 @@ namespace Agni.Core;
 
 public static partial class CoreLowering
 {
-    private static CoreProgram WithData(CheckedFile file, List<CoreFunction> functions, List<CoreFunction> tests)
+    private static CoreProgram WithData(CheckedFile file, List<CoreFunction> functions, List<CoreFunction> tests, LiftedFunctions lifted)
     {
         var types = new List<CoreDataType>(CoreBuiltInData.InUse(file));
         foreach (DataTypeSymbol data in file.DataTypes)
@@ -19,23 +19,27 @@ public static partial class CoreLowering
 
         foreach (MemberFunction member in file.DataTypes.SelectMany(d => d.Members))
         {
-            functions.Add(new FunctionLowerer(file).LowerMember(member));
+            functions.Add(new FunctionLowerer(file, lifted).LowerMember(member));
             functions.AddRange(PromiseHelpers(file, member.Function, member.Owner, member.QualifiedName));
         }
 
         var byName = types.ToDictionary(t => t.Name, StringComparer.Ordinal);
         foreach (CoreDataType type in types)
         {
-            if (CoreCollectionNames.HoldsUndecided(type.Type, byName))
+            if (!CoreCollectionNames.CannotCompare(type.Type, byName))
             {
-                continue;
+                functions.Add(EqualsHelper(type));
             }
 
-            functions.Add(EqualsHelper(type));
-            functions.Add(TextHelper(type));
+            if (!CoreCollectionNames.CannotPrint(type.Type, byName))
+            {
+                functions.Add(TextHelper(type));
+            }
         }
 
         functions.AddRange(ContainsHelpers(file));
+        functions.AddRange(CompositeHelpers(file, byName));
+        functions.AddRange(lifted.Functions);
 
         return new CoreProgram(file.Tree.File, functions, tests) { DataTypes = types };
     }
@@ -82,9 +86,7 @@ public static partial class CoreLowering
             CoreType fieldType = made.Fields[i].Type;
             var a = new CoreGetField(left, made.Name, i, fieldType, at);
             var b = new CoreGetField(right, made.Name, i, fieldType, at);
-            CoreExpression same = fieldType.IsData
-                ? new CoreCall(CoreDataNames.EqualsFunction(fieldType.Name), [a, b], CoreType.Bool, at)
-                : new CorePrimitive(CoreOperation.Equal, [a, b], CoreType.Bool, at);
+            CoreExpression same = Same(fieldType, a, b, at);
             result = i == made.Fields.Count - 1 ? same : new CoreChoose(same, result, new CoreConstant(CoreType.Bool, false, at), at);
         }
 
@@ -140,12 +142,7 @@ public static partial class CoreLowering
             pieces.Add(new CoreConstant(CoreType.Text, pending, at));
             pending = string.Empty;
             var read = new CoreGetField(value, made.Name, i, field.Type, at);
-            pieces.Add(field.Type.Kind switch
-            {
-                CoreTypeKind.Text => new CorePrimitive(CoreOperation.QuoteText, [read], CoreType.Text, at),
-                CoreTypeKind.Record or CoreTypeKind.Choice => new CoreCall(CoreDataNames.TextFunction(field.Type.Name), [read], CoreType.Text, at),
-                _ => new CorePrimitive(CoreOperation.TextOf, [read], CoreType.Text, at),
-            });
+            pieces.Add(ItemText(field.Type, read, at));
         }
 
         pieces.Add(new CoreConstant(CoreType.Text, ")", at));

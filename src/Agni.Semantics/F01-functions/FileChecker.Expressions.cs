@@ -85,6 +85,8 @@ internal sealed partial class FileChecker
                 return CheckTryInPromise(expression) ?? CheckTry(expression);
             case SyntaxKind.OldExpression:
                 return CheckOld(expression, expected);
+            case SyntaxKind.FunctionExpression:
+                return CheckFunctionExpression(expression);
             default:
                 return AgniType.Error;
         }
@@ -109,9 +111,9 @@ internal sealed partial class FileChecker
             }
 
             AgniType type = CheckValue(inserted);
-            if (!type.IsError && CollectionTypes.HoldsUndecided(type))
+            if (!type.IsError && CollectionTypes.CannotPrint(type))
             {
-                ReportNotYetSupported(inserted.Span, $"Inserting {WithArticle(type)} into a text (how lists, maps and values of a type parameter print is not decided yet) is");
+                ReportNotYetSupported(inserted.Span, $"Inserting {WithArticle(type)} into a text ({CollectionTypes.UndecidedPart(type, printing: true)}) is");
             }
             else if (!type.IsError && !type.CanBeInsertedInText)
             {
@@ -162,12 +164,12 @@ internal sealed partial class FileChecker
         }
 
         _symbols[expression] = symbol;
-        if (symbol is FunctionSymbol)
+        if (symbol is FunctionSymbol function)
         {
-            ReportNotYetSupported(token.Span, $"Using the function '{name}' as a value, without calling it, is");
-            return AgniType.Error;
+            return CheckFunctionAsValue(expression, token, function, expected);
         }
 
+        NoteNameUse(expression, symbol);
         return symbol.Type;
     }
 
@@ -355,9 +357,9 @@ internal sealed partial class FileChecker
             return;
         }
 
-        if (CollectionTypes.HoldsUndecided(leftType))
+        if (CollectionTypes.CannotCompare(leftType))
         {
-            ReportNotYetSupported(op.Span, $"Comparing two values of type {leftType} with '{TextOf(op)}' (comparing lists and maps, and values of a type parameter, is not decided yet) is");
+            ReportNotYetSupported(op.Span, $"Comparing two values of type {leftType} with '{TextOf(op)}' ({CollectionTypes.UndecidedPart(leftType, printing: false)}) is");
         }
     }
 
@@ -588,6 +590,11 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        if (token.Kind == TokenKind.TypeName && _scope.Lookup(TextOf(token)) is null && string.Equals(TextOf(token), CollectionTypes.SetName, StringComparison.Ordinal))
+        {
+            return CheckSetMaking(call, callee, arguments, argumentList, expected);
+        }
+
         if (token.Kind == TokenKind.TypeName && _scope.Lookup(TextOf(token)) is null && BuiltInTypes.IsCaseName(TextOf(token)))
         {
             return CheckBuiltInConstruction(call, callee, TextOf(token), arguments, argumentList, expected);
@@ -631,6 +638,18 @@ internal sealed partial class FileChecker
         }
 
         _symbols[callee] = symbol;
+        if (symbol is not FunctionSymbol && symbol.Type.Kind == TypeKind.Function)
+        {
+            NoteNameUse(callee, symbol);
+            return CheckFunctionValueCall(call, symbol, arguments, argumentList);
+        }
+
+        if (symbol is not FunctionSymbol && symbol.Type.IsError)
+        {
+            CheckArgumentsQuietly(arguments);
+            return AgniType.Error;
+        }
+
         if (symbol is not FunctionSymbol function)
         {
             Report(
@@ -818,7 +837,7 @@ internal sealed partial class FileChecker
         if (CollectionTypes.IsMethodName(name) || string.Equals(name, CollectionTypes.LengthName, StringComparison.Ordinal))
         {
             known = CheckValue(receiver);
-            if (known.IsCollection)
+            if (known.IsCollection || known.IsSet)
             {
                 return CheckCollectionCall(call, receiver, nameToken, arguments, known);
             }
@@ -832,7 +851,7 @@ internal sealed partial class FileChecker
         if (!BuiltIns.IsMethodName(name))
         {
             known ??= CheckValue(receiver);
-            if (known.IsCollection)
+            if (known.IsCollection || known.IsSet)
             {
                 return CheckCollectionCall(call, receiver, nameToken, arguments, known);
             }

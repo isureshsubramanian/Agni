@@ -288,6 +288,9 @@ internal sealed partial class CodeGenBody
             case CoreConstruct or CoreIsCase or CoreGetField:
                 WriteData(expression);
                 break;
+            case CoreFunctionValue made:
+                WriteFunctionValue(made);
+                break;
             case CoreAwait awaited:
                 WriteExpression(awaited.Call);
                 AsyncCode.WriteWait(

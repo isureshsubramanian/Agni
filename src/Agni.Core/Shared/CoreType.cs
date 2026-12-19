@@ -23,6 +23,12 @@ public enum CoreTypeKind
     Map,
 
     TypeParameter,
+
+    Set,
+
+    Function,
+
+    Captures,
 }
 
 public sealed record CoreType
@@ -44,6 +50,8 @@ public sealed record CoreType
     public static CoreType Text { get; } = new(CoreTypeKind.Text, "Text");
 
     public static CoreType Byte { get; } = new(CoreTypeKind.Byte, "Byte");
+
+    public static CoreType Captures { get; } = new(CoreTypeKind.Captures, "$captures");
 
     public CoreTypeKind Kind { get; }
 
@@ -83,6 +91,22 @@ public sealed record CoreType
         ArgumentNullException.ThrowIfNull(value);
         return new CoreType(CoreTypeKind.Map, "Map<" + key.Name + ", " + value.Name + ">") { Arguments = [key, value] };
     }
+
+    public static CoreType SetOf(CoreType item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return new CoreType(CoreTypeKind.Set, "Set<" + item.Name + ">") { Arguments = [item] };
+    }
+
+    public static CoreType FunctionOf(IReadOnlyList<CoreType> parameters, CoreType result)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(result);
+        string name = "fn(" + string.Join(", ", parameters.Select(static p => p.Name)) + ")" + (result.Kind == CoreTypeKind.Nothing ? string.Empty : " -> " + result.Name);
+        return new CoreType(CoreTypeKind.Function, name) { Arguments = [.. parameters, result] };
+    }
+
+    public bool IsComposite => Kind is CoreTypeKind.List or CoreTypeKind.Map or CoreTypeKind.Set;
 
     public static CoreType Parameter(string name, int position)
     {

@@ -13,7 +13,7 @@ public static partial class CoreLowering
         {
             int number = promise.IsRequires ? ++requires : ++ensures;
             string helper = FunctionLowerer.HelperName(name, !promise.IsRequires, number);
-            yield return new FunctionLowerer(file).LowerPromiseHelper(function, owner, helper, promise);
+            yield return new FunctionLowerer(file, new LiftedFunctions()).LowerPromiseHelper(function, owner, helper, promise);
         }
     }
 }

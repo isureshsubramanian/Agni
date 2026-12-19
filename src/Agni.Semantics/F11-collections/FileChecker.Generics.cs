@@ -84,13 +84,7 @@ internal sealed partial class FileChecker
 
         if (string.Equals(name, CollectionTypes.SetName, StringComparison.Ordinal))
         {
-            foreach (SyntaxNode argument in arguments)
-            {
-                ResolveType(argument);
-            }
-
-            ReportNotYetSupported(typeReference.Span, "Sets are not built yet, because how a set is made from a list is not decided; 'Set<...>' is");
-            return AgniType.Error;
+            return ResolveSetType(typeReference, arguments);
         }
 
         bool isList = string.Equals(name, CollectionTypes.ListName, StringComparison.Ordinal);
@@ -240,6 +234,15 @@ internal sealed partial class FileChecker
         {
             case TypeKind.List:
             case TypeKind.Option:
+            case TypeKind.Set:
+                Unify(pattern.Element!, actual.Element!, bindings, function);
+                break;
+            case TypeKind.Function when pattern.Parameters.Count == actual.Parameters.Count:
+                for (int i = 0; i < pattern.Parameters.Count; i++)
+                {
+                    Unify(pattern.Parameters[i], actual.Parameters[i], bindings, function);
+                }
+
                 Unify(pattern.Element!, actual.Element!, bindings, function);
                 break;
             case TypeKind.Map:
@@ -272,6 +275,10 @@ internal sealed partial class FileChecker
                     return AgniType.Error;
                 case TypeKind.List:
                     return CollectionTypes.ListOf(Walk(t.Element!));
+                case TypeKind.Set:
+                    return CollectionTypes.SetOf(Walk(t.Element!));
+                case TypeKind.Function:
+                    return CollectionTypes.FunctionOf([.. t.Parameters.Select(Walk)], Walk(t.Element!));
                 case TypeKind.Map:
                     return CollectionTypes.MapOf(Walk(t.Key!), Walk(t.Element!));
                 case TypeKind.Option:

@@ -189,6 +189,10 @@ internal sealed partial class FileChecker
         }
 
         _scope.TryDeclare(symbol);
+        if (_inlineFunctions.Count > 0)
+        {
+            _inlineFunctions.Peek().Declared.Add(symbol);
+        }
     }
 
     private void CheckStatements(SyntaxNode block)
@@ -458,6 +462,11 @@ internal sealed partial class FileChecker
 
         _symbols[place] = symbol;
         AgniType targetType = Record(place, symbol is FunctionSymbol ? AgniType.Error : symbol.Type);
+        if (ReportChangeFromInline(place, symbol))
+        {
+            return;
+        }
+
         if (!IsChangeable(symbol))
         {
             ReportCannotChange(place, symbol);
@@ -484,6 +493,11 @@ internal sealed partial class FileChecker
 
     private void ReportCannotChange(SyntaxNode place, Symbol symbol)
     {
+        if (ReportChangeFromInline(place, symbol))
+        {
+            return;
+        }
+
         if (symbol.Kind == SymbolKind.Field && _body?.Owner is not null && TreeReader.Has(_body.Declaration, TokenKind.MutKeyword))
         {
             return;
@@ -650,11 +664,7 @@ internal sealed partial class FileChecker
             }
             else
             {
-                AgniType sourceType = CheckValue(source);
-                if (!sourceType.IsError)
-                {
-                    ReportNotYetSupported(source.Span, "'for' over anything but a range 'a..b' (such as a list) is");
-                }
+                itemType = LoopItemType(source, CheckValue(source));
             }
         }
 
@@ -672,6 +682,34 @@ internal sealed partial class FileChecker
         }
 
         CheckLoopBody(TreeReader.Block(statement), loopValue);
+        if (source is not null && !itemType.IsError)
+        {
+            NoteSnapshotLoop(statement, source, TreeReader.Block(statement));
+        }
+    }
+
+    private AgniType LoopItemType(SyntaxNode source, AgniType sourceType)
+    {
+        if (sourceType.IsError || ReportUnhandledOperand(source, sourceType, "A 'for' loop"))
+        {
+            return AgniType.Error;
+        }
+
+        switch (sourceType.Kind)
+        {
+            case TypeKind.List:
+            case TypeKind.Set:
+                return sourceType.Element!;
+            case TypeKind.Map:
+                ReportNotYetSupported(source.Span, "A 'for' loop over a map (how it names each key and value is not decided yet; loop over a list of the keys instead) is");
+                return AgniType.Error;
+            default:
+                Report(
+                    DiagnosticCodes.CannotLoopOver,
+                    source.Span,
+                    $"A 'for' loop goes through a range 'a..b', a list or a set; this is {WithArticle(sourceType)}.");
+                return AgniType.Error;
+        }
     }
 
     private void CheckLoopBody(SyntaxNode? body, LocalSymbol? loopValue)

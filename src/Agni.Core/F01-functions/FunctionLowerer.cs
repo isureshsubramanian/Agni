@@ -14,14 +14,17 @@ internal sealed partial class FunctionLowerer
     private int _nextLoop;
     private int _nextTemporary;
 
-    public FunctionLowerer(CheckedFile file)
+    public FunctionLowerer(CheckedFile file, LiftedFunctions lifted)
     {
         _file = file;
+        _lifted = lifted;
     }
 
     public CoreFunction LowerFunction(SyntaxNode node, FunctionSymbol function)
     {
         var parameters = new List<CoreLocal>();
+        _owner = function.Name;
+        _typeParameters = [.. function.TypeParameters.Select(CoreLowering.TypeOf)];
         foreach (ParameterSymbol parameter in function.Parameters)
         {
             parameters.Add(Declare(parameter, KindOf(parameter)));
@@ -44,13 +47,14 @@ internal sealed partial class FunctionLowerer
         {
             IsAsync = function.IsAsync,
             Promises = Describe(_file, function, function.Name),
-            TypeParameters = [.. function.TypeParameters.Select(CoreLowering.TypeOf)],
+            TypeParameters = _typeParameters,
             ReturnRange = function.ReturnType.Kind == TypeKind.Range ? function.ReturnType.Name : null,
         };
     }
 
     public CoreFunction LowerTest(SyntaxNode node, TestSymbol test)
     {
+        _owner = "test";
         SyntaxNode body = new TestSyntax(node).Body;
         List<CoreStatement> statements = LowerBody(body, CoreType.Nothing);
         return new CoreFunction(

@@ -19,16 +19,17 @@ public static partial class CoreLowering
 
         var functions = new List<CoreFunction>();
         var tests = new List<CoreFunction>();
+        var lifted = new LiftedFunctions();
         foreach (SyntaxNode item in file.Tree.Root.ChildNodes())
         {
             switch (item.Kind)
             {
                 case SyntaxKind.FunctionDeclaration when file.SymbolOf(item) is FunctionSymbol function:
-                    functions.Add(new FunctionLowerer(file).LowerFunction(item, function));
+                    functions.Add(new FunctionLowerer(file, lifted).LowerFunction(item, function));
                     functions.AddRange(PromiseHelpers(file, function, null, function.Name));
                     break;
                 case SyntaxKind.TestDeclaration when file.SymbolOf(item) is TestSymbol test:
-                    tests.Add(new FunctionLowerer(file).LowerTest(item, test));
+                    tests.Add(new FunctionLowerer(file, lifted).LowerTest(item, test));
                     break;
                 default:
                     break;
@@ -37,10 +38,10 @@ public static partial class CoreLowering
 
         foreach (RangeTypeSymbol range in file.RangeTypes)
         {
-            functions.Add(new FunctionLowerer(file).LowerRuleHelper(range));
+            functions.Add(new FunctionLowerer(file, lifted).LowerRuleHelper(range));
         }
 
-        return WithData(file, functions, tests) with { RangeTypes = [.. file.RangeTypes.Select(FunctionLowerer.DescribeRange)] };
+        return WithData(file, functions, tests, lifted) with { RangeTypes = [.. file.RangeTypes.Select(FunctionLowerer.DescribeRange)] };
     }
 
     internal static CoreType TypeOf(AgniType type) => type.Kind switch
@@ -59,6 +60,8 @@ public static partial class CoreLowering
         TypeKind.Map => CoreType.MapOf(TypeOf(type.Key!), TypeOf(type.Element!)),
         TypeKind.TypeParameter => CoreType.Parameter(type.Name, type.Position),
         TypeKind.Range => TypeOf(type.Base!),
+        TypeKind.Set => CoreType.SetOf(TypeOf(type.Element!)),
+        TypeKind.Function => CoreType.FunctionOf([.. type.Parameters.Select(TypeOf)], TypeOf(type.Element!)),
         _ => throw new ArgumentException($"The type {type} has no core form.", nameof(type)),
     };
 }

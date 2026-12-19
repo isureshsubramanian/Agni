@@ -73,7 +73,7 @@ internal sealed partial class FileChecker
 
         RenameBySymbol();
         AddLabelRenames();
-        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Bindings = _bindings, DataTypes = [.. _dataTypes.Values], TypeArguments = _typeArguments, RangeTypes = [.. _rangeTypes.Values], RangeChecks = _rangeChecks, RangeConversions = _rangeConversions };
+        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Bindings = _bindings, DataTypes = [.. _dataTypes.Values], TypeArguments = _typeArguments, RangeTypes = [.. _rangeTypes.Values], RangeChecks = _rangeChecks, RangeConversions = _rangeConversions, Captures = _captures, SnapshotLoops = _snapshotLoops };
     }
 
     private void CollectUnsupportedTypeNames()
@@ -304,6 +304,11 @@ internal sealed partial class FileChecker
 
     private AgniType ResolveType(SyntaxNode typeReference)
     {
+        if (typeReference.Children.Count > 0 && typeReference.Children[0] is SyntaxToken { Kind: TokenKind.FnKeyword })
+        {
+            return _broken.Contains(typeReference) ? AgniType.Error : ResolveFunctionType(typeReference);
+        }
+
         SyntaxToken? nameToken = TreeReader.NameToken(typeReference);
         if (nameToken is null || nameToken.IsMissing || _broken.Contains(typeReference))
         {

@@ -240,7 +240,9 @@ internal sealed partial class FileChecker
                     continue;
                 }
 
-                string? message = function == BuiltIns.Print
+                string? message = function.ValueOf is { } value
+                    ? $"A {noun} cannot call the function value '{value.Name}': Agni cannot see what it does, so it may have side effects."
+                    : function == BuiltIns.Print
                     ? $"A {noun} cannot write output with 'print': checking a {noun} must not change what the program does."
                     : function.Foreign is not null
                         ? $"A {noun} cannot call the .NET method '{function.Name}' through 'foreign', because Agni cannot see whether it has side effects."
@@ -321,7 +323,8 @@ internal sealed partial class FileChecker
 
                 foreach (FunctionSymbol callee in called)
                 {
-                    string? reason = callee == BuiltIns.Print ? "writes output with 'print'"
+                    string? reason = callee.ValueOf is { } value ? $"calls the function value '{value.Name}', which may have side effects"
+                        : callee == BuiltIns.Print ? "writes output with 'print'"
                         : callee.Foreign is not null ? $"calls the .NET method '{callee.Name}' through 'foreign', which Agni cannot look into"
                         : effects.TryGetValue(callee, out string? inner) ? $"calls '{callee.Name}', which {inner}"
                         : null;

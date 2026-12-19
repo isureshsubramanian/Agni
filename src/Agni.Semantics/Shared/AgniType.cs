@@ -31,6 +31,10 @@ public enum TypeKind
     TypeParameter,
 
     Range,
+
+    Set,
+
+    Function,
 }
 
 public sealed class AgniType
@@ -73,6 +77,12 @@ public sealed class AgniType
 
     public bool IsCollection => Kind is TypeKind.List or TypeKind.Map;
 
+    public bool IsSet => Kind == TypeKind.Set;
+
+    public bool IsFunction => Kind == TypeKind.Function;
+
+    public IReadOnlyList<AgniType> Parameters { get; private set; } = [];
+
     public bool IsBuiltInData => Kind is TypeKind.Option or TypeKind.Result || ReferenceEquals(this, BuiltInTypes.ForeignError);
 
     public static IReadOnlyList<AgniType> Named { get; } = [IntType, FloatType, Bool, Text, Byte, Nothing];
@@ -86,7 +96,7 @@ public sealed class AgniType
     public bool IsNumber => Kind is TypeKind.IntType or TypeKind.FloatType;
 
     public bool CanBeInsertedInText => Kind is TypeKind.IntType or TypeKind.FloatType or TypeKind.Bool or TypeKind.Text or TypeKind.Byte
-        or TypeKind.Record or TypeKind.Choice or TypeKind.Option or TypeKind.Result or TypeKind.Range;
+        or TypeKind.Record or TypeKind.Choice or TypeKind.Option or TypeKind.Result or TypeKind.Range or TypeKind.List or TypeKind.Map;
 
     public AgniType Plain => Base ?? this;
 
@@ -113,8 +123,11 @@ public sealed class AgniType
     internal static AgniType ForBuiltIn(TypeKind kind, string name, AgniType? element, AgniType? failure) =>
         new(kind, name) { Element = element, Failure = failure };
 
+    internal static AgniType ForFunction(string name, IReadOnlyList<AgniType> parameters, AgniType result) =>
+        new(TypeKind.Function, name) { Parameters = [.. parameters], Element = result };
+
     internal static AgniType ForCollection(TypeKind kind, string name, AgniType? key, AgniType element) =>
-        kind is TypeKind.List or TypeKind.Map
+        kind is TypeKind.List or TypeKind.Map or TypeKind.Set
             ? new AgniType(kind, name) { Key = key, Element = element }
             : throw new ArgumentOutOfRangeException(nameof(kind), "Only lists and maps are made this way.");
 
