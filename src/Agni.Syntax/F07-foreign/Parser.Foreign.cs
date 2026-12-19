@@ -69,6 +69,12 @@ public sealed partial class Parser
                 continue;
             }
 
+            if (StartsAtColumnOne() && IsItemStart() && Kind != TokenKind.UseKeyword)
+            {
+                children.Add(Missing(TokenKind.CloseBrace, open));
+                break;
+            }
+
             if (Kind is TokenKind.FnKeyword or TokenKind.AsyncKeyword
                 || (Kind is TokenKind.PubKeyword or TokenKind.MutKeyword && PeekKind(1) is TokenKind.FnKeyword or TokenKind.AsyncKeyword))
             {
@@ -99,6 +105,8 @@ public sealed partial class Parser
 
         return new SyntaxNode(SyntaxKind.Block, children);
     }
+
+    private bool StartsAtColumnOne() => Current.Span.Start == 0 || _file.Text[Current.Span.Start - 1] == '\n';
 
     private SyntaxNode ParseBindingHeader()
     {

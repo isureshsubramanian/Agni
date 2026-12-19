@@ -238,7 +238,11 @@ internal sealed partial class FileChecker
                 CheckFor(statement);
                 break;
             case SyntaxKind.MutCallStatement:
-                ReportNotYetSupported(statement.Span, "Calls that change a value, marked with 'mut', are");
+                if (!_broken.Contains(statement))
+                {
+                    ReportNotYetSupported(statement.Span, "Calls that change a value, marked with 'mut', are");
+                }
+
                 break;
             case SyntaxKind.ExpressionStatement:
                 CheckExpressionStatement(statement);
@@ -289,7 +293,15 @@ internal sealed partial class FileChecker
     {
         if (statement.ChildNode(SyntaxKind.LetNameList) is { } names)
         {
-            ReportNotYetSupported(names.Span, "Taking a value apart with 'let (a, b) = ...' is");
+            if (!_broken.Contains(statement))
+            {
+                ReportNotYetSupported(names.Span, "Taking a value apart with 'let (a, b) = ...' is");
+            }
+            else if (TreeReader.FirstExpression(statement) is { } brokenValue)
+            {
+                CheckBrokenValue(brokenValue);
+            }
+
             return;
         }
 

@@ -118,7 +118,7 @@ internal sealed partial class FileChecker
             ReportNotYetSupported(mutKeyword.Span, "'mut fn' (a function that changes its record) is");
         }
 
-        if (node.ChildNode(SyntaxKind.GenericParameterList) is { } generics)
+        if (node.ChildNode(SyntaxKind.GenericParameterList) is { } generics && !_broken.Contains(generics))
         {
             ReportNotYetSupported(generics.Span, "Generic functions are");
         }
@@ -138,7 +138,7 @@ internal sealed partial class FileChecker
         if (returnTypeNode?.ChildNode(SyntaxKind.TypeReference) is { } typeReference)
         {
             returnType = ResolveType(typeReference);
-            if (returnType == AgniType.Nothing)
+            if (returnType == AgniType.Nothing && !_broken.Contains(returnTypeNode))
             {
                 ReportNothingWritten(returnTypeNode, parameterList);
             }
@@ -209,7 +209,7 @@ internal sealed partial class FileChecker
         AgniType returnType,
         SyntaxNode? returnTypeNode)
     {
-        if (parameters.Count > 0 && parameterList is not null)
+        if (parameters.Count > 0 && parameterList is not null && !_broken.Contains(parameterList))
         {
             Report(
                 DiagnosticCodes.MainShape,
@@ -217,7 +217,7 @@ internal sealed partial class FileChecker
                 "'main' takes no parameters. It is written 'fn main()' or 'fn main() -> Int'.");
         }
 
-        if (returnTypeNode is not null && returnType.Kind is not (TypeKind.IntType or TypeKind.Nothing or TypeKind.Error))
+        if (returnTypeNode is not null && !_broken.Contains(returnTypeNode) && returnType.Kind is not (TypeKind.IntType or TypeKind.Nothing or TypeKind.Error))
         {
             Report(
                 DiagnosticCodes.MainShape,
@@ -259,7 +259,7 @@ internal sealed partial class FileChecker
             {
                 title = titleNode.ChildTokens().FirstOrDefault()?.Token.TextValue ?? string.Empty;
             }
-            else
+            else if (!_broken.Contains(titleNode))
             {
                 Report(
                     DiagnosticCodes.TestNameNotFixed,
@@ -271,7 +271,7 @@ internal sealed partial class FileChecker
         var test = new TestSymbol(title, node, titleNode?.Span ?? node.Span);
         _symbols[node] = test;
         _tests.Add(test);
-        if (titleNode is { Kind: SyntaxKind.LiteralExpression } && !_testsByTitle.TryAdd(title, test))
+        if (titleNode is { Kind: SyntaxKind.LiteralExpression } && !_broken.Contains(titleNode) && !_testsByTitle.TryAdd(title, test))
         {
             Report(
                 DiagnosticCodes.TestNameUsedTwice,
@@ -288,7 +288,7 @@ internal sealed partial class FileChecker
     private AgniType ResolveType(SyntaxNode typeReference)
     {
         SyntaxToken? nameToken = TreeReader.NameToken(typeReference);
-        if (nameToken is null || nameToken.IsMissing)
+        if (nameToken is null || nameToken.IsMissing || _broken.Contains(typeReference))
         {
             return AgniType.Error;
         }

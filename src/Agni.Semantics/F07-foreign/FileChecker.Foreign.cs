@@ -71,7 +71,8 @@ internal sealed partial class FileChecker
     {
         SyntaxToken? nameToken = TreeReader.NameToken(header);
         string name = nameToken is null || nameToken.IsMissing ? string.Empty : TextOf(nameToken);
-        bool usable = ReportBindingShape(header);
+        bool headerBroken = _broken.Contains(header);
+        bool usable = ReportBindingShape(header) && !headerBroken;
 
         var parameters = new List<ParameterSymbol>();
         SyntaxNode? parameterList = header.ChildNode(SyntaxKind.ParameterList);
@@ -108,7 +109,7 @@ internal sealed partial class FileChecker
                 + (compared ? "; it does match the .NET method." : "."));
         }
 
-        if (name.Length > 0 && typeName is null)
+        if (name.Length > 0 && (typeName is null || headerBroken))
         {
             var unusable = new FunctionSymbol(name, parameters, AgniType.Error, isPublic: false, header, nameToken!.Span);
             _symbols[header] = unusable;
@@ -176,7 +177,7 @@ internal sealed partial class FileChecker
             usable = false;
         }
 
-        if (header.ChildNode(SyntaxKind.GenericParameterList) is { } generics)
+        if (header.ChildNode(SyntaxKind.GenericParameterList) is { } generics && !_broken.Contains(generics))
         {
             ReportNotYetSupported(generics.Span, "A binding to a generic .NET method is");
             usable = false;
@@ -225,7 +226,7 @@ internal sealed partial class FileChecker
         }
 
         var type = new TypeSyntax(typeReference);
-        if (type.Name.IsMissing)
+        if (type.Name.IsMissing || _broken.Contains(typeReference))
         {
             return new BindingReturn(AgniType.Error, ForeignReturnForm.Plain, typeReference);
         }

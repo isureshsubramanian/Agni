@@ -112,6 +112,54 @@ internal static class CascadeTests
         Check.Equal(DiagnosticCodes.NotYetSupported.Code + "," + DiagnosticCodes.NotYetSupported.Code, ErrorCodes(file));
     }
 
+    [Test]
+    private static async Task A_foreign_block_missing_its_close_brace_gives_one_error(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(DiagnosticCodes.MissingClosingBracket.Code, ErrorCodes(CheckText("foreign \"System.Math\" {\n    fn Max(a: Int, b: Int) -> Int\nfn main() {\n    print(\"x\")\n}\n")));
+        Check.Equal(DiagnosticCodes.MissingClosingBracket.Code+","+DiagnosticCodes.UnknownName.Code, ErrorCodes(CheckText("foreign \"System.Math\" {\n    fn Max(a: Int, b: Int) -> Int\nfn main() {\n    print(\"x\")\n}\nfn later() {\n    print(nosuch)\n}\n")));
+    }
+
+    [Test]
+    private static async Task A_test_name_left_open_does_not_also_break_the_fixed_name_rule(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(DiagnosticCodes.TextInsertNotClosed.Code, ErrorCodes(CheckText("test \"adds {\n    print(\"x\")\n}\n")));
+        Check.Equal(DiagnosticCodes.TextInsertNotClosed.Code+","+DiagnosticCodes.UnknownName.Code, ErrorCodes(CheckText("test \"adds {\n    print(\"x\")\n}\nfn later() {\n    print(nosuch)\n}\n")));
+    }
+
+    [Test]
+    private static async Task A_broken_type_is_not_also_reported_as_not_yet_supported(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(DiagnosticCodes.MissingToken.Code, ErrorCodes(CheckText("fn f(a: List<Int) {\n}\n")));
+        Check.Equal(DiagnosticCodes.MissingToken.Code+","+DiagnosticCodes.UnknownName.Code, ErrorCodes(CheckText("fn f(a: List<Int) {\n}\nfn later() {\n    print(nosuch)\n}\n")));
+    }
+
+    [Test]
+    private static async Task A_broken_parameter_list_of_main_is_not_also_checked_for_its_shape(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(DiagnosticCodes.MissingClosingBracket.Code, ErrorCodes(CheckText("fn main(a: Int {\n}\n")));
+        Check.Equal(DiagnosticCodes.MissingClosingBracket.Code+","+DiagnosticCodes.UnknownName.Code, ErrorCodes(CheckText("fn main(a: Int {\n}\nfn later() {\n    print(nosuch)\n}\n")));
+    }
+
+    [Test]
+    private static async Task A_broken_generic_list_is_not_also_reported_as_not_yet_supported(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(DiagnosticCodes.UnexpectedToken.Code, ErrorCodes(CheckText("fn f<T(a: Int) {\n}\n")));
+        Check.Equal(DiagnosticCodes.UnexpectedToken.Code+","+DiagnosticCodes.UnknownName.Code, ErrorCodes(CheckText("fn f<T(a: Int) {\n}\nfn later() {\n    print(nosuch)\n}\n")));
+    }
+
+    [Test]
+    private static async Task A_broken_let_pattern_is_not_also_reported_as_not_yet_supported(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(DiagnosticCodes.UnexpectedToken.Code, ErrorCodes(CheckText("fn f() {\n    let (a, b = 1\n}\n")));
+        Check.Equal(DiagnosticCodes.UnexpectedToken.Code+","+DiagnosticCodes.UnknownName.Code, ErrorCodes(CheckText("fn f() {\n    let (a, b = 1\n}\nfn later() {\n    print(nosuch)\n}\n")));
+    }
+
     private static string ErrorCodes(CheckedFile file) =>
         string.Join(",", file.AllDiagnostics.Where(d => d.Severity == Severity.Error).Select(d => d.Code));
 
