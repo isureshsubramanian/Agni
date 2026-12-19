@@ -59,7 +59,7 @@ internal static class BindingKit
     {
         string fileName = name + ".agni";
         CoreKit.Run interpreted = await InterpretAsync(text, fileName, cancellationToken).ConfigureAwait(false);
-        Check.Equal(expectedOutput, interpreted.Output, name + ": what the interpreter printed");
+        Check.Equal(expectedOutput, interpreted.Output.ReplaceLineEndings("\n"), name + ": what the interpreter printed");
         Check.Equal(expectedExitCode, interpreted.Result.ExitCode ?? -1, name + ": interpreter exit code. " + interpreted.Result.StopMessage);
         Check.Equal(expectedStop is null ? null : expectedStop + "\n", interpreted.Result.StopMessage, name + ": interpreter stop message");
 
