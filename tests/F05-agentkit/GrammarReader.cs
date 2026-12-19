@@ -77,7 +77,8 @@ internal sealed class GrammarReader
             }
 
             bool insideParens = open.Count > 0 && open[^1] is "(" or "[";
-            if (insideParens || FullyMatches("GOES_ON_AFTER", token) || FullyMatches("GOES_ON_BEFORE", tokens[i + 1]))
+            bool startsElseArm = tokens[i + 1].Text == "else" && i + 2 < tokens.Count && tokens[i + 2].Text == "=>";
+            if (insideParens || FullyMatches("GOES_ON_AFTER", token) || (FullyMatches("GOES_ON_BEFORE", tokens[i + 1]) && !startsElseArm))
             {
                 continue;
             }

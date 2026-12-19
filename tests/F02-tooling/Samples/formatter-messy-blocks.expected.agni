@@ -20,7 +20,7 @@ fn f(x: Int) -> Int
 
 choice Shape {
     Circle(radius: Float)
-      Square(side: Float)
+    Square(side: Float)
 }
 
 fn g() {}
@@ -32,6 +32,6 @@ test "t" {
 fn h() {
     return match x {
         A => 1
-          B => 2
+        B => 2
     }
 }

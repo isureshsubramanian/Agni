@@ -4,7 +4,7 @@ using Agni.Runtime;
 
 namespace Agni.Core;
 
-internal sealed class CoreMachine
+internal sealed partial class CoreMachine
 {
     private readonly CoreProgram _program;
     private readonly TextWriter _output;
@@ -180,6 +180,8 @@ internal sealed class CoreMachine
             case CoreForeignCall foreign:
                 ForeignOutcome outcome = ForeignInvoker.Invoke(foreign, EvaluateAll(foreign.Arguments, frame), _program, _output);
                 return outcome.StopMessage is null ? outcome.Value : throw new StopSignal(outcome.StopMessage);
+            case CoreConstruct or CoreIsCase or CoreGetField:
+                return EvaluateData(expression, frame);
             default:
                 throw new NotSupportedException($"Unknown core expression {expression.GetType().Name}.");
         }
@@ -270,6 +272,8 @@ internal sealed class CoreMachine
             case CoreOperation.Print:
                 _output.WriteLine((string)a[0]!);
                 return null;
+            case CoreOperation.QuoteText:
+                return DataText.Quote((string)a[0]!);
             default:
                 throw new NotSupportedException($"Unknown core operation {primitive.Operation}.");
         }

@@ -12,6 +12,7 @@ public enum ClrTypeKind
     Array = 5,
     ByReference = 6,
     Unsupported = 7,
+    Defined = 8,
 }
 
 public sealed class ClrType : IEquatable<ClrType>
@@ -177,6 +178,13 @@ public sealed class ClrType : IEquatable<ClrType>
     {
         ArgumentNullException.ThrowIfNull(element);
         return new ClrType(ClrTypeKind.ByReference, element.Key + "&", element: element);
+    }
+
+    public static ClrType Defined(string key, string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        return new ClrType(ClrTypeKind.Defined, key, name: name);
     }
 
     public static ClrType Unsupported(string description) => new(ClrTypeKind.Unsupported, "?" + description);

@@ -1,0 +1,14 @@
+// Review F09: one mistake gives one error (D-193).
+record Pair {
+    n: Int
+
+    fn copy() -> Pair {
+        return Pair(n: n)
+    }
+}
+
+fn main() {
+    var p = Pair(n: 1)
+    p.copy().n = 3
+    print("{p}")
+}

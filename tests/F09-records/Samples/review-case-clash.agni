@@ -1,0 +1,10 @@
+// Review F09: a case named like its choice gives one error, not contradicting follow-on errors (D-193).
+choice Shape {
+    Shape(r: Int)
+    Dot
+}
+
+fn main() {
+    let s = Shape(r: 1)
+    print("{s}")
+}

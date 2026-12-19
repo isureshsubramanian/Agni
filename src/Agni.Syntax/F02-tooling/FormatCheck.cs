@@ -12,11 +12,26 @@ internal static class FormatCheck
         var file = new SourceFile("check.agni", text);
         LexedFile lexed = Lexer.LexWithoutStatementEnds(file);
         var kept = new List<(TokenKind Kind, string Text)>();
+        var open = new Stack<bool>();
         foreach (Token token in lexed.Tokens)
         {
             if (token.Kind == TokenKind.EndOfFile)
             {
                 continue;
+            }
+
+            if (token.Kind == TokenKind.Comma && open.Count > 0 && open.Peek())
+            {
+                continue;
+            }
+
+            if (token.Kind is TokenKind.OpenBrace or TokenKind.OpenParen or TokenKind.OpenBracket)
+            {
+                open.Push(token.Kind == TokenKind.OpenBrace && OpensDataBody(kept));
+            }
+            else if (token.Kind is TokenKind.CloseBrace or TokenKind.CloseParen or TokenKind.CloseBracket && open.Count > 0)
+            {
+                open.Pop();
             }
 
             if (token.Kind is TokenKind.CloseParen or TokenKind.CloseBracket or TokenKind.Greater && kept.Count > 0 && kept[^1].Kind == TokenKind.Comma)
@@ -35,5 +50,29 @@ internal static class FormatCheck
         }
 
         return kept;
+    }
+
+    private static bool OpensDataBody(List<(TokenKind Kind, string Text)> kept)
+    {
+        for (int i = kept.Count - 1; i >= 0; i--)
+        {
+            switch (kept[i].Kind)
+            {
+                case TokenKind.RecordKeyword:
+                case TokenKind.ChoiceKeyword:
+                    return true;
+                case TokenKind.TypeName:
+                case TokenKind.Name:
+                case TokenKind.Less:
+                case TokenKind.Greater:
+                case TokenKind.Comma:
+                case TokenKind.Colon:
+                    continue;
+                default:
+                    return false;
+            }
+        }
+
+        return false;
     }
 }

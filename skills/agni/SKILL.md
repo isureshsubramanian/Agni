@@ -258,6 +258,51 @@ fn main() {
 - Methods and properties of .NET objects, creating .NET objects, and `pub` on a block are not
   available yet; `Math.Abs(-4)` is refused.
 
+## Records, choices and `match`
+
+A `record` bundles named fields. Make one by giving every field by name, in the declared order;
+read a field with `.`. A record is a value: `var b = a` makes a copy, `==` compares every field,
+and only a field of a `var` can change. Functions written inside the record read its fields by
+their bare names and are called with `.`.
+
+```agni
+record Line {
+    name: Text
+    cents: Int
+
+    fn total(count: Int) -> Int {
+        return cents * count
+    }
+}
+
+fn main() {
+    var line = Line(name: "tea", cents: 250)
+    line.cents += 10
+    print("{line} {line.total(2)}")      // Line(name: "tea", cents: 260) 520
+}
+```
+
+A `choice` is exactly one of its cases. A case is made by its bare name, and its fields are read
+only through `match`. A `match` must handle every case, or end with `else =>`; each arm is on a
+line of its own, with no comma after it.
+
+```agni
+choice Shape { Circle(radius: Float), Square(side: Float) }
+
+fn area(s: Shape) -> Float {
+    return match s {
+        Circle(r) => 3.0 * r * r
+        Square(side) => side * side
+    }
+}
+```
+
+- Patterns: `_`, a name, a whole number, a text without `{}`, `true`, `false`, or a case whose
+  fields are patterns too, as in `Square(_)`. Decimals cannot be patterns.
+- Fields and cases are separated by a line break or one comma. Many cases fit on one line;
+  fields always go one per line.
+- `mut fn`, and records or choices with type parameters, are not available yet.
+
 ## Built-in functions
 
 | Name | What it does |
@@ -370,9 +415,9 @@ as written, so write a clear one: `assert whole > 0`.
 
 These are designed and will come, but the compiler refuses them today. Do not write them:
 
-- records, choices and `match`; `Some`/`None`, `Ok`/`Err`, `T?`, `Result`, `?`, `.unwrap()`
+- `Some`/`None`, `Ok`/`Err`, `T?`, `Result`, `?`, `.unwrap()`; `mut fn` in a record
 - lists `[1, 2]`, maps, sets, `list[i]`, slices, `.length`, `.push`, `.get`, `.set`, `.contains`
-- reading fields with `.`, `mut` and `owned` parameters and calls, generics `<T>`, `interface`,
+- `mut` and `owned` parameters and calls, generics `<T>`, `interface`,
   `type ... where`
 - `use` and modules (and so `pub`), .NET objects (methods on them, properties, creating them), `async`/`await`
 - promises: `requires`, `ensures`, `invariant`, `decreases`, `forall`, `exists`, `old`,
@@ -394,7 +439,7 @@ Agni does not have these at all. Use the right column.
 | silent number conversion | `.to_float()`, `.round()` |
 | `null`, `nil` | (later: `T?` with `Some` and `None`) |
 | exceptions, `try`, `catch`, `throw` | (later: `Result`, `Ok`, `Err`, `?`) |
-| classes, inheritance, `this`, `self` | (later: records, choices, interfaces) |
+| classes, inheritance, `this`, `self` | records and choices (later: interfaces) |
 | two functions with one name | a different name for each |
 | your own operators, macros, reflection | ordinary functions |
 | global variables, threads, locks, pointers | not in Agni |

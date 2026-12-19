@@ -1,7 +1,7 @@
 (* The Agni grammar: exactly what the compiler accepts today (Milestone 1).
 
    Agni today has functions, tests, foreign bindings to stand-alone .NET methods, the types Int, Float, Bool, Text and Byte,
-   let / var, if / else, while, for over a range, assert and print.
+   let / var, if / else, while, for over a range, assert and print, and (from Milestone 2) records, choices and match.
    Everything else in the language is designed but not built yet; see the list at the end.
 
    How to read this file
@@ -35,6 +35,7 @@
        2. no ( or [ opened earlier is still open; an open { does not count;
        3. the last token of the line is not a GOES_ON_AFTER, such as + , = ( { and or not;
        4. the first token of the next line is not a GOES_ON_BEFORE, such as else { .
+          An else followed by => starts an arm of a match, so it does not continue the line before.
      The end of the file always gives an NL.
      So a long expression may break after an operator or a comma, and "} else {" may also be
      written with else on the next line.
@@ -42,7 +43,10 @@
    Rules this grammar does not show (the checker enforces them, each with an error code)
      types must agree; Int and Float never mix; every name is declared before use and means one
      thing inside a function; a value that is computed must be used, or thrown away with let _ = ;
-     a function with -> Type ends with return; a program has exactly one main, written
+     a function with -> Type ends with return, or with an if or match whose every branch returns;
+     every type name is Int, Float, Bool, Text, Byte or a record or choice of the file; a match handles
+     every case, and no arm is hidden by the arms above it; a pattern text has no {inserted values};
+     a record or case value gives every field by name, in the declared order; a program has exactly one main, written
      fn main() or fn main() -> Int; a test name has no {inserted values} and is used once;
      whole numbers fit in 64 bits; a \u{...} escape names a real character (at most 10FFFF).
      The layout (spaces, blank lines, indentation) is fixed by "agni fmt", not by this grammar. *)
@@ -116,12 +120,12 @@ GOES_ON_BEFORE = "else" | "{" | "." | "requires" | "ensures" | "invariant" | "de
 (* ---------- The program: tokens ---------- *)
 
 file          = { item NL } ;
-item          = function | test | foreign ;
+item          = function | test | foreign | record | choice ;
 
 function      = [ "pub" ] "fn" NAME "(" [ parameters ] ")" [ "->" type ] block ;
 parameters    = parameter { "," parameter } [ "," ] ;
 parameter     = NAME ":" type ;
-type          = "Int" | "Float" | "Bool" | "Text" | "Byte" ;
+type          = TYPENAME ;
 
 test          = "test" TEXT block ;
 
@@ -131,6 +135,17 @@ test          = "test" TEXT block ;
 foreign       = "foreign" TEXT "{" [ binding { NL binding } [ NL ] ] "}" ;
 binding       = "fn" TYPENAME "(" [ parameters ] ")" [ "->" type ] ;
 
+(* record Line { name: Text  cents: Int } bundles named fields; its own functions read the fields
+   by their bare names. choice Shape { Circle(radius: Float), Square(side: Float) } is exactly one of
+   its cases; a case is made and matched by its bare name. Members are separated by a line break or
+   by one comma. *)
+record        = [ "pub" ] "record" TYPENAME "{" [ member { separator member } [ separator ] ] "}" ;
+member        = field | function ;
+field         = NAME ":" type ;
+choice        = [ "pub" ] "choice" TYPENAME "{" [ case { separator case } [ separator ] ] "}" ;
+case          = TYPENAME [ "(" field { "," field } [ "," ] ")" ] ;
+separator     = "," | NL ;
+
 block         = "{" [ statement { NL statement } [ NL ] ] "}" ;
 
 (* An expr on a line of its own is a call such as print("hi"), an if, or the value that ends
@@ -139,7 +154,7 @@ statement     = let | var | assignment | return | "break" | "continue" | assert
               | while | for | expr ;
 let           = "let" ( NAME | "_" ) [ ":" type ] "=" expr ;
 var           = "var" NAME [ ":" type ] "=" expr ;
-assignment    = NAME ( "=" | "+=" | "-=" | "*=" | "/=" | "%=" ) expr ;
+assignment    = NAME { "." NAME } ( "=" | "+=" | "-=" | "*=" | "/=" | "%=" ) expr ;
 return        = "return" [ expr ] ;
 assert        = "assert" expr ;
 while         = "while" expr block ;
@@ -160,8 +175,8 @@ shift         = sum { ( "<<" | ">>" ) sum } ;
 sum           = product { ( "+" | "-" ) product } ;
 product       = unary { ( "*" | "/" | "%" ) unary } ;
 unary         = ( "-" | "~" ) unary | postfix ;
-postfix       = primary { "." NAME "(" ")" } ;
-primary       = INT | FLOAT | TEXT | "true" | "false" | call | NAME | "(" expr ")" | if ;
+postfix       = primary { "." NAME [ "(" [ arguments ] ")" ] } ;
+primary       = INT | FLOAT | TEXT | "true" | "false" | call | NAME | TYPENAME | "(" expr ")" | if | match ;
 
 call          = ( NAME | TYPENAME ) "(" [ arguments ] ")" ;
 arguments     = argument { "," argument } [ "," ] ;
@@ -169,12 +184,18 @@ argument      = [ NAME ":" ] expr ;
 
 if            = "if" expr block { "else" "if" expr block } [ "else" block ] ;
 
+(* Each arm is on a line of its own. The arms are tried from the top; the first that fits runs. *)
+match         = "match" expr "{" [ arm { NL arm } [ NL ] ] "}" ;
+arm           = ( pattern | "else" ) "=>" ( block | statement ) ;
+pattern       = "_" | NAME | [ "-" ] INT | TEXT | "true" | "false"
+              | TYPENAME [ "(" pattern { "," pattern } [ "," ] ")" ] ;
+
 
 (* ---------- Not available yet ----------
    The words below are reserved and designed, but the compiler refuses them today with
    error AGNI1108 ("not yet supported"). They are deliberately not part of the rules above.
-     record, choice, match, Some / None, Ok / Err, T?, Result, Nothing in Result, ?
-     lists [1, 2], maps ["a": 1], List, Map, Set, indexing a[i], slices a[1..3], fields a.b,
+     Some / None, Ok / Err, T?, Result, Nothing in Result, ?, mut fn and generic records or choices,
+     lists [1, 2], maps ["a": 1], List, Map, Set, indexing a[i], slices a[1..3],
      mut / owned parameters and mut calls, generics <T>, interface, type ... where,
      use and modules, methods and properties of .NET objects, creating .NET objects, async / await, requires / ensures / invariant / decreases,
      forall / exists, old, result, value, lemma, calc, refines, keeper, parallel, with, yield,

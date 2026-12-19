@@ -1,0 +1,678 @@
+using Agni.Diagnostics;
+using Agni.Syntax;
+
+namespace Agni.Semantics;
+
+internal sealed partial class FileChecker
+{
+    private static readonly string[] BuiltInCaseNames = ["Some", "None", "Ok", "Err"];
+
+    private readonly Dictionary<string, DataTypeSymbol> _dataTypes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, CaseSymbol> _cases = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _memberNames = new(StringComparer.Ordinal);
+    private readonly HashSet<DataTypeSymbol> _brokenData = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<string> _clashedTypeNames = new(StringComparer.Ordinal);
+
+    private void DeclareDataTypes(List<(SyntaxNode, BodyContext, IReadOnlyList<ParameterSymbol>)> bodies)
+    {
+        var declared = new List<(SyntaxNode Node, DataTypeSymbol Symbol)>();
+        foreach (SyntaxNode item in _tree.Root.ChildNodes().Where(n => n.Kind is SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration))
+        {
+            if (DeclareDataType(item) is { } symbol)
+            {
+                declared.Add((item, symbol));
+            }
+        }
+
+        foreach ((SyntaxNode node, DataTypeSymbol symbol) in declared)
+        {
+            if (symbol.IsChoice)
+            {
+                foreach (SyntaxNode caseNode in Members(node, SyntaxKind.ChoiceBody).Where(n => n.Kind == SyntaxKind.ChoiceCase))
+                {
+                    if (_symbols.TryGetValue(caseNode, out Symbol? found) && found is CaseSymbol caseSymbol
+                        && caseNode.ChildNode(SyntaxKind.FieldList) is { } fields)
+                    {
+                        bool quiet = _broken.Contains(fields);
+                        foreach (SyntaxNode field in fields.ChildNodes().Where(n => n.Kind == SyntaxKind.Field))
+                        {
+                            DeclareField(caseSymbol, field, quiet);
+                        }
+                    }
+                }
+            }
+            else if (symbol.Cases.Count == 1)
+            {
+                foreach (SyntaxNode field in Members(node, SyntaxKind.RecordBody).Where(n => n.Kind == SyntaxKind.Field))
+                {
+                    DeclareField(symbol.Cases[0], field, quiet: false);
+                }
+            }
+        }
+
+        foreach ((SyntaxNode node, DataTypeSymbol symbol) in declared.Where(d => !d.Symbol.IsChoice))
+        {
+            foreach (SyntaxNode function in Members(node, SyntaxKind.RecordBody).Where(n => n.Kind == SyntaxKind.FunctionDeclaration))
+            {
+                DeclareMember(symbol, function, bodies);
+            }
+        }
+    }
+
+    private bool HasBrokenShape(SyntaxNode item)
+    {
+        SyntaxNode? body = item.ChildNode(SyntaxKind.RecordBody) ?? item.ChildNode(SyntaxKind.ChoiceBody);
+        return body is null
+            || body.ChildTokens().Any(t => t.IsMissing)
+            || body.ChildNodes().Any(n => n.Kind != SyntaxKind.FunctionDeclaration && (n.Kind == SyntaxKind.SkippedTokens || _broken.Contains(n)));
+    }
+
+    private bool IsBrokenData(AgniType type) => type.Data is { } data && _brokenData.Contains(data);
+
+    private static IEnumerable<SyntaxNode> Members(SyntaxNode declaration, SyntaxKind bodyKind) =>
+        declaration.ChildNode(bodyKind)?.ChildNodes() ?? [];
+
+    private DataTypeSymbol? DeclareDataType(SyntaxNode item)
+    {
+        SyntaxToken? nameToken = TreeReader.NameToken(item);
+        if (nameToken is null || nameToken.IsMissing)
+        {
+            return null;
+        }
+
+        bool isChoice = item.Kind == SyntaxKind.ChoiceDeclaration;
+        string name = TextOf(nameToken);
+        if (nameToken.Kind == TokenKind.Name)
+        {
+            ReportTypeNameStyle(nameToken, isChoice ? "a choice" : "a record");
+        }
+
+        if (item.ChildNode(SyntaxKind.GenericParameterList) is { } generics)
+        {
+            ReportNotYetSupported(generics.Span, "Records and choices with type parameters are");
+        }
+
+        var symbol = new DataTypeSymbol(
+            name,
+            AgniType.ForData(isChoice ? TypeKind.Choice : TypeKind.Record, name),
+            TreeReader.Has(item, TokenKind.PubKeyword),
+            item,
+            nameToken.Span);
+        _symbols[item] = symbol;
+        if (HasBrokenShape(item))
+        {
+            _brokenData.Add(symbol);
+        }
+
+        bool claimed = ClaimTypeName(name, nameToken.Span);
+        if (claimed)
+        {
+            _dataTypes[name] = symbol;
+        }
+
+        if (!isChoice)
+        {
+            var only = new CaseSymbol(name, symbol, 0, item, nameToken.Span);
+            symbol.Add(only);
+            if (claimed)
+            {
+                _cases[name] = only;
+            }
+
+            return symbol;
+        }
+
+        foreach (SyntaxNode caseNode in Members(item, SyntaxKind.ChoiceBody).Where(n => n.Kind == SyntaxKind.ChoiceCase))
+        {
+            SyntaxToken caseToken = caseNode.ChildTokens().First();
+            if (caseToken.IsMissing)
+            {
+                continue;
+            }
+
+            string caseName = TextOf(caseToken);
+            if (caseToken.Kind == TokenKind.Name)
+            {
+                ReportTypeNameStyle(caseToken, "a case");
+            }
+
+            var caseSymbol = new CaseSymbol(caseName, symbol, symbol.Cases.Count, caseNode, caseToken.Span);
+            _symbols[caseNode] = caseSymbol;
+            if (symbol.FindCase(caseName) is { } twice)
+            {
+                Report(
+                    DiagnosticCodes.TypeDeclaredTwice,
+                    caseToken.Span,
+                    $"The choice '{name}' already has a case named '{caseName}'; every case needs its own name.",
+                    [Related(twice.NameSpan, "the first one is here")]);
+                continue;
+            }
+
+            symbol.Add(caseSymbol);
+            if (ClaimTypeName(caseName, caseToken.Span))
+            {
+                _cases[caseName] = caseSymbol;
+            }
+        }
+
+        if (symbol.Cases.Count == 0)
+        {
+            Report(
+                DiagnosticCodes.ChoiceWithoutCases,
+                nameToken.Span,
+                $"The choice '{name}' has no cases, so no value of it could ever be made. Add its cases between the braces.");
+        }
+
+        return symbol;
+    }
+
+    private bool ClaimTypeName(string name, TextSpan span)
+    {
+        string? builtIn = AgniType.FromName(name) is not null || LaterFeatureTypes.Contains(name)
+            ? "the built-in type"
+            : BuiltInCaseNames.Contains(name) ? "a built-in case" : null;
+        if (builtIn is not null)
+        {
+            _clashedTypeNames.Add(name);
+            Report(DiagnosticCodes.TypeDeclaredTwice, span, $"'{name}' is the name of {builtIn}; choose another name.");
+            return false;
+        }
+
+        Symbol? earlier = _dataTypes.TryGetValue(name, out DataTypeSymbol? type) ? type
+            : _cases.TryGetValue(name, out CaseSymbol? existing) ? existing : null;
+        if (earlier is null)
+        {
+            return true;
+        }
+
+        _clashedTypeNames.Add(name);
+        string what = earlier switch
+        {
+            CaseSymbol { Owner.IsChoice: true } choiceCase => $"a case of the choice '{choiceCase.Owner.Name}'",
+            DataTypeSymbol { IsChoice: true } => $"the choice '{name}'",
+            _ => $"the record '{name}'",
+        };
+        Report(
+            DiagnosticCodes.TypeDeclaredTwice,
+            span,
+            $"'{name}' is already {what} in this file. Records, choices and cases share one set of names, because a case is written by its bare name; rename one of them.",
+            [Related(earlier.NameSpan, "the first one is here")]);
+        return false;
+    }
+
+    private void ReportTypeNameStyle(SyntaxToken nameToken, string what)
+    {
+        string name = TextOf(nameToken);
+        string capitalised = string.Concat(name.Split('_', StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => char.ToUpperInvariant(part[0]) + part[1..]));
+        SuggestedFix[]? fixes = capitalised.Length == 0
+            ? null
+            : [new SuggestedFix($"Write '{capitalised}'", [new TextEdit(Location(nameToken.Span), capitalised)], isMachineSafe: false)];
+        Report(
+            DiagnosticCodes.NameStyle,
+            nameToken.Span,
+            $"'{name}' is {what}, so it is a type name and starts with a capital letter: write '{capitalised}'.",
+            fixes: fixes);
+    }
+
+    private void DeclareField(CaseSymbol owner, SyntaxNode field, bool quiet)
+    {
+        SyntaxToken nameToken = field.ChildTokens().First();
+        if (nameToken.IsMissing)
+        {
+            return;
+        }
+
+        string name = TextOf(nameToken);
+        quiet |= _broken.Contains(field);
+        if (!quiet)
+        {
+            CheckNameStyle(nameToken, "a field", field, field.Span.Start, safeToRename: false);
+            if (_fileScope.Lookup(name) is FunctionSymbol { IsBuiltIn: true })
+            {
+                Report(
+                    DiagnosticCodes.NameAlreadyUsed,
+                    nameToken.Span,
+                    $"'{name}' is the name of a built-in function; inside the record's functions the field would hide it. Choose a different name.");
+            }
+        }
+
+        bool generic = owner.Owner.Declaration?.ChildNode(SyntaxKind.GenericParameterList) is not null;
+        AgniType type = !generic && field.ChildNode(SyntaxKind.TypeReference) is { } typeReference ? ResolveType(typeReference) : AgniType.Error;
+        if (type == AgniType.Nothing)
+        {
+            Report(
+                DiagnosticCodes.NothingIsNotAValueType,
+                field.ChildNode(SyntaxKind.TypeReference)!.Span,
+                $"A field cannot hold Nothing, because Nothing means there is no value to keep. 'Nothing' is only written inside other types, as in Result<Nothing, E>. Remove the field '{name}', or give it a type that holds a value.");
+            type = AgniType.Error;
+        }
+        var symbol = new FieldSymbol(name, type, owner, owner.Fields.Count, field, nameToken.Span);
+        _symbols[field] = symbol;
+        if (owner.FindField(name) is { } twice)
+        {
+            Report(
+                DiagnosticCodes.FieldDeclaredTwice,
+                nameToken.Span,
+                $"'{owner.Name}' already has a field named '{name}'; every field needs its own name.",
+                [Related(twice.NameSpan, "the first one is here")]);
+            return;
+        }
+
+        owner.Add(symbol);
+    }
+
+    private void DeclareMember(DataTypeSymbol owner, SyntaxNode node, List<(SyntaxNode, BodyContext, IReadOnlyList<ParameterSymbol>)> bodies)
+    {
+        SyntaxToken? nameToken = TreeReader.NameToken(node);
+        if (TreeReader.FirstTokenOf(node, TokenKind.AsyncKeyword) is { } asyncKeyword)
+        {
+            ReportNotYetSupported(asyncKeyword.Span, "'async' functions are");
+        }
+
+        if (TreeReader.FirstTokenOf(node, TokenKind.MutKeyword) is { } mutKeyword)
+        {
+            ReportNotYetSupported(mutKeyword.Span, "'mut fn' (a function that changes its record) is");
+        }
+
+        if (node.ChildNode(SyntaxKind.GenericParameterList) is { } generics)
+        {
+            ReportNotYetSupported(generics.Span, "Generic functions are");
+        }
+
+        var parameters = new List<ParameterSymbol>();
+        SyntaxNode? parameterList = node.ChildNode(SyntaxKind.ParameterList);
+        if (parameterList is not null)
+        {
+            foreach (SyntaxNode parameter in parameterList.ChildNodes().Where(n => n.Kind == SyntaxKind.Parameter))
+            {
+                parameters.Add(DeclareParameterSymbol(parameter, node));
+            }
+        }
+
+        AgniType returnType = AgniType.Nothing;
+        SyntaxNode? returnTypeNode = node.ChildNode(SyntaxKind.ReturnType);
+        if (returnTypeNode?.ChildNode(SyntaxKind.TypeReference) is { } typeReference)
+        {
+            returnType = ResolveType(typeReference);
+            if (returnType == AgniType.Nothing)
+            {
+                ReportNothingWritten(returnTypeNode, parameterList);
+            }
+        }
+
+        string name = nameToken is null || nameToken.IsMissing ? string.Empty : TextOf(nameToken);
+        if (nameToken is not null)
+        {
+            CheckNameStyle(nameToken, "a function", node, node.Span.Start, safeToRename: false);
+        }
+
+        var function = new FunctionSymbol(name, parameters, returnType, TreeReader.Has(node, TokenKind.PubKeyword), node, nameToken?.Span ?? node.Span);
+        _symbols[node] = function;
+        if (name.Length > 0)
+        {
+            if (owner.FindMember(name) is { } earlier)
+            {
+                Report(
+                    DiagnosticCodes.FunctionDeclaredTwice,
+                    nameToken!.Span,
+                    $"The record '{owner.Name}' already has a function named '{name}'; Agni has no overloading, so rename one of them.",
+                    [Related(earlier.Function.NameSpan, "the first one is here")]);
+            }
+            else if (owner.Cases[0].FindField(name) is { } field)
+            {
+                Report(
+                    DiagnosticCodes.FieldDeclaredTwice,
+                    nameToken!.Span,
+                    $"The record '{owner.Name}' already has a field named '{name}'; a function of the record needs a different name.",
+                    [Related(field.NameSpan, "the field is here")]);
+            }
+            else
+            {
+                owner.Add(new MemberFunction(function, owner, node));
+                _memberNames.Add(name);
+            }
+        }
+
+        if (TreeReader.Block(node) is { } body)
+        {
+            bodies.Add((body, new BodyContext(name, returnType, IsTest: false, node, nameToken) { Owner = owner }, parameters));
+        }
+    }
+
+    private void DeclareOwnerFields(BodyContext context)
+    {
+        if (context.Owner is not { IsChoice: false, Cases.Count: 1 } owner)
+        {
+            return;
+        }
+
+        foreach (FieldSymbol field in owner.Cases[0].Fields)
+        {
+            if (_fileScope.Lookup(field.Name) is FunctionSymbol { IsBuiltIn: true })
+            {
+                continue;
+            }
+
+            _scope.TryDeclare(field);
+        }
+    }
+
+    private Symbol? FindMaker(string name) =>
+        _cases.TryGetValue(name, out CaseSymbol? made) ? made
+        : _dataTypes.TryGetValue(name, out DataTypeSymbol? type) && type.IsChoice ? type
+        : null;
+
+    private bool IsMemberFunctionName(string name) => _memberNames.Contains(name);
+
+    private static string CaseList(DataTypeSymbol choice) => JoinNames(choice.Cases.Select(c => c.Name));
+
+    private static string JoinNames(IEnumerable<string> names)
+    {
+        string[] all = [.. names];
+        return all.Length switch
+        {
+            0 => "none",
+            1 => all[0],
+            _ => string.Join(", ", all[..^1]) + " and " + all[^1],
+        };
+    }
+
+    private static string FieldList(CaseSymbol made) =>
+        string.Join(", ", made.Fields.Select(f => $"{f.Name}: {f.Type}"));
+
+    private AgniType? CheckBareCase(SyntaxNode expression, SyntaxToken token)
+    {
+        string name = TextOf(token);
+        if (_clashedTypeNames.Contains(name))
+        {
+            return AgniType.Error;
+        }
+
+        Symbol? maker = FindMaker(name);
+        if (maker is DataTypeSymbol choice)
+        {
+            Report(
+                DiagnosticCodes.UnknownCase,
+                token.Span,
+                $"'{name}' is a choice, not a value. A value of it is one of its cases: {CaseList(choice)}.");
+            return AgniType.Error;
+        }
+
+        if (maker is not CaseSymbol made)
+        {
+            return null;
+        }
+
+        _symbols[expression] = made;
+        if (made.Fields.Count > 0 && !_brokenData.Contains(made.Owner))
+        {
+            Report(
+                DiagnosticCodes.FieldsNotGiven,
+                token.Span,
+                $"'{name}' has fields, so it is made with them: {name}({string.Join(", ", made.Fields.Select(f => f.Name + ": ..."))}).");
+        }
+
+        return made.Owner.Type;
+    }
+
+    private AgniType CheckConstruction(SyntaxNode call, SyntaxNode callee, Symbol maker, SyntaxNode[] arguments, SyntaxNode? argumentList)
+    {
+        if (_clashedTypeNames.Contains(TextOf(callee.FirstToken)))
+        {
+            CheckArgumentsQuietly(arguments);
+            return AgniType.Error;
+        }
+
+        if (maker is not CaseSymbol made)
+        {
+            var choice = (DataTypeSymbol)maker;
+            Report(
+                DiagnosticCodes.UnknownCase,
+                callee.Span,
+                $"'{choice.Name}' is a choice, not a case, so it cannot be made directly. Make one of its cases: {CaseList(choice)}.");
+            CheckArgumentsQuietly(arguments);
+            return AgniType.Error;
+        }
+
+        _symbols[call] = made;
+        _symbols[callee] = made;
+        if (_brokenData.Contains(made.Owner))
+        {
+            CheckArgumentsQuietly(arguments);
+            return made.Owner.Type;
+        }
+
+        IReadOnlyList<FieldSymbol> fields = made.Fields;
+        if (fields.Count == 0)
+        {
+            SyntaxNode where = argumentList ?? call;
+            Report(
+                DiagnosticCodes.FieldsNotGiven,
+                where.Span,
+                $"'{made.Name}' has no fields, so it is written without brackets: {made.Name}.",
+                fixes: argumentList is null ? null : [new SuggestedFix("Remove the brackets", [new TextEdit(Location(argumentList.Span), string.Empty)], isMachineSafe: arguments.Length == 0)]);
+            CheckArgumentsQuietly(arguments);
+            return made.Owner.Type;
+        }
+
+        bool orderReported = false;
+        for (int i = 0; i < arguments.Length; i++)
+        {
+            var argument = new ArgumentSyntax(arguments[i]);
+            SyntaxNode? value = TreeReader.FirstExpression(arguments[i]);
+            AgniType type = value is null ? AgniType.Error : CheckValue(value);
+            if (i >= fields.Count || value is null)
+            {
+                continue;
+            }
+
+            FieldSymbol field = fields[i];
+            orderReported |= CheckFieldLabel(made, field, argument.Label, value, orderReported);
+            FieldSymbol named = argument.Label is { IsMissing: false } label && made.FindField(TextOf(label)) is { } labelled ? labelled : field;
+            ExpectType(named.Type, type, value, $"Field '{named.Name}' of '{made.Name}' is {named.Type}");
+        }
+
+        if (arguments.Length != fields.Count)
+        {
+            string message = arguments.Length < fields.Count
+                ? $"'{made.Name}' also needs {JoinNames(fields.Skip(arguments.Length).Select(f => $"'{f.Name}'"))}; every field is given, by name, in the order {FieldList(made)}."
+                : $"'{made.Name}' has {fields.Count} field{(fields.Count == 1 ? string.Empty : "s")} ({FieldList(made)}), but this gives {arguments.Length} values.";
+            Report(DiagnosticCodes.FieldsNotGiven, (argumentList ?? call).Span, message, [Related(made.NameSpan, $"'{made.Name}' is declared here")]);
+        }
+
+        return made.Owner.Type;
+    }
+
+    private bool CheckFieldLabel(CaseSymbol made, FieldSymbol field, SyntaxToken? label, SyntaxNode value, bool orderReported)
+    {
+        if (label is null || label.IsMissing)
+        {
+            Report(
+                DiagnosticCodes.FieldsNotGiven,
+                value.Span,
+                $"Fields are always given by name: write '{field.Name}: {TextOf(value)}'.",
+                fixes: [new SuggestedFix($"Write '{field.Name}: ' in front", [new TextEdit(Location(new TextSpan(value.Span.Start, 0)), field.Name + ": ")], isMachineSafe: true)]);
+            return false;
+        }
+
+        string written = TextOf(label);
+        if (string.Equals(written, field.Name, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (made.FindField(written) is not null)
+        {
+            if (orderReported)
+            {
+                return true;
+            }
+
+            Report(
+                DiagnosticCodes.FieldsNotGiven,
+                label.Span,
+                $"Fields are given in the declared order: {made.Name}({string.Join(", ", made.Fields.Select(f => f.Name + ": ..."))}). Here the field in this place is '{field.Name}', not '{written}'.");
+            return true;
+        }
+
+        IReadOnlyList<string> closest = NameDistance.Closest(written, made.Fields.Select(f => f.Name));
+        string guess = closest.Count == 1 ? closest[0] : field.Name;
+        Report(
+            DiagnosticCodes.UnknownField,
+            label.Span,
+            $"'{made.Name}' has no field named '{written}'. Its fields are {FieldList(made)}; the field in this place is '{field.Name}'.",
+            fixes: [new SuggestedFix($"Use '{guess}'", [new TextEdit(Location(label.Span), guess)], isMachineSafe: string.Equals(guess, field.Name, StringComparison.Ordinal) && NameDistance.Between(written, guess) <= 1)]);
+        return false;
+    }
+
+    private AgniType CheckFieldRead(SyntaxNode expression)
+    {
+        SyntaxNode? target = TreeReader.FirstExpression(expression);
+        SyntaxToken? nameToken = expression.ChildTokens().LastOrDefault(t => t.Kind is TokenKind.Name or TokenKind.TypeName);
+        if (target is null || TreeReader.IsAlreadyReported(target))
+        {
+            return AgniType.Error;
+        }
+
+        AgniType targetType = CheckValue(target);
+        if (targetType.IsError || nameToken is null || nameToken.IsMissing)
+        {
+            return AgniType.Error;
+        }
+
+        string name = TextOf(nameToken);
+        if (targetType.Kind == TypeKind.Choice)
+        {
+            Report(
+                DiagnosticCodes.ChoiceFieldRead,
+                nameToken.Span,
+                $"A {targetType} is one of several cases ({CaseList(targetType.Data!)}), each with its own fields, so '.{name}' cannot be read directly. Use 'match' to find out which case it is.");
+            return AgniType.Error;
+        }
+
+        if (targetType.Kind != TypeKind.Record)
+        {
+            ReportNotYetSupported(expression.Span, "Reading a field or property with '.' is");
+            return AgniType.Error;
+        }
+
+        CaseSymbol record = targetType.Data!.Cases[0];
+        if (record.FindField(name) is { } field)
+        {
+            _symbols[expression] = field;
+            return field.Type;
+        }
+
+        if (_brokenData.Contains(targetType.Data))
+        {
+            return AgniType.Error;
+        }
+
+        string message = $"The record '{record.Name}' has no field named '{name}'.";
+        SuggestedFix? fix = null;
+        if (targetType.Data.FindMember(name) is not null)
+        {
+            message += $" '{name}' is a function of '{record.Name}'; call it with brackets: '.{name}()'.";
+        }
+        else
+        {
+            IReadOnlyList<string> closest = NameDistance.Closest(name, record.Fields.Select(f => f.Name));
+            if (closest.Count == 1)
+            {
+                message += $" Did you mean '{closest[0]}'?";
+                fix = new SuggestedFix($"Use '{closest[0]}'", [new TextEdit(Location(nameToken.Span), closest[0])], isMachineSafe: NameDistance.Between(name, closest[0]) <= 1);
+            }
+            else
+            {
+                message += $" Its fields are {FieldList(record)}.";
+            }
+        }
+
+        Report(DiagnosticCodes.UnknownField, nameToken.Span, message, [Related(record.NameSpan, $"'{record.Name}' is declared here")], fix is null ? null : [fix]);
+        return AgniType.Error;
+    }
+
+    private void CheckFieldAssignment(SyntaxNode place, SyntaxToken op, SyntaxNode? value)
+    {
+        AgniType targetType = CheckExpression(place);
+        AgniType valueType = value is null ? AgniType.Error : CheckValue(value);
+        if (targetType.IsError)
+        {
+            return;
+        }
+
+        SyntaxNode root = place;
+        while (root.Kind == SyntaxKind.FieldAccessExpression && TreeReader.FirstExpression(root) is { } inner)
+        {
+            root = TreeReader.Unwrap(inner);
+        }
+
+        if (root.Kind != SyntaxKind.NameExpression || !_symbols.TryGetValue(root, out Symbol? symbol))
+        {
+            Report(
+                DiagnosticCodes.CannotChange,
+                place.Span,
+                "Only a field of a 'var' variable can be given a new value, as in 'order.total = 5' where 'order' is declared with 'var'.");
+            return;
+        }
+
+        if (!symbol.IsAssignable)
+        {
+            ReportCannotChange(root, symbol);
+            return;
+        }
+
+        if (value is null)
+        {
+            return;
+        }
+
+        string fieldName = place.ChildTokens().LastOrDefault(t => t.Kind == TokenKind.Name) is { } last ? TextOf(last) : "this field";
+        if (op.Kind == TokenKind.Equal)
+        {
+            ExpectType(targetType, valueType, value, $"Field '{fieldName}' holds {targetType}");
+            return;
+        }
+
+        AgniType result = CheckArithmetic(op, place, targetType, value, valueType);
+        if (!result.IsError && result != targetType)
+        {
+            ExpectType(targetType, result, value, $"Field '{fieldName}' holds {targetType}");
+        }
+    }
+
+    private AgniType CheckMemberCall(SyntaxNode call, SyntaxToken nameToken, SyntaxNode[] arguments, AgniType receiverType)
+    {
+        string name = TextOf(nameToken);
+        SyntaxNode? argumentList = call.ChildNode(SyntaxKind.ArgumentList);
+        if (receiverType.IsError)
+        {
+            CheckArgumentsQuietly(arguments);
+            return AgniType.Error;
+        }
+
+        MemberFunction? member = receiverType.Data?.FindMember(name);
+        if (member is null)
+        {
+            string owners = JoinNames(_dataTypes.Values.Where(d => d.FindMember(name) is not null).Select(d => $"'{d.Name}'"));
+            string message = receiverType.Kind == TypeKind.Choice
+                ? $"A choice has no functions of its own, so '.{name}()' cannot be called on a {receiverType}. Use 'match' on it, or a function that takes it."
+                : receiverType.Kind == TypeKind.Record
+                    ? $"The record '{receiverType}' has no function named '{name}'."
+                    : $"'.{name}()' is a function of {owners}; this value is {receiverType}.";
+            Report(receiverType.IsData ? DiagnosticCodes.UnknownName : DiagnosticCodes.TypeMismatch, nameToken.Span, message);
+            CheckArgumentsQuietly(arguments);
+            return AgniType.Error;
+        }
+
+        _symbols[call] = member.Function;
+        if (call.ChildNodes().FirstOrDefault() is { } callee)
+        {
+            _symbols[callee] = member.Function;
+        }
+
+        CheckArguments(call, member.Function, arguments, argumentList);
+        return member.Function.ReturnType;
+    }
+}

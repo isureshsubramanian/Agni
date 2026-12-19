@@ -16,6 +16,12 @@ public enum SymbolKind
     LoopValue,
 
     Test,
+
+    DataType,
+
+    Case,
+
+    Field,
 }
 
 public enum ParameterMarker

@@ -1,0 +1,6 @@
+choice Empty {
+}
+
+fn main() {
+    print("a")
+}

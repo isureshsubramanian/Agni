@@ -7,7 +7,7 @@ using System.Security.Cryptography;
 
 namespace Agni.Emit;
 
-internal sealed class MetadataEmitter
+internal sealed partial class MetadataEmitter
 {
     private const MethodImplAttributes RuntimeAsync = (MethodImplAttributes)0x2000;
 
@@ -54,6 +54,8 @@ internal sealed class MetadataEmitter
             _ownMethods.Add(method, MetadataTokens.MethodDefinitionHandle(row++));
         }
 
+        PlanData(_program.Classes.Count + 2, row);
+
         EntityHandle objectType = TypeReference("System.Object", "System", "Object");
         int nextMethodRow = 1;
         int parameterRow = 1;
@@ -73,6 +75,8 @@ internal sealed class MetadataEmitter
                 nextMethodRow++;
             }
         }
+
+        EmitData(objectType, ref parameterRow);
 
         MethodDefinitionHandle entry = _program.EntryPoint is null ? default : _ownMethods[_program.EntryPoint];
         return Serialize(name, mvid, entry);
@@ -249,7 +253,12 @@ internal sealed class MetadataEmitter
 
                     break;
                 default:
-                    throw new InvalidOperationException("Unknown instruction " + instruction + ".");
+                    if (!EncodeDataInstruction(instruction, encoder))
+                    {
+                        throw new InvalidOperationException("Unknown instruction " + instruction + ".");
+                    }
+
+                    break;
             }
         }
 
@@ -408,6 +417,9 @@ internal sealed class MetadataEmitter
                 break;
             case ClrTypeKind.Array:
                 EncodeType(encoder.SZArray(), type.Element!);
+                break;
+            case ClrTypeKind.Defined:
+                encoder.Type(DataTypeHandle(type.Key), isValueType: false);
                 break;
             default:
                 throw new InvalidOperationException("The type " + type.Key + " cannot be written into a signature.");

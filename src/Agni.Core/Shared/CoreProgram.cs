@@ -23,6 +23,11 @@ public sealed record CoreFunction(
 
 public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> Functions, IReadOnlyList<CoreFunction> Tests)
 {
+    public IReadOnlyList<CoreDataType> DataTypes { get; init; } = [];
+
+    public CoreDataType? FindDataType(string name) =>
+        DataTypes.FirstOrDefault(d => string.Equals(d.Name, name, StringComparison.Ordinal));
+
     public CoreFunction? Main => Functions.FirstOrDefault(f => string.Equals(f.Name, "main", StringComparison.Ordinal));
 
     public CoreFunction? FindFunction(string name) =>

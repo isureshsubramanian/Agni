@@ -44,7 +44,8 @@ internal sealed partial class FileChecker
     private AgniType CheckExpression(SyntaxNode expression) =>
         Record(expression, IsBroken(expression) ? AgniType.Error : Compute(expression));
 
-    private bool IsBroken(SyntaxNode expression) => expression.Kind != SyntaxKind.IfExpression && _broken.Contains(expression);
+    private bool IsBroken(SyntaxNode expression) =>
+        expression.Kind is not (SyntaxKind.IfExpression or SyntaxKind.MatchExpression) && _broken.Contains(expression);
 
     private AgniType Compute(SyntaxNode expression)
     {
@@ -72,8 +73,9 @@ internal sealed partial class FileChecker
                 ReportNotYetSupported(expression.Span, "Lists and maps are");
                 return AgniType.Error;
             case SyntaxKind.FieldAccessExpression:
-                ReportNotYetSupported(expression.Span, "Reading a field or property with '.' is");
-                return AgniType.Error;
+                return CheckFieldRead(expression);
+            case SyntaxKind.MatchExpression:
+                return CheckMatchValue(expression);
             case SyntaxKind.IndexExpression:
                 ReportNotYetSupported(expression.Span, "Reading an element with '[ ]' is");
                 return AgniType.Error;
@@ -128,6 +130,10 @@ internal sealed partial class FileChecker
             case TokenKind.ResultKeyword:
             case TokenKind.ValueKeyword:
                 ReportNotYetSupported(token.Span, $"'{name}', which belongs in promises and type rules, is");
+                return AgniType.Error;
+            case TokenKind.TypeName when _scope.Lookup(name) is null && CheckBareCase(expression, token) is { } made:
+                return made;
+            case TokenKind.TypeName when _scope.Lookup(name) is null && _brokenData.Count > 0:
                 return AgniType.Error;
             case TokenKind.TypeName when _scope.Lookup(name) is null:
                 ReportNotYetSupported(token.Span, $"'{name}' names a type or a case. Records, choices, Some, None, Ok and Err are");
@@ -508,6 +514,11 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        if (token.Kind == TokenKind.TypeName && _scope.Lookup(TextOf(token)) is null && FindMaker(TextOf(token)) is { } maker)
+        {
+            return CheckConstruction(call, callee, maker, arguments, argumentList);
+        }
+
         if (token.Kind != TokenKind.Name && _scope.Lookup(TextOf(token)) is null)
         {
             ReportNotYetSupported(call.Span, $"Making a value with '{TextOf(token)}(...)' (records, choices, Some, Ok and Err) is");
@@ -640,6 +651,11 @@ internal sealed partial class FileChecker
         }
 
         string name = TextOf(nameToken);
+        if (!BuiltIns.IsMethodName(name) && IsMemberFunctionName(name))
+        {
+            return CheckMemberCall(call, nameToken, arguments, CheckValue(receiver));
+        }
+
         if (!BuiltIns.IsMethodName(name))
         {
             ReportNotYetSupported(callee.Span, $"Calling '.{name}()' on a value is");
@@ -647,6 +663,11 @@ internal sealed partial class FileChecker
         }
 
         AgniType receiverType = CheckValue(receiver);
+        if (receiverType.IsData)
+        {
+            return CheckMemberCall(call, nameToken, arguments, receiverType);
+        }
+
         if (receiverType.IsError)
         {
             CheckArgumentsQuietly(arguments);

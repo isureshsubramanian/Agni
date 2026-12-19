@@ -43,6 +43,7 @@ public static class CodeGenTests
         var writer = new ProgramWriter(catalog, profile, programName, new Version(1, 0, 0, 0));
         SourceDocument document = writer.AddDocument(Path.GetFullPath(program.Source.Path), program.Source.Text);
         ClassWriter type = writer.DefineStaticClass(string.Empty, programName);
+        IReadOnlyDictionary<string, DataTypeWriter> data = DataTypes.Define(writer, type, program);
         var methods = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
         foreach (CoreFunction function in program.Functions)
         {
@@ -62,7 +63,7 @@ public static class CodeGenTests
             return Outcome.Failed<ProgramWriter>(string.Join(" ", wrappers.Problems));
         }
 
-        var context = new CodeGenContext(program, document, library.Value, methods) { ForeignWrappers = wrappers.Value };
+        var context = new CodeGenContext(program, document, library.Value, methods) { ForeignWrappers = wrappers.Value, Data = data };
         foreach (CoreFunction function in program.Functions)
         {
             new CodeGenBody(context, function, methods[function.Name]).Write();

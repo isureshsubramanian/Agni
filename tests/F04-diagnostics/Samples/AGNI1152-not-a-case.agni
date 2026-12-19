@@ -1,0 +1,8 @@
+choice Light {
+    Red
+    42
+}
+
+fn main() {
+    print("{Red}")
+}

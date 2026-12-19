@@ -168,9 +168,9 @@ public sealed partial class Parser
             case TokenKind.TestKeyword:
                 return ParseTest(pub);
             case TokenKind.RecordKeyword:
-                return ParseNotYetSupportedLine("Records are", pub);
+                return ParseRecord(pub);
             case TokenKind.ChoiceKeyword:
-                return ParseNotYetSupportedLine("Choices are", pub);
+                return ParseChoice(pub);
             case TokenKind.InterfaceKeyword:
                 return ParseNotYetSupportedLine("Interfaces are", pub);
             case TokenKind.TypeKeyword:

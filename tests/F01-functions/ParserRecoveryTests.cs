@@ -81,14 +81,14 @@ internal static class ParserRecoveryTests
     }
 
     [Test(Smoke = true)]
-    private static async Task Match_is_not_yet_supported_and_the_rest_still_parses(CancellationToken cancellationToken)
+    private static async Task Match_parses_as_a_value_and_the_rest_still_parses(CancellationToken cancellationToken)
     {
         await Task.Yield();
         SyntaxTree tree = ParseBody("let a = match x {\n    Some(v) => v\n    None => 0\n}\nlet b = a + 1");
-        Check.Equal("AGNI1108", Codes(tree));
+        Check.Equal(string.Empty, Codes(tree));
         List<SyntaxNode> statements = Statements(tree);
         Check.Equal(2, statements.Count);
-        Check.Equal(SyntaxKind.NotYetSupported, new BindingSyntax(statements[0]).Value.Kind);
+        Check.Equal(SyntaxKind.MatchExpression, new BindingSyntax(statements[0]).Value.Kind);
         Check.Equal("(a + 1)", Shape(tree, new BindingSyntax(statements[1]).Value));
         RoundTrips(tree);
     }
@@ -109,7 +109,7 @@ internal static class ParserRecoveryTests
     {
         await Task.Yield();
         SyntaxTree tree = Parse("record Product {\n    name: Text\n}\n\ntype Percent = Int where value >= 0\n\nfn main() {\n}\n");
-        Check.Equal("AGNI1108,AGNI1108", Codes(tree));
+        Check.Equal("AGNI1108", Codes(tree));
         Check.Equal(1, new FileSyntax(tree.Root).Functions.Count());
         RoundTrips(tree);
     }

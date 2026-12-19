@@ -1,0 +1,17 @@
+// Review F09: the last statement of a function that gives a value is a match (D-90).
+// The arm print("a") stands on its own line, but is reported as "no result to use here".
+choice Light {
+    Red
+    Green
+}
+
+fn wait(light: Light) -> Int {
+    match light {
+        Red => print("a")
+        Green => return 2
+    }
+}
+
+fn main() {
+    print("{wait(Green)}")
+}

@@ -5,7 +5,7 @@ using RuntimeLocation = Agni.Runtime.SourceLocation;
 
 namespace Agni.Emit;
 
-internal sealed class CodeGenBody
+internal sealed partial class CodeGenBody
 {
     private readonly CodeGenContext _context;
     private readonly CoreFunction _function;
@@ -256,6 +256,9 @@ internal sealed class CodeGenBody
 
                 ForeignWrappers.WriteCall(_method, _context, foreign);
                 break;
+            case CoreConstruct or CoreIsCase or CoreGetField:
+                WriteData(expression);
+                break;
             default:
                 throw new InvalidOperationException("The code generator does not know the core expression " + expression.GetType().Name + ".");
         }
@@ -395,6 +398,9 @@ internal sealed class CodeGenBody
                 break;
             case CoreOperation.Print:
                 _method.Call(library.WriteLine);
+                break;
+            case CoreOperation.QuoteText:
+                _method.Call(library.QuoteText);
                 break;
             default:
                 throw new InvalidOperationException("The code generator does not know the operation " + primitive.Operation + ".");

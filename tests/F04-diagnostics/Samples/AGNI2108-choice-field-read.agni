@@ -1,0 +1,9 @@
+choice Shape {
+    Circle(radius: Float)
+    Square(side: Float)
+}
+
+fn main() {
+    let s = Circle(radius: 1.0)
+    print("{s.radius}")
+}

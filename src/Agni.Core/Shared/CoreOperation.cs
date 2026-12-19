@@ -40,6 +40,8 @@ public enum CoreOperation
     Concat,
 
     Print,
+
+    QuoteText,
 }
 
 public static class CoreOperations
@@ -54,7 +56,8 @@ public static class CoreOperations
     public static int ArgumentCount(CoreOperation operation) => operation switch
     {
         CoreOperation.NegateInt or CoreOperation.BitNot or CoreOperation.NegateFloat or CoreOperation.Not
-            or CoreOperation.IntToFloat or CoreOperation.RoundToInt or CoreOperation.ByteToInt or CoreOperation.TextOf or CoreOperation.Print => 1,
+            or CoreOperation.IntToFloat or CoreOperation.RoundToInt or CoreOperation.ByteToInt or CoreOperation.TextOf or CoreOperation.Print
+            or CoreOperation.QuoteText => 1,
         CoreOperation.Concat => -1,
         _ => 2,
     };

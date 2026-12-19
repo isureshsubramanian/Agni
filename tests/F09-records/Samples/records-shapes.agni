@@ -1,0 +1,34 @@
+// A choice is one of several cases; 'match' handles every case.
+choice Shape {
+    Circle(radius: Float)
+    Rect(width: Float, height: Float)
+    Dot
+}
+
+fn area(shape: Shape) -> Float {
+    return match shape {
+        Circle(r) => 3.0 * r * r
+        Rect(w, h) => w * h
+        Dot => 0.0
+    }
+}
+
+fn name(shape: Shape) -> Text {
+    match shape {
+        Circle(_) => return "circle"
+        Rect(w, h) => {
+            if w == h {
+                return "square"
+            }
+            return "rectangle"
+        }
+        Dot => return "dot"
+    }
+}
+
+fn main() {
+    let shapes = Rect(width: 2.0, height: 3.0)
+    print("{shapes} {area(shapes)} {name(shapes)}")
+    print("{Circle(radius: 1.0)} {area(Circle(radius: 1.0))} {name(Rect(width: 2.0, height: 2.0))}")
+    print("{Dot} {area(Dot)} {name(Dot)} {Dot == Dot} {Dot == Circle(radius: 0.0)}")
+}

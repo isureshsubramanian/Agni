@@ -1,6 +1,6 @@
 namespace Agni.Syntax;
 
-internal sealed class FormatPlanner
+internal sealed partial class FormatPlanner
 {
     private readonly string _text;
     private readonly Dictionary<int, ItemFlags> _flags = [];
@@ -156,6 +156,7 @@ internal sealed class FormatPlanner
 
                 break;
             default:
+                AnnotateData(node);
                 break;
         }
     }

@@ -57,6 +57,7 @@ public static class CodeGenerator
         var writer = new ProgramWriter(catalog, profile, programName, new Version(1, 0, 0, 0));
         SourceDocument document = writer.AddDocument(Path.GetFullPath(program.Source.Path), program.Source.Text);
         ClassWriter type = writer.DefineStaticClass(string.Empty, programName);
+        IReadOnlyDictionary<string, DataTypeWriter> data = DataTypes.Define(writer, type, program);
         var methods = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
         foreach (CoreFunction function in program.Functions)
         {
@@ -70,7 +71,7 @@ public static class CodeGenerator
             return Outcome.Failed<ProgramWriter>(string.Join(" ", wrappers.Problems));
         }
 
-        var context = new CodeGenContext(program, document, library.Value, methods) { ForeignWrappers = wrappers.Value };
+        var context = new CodeGenContext(program, document, library.Value, methods) { ForeignWrappers = wrappers.Value, Data = data };
         foreach (CoreFunction function in program.Functions)
         {
             new CodeGenBody(context, function, methods[function.Name]).Write();
@@ -111,6 +112,7 @@ public static class CodeGenerator
         CoreTypeKind.Bool => ClrType.AgniBool,
         CoreTypeKind.Text => ClrType.AgniText,
         CoreTypeKind.Byte => ClrType.AgniByte,
+        CoreTypeKind.Record or CoreTypeKind.Choice => DataTypes.ClrTypeOf(type),
         _ => ClrType.Void,
     };
 }
@@ -122,4 +124,6 @@ internal sealed record CodeGenContext(
     IReadOnlyDictionary<string, MethodWriter> Methods)
 {
     public IReadOnlyDictionary<string, MethodWriter> ForeignWrappers { get; init; } = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
+
+    public IReadOnlyDictionary<string, DataTypeWriter> Data { get; init; } = new Dictionary<string, DataTypeWriter>(StringComparer.Ordinal);
 }

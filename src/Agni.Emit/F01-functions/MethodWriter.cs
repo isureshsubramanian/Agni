@@ -40,7 +40,7 @@ public sealed class CodeLabel
     internal bool Marked { get; set; }
 }
 
-public sealed class MethodWriter
+public sealed partial class MethodWriter
 {
     private static readonly Dictionary<ILOpCode, (int Pops, int Pushes)> PlainOperations = new()
     {

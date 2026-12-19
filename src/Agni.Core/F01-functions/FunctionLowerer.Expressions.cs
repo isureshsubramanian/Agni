@@ -33,7 +33,7 @@ internal sealed partial class FunctionLowerer
             case SyntaxKind.TextExpression:
                 return LowerText(expression, into);
             case SyntaxKind.NameExpression:
-                return new CoreRead(LocalOf(expression), expression.Span);
+                return ReadName(expression);
             case SyntaxKind.BinaryExpression:
                 return LowerBinary(expression, into);
             case SyntaxKind.UnaryExpression:
@@ -42,6 +42,10 @@ internal sealed partial class FunctionLowerer
                 return LowerCall(expression, into);
             case SyntaxKind.IfExpression:
                 return LowerIfValue(expression, into);
+            case SyntaxKind.FieldAccessExpression:
+                return LowerFieldRead(expression, into);
+            case SyntaxKind.MatchExpression:
+                return LowerMatchValue(expression, into);
             default:
                 throw Unexpected(expression, "is not part of the F01 core form");
         }
@@ -78,7 +82,9 @@ internal sealed partial class FunctionLowerer
                 Lowered part = LowerPart(inserted);
                 CoreExpression asText = part.Value.Type == CoreType.Text
                     ? part.Value
-                    : new CorePrimitive(CoreOperation.TextOf, [part.Value], CoreType.Text, inserted.Span);
+                    : part.Value.Type.IsData
+                        ? new CoreCall(TextHelperName(part.Value.Type), [part.Value], CoreType.Text, inserted.Span)
+                        : new CorePrimitive(CoreOperation.TextOf, [part.Value], CoreType.Text, inserted.Span);
                 parts.Add(new Lowered(part.Prelude, asText));
             }
         }
@@ -140,6 +146,11 @@ internal sealed partial class FunctionLowerer
             TokenKind.GreaterEqual => CoreOperation.GreaterEqual,
             _ => null,
         };
+        if (comparison is CoreOperation.Equal or CoreOperation.NotEqual && operandType.IsData)
+        {
+            return DataEquality(operands, comparison == CoreOperation.NotEqual, op.Span);
+        }
+
         if (comparison is { } compare)
         {
             return new CorePrimitive(compare, operands, CoreType.Bool, op.Span);
@@ -192,6 +203,16 @@ internal sealed partial class FunctionLowerer
     private CoreExpression LowerCall(SyntaxNode call, List<CoreStatement> into)
     {
         var syntax = new CallSyntax(call);
+        if (_file.SymbolOf(call) is CaseSymbol made)
+        {
+            return LowerConstruction(call, made, into);
+        }
+
+        if (MemberOf(_file.SymbolOf(call)) is { } member)
+        {
+            return LowerMemberCall(call, member, into);
+        }
+
         FunctionSymbol function = _file.SymbolOf(call) as FunctionSymbol ?? throw Unexpected(call, "calls no known function");
         CoreType type = CoreLowering.TypeOf(function.ReturnType);
         if (syntax.Callee.Kind == SyntaxKind.FieldAccessExpression)

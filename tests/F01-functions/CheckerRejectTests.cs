@@ -289,7 +289,7 @@ internal static class CheckerRejectTests
         BodyRejectedWith("let p = Point(x: 1)\nprint(p)", DiagnosticCodes.NotYetSupported);
         BodyRejectedWith("let n = 3\nlet m = n.length", DiagnosticCodes.NotYetSupported);
         RejectedWith("fn f(xs: List<Int>) -> Int {\n    var t = 0\n    for x in xs {\n        t += x\n    }\n    return t\n}\n", DiagnosticCodes.NotYetSupported);
-        RejectedWith("fn f(n: Int) -> Int {\n    return match n {\n        0 => 1\n        else => n\n    }\n}\n", DiagnosticCodes.NotYetSupported);
+        RejectedWith("fn f(xs: List<Int>) -> Int {\n    return match xs {\n        _ => 1\n    }\n}\n", DiagnosticCodes.NotYetSupported);
     }
 
     [Test]

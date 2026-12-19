@@ -76,4 +76,10 @@ public enum SyntaxKind
     Pattern,
     QuantifierExpression,
     ParallelExpression,
+
+    RecordBody,
+    ChoiceBody,
+    FieldList,
+    MatchBody,
+    PatternList,
 }

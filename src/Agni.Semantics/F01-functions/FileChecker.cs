@@ -42,6 +42,7 @@ internal sealed partial class FileChecker
     {
         var bodies = new List<(SyntaxNode Body, BodyContext Context, IReadOnlyList<ParameterSymbol> Parameters)>();
         CollectUnsupportedTypeNames();
+        DeclareDataTypes(bodies);
         foreach (SyntaxNode item in _tree.Root.ChildNodes())
         {
             switch (item.Kind)
@@ -66,7 +67,7 @@ internal sealed partial class FileChecker
         }
 
         AddLabelRenames();
-        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Bindings = _bindings };
+        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Bindings = _bindings, DataTypes = [.. _dataTypes.Values] };
     }
 
     private void CollectUnsupportedTypeNames()
@@ -310,6 +311,11 @@ internal sealed partial class FileChecker
             return builtIn;
         }
 
+        if (_dataTypes.TryGetValue(name, out DataTypeSymbol? data))
+        {
+            return data.Type;
+        }
+
         if (_unsupportedTypeNames.Contains(name))
         {
             return AgniType.Error;
@@ -327,7 +333,7 @@ internal sealed partial class FileChecker
             return AgniType.FromName(capitalised) ?? AgniType.Error;
         }
 
-        IReadOnlyList<string> closest = NameDistance.Closest(name, AgniType.Named.Select(t => t.Name).Concat(LaterFeatureTypes));
+        IReadOnlyList<string> closest = NameDistance.Closest(name, AgniType.Named.Select(t => t.Name).Concat(LaterFeatureTypes).Concat(_dataTypes.Keys));
         string message = $"There is no type named '{name}'.";
         SuggestedFix? fix = null;
         if (closest.Count == 1)
@@ -336,7 +342,7 @@ internal sealed partial class FileChecker
             fix = new SuggestedFix(
                 $"Use '{closest[0]}'",
                 [new TextEdit(Location(nameToken.Span), closest[0])],
-                isMachineSafe: AgniType.FromName(closest[0]) is not null && NameDistance.Between(name, closest[0]) <= 1);
+                isMachineSafe: (AgniType.FromName(closest[0]) is not null || _dataTypes.ContainsKey(closest[0])) && NameDistance.Between(name, closest[0]) <= 1);
         }
         else if (closest.Count > 1)
         {
@@ -392,5 +398,7 @@ internal sealed partial class FileChecker
     private sealed record BodyContext(string Name, AgniType ReturnType, bool IsTest, SyntaxNode Declaration, SyntaxToken? NameToken)
     {
         public int LoopDepth { get; set; }
+
+        public DataTypeSymbol? Owner { get; init; }
     }
 }

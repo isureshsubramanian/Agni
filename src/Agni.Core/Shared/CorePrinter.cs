@@ -3,12 +3,13 @@ using System.Text;
 
 namespace Agni.Core;
 
-public static class CorePrinter
+public static partial class CorePrinter
 {
     public static string Print(CoreProgram program)
     {
         ArgumentNullException.ThrowIfNull(program);
         var text = new StringBuilder();
+        DataTypes(text, program);
         foreach (CoreFunction function in program.Functions.Concat(program.Tests))
         {
             text.Append(Print(function)).Append('\n');
@@ -182,7 +183,12 @@ public static class CorePrinter
                 text.Append(')');
                 break;
             default:
-                throw new ArgumentException($"Unknown core expression {expression.GetType().Name}.", nameof(expression));
+                if (!DataExpression(text, expression))
+                {
+                    throw new ArgumentException($"Unknown core expression {expression.GetType().Name}.", nameof(expression));
+                }
+
+                break;
         }
     }
 }

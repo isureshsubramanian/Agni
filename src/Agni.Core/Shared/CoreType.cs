@@ -13,6 +13,10 @@ public enum CoreTypeKind
     Text,
 
     Byte,
+
+    Record,
+
+    Choice,
 }
 
 public sealed record CoreType
@@ -37,7 +41,17 @@ public sealed record CoreType
 
     public CoreTypeKind Kind { get; }
 
+    public bool IsData => Kind is CoreTypeKind.Record or CoreTypeKind.Choice;
+
     public string Name { get; }
+
+    public static CoreType Data(CoreTypeKind kind, string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        return kind is CoreTypeKind.Record or CoreTypeKind.Choice
+            ? new CoreType(kind, name)
+            : throw new ArgumentOutOfRangeException(nameof(kind), "Only records and choices are made by name.");
+    }
 
     public override string ToString() => Name;
 }

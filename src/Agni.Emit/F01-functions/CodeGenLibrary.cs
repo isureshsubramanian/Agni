@@ -18,6 +18,7 @@ internal sealed class CodeGenLibrary
         ClrType checkedProgram = Type("Agni.Runtime.CheckedProgram");
         ClrType agniText = Type("Agni.Runtime.AgniText");
         ClrType console = Type("System.Console");
+        QuoteText = Method(Type("Agni.Runtime.DataText"), "Quote", text);
 
         WriteLine = Method(console, "WriteLine", text);
         UseUtf8 = Method(Type("Agni.Runtime.ProgramOutput"), "UseUtf8");
@@ -56,6 +57,8 @@ internal sealed class CodeGenLibrary
     public MethodTarget WriteLine { get; }
 
     public MethodTarget UseUtf8 { get; }
+
+    public MethodTarget QuoteText { get; }
 
     public MethodTarget Concat { get; }
 

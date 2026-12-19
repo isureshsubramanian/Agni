@@ -14,6 +14,7 @@ internal sealed partial class FileChecker
     {
         _body = context;
         _scope = new Scope(ScopeKind.Function, _fileScope);
+        DeclareOwnerFields(context);
         foreach (ParameterSymbol parameter in parameters)
         {
             DeclareLocal(parameter);
@@ -99,7 +100,8 @@ internal sealed partial class FileChecker
                 }
 
                 SyntaxNode inner = TreeReader.Unwrap(expression);
-                return inner.Kind == SyntaxKind.IfExpression && IfAlwaysReturns(inner);
+                return (inner.Kind == SyntaxKind.IfExpression && IfAlwaysReturns(inner))
+                    || (inner.Kind == SyntaxKind.MatchExpression && MatchAlwaysReturns(inner));
             default:
                 return false;
         }
@@ -260,6 +262,12 @@ internal sealed partial class FileChecker
             return;
         }
 
+        if (expression.Kind == SyntaxKind.MatchExpression)
+        {
+            CheckMatchStatement(statement, expression);
+            return;
+        }
+
         AgniType type = CheckExpression(expression);
         if (type.Kind is TypeKind.Nothing or TypeKind.Error || statement == _finalStatementOfValueFunction)
         {
@@ -353,7 +361,7 @@ internal sealed partial class FileChecker
 
     private AgniType CheckBrokenValue(SyntaxNode value)
     {
-        if (value.Kind == SyntaxKind.IfExpression)
+        if (value.Kind is SyntaxKind.IfExpression or SyntaxKind.MatchExpression)
         {
             CheckValueOrNothing(value);
         }
@@ -383,6 +391,12 @@ internal sealed partial class FileChecker
         }
 
         SyntaxNode place = TreeReader.Unwrap(target);
+        if (place.Kind == SyntaxKind.FieldAccessExpression)
+        {
+            CheckFieldAssignment(place, op, value);
+            return;
+        }
+
         if (place.Kind is SyntaxKind.FieldAccessExpression or SyntaxKind.IndexExpression)
         {
             ReportNotYetSupported(place.Span, "Changing a field or an element is");
@@ -437,11 +451,17 @@ internal sealed partial class FileChecker
 
     private void ReportCannotChange(SyntaxNode place, Symbol symbol)
     {
+        if (symbol.Kind == SymbolKind.Field && _body?.Owner is not null && TreeReader.Has(_body.Declaration, TokenKind.MutKeyword))
+        {
+            return;
+        }
+
         string what = symbol.Kind switch
         {
             SymbolKind.LetValue => $"'{symbol.Name}' is declared with 'let', so it cannot be changed. Declare it with 'var' if it must change.",
             SymbolKind.Parameter => $"'{symbol.Name}' is a parameter, and parameters cannot be given a new value. Copy it into a 'var' first.",
             SymbolKind.LoopValue => $"'{symbol.Name}' is the value of a 'for' loop and cannot be changed. Use a 'var' declared before the loop.",
+            SymbolKind.Field => $"'{symbol.Name}' is a field of the record. A record's own function reads its fields but cannot change them.",
             _ => $"'{symbol.Name}' is a function, not a variable, so it cannot be given a new value.",
         };
         var fixes = new List<SuggestedFix>();

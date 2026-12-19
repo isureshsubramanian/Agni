@@ -174,6 +174,33 @@ public static class DiagnosticCodes
         "Each declaration, such as 'fn' or 'test', and each 'use' line starts on a line of its own. Here a second "
         + "one starts on the same line as the one before it. Start it on a new line.");
 
+    public static readonly DiagnosticCodeInfo ExpectedPattern = new(
+        "AGNI1150",
+        "A pattern is missing",
+        "Each arm of a 'match' starts with a pattern, then '=>'. A pattern is '_' (anything), a name (anything, kept "
+        + "under that name), a whole number, a text in quotes, true or false, or a case such as Circle(r) whose fields "
+        + "are patterns too, as in Err(NotFound(name)). 'else =>' handles everything the other arms leave. Decimals and "
+        + "texts with inserted values cannot be patterns.");
+
+    public static readonly DiagnosticCodeInfo ExpectedField = new(
+        "AGNI1151",
+        "Not a field",
+        "Inside the braces of a record, each line is a field, written 'name: Type', or a function that belongs to the "
+        + "record, written with 'fn'. This line is neither, so the parser skipped it.");
+
+    public static readonly DiagnosticCodeInfo ExpectedCase = new(
+        "AGNI1152",
+        "Not a case",
+        "Inside the braces of a choice, each case is a capitalised name, with its fields in brackets if it has any, "
+        + "as in 'Circle(radius: Float)' or 'Empty'. Cases are separated by a comma or a line break. This is not a case, "
+        + "so the parser skipped it.");
+
+    public static readonly DiagnosticCodeInfo CommaAfterArm = new(
+        "AGNI1153",
+        "No comma after a match arm",
+        "The arms of a 'match' are written one per line, so no comma is needed between them. Delete the comma; the fix "
+        + "does this.");
+
     public static readonly DiagnosticCodeInfo ForeignNeedsTypeName = new(
         "AGNI1170",
         "'foreign' needs the .NET type's name",
@@ -358,6 +385,72 @@ public static class DiagnosticCodes
         + "'-> Type'. 'Nothing' is written only inside Result<Nothing, E>, for an action that can fail but has no "
         + "answer when it works. Give the value a real type such as Int or Text, or remove it.");
 
+    public static readonly DiagnosticCodeInfo UnknownField = new(
+        "AGNI2100",
+        "Unknown field",
+        "This record or case has no field with this name. Check the spelling against the declaration; when one field "
+        + "name is very close, the fix uses it.");
+
+    public static readonly DiagnosticCodeInfo MissingCase = new(
+        "AGNI2101",
+        "A case is not handled",
+        "A 'match' must handle every case of the value it looks at, so that no value can slip through unnoticed. "
+        + "The message names each case that no arm handles. Add an arm for each one, or an 'else =>' arm for all of "
+        + "them; the fix adds an arm for each missing case for you to fill in.");
+
+    public static readonly DiagnosticCodeInfo TypeDeclaredTwice = new(
+        "AGNI2102",
+        "Name of a type or case used twice",
+        "Inside one file every record, choice and case has its own name, because a case is written by its bare name, "
+        + "as in Circle(radius: 2.0). A built-in type name such as Int or Text cannot be used either. Rename one of them.");
+
+    public static readonly DiagnosticCodeInfo FieldDeclaredTwice = new(
+        "AGNI2103",
+        "Field declared twice",
+        "Inside one record or case every field has its own name, so that 'line.name' means exactly one field. Rename "
+        + "one of the fields.");
+
+    public static readonly DiagnosticCodeInfo FieldsNotGiven = new(
+        "AGNI2104",
+        "Fields not given as declared",
+        "A record or case value is made by giving every field once, with its name written, in the order of the "
+        + "declaration, as in Line(name: \"tea\", cents: 250). A case without fields is written by its name alone, as "
+        + "in Empty. Add, remove or reorder the fields so that they match the declaration.");
+
+    public static readonly DiagnosticCodeInfo UnknownCase = new(
+        "AGNI2105",
+        "Not a case of this value",
+        "In a 'match', a pattern such as Circle(r) must name a case of the value being matched. This name is not one "
+        + "of its cases: it is misspelt, or it belongs to another choice or record. When one case name is very close, "
+        + "the fix uses it.");
+
+    public static readonly DiagnosticCodeInfo PatternFieldCount = new(
+        "AGNI2106",
+        "Wrong number of fields in a pattern",
+        "A case in a pattern lists one pattern for each of its fields, in the declared order, as in Circle(r) for "
+        + "Circle(radius: Float). Use '_' for a field you do not need. A case without fields is written without "
+        + "brackets.");
+
+    public static readonly DiagnosticCodeInfo ArmNeverRuns = new(
+        "AGNI2107",
+        "This arm can never run",
+        "Every value that this arm's pattern matches is already handled by an arm above it, so this arm can never be "
+        + "chosen. This is usually a mistake in the order of the arms. Remove the arm, or move it above the arm that "
+        + "hides it.");
+
+    public static readonly DiagnosticCodeInfo ChoiceFieldRead = new(
+        "AGNI2108",
+        "A choice has no fields to read with '.'",
+        "A choice value is one of several cases, and each case has its own fields, so 'shape.radius' could ask for a "
+        + "field the value does not have. Use 'match' to find out which case it is; the pattern then names the fields, "
+        + "as in 'Circle(r) => r'.");
+
+    public static readonly DiagnosticCodeInfo ChoiceWithoutCases = new(
+        "AGNI2109",
+        "A choice needs at least one case",
+        "A choice says that a value is exactly one of several cases. With no cases, no value of it could ever be made. "
+        + "Add the cases between the braces, or remove the choice.");
+
     public static readonly DiagnosticCodeInfo ForeignTypeNotFound = new(
         "AGNI2200",
         ".NET type not found",
@@ -449,6 +542,10 @@ public static class DiagnosticCodes
         CannotAssign,
         PubNotAllowed,
         OneDeclarationPerLine,
+        ExpectedPattern,
+        ExpectedField,
+        ExpectedCase,
+        CommaAfterArm,
         ForeignNeedsTypeName,
         ForeignOnlyFunctionLines,
         ForeignFunctionHasBody,
@@ -476,6 +573,16 @@ public static class DiagnosticCodes
         NoValueToUse,
         NothingToIgnore,
         NothingIsNotAValueType,
+        UnknownField,
+        MissingCase,
+        TypeDeclaredTwice,
+        FieldDeclaredTwice,
+        FieldsNotGiven,
+        UnknownCase,
+        PatternFieldCount,
+        ArmNeverRuns,
+        ChoiceFieldRead,
+        ChoiceWithoutCases,
         ForeignTypeNotFound,
         ForeignMemberNotFound,
         ForeignNoMatchingOverload,

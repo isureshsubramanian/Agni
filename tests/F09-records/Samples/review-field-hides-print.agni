@@ -1,0 +1,14 @@
+// Review F09: a field named like the built-in 'print' hides it inside the record's functions (D-124).
+// 'let print = 3' is refused with AGNI2004; this field is accepted, then print("inside") fails.
+record Report {
+    print: Int
+
+    fn show() -> Int {
+        print("inside")
+        return print
+    }
+}
+
+fn main() {
+    print("{Report(print: 1).show()}")
+}

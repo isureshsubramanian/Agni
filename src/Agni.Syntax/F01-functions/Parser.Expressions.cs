@@ -361,7 +361,7 @@ public sealed partial class Parser
             case TokenKind.OldKeyword:
                 return ParseNotYetSupportedGroup("'old(...)' is", TokenKind.CloseParen);
             case TokenKind.MatchKeyword:
-                return ParseNotYetSupportedGroup("'match' is", TokenKind.CloseBrace);
+                return ParseMatch();
             case TokenKind.ParallelKeyword:
                 return ParseNotYetSupportedGroup("'parallel' blocks are", TokenKind.CloseBrace);
             case TokenKind.ForallKeyword:

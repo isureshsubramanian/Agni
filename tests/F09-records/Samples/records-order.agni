@@ -1,0 +1,19 @@
+// A record is a small bundle of named values. Fields are given by name, in order.
+record Line {
+    name: Text
+    cents: Int
+
+    fn total(count: Int) -> Int {
+        return cents * count
+    }
+}
+
+fn main() {
+    let tea = Line(name: "tea", cents: 250)
+    // Copying a record copies its values; changing the copy leaves the original alone.
+    var refill = tea
+    refill.cents += 50
+    print("{tea} {refill}")
+    print("{tea.name} {tea.cents} {tea.total(3)}")
+    print("{tea == refill} {tea == Line(name: "tea", cents: 250)} {tea != refill}")
+}

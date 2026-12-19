@@ -24,7 +24,7 @@ public sealed class ProgramImage
 
 public sealed record ProgramFiles(string ProgramPath, string PdbPath, string RuntimeConfigPath);
 
-public sealed class ProgramWriter
+public sealed partial class ProgramWriter
 {
     private readonly List<ClassWriter> _classes = [];
     private readonly List<SourceDocument> _documents = [];

@@ -31,6 +31,8 @@ public sealed class CheckedFile
         Main = Functions.FirstOrDefault(f => string.Equals(f.Name, "main", StringComparison.Ordinal));
     }
 
+    public IReadOnlyList<DataTypeSymbol> DataTypes { get; internal set; } = [];
+
     public SyntaxTree Tree { get; }
 
     public IReadOnlyList<FunctionSymbol> Functions { get; }

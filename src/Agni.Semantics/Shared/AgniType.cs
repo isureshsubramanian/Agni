@@ -15,6 +15,10 @@ public enum TypeKind
     Text,
 
     Byte,
+
+    Record,
+
+    Choice,
 }
 
 public sealed class AgniType
@@ -39,6 +43,10 @@ public sealed class AgniType
 
     public static AgniType Byte { get; } = new(TypeKind.Byte, "Byte");
 
+    public DataTypeSymbol? Data { get; private set; }
+
+    public bool IsData => Kind is TypeKind.Record or TypeKind.Choice;
+
     public static IReadOnlyList<AgniType> Named { get; } = [IntType, FloatType, Bool, Text, Byte, Nothing];
 
     public TypeKind Kind { get; }
@@ -49,7 +57,8 @@ public sealed class AgniType
 
     public bool IsNumber => Kind is TypeKind.IntType or TypeKind.FloatType;
 
-    public bool CanBeInsertedInText => Kind is TypeKind.IntType or TypeKind.FloatType or TypeKind.Bool or TypeKind.Text or TypeKind.Byte;
+    public bool CanBeInsertedInText => Kind is TypeKind.IntType or TypeKind.FloatType or TypeKind.Bool or TypeKind.Text or TypeKind.Byte
+        or TypeKind.Record or TypeKind.Choice;
 
     public static AgniType? FromName(string name)
     {
@@ -63,6 +72,13 @@ public sealed class AgniType
 
         return null;
     }
+
+    internal static AgniType ForData(TypeKind kind, string name) =>
+        kind is TypeKind.Record or TypeKind.Choice
+            ? new AgniType(kind, name)
+            : throw new ArgumentOutOfRangeException(nameof(kind), "Only records and choices are made this way.");
+
+    internal void Attach(DataTypeSymbol data) => Data ??= data;
 
     public override string ToString() => Name;
 }

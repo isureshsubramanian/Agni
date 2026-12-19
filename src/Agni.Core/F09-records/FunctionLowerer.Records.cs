@@ -1,0 +1,257 @@
+using Agni.Diagnostics;
+using Agni.Semantics;
+using Agni.Syntax;
+
+namespace Agni.Core;
+
+internal sealed partial class FunctionLowerer
+{
+    private CoreLocal? _receiver;
+
+    public CoreFunction LowerMember(MemberFunction member)
+    {
+        SyntaxNode node = member.Declaration;
+        FunctionSymbol function = member.Function;
+        var receiver = new CoreLocal(_locals.Count, "$self", CoreLowering.TypeOf(member.Owner.Type), CoreLocalKind.Parameter, member.Owner.NameSpan);
+        _locals.Add(receiver);
+        _receiver = receiver;
+        var parameters = new List<CoreLocal> { receiver };
+        foreach (ParameterSymbol parameter in function.Parameters)
+        {
+            parameters.Add(Declare(parameter, CoreLocalKind.Parameter));
+        }
+
+        CoreType returnType = CoreLowering.TypeOf(function.ReturnType);
+        List<CoreStatement> statements = LowerBody(new FunctionSyntax(node).Body, returnType);
+        return new CoreFunction(
+            member.QualifiedName,
+            CoreFunctionKind.Function,
+            function.IsPublic,
+            parameters,
+            returnType,
+            [.. _locals],
+            statements,
+            node.Span,
+            function.NameSpan);
+    }
+
+    private CoreExpression ReadName(SyntaxNode expression) => _file.SymbolOf(expression) switch
+    {
+        CaseSymbol made => new CoreConstruct(CoreLowering.TypeOf(made.Owner.Type), made.Name, [], expression.Span),
+        FieldSymbol field when _receiver is not null => new CoreGetField(
+            new CoreRead(_receiver, expression.Span),
+            field.Owner.Name,
+            field.Index,
+            CoreLowering.TypeOf(field.Type),
+            expression.Span),
+        _ => new CoreRead(LocalOf(expression), expression.Span),
+    };
+
+    private CoreGetField LowerFieldRead(SyntaxNode expression, List<CoreStatement> into)
+    {
+        FieldSymbol field = _file.SymbolOf(expression) as FieldSymbol ?? throw Unexpected(expression, "reads no known field");
+        var access = new FieldAccessSyntax(expression);
+        CoreExpression target = LowerValue(access.Target, into);
+        return new CoreGetField(target, field.Owner.Name, field.Index, CoreLowering.TypeOf(field.Type), expression.Span);
+    }
+
+    private CoreConstruct LowerConstruction(SyntaxNode call, CaseSymbol made, List<CoreStatement> into)
+    {
+        var parts = new List<Lowered>();
+        foreach (ArgumentSyntax argument in new CallSyntax(call).Arguments)
+        {
+            parts.Add(LowerPart(argument.Value));
+        }
+
+        List<CoreExpression> values = Combine(parts, into);
+        return new CoreConstruct(CoreLowering.TypeOf(made.Owner.Type), made.Name, values, call.Span);
+    }
+
+    private MemberFunction? MemberOf(Symbol? symbol) =>
+        symbol is FunctionSymbol function
+            ? _file.DataTypes.SelectMany(d => d.Members).FirstOrDefault(m => ReferenceEquals(m.Function, function))
+            : null;
+
+    private CoreCall LowerMemberCall(SyntaxNode call, MemberFunction member, List<CoreStatement> into)
+    {
+        var syntax = new CallSyntax(call);
+        var access = new FieldAccessSyntax(syntax.Callee);
+        var parts = new List<Lowered> { LowerPart(access.Target) };
+        foreach (ArgumentSyntax argument in syntax.Arguments)
+        {
+            parts.Add(LowerPart(argument.Value));
+        }
+
+        List<CoreExpression> values = Combine(parts, into);
+        return new CoreCall(member.QualifiedName, values, CoreLowering.TypeOf(member.Function.ReturnType), call.Span);
+    }
+
+    private static CoreExpression DataEquality(List<CoreExpression> operands, bool negate, TextSpan span)
+    {
+        var same = new CoreCall(CoreDataNames.EqualsFunction(operands[0].Type.Name), operands, CoreType.Bool, span);
+        return negate ? new CorePrimitive(CoreOperation.Not, [same], CoreType.Bool, span) : same;
+    }
+
+    private static string TextHelperName(CoreType type) => CoreDataNames.TextFunction(type.Name);
+
+    private CoreRead LowerMatchValue(SyntaxNode match, List<CoreStatement> into)
+    {
+        CoreLocal result = Temporary(TypeOf(match), match.Span);
+        LowerMatch(match, into, result);
+        return new CoreRead(result, match.Span);
+    }
+
+    private void LowerMatchStatement(SyntaxNode match, List<CoreStatement> into) => LowerMatch(match, into, null);
+
+    private void LowerMatch(SyntaxNode match, List<CoreStatement> into, CoreLocal? result)
+    {
+        SyntaxNode scrutinee = Expression(match);
+        CoreExpression value = LowerValue(scrutinee, into);
+        CoreLocal subject = Temporary(value.Type, scrutinee.Span);
+        into.Add(Set(subject, value, scrutinee.Span));
+        SyntaxNode[] arms = [.. match.ChildNode(SyntaxKind.MatchBody)?.ChildNodes().Where(n => n.Kind == SyntaxKind.MatchArm) ?? []];
+        List<CoreStatement> otherwise = [];
+        for (int i = arms.Length - 1; i >= 0; i--)
+        {
+            SyntaxNode arm = arms[i];
+            var statements = new List<CoreStatement>();
+            CoreExpression? condition = arm.Children[0] is SyntaxNode pattern
+                ? Test(pattern, new CoreRead(subject, pattern.Span), statements)
+                : null;
+            SyntaxNode body = arm.Children[^1] as SyntaxNode ?? throw Unexpected(arm, "has no body");
+            statements.AddRange(LowerArmBody(body, result));
+            otherwise = i == arms.Length - 1 || condition is null
+                ? statements
+                : [new CoreIf(condition, statements, otherwise, arm.Span)];
+        }
+
+        into.AddRange(otherwise);
+    }
+
+    private List<CoreStatement> LowerArmBody(SyntaxNode body, CoreLocal? result)
+    {
+        if (body.Kind == SyntaxKind.Block)
+        {
+            return result is null ? LowerBlock(body) : Finish(LowerValueBlock(body), result, body);
+        }
+
+        var statements = new List<CoreStatement>();
+        if (result is not null && body.Kind == SyntaxKind.ExpressionStatement && FirstExpression(body) is { } value
+            && _file.TypeOf(value).Kind is not (TypeKind.Error or TypeKind.Nothing))
+        {
+            CoreExpression lowered = LowerValue(value, statements);
+            statements.Add(Set(result, lowered, value.Span));
+            return statements;
+        }
+
+        LowerStatement(body, statements);
+        return statements;
+    }
+
+    private CoreExpression? Test(SyntaxNode pattern, CoreExpression value, List<CoreStatement> bindings)
+    {
+        if (pattern.Kind != SyntaxKind.Pattern || pattern.Children[0] is not SyntaxToken first)
+        {
+            return null;
+        }
+
+        TextSpan at = pattern.Span;
+        switch (first.Kind)
+        {
+            case TokenKind.Name:
+                LocalSymbol symbol = _file.SymbolOf(pattern) as LocalSymbol ?? throw Unexpected(pattern, "binds no value");
+                CoreLocal local = Declare(symbol, CoreLocalKind.Let);
+                bindings.Add(Set(local, value, at));
+                return null;
+            case TokenKind.IntegerLiteral:
+            case TokenKind.Minus:
+            case TokenKind.TextLiteral:
+                CoreConstant constant = Literal(pattern.ChildTokens().Last(), first.Kind == TokenKind.Minus, at);
+                return new CorePrimitive(CoreOperation.Equal, [value, constant], CoreType.Bool, at);
+            case TokenKind.TrueKeyword:
+                return value;
+            case TokenKind.FalseKeyword:
+                return new CorePrimitive(CoreOperation.Not, [value], CoreType.Bool, at);
+            case TokenKind.TypeName:
+                CaseSymbol made = _file.SymbolOf(pattern) as CaseSymbol ?? throw Unexpected(pattern, "names no case");
+                CoreExpression? condition = made.Owner.IsChoice ? new CoreIsCase(value, made.Name, at) : null;
+                SyntaxNode[] inner = [.. pattern.ChildNode(SyntaxKind.PatternList)?.ChildNodes() ?? []];
+                for (int i = 0; i < inner.Length && i < made.Fields.Count; i++)
+                {
+                    FieldSymbol field = made.Fields[i];
+                    var read = new CoreGetField(value, made.Name, i, CoreLowering.TypeOf(field.Type), inner[i].Span);
+                    condition = Both(condition, Test(inner[i], read, bindings), at);
+                }
+
+                return condition;
+            default:
+                return null;
+        }
+    }
+
+    private static CoreExpression? Both(CoreExpression? first, CoreExpression? second, TextSpan at) =>
+        first is null ? second
+        : second is null ? first
+        : new CoreChoose(first, second, new CoreConstant(CoreType.Bool, false, at), at);
+
+    private void LowerFieldAssignment(SyntaxNode statement, AssignmentSyntax assignment, SyntaxNode place, List<CoreStatement> into)
+    {
+        FieldSymbol field = _file.SymbolOf(place) as FieldSymbol ?? throw Unexpected(place, "changes no known field");
+        CoreType type = CoreLowering.TypeOf(field.Type);
+        SyntaxToken op = assignment.Operator;
+        CoreExpression changed;
+        if (op.Kind == TokenKind.Equal)
+        {
+            changed = LowerValue(assignment.Value, into);
+        }
+        else
+        {
+            List<CoreExpression> values = Combine([new Lowered([], ReadPlace(place)), LowerPart(assignment.Value)], into);
+            changed = new CorePrimitive(Arithmetic(op, type, statement), values, type, op.Span);
+        }
+
+        Rebuild(place, changed, statement.Span, into);
+    }
+
+    private CoreExpression ReadPlace(SyntaxNode node)
+    {
+        SyntaxNode place = Unwrap(node);
+        if (place.Kind != SyntaxKind.FieldAccessExpression)
+        {
+            return new CoreRead(LocalOf(place), place.Span);
+        }
+
+        FieldSymbol field = _file.SymbolOf(place) as FieldSymbol ?? throw Unexpected(place, "reads no known field");
+        return new CoreGetField(
+            ReadPlace(new FieldAccessSyntax(place).Target),
+            field.Owner.Name,
+            field.Index,
+            CoreLowering.TypeOf(field.Type),
+            place.Span);
+    }
+
+    private void Rebuild(SyntaxNode place, CoreExpression changed, TextSpan span, List<CoreStatement> into)
+    {
+        FieldSymbol field = _file.SymbolOf(place) as FieldSymbol ?? throw Unexpected(place, "changes no known field");
+        SyntaxNode target = Unwrap(new FieldAccessSyntax(place).Target);
+        CaseSymbol made = field.Owner;
+        CoreExpression current = ReadPlace(target);
+        var fields = new List<CoreExpression>();
+        for (int i = 0; i < made.Fields.Count; i++)
+        {
+            fields.Add(i == field.Index
+                ? changed
+                : new CoreGetField(current, made.Name, i, CoreLowering.TypeOf(made.Fields[i].Type), place.Span));
+        }
+
+        var rebuilt = new CoreConstruct(CoreLowering.TypeOf(made.Owner.Type), made.Name, fields, span);
+        if (target.Kind == SyntaxKind.FieldAccessExpression)
+        {
+            Rebuild(target, rebuilt, span, into);
+        }
+        else
+        {
+            into.Add(Set(LocalOf(target), rebuilt, span));
+        }
+    }
+}

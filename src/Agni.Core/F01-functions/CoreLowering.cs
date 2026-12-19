@@ -4,7 +4,7 @@ using Agni.Syntax;
 
 namespace Agni.Core;
 
-public static class CoreLowering
+public static partial class CoreLowering
 {
     public static CoreProgram Lower(CheckedFile file)
     {
@@ -34,7 +34,7 @@ public static class CoreLowering
             }
         }
 
-        return new CoreProgram(file.Tree.File, functions, tests);
+        return WithData(file, functions, tests);
     }
 
     internal static CoreType TypeOf(AgniType type) => type.Kind switch
@@ -45,6 +45,8 @@ public static class CoreLowering
         TypeKind.Bool => CoreType.Bool,
         TypeKind.Text => CoreType.Text,
         TypeKind.Byte => CoreType.Byte,
+        TypeKind.Record => CoreType.Data(CoreTypeKind.Record, type.Name),
+        TypeKind.Choice => CoreType.Data(CoreTypeKind.Choice, type.Name),
         _ => throw new ArgumentException($"The type {type} has no core form.", nameof(type)),
     };
 }

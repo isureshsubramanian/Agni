@@ -83,6 +83,12 @@ internal sealed partial class FunctionLowerer
     {
         var assignment = new AssignmentSyntax(statement);
         SyntaxNode place = Unwrap(assignment.Target);
+        if (place.Kind == SyntaxKind.FieldAccessExpression)
+        {
+            LowerFieldAssignment(statement, assignment, place, into);
+            return;
+        }
+
         CoreLocal local = LocalOf(place);
         SyntaxToken op = assignment.Operator;
         if (op.Kind == TokenKind.Equal)
@@ -182,6 +188,12 @@ internal sealed partial class FunctionLowerer
         if (inner.Kind == SyntaxKind.IfExpression)
         {
             LowerIfStatement(inner, into);
+            return;
+        }
+
+        if (inner.Kind == SyntaxKind.MatchExpression)
+        {
+            LowerMatchStatement(inner, into);
             return;
         }
 
