@@ -204,6 +204,11 @@ internal sealed partial class FunctionLowerer
             return;
         }
 
+        if (LowerTryEffect(inner, into))
+        {
+            return;
+        }
+
         CoreExpression value = LowerValue(inner, into);
         if (!ReferenceEquals(value, CallAlreadyDone))
         {

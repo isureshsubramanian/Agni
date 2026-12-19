@@ -40,7 +40,7 @@ internal sealed class Coverage
         {
             if (made.Fields.Count == 0)
             {
-                return made.Name;
+                return BuiltInTypes.IsOkWithoutValue(made) ? made.Name + "()" : made.Name;
             }
 
             var parts = new List<string>();

@@ -65,7 +65,7 @@ public static class CodeGenerator
             methods.Add(function.Name, type.DefineMethod(function.Name, ClrTypeOf(function.ReturnType), parameters));
         }
 
-        Outcome<IReadOnlyDictionary<string, MethodWriter>> wrappers = ForeignWrappers.Define(program, catalog, library.Value, type);
+        Outcome<IReadOnlyDictionary<string, MethodWriter>> wrappers = ForeignWrappers.Define(program, catalog, library.Value, type, data);
         if (!wrappers.Succeeded)
         {
             return Outcome.Failed<ProgramWriter>(string.Join(" ", wrappers.Problems));

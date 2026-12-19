@@ -252,13 +252,67 @@ fn main() {
   `Float` a `double`, `Text` a `string`.
 - Int may stand for the smaller .NET whole numbers; a number too big for .NET stops the program.
 - A method whose result .NET says may be null (most methods that give back text, such as
-  `System.IO.Path.GetFileName` or `GetExtension`) cannot be bound yet: it needs `Text?`, which
-  is not available yet (`AGNI2204`). Choose a method that gives back a number or a Bool, or one
-  .NET promises is never null.
-- Failure values do not exist yet, so when a .NET method fails (for example
-  `System.IO.File.ReadAllText` on a missing file) or gives back nothing, the program stops.
+  `System.IO.Path.GetFileName` or `GetExtension`) is bound with `Text?` (`AGNI2204`), so the
+  absent case must be handled where it is called.
+- Write `-> Result<T, ForeignError>` to receive a .NET failure as a value: `Err(problem)` when
+  the method fails, `Ok(x)` when it works (`Result<Nothing, ForeignError>` and `Ok()` for a method
+  that gives nothing back). Inserted into text, `problem` reads `a .NET method failed in
+  System.IO.File.ReadAllText (System.IO.FileNotFoundException)`. Without `Result`, a failing .NET
+  method stops the program. `Result<Text?, ForeignError>` gives both.
 - Methods and properties of .NET objects, creating .NET objects, and `pub` on a block are not
   available yet; `Math.Abs(-4)` is refused.
+
+## Absent values and failures: `T?` and `Result`
+
+Agni has no `null` and no exceptions. A value that may be missing has type `T?`: it is `Some(x)`
+or `None`. Something that can fail gives back `Result<T, E>`: `Ok(x)` or `Err(e)`. Neither can be
+used as a plain value; handle it first:
+
+- `match` on it: `Some(x) => ...`, `None => ...`, `Ok(x) => ...`, `Err(e) => ...`.
+- `?` after it passes `None` or `Err(e)` straight back to the caller. It is allowed only in a
+  function that gives back the same kind: `?` on a `T?` inside a function that gives back a `U?`,
+  `?` on a `Result<T, E>` inside one that gives back a `Result<U, E>` with the same `E`. It never
+  turns one into the other, and `main` and tests cannot use it.
+- `.unwrap()` takes the value out of a `T?`, and stops the program if it is absent.
+
+```agni
+fn find(name: Text) -> Int? {
+    if name == "tea" {
+        return Some(250)
+    }
+    return None
+}
+
+fn twice(name: Text) -> Int? {
+    let cents = find(name)?
+    return Some(cents * 2)
+}
+
+fn save(ok: Bool) -> Result<Nothing, Text> {
+    if ok {
+        return Ok()
+    }
+    return Err("disk full")
+}
+
+fn main() {
+    print("{twice("tea")} {twice("milk")}")      // Some(500) None
+    match save(false) {
+        Ok() => print("saved")
+        Err(reason) => print("not saved: {reason}")
+    }
+    let _ = save(true)
+}
+```
+
+- A `Result` must not be left unused (`AGNI2402`); write `let _ = ` in front to ignore it on purpose.
+- Write `Some(5)`, never a bare `5`, where an `Int?` is wanted; `return 5` from an `Int?` function
+  is refused with a fix.
+- `None`, `Ok` and `Err` need a known type: `let x = None` is refused (`AGNI2405`); write
+  `let x: Int? = None`. `Some(5)` alone is fine.
+- `Result` always has two types, and `Nothing` only as the first: `Result<Nothing, Text>`, whose
+  success is written `Ok()` and matched with `Ok()`.
+- `==` and text insertion work on both: `"{find("tea")}"` gives `Some(250)`.
 
 ## Records, choices and `match`
 
@@ -462,6 +516,13 @@ same program gives the same bytes on Windows, macOS and Linux.
 | `AGNI1104` | `x++`, `x--`, `&&`, `\|\|` | `x += 1`, `x -= 1`, `and`, `or` |
 | `AGNI1102` | `result`, `value`, `old`, `true` or `false` used as a name | choose another name |
 | `AGNI2300` | a number written for a Byte is outside 0 to 255 | write a number from 0 to 255 |
+| `AGNI2400` | a value that may be absent (`T?`) used as a plain value | `match`, `?` or `.unwrap()` |
+| `AGNI2401` | a value that may be a failure (`Result`) used as a plain value | `match`, or `?` |
+| `AGNI2402` | a `Result` left unused | handle it, or write `let _ = ` |
+| `AGNI2403` | `?` where the function cannot give that absent value or failure back | `match` instead |
+| `AGNI2404` | `?` on a value that is never absent and cannot fail | remove the `?` |
+| `AGNI2405` | `None`, `Ok` or `Err` where its type is not known | write the type: `let x: Int? = None` |
+| `AGNI2406` | `Result` without two types, or with a `Nothing` failure | `Result<Int, Text>` |
 | `AGNI2600` | `mut` missing at a call that changes a value | write `mut` in front of the value, or of the `mut fn` call |
 | `AGNI2601` | `owned` missing at a call that takes a value over | write `owned` in front of the value |
 | `AGNI2602` | `mut` or `owned` where the function does not ask for it | remove it, or write the one it asks for |
@@ -475,7 +536,7 @@ same program gives the same bytes on Windows, macOS and Linux.
 
 These are designed and will come, but the compiler refuses them today. Do not write them:
 
-- `Some`/`None`, `Ok`/`Err`, `T?`, `Result`, `?`, `.unwrap()`; a `mut fn` that gives back a value
+- `.unwrap()` on a `Result`; `T?` parameters in a `foreign` line; a `mut fn` that gives back a value
 - lists `[1, 2]`, maps, sets, `list[i]`, slices, `.length`, `.push`, `.get`, `.set`, `.contains`
 - `owned` in front of a field or of a `mut` parameter, generics `<T>`, `interface`,
   `type ... where`
@@ -497,8 +558,8 @@ Agni does not have these at all. Use the right column.
 | `x++` `x--` | `x += 1` `x -= 1` |
 | `"a" + "b"`, `$"..."`, `f"..."`, `format(...)` | `"{a}{b}"` |
 | silent number conversion | `.to_float()`, `.round()` |
-| `null`, `nil` | (later: `T?` with `Some` and `None`) |
-| exceptions, `try`, `catch`, `throw` | (later: `Result`, `Ok`, `Err`, `?`) |
+| `null`, `nil` | `T?` with `Some` and `None` |
+| exceptions, `try`, `catch`, `throw` | `Result`, `Ok`, `Err`, `?` |
 | classes, inheritance, `this`, `self` | records and choices (later: interfaces) |
 | two functions with one name | a different name for each |
 | your own operators, macros, reflection | ordinary functions |
@@ -527,6 +588,7 @@ tests pass `agni test`, and all are in the standard layout.
 | `ignore_result.agni` | using a result, and `let _ = ` |
 | `exit_code.agni` | `fn main() -> Int` and the exit code |
 | `maths.agni` | a `foreign` block that binds `System.Math` methods, and calling them |
+| `lookup.agni` | `T?`, `Result`, `match` on them, passing a failure on with `?`, `.unwrap()` |
 | `stopped.agni` | a failed `assert` stopping a program with exit code 70 |
 | `ownership.agni` | `mut` and `owned` parameters, a `mut fn`, `frozen`, and the markers at the call |
 

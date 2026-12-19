@@ -67,6 +67,14 @@ public static class CheckedProgram
         }
     }
 
+    public static void Present(bool present, SourceLocation location)
+    {
+        if (!present)
+        {
+            CheckedAccess.FailAbsent(location);
+        }
+    }
+
     public static int ExitCode(long value, string function, SourceLocation location)
     {
         if (!IsExitCode(value))

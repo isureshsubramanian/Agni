@@ -116,7 +116,9 @@ internal sealed partial class CoreMachine
             case CoreCheck check:
                 if (!(bool)Evaluate(check.Condition, frame)!)
                 {
-                    throw Stop(StopKind.AssertFailed, check.Span, check.Description);
+                    throw check.Kind == CoreCheckKind.Present
+                        ? Stop(StopKind.AbsentValue, check.Span, string.Empty)
+                        : Stop(StopKind.AssertFailed, check.Span, check.Description);
                 }
 
                 return Flow.Normal;

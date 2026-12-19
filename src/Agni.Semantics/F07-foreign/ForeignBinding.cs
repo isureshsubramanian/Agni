@@ -29,9 +29,7 @@ public sealed record ForeignBinding(
 
     public bool NeedsFailureValues => ReturnForm is ForeignReturnForm.Result or ForeignReturnForm.ResultMayBeAbsent;
 
-    public bool CanRunBeforeF10 => ReturnForm == ForeignReturnForm.Plain;
-
-    public bool ChecksAbsentResult => ReturnForm == ForeignReturnForm.Plain && ReturnType.Kind == TypeKind.Text;
+    public bool ChecksAbsentResult => ReturnForm is (ForeignReturnForm.Plain or ForeignReturnForm.Result) && ReturnType.Kind == TypeKind.Text;
 
     public bool IsNarrowed(int parameter) => NarrowedParameters is not null && NarrowedParameters[parameter];
 

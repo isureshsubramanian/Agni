@@ -8,17 +8,17 @@ internal sealed partial class FileChecker
 {
     private const int MissingCaseLimit = 12;
 
-    private AgniType CheckMatchValue(SyntaxNode match) => CheckMatch(match, asValue: true, finalLine: false);
+    private AgniType CheckMatchValue(SyntaxNode match, AgniType? expected) => CheckMatch(match, asValue: true, finalLine: false, expected);
 
     private void CheckMatchStatement(SyntaxNode statement, SyntaxNode match)
     {
         if (statement == _finalStatementOfValueFunction && !MatchAlwaysReturns(match))
         {
-            _types[match] = CheckMatch(match, asValue: true, finalLine: true);
+            _types[match] = CheckMatch(match, asValue: true, finalLine: true, _body?.ReturnType);
             return;
         }
 
-        CheckMatch(match, asValue: false, finalLine: false);
+        CheckMatch(match, asValue: false, finalLine: false, null);
         _types[match] = AgniType.Nothing;
     }
 
@@ -76,7 +76,7 @@ internal sealed partial class FileChecker
         return any;
     }
 
-    private AgniType CheckMatch(SyntaxNode match, bool asValue, bool finalLine)
+    private AgniType CheckMatch(SyntaxNode match, bool asValue, bool finalLine, AgniType? expected)
     {
         int reportedBefore = _diagnostics.Count;
         bool broken = _broken.Contains(match);
@@ -101,7 +101,8 @@ internal sealed partial class FileChecker
             {
                 if (asValue)
                 {
-                    (AgniType? armType, SyntaxNode? value) = body.Kind == SyntaxKind.Block ? CheckValueBlock(body) : CheckArmValue(body, finalLine);
+                    AgniType? hint = expected ?? values.FirstOrDefault(v => !v.Type.IsError && v.Type.Kind != TypeKind.Nothing).Type;
+                    (AgniType? armType, SyntaxNode? value) = body.Kind == SyntaxKind.Block ? CheckValueBlock(body, hint) : CheckArmValue(body, finalLine, hint);
                     if (armType is not null)
                     {
                         values.Add((armType, value));
@@ -165,13 +166,13 @@ internal sealed partial class FileChecker
         return result;
     }
 
-    private (AgniType? Type, SyntaxNode? Value) CheckArmValue(SyntaxNode statement, bool finalLine)
+    private (AgniType? Type, SyntaxNode? Value) CheckArmValue(SyntaxNode statement, bool finalLine, AgniType? expected)
     {
         if (statement.Kind == SyntaxKind.ExpressionStatement && TreeReader.FirstExpression(statement) is { } value)
         {
             return TreeReader.IsAlreadyReported(value) ? (AgniType.Error, value)
-                : finalLine ? (CheckValueOrNothing(value), value)
-                : (CheckValue(value), value);
+                : finalLine ? (CheckValueOrNothing(value, expected), value)
+                : (CheckValue(value, expected), value);
         }
 
         CheckStatement(statement);
@@ -269,7 +270,8 @@ internal sealed partial class FileChecker
 
         _symbols[node] = made;
         int count = made.Fields.Count;
-        if ((list is not null && count == 0) || (list is null && count > 0) || inner.Length != count)
+        bool bracketsWanted = count > 0 || BuiltInTypes.IsOkWithoutValue(made);
+        if ((list is not null) != bracketsWanted || inner.Length != count)
         {
             if (!IsBrokenData(type) && !_broken.Contains(node))
             {
@@ -328,7 +330,7 @@ internal sealed partial class FileChecker
             DiagnosticCodes.UnknownCase,
             nameToken.Span,
             $"'{name}' is not a case of the {kind} '{data.Name}'.{elsewhere} {(data.IsChoice ? "Its cases are " + CaseList(data) : "A record has one case, written by its own name: " + data.Name)}.{(closest.Count == 1 ? $" Did you mean '{closest[0]}'?" : string.Empty)}",
-            [Related(data.NameSpan, $"'{data.Name}' is declared here")],
+            RelatedTo(data, $"'{data.Name}' is declared here"),
             fix is null ? null : [fix]);
     }
 
@@ -338,6 +340,12 @@ internal sealed partial class FileChecker
         string wildcards = string.Join(", ", Enumerable.Repeat("_", count));
         string message;
         SuggestedFix? fix = null;
+        if (made.Owner.IsBuiltIn && BuiltInPatternCount(made, list, given, nameToken) is { } builtIn)
+        {
+            Report(DiagnosticCodes.PatternFieldCount, list?.Span ?? node.Span, builtIn.Message, fixes: builtIn.Fix is null ? null : [builtIn.Fix]);
+            return;
+        }
+
         if (count == 0)
         {
             message = $"'{made.Name}' has no fields, so its pattern is written without brackets: {made.Name}.";
@@ -356,7 +364,7 @@ internal sealed partial class FileChecker
             message = $"'{made.Name}' has {Fields(count)} ({FieldList(made)}), but this pattern gives {given}. Give one pattern for each field, in order; use '_' for a field you do not need.";
         }
 
-        Report(DiagnosticCodes.PatternFieldCount, list?.Span ?? node.Span, message, [Related(made.NameSpan, $"'{made.Name}' is declared here")], fix is null ? null : [fix]);
+        Report(DiagnosticCodes.PatternFieldCount, list?.Span ?? node.Span, message, RelatedTo(made, $"'{made.Name}' is declared here"), fix is null ? null : [fix]);
     }
 
     private static string Fields(int count) => count == 1 ? "1 field" : count.ToString(CultureInfo.InvariantCulture) + " fields";

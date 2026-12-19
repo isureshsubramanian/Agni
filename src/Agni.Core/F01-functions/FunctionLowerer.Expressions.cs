@@ -46,6 +46,8 @@ internal sealed partial class FunctionLowerer
                 return LowerFieldRead(expression, into);
             case SyntaxKind.MatchExpression:
                 return LowerMatchValue(expression, into);
+            case SyntaxKind.TryExpression:
+                return LowerTry(expression, into) ?? throw Unexpected(expression, "passes on a failure but its success gives nothing, so it has no value");
             default:
                 throw Unexpected(expression, "is not part of the F01 core form");
         }
@@ -219,10 +221,16 @@ internal sealed partial class FunctionLowerer
         }
 
         FunctionSymbol function = _file.SymbolOf(call) as FunctionSymbol ?? throw Unexpected(call, "calls no known function");
+        if (function == BuiltIns.Unwrap)
+        {
+            return LowerUnwrap(call, new FieldAccessSyntax(syntax.Callee), into);
+        }
+
         CoreType type = CoreLowering.TypeOf(function.ReturnType);
         if (syntax.Callee.Kind == SyntaxKind.FieldAccessExpression)
         {
             var access = new FieldAccessSyntax(syntax.Callee);
+
             CoreExpression receiver = LowerValue(access.Target, into);
             CoreOperation operation = function == BuiltIns.Round ? CoreOperation.RoundToInt
                 : function == BuiltIns.ToFloat ? CoreOperation.IntToFloat

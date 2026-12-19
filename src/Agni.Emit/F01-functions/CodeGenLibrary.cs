@@ -37,6 +37,7 @@ internal sealed class CodeGenLibrary
         ShiftLeft = Method(checkedProgram, "ShiftLeft", whole, whole, SourceLocation);
         ShiftRight = Method(checkedProgram, "ShiftRight", whole, whole, SourceLocation);
         Assert = Method(checkedProgram, "Assert", truth, text, SourceLocation);
+        Present = Method(checkedProgram, "Present", truth, SourceLocation);
         ExitCode = Method(checkedProgram, "ExitCode", whole, text, SourceLocation);
         Outcome<MethodTarget> constructor = _catalog.FindConstructor(SourceLocation, [text, int32, int32]);
         if (!constructor.Succeeded)
@@ -90,6 +91,8 @@ internal sealed class CodeGenLibrary
     public MethodTarget ShiftRight { get; }
 
     public MethodTarget Assert { get; }
+
+    public MethodTarget Present { get; }
 
     public MethodTarget ExitCode { get; }
 

@@ -1,0 +1,54 @@
+choice Problem {
+    Empty
+    TooLong(limit: Int)
+}
+
+fn check_name(name: Text) -> Result<Text, Problem> {
+    if name == "" {
+        return Err(Empty)
+    }
+    if name == "bartholomew" {
+        return Err(TooLong(limit: 8))
+    }
+    return Ok(name)
+}
+
+fn greet(first: Text, second: Text) -> Result<Text, Problem> {
+    let a = check_name(first)?
+    let b = check_name(second)?
+    return Ok("hello {a} and {b}")
+}
+
+fn log(ok: Bool) -> Result<Nothing, Text> {
+    if ok {
+        return Ok()
+    }
+    return Err("log is full")
+}
+
+fn log_twice(second: Bool) -> Result<Nothing, Text> {
+    log(true)?
+    log(second)?
+    return Ok()
+}
+
+fn show(answer: Result<Text, Problem>) -> Text {
+    return match answer {
+        Ok(text) => text
+        Err(Empty) => "a name is empty"
+        Err(TooLong(limit)) => "a name is longer than {limit}"
+    }
+}
+
+fn main() {
+    print(show(greet("ann", "bo")))
+    print(show(greet("", "bo")))
+    print(show(greet("ann", "bartholomew")))
+    print("{greet("", "bo")} {log_twice(true)} {log_twice(false)}")
+    let _ = log(false)
+    match log_twice(false) {
+        Ok() => print("logged")
+        Err(reason) => print("not logged: {reason}")
+    }
+    print("{check_name("x") == Ok("x")} {log(true) == Ok()}")
+}

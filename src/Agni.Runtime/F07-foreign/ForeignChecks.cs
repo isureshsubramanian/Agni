@@ -42,7 +42,14 @@ public static class ForeignChecks
     {
         ArgumentNullException.ThrowIfNull(error);
         ArgumentNullException.ThrowIfNull(member);
-        return member + " (" + error.GetType().FullName + ")";
+        return member + " (" + ErrorKind(error) + ")";
+    }
+
+    public static string ErrorKind(Exception error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        Type kind = error.GetType();
+        return kind.FullName ?? kind.Name;
     }
 
     public static string AbsentDetails(string member)

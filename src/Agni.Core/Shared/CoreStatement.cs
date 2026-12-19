@@ -14,6 +14,8 @@ public enum CoreJumpKind
 public enum CoreCheckKind
 {
     Assert,
+
+    Present,
 }
 
 public abstract record CoreStatement(TextSpan Span);

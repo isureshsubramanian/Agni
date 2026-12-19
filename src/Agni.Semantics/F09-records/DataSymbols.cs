@@ -8,14 +8,16 @@ public sealed class DataTypeSymbol : Symbol
     private readonly List<CaseSymbol> _cases = [];
     private readonly List<MemberFunction> _members = [];
 
-    internal DataTypeSymbol(string name, AgniType type, bool isPublic, SyntaxNode declaration, TextSpan nameSpan)
+    internal DataTypeSymbol(string name, AgniType type, bool isPublic, SyntaxNode? declaration, TextSpan nameSpan)
         : base(name, SymbolKind.DataType, type, declaration, nameSpan)
     {
         IsPublic = isPublic;
         type.Attach(this);
     }
 
-    public bool IsChoice => Type.Kind == TypeKind.Choice;
+    public bool IsChoice => Type.Kind is TypeKind.Choice or TypeKind.Option or TypeKind.Result;
+
+    public bool IsBuiltIn => Type.IsBuiltInData;
 
     public bool IsPublic { get; }
 
@@ -37,7 +39,7 @@ public sealed class CaseSymbol : Symbol
 {
     private readonly List<FieldSymbol> _fields = [];
 
-    internal CaseSymbol(string name, DataTypeSymbol owner, int index, SyntaxNode declaration, TextSpan nameSpan)
+    internal CaseSymbol(string name, DataTypeSymbol owner, int index, SyntaxNode? declaration, TextSpan nameSpan)
         : base(name, SymbolKind.Case, owner.Type, declaration, nameSpan)
     {
         Owner = owner;
@@ -57,7 +59,7 @@ public sealed class CaseSymbol : Symbol
 
 public sealed class FieldSymbol : Symbol
 {
-    internal FieldSymbol(string name, AgniType type, CaseSymbol owner, int index, SyntaxNode declaration, TextSpan nameSpan)
+    internal FieldSymbol(string name, AgniType type, CaseSymbol owner, int index, SyntaxNode? declaration, TextSpan nameSpan)
         : base(name, SymbolKind.Field, type, declaration, nameSpan)
     {
         Owner = owner;

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
 using Agni.Runtime;
+using Agni.Semantics;
 
 namespace Agni.Core;
 
@@ -45,6 +46,10 @@ internal static class ForeignInvoker
         {
             value = method.Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, passed, CultureInfo.InvariantCulture);
         }
+        catch (Exception error) when (target.CatchesFailure)
+        {
+            return new ForeignOutcome(Failed(call, error), null);
+        }
         catch (Exception error)
         {
             return new ForeignOutcome(
@@ -63,7 +68,44 @@ internal static class ForeignInvoker
                 ProgramStop.Format(StopKind.ForeignGaveAbsent, program.Locate(call.Span), ForeignChecks.AbsentDetails(target.FullMemberName)));
         }
 
-        return new ForeignOutcome(target.NarrowedReturn ? (long)(int)value! : value, null);
+        object? kept = target.NarrowedReturn ? (long)(int)value! : value;
+        return new ForeignOutcome(Shaped(call, kept), null);
+    }
+
+    private static object? Shaped(CoreForeignCall call, object? value)
+    {
+        CoreForeignTarget target = call.Target;
+        if (target.Shape == CoreForeignShape.Plain)
+        {
+            return value;
+        }
+
+        object? inner = value;
+        if (target.MayGiveAbsent)
+        {
+            string option = CoreBuiltInData.OptionType(target.ReturnType).Name;
+            inner = value is null
+                ? new CoreDataValue(option, BuiltInTypes.None, [])
+                : new CoreDataValue(option, BuiltInTypes.Some, [value]);
+        }
+
+        if (!target.CatchesFailure)
+        {
+            return inner;
+        }
+
+        return target.ReturnType == CoreType.Nothing
+            ? new CoreDataValue(call.Type.Name, BuiltInTypes.Ok, [])
+            : new CoreDataValue(call.Type.Name, BuiltInTypes.Ok, [inner]);
+    }
+
+    private static CoreDataValue Failed(CoreForeignCall call, Exception error)
+    {
+        var failure = new CoreDataValue(
+            CoreBuiltInData.ForeignErrorName,
+            CoreBuiltInData.ForeignErrorName,
+            [call.Target.FullMemberName, ForeignChecks.ErrorKind(error)]);
+        return new CoreDataValue(call.Type.Name, BuiltInTypes.Err, [failure]);
     }
 
     private static MethodInfo Resolve(CoreForeignTarget target)

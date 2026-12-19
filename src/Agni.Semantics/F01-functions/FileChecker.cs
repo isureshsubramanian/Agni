@@ -308,16 +308,23 @@ internal sealed partial class FileChecker
         }
 
         string name = TextOf(nameToken);
+        AgniType inner = string.Equals(name, BuiltInTypes.ResultName, StringComparison.Ordinal)
+            ? ResolveResultType(typeReference)
+            : ResolvePlainType(typeReference, nameToken, name);
+        return TreeReader.Has(typeReference, TokenKind.Question) ? MayBeAbsentType(typeReference, inner) : inner;
+    }
+
+    private AgniType ResolvePlainType(SyntaxNode typeReference, SyntaxToken nameToken, string name)
+    {
         if (typeReference.ChildNode(SyntaxKind.TypeArgumentList) is not null || LaterFeatureTypes.Contains(name))
         {
             ReportNotYetSupported(typeReference.Span, $"The type '{_tree.TextOf(typeReference)}' is");
             return AgniType.Error;
         }
 
-        if (TreeReader.Has(typeReference, TokenKind.Question))
+        if (string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal))
         {
-            ReportNotYetSupported(typeReference.Span, "'may be absent' types such as 'Int?' are");
-            return AgniType.Error;
+            return BuiltInTypes.ForeignError;
         }
 
         if (AgniType.FromName(name) is { } builtIn)

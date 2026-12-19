@@ -178,6 +178,12 @@ internal sealed partial class CodeGenBody
     {
         MarkLine(check.Span);
         WriteExpression(check.Condition);
+        if (check.Kind == CoreCheckKind.Present)
+        {
+            CallChecked(_context.Library.Present, check.Span);
+            return;
+        }
+
         _method.LoadText(check.Description);
         CallChecked(_context.Library.Assert, check.Span);
     }

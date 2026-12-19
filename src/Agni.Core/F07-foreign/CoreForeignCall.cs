@@ -2,6 +2,17 @@ using Agni.Diagnostics;
 
 namespace Agni.Core;
 
+public enum CoreForeignShape
+{
+    Plain,
+
+    MayBeAbsent,
+
+    Result,
+
+    ResultMayBeAbsent,
+}
+
 public sealed record CoreForeignTarget(
     string TypeName,
     string MemberName,
@@ -12,12 +23,27 @@ public sealed record CoreForeignTarget(
     IReadOnlyList<bool>? NarrowedParameters = null,
     bool NarrowedReturn = false)
 {
+    public CoreForeignShape Shape { get; init; } = CoreForeignShape.Plain;
+
+    public CoreType GivesBack => Shape switch
+    {
+        CoreForeignShape.Plain => ReturnType,
+        CoreForeignShape.MayBeAbsent => CoreBuiltInData.OptionType(ReturnType),
+        CoreForeignShape.Result => CoreBuiltInData.ResultType(ReturnType, CoreBuiltInData.ForeignErrorType),
+        _ => CoreBuiltInData.ResultType(CoreBuiltInData.OptionType(ReturnType), CoreBuiltInData.ForeignErrorType),
+    };
+
+    public bool CatchesFailure => Shape is CoreForeignShape.Result or CoreForeignShape.ResultMayBeAbsent;
+
+    public bool MayGiveAbsent => Shape is CoreForeignShape.MayBeAbsent or CoreForeignShape.ResultMayBeAbsent;
+
     public bool IsNarrowed(int parameter) => NarrowedParameters is not null && NarrowedParameters[parameter];
 
     public string FullMemberName => TypeName + "." + MemberName;
 
     public string Key =>
-        FullMemberName + "(" + string.Join(", ", ParameterTypes.Select((p, i) => IsNarrowed(i) ? "Int32" : p.Name)) + ") -> " + (NarrowedReturn ? "Int32" : ReturnType.Name);
+        FullMemberName + "(" + string.Join(", ", ParameterTypes.Select((p, i) => IsNarrowed(i) ? "Int32" : p.Name)) + ") -> " + (NarrowedReturn ? "Int32" : ReturnType.Name)
+        + (Shape == CoreForeignShape.Plain ? string.Empty : " as " + Shape);
 
     public bool Equals(CoreForeignTarget? other) =>
         other is not null

@@ -170,6 +170,7 @@ internal sealed partial class FileChecker
     private bool ClaimTypeName(string name, TextSpan span)
     {
         string? builtIn = AgniType.FromName(name) is not null || LaterFeatureTypes.Contains(name)
+            || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal)
             ? "the built-in type"
             : BuiltInCaseNames.Contains(name) ? "a built-in case" : null;
         if (builtIn is not null)
@@ -499,7 +500,7 @@ internal sealed partial class FileChecker
         {
             var argument = new ArgumentSyntax(arguments[i]);
             SyntaxNode? value = TreeReader.FirstExpression(arguments[i]);
-            AgniType type = value is null ? AgniType.Error : CheckValue(value);
+            AgniType type = value is null ? AgniType.Error : CheckValue(value, i < fields.Count ? fields[i].Type : null);
             if (i >= fields.Count || value is null)
             {
                 continue;
@@ -517,7 +518,7 @@ internal sealed partial class FileChecker
             string message = arguments.Length < fields.Count
                 ? $"'{made.Name}' also needs {JoinNames(fields.Skip(arguments.Length).Select(f => $"'{f.Name}'"))}; every field is given, by name, in the order {FieldList(made)}."
                 : $"'{made.Name}' has {fields.Count} field{(fields.Count == 1 ? string.Empty : "s")} ({FieldList(made)}), but this gives {arguments.Length} values.";
-            Report(DiagnosticCodes.FieldsNotGiven, (argumentList ?? call).Span, message, [Related(made.NameSpan, $"'{made.Name}' is declared here")]);
+            Report(DiagnosticCodes.FieldsNotGiven, (argumentList ?? call).Span, message, RelatedTo(made, $"'{made.Name}' is declared here"));
         }
 
         return made.Owner.Type;
@@ -581,6 +582,11 @@ internal sealed partial class FileChecker
         }
 
         string name = TextOf(nameToken);
+        if (ReportUnhandledOperand(target, targetType, $"Reading the field '{name}'"))
+        {
+            return AgniType.Error;
+        }
+
         if (targetType.Kind == TypeKind.Choice)
         {
             Report(
@@ -628,14 +634,14 @@ internal sealed partial class FileChecker
             }
         }
 
-        Report(DiagnosticCodes.UnknownField, nameToken.Span, message, [Related(record.NameSpan, $"'{record.Name}' is declared here")], fix is null ? null : [fix]);
+        Report(DiagnosticCodes.UnknownField, nameToken.Span, message, RelatedTo(record, $"'{record.Name}' is declared here"), fix is null ? null : [fix]);
         return AgniType.Error;
     }
 
     private void CheckFieldAssignment(SyntaxNode place, SyntaxToken op, SyntaxNode? value)
     {
         AgniType targetType = CheckExpression(place);
-        AgniType valueType = value is null ? AgniType.Error : CheckValue(value);
+        AgniType valueType = value is null ? AgniType.Error : CheckValue(value, op.Kind == TokenKind.Equal ? targetType : null);
         if (targetType.IsError)
         {
             return;
@@ -685,7 +691,9 @@ internal sealed partial class FileChecker
     {
         string name = TextOf(nameToken);
         SyntaxNode? argumentList = call.ChildNode(SyntaxKind.ArgumentList);
-        if (receiverType.IsError)
+        if (receiverType.IsError
+            || (call.ChildNodes().FirstOrDefault() is { Kind: SyntaxKind.FieldAccessExpression } access && TreeReader.FirstExpression(access) is { } receiver
+                && ReportUnhandledOperand(receiver, receiverType, $"Calling '.{name}()'")))
         {
             CheckArgumentsQuietly(arguments);
             return AgniType.Error;

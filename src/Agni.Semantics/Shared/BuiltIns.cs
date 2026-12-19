@@ -23,6 +23,8 @@ public static class BuiltIns
 
     public static IReadOnlyList<FunctionSymbol> Methods { get; } = [ToFloat, Round, ToInt];
 
+    public static FunctionSymbol Unwrap { get; } = Method("unwrap", AgniType.Error, AgniType.Error);
+
     public static FunctionSymbol? FindMethod(string name, AgniType receiver)
     {
         ArgumentNullException.ThrowIfNull(receiver);

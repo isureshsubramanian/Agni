@@ -47,6 +47,8 @@ public static partial class CoreLowering
         TypeKind.Byte => CoreType.Byte,
         TypeKind.Record => CoreType.Data(CoreTypeKind.Record, type.Name),
         TypeKind.Choice => CoreType.Data(CoreTypeKind.Choice, type.Name),
+        TypeKind.Option => CoreBuiltInData.OptionType(TypeOf(type.Element!)),
+        TypeKind.Result => CoreBuiltInData.ResultType(TypeOf(type.Element!), TypeOf(type.Failure!)),
         _ => throw new ArgumentException($"The type {type} has no core form.", nameof(type)),
     };
 }

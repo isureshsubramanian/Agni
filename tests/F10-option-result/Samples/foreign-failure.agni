@@ -1,0 +1,34 @@
+foreign "System.Math" {
+    fn Abs(number: Int) -> Result<Int, ForeignError>
+}
+
+foreign "System.IO.File" {
+    fn ReadAllText(path: Text) -> Result<Text, ForeignError>
+    fn Exists(path: Text) -> Bool
+}
+
+foreign "System.Environment" {
+    fn GetEnvironmentVariable(name: Text) -> Text?
+}
+
+fn read(path: Text) -> Result<Text, ForeignError> {
+    let text = ReadAllText(path)?
+    return Ok("read {text}")
+}
+
+fn main() {
+    print("{Abs(-5)}")
+    let smallest = -9223372036854775807 - 1
+    match Abs(smallest) {
+        Ok(n) => print("{n}")
+        Err(problem) => print("{problem}")
+    }
+    match read("no/such/folder/file.txt") {
+        Ok(text) => print(text)
+        Err(problem) => print("could not read: {problem}")
+    }
+    match GetEnvironmentVariable("AGNI_SURELY_NOT_SET_F10") {
+        Some(found) => print("set to {found}")
+        None => print("not set")
+    }
+}

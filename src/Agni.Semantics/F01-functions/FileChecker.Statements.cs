@@ -272,10 +272,16 @@ internal sealed partial class FileChecker
 
         SyntaxNode? outerStatementCall = _statementCall;
         _statementCall = TreeReader.Unwrap(expression);
-        AgniType type = CheckExpression(expression);
+        AgniType type = statement == _finalStatementOfValueFunction ? CheckExpression(expression, _body?.ReturnType) : CheckExpression(expression);
         _statementCall = outerStatementCall;
         if (type.Kind is TypeKind.Nothing or TypeKind.Error || statement == _finalStatementOfValueFunction)
         {
+            return;
+        }
+
+        if (type.Kind == TypeKind.Result)
+        {
+            ReportIgnoredResult(statement, expression, type);
             return;
         }
 
@@ -330,7 +336,7 @@ internal sealed partial class FileChecker
 
         AgniType valueType = value is null ? AgniType.Error
             : broken ? CheckBrokenValue(value)
-            : ignored || nothingDeclared ? CheckValueOrNothing(value) : CheckValue(value);
+            : ignored || nothingDeclared ? CheckValueOrNothing(value) : CheckValue(value, declared);
         if (broken)
         {
             declared = AgniType.Error;
@@ -426,7 +432,7 @@ internal sealed partial class FileChecker
             return;
         }
 
-        AgniType valueType = value is null ? AgniType.Error : CheckValue(value);
+        AgniType valueType = value is null ? AgniType.Error : CheckValue(value, op.Kind == TokenKind.Equal ? HintFor(place) : null);
         Symbol? symbol = place.ChildTokens().FirstOrDefault() is { IsMissing: false, Kind: TokenKind.Name } nameToken
             ? _scope.Lookup(TextOf(nameToken))
             : null;
@@ -518,7 +524,7 @@ internal sealed partial class FileChecker
             return;
         }
 
-        AgniType actual = expected.Kind == TypeKind.Nothing ? CheckValueOrNothing(value) : CheckValue(value);
+        AgniType actual = expected.Kind == TypeKind.Nothing ? CheckValueOrNothing(value) : CheckValue(value, expected);
         if (expected.Kind == TypeKind.Nothing)
         {
             if (actual.Kind == TypeKind.Nothing)
@@ -596,7 +602,7 @@ internal sealed partial class FileChecker
         }
 
         AgniType type = CheckValue(condition);
-        if (!type.IsError && type != AgniType.Bool)
+        if (!type.IsError && type != AgniType.Bool && !ReportUnhandledOperand(condition, type, $"The condition of '{keyword}'"))
         {
             Report(
                 DiagnosticCodes.TypeMismatch,

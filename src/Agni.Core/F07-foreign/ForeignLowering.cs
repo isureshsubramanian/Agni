@@ -7,12 +7,6 @@ internal static class ForeignLowering
 {
     public static CoreForeignCall Lower(ForeignBinding binding, IReadOnlyList<CoreExpression> arguments, TextSpan span)
     {
-        if (!binding.CanRunBeforeF10)
-        {
-            throw new NotSupportedException(
-                $"The binding {binding.Describe()} gives back a failure or absent value, which needs F10; the checker should have refused it.");
-        }
-
         CoreType returnType = CoreLowering.TypeOf(binding.ReturnType);
         var target = new CoreForeignTarget(
             binding.TypeName,
@@ -22,7 +16,18 @@ internal static class ForeignLowering
             returnType,
             binding.ChecksAbsentResult,
             binding.NarrowedParameters,
-            binding.NarrowedReturn);
-        return new CoreForeignCall(target, arguments, returnType, span);
+            binding.NarrowedReturn)
+        {
+            Shape = ShapeOf(binding.ReturnForm),
+        };
+        return new CoreForeignCall(target, arguments, target.GivesBack, span);
     }
+
+    private static CoreForeignShape ShapeOf(ForeignReturnForm form) => form switch
+    {
+        ForeignReturnForm.Plain => CoreForeignShape.Plain,
+        ForeignReturnForm.MayBeAbsent => CoreForeignShape.MayBeAbsent,
+        ForeignReturnForm.Result => CoreForeignShape.Result,
+        _ => CoreForeignShape.ResultMayBeAbsent,
+    };
 }

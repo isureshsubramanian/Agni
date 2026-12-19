@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Reflection.Metadata;
 using Agni.Core;
+using Agni.Semantics;
 using RuntimeLocation = Agni.Runtime.SourceLocation;
 
 namespace Agni.Emit;
@@ -12,7 +13,7 @@ internal static class ForeignWrappers
     private static ClrType Int32 => ClrType.ExitCode;
 
     public static Outcome<IReadOnlyDictionary<string, MethodWriter>> Define(
-        CoreProgram program, ReferenceCatalog catalog, CodeGenLibrary library, ClassWriter type)
+        CoreProgram program, ReferenceCatalog catalog, CodeGenLibrary library, ClassWriter type, IReadOnlyDictionary<string, DataTypeWriter> data)
     {
         var wrappers = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
         IReadOnlyList<CoreForeignTarget> targets = CoreForeignTargets.Of(program);
@@ -31,10 +32,14 @@ internal static class ForeignWrappers
         Outcome<MethodTarget> failed = catalog.FindMethod(checks.Value, "Failed", [exception.Value, ClrType.AgniText, library.SourceLocation]);
         Outcome<MethodTarget> notAbsent = catalog.FindMethod(checks.Value, "NotAbsent", [ClrType.AgniText, ClrType.AgniText, library.SourceLocation]);
         Outcome<MethodTarget> toInt32 = catalog.FindMethod(checks.Value, "ToInt32", [ClrType.AgniInt, ClrType.AgniText, Int32, library.SourceLocation]);
-        if (!failed.Succeeded || !notAbsent.Succeeded || !toInt32.Succeeded)
+        Outcome<MethodTarget> errorKind = catalog.FindMethod(checks.Value, "ErrorKind", [exception.Value]);
+        if (!failed.Succeeded || !notAbsent.Succeeded || !toInt32.Succeeded || !errorKind.Succeeded)
         {
-            return Outcome.Failed<IReadOnlyDictionary<string, MethodWriter>>(string.Join(" ", failed.Problems.Concat(notAbsent.Problems).Concat(toInt32.Problems)));
+            return Outcome.Failed<IReadOnlyDictionary<string, MethodWriter>>(
+                string.Join(" ", failed.Problems.Concat(notAbsent.Problems).Concat(toInt32.Problems).Concat(errorKind.Problems)));
         }
+
+        var helpers = new Helpers(exception.Value, library, failed.Value, notAbsent.Value, toInt32.Value, errorKind.Value, data);
 
         var problems = new List<string>();
         for (int i = 0; i < targets.Count; i++)
@@ -48,7 +53,7 @@ internal static class ForeignWrappers
             }
 
             string name = "$foreign" + i.ToString(CultureInfo.InvariantCulture) + "$" + target.MemberName;
-            wrappers.Add(target.Key, Write(type, name, target, method.Value, exception.Value, library, failed.Value, notAbsent.Value, toInt32.Value));
+            wrappers.Add(target.Key, Write(type, name, target, method.Value, helpers));
         }
 
         return problems.Count == 0
@@ -89,18 +94,11 @@ internal static class ForeignWrappers
         return method;
     }
 
-    private static MethodWriter Write(
-        ClassWriter type,
-        string name,
-        CoreForeignTarget target,
-        MethodTarget method,
-        ClrType exception,
-        CodeGenLibrary library,
-        MethodTarget failed,
-        MethodTarget notAbsent,
-        MethodTarget toInt32)
+    private static MethodWriter Write(ClassWriter type, string name, CoreForeignTarget target, MethodTarget method, Helpers helpers)
     {
-        ClrType returnType = CodeGenerator.ClrTypeOf(target.ReturnType);
+        CodeGenLibrary library = helpers.Library;
+        ClrType rawType = CodeGenerator.ClrTypeOf(target.ReturnType);
+        ClrType givesBack = CodeGenerator.ClrTypeOf(target.GivesBack);
         var parameters = new List<NamedParameter>();
         for (int i = 0; i < target.ParameterTypes.Count; i++)
         {
@@ -111,8 +109,9 @@ internal static class ForeignWrappers
         parameters.Add(new NamedParameter("file", ClrType.AgniText));
         parameters.Add(new NamedParameter("line", ClrType.AgniInt));
         parameters.Add(new NamedParameter("column", ClrType.AgniInt));
-        MethodWriter writer = type.DefineMethod(name, returnType, parameters);
-        LocalSlot? result = returnType.IsVoid ? null : writer.DeclareLocal(returnType, null);
+        MethodWriter writer = type.DefineMethod(name, givesBack, parameters);
+        LocalSlot? raw = rawType.IsVoid ? null : writer.DeclareLocal(rawType, null);
+        LocalSlot? result = target.CatchesFailure ? writer.DeclareLocal(givesBack, null) : null;
         var converted = new LocalSlot?[at];
         for (int i = 0; i < at; i++)
         {
@@ -126,14 +125,14 @@ internal static class ForeignWrappers
             writer.LoadText(target.FullMemberName);
             writer.LoadInt32(i + 1);
             LoadLocation(writer, at, library);
-            writer.Call(toInt32);
+            writer.Call(helpers.ToInt32);
             writer.StoreLocal(slot);
             converted[i] = slot;
         }
 
         CodeLabel tryStart = writer.DefineLabel();
         CodeLabel handler = writer.DefineLabel();
-        CodeLabel end = writer.DefineLabel();
+        CodeLabel afterTry = writer.DefineLabel();
 
         writer.MarkLabel(tryStart);
         for (int i = 0; i < at; i++)
@@ -149,40 +148,96 @@ internal static class ForeignWrappers
         }
 
         writer.Call(method);
-        if (result is not null)
+        if (raw is not null)
         {
             if (target.NarrowedReturn)
             {
                 writer.Emit(ILOpCode.Conv_i8);
             }
 
-            writer.StoreLocal(result);
+            writer.StoreLocal(raw);
         }
 
-        writer.Branch(ILOpCode.Leave, end);
+        writer.Branch(ILOpCode.Leave, afterTry);
 
         handler.Depth = 1;
         writer.MarkLabel(handler);
-        writer.LoadText(target.FullMemberName);
-        LoadLocation(writer, at, library);
-        writer.Call(failed);
-        writer.Branch(ILOpCode.Leave, end);
-
-        writer.MarkLabel(end);
-        if (result is not null)
+        CodeLabel? end = result is null ? null : writer.DefineLabel();
+        if (result is not null && end is not null)
         {
+            LocalSlot kind = writer.DeclareLocal(ClrType.AgniText, null);
+            writer.Call(helpers.ErrorKind);
+            writer.StoreLocal(kind);
+            writer.LoadText(target.FullMemberName);
+            writer.LoadLocal(kind);
+            writer.NewData(helpers.Case(CoreBuiltInData.ForeignErrorType, CoreBuiltInData.ForeignErrorName));
+            writer.NewData(helpers.Case(target.GivesBack, BuiltInTypes.Err));
+            writer.StoreLocal(result);
+            writer.Branch(ILOpCode.Leave, end);
+        }
+        else
+        {
+            writer.LoadText(target.FullMemberName);
+            LoadLocation(writer, at, library);
+            writer.Call(helpers.Failed);
+            writer.Branch(ILOpCode.Leave, afterTry);
+        }
+
+        writer.MarkLabel(afterTry);
+        if (raw is not null && target.ChecksAbsentResult)
+        {
+            writer.LoadLocal(raw);
+            writer.LoadText(target.FullMemberName);
+            LoadLocation(writer, at, library);
+            writer.Call(helpers.NotAbsent);
+            writer.StoreLocal(raw);
+        }
+
+        if (target.MayGiveAbsent && raw is not null)
+        {
+            CoreType option = CoreBuiltInData.OptionType(target.ReturnType);
+            CodeLabel none = writer.DefineLabel();
+            CodeLabel made = writer.DefineLabel();
+            writer.LoadLocal(raw);
+            writer.Branch(ILOpCode.Brfalse, none);
+            writer.LoadLocal(raw);
+            writer.NewData(helpers.Case(option, BuiltInTypes.Some));
+            writer.Branch(ILOpCode.Br, made);
+            writer.MarkLabel(none);
+            writer.NewData(helpers.Case(option, BuiltInTypes.None));
+            writer.MarkLabel(made);
+        }
+        else if (raw is not null)
+        {
+            writer.LoadLocal(raw);
+        }
+
+        if (result is not null && end is not null)
+        {
+            writer.NewData(helpers.Case(target.GivesBack, BuiltInTypes.Ok));
+            writer.StoreLocal(result);
+            writer.MarkLabel(end);
             writer.LoadLocal(result);
-            if (target.ChecksAbsentResult)
-            {
-                writer.LoadText(target.FullMemberName);
-                LoadLocation(writer, at, library);
-                writer.Call(notAbsent);
-            }
         }
 
         writer.Return();
-        writer.AddCatchRegion(new CatchRegion(tryStart, handler, handler, end, exception));
+        writer.AddCatchRegion(new CatchRegion(tryStart, handler, handler, afterTry, helpers.Exception));
         return writer;
+    }
+
+    private sealed record Helpers(
+        ClrType Exception,
+        CodeGenLibrary Library,
+        MethodTarget Failed,
+        MethodTarget NotAbsent,
+        MethodTarget ToInt32,
+        MethodTarget ErrorKind,
+        IReadOnlyDictionary<string, DataTypeWriter> Data)
+    {
+        public DataCaseWriter Case(CoreType type, string caseName) =>
+            Data.TryGetValue(type.Name, out DataTypeWriter? data)
+                ? data.Case(caseName)
+                : throw new InvalidOperationException("The code generator does not know the type " + type.Name + ".");
     }
 
     private static void LoadLocation(MethodWriter writer, int first, CodeGenLibrary library)

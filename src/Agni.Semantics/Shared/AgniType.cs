@@ -19,6 +19,10 @@ public enum TypeKind
     Record,
 
     Choice,
+
+    Option,
+
+    Result,
 }
 
 public sealed class AgniType
@@ -45,7 +49,13 @@ public sealed class AgniType
 
     public DataTypeSymbol? Data { get; private set; }
 
-    public bool IsData => Kind is TypeKind.Record or TypeKind.Choice;
+    public bool IsData => Kind is TypeKind.Record or TypeKind.Choice or TypeKind.Option or TypeKind.Result;
+
+    public AgniType? Element { get; private set; }
+
+    public AgniType? Failure { get; private set; }
+
+    public bool IsBuiltInData => Kind is TypeKind.Option or TypeKind.Result || ReferenceEquals(this, BuiltInTypes.ForeignError);
 
     public static IReadOnlyList<AgniType> Named { get; } = [IntType, FloatType, Bool, Text, Byte, Nothing];
 
@@ -58,7 +68,7 @@ public sealed class AgniType
     public bool IsNumber => Kind is TypeKind.IntType or TypeKind.FloatType;
 
     public bool CanBeInsertedInText => Kind is TypeKind.IntType or TypeKind.FloatType or TypeKind.Bool or TypeKind.Text or TypeKind.Byte
-        or TypeKind.Record or TypeKind.Choice;
+        or TypeKind.Record or TypeKind.Choice or TypeKind.Option or TypeKind.Result;
 
     public static AgniType? FromName(string name)
     {
@@ -79,6 +89,9 @@ public sealed class AgniType
             : throw new ArgumentOutOfRangeException(nameof(kind), "Only records and choices are made this way.");
 
     internal void Attach(DataTypeSymbol data) => Data ??= data;
+
+    internal static AgniType ForBuiltIn(TypeKind kind, string name, AgniType? element, AgniType? failure) =>
+        new(kind, name) { Element = element, Failure = failure };
 
     public override string ToString() => Name;
 }

@@ -60,6 +60,7 @@ internal sealed partial class FunctionLowerer
 
     private List<CoreStatement> LowerBody(SyntaxNode body, CoreType returnType)
     {
+        _returnType = returnType;
         var statements = new List<CoreStatement>();
         LowerStatements(body, statements);
         if (returnType == CoreType.Nothing && statements.LastOrDefault() is not CoreJump { Kind: CoreJumpKind.Return })

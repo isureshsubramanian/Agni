@@ -508,7 +508,7 @@ public static class DiagnosticCodes
         ".NET may give back no value",
         "A .NET method that gives back text, or another object, may give back no value at all (null) unless .NET "
         + "promises otherwise. Agni treats every such result as 'may be absent', so the binding must say so with '?', "
-        + "as in '-> Text?'. Absent values arrive with F10.");
+        + "as in '-> Text?', and the absent case is then handled where the binding is called.");
 
     public static readonly DiagnosticCodeInfo ForeignFailureType = new(
         "AGNI2205",
@@ -534,6 +534,52 @@ public static class DiagnosticCodes
         "A whole number written in the code becomes a Byte where a Byte is expected, as in 'let b: Byte = 65', "
         + "but only when it is from 0 to 255. Write a number in that range. A number worked out by the program "
         + "is an Int and is never turned into a Byte by itself.");
+
+    public static readonly DiagnosticCodeInfo AbsentValueNotHandled = new(
+        "AGNI2400",
+        "Absent value not handled",
+        "A value of type 'T?' may be absent (None). It cannot be used as a plain T until the absent case is handled: "
+        + "with 'match' (Some(x) => ..., None => ...), by passing the absence on to the caller with '?' in a function "
+        + "that itself gives back a 'T?', or with '.unwrap()', which stops the program when the value is absent.");
+
+    public static readonly DiagnosticCodeInfo FailureNotHandled = new(
+        "AGNI2401",
+        "Failure not handled",
+        "A value of type 'Result<T, E>' is either a success (Ok) or a failure (Err). It cannot be used as a plain T "
+        + "until the failure is handled: with 'match' (Ok(x) => ..., Err(e) => ...), or by passing the failure on to "
+        + "the caller with '?' in a function that itself gives back a Result with the same failure type.");
+
+    public static readonly DiagnosticCodeInfo ResultIgnored = new(
+        "AGNI2402",
+        "Failure ignored",
+        "This call can fail, and its Result is thrown away, so a failure would go unnoticed. Handle it with 'match', "
+        + "pass it on with '?', or, if ignoring the failure is really intended, write 'let _ = ' in front.");
+
+    public static readonly DiagnosticCodeInfo NowhereToPassOn = new(
+        "AGNI2403",
+        "'?' cannot pass this on here",
+        "'?' ends the function early and hands an absent value or a failure to the caller. That only works when the "
+        + "function's own result can carry it: a 'T?' function can pass on an absent value, and a function giving back "
+        + "'Result<U, E>' can pass on a failure of the same type E. Otherwise handle the value here with 'match'.");
+
+    public static readonly DiagnosticCodeInfo NothingToPassOn = new(
+        "AGNI2404",
+        "'?' on a value that cannot be absent or fail",
+        "'?' passes on an absent value or a failure. It is written after a value of type 'T?' or 'Result<T, E>'. "
+        + "This value is neither, so there is nothing to pass on; remove the '?'.");
+
+    public static readonly DiagnosticCodeInfo CaseTypeNotKnown = new(
+        "AGNI2405",
+        "Type of None, Ok or Err not known",
+        "'None', 'Ok(...)' and 'Err(...)' do not say the whole type by themselves: 'None' could be absent of any type, "
+        + "and 'Ok(5)' could fail with any failure type. Write the type where the value is kept, as in "
+        + "'let found: Int? = None' or 'let answer: Result<Int, Text> = Ok(5)', or use the value where its type is known.");
+
+    public static readonly DiagnosticCodeInfo ResultTypeShape = new(
+        "AGNI2406",
+        "Result takes two types",
+        "'Result' is written with two types: what a success gives and what a failure gives, as in 'Result<Int, Text>'. "
+        + "A success that gives nothing back is written 'Result<Nothing, E>'. The failure type cannot be Nothing.");
 
     public static readonly DiagnosticCodeInfo MutMissingAtCall = new(
         "AGNI2600",
@@ -674,6 +720,13 @@ public static class DiagnosticCodes
         ForeignBindingNamedTwice,
         ForeignNotCompared,
         NumberDoesNotFitByte,
+        AbsentValueNotHandled,
+        FailureNotHandled,
+        ResultIgnored,
+        NowhereToPassOn,
+        NothingToPassOn,
+        CaseTypeNotKnown,
+        ResultTypeShape,
         MutMissingAtCall,
         OwnedMissingAtCall,
         MarkerDoesNotMatch,

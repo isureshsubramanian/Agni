@@ -8,7 +8,7 @@ internal sealed partial class FileChecker
     private AgniType CheckValue(SyntaxNode expression) => RequireValue(expression, CheckValueOrNothing(expression));
 
     private AgniType CheckValueOrNothing(SyntaxNode expression) =>
-        expression.Kind == SyntaxKind.IfExpression ? Record(expression, CheckIfValue(expression)) : CheckExpression(expression);
+        expression.Kind == SyntaxKind.IfExpression ? Record(expression, CheckIfValue(expression, TakeExpected())) : CheckExpression(expression);
 
     private AgniType RequireValue(SyntaxNode expression, AgniType type)
     {
@@ -41,13 +41,16 @@ internal sealed partial class FileChecker
         return type;
     }
 
-    private AgniType CheckExpression(SyntaxNode expression) =>
-        Record(expression, IsBroken(expression) ? AgniType.Error : Compute(expression));
+    private AgniType CheckExpression(SyntaxNode expression)
+    {
+        AgniType? expected = TakeExpected();
+        return Record(expression, IsBroken(expression) ? AgniType.Error : Compute(expression, expected));
+    }
 
     private bool IsBroken(SyntaxNode expression) =>
         expression.Kind is not (SyntaxKind.IfExpression or SyntaxKind.MatchExpression) && _broken.Contains(expression);
 
-    private AgniType Compute(SyntaxNode expression)
+    private AgniType Compute(SyntaxNode expression, AgniType? expected)
     {
         switch (expression.Kind)
         {
@@ -57,17 +60,17 @@ internal sealed partial class FileChecker
                 CheckTextHoles(expression);
                 return AgniType.Text;
             case SyntaxKind.NameExpression:
-                return CheckName(expression);
+                return CheckName(expression, expected);
             case SyntaxKind.ParenthesizedExpression:
-                return TreeReader.FirstExpression(expression) is { } inner ? CheckValueOrNothing(inner) : AgniType.Error;
+                return TreeReader.FirstExpression(expression) is { } inner ? CheckValueOrNothing(inner, expected) : AgniType.Error;
             case SyntaxKind.BinaryExpression:
                 return CheckBinary(expression);
             case SyntaxKind.UnaryExpression:
                 return CheckUnary(expression);
             case SyntaxKind.CallExpression:
-                return CheckCall(expression);
+                return CheckCall(expression, expected);
             case SyntaxKind.IfExpression:
-                return CheckIfValue(expression);
+                return CheckIfValue(expression, expected);
             case SyntaxKind.ListExpression:
             case SyntaxKind.MapExpression:
                 ReportNotYetSupported(expression.Span, "Lists and maps are");
@@ -75,13 +78,12 @@ internal sealed partial class FileChecker
             case SyntaxKind.FieldAccessExpression:
                 return CheckFieldRead(expression);
             case SyntaxKind.MatchExpression:
-                return CheckMatchValue(expression);
+                return CheckMatchValue(expression, expected);
             case SyntaxKind.IndexExpression:
                 ReportNotYetSupported(expression.Span, "Reading an element with '[ ]' is");
                 return AgniType.Error;
             case SyntaxKind.TryExpression:
-                ReportNotYetSupported(expression.Span, "Passing a failure on with '?' is");
-                return AgniType.Error;
+                return CheckTry(expression);
             default:
                 return AgniType.Error;
         }
@@ -116,7 +118,7 @@ internal sealed partial class FileChecker
         }
     }
 
-    private AgniType CheckName(SyntaxNode expression)
+    private AgniType CheckName(SyntaxNode expression, AgniType? expected)
     {
         SyntaxToken? token = expression.ChildTokens().FirstOrDefault();
         if (token is null || token.IsMissing)
@@ -131,12 +133,14 @@ internal sealed partial class FileChecker
             case TokenKind.ValueKeyword:
                 ReportNotYetSupported(token.Span, $"'{name}', which belongs in promises and type rules, is");
                 return AgniType.Error;
+            case TokenKind.TypeName when _scope.Lookup(name) is null && BuiltInTypes.IsCaseName(name):
+                return CheckBareBuiltInCase(expression, token, expected);
             case TokenKind.TypeName when _scope.Lookup(name) is null && CheckBareCase(expression, token) is { } made:
                 return made;
             case TokenKind.TypeName when _scope.Lookup(name) is null && _brokenData.Count > 0:
                 return AgniType.Error;
             case TokenKind.TypeName when _scope.Lookup(name) is null:
-                ReportNotYetSupported(token.Span, $"'{name}' names a type or a case. Records, choices, Some, None, Ok and Err are");
+                ReportNotYetSupported(token.Span, $"'{name}' names a type or a case. Records and choices are");
                 return AgniType.Error;
             default:
                 break;
@@ -213,7 +217,7 @@ internal sealed partial class FileChecker
         }
 
         AgniType type = CheckValue(operand);
-        if (type.IsError)
+        if (type.IsError || ReportUnhandledOperand(operand, type, $"'{TextOf(op)}'"))
         {
             return op.Kind == TokenKind.NotKeyword ? AgniType.Bool : AgniType.Error;
         }
@@ -265,7 +269,14 @@ internal sealed partial class FileChecker
         }
 
         AgniType leftType = CheckValue(left);
-        AgniType rightType = CheckValue(right);
+        AgniType rightType = op.Kind is TokenKind.EqualEqual or TokenKind.BangEqual ? CheckValue(right, leftType) : CheckValue(right);
+        if (op.Kind is not (TokenKind.EqualEqual or TokenKind.BangEqual)
+            && (ReportUnhandledOperand(left, leftType, $"'{TextOf(op)}'") || ReportUnhandledOperand(right, rightType, $"'{TextOf(op)}'")))
+        {
+            return op.Kind is TokenKind.AndKeyword or TokenKind.OrKeyword or TokenKind.Less or TokenKind.LessEqual
+                or TokenKind.Greater or TokenKind.GreaterEqual ? AgniType.Bool : AgniType.Error;
+        }
+
         switch (op.Kind)
         {
             case TokenKind.AndKeyword:
@@ -298,7 +309,7 @@ internal sealed partial class FileChecker
 
     private void RequireBool(SyntaxToken op, SyntaxNode operand, AgniType type)
     {
-        if (!type.IsError && type != AgniType.Bool)
+        if (!type.IsError && type != AgniType.Bool && !ReportUnhandledOperand(operand, type, $"'{TextOf(op)}'"))
         {
             Report(
                 DiagnosticCodes.OperatorNotForType,
@@ -476,16 +487,16 @@ internal sealed partial class FileChecker
     private static string Converted(SyntaxNode value, string text, string method) =>
         TreeReader.IsSimpleOperand(value) ? $"{text}.{method}()" : $"({text}).{method}()";
 
-    private void ExpectType(AgniType expected, AgniType actual, SyntaxNode value, string context)
+    private bool ExpectType(AgniType expected, AgniType actual, SyntaxNode value, string context)
     {
         if (expected.IsError || actual.IsError || expected == actual)
         {
-            return;
+            return true;
         }
 
         if (expected == AgniType.Byte && actual == AgniType.IntType && TryTakeByteLiteral(value))
         {
-            return;
+            return true;
         }
 
         if (IsIntFloatPair(expected, actual))
@@ -495,13 +506,39 @@ internal sealed partial class FileChecker
                 value.Span,
                 $"{context}, but this is {actual}. Agni never converts between Int and Float by itself; write the conversion out.",
                 fixes: [ConversionFix(value, actual == AgniType.IntType ? "to_float" : "round")]);
-            return;
+            return false;
         }
 
-        Report(DiagnosticCodes.TypeMismatch, value.Span, $"{context}, but this is {actual}.");
+        if (ReportUnhandledValue(expected, actual, value, context))
+        {
+            return false;
+        }
+
+        Report(DiagnosticCodes.TypeMismatch, value.Span, $"{context}, but this is {actual}.", fixes: WrapFix(expected, actual, value));
+        return false;
     }
 
-    private AgniType CheckCall(SyntaxNode call)
+    private SuggestedFix[]? WrapFix(AgniType expected, AgniType actual, SyntaxNode value)
+    {
+        string? maker = expected.Kind == TypeKind.Option && expected.Element == actual ? BuiltInTypes.Some
+            : expected.Kind == TypeKind.Result && expected.Element == actual ? BuiltInTypes.Ok
+            : expected.Kind == TypeKind.Result && expected.Failure == actual ? BuiltInTypes.Err
+            : null;
+        if (maker is null)
+        {
+            return null;
+        }
+
+        return
+        [
+            new SuggestedFix(
+                $"Write {maker}({TextOf(value)})",
+                [new TextEdit(Location(new TextSpan(value.Span.Start, 0)), maker + "("), new TextEdit(Location(new TextSpan(value.Span.End, 0)), ")")],
+                isMachineSafe: maker != BuiltInTypes.Err),
+        ];
+    }
+
+    private AgniType CheckCall(SyntaxNode call, AgniType? expected)
     {
         SyntaxNode? callee = call.ChildNodes().FirstOrDefault();
         SyntaxNode? argumentList = call.ChildNode(SyntaxKind.ArgumentList);
@@ -527,6 +564,11 @@ internal sealed partial class FileChecker
         {
             CheckArgumentsQuietly(arguments);
             return AgniType.Error;
+        }
+
+        if (token.Kind == TokenKind.TypeName && _scope.Lookup(TextOf(token)) is null && BuiltInTypes.IsCaseName(TextOf(token)))
+        {
+            return CheckBuiltInConstruction(call, callee, TextOf(token), arguments, argumentList, expected);
         }
 
         if (token.Kind == TokenKind.TypeName && _scope.Lookup(TextOf(token)) is null && FindMaker(TextOf(token)) is { } maker)
@@ -665,7 +707,7 @@ internal sealed partial class FileChecker
         {
             SyntaxNode argument = arguments[i];
             SyntaxNode? value = TreeReader.FirstExpression(argument);
-            AgniType type = value is null ? AgniType.Error : CheckValue(value);
+            AgniType type = value is null ? AgniType.Error : CheckValue(value, i < function.Parameters.Count ? function.Parameters[i].Type : null);
             if (i >= function.Parameters.Count || value is null)
             {
                 continue;
@@ -719,6 +761,11 @@ internal sealed partial class FileChecker
         }
 
         string name = TextOf(nameToken);
+        if (string.Equals(name, BuiltIns.Unwrap.Name, StringComparison.Ordinal))
+        {
+            return CheckUnwrap(call, callee, receiver, nameToken, arguments);
+        }
+
         if (!BuiltIns.IsMethodName(name) && IsMemberFunctionName(name))
         {
             return CheckMemberCall(call, nameToken, arguments, CheckValue(receiver));
@@ -768,7 +815,7 @@ internal sealed partial class FileChecker
         return method.ReturnType;
     }
 
-    private AgniType CheckIfValue(SyntaxNode ifExpression)
+    private AgniType CheckIfValue(SyntaxNode ifExpression, AgniType? expected)
     {
         foreach (SyntaxNode condition in Conditions(ifExpression))
         {
@@ -784,7 +831,8 @@ internal sealed partial class FileChecker
                 continue;
             }
 
-            (AgniType? type, SyntaxNode? value) = CheckValueBlock(block);
+            AgniType? hint = expected ?? branches.FirstOrDefault(b => !b.Type.IsError).Type;
+            (AgniType? type, SyntaxNode? value) = CheckValueBlock(block, hint);
             if (type is not null)
             {
                 branches.Add((type, value));
@@ -853,7 +901,7 @@ internal sealed partial class FileChecker
         return result;
     }
 
-    private (AgniType? Type, SyntaxNode? Value) CheckValueBlock(SyntaxNode block)
+    private (AgniType? Type, SyntaxNode? Value) CheckValueBlock(SyntaxNode block, AgniType? expected)
     {
         Scope outer = _scope;
         SyntaxNode? outerBlock = _currentBlock;
@@ -877,7 +925,7 @@ internal sealed partial class FileChecker
             }
             else if (last.Kind == SyntaxKind.ExpressionStatement && TreeReader.FirstExpression(last) is { } value)
             {
-                result = TreeReader.IsAlreadyReported(value) ? (AgniType.Error, value) : (CheckValueOrNothing(value), value);
+                result = TreeReader.IsAlreadyReported(value) ? (AgniType.Error, value) : (CheckValueOrNothing(value, expected), value);
             }
             else
             {

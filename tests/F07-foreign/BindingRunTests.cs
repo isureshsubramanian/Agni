@@ -60,7 +60,7 @@ internal static class BindingRunTests
     }
 
     [Test]
-    private static async Task Reading_a_missing_file_stops_the_program_before_F10(CancellationToken cancellationToken)
+    private static async Task Reading_a_missing_file_through_a_plain_binding_stops_the_program(CancellationToken cancellationToken)
     {
         string folder = Repo.NewTempFolder("binding-missing");
         string path = BindingKit.Quoted(Path.Combine(folder, "absent.txt"));

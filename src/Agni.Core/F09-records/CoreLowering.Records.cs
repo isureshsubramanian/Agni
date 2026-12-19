@@ -7,7 +7,7 @@ public static partial class CoreLowering
 {
     private static CoreProgram WithData(CheckedFile file, List<CoreFunction> functions, List<CoreFunction> tests)
     {
-        var types = new List<CoreDataType>();
+        var types = new List<CoreDataType>(CoreBuiltInData.InUse(file));
         foreach (DataTypeSymbol data in file.DataTypes)
         {
             TextSpan span = data.Declaration?.Span ?? data.NameSpan;
@@ -90,7 +90,7 @@ public static partial class CoreLowering
         for (int i = 0; i < type.Cases.Count; i++)
         {
             CoreCase made = type.Cases[i];
-            var answer = new CoreJump(CoreJumpKind.Return, null, CaseText(made, new CoreRead(value, at), at), at);
+            var answer = new CoreJump(CoreJumpKind.Return, null, CaseText(type, made, new CoreRead(value, at), at), at);
             if (i == type.Cases.Count - 1)
             {
                 body.Add(answer);
@@ -109,11 +109,17 @@ public static partial class CoreLowering
         return new CoreFunction(CoreDataNames.TextFunction(type.Name), CoreFunctionKind.Function, false, [value], CoreType.Text, [value], body, at, at);
     }
 
-    private static CoreExpression CaseText(CoreCase made, CoreExpression value, TextSpan at)
+    private static CoreExpression CaseText(CoreDataType type, CoreCase made, CoreExpression value, TextSpan at)
     {
+        if (type.Origin == CoreDataOrigin.ForeignError)
+        {
+            return ForeignErrorText(made, value, at);
+        }
+
+        bool positional = type.Origin is CoreDataOrigin.Option or CoreDataOrigin.Result;
         if (made.Fields.Count == 0)
         {
-            return new CoreConstant(CoreType.Text, made.Name, at);
+            return new CoreConstant(CoreType.Text, positional && type.Origin == CoreDataOrigin.Result ? made.Name + "()" : made.Name, at);
         }
 
         var pieces = new List<CoreExpression>();
@@ -121,7 +127,7 @@ public static partial class CoreLowering
         for (int i = 0; i < made.Fields.Count; i++)
         {
             CoreField field = made.Fields[i];
-            pending += (i == 0 ? string.Empty : ", ") + field.Name + ": ";
+            pending += (i == 0 ? string.Empty : ", ") + (positional ? string.Empty : field.Name + ": ");
             pieces.Add(new CoreConstant(CoreType.Text, pending, at));
             pending = string.Empty;
             var read = new CoreGetField(value, made.Name, i, field.Type, at);
@@ -136,4 +142,17 @@ public static partial class CoreLowering
         pieces.Add(new CoreConstant(CoreType.Text, ")", at));
         return new CorePrimitive(CoreOperation.Concat, pieces, CoreType.Text, at);
     }
+
+    private static CorePrimitive ForeignErrorText(CoreCase made, CoreExpression value, TextSpan at) =>
+        new(
+            CoreOperation.Concat,
+            [
+                new CoreConstant(CoreType.Text, CoreBuiltInData.ForeignErrorText, at),
+                new CoreGetField(value, made.Name, 0, CoreType.Text, at),
+                new CoreConstant(CoreType.Text, " (", at),
+                new CoreGetField(value, made.Name, 1, CoreType.Text, at),
+                new CoreConstant(CoreType.Text, ")", at),
+            ],
+            CoreType.Text,
+            at);
 }

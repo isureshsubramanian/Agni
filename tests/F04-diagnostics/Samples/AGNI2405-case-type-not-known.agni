@@ -1,0 +1,4 @@
+fn main() {
+    let found = None
+    print("{found}")
+}

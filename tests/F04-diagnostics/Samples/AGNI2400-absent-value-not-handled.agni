@@ -1,0 +1,11 @@
+fn find(name: Text) -> Int? {
+    if name == "tea" {
+        return Some(3)
+    }
+    return None
+}
+
+fn main() {
+    let count: Int = find("tea")
+    print("{count}")
+}

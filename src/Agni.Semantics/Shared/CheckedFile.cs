@@ -50,6 +50,61 @@ public sealed class CheckedFile
 
     public IEnumerable<Diagnostic> AllDiagnostics => Tree.Diagnostics.Concat(Diagnostics);
 
+    public IReadOnlyList<AgniType> TypesInUse()
+    {
+        var seen = new HashSet<AgniType>(ReferenceEqualityComparer.Instance);
+        var found = new List<AgniType>();
+        void Add(AgniType type)
+        {
+            if (type.IsError || !seen.Add(type))
+            {
+                return;
+            }
+
+            found.Add(type);
+            if (type.Element is { } element)
+            {
+                Add(element);
+            }
+
+            if (type.Failure is { } failure)
+            {
+                Add(failure);
+            }
+
+            foreach (FieldSymbol field in type.Data?.Cases.SelectMany(c => c.Fields) ?? [])
+            {
+                Add(field.Type);
+            }
+        }
+
+        foreach (AgniType type in _types.Values)
+        {
+            Add(type);
+        }
+
+        foreach (Symbol symbol in _symbols.Values)
+        {
+            Add(symbol.Type);
+        }
+
+        foreach (FunctionSymbol function in Functions.Concat(DataTypes.SelectMany(d => d.Members).Select(m => m.Function)))
+        {
+            Add(function.ReturnType);
+            foreach (ParameterSymbol parameter in function.Parameters)
+            {
+                Add(parameter.Type);
+            }
+        }
+
+        foreach (DataTypeSymbol data in DataTypes)
+        {
+            Add(data.Type);
+        }
+
+        return found;
+    }
+
     public AgniType TypeOf(SyntaxNode expression)
     {
         ArgumentNullException.ThrowIfNull(expression);

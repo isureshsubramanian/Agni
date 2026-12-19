@@ -8,7 +8,7 @@ namespace Agni.Semantics;
 
 internal sealed partial class FileChecker
 {
-    private const string ForeignErrorName = "ForeignError";
+    private const string ForeignErrorName = BuiltInTypes.ForeignErrorName;
 
     private readonly List<ForeignBinding> _bindings = [];
     private readonly HashSet<FunctionSymbol> _brokenBindings = new(ReferenceEqualityComparer.Instance);
@@ -120,15 +120,6 @@ internal sealed partial class FileChecker
             narrowedReturn = matched?.NarrowedReturn ?? false;
         }
 
-        if (declared.Form != ForeignReturnForm.Plain && returnTypeNode is not null && !declared.Type.IsError)
-        {
-            Report(
-                DiagnosticCodes.NotYetSupported,
-                returnTypeNode.Span,
-                $"This binding gives back '{_tree.TextOf(returnTypeNode.ChildNode(SyntaxKind.TypeReference) ?? returnTypeNode)}'. Failure values ('Result') and absent values ('?') arrive with F10 (absent values and errors as values), so this binding is not yet supported in this version of the compiler"
-                + (compared ? "; it does match the .NET method." : "."));
-        }
-
         if (name.Length > 0 && (typeName is null || headerBroken))
         {
             var unusable = new FunctionSymbol(name, parameters, AgniType.Error, isPublic: false, header, nameToken!.Span);
@@ -157,7 +148,7 @@ internal sealed partial class FileChecker
         var function = new FunctionSymbol(
             name,
             parameters,
-            declared.Form == ForeignReturnForm.Plain ? declared.Type : AgniType.Error,
+            BindingResultType(declared),
             isPublic: false,
             header,
             nameToken!.Span)
@@ -548,6 +539,14 @@ internal sealed partial class FileChecker
             return false;
         }
 
+        if (member.ReturnType is GenericInstanceType { IsNullableValueType: true })
+        {
+            ReportNotYetSupported(
+                (declared.TypeNode ?? returnTypeNode ?? (SyntaxElement?)parameterList ?? nameToken).Span,
+                $"'{method}' gives back {actual.DotnetName}, a .NET number that may be absent; binding such a method is");
+            return false;
+        }
+
         if (actual.MayBeAbsent && declared.Form is ForeignReturnForm.Plain or ForeignReturnForm.Result && declared.TypeNode is { } typeNode)
         {
             string reason = member.ReturnType.Nullability == Nullability.MayBeNull
@@ -556,7 +555,7 @@ internal sealed partial class FileChecker
             Report(
                 DiagnosticCodes.ForeignResultMayBeAbsent,
                 typeNode.Span,
-                $"'{method}' may give back no value at all: {reason}. Write '{_tree.TextOf(typeNode)}?' so the absent case must be handled. Absent values ('?') arrive with F10 (absent values and errors as values), so until then this method cannot be bound.",
+                $"'{method}' may give back no value at all: {reason}. Write '{_tree.TextOf(typeNode)}?' so the absent case must be handled where the binding is called.",
                 fixes: [new SuggestedFix($"Write '{_tree.TextOf(typeNode)}?'", [new TextEdit(Location(new TextSpan(typeNode.Span.End, 0)), "?")], isMachineSafe: false)]);
             return false;
         }
@@ -598,6 +597,14 @@ internal sealed partial class FileChecker
             message,
             fixes: fix is null ? null : [fix]);
     }
+
+    private static AgniType BindingResultType(BindingReturn declared) => declared.Form switch
+    {
+        ForeignReturnForm.Plain => declared.Type,
+        ForeignReturnForm.MayBeAbsent => BuiltInTypes.OptionOf(declared.Type),
+        ForeignReturnForm.Result => BuiltInTypes.ResultOf(declared.Type, BuiltInTypes.ForeignError),
+        _ => BuiltInTypes.ResultOf(BuiltInTypes.OptionOf(declared.Type), BuiltInTypes.ForeignError),
+    };
 
     private sealed record ComparedMethod(string Library, IReadOnlyList<bool> NarrowedParameters, bool NarrowedReturn);
 

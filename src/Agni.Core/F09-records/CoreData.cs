@@ -8,6 +8,8 @@ public sealed record CoreCase(string Name, int Index, IReadOnlyList<CoreField> F
 
 public sealed record CoreDataType(string Name, bool IsChoice, bool IsPublic, IReadOnlyList<CoreCase> Cases, TextSpan Span)
 {
+    public CoreDataOrigin Origin { get; init; } = CoreDataOrigin.Declared;
+
     public CoreType Type => CoreType.Data(IsChoice ? CoreTypeKind.Choice : CoreTypeKind.Record, Name);
 
     public CoreCase? FindCase(string name) => Cases.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal));
