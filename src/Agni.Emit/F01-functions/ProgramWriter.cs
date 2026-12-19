@@ -1,0 +1,133 @@
+using System.Collections.Immutable;
+using System.Text;
+
+namespace Agni.Emit;
+
+public sealed class ProgramImage
+{
+    internal ProgramImage(string name, ImmutableArray<byte> program, ImmutableArray<byte> pdb, string runtimeConfig)
+    {
+        Name = name;
+        Program = program;
+        Pdb = pdb;
+        RuntimeConfig = runtimeConfig;
+    }
+
+    public string Name { get; }
+
+    public ImmutableArray<byte> Program { get; }
+
+    public ImmutableArray<byte> Pdb { get; }
+
+    public string RuntimeConfig { get; }
+}
+
+public sealed record ProgramFiles(string ProgramPath, string PdbPath, string RuntimeConfigPath);
+
+public sealed class ProgramWriter
+{
+    private readonly List<ClassWriter> _classes = [];
+    private readonly List<SourceDocument> _documents = [];
+
+    public ProgramWriter(ReferenceCatalog libraries, TargetProfile profile, string assemblyName, Version version)
+    {
+        ArgumentNullException.ThrowIfNull(libraries);
+        ArgumentNullException.ThrowIfNull(profile);
+        CheckName(assemblyName, nameof(assemblyName));
+        ArgumentNullException.ThrowIfNull(version);
+        if (assemblyName.IndexOfAny(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) >= 0)
+        {
+            throw new ArgumentException("The program name '" + assemblyName + "' cannot be used as a file name.", nameof(assemblyName));
+        }
+
+        Libraries = libraries;
+        Profile = profile;
+        AssemblyName = assemblyName;
+        Version = version;
+    }
+
+    public ReferenceCatalog Libraries { get; }
+
+    public TargetProfile Profile { get; }
+
+    public string AssemblyName { get; }
+
+    public Version Version { get; }
+
+    public MethodWriter? EntryPoint { get; private set; }
+
+    public IReadOnlyList<ClassWriter> Classes => _classes;
+
+    public IReadOnlyList<SourceDocument> Documents => _documents;
+
+    public SourceDocument AddDocument(string name, string? sourceText)
+    {
+        CheckName(name, nameof(name));
+        var document = new SourceDocument(this, _documents.Count + 1, name, sourceText);
+        _documents.Add(document);
+        return document;
+    }
+
+    public ClassWriter DefineStaticClass(string namespaceName, string name)
+    {
+        ArgumentNullException.ThrowIfNull(namespaceName);
+        CheckName(name, nameof(name));
+        if (_classes.Any(c => c.Namespace == namespaceName && c.Name == name))
+        {
+            throw new ArgumentException("The class " + namespaceName + "." + name + " is already defined.", nameof(name));
+        }
+
+        var type = new ClassWriter(this, namespaceName, name);
+        _classes.Add(type);
+        return type;
+    }
+
+    public void SetEntryPoint(MethodWriter main)
+    {
+        ArgumentNullException.ThrowIfNull(main);
+        if (!ReferenceEquals(main.DeclaringClass.Program, this))
+        {
+            throw new ArgumentException("The entry point belongs to another program.", nameof(main));
+        }
+
+        if (main.Parameters.Count != 0 || main.IsRuntimeAsync || !(main.ReturnType.IsVoid || main.ReturnType.Equals(ClrType.ExitCode)))
+        {
+            throw new ArgumentException("The entry point must take no parameters and return nothing or a 32-bit exit code.", nameof(main));
+        }
+
+        EntryPoint = main;
+    }
+
+    public ProgramImage Build()
+    {
+        foreach (MethodWriter method in _classes.SelectMany(static c => c.Methods))
+        {
+            method.CheckComplete();
+        }
+
+        return new MetadataEmitter(this).Emit();
+    }
+
+    public async Task<ProgramFiles> SaveAsync(string folder, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        ProgramImage image = Build();
+        Directory.CreateDirectory(folder);
+        var files = new ProgramFiles(
+            Path.Combine(folder, AssemblyName + ".dll"),
+            Path.Combine(folder, AssemblyName + ".pdb"),
+            Path.Combine(folder, AssemblyName + ".runtimeconfig.json"));
+        await File.WriteAllBytesAsync(files.ProgramPath, image.Program.AsMemory(), cancellationToken).ConfigureAwait(false);
+        await File.WriteAllBytesAsync(files.PdbPath, image.Pdb.AsMemory(), cancellationToken).ConfigureAwait(false);
+        await File.WriteAllTextAsync(files.RuntimeConfigPath, image.RuntimeConfig, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
+        return files;
+    }
+
+    internal static void CheckName(string name, string parameterName)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Any(char.IsControl))
+        {
+            throw new ArgumentException("A name must have visible characters.", parameterName);
+        }
+    }
+}
