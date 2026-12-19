@@ -13,6 +13,7 @@ internal sealed partial class FunctionLowerer
     private CoreLocal? _resultLocal;
     private CoreLocal? _resultTemporary;
     private string _promiser = string.Empty;
+    private CoreType[] _ownTypeArguments = [];
 
     internal static IReadOnlyList<PromiseSyntax> PromisesOf(FunctionSymbol function) =>
         function.Declaration is { Kind: SyntaxKind.FunctionDeclaration } declaration
@@ -53,6 +54,7 @@ internal sealed partial class FunctionLowerer
     {
         var prologue = new List<CoreStatement>();
         _promiser = owner;
+        _ownTypeArguments = [.. function.TypeParameters.Select(CoreLowering.TypeOf)];
         int number = 0;
         foreach (PromiseSyntax promise in PromisesOf(function).Where(p => !p.IsRequires))
         {
@@ -143,7 +145,7 @@ internal sealed partial class FunctionLowerer
         arguments.AddRange(_oldTemporaries.Select(o => new CoreRead(o, at)));
         foreach (EnsuresLine line in _ensuresLines)
         {
-            into.Add(new CoreCheck(CoreCheckKind.Ensures, new CoreCall(line.Helper, [.. arguments], CoreType.Bool, at), line.Text, at)
+            into.Add(new CoreCheck(CoreCheckKind.Ensures, new CoreCall(line.Helper, [.. arguments], CoreType.Bool, at) { TypeArguments = _ownTypeArguments }, line.Text, at)
             {
                 Promiser = _promiser,
             });
@@ -152,7 +154,7 @@ internal sealed partial class FunctionLowerer
         into.Add(jump with { Value = given });
     }
 
-    private List<CoreExpression> CheckRequires(FunctionSymbol function, string owner, List<CoreExpression> arguments, TextSpan span, List<CoreStatement> into)
+    private List<CoreExpression> CheckRequires(FunctionSymbol function, string owner, List<CoreExpression> arguments, TextSpan span, List<CoreStatement> into, IReadOnlyList<CoreType>? typeArguments = null)
     {
         PromiseSyntax[] requires = [.. PromisesOf(function).Where(p => p.IsRequires)];
         if (requires.Length == 0)
@@ -187,7 +189,7 @@ internal sealed partial class FunctionLowerer
         {
             into.Add(new CoreCheck(
                 CoreCheckKind.Requires,
-                new CoreCall(HelperName(owner, ensures: false, i + 1), [.. values], CoreType.Bool, span),
+                new CoreCall(HelperName(owner, ensures: false, i + 1), [.. values], CoreType.Bool, span) { TypeArguments = typeArguments ?? [] },
                 PromiseText(_file, requires[i]),
                 span)
             {
@@ -235,7 +237,10 @@ internal sealed partial class FunctionLowerer
         var body = new List<CoreStatement>();
         CoreExpression kept = LowerValue(promise.Condition!, body);
         body.Add(new CoreJump(CoreJumpKind.Return, null, kept, promise.Condition!.Span));
-        return new CoreFunction(name, CoreFunctionKind.Function, IsPublic: false, parameters, CoreType.Bool, [.. _locals], body, promise.Node.Span, promise.Keyword.Span);
+        return new CoreFunction(name, CoreFunctionKind.Function, IsPublic: false, parameters, CoreType.Bool, [.. _locals], body, promise.Node.Span, promise.Keyword.Span)
+        {
+            TypeParameters = [.. function.TypeParameters.Select(CoreLowering.TypeOf)],
+        };
     }
 
     private CoreLocal HelperParameter(string name, CoreType type, TextSpan span)

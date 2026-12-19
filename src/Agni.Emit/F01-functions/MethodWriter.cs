@@ -128,7 +128,7 @@ public sealed partial class MethodWriter
     public LocalSlot DeclareLocal(ClrType type, string? name)
     {
         ArgumentNullException.ThrowIfNull(type);
-        if (type.IsVoid || !type.IsSupported || type.Kind is ClrTypeKind.ByReference or ClrTypeKind.GenericTypeParameter or ClrTypeKind.GenericMethodParameter)
+        if (type.IsVoid || !type.IsSupported || type.Kind is ClrTypeKind.ByReference or ClrTypeKind.GenericTypeParameter)
         {
             throw new ArgumentException("A local value cannot have the type " + type.Key + ".", nameof(type));
         }

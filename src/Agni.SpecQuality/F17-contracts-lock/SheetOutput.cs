@@ -39,7 +39,10 @@ public static class SheetOutput
             text.Append("   Reading. ").Append(binding.Reading).Append('\n');
         }
 
-        text.Append(CultureInfo.InvariantCulture, $"\nTaken on trust: {sheet.AssumptionCount} (one for each .NET binding).");
+        text.Append(CultureInfo.InvariantCulture, $"\nTaken on trust: {sheet.AssumptionCount} ");
+        text.Append(sheet.ProofHoles == 0 && sheet.AcceptedLowerCount == 0
+            ? "(one for each .NET binding)."
+            : "(one for each .NET binding, proof hole and accepted lower verdict).");
         return text.ToString();
     }
 
@@ -72,6 +75,11 @@ public static class SheetOutput
                 writer.WriteString("text", promise.Text);
                 writer.WriteString("verdict", Verdicts.Name(promise.Verdict));
                 writer.WriteString("reading", promise.Reading);
+                if (promise.AcceptedLower)
+                {
+                    writer.WriteBoolean("acceptedLower", true);
+                }
+
                 writer.WriteEndObject();
             }
 
@@ -93,6 +101,11 @@ public static class SheetOutput
         }
 
         writer.WriteEndArray();
+        if (sheet.ProofHoles > 0)
+        {
+            writer.WriteNumber("proofHoles", sheet.ProofHoles);
+        }
+
         writer.WriteNumber("assumptionCount", sheet.AssumptionCount);
     }
 }

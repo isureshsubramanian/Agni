@@ -1,0 +1,86 @@
+using System.Text.Json;
+using Agni.Tests.Tooling;
+using Agni.TestRunner;
+using static Agni.Tests.Contracts.ContractsKit;
+
+namespace Agni.Tests.Contracts;
+
+internal static class ApproveCommandTests
+{
+    [Test(Smoke = true)]
+    private static async Task Approve_writes_the_first_baseline_and_the_next_check_passes(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f17-approve-first");
+        await kit.WriteAsync("a.agni", Maths + Clamp, cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", "a.agni", "--approve").ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, "exit code: " + result.Error);
+        Check.Contains("Approved. Wrote the first baseline ", result.Output);
+        Check.Contains("a.baseline.json\n", result.Output);
+        Check.Contains("  added promise of clamp: requires low <= high\n", result.Output);
+        Check.Contains("  added promise of clamp: ensures result >= low and result <= high\n", result.Output);
+        Check.Contains("  added .NET binding System.Math.Max: fn Max(a: Int, b: Int) -> Int\n", result.Output);
+        Check.Contains("  assumption count: 0 before, 1 now\n", result.Output);
+        Check.True(result.Output.EndsWith("Taken on trust: 1.\n", StringComparison.Ordinal), "last line: " + result.Output);
+        string written = await File.ReadAllTextAsync(Path.Combine(kit.Folder, "a.baseline.json"), cancellationToken).ConfigureAwait(false);
+        using JsonDocument doc = JsonDocument.Parse(written);
+        Check.Equal(1, doc.RootElement.GetProperty("assumptionCount").GetInt32(), "count in the file");
+        ProcessResult check = await kit.AgniAsync(cancellationToken, "check", "a.agni").ConfigureAwait(false);
+        Check.Equal(0, check.ExitCode, "the approved file passes: " + check.Error);
+    }
+
+    [Test]
+    private static async Task Approve_lists_added_changed_and_removed_promises_and_bindings(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f17-approve-changes");
+        await kit.WriteAsync("a.agni", Maths + Clamp + "\n" + Halving, cancellationToken).ConfigureAwait(false);
+        Check.Equal(0, (await kit.AgniAsync(cancellationToken, "contracts", "a.agni", "--approve").ConfigureAwait(false)).ExitCode, "first approval");
+        string next = Clamp.Replace("ensures result >= low and result <= high", "ensures result >= low", StringComparison.Ordinal)
+            + "\nfn twice(n: Int) -> Int\n    requires n >= 0 and n < 1000\n{\n    return n * 2\n}\n";
+        await kit.WriteAsync("a.agni", next, cancellationToken).ConfigureAwait(false);
+        ProcessResult refused = await kit.AgniAsync(cancellationToken, "check", "a.agni").ConfigureAwait(false);
+        Check.Equal(1, refused.ExitCode, "refused before approval");
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", "a.agni", "--approve").ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, "exit code: " + result.Error);
+        Check.Contains("Approved. Wrote the baseline ", result.Output);
+        Check.Contains("  changed promise of clamp: was 'ensures result >= low and result <= high', now 'ensures result >= low'\n", result.Output);
+        Check.Contains("  removed promise of half (the function is gone): requires n >= 0\n", result.Output);
+        Check.Contains("  added promise of twice: requires n >= 0 and n < 1000\n", result.Output);
+        Check.Contains("  removed .NET binding: foreign \"System.Math\" fn Max(a: Int, b: Int) -> Int\n", result.Output);
+        Check.Contains("  assumption count: 1 before, 0 now\n", result.Output);
+        ProcessResult same = await kit.AgniAsync(cancellationToken, "contracts", "a.agni", "--approve").ConfigureAwait(false);
+        Check.Equal(0, same.ExitCode, "approving again");
+        Check.Contains("Nothing changed since the old baseline.\n", same.Output);
+        ProcessResult check = await kit.AgniAsync(cancellationToken, "check", "a.agni").ConfigureAwait(false);
+        Check.Equal(0, check.ExitCode, "passes after approval: " + check.Error);
+    }
+
+    [Test]
+    private static async Task Approve_in_json_lists_the_changes_and_a_file_with_mistakes_writes_nothing(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f17-approve-json");
+        await kit.WriteAsync("a.agni", Clamp, cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", "a.agni", "--approve", "--json").ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, "exit code: " + result.Error);
+        using JsonDocument doc = JsonDocument.Parse(result.Output);
+        Check.Equal("approved", doc.RootElement.GetProperty("status").GetString(), "status");
+        Check.Equal(2, doc.RootElement.GetProperty("changes").GetArrayLength(), "two added promises");
+        Check.Equal(0, doc.RootElement.GetProperty("assumptionCount").GetInt32(), "count");
+        await kit.WriteAsync("bad.agni", "fn f(x: Int) -> Int {\n    return y\n}\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult bad = await kit.AgniAsync(cancellationToken, "contracts", "bad.agni", "--approve").ConfigureAwait(false);
+        Check.Equal(1, bad.ExitCode, "refused");
+        Check.True(!File.Exists(Path.Combine(kit.Folder, "bad.baseline.json")), "no baseline for a file with mistakes");
+    }
+
+    [Test]
+    private static async Task A_new_binding_after_approval_is_reported_by_AGNI3044_only(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f17-approve-d193");
+        await kit.WriteAsync("a.agni", Clamp, cancellationToken).ConfigureAwait(false);
+        Check.Equal(0, (await kit.AgniAsync(cancellationToken, "contracts", "a.agni", "--approve").ConfigureAwait(false)).ExitCode, "approve");
+        await kit.WriteAsync("a.agni", Maths + Clamp, cancellationToken).ConfigureAwait(false);
+        ProcessResult refused = await kit.AgniAsync(cancellationToken, "check", "a.agni").ConfigureAwait(false);
+        Check.Equal(1, refused.ExitCode, "refused");
+        Check.Contains("AGNI3044", refused.Error);
+        Check.True(!refused.Error.Contains("AGNI3045", StringComparison.Ordinal), "no follow-on count error");
+    }
+}

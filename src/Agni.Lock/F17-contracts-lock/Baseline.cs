@@ -3,7 +3,10 @@ using Agni.SpecQuality;
 
 namespace Agni.Lock;
 
-public sealed record BaselinePromise(string Kind, string Text, Verdict Verdict);
+public sealed record BaselinePromise(string Kind, string Text, Verdict Verdict)
+{
+    public bool AcceptedLower { get; init; }
+}
 
 public sealed record BaselineFunction(string Name, IReadOnlyList<BaselinePromise> Promises);
 
@@ -12,6 +15,8 @@ public sealed record Baseline(
     IReadOnlyList<string> Foreign,
     int AssumptionCount)
 {
+    public int ProofHoles { get; init; }
+
     public const string Extension = ".baseline.json";
 
     public static string PathFor(string sourcePath)
@@ -52,18 +57,29 @@ public sealed record Baseline(
 
             List<BaselineFunction> functions = ReadFunctions(root, problems);
             List<string> foreign = ReadForeign(root, problems);
+            int holes = 0;
+            if (root.TryGetProperty("proofHoles", out JsonElement holeCount)
+                && (holeCount.ValueKind != JsonValueKind.Number || !holeCount.TryGetInt32(out holes) || holes < 0))
+            {
+                problems.Add("its \"proofHoles\" is not a whole number of 0 or more");
+            }
+
+            int lower = functions.Sum(static f => f.Promises.Count(static p => p.AcceptedLower));
             int count = -1;
             if (!root.TryGetProperty("assumptionCount", out JsonElement assumptions) || assumptions.ValueKind != JsonValueKind.Number
                 || !assumptions.TryGetInt32(out count) || count < 0)
             {
                 problems.Add("its \"assumptionCount\" is not a whole number of 0 or more");
             }
-            else if (count != foreign.Count)
+            else if (count != foreign.Count + holes + lower)
             {
-                problems.Add($"its \"assumptionCount\" is {count}, but it lists {foreign.Count} .NET binding{(foreign.Count == 1 ? string.Empty : "s")} taken on trust");
+                string binds = $"{foreign.Count} .NET binding{(foreign.Count == 1 ? string.Empty : "s")}";
+                problems.Add(holes == 0 && lower == 0
+                    ? $"its \"assumptionCount\" is {count}, but it lists {binds} taken on trust"
+                    : $"its \"assumptionCount\" is {count}, but it lists {binds}, {holes} proof hole{(holes == 1 ? string.Empty : "s")} and {lower} accepted lower verdict{(lower == 1 ? string.Empty : "s")} taken on trust");
             }
 
-            return problems.Count > 0 ? (null, problems) : (new Baseline(functions, foreign, count), problems);
+            return problems.Count > 0 ? (null, problems) : (new Baseline(functions, foreign, count) { ProofHoles = holes }, problems);
         }
     }
 
@@ -116,7 +132,8 @@ public sealed record Baseline(
                     continue;
                 }
 
-                promises.Add(new BaselinePromise(kind, text, verdict));
+                bool acceptedLower = promise.TryGetProperty("acceptedLower", out JsonElement flag) && flag.ValueKind == JsonValueKind.True;
+                promises.Add(new BaselinePromise(kind, text, verdict) { AcceptedLower = acceptedLower });
             }
 
             functions.Add(new BaselineFunction(name, promises));

@@ -15,9 +15,11 @@ internal static class GeneratedTestCommand
 {
     public const string Option = "--generated";
 
+    public const string SeedOption = "--seed";
+
     public const string Detail =
-        " With --generated it runs no written tests: for every function with an ensures line it makes up to 100 inputs that meet the function's requires lines, from a fixed seed, calls the function on the reference interpreter, and reports each function as TESTED, BROKEN or NOT TESTED. "
-        + "The first failing input of a broken function is shown and saved as an ordinary test at the end of the file, so 'agni test' repeats it. It gives 1 when a function is broken.";
+        " With --generated it runs no written tests: for every function with an ensures line it makes up to 100 inputs that meet the function's requires lines, from a fixed seed (1, or --seed <n>), calls the function on the reference interpreter, and reports each function as TESTED, BROKEN or NOT TESTED. "
+        + "The first failing input of a broken function, made as small as possible, is shown and saved as an ordinary test at the end of the file, so 'agni test' repeats it. It gives 1 when a function is broken.";
 
     private const string Indent = "      ";
 
@@ -54,19 +56,19 @@ internal static class GeneratedTestCommand
         if (GeneratedTests.Candidates(program).Count == 0)
         {
             string message = $"{source.Path} has no function with an ensures line, so no generated tests ran.";
-            return await ReportEmptyAsync(source.Path, diagnostics, message, limit, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            return await ReportEmptyAsync(source.Path, diagnostics, message, limit, SeedOf(input), input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         string current = string.Empty;
         GeneratedReport report;
         try
         {
-            report = await GeneratedTests.RunAsync(program, new GeneratedTestOptions(), name => current = name, timer.Token).ConfigureAwait(false);
+            report = await GeneratedTests.RunAsync(program, new GeneratedTestOptions { Seed = SeedOf(input) }, name => current = name, timer.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             string message = $"The time limit of {TestCommand.Describe(limit)} for the whole run ran out while inputs were being generated for {current}, so it was stopped and no further functions were tested.";
-            return await ReportTimedOutAsync(source.Path, diagnostics, current, message, limit, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            return await ReportTimedOutAsync(source.Path, diagnostics, current, message, limit, SeedOf(input), input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         Dictionary<string, Saving> saved = await SaveAsync(source, program, report, cancellationToken).ConfigureAwait(false);
@@ -89,6 +91,12 @@ internal static class GeneratedTestCommand
 
         return code;
     }
+
+    private static ulong SeedOf(CommandLineInput input) =>
+        input.Options.TryGetValue(SeedOption, out string? text) && text is not null
+        && ulong.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out ulong seed)
+            ? seed
+            : GeneratedTestOptions.DefaultSeed;
 
     private static async Task<(CheckedFile File, Diagnostic[] Diagnostics)> CheckAsync(string path, string text, CancellationToken cancellationToken)
     {
@@ -251,13 +259,13 @@ internal static class GeneratedTestCommand
     }
 
     private static async Task<int> ReportEmptyAsync(
-        string path, Diagnostic[] diagnostics, string message, TimeSpan limit, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        string path, Diagnostic[] diagnostics, string message, TimeSpan limit, ulong seed, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         if (json)
         {
             await SingleFileCommands.WriteJsonAsync(output, "test", path, "no-tests", ExitCodes.Success, diagnostics, [], w =>
             {
-                WriteHeader(w, limit);
+                WriteHeader(w, limit, seed);
                 w.WriteString("message", message);
                 WriteCounts(w, 0, 0, 0, 0, 0);
                 w.WriteStartArray("functions");
@@ -273,13 +281,13 @@ internal static class GeneratedTestCommand
     }
 
     private static async Task<int> ReportTimedOutAsync(
-        string path, Diagnostic[] diagnostics, string current, string message, TimeSpan limit, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        string path, Diagnostic[] diagnostics, string current, string message, TimeSpan limit, ulong seed, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         if (json)
         {
             await SingleFileCommands.WriteJsonAsync(output, "test", path, "timed-out", ExitCodes.Failures, diagnostics, [], w =>
             {
-                WriteHeader(w, limit);
+                WriteHeader(w, limit, seed);
                 w.WriteString("message", message);
                 w.WriteString("running", current);
             }, cancellationToken).ConfigureAwait(false);
@@ -292,10 +300,10 @@ internal static class GeneratedTestCommand
         return ExitCodes.Failures;
     }
 
-    private static void WriteHeader(Utf8JsonWriter w, TimeSpan limit)
+    private static void WriteHeader(Utf8JsonWriter w, TimeSpan limit, ulong seed)
     {
         w.WriteBoolean("generated", true);
-        w.WriteNumber("seed", GeneratedTestOptions.DefaultSeed);
+        w.WriteNumber("seed", seed);
         w.WriteNumber("inputsPerFunction", GeneratedTestOptions.DefaultInputs);
         w.WriteNumber("timeLimitSeconds", (long)limit.TotalSeconds);
     }
@@ -323,7 +331,7 @@ internal static class GeneratedTestCommand
         string status = report.Broken == 0 ? "passed" : "failed";
         await SingleFileCommands.WriteJsonAsync(output, "test", path, status, code, diagnostics, [], w =>
         {
-            WriteHeader(w, limit);
+            WriteHeader(w, limit, report.Seed);
             WriteCounts(w, report.Tested, report.Broken, report.NotTested, report.Functions.Count, (long)duration.TotalMilliseconds);
             w.WriteStartArray("functions");
             foreach (GeneratedFunctionReport function in report.Functions)

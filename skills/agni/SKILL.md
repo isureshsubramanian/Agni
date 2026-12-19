@@ -691,9 +691,9 @@ same program gives the same bytes on Windows, macOS and Linux.
   limit (10 minutes for the whole run unless `--time-limit` says otherwise), and the run fails
   naming that test. A passing test's printed lines are hidden; a failing test's are shown.
 - `agni test file.agni --generated` runs no written tests. For each function with an `ensures`
-  line it makes up to 100 inputs that meet its `requires` lines (always the same inputs: the seed
-  is fixed) and calls it. `TESTED` means no input broke a promise (the verdict Tested, not a
-  proof); `BROKEN` shows the first failing input and the stop message, and the failing call is
+  line it makes up to 100 inputs that meet its `requires` lines (the same inputs every run: the seed
+  is 1 and shown in the result; `--seed <n>` changes it) and calls it. `TESTED` means no input broke a promise (the verdict Tested, not a
+  proof); `BROKEN` shows the smallest input that still fails (shrunk) and the stop message, and the failing call is
   added to the end of the file as an ordinary test named `<function> generated failing input`,
   so `agni test` repeats it until the function is fixed. Any stop counts, overflow included, so
   bound the inputs with `requires` (`requires x >= 0 and x <= 1000`). Generic functions, `async fn`s
@@ -720,7 +720,9 @@ it matches: a changed promise (`AGNI3040`), a new one (`AGNI3041`), a removed on
 lower verdict (`AGNI3043`), a new `foreign` binding (`AGNI3044`), more taken on trust
 (`AGNI3045`), or a baseline that cannot be used (`AGNI3046`). Spacing and the code inside a
 function do not count. Never write, edit or delete a baseline file: put the approved promise
-back, or stop and ask a person to approve the new sheet.
+back, or stop and ask a person to approve the new sheet. `agni contracts name.agni --approve`
+writes the baseline and lists what changed; it is the person's approval, so never run it unless
+the person asks you to. A new `foreign` binding is reported as `AGNI3044` alone.
 
 ### The mistakes you will meet most
 

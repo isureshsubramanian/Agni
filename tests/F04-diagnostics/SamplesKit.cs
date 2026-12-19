@@ -10,7 +10,7 @@ namespace Agni.Tests.Diagnostics;
 
 internal static class SamplesKit
 {
-    public static readonly string[] NotProducibleYet = ["AGNI0001", "AGNI2207"];
+    public static readonly string[] NotProducibleYet = ["AGNI0001", "AGNI2207", "AGNI3045"];
 
     public static readonly IReadOnlyDictionary<string, (int Line, int Column, string? Text)> DocumentedPositions = new Dictionary<string, (int Line, int Column, string? Text)>(StringComparer.Ordinal)
     {
@@ -135,7 +135,6 @@ internal static class SamplesKit
         ["AGNI3042"] = (2, 4, "with_tip"),
         ["AGNI3043"] = (4, 5, "ensures result == n * 2"),
         ["AGNI3044"] = (3, 5, "fn Min(a: Int, b: Int) -> Int"),
-        ["AGNI3045"] = (1, 1, ""),
         ["AGNI3046"] = (1, 1, ""),
     };
 

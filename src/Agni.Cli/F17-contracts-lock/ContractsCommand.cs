@@ -14,13 +14,14 @@ internal static class ContractsCommand
 {
     public const string Detail =
         "Lists every function's first line and promises, each with a plain reading, and every .NET binding, which Agni takes on trust. "
-        + "The code inside the functions is not shown. With --json the sheet is written as JSON; a person approves the promises by "
-        + "saving that JSON as name.baseline.json next to the file in a reviewed commit. While that file exists, agni check, build "
+        + "The code inside the functions is not shown. With --json the sheet is written as JSON. --approve writes the sheet as "
+        + "name.baseline.json next to the file and lists what changed since the old baseline; it is the person's approval, so an AI "
+        + "agent runs it only when the person asks, and the reviewed commit stays the real approval. While that file exists, agni check, build "
         + "and run refuse a changed, new or removed promise, a new .NET binding, more taken on trust, or a lower verdict until a "
         + "person approves the new sheet.";
 
     public static async Task<int> RunAsync(
-        SingleFileCommands.SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        SingleFileCommands.SourceInput source, bool json, bool approve, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(source);
         (CheckedFile checkedFile, ContractSheet? sheet) = await SheetAsync(source, cancellationToken).ConfigureAwait(false);
@@ -43,6 +44,11 @@ internal static class ContractsCommand
             return ExitCodes.Failures;
         }
 
+        if (approve)
+        {
+            return await ApproveAsync(source, sheet, diagnostics, json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
         if (json)
         {
             await output.WriteLineAsync(Json(source.Path, sheet, diagnostics).AsMemory(), cancellationToken).ConfigureAwait(false);
@@ -51,6 +57,75 @@ internal static class ContractsCommand
 
         await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync(SheetOutput.Text(sheet).AsMemory(), cancellationToken).ConfigureAwait(false);
+        return ExitCodes.Success;
+    }
+
+    private static async Task<int> ApproveAsync(
+        SingleFileCommands.SourceInput source,
+        ContractSheet sheet,
+        Diagnostic[] diagnostics,
+        bool json,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        string path = Baseline.PathFor(source.Path);
+        Baseline? old = null;
+        string note = string.Empty;
+        if (File.Exists(path))
+        {
+            (old, IReadOnlyList<string> problems) = Baseline.Read(await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false));
+            if (old is null)
+            {
+                note = $"The old baseline {Path.GetFileName(path)} could not be used ({string.Join("; ", problems)}), so every promise counts as new.";
+            }
+        }
+
+        ContractSheet approved = ApprovalLock.Accept(sheet, old);
+        IReadOnlyList<string> changes = BaselineChanges.Describe(approved, old);
+        string text = Json(source.Path, approved, diagnostics).TrimEnd('\n', '\r') + "\n";
+        await File.WriteAllBytesAsync(path, new UTF8Encoding(false).GetBytes(text), cancellationToken).ConfigureAwait(false);
+        await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
+        if (json)
+        {
+            await SingleFileCommands.WriteJsonAsync(output, "contracts", source.Path, "approved", ExitCodes.Success, diagnostics, [], w =>
+            {
+                w.WriteString("baseline", path);
+                w.WriteBoolean("hadBaseline", old is not null);
+                w.WriteNumber("assumptionCount", approved.AssumptionCount);
+                w.WriteStartArray("changes");
+                foreach (string change in changes)
+                {
+                    w.WriteStringValue(change);
+                }
+
+                w.WriteEndArray();
+            }, cancellationToken).ConfigureAwait(false);
+            return ExitCodes.Success;
+        }
+
+        var report = new StringBuilder();
+        report.Append(old is null ? "Approved. Wrote the first baseline " : "Approved. Wrote the baseline ").Append(path).Append('\n');
+        if (note.Length > 0)
+        {
+            report.Append(note).Append('\n');
+        }
+
+        if (changes.Count == 0)
+        {
+            report.Append("Nothing changed since the old baseline.\n");
+        }
+        else
+        {
+            report.Append("Changes since the old baseline:\n");
+            foreach (string change in changes)
+            {
+                report.Append("  ").Append(change).Append('\n');
+            }
+        }
+
+        report.Append(System.Globalization.CultureInfo.InvariantCulture, $"Taken on trust: {approved.AssumptionCount}.");
+        await output.WriteLineAsync(report.ToString().AsMemory(), cancellationToken).ConfigureAwait(false);
         return ExitCodes.Success;
     }
 

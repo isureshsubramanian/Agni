@@ -46,7 +46,7 @@ internal static class LockCliTests
         ProcessResult result = await kit.AgniAsync(cancellationToken, "build", "contracts-shop.agni").ConfigureAwait(false);
         Check.Equal(1, result.ExitCode, "refused");
         Check.Contains("error AGNI3044: The .NET binding System.Math.Max (fn Max(a: Int, b: Int) -> Int) is not approved yet.", result.Error);
-        Check.Contains("error AGNI3045", result.Error);
+        Check.True(!result.Error.Contains("AGNI3045", StringComparison.Ordinal), "the raised count is only a follow-on of the binding");
         Check.True(!Directory.Exists(Path.Combine(kit.Folder, "bin")), "nothing built");
     }
 

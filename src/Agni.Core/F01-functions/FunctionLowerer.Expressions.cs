@@ -290,8 +290,8 @@ internal sealed partial class FunctionLowerer
             return ForeignLowering.Lower(binding, arguments, call.Span);
         }
 
-        arguments = CheckRequires(function, function.Name, arguments, call.Span, into);
         CoreType[] typeArguments = [.. _file.TypeArgumentsOf(call).Select(CoreLowering.TypeOf)];
+        arguments = CheckRequires(function, function.Name, arguments, call.Span, into, typeArguments);
         return FinishCall(new CoreCall(function.Name, arguments, type, call.Span) { TypeArguments = typeArguments }, writeBacks, into);
     }
 

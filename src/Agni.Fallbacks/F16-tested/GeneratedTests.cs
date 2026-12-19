@@ -23,6 +23,8 @@ public sealed record GeneratedTestOptions
 
     public const long DefaultStepBudget = 1_000_000;
 
+    public const int MaxShrinkTries = 2_000;
+
     public ulong Seed { get; init; } = DefaultSeed;
 
     public int Inputs { get; init; } = DefaultInputs;
@@ -166,7 +168,9 @@ public static class GeneratedTests
                 .ConfigureAwait(false);
             if (run.Outcome != CoreRunOutcome.Finished)
             {
-                return Broken(function, promises, tried, skipped, inputs, run.StopMessage ?? "The function did not finish.");
+                (Generated[] smallest, string message) = await ShrinkAsync(
+                    program, function, requires, inputs, run.StopMessage ?? "The function did not finish.", limits, cancellationToken).ConfigureAwait(false);
+                return Broken(function, promises, tried, skipped, smallest, message);
             }
         }
 
@@ -177,6 +181,54 @@ public static class GeneratedTests
         }
 
         return new GeneratedFunctionReport(function.Name, GeneratedOutcome.Tested, promises, tried, skipped, string.Empty);
+    }
+
+    private static async Task<(Generated[] Inputs, string Message)> ShrinkAsync(
+        CoreProgram program, CoreFunction function, CoreFunction[] requires, Generated[] failing, string message, CoreRunLimits limits, CancellationToken cancellationToken)
+    {
+        var shrinker = new Shrinker(program);
+        Generated[] current = failing;
+        string currentMessage = message;
+        long steps = 0;
+        int tries = 0;
+        bool improved = true;
+        while (improved)
+        {
+            improved = false;
+            for (int p = 0; p < current.Length && !improved; p++)
+            {
+                foreach (Generated candidate in shrinker.Candidates(current[p]))
+                {
+                    if (tries >= GeneratedTestOptions.MaxShrinkTries || steps >= limits.StepBudget)
+                    {
+                        return (current, currentMessage);
+                    }
+
+                    tries++;
+                    Generated[] attempt = [.. current.Select((x, i) => i == p ? candidate : x)];
+                    object[] values = [.. attempt.Select(static i => i.Value!)];
+                    if (!await MeetsAsync(program, requires, values, limits, cancellationToken).ConfigureAwait(false))
+                    {
+                        steps += 1;
+                        continue;
+                    }
+
+                    CoreRunResult run = await CoreInterpreter
+                        .CallAsync(program, function.Name, values, TextWriter.Null, limits, cancellationToken)
+                        .ConfigureAwait(false);
+                    steps += run.Steps + 1;
+                    if (run.Outcome != CoreRunOutcome.Finished)
+                    {
+                        current = attempt;
+                        currentMessage = run.StopMessage ?? currentMessage;
+                        improved = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return (current, currentMessage);
     }
 
     private static async Task<bool> MeetsAsync(CoreProgram program, CoreFunction[] requires, object[] values, CoreRunLimits limits, CancellationToken cancellationToken)

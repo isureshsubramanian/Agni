@@ -30,7 +30,7 @@ internal static class TestCommand
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
-        if (input.Options.Keys.Any(static o => o != TimeLimitOption && o != GeneratedTestCommand.Option))
+        if (input.Options.Keys.Any(static o => o != TimeLimitOption && o != GeneratedTestCommand.Option && o != GeneratedTestCommand.SeedOption))
         {
             return await NotAvailableAsync(input, output, error, cancellationToken).ConfigureAwait(false);
         }
@@ -174,7 +174,7 @@ internal static class TestCommand
 
     private static async Task<int> NotAvailableAsync(CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
-        string options = string.Join(", ", input.Options.Keys.Where(static o => o != TimeLimitOption && o != GeneratedTestCommand.Option).Order(StringComparer.Ordinal));
+        string options = string.Join(", ", input.Options.Keys.Where(static o => o != TimeLimitOption && o != GeneratedTestCommand.Option && o != GeneratedTestCommand.SeedOption).Order(StringComparer.Ordinal));
         string message = $"'agni test' with {options} is not built yet. Today it runs the tests of one file, as in 'agni test hello.agni'.";
         if (input.Json)
         {

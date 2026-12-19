@@ -1,6 +1,7 @@
 using Agni.Diagnostics;
 using Agni.Lock;
 using Agni.SpecQuality;
+using Agni.Syntax;
 using Agni.TestRunner;
 using static Agni.Tests.Contracts.ContractsKit;
 
@@ -69,20 +70,18 @@ internal static class LockTests
     {
         await Task.Yield();
         IReadOnlyList<Diagnostic> found = Locked(Clamp, Maths + Clamp);
-        Check.SameItems(["AGNI3045", "AGNI3044"], found.Select(d => d.Code), "codes");
-        Check.Equal("fn Max(a: Int, b: Int) -> Int", Underlined(found[1]), "underlined binding");
-        Check.Contains("System.Math.Max", found[1].Message);
-        Check.Contains("This file takes 1 thing on trust, but a person approved 0.", found[0].Message);
+        Check.SameItems(["AGNI3044"], found.Select(d => d.Code), "only the binding, the raised count is its follow-on (D-193)");
+        Check.Equal("fn Max(a: Int, b: Int) -> Int", Underlined(found[0]), "underlined binding");
+        Check.Contains("System.Math.Max", found[0].Message);
     }
 
     [Test]
-    private static async Task A_raised_count_alone_is_refused_and_a_removed_binding_is_not(CancellationToken cancellationToken)
+    private static async Task A_one_more_binding_is_refused_once_and_a_removed_binding_is_not(CancellationToken cancellationToken)
     {
         await Task.Yield();
         string two = "foreign \"System.Math\" {\n    fn Max(a: Int, b: Int) -> Int\n    fn Min(a: Int, b: Int) -> Int\n}\n\n" + Clamp;
         IReadOnlyList<Diagnostic> raised = Locked(Maths + Clamp, two);
-        Check.SameItems(["AGNI3045", "AGNI3044"], raised.Select(d => d.Code), "one more binding");
-        Check.Contains("takes 2 things on trust, but a person approved 1", raised[0].Message);
+        Check.SameItems(["AGNI3044"], raised.Select(d => d.Code), "one more binding");
         Check.Equal(0, Locked(two, Maths + Clamp).Count, "taking less on trust needs no approval");
         string changed = Maths.Replace("fn Max(a: Int, b: Int)", "fn Max(x: Int, y: Int)", StringComparison.Ordinal) + Clamp;
         Diagnostic rebound = Only(Locked(Maths + Clamp, changed), DiagnosticCodes.ForeignNotApproved);
@@ -147,5 +146,34 @@ internal static class LockTests
         {
             Directory.Delete(folder, recursive: true);
         }
+    }
+
+    [Test]
+    private static async Task A_raised_count_not_explained_by_a_new_binding_is_still_refused_as_AGNI3045(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        ContractSheet sheet = Sheet(Maths + Clamp) with { ProofHoles = 1 };
+        Baseline approved = Approved(BaselineJson(Sheet(Maths + Clamp)));
+        IReadOnlyList<Diagnostic> found = ApprovalLock.Compare(sheet, approved, Parser.Parse(new SourceFile("f17.agni", Maths + Clamp)).File);
+        Check.SameItems(["AGNI3045"], found.Select(d => d.Code), "a proof hole raises the count");
+        Check.Contains("This file takes 2 things on trust, but a person approved 1.", found[0].Message);
+    }
+
+    [Test]
+    private static async Task The_assumption_count_is_bindings_plus_proof_holes_plus_accepted_lower_verdicts(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        ContractSheet sheet = Sheet(Maths + Clamp);
+        Check.Equal(1, sheet.AssumptionCount, "one binding");
+        Check.Equal(3, (sheet with { ProofHoles = 2 }).AssumptionCount, "two holes");
+        Baseline proved = Approved(BaselineJson(Sheet(Maths + Clamp, Verdict.Proved)));
+        ContractSheet accepted = ApprovalLock.Accept(sheet, proved);
+        Check.Equal(2, accepted.AcceptedLowerCount, "both promises are now below their approved Proved");
+        Check.Equal(3, accepted.AssumptionCount, "one binding and two accepted lower verdicts");
+        Baseline written = Approved(BaselineJson(accepted));
+        Check.Equal(3, written.AssumptionCount, "the written baseline carries the count");
+        ContractSheet again = ApprovalLock.Accept(sheet, written);
+        Check.Equal(2, again.AcceptedLowerCount, "the acceptance carries over while the verdict stays low");
+        Check.Equal(0, ApprovalLock.Compare(sheet, written, Parser.Parse(new SourceFile("f17.agni", Maths + Clamp)).File).Count, "no error against the lowered baseline");
     }
 }

@@ -71,10 +71,12 @@ public static class ApprovalLock
         }
 
         var known = new HashSet<string>(baseline.Foreign, StringComparer.Ordinal);
+        int newBindings = 0;
         foreach (SheetForeign binding in sheet.Foreign)
         {
             if (!known.Contains(Baseline.ForeignKey(binding.TypeName, binding.Header)))
             {
+                newBindings++;
                 diagnostics.Add(new Diagnostic(
                     DiagnosticCodes.ForeignNotApproved.Code,
                     Severity.Error,
@@ -83,18 +85,60 @@ public static class ApprovalLock
             }
         }
 
-        if (sheet.AssumptionCount > baseline.AssumptionCount)
+        int now = LiveCount(sheet, baseline);
+        if (now - newBindings > baseline.AssumptionCount)
         {
             diagnostics.Add(new Diagnostic(
                 DiagnosticCodes.AssumptionCountRaised.Code,
                 Severity.Error,
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"This file takes {Things(sheet.AssumptionCount)} on trust, but a person approved {baseline.AssumptionCount}. A person must approve the higher count."),
+                    $"This file takes {Things(now)} on trust, but a person approved {baseline.AssumptionCount}. A person must approve the higher count."),
                 Start(file)));
         }
 
         return [.. diagnostics.OrderBy(d => d.Location.Span.Start)];
+    }
+
+    private static int LiveCount(ContractSheet sheet, Baseline baseline)
+    {
+        int carried = 0;
+        foreach (SheetFunction function in sheet.Functions)
+        {
+            BaselineFunction? before = baseline.Functions.FirstOrDefault(f => string.Equals(f.Name, function.Name, StringComparison.Ordinal));
+            carried += before is null
+                ? 0
+                : function.Promises.Count(p => before.Promises.Any(b => b.AcceptedLower && string.Equals(b.Text, p.Text, StringComparison.Ordinal) && p.Verdict <= b.Verdict));
+        }
+
+        return sheet.Foreign.Count + sheet.ProofHoles + carried;
+    }
+
+    public static ContractSheet Accept(ContractSheet sheet, Baseline? old)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        if (old is null)
+        {
+            return sheet;
+        }
+
+        var functions = new List<SheetFunction>();
+        foreach (SheetFunction function in sheet.Functions)
+        {
+            BaselineFunction? before = old.Functions.FirstOrDefault(f => string.Equals(f.Name, function.Name, StringComparison.Ordinal));
+            var promises = new List<SheetPromise>();
+            foreach (SheetPromise promise in function.Promises)
+            {
+                BaselinePromise? match = before?.Promises.FirstOrDefault(b => string.Equals(b.Kind, promise.Kind, StringComparison.Ordinal)
+                    && string.Equals(b.Text, promise.Text, StringComparison.Ordinal));
+                bool lower = match is not null && (promise.Verdict < match.Verdict || (match.AcceptedLower && promise.Verdict <= match.Verdict));
+                promises.Add(lower ? promise with { AcceptedLower = true } : promise);
+            }
+
+            functions.Add(function with { Promises = promises });
+        }
+
+        return sheet with { Functions = functions };
     }
 
     private static void ComparePromises(

@@ -39,7 +39,10 @@ public static class Verdicts
     }
 }
 
-public sealed record SheetPromise(string Kind, string Text, Verdict Verdict, string Reading, TextSpan Span);
+public sealed record SheetPromise(string Kind, string Text, Verdict Verdict, string Reading, TextSpan Span)
+{
+    public bool AcceptedLower { get; init; }
+}
 
 public sealed record SheetFunction(
     string Name,
@@ -58,5 +61,9 @@ public sealed record ContractSheet(
 {
     public const int SheetVersion = 1;
 
-    public int AssumptionCount => Foreign.Count;
+    public int ProofHoles { get; init; }
+
+    public int AcceptedLowerCount => Functions.Sum(static f => f.Promises.Count(static p => p.AcceptedLower));
+
+    public int AssumptionCount => Foreign.Count + ProofHoles + AcceptedLowerCount;
 }

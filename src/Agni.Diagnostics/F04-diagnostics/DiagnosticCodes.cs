@@ -833,8 +833,8 @@ public static class DiagnosticCodes
     public static readonly DiagnosticCodeInfo AssumptionCountRaised = new(
         "AGNI3045",
         "More taken on trust than approved",
-        "The assumption count is how many things a file takes on trust instead of checking them; today each .NET "
-        + "binding counts as one. The baseline (name.baseline.json) records the count a person approved, and the file "
+        "The assumption count is how many things a file takes on trust instead of checking them; each .NET "
+        + "binding, each proof hole (?) and each accepted lower verdict counts as one. The baseline (name.baseline.json) records the count a person approved, and the file "
         + "now takes more on trust. Remove what was added, or ask a person to approve the higher count by saving the "
         + "new sheet in a reviewed commit.");
 
