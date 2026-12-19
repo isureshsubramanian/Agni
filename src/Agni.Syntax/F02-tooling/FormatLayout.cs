@@ -236,11 +236,16 @@ internal sealed class FormatLayout
 
         int indent = start switch
         {
-            LineStart.Promise or LineStart.Continuation => _level + 1,
+            LineStart.Continuation => _level + Math.Max(1, item.PromiseDepth),
             LineStart.EndOfFile => 0,
-            _ => _level,
+            _ => _level + item.PromiseDepth,
         };
-        int commentIndent = start == LineStart.Closer ? innerLevel : indent;
+        int commentIndent = start switch
+        {
+            LineStart.Closer => innerLevel + item.PromiseDepth,
+            LineStart.Level when item.Has(ItemFlags.OwnLine) => indent + 1,
+            _ => indent,
+        };
         int leading = 0;
         while (leading < gap.Lines.Count && gap.Lines[leading] is null)
         {

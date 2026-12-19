@@ -28,7 +28,7 @@ internal enum ItemRole
     PlainClose,
 }
 
-internal sealed record FormatItem(TokenKind Kind, bool IsVerbatim, int Start, int End, ItemFlags Flags, ItemRole Role)
+internal sealed record FormatItem(TokenKind Kind, bool IsVerbatim, int Start, int End, ItemFlags Flags, ItemRole Role, int PromiseDepth)
 {
     public bool Has(ItemFlags flag) => (Flags & flag) != 0;
 

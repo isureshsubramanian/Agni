@@ -244,7 +244,7 @@ public static class ProofSteps
                 if (facts.Find(call.Function) is { IsLemma: false } callee && !CoreWalk.IsPromiseHelper(callee.Name) && !CoreDataNames.IsHelper(callee.Name)
                     && (!Finishes(callee) || facts.MayNotFinish(callee.Name, Finishes) is not null))
                 {
-                    return "it uses " + callee.Name + ", which may not finish";
+                    return "it uses " + facts.DescribeCall(owner, callee.Name) + ", which may not finish";
                 }
             }
 
@@ -312,7 +312,7 @@ public static class ProofSteps
                 }
             }
 
-            return facts.MayNotFinish(name, Finishes) is { } endless ? Limits.CalleeMayNotFinish + " (" + endless + ")" : null;
+            return facts.MayNotFinish(name, Finishes) is { } endless ? Limits.CalleeMayNotFinish + " (" + facts.DescribeCall(name, endless) + ")" : null;
         }
 
         public string? LemmaBody(string name)
@@ -559,7 +559,7 @@ public static class ProofSteps
                 if (facts.Find(call.Function) is { IsLemma: false } callee && !CoreWalk.IsPromiseHelper(callee.Name) && !CoreDataNames.IsHelper(callee.Name)
                     && (!Finishes(callee) || facts.MayNotFinish(callee.Name, Finishes) is not null))
                 {
-                    return "it uses " + callee.Name + ", which may not finish";
+                    return "it uses " + facts.DescribeCall(owner, callee.Name) + ", which may not finish";
                 }
             }
 

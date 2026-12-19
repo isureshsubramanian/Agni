@@ -253,6 +253,10 @@ fn insertion_sort(values: List<Int>) -> List<Int>
 - A fact about a few whole numbers with small known limits (up to 65,536 combinations in all, at most 3 names) can be proved by trying every value, even without bit operations. Example: `requires x >= 0 and x <= 255` then `ensures x * x % 7 != 3` is Proved.
 - When a promise with `&`, `|`, `^`, `<<` or `>>` is false, verify looks for breaking inputs near the edges of 64 bits (for example x = 4611686018427387904 for `x << 1`) and shows them as Broken after a real run.
 
+To promise sorting by one field of a record, project that field to a list of Ints and apply the properties to the projection. The promise then says the quantities are in order and each occurs as often as in the input; it says nothing about which record is which. Verify reports such a promise as not sure (the proof depends on the projection); it is still checked at run time.
+
+A `for` loop's bound value is not available in its invariant, including the index in `for i in 0..xs.length`. To talk about the items already processed, use an index declared before an indexed `while` loop and state the invariant over that index.
+
 ## Range types: `type ... where`
 
 A range type gives a kind of value its rule once. `value` is the value being checked:
@@ -623,3 +627,6 @@ malformed instruction is a usage error (exit `2`).
   still has errors. Loop lines, lemmas and function bodies can still be edited. Never try to get
   round a refusal; tell the person what change needs approval.
 
+For `add-line` and `replace-line`, give one complete clause in `--text`. That clause can span several lines, as in a multi-line `ensures match` expression; it still counts once for `--line` numbering.
+
+An edit that would leave check errors is refused with AGNI3383. AGNI3385 covers changes to a locked promise while existing errors prevent comparison. For a candidate that passes the language checks, `agni edit` uses the same approval diagnostics as `agni check` for promises and type rules. An unreadable or malformed baseline gives AGNI3046. `--dry-run` shows edits and layout changes in the same diff, including a final newline added by formatting.

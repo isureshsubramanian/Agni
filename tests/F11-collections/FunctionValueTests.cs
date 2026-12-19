@@ -115,6 +115,16 @@ internal static class FunctionValueTests
         RejectedWith("fn grow(mut xs: List<Int>) {\n    mut xs.push(1)\n}\n\nfn main() {\n    let g = grow\n}\n", DiagnosticCodes.NotYetSupported);
         Diagnostic promised = RejectedWith("fn half(x: Int) -> Int\n    requires x > 0\n{\n    return x / 2\n}\n\nfn main() {\n    let g = half\n}\n", DiagnosticCodes.NotYetSupported);
         Check.Contains("'requires' promise", promised.Message);
+        Diagnostic asyncValue = RejectedWith("""
+            async fn work() {}
+
+            fn replace(mut callback: fn()) {
+                callback = work
+            }
+
+            fn main() {}
+            """, DiagnosticCodes.NotYetSupported);
+        Check.Contains("async function", asyncValue.Message);
         BodyRejectedWith("    let f = print", DiagnosticCodes.NotYetSupported);
         RejectedWith("fn adder(n: Int) -> fn(Int) -> Int {\n    return fn(x: Int) -> Int { x + n }\n}\n\nfn main() {\n    print(\"{adder(1)(2)}\")\n}\n", DiagnosticCodes.NotYetSupported);
     }

@@ -28,6 +28,66 @@ internal static class FillTests
 
         """;
 
+    [Test]
+    private static async Task A_record_parameter_is_filled_with_text_and_a_valid_range_field(CancellationToken cancellationToken)
+    {
+        VerificationReport report = await VerifyAsync(
+            OpaquePrice
+            + """
+            record Delivery {
+                sku: Text
+                price: Price
+            }
+
+            fn receive(delivery: Delivery) -> Int
+                ensures result > 100
+            {
+                return delivery.price
+            }
+            """, cancellationToken).ConfigureAwait(false);
+
+        IsBroken(report, "receive", "ensures result > 100", """delivery = Delivery(sku: "", price: 1)""");
+    }
+
+    [Test]
+    private static async Task Text_from_a_precondition_is_tried_and_only_a_real_failure_is_broken(CancellationToken cancellationToken)
+    {
+        VerificationReport report = await VerifyAsync(
+            """
+            fn rejected(sku: Text, location: Text) -> Bool
+                requires sku == "BOLT" and location == "A1"
+                ensures result
+            {
+                return sku != "BOLT"
+            }
+
+            fn nonempty(sku: Text) -> Bool
+                requires sku != ""
+                ensures result
+            {
+                return sku == ""
+            }
+
+            fn accepted(sku: Text) -> Bool
+                requires sku == "BOLT"
+                ensures result
+            {
+                return compare_text(sku, "BOLT") == 0
+            }
+
+            fn contradictory_case(sku: Text) -> Bool
+                ensures result
+            {
+                return sku == "BOLT" or sku != "BOLT"
+            }
+            """, cancellationToken).ConfigureAwait(false);
+
+        IsBroken(report, "rejected", "ensures result", "sku = \"BOLT\", location = \"A1\"");
+        IsBroken(report, "nonempty", "ensures result", "sku = \"a\"");
+        NotSure(report, "accepted", "ensures result", "finished without breaking it");
+        NotSure(report, "contradictory_case", "ensures result", "cannot yet build a value of type Text for sku");
+    }
+
     [Test(Smoke = true)]
     private static async Task A_large_price_in_an_unconstrained_item_is_broken_with_the_list_shown(CancellationToken cancellationToken)
     {

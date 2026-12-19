@@ -84,6 +84,18 @@ public sealed record ContractSheet(
 
     public IReadOnlyList<SheetTypeFact> TypeFacts { get; init; } = [];
 
+    public IReadOnlyList<SheetTypeFact> DeclaredTypeRules { get; init; } = [];
+
+    public IEnumerable<SheetTypeFact> RulesOutsideTypeFacts()
+    {
+        HashSet<string> represented = TypeFacts.Select(static fact =>
+        {
+            int separator = fact.Text.IndexOf(':', StringComparison.Ordinal);
+            return fact.Name.Contains('.', StringComparison.Ordinal) && separator > 0 ? fact.Text[..separator] : fact.Name;
+        }).ToHashSet(StringComparer.Ordinal);
+        return DeclaredTypeRules.Where(fact => !represented.Contains(fact.Name));
+    }
+
     public int AcceptedLowerCount => Functions.Sum(static f => f.Promises.Count(static p => p.AcceptedLower));
 
     public int AssumptionCount => Foreign.Count + ProofHoles + AcceptedLowerCount;

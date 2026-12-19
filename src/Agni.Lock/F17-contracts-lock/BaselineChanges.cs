@@ -89,6 +89,36 @@ public static class BaselineChanges
         }
 
         lines.AddRange(approved.Values.Select(static f => $"removed type rule of {f.Name}: {f.Text}"));
+
+        var declared = (old?.DeclaredTypeRules ?? []).ToDictionary(static f => f.Name, StringComparer.Ordinal);
+        foreach (SheetTypeFact fact in sheet.RulesOutsideTypeFacts())
+        {
+            if (!declared.TryGetValue(fact.Name, out BaselineTypeFact? before))
+            {
+                lines.Add($"recorded declared type rule of {fact.Name}: {fact.Reading}");
+            }
+            else
+            {
+                if (!ApprovalLock.SameFact(before, fact))
+                {
+                    lines.Add($"changed type rule of {fact.Name}: was '{before.Text}', now '{fact.Text}'");
+                }
+
+                if (fact.Key is not null && before.Key is not null)
+                {
+                    foreach ((string helper, bool isNew) in ApprovalLock.HelperChanges(fact.Helpers, before.Helpers))
+                    {
+                        lines.Add(isNew
+                            ? $"added helper {helper} called by type rule of {fact.Name}"
+                            : $"changed helper {helper} called by type rule of {fact.Name}");
+                    }
+                }
+            }
+        }
+
+        HashSet<string> live = sheet.DeclaredTypeRules.Select(static f => f.Name).ToHashSet(StringComparer.Ordinal);
+        lines.AddRange(declared.Values.Where(f => !live.Contains(f.Name) && !approved.ContainsKey(f.Name))
+            .Select(static f => $"removed type rule of {f.Name}: {f.Text}"));
     }
 
     private static void Promises(string function, List<SheetPromise> now, List<BaselinePromise> before, List<string> lines)

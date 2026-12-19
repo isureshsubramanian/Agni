@@ -60,12 +60,12 @@ internal static class NotReplayedTests
     }
 
     [Test]
-    private static async Task A_text_input_cannot_be_made_from_the_prover_case_yet(CancellationToken cancellationToken)
+    private static async Task An_unconstrained_text_input_is_replayed(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(
             "fn shout(word: Text, n: Int) -> Int\n    requires n >= 0 and n <= 10\n    ensures result > n\n{\n    print(word)\n    return n\n}\n",
             cancellationToken).ConfigureAwait(false);
-        NotSure(report, "shout", "ensures result > n", "cannot yet build a value of type Text for word from what the prover found");
+        IsBroken(report, "shout", "ensures result > n", "word = \"\", n = 0");
     }
 
     [Test(Smoke = true)]

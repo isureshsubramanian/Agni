@@ -47,7 +47,11 @@ public static class SheetBuilder
             }
         }
 
-        return new ContractSheet(tree.File.Path, functions, foreign) { TypeFacts = TypeFacts.Collect(tree, checkedFile, used) };
+        return new ContractSheet(tree.File.Path, functions, foreign)
+        {
+            TypeFacts = TypeFacts.Collect(tree, checkedFile, used),
+            DeclaredTypeRules = TypeFacts.Declared(tree, checkedFile),
+        };
     }
 
     private static SheetFunction Function(SyntaxTree tree, SyntaxNode node, string? owner, Func<SyntaxNode, Verdict> verdict, Func<SyntaxNode, int?> bound, CheckedFile? checkedFile)

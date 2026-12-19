@@ -41,6 +41,8 @@ public sealed record Baseline(
 
     public IReadOnlyList<BaselineTypeFact>? TypeFacts { get; init; }
 
+    public IReadOnlyList<BaselineTypeFact>? DeclaredTypeRules { get; init; }
+
     public IReadOnlyList<string> Important { get; init; } = [];
 
     public IReadOnlyList<ReReviewFlag> Flags { get; init; } = [];
@@ -59,83 +61,83 @@ public sealed record Baseline(
     {
         ArgumentNullException.ThrowIfNull(text);
         var problems = new List<string>();
-        JsonDocument document;
         try
         {
-            document = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = 16 });
+            using JsonDocument document = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = 16 });
+            return ReadDocument(document.RootElement, problems);
         }
-        catch (JsonException exception)
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
         {
             problems.Add("it is not valid JSON (" + exception.Message + ")");
             return (null, problems);
         }
+    }
 
-        using (document)
+    private static (Baseline? Baseline, IReadOnlyList<string> Problems) ReadDocument(JsonElement root, List<string> problems)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
         {
-            JsonElement root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-            {
-                problems.Add("it is not a JSON object");
-                return (null, problems);
-            }
+            problems.Add("it is not a JSON object");
+            return (null, problems);
+        }
 
-            if (!root.TryGetProperty("sheetVersion", out JsonElement version) || version.ValueKind != JsonValueKind.Number
-                || !version.TryGetInt32(out int number) || number != ContractSheet.SheetVersion)
-            {
-                problems.Add("its \"sheetVersion\" is not 1");
-            }
+        if (!root.TryGetProperty("sheetVersion", out JsonElement version) || version.ValueKind != JsonValueKind.Number
+            || !version.TryGetInt32(out int number) || number != ContractSheet.SheetVersion)
+        {
+            problems.Add("its \"sheetVersion\" is not 1");
+        }
 
-            List<BaselineFunction> functions = ReadFunctions(root, problems);
-            List<string> foreign = ReadForeign(root, problems);
-            List<BaselineTypeFact>? typeFacts = ReadTypeFacts(root, problems);
-            int holes = 0;
-            if (root.TryGetProperty("proofHoles", out JsonElement holeCount)
-                && (holeCount.ValueKind != JsonValueKind.Number || !holeCount.TryGetInt32(out holes) || holes < 0))
-            {
-                problems.Add("its \"proofHoles\" is not a whole number of 0 or more");
-            }
+        List<BaselineFunction> functions = ReadFunctions(root, problems);
+        List<string> foreign = ReadForeign(root, problems);
+        List<BaselineTypeFact>? typeFacts = ReadTypeFacts(root, "typeFacts", problems);
+        List<BaselineTypeFact>? declaredTypeRules = ReadTypeFacts(root, "declaredTypeRules", problems);
+        int holes = 0;
+        if (root.TryGetProperty("proofHoles", out JsonElement holeCount)
+            && (holeCount.ValueKind != JsonValueKind.Number || !holeCount.TryGetInt32(out holes) || holes < 0))
+        {
+            problems.Add("its \"proofHoles\" is not a whole number of 0 or more");
+        }
 
-            int lower = functions.Sum(static f => f.Promises.Count(static p => p.AcceptedLower));
-            int count = -1;
-            if (!root.TryGetProperty("assumptionCount", out JsonElement assumptions) || assumptions.ValueKind != JsonValueKind.Number
-                || !assumptions.TryGetInt32(out count) || count < 0)
-            {
-                problems.Add("its \"assumptionCount\" is not a whole number of 0 or more");
-            }
-            else if (count != foreign.Count + holes + lower)
-            {
-                string binds = $"{foreign.Count} .NET binding{(foreign.Count == 1 ? string.Empty : "s")}";
-                problems.Add(holes == 0 && lower == 0
-                    ? $"its \"assumptionCount\" is {count}, but it lists {binds} taken on trust"
-                    : $"its \"assumptionCount\" is {count}, but it lists {binds}, {holes} proof hole{(holes == 1 ? string.Empty : "s")} and {lower} accepted lower verdict{(lower == 1 ? string.Empty : "s")} taken on trust");
-            }
+        int lower = functions.Sum(static f => f.Promises.Count(static p => p.AcceptedLower));
+        int count = -1;
+        if (!root.TryGetProperty("assumptionCount", out JsonElement assumptions) || assumptions.ValueKind != JsonValueKind.Number
+            || !assumptions.TryGetInt32(out count) || count < 0)
+        {
+            problems.Add("its \"assumptionCount\" is not a whole number of 0 or more");
+        }
+        else if (count != foreign.Count + holes + lower)
+        {
+            string binds = $"{foreign.Count} .NET binding{(foreign.Count == 1 ? string.Empty : "s")}";
+            problems.Add(holes == 0 && lower == 0
+                ? $"its \"assumptionCount\" is {count}, but it lists {binds} taken on trust"
+                : $"its \"assumptionCount\" is {count}, but it lists {binds}, {holes} proof hole{(holes == 1 ? string.Empty : "s")} and {lower} accepted lower verdict{(lower == 1 ? string.Empty : "s")} taken on trust");
+        }
 
-            (IReadOnlyList<string> important, IReadOnlyList<ReReviewFlag> flags) = Importance.Read(root, problems);
-            var approvals = NamedApprovals.Read(root, problems);
-            if (root.TryGetProperty("rejectedExamples", out JsonElement rejections) && rejections.ValueKind != JsonValueKind.Null)
+        (IReadOnlyList<string> important, IReadOnlyList<ReReviewFlag> flags) = Importance.Read(root, problems);
+        var approvals = NamedApprovals.Read(root, problems);
+        if (root.TryGetProperty("rejectedExamples", out JsonElement rejections) && rejections.ValueKind != JsonValueKind.Null)
+        {
+            if (rejections.ValueKind != JsonValueKind.Array)
             {
-                if (rejections.ValueKind != JsonValueKind.Array)
+                problems.Add("rejectedExamples must be a list");
+            }
+            else
+            {
+                foreach (JsonElement rejection in rejections.EnumerateArray())
                 {
-                    problems.Add("rejectedExamples must be a list");
-                }
-                else
-                {
-                    foreach (JsonElement rejection in rejections.EnumerateArray())
+                    if (StringOf(rejection, "function") is not { Length: > 0 }
+                        || StringOf(rejection, "reading") is not { Length: > 0 }
+                        || StringOf(rejection, "fingerprint") is not { Length: 4 } fingerprint
+                        || !fingerprint.All(static c => char.IsAsciiHexDigitLower(c)))
                     {
-                        if (StringOf(rejection, "function") is not { Length: > 0 }
-                            || StringOf(rejection, "reading") is not { Length: > 0 }
-                            || StringOf(rejection, "fingerprint") is not { Length: 4 } fingerprint
-                            || !fingerprint.All(static c => char.IsAsciiHexDigitLower(c)))
-                        {
-                            problems.Add("a rejected example needs function, reading and a four digit lowercase fingerprint");
-                        }
+                        problems.Add("a rejected example needs function, reading and a four digit lowercase fingerprint");
                     }
                 }
             }
-            return problems.Count > 0
-                ? (null, problems)
-                : (new Baseline(functions, foreign, count) { ProofHoles = holes, TypeFacts = typeFacts, Important = important, Flags = flags, Approvals = approvals, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
         }
+        return problems.Count > 0
+            ? (null, problems)
+            : (new Baseline(functions, foreign, count) { ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, Important = important, Flags = flags, Approvals = approvals, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
     }
 
     private static List<BaselineFunction> ReadFunctions(JsonElement root, List<string> problems)
@@ -232,9 +234,9 @@ public sealed record Baseline(
         return foreign;
     }
 
-    private static List<BaselineTypeFact>? ReadTypeFacts(JsonElement root, List<string> problems)
+    private static List<BaselineTypeFact>? ReadTypeFacts(JsonElement root, string field, List<string> problems)
     {
-        if (!root.TryGetProperty("typeFacts", out JsonElement list))
+        if (!root.TryGetProperty(field, out JsonElement list))
         {
             return null;
         }
@@ -242,7 +244,7 @@ public sealed record Baseline(
         var facts = new List<BaselineTypeFact>();
         if (list.ValueKind != JsonValueKind.Array)
         {
-            problems.Add("its \"typeFacts\" is not a list");
+            problems.Add($"its \"{field}\" is not a list");
             return facts;
         }
 
@@ -253,7 +255,7 @@ public sealed record Baseline(
             string? text = StringOf(item, "text");
             if (name is not { Length: > 0 } || text is not { Length: > 0 })
             {
-                problems.Add("a type fact in \"typeFacts\" has no \"name\" and \"text\"");
+                problems.Add($"a type fact in \"{field}\" has no \"name\" and \"text\"");
                 continue;
             }
 

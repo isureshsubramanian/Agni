@@ -203,6 +203,43 @@ internal sealed class ProgramFacts
 
     public CoreFunction? Find(string name) => program.FindFunction(name);
 
+    public string DescribeCall(string caller, string callee)
+    {
+        string name = program.ShownName(callee);
+        if (!callee.StartsWith(CoreCollectionNames.ContainsPrefix, StringComparison.Ordinal))
+        {
+            return name;
+        }
+
+        var pending = new Queue<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal) { caller };
+        pending.Enqueue(caller);
+        while (pending.TryDequeue(out string? next))
+        {
+            if (Find(next) is not { } function)
+            {
+                continue;
+            }
+
+            foreach (CoreCall call in CoreWalk.Expressions(function.Body).OfType<CoreCall>())
+            {
+                if (string.Equals(call.Function, callee, StringComparison.Ordinal) && call.Span.Length > 0)
+                {
+                    string source = program.Source.Text[call.Span.Start..call.Span.End];
+                    return "'" + string.Join(" ", source.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+                        + "' at " + Verifier.Where(program, call.Span);
+                }
+
+                if (seen.Add(call.Function))
+                {
+                    pending.Enqueue(call.Function);
+                }
+            }
+        }
+
+        return name;
+    }
+
     public bool CallsItselfThroughOthers(string function)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);

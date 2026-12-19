@@ -32,10 +32,11 @@ public static class StructuredEdit
 
     private sealed record Owner(SyntaxNode Function, SyntaxNode Node, string Label, bool IsLoop, bool IsLemma);
 
-    public static EditResult Apply(SyntaxTree tree, EditInstruction instruction)
+    public static EditResult Apply(SyntaxTree tree, EditInstruction instruction, Func<SyntaxNode, TextSpan?> bindingOf)
     {
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(instruction);
+        ArgumentNullException.ThrowIfNull(bindingOf);
         FormatResult before = Formatter.FormatWithReason(tree);
         if (!before.IsFormatted)
         {
@@ -58,7 +59,7 @@ public static class StructuredEdit
                 EditKind.ReplaceBody => ReplaceBody(tree, instruction),
                 EditKind.InsertFunction => Insert(tree, instruction, lemma: false),
                 EditKind.InsertLemma => Insert(tree, instruction, lemma: true),
-                EditKind.RenameLocal => Rename(tree, instruction),
+                EditKind.RenameLocal => Rename(tree, instruction, bindingOf),
                 _ => throw new ArgumentOutOfRangeException(nameof(instruction)),
             };
         }
@@ -90,7 +91,7 @@ public static class StructuredEdit
     private static EditResult AddLine(SyntaxTree tree, EditInstruction instruction)
     {
         Owner owner = FindOwner(tree, instruction);
-        string line = CheckLineText(instruction.Text!, owner);
+        string line = CheckLineText(instruction.Text!, owner).ReplaceLineEndings(NewLineOf(tree.File.Text));
         int rank = Rank(FirstKind(line), owner.IsLoop);
         IReadOnlyList<SyntaxNode> lines = Lines(owner.Node);
         SyntaxElement anchor = lines.LastOrDefault(l => Rank(l.FirstToken.Kind, owner.IsLoop) <= rank)
@@ -101,8 +102,10 @@ public static class StructuredEdit
         Change change = InsertAtLineEnd(text, anchor.Span.End, newLine + line, newLine);
         string summary = $"added '{line}' to {owner.Label}";
         bool touches = TouchesPromise(owner, FirstKind(line));
-        string result = Finish(tree, [change], NameSpan(owner.Function));
-        Expect(tree, result, instruction, lines.Count + 1, line, NameSpan(owner.Function));
+        TextSpan target = NameSpan(owner.Function);
+        SyntaxTree edited = Splice(tree, [change]);
+        string result = Finish(edited, target);
+        Expect(edited, instruction, lines.Count + 1, change.Start + newLine.Length, line, target);
         return new EditResult(result, summary, anchor.Span, touches, null);
     }
 
@@ -117,15 +120,22 @@ public static class StructuredEdit
         if (remove)
         {
             Change cut = RemoveWholeLine(text, target.Span);
-            string removed = Finish(tree, [cut], target.Span);
-            Expect(tree, removed, instruction, lines.Count - 1, null, target.Span);
+            SyntaxTree edited = Splice(tree, [cut]);
+            string removed = Finish(edited, target.Span);
+            Expect(edited, instruction, lines.Count - 1, null, null, target.Span);
             return new EditResult(removed, $"removed '{old}' from {owner.Label}", target.Span, touches, null);
         }
 
-        string line = CheckLineText(instruction.Text!, owner);
+        string line = CheckLineText(instruction.Text!, owner).ReplaceLineEndings(NewLineOf(tree.File.Text));
         touches |= TouchesPromise(owner, FirstKind(line));
-        string result = Finish(tree, [new Change(target.Span.Start, target.Span.End, line)], target.Span);
-        Expect(tree, result, instruction, lines.Count, line, target.Span);
+        LexedFile lexed = Lexer.LexWithoutStatementEnds(new SourceFile(tree.File.Path, line));
+        bool endsWithNote = Trivia.Split(line, TextSpan.FromBounds(lexed.Tokens[^2].Span.End, line.Length)).Any(t => t.Kind == TriviaKind.Comment);
+        int suffix = SkipHorizontalSpace(text, target.Span.End);
+        string replacement = endsWithNote && suffix < text.Length && text[suffix] is not ('\r' or '\n')
+            ? line + NewLineOf(text) : line;
+        SyntaxTree changed = Splice(tree, [new Change(target.Span.Start, target.Span.End, replacement)]);
+        string result = Finish(changed, target.Span);
+        Expect(changed, instruction, lines.Count, target.Span.Start, line, target.Span);
         return new EditResult(result, $"replaced '{old}' with '{line}' in {owner.Label}", target.Span, touches, null);
     }
 
@@ -142,8 +152,8 @@ public static class StructuredEdit
         }
 
         string newLine = NewLineOf(tree.File.Text);
-        string result = Finish(tree, [new Change(block.Span.Start, block.Span.End, body.ReplaceLineEndings(newLine))], block.Span);
-        SyntaxTree after = Parser.Parse(new SourceFile(tree.File.Path, result));
+        SyntaxTree after = Splice(tree, [new Change(block.Span.Start, block.Span.End, body.ReplaceLineEndings(newLine))]);
+        string result = Finish(after, block.Span);
         SyntaxNode? landed = Functions(after).FirstOrDefault(f => NameOf(after, f) == NameOf(tree, function))?.ChildNode(SyntaxKind.Block);
         if (landed is null || !TokenTexts(after.TextOf(landed), out _).SequenceEqual(tokens, StringComparer.Ordinal))
         {
@@ -199,8 +209,8 @@ public static class StructuredEdit
             target = new TextSpan(text.Length, 0);
         }
 
-        string result = Finish(tree, [change], target);
-        SyntaxTree landed = Parser.Parse(new SourceFile(tree.File.Path, result));
+        SyntaxTree landed = Splice(tree, [change]);
+        string result = Finish(landed, target);
         SyntaxNode[] same = [.. Functions(landed).Where(f => NameOf(landed, f) == name)];
         if (same.Length != 1 || !TokenTexts(landed.TextOf(same[0]), out _).SequenceEqual(TokenTexts(item, out _), StringComparer.Ordinal))
         {
@@ -210,7 +220,7 @@ public static class StructuredEdit
         return new EditResult(result, $"inserted {what} {name} {place}", target, false, null);
     }
 
-    private static EditResult Rename(SyntaxTree tree, EditInstruction instruction)
+    private static EditResult Rename(SyntaxTree tree, EditInstruction instruction, Func<SyntaxNode, TextSpan?> bindingOf)
     {
         SyntaxNode function = FindFunction(tree, instruction.Function!);
         string from = instruction.Name!;
@@ -256,19 +266,25 @@ public static class StructuredEdit
                 all[0].Span, [.. all.Skip(1).Select(t => (t.Span, "also declared here"))]);
         }
 
-        if (function.DescendantTokens().Any(t => t.Kind == TokenKind.Name && tree.TextOf(t) == to)
+        var argumentLabels = function.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.Argument)
+            .Select(n => new ArgumentSyntax(n).Label).OfType<SyntaxToken>().Select(t => t.Span).ToHashSet();
+        if (function.DescendantTokens().Any(t => t.Kind == TokenKind.Name && tree.TextOf(t) == to && !argumentLabels.Contains(t.Span))
             || Items(tree).Any(n => ItemName(tree, n) == to))
         {
             throw Fail(DoesNotFitCode, $"The name '{to}' is already used in {label} or by an item of the file; choose another name.", declared[0].Span);
         }
 
         var uses = new List<SyntaxToken>(declared);
-        foreach (SyntaxNode node in block.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.NameExpression))
+        foreach (SyntaxNode node in block.DescendantNodesAndSelf())
         {
-            uses.AddRange(node.ChildTokens().Where(t => t.Kind == TokenKind.Name && tree.TextOf(t) == from));
+            if (node.Kind == SyntaxKind.NameExpression && tree.TextOf(node) == from && bindingOf(node) == declared[0].Span)
+            {
+                uses.Add(node.FirstToken);
+            }
         }
 
-        string result = Finish(tree, [.. uses.Select(t => new Change(t.Span.Start, t.Span.End, to))], declared[0].Span);
+        SyntaxTree edited = Splice(tree, [.. uses.Select(t => new Change(t.Span.Start, t.Span.End, to))]);
+        string result = Finish(edited, declared[0].Span);
         string places = uses.Count == 1 ? "1 place" : uses.Count.ToString(CultureInfo.InvariantCulture) + " places";
         return new EditResult(result, $"renamed '{from}' to '{to}' in {label} ({places})", declared[0].Span, false, null);
     }
@@ -368,11 +384,6 @@ public static class StructuredEdit
     {
         string line = text.Trim();
         string allowed = owner.IsLoop ? "'invariant' or 'decreases'" : "'requires', 'ensures' or 'decreases'";
-        if (line.Contains('\n', StringComparison.Ordinal) || line.Contains('\r', StringComparison.Ordinal))
-        {
-            throw Fail(DoesNotFitCode, $"A line for {owner.Label} must be one line of text.", NameSpan(owner.Function));
-        }
-
         List<string> tokens = TokenTexts(line, out bool lexed);
         TokenKind first = FirstKind(line);
         bool fits = owner.IsLoop
@@ -386,9 +397,8 @@ public static class StructuredEdit
         return line;
     }
 
-    private static void Expect(SyntaxTree before, string result, EditInstruction instruction, int count, string? line, TextSpan target)
+    private static void Expect(SyntaxTree after, EditInstruction instruction, int count, int? start, string? line, TextSpan target)
     {
-        SyntaxTree after = Parser.Parse(new SourceFile(before.File.Path, result));
         Owner owner;
         try
         {
@@ -400,14 +410,15 @@ public static class StructuredEdit
         }
 
         IReadOnlyList<SyntaxNode> lines = Lines(owner.Node);
-        bool landed = line is null || lines.Any(l => TokenTexts(after.TextOf(l), out _).SequenceEqual(TokenTexts(line, out _), StringComparer.Ordinal));
+        bool landed = line is null || lines.Any(l => l.Span.Start == start
+            && TokenTexts(after.TextOf(l), out _).SequenceEqual(TokenTexts(line, out _), StringComparer.Ordinal));
         if (lines.Count != count || !landed)
         {
             throw Fail(DoesNotFitCode, $"The text did not land as exactly one line of {owner.Label}, so the edit was not made.", target);
         }
     }
 
-    private static string Finish(SyntaxTree tree, IReadOnlyList<Change> changes, TextSpan target)
+    private static SyntaxTree Splice(SyntaxTree tree, IReadOnlyList<Change> changes)
     {
         var text = new StringBuilder(tree.File.Text);
         foreach (Change change in changes.OrderByDescending(c => c.Start))
@@ -415,7 +426,11 @@ public static class StructuredEdit
             text.Remove(change.Start, change.End - change.Start).Insert(change.Start, change.Replacement);
         }
 
-        SyntaxTree edited = Parser.Parse(new SourceFile(tree.File.Path, text.ToString()));
+        return Parser.Parse(new SourceFile(tree.File.Path, text.ToString()));
+    }
+
+    private static string Finish(SyntaxTree edited, TextSpan target)
+    {
         FormatResult formatted = Formatter.FormatWithReason(edited);
         if (!formatted.IsFormatted)
         {
@@ -431,20 +446,11 @@ public static class StructuredEdit
 
     private static Change InsertAtLineEnd(string text, int position, string insert, string newLine)
     {
-        int at = position;
-        while (at < text.Length && text[at] is ' ' or '\t')
-        {
-            at++;
-        }
+        int at = SkipHorizontalSpace(text, position);
 
         if (at + 1 < text.Length && text[at] == '/' && text[at + 1] == '/')
         {
-            int end = text.IndexOf('\n', at);
-            at = end < 0 ? text.Length : end;
-            if (at > 0 && at <= text.Length && text[at - 1] == '\r')
-            {
-                at--;
-            }
+            at = EndOfLine(text, at);
         }
 
         bool lineEnds = at == text.Length || text[at] is '\n' or '\r';
@@ -459,36 +465,43 @@ public static class StructuredEdit
             start--;
         }
 
-        int end = span.End;
-        while (end < text.Length && text[end] is ' ' or '\t')
-        {
-            end++;
-        }
+        int end = SkipHorizontalSpace(text, span.End);
 
         if (end + 1 < text.Length && text[end] == '/' && text[end + 1] == '/')
         {
-            int lineEnd = text.IndexOf('\n', end);
-            end = lineEnd < 0 ? text.Length : lineEnd;
-            if (end > 0 && text[end - 1] == '\r')
-            {
-                end--;
-            }
+            end = EndOfLine(text, end);
         }
 
-        bool aloneLeft = start == 0 || text[start - 1] == '\n';
+        bool aloneLeft = start == 0 || text[start - 1] is '\n' or '\r';
         bool aloneRight = end == text.Length || text[end] is '\n' or '\r';
         if (!aloneLeft || !aloneRight || start == 0)
         {
-            return new Change(span.Start, span.End, " ");
+            return new Change(span.Start, end, " ");
         }
 
         int from = start - 1;
-        if (from > 0 && text[from - 1] == '\r')
+        if (from > 0 && text[from] == '\n' && text[from - 1] == '\r')
         {
             from--;
         }
 
         return new Change(from, end, string.Empty);
+    }
+
+    private static int SkipHorizontalSpace(string text, int start)
+    {
+        while (start < text.Length && text[start] is ' ' or '\t')
+        {
+            start++;
+        }
+
+        return start;
+    }
+
+    private static int EndOfLine(string text, int start)
+    {
+        int length = text.AsSpan(start).IndexOfAny('\r', '\n');
+        return length < 0 ? text.Length : start + length;
     }
 
     private static SyntaxElement ElementBefore(SyntaxNode owner, SyntaxNode next)

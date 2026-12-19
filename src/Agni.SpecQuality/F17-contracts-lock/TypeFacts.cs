@@ -54,6 +54,32 @@ internal static class TypeFacts
         return walk.Facts;
     }
 
+    public static IReadOnlyList<SheetTypeFact> Declared(SyntaxTree tree, CheckedFile? checkedFile)
+    {
+        if (checkedFile is null)
+        {
+            return [];
+        }
+
+        return [.. checkedFile.RangeTypes.Select(range =>
+        {
+            SyntaxNode[] rules = [.. range.Chain.Select(static c => c.Rule)];
+            return new SheetTypeFact(range.Name, Chain(range), Reading(tree, range, range.Name), range.NameSpan)
+            {
+                Key = Meaning.Key(tree, checkedFile, rules, range.Name + ":" + range.Base.Name),
+                Helpers = Meaning.Helpers(tree, checkedFile, rules),
+            };
+        })];
+    }
+
+    private static string Chain(RangeTypeSymbol range) =>
+        range.Base.Name + string.Concat(range.Chain.Select(static c => " where " + c.RuleText));
+
+    private static string Reading(SyntaxTree tree, RangeTypeSymbol range, string subject) =>
+        range.Chain.Count == 1
+            ? PlainReading.Rule(tree, range.Rule, subject)
+            : string.Join(" and ", range.Chain.Select(c => PlainReading.RuleInChain(tree, c.Rule, subject)));
+
     private sealed class Walk(SyntaxTree tree, CheckedFile file)
     {
         private readonly HashSet<DataTypeSymbol> _records = new(ReferenceEqualityComparer.Instance);
@@ -73,7 +99,7 @@ internal static class TypeFacts
 
             if (type.Range is { } range)
             {
-                Add(range.Name, Chain(range), Reading(range, range.Name), range.NameSpan, range, place);
+                Add(range.Name, Chain(range), Reading(tree, range, range.Name), range.NameSpan, range, place);
                 return;
             }
 
@@ -148,7 +174,7 @@ internal static class TypeFacts
                 return;
             }
 
-            Add(owner + "." + field.Name, range.Name + ": " + Chain(range), owner + ": " + Reading(range, field.Name), field.NameSpan, range, null);
+            Add(owner + "." + field.Name, range.Name + ": " + Chain(range), owner + ": " + Reading(tree, range, field.Name), field.NameSpan, range, null);
         }
 
         private void Add(string name, string text, string reading, Agni.Diagnostics.TextSpan span, RangeTypeSymbol range, string? place)
@@ -172,12 +198,5 @@ internal static class TypeFacts
             }
         }
 
-        private static string Chain(RangeTypeSymbol range) =>
-            range.Base.Name + string.Concat(range.Chain.Select(static c => " where " + c.RuleText));
-
-        private string Reading(RangeTypeSymbol range, string subject) =>
-            range.Chain.Count == 1
-                ? PlainReading.Rule(tree, range.Rule, subject)
-                : string.Join(" and ", range.Chain.Select(c => PlainReading.RuleInChain(tree, c.Rule, subject)));
     }
 }

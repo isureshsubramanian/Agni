@@ -37,21 +37,26 @@ internal sealed partial class FormatPlanner
 
     private void Walk(SyntaxNode root)
     {
-        var stack = new Stack<(SyntaxElement Element, SyntaxNode? Parent, bool InInline)>();
-        stack.Push((root, null, false));
+        var stack = new Stack<(SyntaxElement Element, SyntaxNode? Parent, bool InInline, int PromiseDepth)>();
+        stack.Push((root, null, false, 0));
         while (stack.Count > 0)
         {
-            (SyntaxElement element, SyntaxNode? parent, bool inInline) = stack.Pop();
+            (SyntaxElement element, SyntaxNode? parent, bool inInline, int promiseDepth) = stack.Pop();
             if (element is SyntaxToken token)
             {
-                AddToken(token);
+                AddToken(token, promiseDepth);
                 continue;
             }
 
             var node = (SyntaxNode)element;
+            if (IsPromise(node))
+            {
+                promiseDepth++;
+            }
+
             if (node.Kind == SyntaxKind.NotYetSupported)
             {
-                AddVerbatim(node);
+                AddVerbatim(node, promiseDepth);
                 continue;
             }
 
@@ -59,12 +64,12 @@ internal sealed partial class FormatPlanner
             bool childInline = inInline || (node.Kind == SyntaxKind.Block && _inlineBlocks.Contains(node.FirstToken.Span.Start));
             for (int i = node.Children.Count - 1; i >= 0; i--)
             {
-                stack.Push((node.Children[i], node, childInline));
+                stack.Push((node.Children[i], node, childInline, promiseDepth));
             }
         }
     }
 
-    private void AddToken(SyntaxToken token)
+    private void AddToken(SyntaxToken token, int promiseDepth)
     {
         if (token.IsMissing || token.IsSynthetic)
         {
@@ -72,10 +77,10 @@ internal sealed partial class FormatPlanner
         }
 
         int start = token.Span.Start;
-        _items.Add(new FormatItem(token.Kind, false, start, token.Span.End, FlagsAt(start), RoleAt(start)));
+        _items.Add(new FormatItem(token.Kind, false, start, token.Span.End, FlagsAt(start), RoleAt(start), promiseDepth));
     }
 
-    private void AddVerbatim(SyntaxNode node)
+    private void AddVerbatim(SyntaxNode node, int promiseDepth)
     {
         SyntaxToken? first = null;
         SyntaxToken? last = null;
@@ -96,7 +101,7 @@ internal sealed partial class FormatPlanner
         }
 
         int start = first.Span.Start;
-        _items.Add(new FormatItem(TokenKind.None, true, start, last.Span.End, FlagsAt(start), ItemRole.None));
+        _items.Add(new FormatItem(TokenKind.None, true, start, last.Span.End, FlagsAt(start), ItemRole.None, promiseDepth));
     }
 
     private ItemFlags FlagsAt(int start) => _flags.TryGetValue(start, out ItemFlags flags) ? flags : ItemFlags.None;

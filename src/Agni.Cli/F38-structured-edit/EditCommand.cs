@@ -28,8 +28,8 @@ internal static class EditCommand
     [
         new("--fn", "<name>", "the function or lemma to change"),
         new("--loop", "<n>", "the loop inside it, counted from 1 in the order loops start"),
-        new("--line", "<n or text>", "the requires, ensures, invariant or decreases line, by number or exact text"),
-        new("--text", "<text>", "the new line, body, function or lemma"),
+        new("--line", "<n or text>", "the requires, ensures, invariant or decreases clause, by number or exact text"),
+        new("--text", "<text>", "one new clause (which may span lines), body, function or lemma"),
         new("--name", "<name>", "with rename-local, the local name to rename"),
         new("--to", "<name>", "with rename-local, the new name"),
         new("--after", "<name>", "with insert-function and insert-lemma, the item to insert after"),
@@ -52,8 +52,8 @@ internal static class EditCommand
 
             text.AppendLine("The JSON form names the instruction in \"edit\" and the rest by the same names: "
                 + "--instruction '{\"edit\":\"add-line\",\"fn\":\"largest\",\"loop\":1,\"text\":\"invariant i >= 1\"}'.");
-            text.Append("A refused instruction leaves the file unchanged and gives 1. An instruction that changes a requires or ensures line "
-                + "of a file with a baseline is refused by the approval lock, as agni check would refuse the same change made by hand.");
+            text.Append("A refused edit leaves the file unchanged and gives 1. The approval lock applies to promises and type rules "
+                + "as it does in agni check. An edit is refused if the baseline cannot be read.");
             return text.ToString();
         }
     }
@@ -93,7 +93,11 @@ internal static class EditCommand
 
         var report = new Report(input.Json, output, error, path, EditInstruction.NameOf(instruction.Kind));
         SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(path, source.Text)), cancellationToken).ConfigureAwait(false);
-        EditResult result = await DeepWork.RunAsync(() => StructuredEdit.Apply(tree, instruction), cancellationToken).ConfigureAwait(false);
+        CheckedFile? original = instruction.Kind == EditKind.RenameLocal
+            ? await ForeignCheck.CheckAsync(tree, TargetProfiles.Default, SingleFileCommands.CompileRoot(), cancellationToken).ConfigureAwait(false)
+            : null;
+        EditResult result = await DeepWork.RunAsync(
+            () => StructuredEdit.Apply(tree, instruction, node => original?.SymbolOf(node)?.NameSpan), cancellationToken).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {
             var location = new SourceLocation(tree.File, problem.Span);
@@ -103,62 +107,50 @@ internal static class EditCommand
         }
 
         string edited = result.Text!;
+        var target = new SourceLocation(tree.File, result.Target);
+        SyntaxTree newTree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(path, edited)), cancellationToken).ConfigureAwait(false);
+        (List<Diagnostic> newErrors, int newProblems) = await ErrorsAsync(newTree, cancellationToken).ConfigureAwait(false);
+        string baseline = Baseline.PathFor(path);
+        string shownBaseline = Path.GetFileName(baseline);
+        if (newErrors.Count > 0 || newProblems > 0)
+        {
+            (List<Diagnostic> oldErrors, int oldProblems) = await ErrorsAsync(tree, cancellationToken).ConfigureAwait(false);
+            bool added = newProblems > oldProblems || AddedErrors(oldErrors, newErrors);
+            if (!added && result.TouchesPromise && newErrors.Count > 0 && ApprovalLock.BaselineMayExist(baseline))
+            {
+                string reason = $"{path} is locked by {shownBaseline} and still has errors, so the approval lock cannot compare its promises; "
+                    + $"the edit ({result.Summary}) changes a requires or ensures line and was refused. Fix the errors first.";
+                return await report.RefusedAsync([new Diagnostic(StructuredEdit.LockedWhileErrorsCode, Severity.Error, reason, target)], reason, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            string list = newErrors.Count == 0 ? "the edited program could not be compiled" : string.Join("; ", newErrors.Select(d =>
+                $"{d.Code} at line {d.Location.Start.Line.ToString(CultureInfo.InvariantCulture)} of the edited file: {d.Message}"));
+            string effect = added ? "add" : "leave";
+            string message = $"The edit ({result.Summary}) would {effect} errors that agni check would report, so it was not made: {list}";
+            return await report.RefusedAsync([new Diagnostic(StructuredEdit.WouldAddErrorsCode, Severity.Error, message, target)], message, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        var after = new SingleFileCommands.SourceInput(path, Utf8NoMark.GetBytes(edited));
+        IReadOnlyList<Diagnostic> locked = await ContractsCommand.LockAsync(after, cancellationToken).ConfigureAwait(false);
+        if (locked.Count > 0)
+        {
+            string context = result.TouchesPromise
+                ? $"touches a promise, and {shownBaseline} locks the promises of {path}"
+                : $"would leave {path} in conflict with {shownBaseline}";
+            string reason = $"The edit ({result.Summary}) {context}, "
+                + "so the approval lock refused it, as agni check would refuse the same change made by hand. "
+                + "Only a person can approve a promise change, with agni contracts --approve.";
+            return await report.RefusedAsync([.. locked], reason, cancellationToken).ConfigureAwait(false);
+        }
+
         if (string.Equals(edited, source.Text, StringComparison.Ordinal) && !source.HasByteOrderMark)
         {
             return await report.DoneAsync("unchanged", result.Summary, string.Empty, written: false, cancellationToken).ConfigureAwait(false);
         }
 
-        var target = new SourceLocation(tree.File, result.Target);
-        (List<Diagnostic> oldErrors, int oldProblems) = await ErrorsAsync(tree, cancellationToken).ConfigureAwait(false);
-        SyntaxTree newTree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(path, edited)), cancellationToken).ConfigureAwait(false);
-        (List<Diagnostic> newErrors, int newProblems) = await ErrorsAsync(newTree, cancellationToken).ConfigureAwait(false);
-        List<Diagnostic> added = Added(oldErrors, newErrors);
-        if (added.Count > 0 || newProblems > oldProblems)
-        {
-            string list = string.Join("; ", added.Select(d =>
-                $"{d.Code} at line {d.Location.Start.Line.ToString(CultureInfo.InvariantCulture)} of the edited file: {d.Message}"));
-            if (list.Length == 0)
-            {
-                list = "the program could no longer be compiled";
-            }
-
-            string message = $"The edit ({result.Summary}) would add errors that agni check would report, so it was not made: {list}";
-            return await report.RefusedAsync([new Diagnostic(StructuredEdit.WouldAddErrorsCode, Severity.Error, message, target)], message, cancellationToken)
-                .ConfigureAwait(false);
-        }
-
-        string baseline = Baseline.PathFor(path);
-        if (File.Exists(baseline))
-        {
-            string shownBaseline = Path.GetFileName(baseline);
-            if (newErrors.Count > 0)
-            {
-                if (result.TouchesPromise)
-                {
-                    string message = $"{path} is locked by {shownBaseline} and still has errors, so the approval lock cannot compare its promises; "
-                        + $"the edit ({result.Summary}) changes a requires or ensures line and was refused. Fix the errors first.";
-                    return await report.RefusedAsync([new Diagnostic(StructuredEdit.LockedWhileErrorsCode, Severity.Error, message, target)], message, cancellationToken)
-                        .ConfigureAwait(false);
-                }
-            }
-            else
-            {
-                IReadOnlyList<Diagnostic> oldLock = await ContractsCommand.LockAsync(source, cancellationToken).ConfigureAwait(false);
-                var after = new SingleFileCommands.SourceInput(path, Utf8NoMark.GetBytes(edited));
-                IReadOnlyList<Diagnostic> newLock = await ContractsCommand.LockAsync(after, cancellationToken).ConfigureAwait(false);
-                List<Diagnostic> locked = Added(oldLock, newLock);
-                if (locked.Count > 0)
-                {
-                    string reason = $"The edit ({result.Summary}) touches a promise, and {shownBaseline} locks the promises of {path}, "
-                        + "so the approval lock refused it, as agni check would refuse the same change made by hand. "
-                        + "Only a person can approve a promise change, with agni contracts --approve.";
-                    Diagnostic[] moved = [.. locked.Select(d => new Diagnostic(d.Code, d.Severity, d.Message, target))];
-                    return await report.RefusedAsync(moved, reason, cancellationToken).ConfigureAwait(false);
-                }
-            }
-        }
-
-        string diff = TextDiff.Unified(path, source.Text, edited);
+        string diff = TextDiff.Unified(path, source.HasByteOrderMark ? "\uFEFF" + source.Text : source.Text, edited);
         if (dryRun)
         {
             return await report.DoneAsync("dry-run", result.Summary, diff, written: false, cancellationToken).ConfigureAwait(false);
@@ -278,69 +270,67 @@ internal static class EditCommand
 
     private static string? ReadJson(string json, Dictionary<string, string> fields, List<string> problems)
     {
-        JsonDocument document;
         try
         {
-            document = JsonDocument.Parse(json);
+            using JsonDocument document = JsonDocument.Parse(Utf8NoMark.GetBytes(json),
+                new JsonDocumentOptions { AllowDuplicateProperties = false });
+            return ReadJsonObject(document.RootElement, fields, problems);
         }
-        catch (JsonException exception)
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException or EncoderFallbackException)
         {
             problems.Add("--instruction needs one JSON object, as in '{\"edit\":\"remove-line\",\"fn\":\"clamp\",\"line\":2}', but it could not be read: " + exception.Message);
             return null;
         }
+    }
 
-        using (document)
+    private static string? ReadJsonObject(JsonElement root, Dictionary<string, string> fields, List<string> problems)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
         {
-            if (document.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                problems.Add("--instruction needs one JSON object, as in '{\"edit\":\"remove-line\",\"fn\":\"clamp\",\"line\":2}'.");
-                return null;
-            }
+            problems.Add("--instruction needs one JSON object, as in '{\"edit\":\"remove-line\",\"fn\":\"clamp\",\"line\":2}'.");
+            return null;
+        }
 
-            string? name = null;
-            foreach (JsonProperty property in document.RootElement.EnumerateObject())
+        string? name = null;
+        foreach (JsonProperty property in root.EnumerateObject())
+        {
+            JsonElement value = property.Value;
+            if (property.Name == "edit")
             {
-                JsonElement value = property.Value;
-                if (property.Name == "edit")
+                if (value.ValueKind == JsonValueKind.String)
                 {
-                    if (value.ValueKind == JsonValueKind.String)
-                    {
-                        name = value.GetString();
-                    }
-                    else
-                    {
-                        problems.Add("\"edit\" must be the instruction name as a text, such as \"add-line\".");
-                    }
-                }
-                else if (!FieldOptions.Contains(property.Name, StringComparer.Ordinal))
-                {
-                    problems.Add($"\"{property.Name}\" is not a field of an edit instruction. The fields are \"edit\", " + string.Join(", ", FieldOptions.Select(f => $"\"{f}\"")) + ".");
-                }
-                else if (fields.ContainsKey(property.Name))
-                {
-                    problems.Add($"\"{property.Name}\" is given twice.");
-                }
-                else if (value.ValueKind == JsonValueKind.String)
-                {
-                    fields[property.Name] = value.GetString() ?? string.Empty;
-                }
-                else if (value.ValueKind == JsonValueKind.Number && property.Name is EditInstruction.LoopField or EditInstruction.LineField)
-                {
-                    fields[property.Name] = value.GetRawText();
+                    name = value.GetString();
                 }
                 else
                 {
-                    problems.Add($"\"{property.Name}\" must be a text" + (property.Name is EditInstruction.LoopField or EditInstruction.LineField ? " or a whole number." : "."));
+                    problems.Add("\"edit\" must be the instruction name as a text, such as \"add-line\".");
                 }
             }
-
-            if (name is null && !problems.Any(p => p.StartsWith("\"edit\"", StringComparison.Ordinal)))
+            else if (!FieldOptions.Contains(property.Name, StringComparer.Ordinal))
             {
-                problems.Add("--instruction needs \"edit\" with the instruction name, such as \"add-line\".");
+                problems.Add($"\"{property.Name}\" is not a field of an edit instruction. The fields are \"edit\", " + string.Join(", ", FieldOptions.Select(f => $"\"{f}\"")) + ".");
             }
-
-            return name;
+            else if (value.ValueKind == JsonValueKind.String)
+            {
+                fields[property.Name] = value.GetString() ?? string.Empty;
+            }
+            else if (value.ValueKind == JsonValueKind.Number && property.Name is EditInstruction.LoopField or EditInstruction.LineField
+                && value.TryGetInt32(out int number) && number >= 1)
+            {
+                fields[property.Name] = value.GetRawText();
+            }
+            else
+            {
+                problems.Add($"\"{property.Name}\" must be a text" + (property.Name is EditInstruction.LoopField or EditInstruction.LineField ? " or a whole number." : "."));
+            }
         }
+
+        if (name is null && !problems.Any(p => p.StartsWith("\"edit\"", StringComparison.Ordinal)))
+        {
+            problems.Add("--instruction needs \"edit\" with the instruction name, such as \"add-line\".");
+        }
+
+        return name;
     }
 
     private static async Task<(List<Diagnostic> Errors, int Problems)> ErrorsAsync(SyntaxTree tree, CancellationToken cancellationToken)
@@ -356,24 +346,21 @@ internal static class EditCommand
         return (errors, problems.Count);
     }
 
-    private static List<Diagnostic> Added(IReadOnlyList<Diagnostic> before, IReadOnlyList<Diagnostic> after)
+    private static bool AddedErrors(IReadOnlyList<Diagnostic> before, IReadOnlyList<Diagnostic> after)
     {
         var remaining = before.GroupBy(Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
-        var added = new List<Diagnostic>();
         foreach (Diagnostic diagnostic in after)
         {
             string key = Key(diagnostic);
-            if (remaining.TryGetValue(key, out int left) && left > 0)
+            if (!remaining.TryGetValue(key, out int left) || left == 0)
             {
-                remaining[key] = left - 1;
+                return true;
             }
-            else
-            {
-                added.Add(diagnostic);
-            }
+
+            remaining[key] = left - 1;
         }
 
-        return added;
+        return false;
     }
 
     private static string Key(Diagnostic diagnostic) => diagnostic.Code + "\n" + diagnostic.Message;

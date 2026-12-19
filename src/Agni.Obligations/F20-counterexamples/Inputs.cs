@@ -9,6 +9,10 @@ public sealed record NumberInput(CoreType Type, string Name) : InputShape(Type);
 
 public sealed record TruthInput(string Name) : InputShape(CoreType.Bool);
 
+public sealed record TextInput(IReadOnlyList<TextEquality> Equalities) : InputShape(CoreType.Text);
+
+public sealed record TextEquality(string Fact, string Literal);
+
 public sealed record DataInput(CoreType Type, CoreDataType Data, Term Tag, IReadOnlyList<IReadOnlyList<InputShape>> Fields) : InputShape(Type);
 
 public sealed record ListInput(CoreType Type, Term List, Term Length, CoreType Element) : InputShape(Type);
@@ -80,6 +84,7 @@ public static class InputShapes
     {
         IntSym { Term.Kind: TermKind.Name } number => new NumberInput(type, number.Term.Text),
         BoolSym { Formula.Kind: Prover.FormulaKind.Name } truth => new TruthInput(truth.Formula.Head),
+        OpaqueSym { Type.Kind: CoreTypeKind.Text } text => new TextInput(text.InputEqualities ??= []),
         DataSym data => new DataInput(
             type,
             data.Type,

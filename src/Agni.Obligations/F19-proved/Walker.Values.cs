@@ -359,7 +359,17 @@ internal sealed partial class Walker
                 return Formula.True;
             default:
                 path.Note(left is OpaqueSym { Type.Kind: CoreTypeKind.List or CoreTypeKind.Map } opaque ? CollectionLimit(opaque.Type) : Limits.DecimalsAndText);
-                return Formula.Name(names.Fresh("p_same"));
+                string fact = names.Fresh("p_same");
+                if (left is OpaqueSym { InputEqualities: { } leftEqualities } && right is OpaqueSym { TextLiteral: { } rightLiteral })
+                {
+                    leftEqualities.Add(new TextEquality(fact, rightLiteral));
+                }
+                else if (right is OpaqueSym { InputEqualities: { } rightEqualities } && left is OpaqueSym { TextLiteral: { } leftLiteral })
+                {
+                    rightEqualities.Add(new TextEquality(fact, leftLiteral));
+                }
+
+                return Formula.Name(fact);
         }
     }
 

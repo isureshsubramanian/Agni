@@ -71,10 +71,21 @@ internal static class LockCliTests
     {
         using CliKit kit = CliKit.Open("f17-broken");
         await CopySampleAsync(kit, "contracts-trust.agni", cancellationToken).ConfigureAwait(false);
-        await kit.WriteAsync("contracts-trust.baseline.json", "{ \"functions\": [", cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "check", "contracts-trust.agni").ConfigureAwait(false);
-        Check.Equal(1, result.ExitCode, "refused");
-        Check.Contains("contracts-trust.agni:1:1: error AGNI3046: The baseline contracts-trust.baseline.json cannot be used: it is not valid JSON", result.Error);
+        string path = Path.Combine(kit.Folder, "contracts-trust.agni");
+        byte[] before = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+        foreach (string baseline in new[] { "{ \"functions\": [", """{"sheetVersion":1,"functions":[{"name":"\uD800"}],"assumptionCount":0}""" })
+        {
+            await kit.WriteAsync("contracts-trust.baseline.json", baseline, cancellationToken).ConfigureAwait(false);
+            ProcessResult result = await kit.AgniAsync(cancellationToken, "check", "contracts-trust.agni").ConfigureAwait(false);
+            Check.Equal(1, result.ExitCode, "refused");
+            Check.Contains("contracts-trust.agni:1:1: error AGNI3046: The baseline contracts-trust.baseline.json cannot be used: it is not valid JSON", result.Error);
+            ProcessResult edit = await kit.AgniAsync(cancellationToken, "edit", "contracts-trust.agni",
+                "replace-line", "--fn", "larger_size", "--line", "2", "--text", "ensures result >= 1").ConfigureAwait(false);
+            Check.Equal(1, edit.ExitCode, "edit refused");
+            Check.Equal(result.Error.Split('\n')[0], edit.Error.Split('\n')[0], "the same lock diagnostic");
+            byte[] after = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+            Check.True(before.AsSpan().SequenceEqual(after), "the source bytes are unchanged");
+        }
         ProcessResult sheet = await kit.AgniAsync(cancellationToken, "contracts", "contracts-trust.agni").ConfigureAwait(false);
         Check.Equal(0, sheet.ExitCode, "the sheet itself is still listed, so a person can approve it");
     }

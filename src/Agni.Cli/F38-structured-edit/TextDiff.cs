@@ -48,7 +48,17 @@ internal static class TextDiff
             text.Append(CultureInfo.InvariantCulture, $"@@ -{Range(oldStart, oldCount)} +{Range(newStart, newCount)} @@\n");
             for (int i = start; i < end; i++)
             {
-                text.Append(script[i].Mark).Append(script[i].Line).Append('\n');
+                (char mark, string line) = script[i];
+                text.Append(mark).Append(line);
+                if (!line.EndsWith('\n'))
+                {
+                    text.Append('\n').Append(line.EndsWith('\r') ? "\\ CR line ending\n" : "\\ No newline at end of file\n");
+                }
+
+                if (line.StartsWith('\uFEFF'))
+                {
+                    text.Append("\\ UTF-8 byte order mark\n");
+                }
             }
 
             index = end;
@@ -82,13 +92,30 @@ internal static class TextDiff
 
     private static string[] Lines(string text)
     {
-        string flat = text.ReplaceLineEndings("\n");
-        if (flat.EndsWith('\n'))
+        var lines = new List<string>();
+        int start = 0;
+        for (int i = 0; i < text.Length; i++)
         {
-            flat = flat[..^1];
+            if (text[i] is not ('\n' or '\r'))
+            {
+                continue;
+            }
+
+            if (text[i] == '\r' && i + 1 < text.Length && text[i + 1] == '\n')
+            {
+                i++;
+            }
+
+            lines.Add(text[start..(i + 1)]);
+            start = i + 1;
         }
 
-        return flat.Length == 0 ? [] : flat.Split('\n');
+        if (start < text.Length)
+        {
+            lines.Add(text[start..]);
+        }
+
+        return [.. lines];
     }
 
     private static List<(char Mark, string Line)> Script(string[] a, string[] b)

@@ -6,12 +6,29 @@ namespace Agni.Lock;
 
 public static class ApprovalLock
 {
+    public static bool BaselineMayExist(string path)
+    {
+        try
+        {
+            _ = File.GetAttributes(path);
+            return true;
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
     public static async Task<IReadOnlyList<Diagnostic>> CheckAsync(ContractSheet sheet, SourceFile file, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentNullException.ThrowIfNull(file);
         string path = Baseline.PathFor(file.Path);
-        if (!File.Exists(path))
+        if (!BaselineMayExist(path))
         {
             return [];
         }
@@ -129,33 +146,10 @@ public static class ApprovalLock
                 continue;
             }
 
-            if (!SameFact(before, fact))
-            {
-                diagnostics.Add(new Diagnostic(
-                    DiagnosticCodes.PromiseChangedSinceApproval.Code,
-                    Severity.Error,
-                    $"The type rule of {fact.Name} changed since a person approved it: it was '{before.Text}' and is now '{fact.Text}'. The new rule decides which values the functions that use it accept, so a person must approve it.",
-                    location));
-            }
-
+            CompareTypeRule(fact, before, location, diagnostics);
             if (fact.Key is null)
             {
                 continue;
-            }
-
-            foreach ((string helper, bool isNew) in HelperChanges(fact.Helpers, before.Helpers))
-            {
-                diagnostics.Add(isNew
-                    ? new Diagnostic(
-                        DiagnosticCodes.PromiseNotApproved.Code,
-                        Severity.Error,
-                        $"The type rule of {fact.Name} calls {helper}, whose code is not approved yet. A person must approve it.",
-                        location)
-                    : new Diagnostic(
-                        DiagnosticCodes.PromiseChangedSinceApproval.Code,
-                        Severity.Error,
-                        $"The type rule of {fact.Name} calls {helper}, which changed since a person approved the rule. The rule may now accept other values, so a person must approve it.",
-                        location));
             }
 
             IReadOnlyList<string> approvedUses = before.Uses ?? [];
@@ -178,6 +172,25 @@ public static class ApprovalLock
             }
         }
 
+        var declared = (baseline.DeclaredTypeRules ?? []).ToDictionary(f => f.Name, StringComparer.Ordinal);
+        foreach (SheetTypeFact fact in sheet.RulesOutsideTypeFacts())
+        {
+            if (declared.TryGetValue(fact.Name, out BaselineTypeFact? before))
+            {
+                CompareTypeRule(fact, before, new SourceLocation(file, fact.Span), diagnostics);
+            }
+        }
+
+        HashSet<string> live = sheet.DeclaredTypeRules.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (BaselineTypeFact removed in declared.Values.Where(f => !live.Contains(f.Name) && !approved.ContainsKey(f.Name)))
+        {
+            diagnostics.Add(new Diagnostic(
+                DiagnosticCodes.PromiseRemovedSinceApproval.Code,
+                Severity.Error,
+                $"The approved type rule of {removed.Name} ('{removed.Text}') is gone, because its declaration was removed.",
+                Start(file)));
+        }
+
         foreach (BaselineTypeFact removed in approvedFacts.Where(f => approved.ContainsKey(f.Name)))
         {
             diagnostics.Add(new Diagnostic(
@@ -185,6 +198,38 @@ public static class ApprovalLock
                 Severity.Error,
                 $"The approved type rule of {removed.Name} ('{removed.Text}') is gone, because no function on the sheet uses it any more. A person must approve its removal.",
                 Start(file)));
+        }
+    }
+
+    private static void CompareTypeRule(SheetTypeFact fact, BaselineTypeFact before, SourceLocation location, List<Diagnostic> diagnostics)
+    {
+        if (!SameFact(before, fact))
+        {
+            diagnostics.Add(new Diagnostic(
+                DiagnosticCodes.PromiseChangedSinceApproval.Code,
+                Severity.Error,
+                $"The type rule of {fact.Name} changed since a person approved it: it was '{before.Text}' and is now '{fact.Text}'. The new rule decides which values the functions that use it accept, so a person must approve it.",
+                location));
+        }
+
+        if (fact.Key is null || before.Key is null)
+        {
+            return;
+        }
+
+        foreach ((string helper, bool isNew) in HelperChanges(fact.Helpers, before.Helpers))
+        {
+            diagnostics.Add(isNew
+                ? new Diagnostic(
+                    DiagnosticCodes.PromiseNotApproved.Code,
+                    Severity.Error,
+                    $"The type rule of {fact.Name} calls {helper}, whose code is not approved yet. A person must approve it.",
+                    location)
+                : new Diagnostic(
+                    DiagnosticCodes.PromiseChangedSinceApproval.Code,
+                    Severity.Error,
+                    $"The type rule of {fact.Name} calls {helper}, which changed since a person approved the rule. The rule may now accept other values, so a person must approve it.",
+                    location));
         }
     }
 

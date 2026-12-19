@@ -67,6 +67,10 @@ internal sealed class OpaqueSym : Sym
 
     public CoreType Type { get; }
 
+    public string? TextLiteral { get; init; }
+
+    public List<TextEquality>? InputEqualities { get; set; }
+
     public override string Key => "o" + Id.ToString(CultureInfo.InvariantCulture);
 }
 

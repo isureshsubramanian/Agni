@@ -150,8 +150,24 @@ public static class SheetOutput
         }
 
         writer.WriteEndArray();
-        writer.WriteStartArray("typeFacts");
-        foreach (SheetTypeFact fact in sheet.TypeFacts)
+        WriteTypeFacts(writer, "typeFacts", sheet.TypeFacts, true);
+        if (sheet.DeclaredTypeRules.Count > 0)
+        {
+            WriteTypeFacts(writer, "declaredTypeRules", sheet.DeclaredTypeRules, false);
+        }
+
+        if (sheet.ProofHoles > 0)
+        {
+            writer.WriteNumber("proofHoles", sheet.ProofHoles);
+        }
+
+        writer.WriteNumber("assumptionCount", sheet.AssumptionCount);
+    }
+
+    private static void WriteTypeFacts(Utf8JsonWriter writer, string field, IReadOnlyList<SheetTypeFact> facts, bool withUses)
+    {
+        writer.WriteStartArray(field);
+        foreach (SheetTypeFact fact in facts)
         {
             writer.WriteStartObject();
             writer.WriteString("name", fact.Name);
@@ -161,25 +177,22 @@ public static class SheetOutput
             {
                 writer.WriteString("key", key);
                 Helpers(writer, fact.Helpers);
-                writer.WriteStartArray("uses");
-                foreach (string use in fact.Uses)
+                if (withUses)
                 {
-                    writer.WriteStringValue(use);
-                }
+                    writer.WriteStartArray("uses");
+                    foreach (string use in fact.Uses)
+                    {
+                        writer.WriteStringValue(use);
+                    }
 
-                writer.WriteEndArray();
+                    writer.WriteEndArray();
+                }
             }
 
             writer.WriteEndObject();
         }
 
         writer.WriteEndArray();
-        if (sheet.ProofHoles > 0)
-        {
-            writer.WriteNumber("proofHoles", sheet.ProofHoles);
-        }
-
-        writer.WriteNumber("assumptionCount", sheet.AssumptionCount);
     }
 
     private static void Helpers(Utf8JsonWriter writer, IReadOnlyList<SheetHelper> helpers)

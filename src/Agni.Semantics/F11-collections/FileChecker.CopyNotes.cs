@@ -16,10 +16,257 @@ internal sealed partial class FileChecker
             Collect(node, parents, events);
         }
 
-        foreach (CopyEvent change in events.Where(e => e.Kind == CopyEventKind.Change))
+        var changedPlaces = new HashSet<SyntaxNode>(
+            events.Where(static e => e.Kind == CopyEventKind.Change && e.Place is not null).Select(static e => e.Place!),
+            ReferenceEqualityComparer.Instance);
+        var byNode = new Dictionary<SyntaxNode, CopyEvent>(ReferenceEqualityComparer.Instance);
+        foreach (CopyEvent change in events.Where(e => e.Kind != CopyEventKind.Share || !changedPlaces.Contains(e.Node)))
         {
-            NoteCopy(change, events, parents);
+            byNode.Add(change.Node, change);
         }
+
+        FollowCopies(body, [], byNode, loop: null, report: true);
+    }
+
+    private bool FollowCopies(
+        SyntaxNode node, Dictionary<Symbol, CopyEvent> shared, Dictionary<SyntaxNode, CopyEvent> events, CopyLoop? loop, bool report)
+    {
+        switch (node.Kind)
+        {
+            case SyntaxKind.IfExpression:
+            {
+                SyntaxNode[] parts = [.. node.ChildNodes()];
+                if (parts.Length < 2 || !FollowCopies(parts[0], shared, events, loop, report))
+                {
+                    return false;
+                }
+
+                var joined = new Dictionary<Symbol, CopyEvent>();
+                bool fallsThrough = CopyBranch(parts[1], shared, joined, events, loop, report);
+                foreach (SyntaxNode clause in parts.Skip(2))
+                {
+                    if (clause.Kind == SyntaxKind.ElseIfClause && TreeReader.FirstExpression(clause) is { } condition
+                        && !FollowCopies(condition, shared, events, loop, report))
+                    {
+                        return FinishCopies(shared, joined, fallsThrough);
+                    }
+
+                    if (clause.ChildNode(SyntaxKind.Block) is { } block)
+                    {
+                        fallsThrough |= CopyBranch(block, shared, joined, events, loop, report);
+                    }
+
+                    if (clause.Kind == SyntaxKind.ElseClause)
+                    {
+                        return FinishCopies(shared, joined, fallsThrough);
+                    }
+                }
+
+                JoinCopies(joined, shared);
+                return FinishCopies(shared, joined, true);
+            }
+
+            case SyntaxKind.MatchBody:
+            {
+                var joined = new Dictionary<Symbol, CopyEvent>();
+                bool fallsThrough = false;
+                foreach (SyntaxNode arm in node.ChildNodes().Where(static child => child.Kind == SyntaxKind.MatchArm))
+                {
+                    fallsThrough |= CopyBranch(arm, shared, joined, events, loop, report);
+                }
+
+                return FinishCopies(shared, joined, fallsThrough);
+            }
+
+            case SyntaxKind.ForStatement or SyntaxKind.WhileStatement when node.ChildNode(SyntaxKind.Block) is { } body:
+                FollowCopyLoop(node, body, shared, events, report);
+                return true;
+            case SyntaxKind.BreakStatement when loop is not null:
+                JoinCopies(loop.Exits, shared);
+                return false;
+            case SyntaxKind.ContinueStatement when loop is not null:
+                JoinCopies(loop.Back, shared);
+                return false;
+            case SyntaxKind.FunctionExpression:
+                foreach (SyntaxNode child in node.DescendantNodesAndSelf())
+                {
+                    if (events.GetValueOrDefault(child) is { Kind: CopyEventKind.Share, Symbol: { } symbol } capture
+                        && _captures.TryGetValue(node, out IReadOnlyList<Symbol>? captures) && captures.Contains(symbol))
+                    {
+                        shared[symbol] = capture;
+                    }
+                }
+
+                if (report && node.ChildNode(SyntaxKind.Block) is { } functionBody)
+                {
+                    FollowCopies(functionBody, new Dictionary<Symbol, CopyEvent>(shared), events, loop: null, report: true);
+                }
+
+                return true;
+            case SyntaxKind.BinaryExpression when new BinarySyntax(node).Operator.Kind is TokenKind.AndKeyword or TokenKind.OrKeyword:
+            {
+                SyntaxNode[] operands = [.. TreeReader.Expressions(node)];
+                if (operands.Length == 2)
+                {
+                    if (!FollowCopies(operands[0], shared, events, loop, report))
+                    {
+                        return false;
+                    }
+
+                    var right = new Dictionary<Symbol, CopyEvent>(shared);
+                    if (FollowCopies(operands[1], right, events, loop, report))
+                    {
+                        JoinCopies(shared, right);
+                    }
+                }
+
+                return true;
+            }
+
+            default:
+                break;
+        }
+
+        foreach (SyntaxNode child in node.ChildNodes())
+        {
+            if (!FollowCopies(child, shared, events, loop, report))
+            {
+                return false;
+            }
+        }
+
+        if (events.TryGetValue(node, out CopyEvent? change))
+        {
+            ApplyCopyEvent(change, shared, report);
+        }
+
+        return node.Kind != SyntaxKind.ReturnStatement;
+    }
+
+    private bool CopyBranch(SyntaxNode branch, Dictionary<Symbol, CopyEvent> input, Dictionary<Symbol, CopyEvent> joined,
+        Dictionary<SyntaxNode, CopyEvent> events, CopyLoop? loop, bool report)
+    {
+        var state = new Dictionary<Symbol, CopyEvent>(input);
+        bool fallsThrough = FollowCopies(branch, state, events, loop, report);
+        if (fallsThrough)
+        {
+            JoinCopies(joined, state);
+        }
+
+        return fallsThrough;
+    }
+
+    private void FollowCopyLoop(SyntaxNode node, SyntaxNode body, Dictionary<Symbol, CopyEvent> shared,
+        Dictionary<SyntaxNode, CopyEvent> events, bool report)
+    {
+        if (node.Kind == SyntaxKind.ForStatement && TreeReader.FirstExpression(node) is { } source)
+        {
+            FollowCopies(source, shared, events, loop: null, report);
+        }
+
+        var header = new Dictionary<Symbol, CopyEvent>(shared);
+        CopyLoop pass;
+        do
+        {
+            pass = CopyIteration(reportNotes: false);
+        }
+        while (JoinCopies(header, pass.Back));
+
+        if (report)
+        {
+            pass = CopyIteration(reportNotes: true);
+        }
+
+        FinishCopies(shared, pass.Exits, true);
+
+        CopyLoop CopyIteration(bool reportNotes)
+        {
+            var state = new Dictionary<Symbol, CopyEvent>(header);
+            var iteration = new CopyLoop();
+            foreach (SyntaxNode child in node.ChildNodes())
+            {
+                if (ReferenceEquals(child, body))
+                {
+                    break;
+                }
+
+                if (node.Kind == SyntaxKind.ForStatement && child.Kind != SyntaxKind.LoopPromise)
+                {
+                    continue;
+                }
+
+                FollowCopies(child, state, events, iteration, reportNotes);
+            }
+
+            JoinCopies(iteration.Exits, state);
+            if (FollowCopies(body, state, events, iteration, reportNotes))
+            {
+                JoinCopies(iteration.Back, state);
+            }
+
+            return iteration;
+        }
+    }
+
+    private static bool FinishCopies(Dictionary<Symbol, CopyEvent> state, Dictionary<Symbol, CopyEvent> joined, bool fallsThrough)
+    {
+        state.Clear();
+        JoinCopies(state, joined);
+        return fallsThrough;
+    }
+
+    private static bool JoinCopies(Dictionary<Symbol, CopyEvent> state, Dictionary<Symbol, CopyEvent> incoming)
+    {
+        bool changed = false;
+        foreach ((Symbol symbol, CopyEvent origin) in incoming)
+        {
+            if (!state.TryGetValue(symbol, out CopyEvent? prior) || origin.Node.Span.Start > prior.Node.Span.Start)
+            {
+                state[symbol] = origin;
+                changed = true;
+            }
+        }
+
+        return changed;
+    }
+
+    private void ApplyCopyEvent(CopyEvent change, Dictionary<Symbol, CopyEvent> shared, bool report)
+    {
+        if (change.Symbol is not { } symbol)
+        {
+            if (report)
+            {
+                NoteCopy(change, null);
+            }
+
+            return;
+        }
+
+        switch (change.Kind)
+        {
+            case CopyEventKind.Alias or CopyEventKind.Share:
+                shared[symbol] = change;
+                break;
+            case CopyEventKind.Fresh:
+                shared.Remove(symbol);
+                break;
+            case CopyEventKind.Change:
+                if (shared.Remove(symbol, out CopyEvent? origin) && report)
+                {
+                    NoteCopy(change, origin);
+                }
+
+                break;
+            default:
+                break;
+        }
+    }
+
+    private sealed class CopyLoop
+    {
+        public Dictionary<Symbol, CopyEvent> Back { get; } = [];
+
+        public Dictionary<Symbol, CopyEvent> Exits { get; } = [];
     }
 
     private static void Walk(SyntaxNode node, Dictionary<SyntaxNode, SyntaxNode> parents, List<SyntaxNode> order)
@@ -208,65 +455,30 @@ internal sealed partial class FileChecker
             || CollectionTypes.HoldsTypeParameter(function.Parameters[index].Type);
     }
 
-    private void NoteCopy(CopyEvent change, List<CopyEvent> events, Dictionary<SyntaxNode, SyntaxNode> parents)
+    private void NoteCopy(CopyEvent change, CopyEvent? origin)
     {
         SyntaxNode place = change.Place!;
         AgniType type = _types.GetValueOrDefault(place) ?? AgniType.Error;
         string what = type.Kind == TypeKind.Map ? "map" : "list";
         string name = TextOf(place);
-        if (change.Symbol is null)
-        {
-            if (place.Kind == SyntaxKind.FieldAccessExpression)
-            {
-                Note(change.Node.Span, $"This line copies the {what} '{name}': a {what} kept inside a record is copied before it is changed, because the record may be shared.", []);
-            }
-
-            return;
-        }
-
-        int at = change.Node.Span.Start;
-        CopyEvent? start = events.LastOrDefault(e => e.Kind is CopyEventKind.Fresh or CopyEventKind.Alias
-            && ReferenceEquals(e.Symbol, change.Symbol) && e.Node.Span.Start < at);
-        if (start is { Kind: CopyEventKind.Alias })
+        if (origin is { Kind: CopyEventKind.Alias })
         {
             Note(
                 change.Node.Span,
-                $"This line copies the {what} '{name}': '{name}' was made on line {LineOf(start.Node)} from a {what} that is kept elsewhere too, and changing one must not change the other.",
-                [Related(start.Node.Span, $"'{name}' shares a {what} here")]);
-            return;
+                $"This line copies the {what} '{name}': '{name}' was made on line {LineOf(origin.Node)} from a {what} that is kept elsewhere too, and changing one must not change the other.",
+                [Related(origin.Node.Span, $"'{name}' shares a {what} here")]);
         }
-
-        int from = start?.Node.Span.Start ?? 0;
-        CopyEvent? shared = events.LastOrDefault(e => e.Kind == CopyEventKind.Share && ReferenceEquals(e.Symbol, change.Symbol)
-            && e.Node.Span.Start > from && e.Node.Span.Start < at);
-        if (shared is null && InnermostLoop(change.Node, parents) is { } loop && (start is null || start.Node.Span.Start < loop.Span.Start))
+        else if (origin is not null)
         {
-            shared = events.FirstOrDefault(e => e.Kind == CopyEventKind.Share && ReferenceEquals(e.Symbol, change.Symbol)
-                && e.Node.Span.Start >= loop.Span.Start && e.Node.Span.End <= loop.Span.End);
+            Note(
+                change.Node.Span,
+                $"This line copies the {what} '{name}': it was shared on line {LineOf(origin.Node)}, and a {what} behaves as a value, so changing it here first copies it and leaves the other holder unchanged.",
+                [Related(origin.Node.Span, $"'{name}' is shared here")]);
         }
-
-        if (shared is null)
+        else if (place.Kind == SyntaxKind.FieldAccessExpression)
         {
-            return;
+            Note(change.Node.Span, $"This line copies the {what} '{name}': a {what} kept inside a record is copied before it is changed, because the record may be shared.", []);
         }
-
-        Note(
-            change.Node.Span,
-            $"This line copies the {what} '{name}': it was shared on line {LineOf(shared.Node)}, and a {what} behaves as a value, so changing it here first copies it and leaves the other holder unchanged.",
-            [Related(shared.Node.Span, $"'{name}' is shared here")]);
-    }
-
-    private static SyntaxNode? InnermostLoop(SyntaxNode node, Dictionary<SyntaxNode, SyntaxNode> parents)
-    {
-        for (SyntaxNode? current = parents.GetValueOrDefault(node); current is not null; current = parents.GetValueOrDefault(current))
-        {
-            if (current.Kind is SyntaxKind.ForStatement or SyntaxKind.WhileStatement)
-            {
-                return current;
-            }
-        }
-
-        return null;
     }
 
     private int LineOf(SyntaxNode node) => Location(node.Span).Start.Line;

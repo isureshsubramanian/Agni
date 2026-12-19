@@ -61,6 +61,11 @@ public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> 
     public string ShownName(string function)
     {
         ArgumentNullException.ThrowIfNull(function);
+        if (function.StartsWith(CoreCollectionNames.ContainsPrefix, StringComparison.Ordinal))
+        {
+            return "List<" + function[CoreCollectionNames.ContainsPrefix.Length..] + ">.contains";
+        }
+
         if (function.StartsWith(LiftedFunctions.Prefix, StringComparison.Ordinal))
         {
             return FindFunction(function) is { } lifted

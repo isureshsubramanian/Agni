@@ -276,7 +276,7 @@ public static class Verifier
                     : Requires(program, function, promise, results, crowded.Any(c => facts.Calls(c, function.Name)) || crowdedTests.Any(t => TestCalls(program, t, function.Name)), notVisited);
                 if ((verdict.Proved || string.Equals(verdict.Reason, Limits.MayNotFinishValue, StringComparison.Ordinal)) && promise.Kind == CorePromiseKind.Ensures && facts.MayNotFinish(function.Name, f => Finishes(program, facts, summaries, f, results)) is { } endless)
                 {
-                    verdict = verdict with { Proved = false, Reason = Limits.CalleeMayNotFinish + " (" + program.ShownName(endless) + ")" };
+                    verdict = verdict with { Proved = false, Reason = Limits.CalleeMayNotFinish + " (" + facts.DescribeCall(function.Name, endless) + ")" };
                 }
                 else if (verdict.Proved && promise.Kind == CorePromiseKind.Requires && notVisited)
                 {
@@ -406,7 +406,7 @@ public static class Verifier
         var index = new Dictionary<CorePrimitive, int>(ReferenceEqualityComparer.Instance);
         foreach (ObligationResult result in results)
         {
-            if (result.Obligation.Operation is not { } operation)
+            if (result.Obligation.Operation is not { Span.Length: > 0 } operation)
             {
                 continue;
             }

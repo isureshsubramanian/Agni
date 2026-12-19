@@ -1092,8 +1092,8 @@ public static class DiagnosticCodes
     public static readonly DiagnosticCodeInfo EditWouldAddErrors = new(
         "AGNI3383",
         "The edit would add errors",
-        "After the edit, 'agni check' would report errors that the file does not have now, so the edit was refused and "
-        + "the file was not changed. The message lists the new errors. Change the instruction, or first add what it "
+        "After the edit, 'agni check' would still report errors, or would report new ones, so the edit was refused and "
+        + "the file was not changed. The message lists the errors. Change the instruction, or first add what it "
         + "needs (for example a helper function it calls).");
 
     public static readonly DiagnosticCodeInfo EditFileDoesNotParse = new(

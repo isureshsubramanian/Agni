@@ -292,7 +292,7 @@ internal static class ContractsCommand
     public static async Task<IReadOnlyList<Diagnostic>> LockAsync(SingleFileCommands.SourceInput source, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(source);
-        if (!File.Exists(Baseline.PathFor(source.Path)))
+        if (!ApprovalLock.BaselineMayExist(Baseline.PathFor(source.Path)))
         {
             return [];
         }

@@ -71,6 +71,18 @@ internal sealed partial class Replay
                         return field;
                     }
 
+                    if (fieldShape is not null && data.Type.Kind == CoreTypeKind.Record && data.Fields[index][i] is NumberInput
+                        && !await MeetsAsync(value, fieldShape, cancellationToken).ConfigureAwait(false))
+                    {
+                        choice.Used = true;
+                        if (await FillAsync(data.Fields[index][i].Type, fieldShape, 0, choice, cancellationToken).ConfigureAwait(false) is not { } filled)
+                        {
+                            return MadeInput.Unknown;
+                        }
+
+                        value = filled;
+                    }
+
                     fields.Add(value);
                 }
 
@@ -89,9 +101,71 @@ internal sealed partial class Replay
                 return items is null ? MadeInput.Cannot(problem ?? "the set could not be built") : MadeInput.Of(ValueMaker.OfSet(set.Type, items));
             }
 
+            case TextInput text:
+                return await MakeTextAsync(text, range, candidate, choice, cancellationToken).ConfigureAwait(false);
+
+            case OtherInput { Type.Kind: CoreTypeKind.Record }:
+                choice.Used = true;
+                return await FillAsync(shape.Type, range, 0, choice, cancellationToken).ConfigureAwait(false) is { } record
+                    ? MadeInput.Of(record) : MadeInput.Unknown;
+
             default:
                 return MadeInput.Unknown;
         }
+    }
+
+    private async Task<MadeInput> MakeTextAsync(TextInput text, CoreRangeShape? range, Candidate candidate, FillChoice choice, CancellationToken cancellationToken)
+    {
+        choice.Used = true;
+        var excluded = new HashSet<string>(StringComparer.Ordinal);
+        string? selected = null;
+        foreach (TextEquality equality in text.Equalities)
+        {
+            if (candidate.Truths.TryGetValue(equality.Fact, out bool same))
+            {
+                if (same)
+                {
+                    if (selected is not null && !string.Equals(selected, equality.Literal, StringComparison.Ordinal))
+                    {
+                        return MadeInput.Unknown;
+                    }
+
+                    selected = equality.Literal;
+                }
+                else
+                {
+                    excluded.Add(equality.Literal);
+                }
+            }
+        }
+
+        if (selected is not null)
+        {
+            Generated value = ValueMaker.OfText(selected);
+            return !excluded.Contains(selected) && await MeetsAsync(value, range, cancellationToken).ConfigureAwait(false)
+                ? MadeInput.Of(value) : MadeInput.Unknown;
+        }
+
+        if (await FillAsync(CoreType.Text, range, 0, choice, cancellationToken).ConfigureAwait(false) is { Value: string filled } preferred
+            && !excluded.Contains(filled))
+        {
+            return MadeInput.Of(preferred);
+        }
+
+        for (int k = 0; k < MostFillTries; k++)
+        {
+            string word = LetterWord(k);
+            if (!excluded.Contains(word))
+            {
+                Generated value = ValueMaker.OfText(word);
+                if (await MeetsAsync(value, range, cancellationToken).ConfigureAwait(false))
+                {
+                    return MadeInput.Of(value);
+                }
+            }
+        }
+
+        return MadeInput.Unknown;
     }
 
     private async Task<(IReadOnlyList<Generated>? Items, string? Problem)> ItemsAsync(

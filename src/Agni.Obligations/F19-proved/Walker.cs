@@ -596,6 +596,6 @@ internal sealed partial class Walker
             opaqueConstants.Add(key, id);
         }
 
-        return new OpaqueSym(id, type);
+        return new OpaqueSym(id, type) { TextLiteral = value as string };
     }
 }
