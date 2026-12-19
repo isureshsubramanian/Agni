@@ -248,14 +248,57 @@ fn insertion_sort(values: List<Int>) -> List<Int>
 - Inside a lemma, a record or choice input already keeps the range rules of its fields (to 4 levels), as a normal function input does; each lemma call must show them.
 - Proof code uses a function's promise only when its own inner checks and those of every function it calls, directly or through others, are Proved. A Result `.unwrap()` blocks this unless its error path is Proved unreachable.
 - Any run Agni makes (a prover case, `main()`, a test) that stops at an unproved loop invariant marks the invariant Broken with the inputs, also in test loops. Broken invariants appear in the summary ("1 loop invariant broken"), trigger the `agni check` hint, fail verify, and `--save` adds a failing test for them.
-- `<<` written in a promise, a loop invariant or a type rule is maths: `x << k` means x × 2^k. When the program runs, it stops if bits would be lost. A type rule must guard the value so no bits can be lost, as in `value >= 0 and value <= 1000 and value << 2 < 4000`.
-- In lemmas and calc, `x << k` with any fixed k ≥ 0 is x × 2^k.
-- A fact about a few whole numbers with small known limits (up to 65,536 combinations in all, at most 3 names) can be proved by trying every value, even without bit operations. Example: `requires x >= 0 and x <= 255` then `ensures x * x % 7 != 3` is Proved.
-- When a promise with `&`, `|`, `^`, `<<` or `>>` is false, verify looks for breaking inputs near the edges of 64 bits (for example x = 4611686018427387904 for `x << 1`) and shows them as Broken after a real run.
 
 To promise sorting by one field of a record, project that field to a list of Ints and apply the properties to the projection. The promise then says the quantities are in order and each occurs as often as in the input; it says nothing about which record is which. Verify reports such a promise as not sure (the proof depends on the projection); it is still checked at run time.
 
 A `for` loop's bound value is not available in its invariant, including the index in `for i in 0..xs.length`. To talk about the items already processed, use an index declared before an indexed `while` loop and state the invariant over that index.
+
+### Bits, products and the algebra solver
+
+`agni verify` proves these with no proof lines; the kernel checks every proof:
+
+- **Bit operators.** A mask bounds its result (`x & 0xFF` is 0 to 255 for any x) and, for
+  `x >= 0`, equals the remainder (`x & 0xFF == x % 256`). A function returning `x >> 8` proves
+  `ensures (result << 8) + (x & 0xFF) == x`; `x & ~0xFF` is at most x and at least x - 255; `a & b` is 0 to a when `a >= 0`; `a | b` of two
+  values from 0 to 1023 stays below 1024; `(b.to_int() & 0xF0) >> 4` of a `Byte` is 0 to 15.
+  Signs matter: without `a >= 0`, `ensures result <= a` for `a & b` is Broken (`a = -1, b = 0`).
+- **Shifts.** A shift by a written amount from 0 to 63 has no run-time check. A shift by a value
+  (`flags | (1 << i)`) checks at run time that the count is 0 to 63; `requires i >= 0 and i < 8`
+  makes that check Proved, so it is left out like a Proved arithmetic check. A count that may be -1 is
+  Broken (`n = -1`). A count with only a few values (`requires n >= 1 and n <= 3`) is tried value by value.
+- `<<` written in a promise, a loop invariant or a type rule is maths: `x << k` means x × 2^k. When the program runs, it stops if bits would be lost. A type rule must guard the value so no bits can be lost, as in `value >= 0 and value <= 1000 and value << 2 < 4000`.
+- In lemmas and calc, `x << k` with any fixed k ≥ 0 is x × 2^k.
+- **Products of pairs.** The prover multiplies pairs of known facts and adds squares:
+  `a * c <= b * c` from `a <= b` and `c >= 0`; `x * x >= 0`; `2 * a * b <= a * a + b * b`;
+  `a * (b + c) == a * b + a * c`; for `count > 0`, `total / count` gives
+  `result * count <= total and total < (result + 1) * count` and `total % count` lies between
+  `-count` and `count`. `agni check` proves these too.
+- **The algebra solver**, only in `agni verify`: equations put into each other (`z == x * x * x * x`
+  from `y == x * x` and `z == y * y`), a square hidden in an expression (`x * (10 - x) <= 25`),
+  sums of squares (`(a*c + b*d) * (a*c + b*d) <= (a*a + b*b) * (c*c + d*d)`), and equations
+  with inequalities (`x*x + y*y == 25`, `x >= 0`, `y >= 0` give `x + y >= 5 and x + y <= 7`).
+  `agni check` skips it, so it may count such a promise as not proved while `agni verify`
+  proves it.
+- A fact about a few whole numbers with small known limits (up to 65,536 combinations in all, at most 3 names) can be proved by trying every value, even without bit operations. Example: `requires x >= 0 and x <= 255` then `ensures x * x % 7 != 3` is Proved.
+- When a promise with `&`, `|`, `^`, `<<` or `>>` is false, verify looks for breaking inputs near the edges of 64 bits (for example x = 4611686018427387904 for `x << 1`) and shows them as Broken after a real run.
+
+When the solver cannot prove a promise, the line is `not sure` with one of these reasons, and
+`verify --json` gives its code in `"reasonCode"`:
+
+| `reasonCode` | Reason | What to do |
+|---|---|---|
+| `solver-no-proof` | no sum-of-squares proof found; a lemma may help | the fact may need a step the solver cannot find, or hold only for whole numbers: prove that step as a lemma and call it, give the inputs small limits so every value can be tried, or write a test |
+| `solver-out-of-steps` | the algebra solver ran out of steps | split the promise into smaller lemmas |
+| `solver-too-large` | the problem is too large for the algebra solver; a lemma may help | split the promise into smaller lemmas |
+| `solver-too-many-unknowns` | too many unknowns for the algebra solver: 7 (most 6) | prove a lemma over at most 6 names and call it |
+| `solver-proof-too-large` | the algebra solver's proof is too large for the kernel | use smaller numbers, or a lemma |
+| `solver-precision` | the algebra solver's numeric search lost precision | use smaller numbers, or a lemma |
+| `solver-kernel-refused` | the kernel refused the algebra solver's proof | a solver fault, never a proof: use a lemma |
+| `solver-fault` | the algebra solver's answer did not add up (solver fault) | a solver fault, never a proof: use a lemma |
+| `solver-file-budget` | the algebra solver's budget for this file was used up before this was tried | move some non-linear promises to another file |
+
+The solver's limits are counted in steps, never seconds, so every machine gives the same answer:
+at most 6 unknowns, products up to degree 6, and 50,000,000 work units per file.
 
 ## Range types: `type ... where`
 
@@ -406,41 +449,30 @@ These notes go with the commands table in `SKILL.md`.
 Each item below was seen with the tool. None of them breaks the program: an unproved promise or
 arithmetic check is still checked every time the program runs.
 
-- **`a * b` of two unknown values is Proved only when both sides have known limits.** The limits
-  come from range types, `requires`, loop facts and `invariant` lines, and the prover works out the
-  product's limits from them. With `type Quantity = Int where value >= 0 and value <= 1000000` and
-  `type Price = Int where value >= 0 and value <= 100000000`, `quantity * price` in
-  `fn line_value(quantity: Quantity, price: Price) -> Int` is Proved to fit, and so is
-  `ensures result >= 0 and result <= 100000000000000` (record fields of range types work the same
-  way: `item.quantity * item.price_cents`). Negative limits work too (`a` from -50 to 20 times `b`
-  from -3 to 7 lies from -350 to 150). When one side has no upper or lower limit
-  (`requires q >= 0 and q <= 1000 and p >= 0` for `q * p`), the `*` stays `not sure` with "it
-  multiplies two values that are both unknown; a product is proved only from known limits on both
-  values ... and here those limits do not settle it; other facts about products need non-linear
-  arithmetic, which Agni cannot prove yet". Fix it by giving both sides limits (a range type or a
-  `requires`). Items read from a list of records keep their
+- **`a * b` of two unknown values fits only when both sides have known limits.** The limits
+  come from range types, `requires`, loop facts and `invariant` lines. With `type Quantity = Int
+  where value >= 0 and value <= 1000000` and `type Price = Int where value >= 0 and value <=
+  100000000`, `quantity * price` is Proved to fit, and so is `ensures result >= 0 and result <=
+  100000000000000`. Negative limits work too (`a` from -50 to 20 times `b` from -3 to 7 lies from
+  -350 to 150). When one side has no upper limit (`requires q >= 0 and q <= 1000 and p >= 0` for
+  `q * p`), the `*` is Broken (`it overflows when run with q = 2, p = 4611686018427387904`): give
+  both sides limits. Items read from a list of records keep their
   fields' range types, so `items[i].quantity * items[i].price_cents` and `item.quantity *
   item.price_cents` in `for item in items` are Proved the same way. A running sum over such a list
   needs a bound on the length and an invariant that bounds the sum, e.g. `requires items.length <=
   1000` with `invariant i >= 0 and i <= items.length` and `invariant sum >= 0 and sum <= i *
   1_000_000_000_000` (10,000 × 100,000,000 per item). A `List<Int>` with `requires forall q in qs: q >= 0 and q <= 1000000` works too.
   The run-time check of an unproved product stays, so a real overflow still stops the program
-  (`whole-number overflow in 5000000000 * 5000000000`). Multiplying by a written number
-  (`n * 2`, `1000 * n`) is always fine.
-- **Which products work.** Proved: one product whose two sides both have known limits, bounded
-  by those limits (`ensures result >= 0 and result <= 100000000000000` for `quantity * price`), and
-  any product with a written number (`n * 2`). Not proved yet, even when every value has limits:
-  comparing two products (`early * rate <= late * rate` from `early <= late`), and the
-  distributive law (`early * rate + (late - early) * rate == late * rate`), also as `calc` steps.
-  These say "it compares two products of values that are both unknown; ... comparing two products
-  needs non-linear arithmetic, which Agni cannot prove yet". Work around it by doing the step that
-  only grows on values that are already multiplied: write the lemma over `raw` and `raw + extra`
-  and call it with the products worked out, instead of over `days * rate` and
-  `(days + more) * rate`.
-- **A bug next to a product that is not Proved shows only as `not sure`, never `Broken`.** When a
-  `*` stays `not sure` (one side has no limits), the prover stops there, so a wrong `- 1` beside it
-  is reported as `not sure` too. Here `agni test` is the guard: write a test with a worked-out answer
-  (`assert line_value(tea) == 1250`) for every function with such a product.
+  (`whole-number overflow in 5000000000 * 5000000000`). Multiplying by a written number (`n * 2`,
+  `1000 * n`) is always fine. Facts about products
+  (comparing two of them, the distributive law, squares) are in "Bits, products and the algebra
+  solver" above.
+- **Non-linear facts the solver cannot prove** stay `not sure` with a reason code (see the table
+  above): facts true only for whole numbers, such as `(x * x * x - x) % 3 == 0` for every x
+  (with `requires x >= 0 and x <= 1000` it is Proved by trying every value); true inequalities
+  that are no sum of squares, such as `x*x*x*x*y*y + x*x*y*y*y*y + 1 >= 3*x*x*y*y`; and goals
+  above the solver's limits.
+- **Bit facts the prover cannot settle** read "it uses bit operations or shifts, and what the prover knows about them (masks, signs, widths and shifts by a fixed amount) does not settle it; limits on the inputs (from range types or requires) often help", sometimes followed by "here a bit mask is not a run of ones (such as 0xFF, 0xF0 or ~0xFF)" or "here a shift is by an amount that is not known". In lemmas and `calc`, `x << n` with n not a written number always reads so. Give the inputs limits (`requires x >= 0 and x <= 255`) so every value can be tried. "a '<<' in the promise may lose bits when it is checked as the program runs" means the promise needs limits that keep `x << k` inside 64 bits.
 - **A sum in a function that calls itself, or in a loop,** needs an upper bound to be Proved. For
   `n + sum_to(n - 1)` write `requires n >= 0 and n <= 1000`, `ensures result <= 1000 * n` and
   `decreases n` (see `sum_to.agni`); without the upper-bound `ensures` the `+` is `not sure`. In a

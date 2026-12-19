@@ -29,6 +29,9 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
     that tools can match on: the function's own name (`total`), or for a function value the id of the
     function it is written in, then `.fn@line:column` where it is made (`main.fn@12:9`).
     A Broken that could not be confirmed in compiled code has a `"note"` in its counterexample.
+    A `not sure` from the algebra solver also has a `"reasonCode"`, such as `solver-no-proof` or
+    `solver-out-of-steps`; the codes and what to do are in "Bits, products and the algebra
+    solver" in `PROOFS.md`.
   - `edit`: `edited`, `unchanged`, `dry-run` (the change is in `"diff"`), or `refused` (the
     reason is in `"reason"`; the file was not changed)
   - a command that is not built yet: `not-available`

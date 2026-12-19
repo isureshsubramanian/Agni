@@ -7,6 +7,7 @@ using Agni.Fallbacks;
 using Agni.Kernel;
 using Agni.Obligations;
 using Agni.Prover;
+using Agni.Tests.Bits;
 using Agni.Tests.Functions;
 using Agni.Tests.Proved;
 using Agni.Tests.Tooling;
@@ -105,71 +106,69 @@ internal static class PositivstellensatzTests
         Check.True(!refused.IsAccepted, "R17: the kernel refuses the planted fault");
     }
 
-    private const string Samples =
-        "lemma chain(x: Int, y: Int, z: Int)\n    requires y == x * x and z == y * y\n    ensures z == x * x * x * x\n{ }\n\n"
-        + "lemma parabola(x: Int)\n    ensures x * (10 - x) <= 25\n{ }\n\n"
-        + "lemma bowl(a: Int, b: Int)\n    ensures 5*a*a + 2*a*b + 3*b*b - 4*a + 6 > 0\n{ }\n\n"
-        + "lemma parrilo(x: Int, y: Int)\n    ensures 2*x*x*x*x + 2*x*x*x*y - x*x*y*y + 5*y*y*y*y >= 0\n{ }\n\n"
-        + "lemma cauchy(a: Int, b: Int, c: Int, d: Int)\n    ensures (a*c + b*d) * (a*c + b*d) <= (a*a + b*b) * (c*c + d*d)\n{ }\n\n"
-        + "fn mix(p: Int, q: Int) -> Int\n    requires p >= 0 and p <= 1000 and q >= 0 and q <= 1000\n    ensures result >= 0\n{ return p * p - 3 * p * q + 3 * q * q }\n\n"
-        + "lemma motzkin(x: Int, y: Int)\n    ensures x*x*x*x*y*y + x*x*y*y*y*y + 1 >= 3*x*x*y*y\n{ }\n\n"
-        + "lemma wrong(a: Int, b: Int)\n    ensures (a + b) * (a + b) == a*a + b*b\n{ }\n\n"
-        + "fn both(a: Int, b: Int) -> Int\n    requires a >= -1000 and a <= 1000 and b >= -1000 and b <= 1000\n    ensures result == a*a + b*b\n{ return (a + b) * (a + b) }\n\n"
-        + "lemma quartics(x: Int, y: Int, z: Int, u: Int, v: Int, w: Int)\n"
-        + "    requires -3*x*x*z*z + 2*x*w - 9*y - 15*z - 4 == 0\n"
-        + "    requires 6*z*u*u*w + 4*y*y*z + 8*x*x*w + 3*y*z - 7*v*v + 8*u*w + 2*v*w + 1 == 0\n"
-        + "    requires -2*x*x*z*w + 5*x*y*u*w + 2*x*y*w*w + 4*x*z*w + 3*u*v*w + 7*z*w*w - 7 == 0\n"
-        + "    requires -9*y*y*v*v + x*z*u*w - 4*x*y*v - 4*v*w*w - 9*y*y + 2*x*w - 10 == 0\n"
-        + "    requires x*v*v*v + 4*x*u*u*w + 3*x*x*v*w - 6*x + 5*w - 1 == 0\n"
-        + "    requires -6*x*z*z*w + y*u*w*w + 5*z*u*w - u*v - 5*w*w - 3 == 0\n"
-        + "    requires 7*x*z*v*v + 2*x*y*v + 5*y*v*v - 3*v*v*w + 10*y + 12 == 0\n"
-        + "    requires x*z*u*u - z*u*u*v - 7*z*u*v*w + x*w + u*w + u + 14 == 0\n"
-        + "    requires -6*x*y*u*v - 6*x*v*v*v + 5*z*u*w - 7*u*v + u*w - 2*v*w + y + 7 == 0\n"
-        + "    requires x*x*x*w + 2*y*z*u - 8*z*v*w + 8*z*v - 7*y*w + y - 3 == 0\n"
-        + "    ensures x >= 0\n{ }\n";
-
     [Test]
     private static async Task Verify_proves_the_solver_samples_and_says_why_not_with_a_reason_code_while_build_and_check_skip_level_two(CancellationToken cancellationToken)
     {
-        CoreProgram program = CoreKit.Lower(Samples, "f24.agni");
+        string samples = await BitsKit.SampleAsync("solver", cancellationToken).ConfigureAwait(false) + "\n" + await BitsKit.SampleAsync("honest", cancellationToken).ConfigureAwait(false);
+        CoreProgram program = CoreKit.Lower(samples, "f24.agni");
         var clock = Stopwatch.StartNew();
         VerificationReport verify = await Counterexamples.VerifyAsync(program, runMain: true, new ReplayRuns(), null, cancellationToken).ConfigureAwait(false);
         clock.Stop();
         Check.True(clock.Elapsed < TimeSpan.FromSeconds(30), "the samples verify in time, took " + clock.Elapsed.TotalMilliseconds.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + " ms");
         VerificationReport check = await Counterexamples.VerifyAsync(program, runMain: false, cancellationToken).ConfigureAwait(false);
         VerificationReport build = Verifier.VerifyForBuild(program, cancellationToken);
-        (string Function, string Promise)[] proved =
+        (string Function, string Promise, bool NeedsSolver)[] proved =
         [
-            ("chain", "ensures z == x * x * x * x"),
-            ("parabola", "ensures x * (10 - x) <= 25"),
-            ("bowl", "ensures 5 * a * a + 2 * a * b + 3 * b * b - 4 * a + 6 > 0"),
-            ("parrilo", "ensures 2 * x * x * x * x + 2 * x * x * x * y - x * x * y * y + 5 * y * y * y * y >= 0"),
-            ("cauchy", "ensures (a * c + b * d) * (a * c + b * d) <= (a * a + b * b) * (c * c + d * d)"),
-            ("mix", "ensures result >= 0"),
+            ("chain", "ensures z == x * x * x * x", true),
+            ("expand", "ensures (a + b) * (a + b) == a * a + 2 * a * b + b * b", false),
+            ("parabola", "ensures x * (10 - x) <= 25", true),
+            ("bowl", "ensures 5 * a * a + 2 * a * b + 3 * b * b - 4 * a + 6 > 0", true),
+            ("parrilo", "ensures 2 * x * x * x * x + 2 * x * x * x * y - x * x * y * y + 5 * y * y * y * y >= 0", true),
+            ("cauchy", "ensures (a * c + b * d) * (a * c + b * d) <= (a * a + b * b) * (c * c + d * d)", true),
+            ("circle", "ensures x + y >= 5 and x + y <= 7", false),
+            ("mix", "ensures result >= 0", true),
         ];
-        foreach ((string function, string promise) in proved)
+        foreach ((string function, string promise, bool needsSolver) in proved)
         {
             ProvedKit.IsProved(verify, function, promise);
-            Check.True(!ProvedKit.Promise(check, function, promise).Proved, function + ": agni check does not run the algebra solver");
-            Check.True(!ProvedKit.Promise(build, function, promise).Proved, function + ": the build does not run the algebra solver");
+            Check.Equal(!needsSolver, ProvedKit.Promise(check, function, promise).Proved, function + ": agni check proves it only without the algebra solver");
+            Check.True(!needsSolver || !ProvedKit.Promise(build, function, promise).Proved, function + ": the build does not run the algebra solver");
         }
+
+        ProvedKit.AllOverflowsProved(verify, "mix");
 
         (string Function, string Promise, string Code)[] notSure =
         [
-            ("motzkin", "ensures x * x * x * x * y * y + x * x * y * y * y * y + 1 >= 3 * x * x * y * y", "solver-no-proof"),
-            ("wrong", "ensures (a + b) * (a + b) == a * a + b * b", "solver-no-proof"),
-            ("quartics", "ensures x >= 0", "solver-out-of-steps"),
+            ("r5", "ensures x * x > 0", "solver-no-proof"),
+            ("r11", "ensures (x * x * x - x) % 3 == 0", "solver-no-proof"),
+            ("r14", "ensures x * x * x * x * y * y + x * x * y * y * y * y + 1 >= 3 * x * x * y * y", "solver-no-proof"),
+            ("r15", "ensures (a + b) * (a + b) == a * a + b * b", "solver-no-proof"),
+            ("r16", "ensures result << 4 == x * 16", ""),
+            ("r18", "ensures x >= 0", "solver-out-of-steps"),
         ];
         foreach ((string function, string promise, string code) in notSure)
         {
             PromiseVerdict verdict = ProvedKit.Promise(verify, function, promise);
             Check.True(!verdict.Proved && !verdict.IsBroken, function + " is not sure: " + verdict.Reason);
-            Check.Equal(code, SolverReason.CodeIn(verdict.Reason), function + " reason code; reason: " + verdict.Reason);
+            Check.Equal(code, SolverReason.CodeIn(verdict.Reason) ?? "", function + " reason code; reason: " + verdict.Reason);
         }
 
-        PromiseVerdict both = ProvedKit.Promise(verify, "both", "ensures result == a * a + b * b");
-        Check.True(both.IsBroken, "R15 as a function is Broken: " + both.Reason);
-        Check.Equal("a = 1, b = -1", both.Counterexample!.Shown, "R15 inputs closest to 0");
+        Check.Contains(Limits.NoBitsLost, ProvedKit.Promise(verify, "r16", "ensures result << 4 == x * 16").Reason);
+        foreach ((string function, string promise, string inputs) in (ValueTuple<string, string, string>[])
+        [
+            ("r6", "ensures a * c <= b * c", "a = 0, b = 1, c = -1"),
+            ("r7", "ensures result * y == x", "x = 1, y = -2"),
+            ("r15fn", "ensures result == a * a + b * b", "a = 1, b = -1"),
+        ])
+        {
+            PromiseVerdict broken = ProvedKit.Promise(verify, function, promise);
+            Check.True(broken.IsBroken, function + " is Broken: " + broken.Reason);
+            Check.Equal(inputs, broken.Counterexample!.Shown, function + " inputs closest to 0");
+        }
+
+        OverflowVerdict r9 = ProvedKit.Overflows(verify, "r9").Single();
+        Check.True(r9.IsBroken, "R9: the product of two limits of 3037000500 overflows: " + r9.Reason);
+        Check.Equal("w = 3037000500, h = 3037000500", r9.Counterexample!.Shown, "R9 inputs");
         ProvedKit.EveryProofPassesTheKernel(verify);
         VerificationReport again = await Counterexamples.VerifyAsync(program, runMain: true, new ReplayRuns(), null, cancellationToken).ConfigureAwait(false);
         Check.Equal(string.Join("\n", verify.Promises.Select(static p => p.Function + " " + p.Proved + " " + p.Reason)), string.Join("\n", again.Promises.Select(static p => p.Function + " " + p.Proved + " " + p.Reason)), "the same verdicts and reasons on a second run");

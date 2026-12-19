@@ -21,7 +21,7 @@ internal static class Review16ProverTests
             Check.True(!overflow.Reason.Contains("decimals or text", StringComparison.Ordinal), "a whole-number addition is not about decimals or text: " + overflow.Reason);
         }
 
-        Check.Contains(Limits.Bits, overflows[0].Reason);
+        Check.True(overflows[0].Proved, "(5 & a) + ~a with a == 2 fits: " + overflows[0].Reason);
         Check.True(overflows[1].Proved, "a + 1 with a == 2 fits: " + overflows[1].Reason);
     }
 
@@ -60,15 +60,14 @@ internal static class Review16ProverTests
     }
 
     [Test(FullGate = true)]
-    private static async Task An_addition_of_bit_results_that_can_overflow_is_not_tried_but_still_reported(CancellationToken cancellationToken)
+    private static async Task An_addition_of_bit_results_that_fits_is_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
         VerificationReport report = Verify(
             "fn main() {\n    let a = [1, 2].length\n    let s = Set([a, 3])\n    print(\"{s} {(7 & a) + ~a}\")\n}\n",
             cancellationToken);
         OverflowVerdict overflow = Overflows(report, "main").Single();
-        Check.True(!overflow.Proved, "it is not proved");
-        Check.Contains(Limits.Bits, overflow.Reason);
+        Check.True(overflow.Proved, "(7 & a) + ~a with a == 2 fits: " + overflow.Reason);
     }
 
     [Test(FullGate = true)]

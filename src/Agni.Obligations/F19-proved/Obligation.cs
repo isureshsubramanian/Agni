@@ -72,7 +72,7 @@ public static class Limits
 
     public const string TwoProducts = "it compares two products of values that are both unknown; known limits on both values bound each product on its own, but comparing two products needs non-linear arithmetic, which Agni cannot prove yet";
 
-    public const string Bits = "it uses bit operations or shifts, which Agni cannot prove yet";
+    public const string Bits = "it uses bit operations or shifts, and what the prover knows about them (masks, signs, widths and shifts by a fixed amount) does not settle it; limits on the inputs (from range types or requires) often help";
 
     public const string BitMask = Bits + "; here a bit mask is not a run of ones (such as 0xFF, 0xF0 or ~0xFF)";
 

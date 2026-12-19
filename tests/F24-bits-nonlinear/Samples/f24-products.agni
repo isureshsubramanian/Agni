@@ -1,0 +1,51 @@
+// Products of pairs, N1 to N9. Proved without the algebra solver, so `agni check` and `agni build` prove them too.
+
+// N1: multiplying both sides by a value >= 0.
+lemma more_costs_more(a: Int, b: Int, c: Int)
+    requires a <= b and c >= 0
+    ensures a * c <= b * c
+{ }
+
+// N2: a square is never negative.
+lemma square(x: Int) ensures x * x >= 0 { }
+
+// N3: the square of a - b is never negative.
+lemma two_squares(a: Int, b: Int)
+    ensures 2 * a * b <= a * a + b * b
+{ }
+
+// N4: the distributive law.
+lemma spread(a: Int, b: Int, c: Int)
+    ensures a * (b + c) == a * b + a * c
+{ }
+
+// N5: division by a value that is not a fixed number.
+fn per_item(total: Int, count: Int) -> Int
+    requires total >= 0 and count > 0
+    requires total <= 1000000000 and count <= 1000000000
+    ensures result * count <= total and total < (result + 1) * count
+{ return total / count }
+
+// N6: remainder by a value that is not a fixed number.
+fn rest(total: Int, count: Int) -> Int
+    requires count > 0
+    ensures result < count and result > 0 - count
+{ return total % count }
+
+// N7: a product of two limited values fits in 64 bits.
+fn area(w: Int, h: Int) -> Int
+    requires w >= 1 and w <= 3037000499 and h >= 1 and h <= 3037000499
+    ensures result >= 1 and result >= w
+{ return w * h }
+
+// N8: the product of two positive values is positive.
+lemma product_positive(a: Int, b: Int)
+    requires a > 0 and b > 0
+    ensures a * b > 0
+{ }
+
+// N9: n * n >= n for n >= 1, inside code.
+fn grows(n: Int) -> Int
+    requires n >= 1 and n <= 1000000
+    ensures result >= n
+{ return n * n }

@@ -34,6 +34,7 @@ choices, lists, maps, function values or `mut`, read `LANGUAGE.md`. Before you w
 | [Promises: `requires` and `ensures`](PROOFS.md#promises-requires-and-ensures) in `PROOFS.md` | you write `requires`, `ensures`, `invariant`, `decreases`, a lemma, `calc`, `is_sorted` or `same_items` |
 | [Range types: `type ... where`](PROOFS.md#range-types-type--where) in `PROOFS.md` | you write a `type ... where` line or use `Quantity.from(n)` |
 | [Checking promises](PROOFS.md#checking-promises-agni-verify-and-agni-test---generated) in `PROOFS.md` | you read what `agni verify` or `agni test --generated` printed: Broken inputs, `--save`, `pub fn` checks |
+| [Bits, products and the algebra solver](PROOFS.md#bits-products-and-the-algebra-solver) in `PROOFS.md` | a promise uses `&`, `<<`, `a * b` or `/`, or `verify --json` gives a `reasonCode` |
 | [What `agni verify` cannot prove yet](PROOFS.md#what-agni-verify-cannot-prove-yet) in `PROOFS.md` | a promise stays `not sure`; the workarounds are there |
 | [Type facts on the contract sheet](PROOFS.md#type-facts-on-the-contract-sheet) in `PROOFS.md` | you read `agni contracts` |
 | [The approval lock](PROOFS.md#the-approval-lock) in `PROOFS.md` | a file has a `.baseline.json`, you write a `pub fn` (it needs an intent line), or you use `--examples` |
@@ -305,12 +306,12 @@ promise that needs them stays `not sure` (the full list is under
 - **Fields of records inside a list or set.** `forall l in loans: l.due_day < today` over a
   `List<Loan>`, or an invariant about it, stays `not sure`. If you want a fact about the items
   proved, keep it in a `List<Int>` (such as a list of due days); whole-number items are followed.
-- **Comparing two products.** `early * rate <= late * rate` stays `not sure` even when every value
-  has limits, and so does the distributive law (`a * c + b * c == (a + b) * c`). One product is
-  fine when both sides have known limits (range types or `requires`): `quantity * price` is proved
-  to fit and to lie between the limits. Do the step that only grows on values that are already
-  multiplied: prove "a bigger raw amount never gives a smaller capped amount" with `raw` and
-  `raw + extra`, not with `days * rate` and `(days + more) * rate`.
+- **Comparing two products.** `early * rate <= late * rate` is Proved from `early <= late` only
+  when `rate >= 0` is known too; without it, a function's promise is Broken (`rate = -1`). Give
+  every value a sign and limits (range types or `requires`). Harder non-linear promises need the
+  algebra solver, which only `agni verify` runs ("Bits, products and the algebra solver" in
+  `PROOFS.md`); facts true only for whole numbers (`(x * x * x - x) % 3 == 0`) stay `not sure`
+  unless small limits let every value be tried.
 - **A promise that calls a function with a `requires`.** When an `ensures` (or a lemma's `ensures`)
   calls a helper that has its own `requires`, that `requires` stays `not sure`, so
   `--all-proved` fails. Give helpers used in promises no `requires`; put the condition in an
@@ -345,7 +346,7 @@ test "squares a negative number" {
 | `agni test file.agni part` | runs the tests whose name contains `part` (capital letters count) |
 | `agni test file.agni --time-limit 30s` | changes the time limit for the whole run (`30s`, `5m`, `1h`; 1 second to 24 hours; default 10 minutes) |
 | `agni test file.agni --generated` | makes up inputs for every function with an `ensures` line and hunts for a broken promise (see `PROOFS.md`) |
-| `agni verify file.agni` | tries to prove every promise, and that no whole-number arithmetic overflows or divides by zero (the arithmetic checks): each is `Proved`, `Broken` (with the inputs that break it) or `not sure` (with the reason) |
+| `agni verify file.agni` | tries to prove every promise, and that no whole-number arithmetic overflows or divides by zero (the arithmetic checks): each is `Proved`, `Broken` (with the inputs that break it) or `not sure` (with the reason); only `verify` runs the algebra solver for non-linear promises |
 | `agni verify file.agni --bounded 8` | (n from 1 to 1,000) also follows every loop up to 8 times and recursive calls up to 8 deep: a promise true on all those paths is `Bounded 8` (true only for inputs within that bound); a bug on one of them is `Broken` with real inputs |
 | `agni verify file.agni --all-proved` | the same list, but exits 1 unless everything is `Proved`: `not sure`, `no caller yet`, `Bounded` and `Broken` all fail it; works with `--bounded`, `--compiled`, `--save` and `--json` |
 | `agni fmt file.agni` | rewrites the file in the standard layout |

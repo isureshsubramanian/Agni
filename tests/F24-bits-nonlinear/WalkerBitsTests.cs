@@ -257,9 +257,10 @@ internal static class WalkerBitsTests
     [Test]
     private static async Task Limits_texts_name_what_stops_a_proof(CancellationToken cancellationToken)
     {
-        await Task.Yield();
+        string proofs = await File.ReadAllTextAsync(BitsKit.KitPath("PROOFS.md"), cancellationToken).ConfigureAwait(false);
         foreach ((string text, string part) in (ValueTuple<string, string>[])
         [
+            (Limits.Bits, "limits on the inputs (from range types or requires) often help"),
             (Limits.BitMask, Limits.Bits),
             (Limits.BitMask, "not a run of ones"),
             (Limits.ShiftAmount, "an amount that is not known"),
@@ -273,6 +274,18 @@ internal static class WalkerBitsTests
         ])
         {
             Check.Contains(part, text);
+            Check.True(!text.Contains("cannot prove yet", StringComparison.Ordinal), "a bit or solver text no longer says Agni cannot prove it yet: " + text);
+        }
+
+        foreach ((string code, string text) in Agni.Prover.SolverReason.All)
+        {
+            Check.Contains("`" + code + "`", proofs);
+            Check.Contains(text.TrimEnd(' ', ':'), proofs);
+        }
+
+        foreach (string text in (string[])[Limits.Bits, "here a bit mask is not a run of ones", "here a shift is by an amount that is not known", Limits.NoBitsLost])
+        {
+            Check.Contains(text, proofs);
         }
 
         Check.True(Limits.IsValueLimit(Limits.BitMask) && Limits.IsValueLimit(Limits.ShiftAmount), "bit limits belong to values, not to the whole path");

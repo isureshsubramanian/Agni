@@ -1,0 +1,69 @@
+// Bit samples B1 to B9. `agni verify`: every promise and every arithmetic check is Proved.
+
+// B1: a mask keeps 0 to 255.
+fn low_byte(x: Int) -> Int
+    ensures result >= 0 and result <= 255
+{
+    return x & 0xFF
+}
+
+// B2: for x >= 0 the mask equals the remainder.
+fn low_byte_is_rem(x: Int) -> Int
+    requires x >= 0
+    ensures result == x % 256
+{
+    return x & 0xFF
+}
+
+// B3: shift and mask rebuild x; the '<<' in the promise never loses bits.
+fn split(x: Int) -> Int
+    ensures (result << 8) + (x & 0xFF) == x
+{
+    return x >> 8
+}
+
+// B4: packing two bytes.
+fn pack(hi: Int, lo: Int) -> Int
+    requires hi >= 0 and hi <= 255 and lo >= 0 and lo <= 255
+    ensures result >= 0 and result <= 65535 and result >> 8 == hi and result & 0xFF == lo
+{
+    return (hi << 8) | lo
+}
+
+// B5: a negated mask clears the low 8 bits.
+fn clear_low(x: Int) -> Int
+    ensures result <= x and x - result <= 255
+{
+    return x & ~0xFF
+}
+
+// B6: '&' with a value >= 0 is between 0 and that value.
+fn and_smaller(a: Int, b: Int) -> Int
+    requires a >= 0
+    ensures result >= 0 and result <= a
+{
+    return a & b
+}
+
+// B7: '|' of two 10-bit values stays below 1024 and at most their sum.
+fn or_xor(a: Int, b: Int) -> Int
+    requires a >= 0 and a < 1024 and b >= 0 and b < 1024
+    ensures result >= 0 and result < 1024 and result <= a + b
+{
+    return a | b
+}
+
+// B8: the high 4 bits of a Byte.
+fn nibble(b: Byte) -> Int
+    ensures result >= 0 and result <= 15
+{
+    return (b.to_int() & 0xF0) >> 4
+}
+
+// B9: a shift by a count that is not fixed; the count 0 to 63 is Proved, so the run-time count check is removed.
+fn bit_set(flags: Int, i: Int) -> Int
+    requires i >= 0 and i < 8 and flags >= 0 and flags < 256
+    ensures result >= 0 and result < 256
+{
+    return flags | (1 << i)
+}
