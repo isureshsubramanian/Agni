@@ -21,6 +21,8 @@ public sealed record Counterexample(string Function, IReadOnlyList<Counterexampl
 {
     public string? Test { get; init; }
 
+    public bool FixedCall { get; init; }
+
     public string Shown => string.Join(", ", Inputs.Select(static i => i.Name + " = " + i.Text));
 }
 

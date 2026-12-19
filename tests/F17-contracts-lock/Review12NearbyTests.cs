@@ -71,7 +71,7 @@ internal static class Review12NearbyTests
         using JsonDocument examples = JsonDocument.Parse(offered.Output);
         string id = examples.RootElement.GetProperty("functions")[0].GetProperty("cases")[0].GetProperty("id").GetString()!;
         ProcessResult answer = await kit.AgniAsync(cancellationToken, "contracts", "a.agni", "--answer", id[..id.LastIndexOf('-')] + "=yes").ConfigureAwait(false);
-        Check.Equal(1, answer.ExitCode, "the incomplete id is refused");
-        Check.Contains("Run --examples again", answer.Error);
+        Check.Equal(2, answer.ExitCode, "the incomplete id is a usage error");
+        Check.Contains("missing its four-character fingerprint", answer.Error);
     }
 }

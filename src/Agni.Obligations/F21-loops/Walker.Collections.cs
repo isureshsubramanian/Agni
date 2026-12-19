@@ -75,7 +75,7 @@ internal sealed partial class Walker
                     }
                 }
 
-                return new ListSym(list, Zero, Len(list), element);
+                return new ListSym(list, Zero, Len(list), element) { Written = values.Count };
             }
 
             case CoreOperation.ListLength when values[0] is ListSym list:
@@ -175,12 +175,18 @@ internal sealed partial class Walker
     {
         Term k = Term.Name(names.Fresh("k"));
         Formula range;
+        int? written = null;
         if (quantifier.Items is { } items)
         {
             if (Read(items, scope, path) is not ListSym list || !list.HasNumbers)
             {
                 path.Note(Limits.Collections);
                 return Fresh(CoreType.Bool, "all", path, 0);
+            }
+
+            if (list.Written is int count && count <= WrittenLists.MostItems && Logic.Value(list.Start) == BigInteger.Zero)
+            {
+                written = count;
             }
 
             range = Formula.Both(Formula.AtMost(list.Start, k), Formula.Below(k, list.End));
@@ -231,6 +237,11 @@ internal sealed partial class Walker
             return Fresh(CoreType.Bool, "all", path, 0);
         }
 
+        if (written is int n)
+        {
+            return new BoolSym(EachItem(inner, k.Text, n, quantifier.IsForall));
+        }
+
         if (quantifier.IsForall)
         {
             Formula rule = Formula.IfThen(range, inner);
@@ -239,6 +250,18 @@ internal sealed partial class Walker
 
         Formula some = Formula.Both(range, inner);
         return new BoolSym(some.Kind == FormulaKind.False ? Formula.False : Formula.Exists(k.Text, some));
+    }
+
+    private static Formula EachItem(Formula inner, string k, int count, bool all)
+    {
+        Formula result = all ? Formula.True : Formula.False;
+        for (int i = count - 1; i >= 0; i--)
+        {
+            Formula item = Substitution.Replace(inner, k, Term.Number(i));
+            result = all ? Formula.Both(item, result) : Formula.Either(item, result);
+        }
+
+        return result;
     }
 
     private void LookupsInRange(Term k, Formula range, List<Formula> inside, PathState path)

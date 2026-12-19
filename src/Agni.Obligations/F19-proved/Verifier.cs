@@ -301,7 +301,7 @@ public static class Verifier
 
         if (calls.FirstOrDefault(static r => r.Counterexample is not null) is { } broken)
         {
-            return new PromiseVerdict(function.Name, promise, false, "the call on " + Where(program, broken.Obligation.Span) + " in " + broken.Obligation.Function + " fails " + (broken.Counterexample!.Test is null ? "when run with " + broken.Counterexample.Shown : "when the test is run"))
+            return new PromiseVerdict(function.Name, promise, false, "the call on " + Where(program, broken.Obligation.Span) + " in " + broken.Obligation.Function + " fails " + (broken.Counterexample!.Test is not null ? "when the test is run" : broken.Counterexample.FixedCall ? "when " + broken.Counterexample.Function + "() is run" : "when run with " + broken.Counterexample.Shown))
             {
                 Counterexample = broken.Counterexample,
             };

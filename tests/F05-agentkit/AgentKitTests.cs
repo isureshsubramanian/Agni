@@ -99,13 +99,14 @@ internal static class AgentKitTests
         KitFiles.RunMatchesRecordingAsync("sum_list", cancellationToken);
 
     [Test]
-    private static async Task Example_sum_list_proves_its_loop_and_every_arithmetic_check(CancellationToken cancellationToken)
+    private static async Task Example_sum_list_proves_every_promise_and_every_arithmetic_check(CancellationToken cancellationToken)
     {
         ProcessResult result = await KitFiles.AgniAsync(KitFiles.ExampleNamed("sum_list"), cancellationToken, "verify").ConfigureAwait(false);
         Check.Equal(0, result.ExitCode, "agni verify exit code; " + result.Output + result.Error);
-        Check.Contains("3 of 3 arithmetic checks proved.", result.Output);
+        Check.Contains("6 of 6 promises proved; 3 of 3 arithmetic checks proved.", result.Output);
         string[] proved =
         [
+            "Proved    total  requires forall p in prices: p >= 0 and p <= 100000",
             "Proved    total  ensures result >= 0 and result <= 100000 * prices.length",
             "Proved    total  invariant sum >= 0 and sum <= 100000 * i",
             "Proved    total  decreases prices.length - i",

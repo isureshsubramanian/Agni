@@ -15,6 +15,10 @@ internal sealed partial class FileChecker
         || (given.Kind == TypeKind.Range
             && (wanted.Kind == TypeKind.Range ? given.Range!.Descends(wanted.Range!) : given.Plain == wanted));
 
+    private static bool WrittenNumberFor(AgniType wanted, AgniType given, SyntaxNode value) =>
+        wanted.Kind == TypeKind.Range && given.Kind != TypeKind.Range && given == wanted.Plain
+        && RuleEvaluator.WrittenValue(value) is long or double;
+
     private static AgniType? ExpectedCoversAll(AgniType? expected, IEnumerable<AgniType> types) =>
         expected is { IsError: false } wanted && types.Where(t => !t.IsError).All(t => RangeFits(wanted, t)) ? wanted : null;
 

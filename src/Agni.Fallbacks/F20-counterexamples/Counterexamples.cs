@@ -52,6 +52,8 @@ internal sealed class Replay
 
     private readonly Dictionary<string, (CoreRunOutcome Outcome, string Stop)> testRuns = new(StringComparer.Ordinal);
 
+    private readonly Dictionary<string, (CoreRunOutcome Outcome, string Stop)> fixedRuns = new(StringComparer.Ordinal);
+
     private int runs;
 
     public Replay(CoreProgram program)
@@ -65,6 +67,16 @@ internal sealed class Replay
         if (!result.Proved && result.Obligation is { Test: { } test, Kind: ObligationKind.Requires })
         {
             (Counterexample? stopped, string why) = await TestAsync(result.Obligation, test, cancellationToken).ConfigureAwait(false);
+            return stopped is not null
+                ? result with { Counterexample = stopped }
+                : result with { Reason = result.Reason + "; " + why };
+        }
+
+        if (!result.Proved
+            && result.Obligation is { Test: null, Kind: ObligationKind.Requires, Check: not null }
+            && program.FindFunction(result.Obligation.Function) is { Parameters.Count: 0 } caller)
+        {
+            (Counterexample? stopped, string why) = await FixedAsync(result.Obligation, caller, cancellationToken).ConfigureAwait(false);
             return stopped is not null
                 ? result with { Counterexample = stopped }
                 : result with { Reason = result.Reason + "; " + why };
@@ -220,6 +232,52 @@ internal sealed class Replay
             _ => "its calls nested too deep",
         };
         return (null, "the test was run and " + what + ", so it is not reported as broken");
+    }
+
+    private async Task<(Counterexample? Broken, string Note)> FixedAsync(Obligation obligation, CoreFunction function, CancellationToken cancellationToken)
+    {
+        string called = function.Name + "()";
+        if (function.IsAsync)
+        {
+            return (null, called + " was not run, because running an async fn to check it is not built yet");
+        }
+
+        if (function.TypeParameters.Count > 0)
+        {
+            return (null, called + " was not run, because the function works for any type");
+        }
+
+        if (reach.Reaches(function.Name))
+        {
+            return (null, called + " was not run, because it calls .NET, directly or through another function, and such a call may change things outside the program");
+        }
+
+        if (!fixedRuns.TryGetValue(function.Name, out (CoreRunOutcome Outcome, string Stop) done))
+        {
+            if (++runs > Counterexamples.MostReplays)
+            {
+                return (null, called + " was not run, because the limit of " + Counterexamples.MostReplays + " runs for this file was reached");
+            }
+
+            var limits = new CoreRunLimits { StepBudget = Counterexamples.StepBudget };
+            CoreRunResult run = await CoreInterpreter.CallAsync(program, function.Name, [], TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+            done = (run.Outcome, (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim());
+            fixedRuns[function.Name] = done;
+        }
+
+        if (done.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, done.Stop))
+        {
+            return (new Counterexample(function.Name, [], done.Stop) { FixedCall = true }, string.Empty);
+        }
+
+        string what = done.Outcome switch
+        {
+            CoreRunOutcome.Finished => "it finished without breaking it",
+            CoreRunOutcome.Stopped => "it stopped for another reason: " + done.Stop,
+            CoreRunOutcome.OutOfSteps => "it did not finish within " + Counterexamples.StepBudget.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " steps",
+            _ => "its calls nested too deep",
+        };
+        return (null, called + " was run and " + what + ", so it is not reported as broken");
     }
 
     private bool SameStop(Obligation obligation, string stop)

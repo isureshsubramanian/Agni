@@ -1,6 +1,6 @@
 // Adding up a list. The requires line bounds every item and the invariant bounds the sum so far,
-// so agni verify proves that no '+' can overflow. The call with a written list in main stays
-// not sure for the forall until the prover checks each written item; it is checked as it runs.
+// so agni verify proves that no '+' can overflow. The call with a written list in main is proved
+// too: the prover checks each written item against the forall.
 fn total(prices: List<Int>) -> Int
     requires forall p in prices: p >= 0 and p <= 100000
     ensures result >= 0 and result <= 100000 * prices.length

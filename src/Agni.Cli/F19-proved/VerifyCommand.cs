@@ -164,7 +164,7 @@ internal static class VerifyCommand
                 Counterexample = null,
                 Reason = "the compiled program did not fail the same way: " + problem,
             });
-            if (save && problem is null && !text.Contains(" {\n" + body + "}", StringComparison.Ordinal))
+            if (save && problem is null && !broken.FixedCall && !text.Contains(" {\n" + body + "}", StringComparison.Ordinal))
             {
                 text = candidate;
                 taken.Add(name);

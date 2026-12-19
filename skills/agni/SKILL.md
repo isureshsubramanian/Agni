@@ -728,8 +728,9 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
   and a `match` with such arms give an `Int`. Nested lists and maps that mix them do the same:
   `[[q], [n]]` is a `List<List<Int>>` and `["a": [q], "b": [n]]` a `Map<Text, List<Int>>`.
   `var x = q` keeps `Quantity` only when every value later given to `x` is a `Quantity` (for
-  example `x = qs[0]` where `qs` is a `List<Quantity>`); given a plain number (`x = n`, `x = 0`)
-  or changed with `+=`, it holds an `Int`. A range value alone keeps its type (`let x = q` is a
+  example `x = qs[0]` where `qs` is a `List<Quantity>`) or a written number (`x = 4`, checked
+  against the rule before the program runs: one that breaks it is `AGNI3004`); given a plain
+  value (`x = n`, `x = 4 + 1`) or changed with `+=`, it holds an `Int`. A range value alone keeps its type (`let x = q` is a
   `Quantity`, `[q, q]` a `List<Quantity>`); write the range type to keep the rule:
   `let xs: List<Quantity> = [q, n]`.
 - `List<Quantity>` and `List<Int>` are different types; so are `Quantity?` and `Int?`. A `mut`
@@ -840,15 +841,20 @@ same program gives the same bytes on Windows, macOS and Linux.
   found and saw the same stop, for example `Broken    square  '*' at line 5, column 21 cannot overflow`,
   then `it overflows when run with quantity = 3037000500` and the stop message. A call in a `test`
   block that breaks a `requires` is `Broken` too, named by the test (`in test "name" fails when the
-  test is run`), after Agni ran the test block and saw it stop there. Fix the code or
+  test is run`), after Agni ran the test block and saw it stop there. A call in a function with
+  no parameters, such as `main`, that breaks a `requires` is `Broken` the same way (`in main fails
+  when main() is run`), after Agni ran that function and saw it stop at that call; if the run
+  finished, the line stays `not sure` and says `main() was run and it finished without breaking
+  it`. Fix the code or
   tighten a `requires`; do not weaken the promise to make it pass. A `not sure` line may say that
   candidate inputs were run and did not fail. Unproved and broken promises are still checked every
   time the program runs. `agni verify` exits with 1 if anything is Broken, otherwise 0.
   Agents may use Broken inputs to fix code. Use `--save` only when asked; it confirms inputs
   in compiled tests and saves confirmed failures as tests (a broken test block is already a test,
-  so nothing is added for it). The summary line reads `N of M promises proved; N of M arithmetic
+  and a broken call in `main` is already in the file, so nothing is added for them). The summary line reads `N of M promises proved; N of M arithmetic
   checks proved.`, and `--json` lists each arithmetic check under `"arithmetic"`. Proved arithmetic
-  checks are left out of the built program, except in `pub fn`s, which keep them. `agni check` counts promises on its
+  checks are left out of the built program, except in `pub fn`s and every function a `pub fn` can
+  reach (through calls, or through a call of a function value), which keep them. `agni check` counts promises on its
   `Promises:` line and the contract sheet shows the breaking inputs under the promise.
 - Loops without written invariants: the prover tries simple range facts by itself (such as
   `0 <= i` or `i <= n` for a counter) and uses one only after the kernel checked that it holds when
@@ -922,7 +928,7 @@ above it, such as `// Works out the total price in cents.` Without it the file i
 (`AGNI3080`); a blank line between the comment and the function does not count.
 
 `agni contracts file.agni --examples` asks a person about concrete cases: `total-1-a3f9  quantity = 3,
-price = 250 gives 750: correct?`. Copy the full `name-N-hhhh` ID, including its four lowercase hexadecimal fingerprint characters. The person answers with `--answer total-1-a3f9=yes,total-2-b421=no`. A
+price = 250 gives 750: correct?`. Copy the full `name-N-hhhh` ID, including its four lowercase hexadecimal fingerprint characters; an id without its fingerprint (`total-1=yes`) is a usage error (exit 2). The person answers with `--answer total-1-a3f9=yes,total-2-b421=no`. A
 yes is saved at the end of the file as an ordinary test named `<function> approved example <n>`,
 so `agni test` repeats it. A no is flagged with the case shown: the promise allows a result the
 person says is wrong. An answer whose id no longer matches a shown example, because the code or
@@ -1030,12 +1036,10 @@ arithmetic check is still checked every time the program runs.
 - **A range type's rule is a fact for the prover.** Inside `fn f(p: Percent)` with `type Percent =
   Int where value >= 0 and value <= 100`, `p + 1 <= 101` and `p * 10 <= 1000` are Proved with no
   `requires`. Only a product of two unknown values (above) still needs F24.
-- **A `requires forall` checked at a call with a written list of two or more items**, such as
-  `total([120, 250, 75])`, is `not sure` ("the call on line ... in main: the prover found a case it
-  could not rule out"): the prover does not yet check each item of a written list against a
-  `forall`. A written list of zero or one item, and `xs.length` of any written list, are Proved.
-  Accept the `not sure`; the `requires` is still checked when the program runs (see
-  `sum_list.agni`).
+- **A `requires forall` or `exists` checked at a call with a written list of more than 32
+  items** is `not sure`: the prover checks each item of a written list of up to 32 items (such as
+  `total([120, 250, 75])` in `sum_list.agni`, which is Proved), but not of a longer one. Accept the
+  `not sure`; the `requires` is still checked when the program runs.
 - **A promise that depends on what a function value returns** (`return f(x)` for a parameter
   `f: fn(Int) -> Int`) is `not sure`: "it depends on what a call through a function value returns,
   and the prover cannot see which function will be passed". A function that calls a function value

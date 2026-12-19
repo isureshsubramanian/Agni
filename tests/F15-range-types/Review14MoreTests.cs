@@ -77,7 +77,7 @@ internal static class Review14MoreTests
     private static Task A_var_that_starts_as_a_range_value_and_is_given_a_plain_number_holds_the_plain_type(CancellationToken cancellationToken) =>
         RunsAsync(
             "r14mixvar",
-            Small + "fn main() {\n    let s: Small = 3\n    var x = s\n    x = 0\n    var y = s\n    y += 100\n    print(\"{x} {y}\")\n}\n",
+            Small + "fn main() {\n    let s: Small = 3\n    let n = 0\n    var x = s\n    x = n\n    var y = s\n    y += 100\n    print(\"{x} {y}\")\n}\n",
             "0 103\n",
             cancellationToken);
 

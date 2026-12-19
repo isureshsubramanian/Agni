@@ -70,11 +70,10 @@ internal static class ExampleCommand
         string[] unknown = [.. answers.Keys.Where(id => !known.ContainsKey(id)).Order(StringComparer.Ordinal)];
         if (unknown.Length > 0)
         {
-            string[] changed = [.. unknown.Where(id => known.Keys.Any(k => id == k[..k.LastIndexOf('-')] || (id.LastIndexOf('-') > 0 && id[..id.LastIndexOf('-')] == k[..k.LastIndexOf('-')])))];
+            string[] changed = [.. unknown.Where(id => known.Keys.Any(k => id.LastIndexOf('-') > 0 && id[..id.LastIndexOf('-')] == k[..k.LastIndexOf('-')]))];
             if (changed.Length > 0)
             {
                 string message = (changed.Length == 1 ? $"The example case changed since it was shown: {changed[0]} is no longer offered" : $"The example cases changed since they were shown: {string.Join(", ", changed)} are no longer offered")
-                    + (changed.Any(id => known.Keys.Any(k => id == k[..k.LastIndexOf('-')])) ? " (an id also needs its four-character fingerprint, as in " + known.Keys.First() + ")" : string.Empty)
                     + $", so no answer was used. Run --examples again ('agni contracts {source.Path} --examples') and answer with the new ids.";
                 var diagnostic = new Diagnostic(DiagnosticCodes.ExampleChanged.Code, Severity.Error, message,
                     new SourceLocation(new SourceFile(source.Path, source.Text), new TextSpan(0, 0)));
@@ -140,6 +139,12 @@ internal static class ExampleCommand
                 continue;
             }
 
+            if (MissesFingerprint(id))
+            {
+                problems.Add($"--answer names {id}, which is missing its four-character fingerprint: an id needs its fingerprint, like total-1-a3f9 (the function, the case number and the fingerprint). Run 'agni contracts <file> --examples' to see the full ids.");
+                continue;
+            }
+
             if (!answers.TryAdd(id, word == "yes"))
             {
                 problems.Add($"--answer answers {id} twice; give one answer for each example.");
@@ -147,6 +152,12 @@ internal static class ExampleCommand
         }
 
         return problems.Count > 0 ? (null, problems) : (answers, problems);
+    }
+
+    private static bool MissesFingerprint(string id)
+    {
+        string[] parts = id.Split('-');
+        return parts.Length == 2 && parts[0].Length > 0 && parts[1].Length > 0 && parts[1].All(char.IsAsciiDigit);
     }
 
     private static async Task<(CheckedFile File, Diagnostic[] Diagnostics)> CheckAsync(string path, string text, CancellationToken cancellationToken)

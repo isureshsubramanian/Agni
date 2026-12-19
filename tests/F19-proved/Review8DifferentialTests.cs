@@ -22,7 +22,9 @@ internal static partial class Review8DifferentialTests
         + "fn inc(mut k: Int)\n    requires k > -1000000 and k < 1000000\n    ensures k == old(k) + 1\n{\n    k = k + 1\n}\n\n"
         + "fn pos(x: Int) -> Int\n    requires x >= 0\n    ensures result == x\n{\n    return x\n}\n\n"
         + "fn above(x: Int) -> Int\n    ensures result > x\n{\n    return x + 1\n}\n\n"
-        + "fn guarded(a: Int, n: Int) -> Int\n    requires forall j in 0..n: above(a) > j\n{\n    return a + 1\n}\n\n";
+        + "fn guarded(a: Int, n: Int) -> Int\n    requires forall j in 0..n: above(a) > j\n{\n    return a + 1\n}\n\n"
+        + "fn spread(xs: List<Int>) -> Int\n    requires forall x in xs: x > -3 and x < 1000\n{\n    return xs.length\n}\n\n"
+        + "fn some_up(xs: List<Int>) -> Int\n    requires exists x in xs: x > 1\n{\n    return xs.length\n}\n\n";
 
     private const string Big = "9_223_372_036_854_774_000";
 
@@ -92,6 +94,10 @@ internal static partial class Review8DifferentialTests
         Check.True(
             !broke.Success || !promises.Contains(broke.Groups[1].Value + "|" + broke.Groups[2].Value),
             $"{what} breaks a proved promise: {message}\n{source}");
+        Match caller = BrokeRequires().Match(message);
+        Check.True(
+            !caller.Success || !promises.Contains(caller.Groups[2].Value + "|" + caller.Groups[1].Value),
+            $"{what} breaks a proved requires: {message}\n{source}");
     }
 
     [GeneratedRegex(@"(?:whole-number overflow|division by zero) in .* at diff\.agni:(\d+):(\d+)")]
@@ -99,6 +105,9 @@ internal static partial class Review8DifferentialTests
 
     [GeneratedRegex(@"stopped the program: (\S+) broke its promise (.*) at diff\.agni")]
     private static partial Regex BrokePromise();
+
+    [GeneratedRegex(@"the caller broke the promise (requires .*) of (\S+) at diff\.agni")]
+    private static partial Regex BrokeRequires();
 
     private sealed class Generator
     {
@@ -163,8 +172,22 @@ internal static partial class Review8DifferentialTests
         private void Statement()
         {
             string c = (++counter).ToString(CultureInfo.InvariantCulture);
-            switch (random.Next(12))
+            switch (random.Next(14))
             {
+                case 12:
+                case 13:
+                {
+                    string helper = random.Next(2) == 0 ? "spread" : "some_up";
+                    var items = new List<string>();
+                    for (int i = random.Next(0, 4); i > 0; i--)
+                    {
+                        items.Add(random.Next(3) == 0 ? Pick() : Small());
+                    }
+
+                    text.Append($"    let {Next()} = {helper}([{string.Join(", ", items)}])\n");
+                    break;
+                }
+
                 case 7:
                 {
                     string k = "k" + c;

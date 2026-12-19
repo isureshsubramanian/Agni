@@ -88,6 +88,8 @@ internal sealed class ListSym : Sym
 
     public CoreType Element { get; }
 
+    public int? Written { get; init; }
+
     public bool HasNumbers => Element.Kind is CoreTypeKind.IntType or CoreTypeKind.Byte;
 
     public Term End => Term.Add(Start, Length);

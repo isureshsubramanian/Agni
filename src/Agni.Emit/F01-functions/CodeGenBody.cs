@@ -341,7 +341,7 @@ internal sealed partial class CodeGenBody
             WriteExpression(argument);
         }
 
-        if (!_function.IsPublic && _context.Program.ProvedSafe.Contains(primitive) && ProvedOpCode(primitive.Operation) is { } plain)
+        if (_context.Program.ProvedSafe.Contains(primitive) && !_context.KeepsChecks(_function.Name) && ProvedOpCode(primitive.Operation) is { } plain)
         {
             _method.Emit(plain);
             return;

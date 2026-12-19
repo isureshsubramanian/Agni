@@ -180,9 +180,9 @@ internal static class ExampleCliTests
     {
         using CliKit kit = CliKit.Open("f40-unknown");
         string before = await CopySampleAsync(kit, Weak, cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", Weak, "--answer", ((await FullIdAsync(kit, Weak, "total_cents-1", cancellationToken).ConfigureAwait(false)) + "=yes,total_cents-9=yes")).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", Weak, "--answer", ((await FullIdAsync(kit, Weak, "total_cents-1", cancellationToken).ConfigureAwait(false)) + "=yes,total_cents-9-0000=yes")).ConfigureAwait(false);
         Check.Equal(2, result.ExitCode, "usage error");
-        Check.Contains(("--answer names the example total_cents-9 that this file does not offer. The examples offered are " + (await FullIdAsync(kit, Weak, "total_cents-1", cancellationToken).ConfigureAwait(false)) + ", " + (await FullIdAsync(kit, Weak, "total_cents-2", cancellationToken).ConfigureAwait(false)) + ", " + (await FullIdAsync(kit, Weak, "total_cents-3", cancellationToken).ConfigureAwait(false)) + "."), result.Error);
+        Check.Contains(("--answer names the example total_cents-9-0000 that this file does not offer. The examples offered are " + (await FullIdAsync(kit, Weak, "total_cents-1", cancellationToken).ConfigureAwait(false)) + ", " + (await FullIdAsync(kit, Weak, "total_cents-2", cancellationToken).ConfigureAwait(false)) + ", " + (await FullIdAsync(kit, Weak, "total_cents-3", cancellationToken).ConfigureAwait(false)) + "."), result.Error);
         Check.Equal(before, await ReadAsync(kit, Weak, cancellationToken).ConfigureAwait(false), "nothing saved when one answer is wrong");
     }
 
@@ -194,9 +194,9 @@ internal static class ExampleCliTests
         ProcessResult maybe = await kit.AgniAsync(cancellationToken, "contracts", Weak, "--answer", "total_cents-1=maybe").ConfigureAwait(false);
         Check.Equal(2, maybe.ExitCode, "usage error");
         Check.Contains("--answer needs answers written as id=yes or id=no, separated by commas, as in --answer total-1=yes,total-2=no, but 'total_cents-1=maybe' was given.", maybe.Error);
-        ProcessResult twice = await kit.AgniAsync(cancellationToken, "contracts", Weak, "--answer", "total_cents-1=yes,total_cents-1=no").ConfigureAwait(false);
+        ProcessResult twice = await kit.AgniAsync(cancellationToken, "contracts", Weak, "--answer", "total_cents-1-0000=yes,total_cents-1-0000=no").ConfigureAwait(false);
         Check.Equal(2, twice.ExitCode, "usage error");
-        Check.Contains("--answer answers total_cents-1 twice", twice.Error);
+        Check.Contains("--answer answers total_cents-1-0000 twice", twice.Error);
     }
 
     [Test]

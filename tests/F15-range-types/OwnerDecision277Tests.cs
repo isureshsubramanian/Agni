@@ -94,6 +94,7 @@ internal static class OwnerDecision277Tests
         cancellationToken.ThrowIfCancellationRequested();
         NoErrors(Small + Wants + "fn main() {\n    let s: Small = 3\n    let ys = [s, s]\n    var x = s\n    x = ys[0]\n    bump(mut x)\n"
             + "    var z = s\n    z = x\n    bump(mut z)\n    print(\"{x} {z}\")\n}\n");
+        NoErrors(Small + Wants + "fn main() {\n    let s: Small = 3\n    var y = s\n    y = 4\n    bump(mut y)\n}\n");
     }
 
     [Test]
@@ -104,7 +105,6 @@ internal static class OwnerDecision277Tests
         Diagnostic added = OnlyError(Small + Wants + "fn main() {\n    let s: Small = 3\n    var y = s\n    y += 1\n    bump(mut y)\n}\n", DiagnosticCodes.TypeMismatch);
         Check.Contains("this is Int", added.Message);
         OnlyError(Small + Wants + "fn main() {\n    let s: Small = 3\n    let n = 5\n    var y = s\n    y = n\n    bump(mut y)\n}\n", DiagnosticCodes.TypeMismatch);
-        OnlyError(Small + Wants + "fn main() {\n    let s: Small = 3\n    var y = s\n    y = 4\n    bump(mut y)\n}\n", DiagnosticCodes.TypeMismatch);
         OnlyError(Small + Wants + "fn main() {\n    let s: Small = 3\n    let n = 5\n    var a = s\n    var b = s\n    b = a\n    a = n\n    bump(mut b)\n}\n", DiagnosticCodes.TypeMismatch);
     }
 

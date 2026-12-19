@@ -76,7 +76,22 @@ internal static class ExampleIdTests
         string source = await CopySampleAsync(kit, FileName, cancellationToken).ConfigureAwait(false);
         string id = await FullIdAsync(kit, FileName, "total_cents-1", cancellationToken).ConfigureAwait(false);
         var answer = await kit.AgniAsync(cancellationToken, "contracts", FileName, "--answer", "total_cents-1=yes").ConfigureAwait(false);
-        Check.Equal(1, answer.ExitCode, "full id required");
+        Check.Equal(2, answer.ExitCode, "full id required");
+        Check.Contains("fingerprint", answer.Error);
+        Check.Contains("total-1-a3f9", answer.Error);
+        Check.True(!answer.Error.Contains("AGNI3081", StringComparison.Ordinal), "not the changed-example code");
+        Check.Equal(source, await ReadAsync(kit, FileName, cancellationToken).ConfigureAwait(false), "nothing saved");
+    }
+
+    [Test]
+    private static async Task Bare_id_usage_error_in_json(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f40-id-Bare_id_usage_error_in_json");
+        string source = await CopySampleAsync(kit, FileName, cancellationToken).ConfigureAwait(false);
+        var answer = await kit.AgniAsync(cancellationToken, "contracts", FileName, "--answer", "total_cents-1=yes", "--json").ConfigureAwait(false);
+        Check.Equal(2, answer.ExitCode, "usage exit");
+        Check.Contains("total-1-a3f9", answer.Output);
+        Check.True(!answer.Output.Contains("AGNI3081", StringComparison.Ordinal), "not the changed-example code");
     }
 
     [Test]

@@ -170,4 +170,8 @@ internal sealed record CodeGenContext(
     public ReferenceCatalog? Catalog { get; init; }
 
     public RuntimeData Runtime { get; init; } = null!;
+
+    private IReadOnlySet<string>? keepsChecks;
+
+    public bool KeepsChecks(string function) => (keepsChecks ??= CheckedReach.From(Program)).Contains(function);
 }

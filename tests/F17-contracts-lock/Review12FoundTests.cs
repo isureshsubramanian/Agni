@@ -76,7 +76,7 @@ internal static class Review12FoundTests
         string id = examples.RootElement.GetProperty("functions")[0].GetProperty("cases")[0].GetProperty("id").GetString()!;
         string incomplete = id[..id.LastIndexOf('-')];
         ProcessResult answer = await kit.AgniAsync(cancellationToken, "contracts", "a.agni", "--answer", incomplete + "=yes", "--json").ConfigureAwait(false);
-        Check.Equal(1, answer.ExitCode, "the incomplete id is refused");
+        Check.Equal(2, answer.ExitCode, "the incomplete id is a usage error");
         Check.True(answer.Output.TrimStart().StartsWith('{'), "--json must produce one machine-readable answer: " + answer.Error);
         using JsonDocument rejected = JsonDocument.Parse(answer.Output);
         Check.True(!rejected.RootElement.GetProperty("ok").GetBoolean(), "JSON describes the refusal");

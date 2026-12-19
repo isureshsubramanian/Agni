@@ -51,7 +51,7 @@ internal static class CompiledTests
             cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<Dictionary<string, int>> CheckedArithmeticCallsAsync(string name, string source, CancellationToken cancellationToken)
+    internal static async Task<Dictionary<string, int>> CheckedArithmeticCallsAsync(string name, string source, CancellationToken cancellationToken)
     {
         using CodeGenKit kit = CodeGenKit.Open(name);
         ProgramFiles files = await kit.CompileOrFailAsync(source, name + ".agni", cancellationToken).ConfigureAwait(false);
