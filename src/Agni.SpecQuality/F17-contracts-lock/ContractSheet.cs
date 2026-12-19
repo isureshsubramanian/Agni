@@ -46,7 +46,13 @@ public sealed record SheetPromise(string Kind, string Text, Verdict Verdict, str
     public string? Broken { get; init; }
 
     public int? Bound { get; init; }
+
+    public string? Key { get; init; }
+
+    public IReadOnlyList<SheetHelper> Helpers { get; init; } = [];
 }
+
+public sealed record SheetHelper(string Name, string Key);
 
 public sealed record SheetFunction(
     string Name,
@@ -56,7 +62,14 @@ public sealed record SheetFunction(
     string Reading,
     TextSpan NameSpan);
 
-public sealed record SheetTypeFact(string Name, string Text, string Reading, TextSpan Span);
+public sealed record SheetTypeFact(string Name, string Text, string Reading, TextSpan Span)
+{
+    public string? Key { get; init; }
+
+    public IReadOnlyList<SheetHelper> Helpers { get; init; } = [];
+
+    public IReadOnlyList<string> Uses { get; init; } = [];
+}
 
 public sealed record SheetForeign(string TypeName, string Name, string Header, string Reading, TextSpan Span);
 

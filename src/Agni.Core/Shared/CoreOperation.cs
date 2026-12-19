@@ -72,6 +72,8 @@ public enum CoreOperation
     CallValue,
 
     CompareText,
+
+    FirstVisit,
 }
 
 public static class CoreOperations
@@ -81,7 +83,7 @@ public static class CoreOperations
         or CoreOperation.DivideInt or CoreOperation.RemainderInt or CoreOperation.NegateInt
         or CoreOperation.RoundToInt or CoreOperation.ListGet or CoreOperation.ListSlice or CoreOperation.ListSet or CoreOperation.CallValue;
 
-    public static bool HasEffect(CoreOperation operation) => operation is CoreOperation.Print or CoreOperation.CallValue;
+    public static bool HasEffect(CoreOperation operation) => operation is CoreOperation.Print or CoreOperation.CallValue or CoreOperation.FirstVisit;
 
     public static int ArgumentCount(CoreOperation operation) => operation switch
     {

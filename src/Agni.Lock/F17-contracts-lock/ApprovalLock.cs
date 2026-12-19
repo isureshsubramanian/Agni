@@ -118,21 +118,63 @@ public static class ApprovalLock
         var approved = approvedFacts.ToDictionary(f => f.Name, StringComparer.Ordinal);
         foreach (SheetTypeFact fact in sheet.TypeFacts)
         {
-            if (!approved.Remove(fact.Name, out BaselineTypeFact? before))
+            var location = new SourceLocation(file, fact.Span);
+            if (!approved.Remove(fact.Name, out BaselineTypeFact? before) || (fact.Key is not null && before.Uses is null))
             {
                 diagnostics.Add(new Diagnostic(
                     DiagnosticCodes.PromiseNotApproved.Code,
                     Severity.Error,
                     $"The type rule of {fact.Name} ({fact.Reading}) is not approved yet. A person must approve it.",
-                    new SourceLocation(file, fact.Span)));
+                    location));
+                continue;
             }
-            else if (!string.Equals(before.Text, fact.Text, StringComparison.Ordinal))
+
+            if (!SameFact(before, fact))
             {
                 diagnostics.Add(new Diagnostic(
                     DiagnosticCodes.PromiseChangedSinceApproval.Code,
                     Severity.Error,
                     $"The type rule of {fact.Name} changed since a person approved it: it was '{before.Text}' and is now '{fact.Text}'. The new rule decides which values the functions that use it accept, so a person must approve it.",
-                    new SourceLocation(file, fact.Span)));
+                    location));
+            }
+
+            if (fact.Key is null)
+            {
+                continue;
+            }
+
+            foreach ((string helper, bool isNew) in HelperChanges(fact.Helpers, before.Helpers))
+            {
+                diagnostics.Add(isNew
+                    ? new Diagnostic(
+                        DiagnosticCodes.PromiseNotApproved.Code,
+                        Severity.Error,
+                        $"The type rule of {fact.Name} calls {helper}, whose code is not approved yet. A person must approve it.",
+                        location)
+                    : new Diagnostic(
+                        DiagnosticCodes.PromiseChangedSinceApproval.Code,
+                        Severity.Error,
+                        $"The type rule of {fact.Name} calls {helper}, which changed since a person approved the rule. The rule may now accept other values, so a person must approve it.",
+                        location));
+            }
+
+            IReadOnlyList<string> approvedUses = before.Uses ?? [];
+            foreach (string use in approvedUses.Where(u => !fact.Uses.Contains(u, StringComparer.Ordinal)))
+            {
+                diagnostics.Add(new Diagnostic(
+                    DiagnosticCodes.PromiseRemovedSinceApproval.Code,
+                    Severity.Error,
+                    $"The approved type rule of {fact.Name} no longer applies to {use}. A person must approve its removal.",
+                    location));
+            }
+
+            foreach (string use in fact.Uses.Where(u => !approvedUses.Contains(u, StringComparer.Ordinal)))
+            {
+                diagnostics.Add(new Diagnostic(
+                    DiagnosticCodes.PromiseNotApproved.Code,
+                    Severity.Error,
+                    $"The type rule of {fact.Name} now also applies to {use}, which is not approved yet. A person must approve it.",
+                    location));
             }
         }
 
@@ -146,6 +188,77 @@ public static class ApprovalLock
         }
     }
 
+    public static bool SamePromise(BaselinePromise approved, SheetPromise now)
+    {
+        ArgumentNullException.ThrowIfNull(approved);
+        ArgumentNullException.ThrowIfNull(now);
+        return approved.Key is not null && now.Key is not null
+            ? string.Equals(approved.Key, now.Key, StringComparison.Ordinal)
+            : string.Equals(approved.Text, now.Text, StringComparison.Ordinal);
+    }
+
+    public static bool SameFact(BaselineTypeFact approved, SheetTypeFact now)
+    {
+        ArgumentNullException.ThrowIfNull(approved);
+        ArgumentNullException.ThrowIfNull(now);
+        return approved.Key is not null && now.Key is not null
+            ? string.Equals(approved.Key, now.Key, StringComparison.Ordinal)
+            : string.Equals(approved.Text, now.Text, StringComparison.Ordinal);
+    }
+
+    public static IReadOnlyList<(string Helper, bool IsNew)> HelperChanges(IReadOnlyList<SheetHelper> now, IReadOnlyList<BaselineHelper> approved)
+    {
+        ArgumentNullException.ThrowIfNull(now);
+        ArgumentNullException.ThrowIfNull(approved);
+        var changes = new List<(string Helper, bool IsNew)>();
+        foreach (SheetHelper helper in now)
+        {
+            BaselineHelper? before = approved.FirstOrDefault(h => string.Equals(h.Name, helper.Name, StringComparison.Ordinal));
+            if (before is null || !string.Equals(before.Key, helper.Key, StringComparison.Ordinal))
+            {
+                changes.Add((helper.Name, before is null));
+            }
+        }
+
+        return changes;
+    }
+
+    public static IReadOnlyList<(string Helper, bool IsNew)> HelperChanges(SheetPromise now, BaselinePromise approved)
+    {
+        ArgumentNullException.ThrowIfNull(now);
+        ArgumentNullException.ThrowIfNull(approved);
+        return now.Key is null ? [] : HelperChanges(now.Helpers, approved.Key is null ? [] : approved.Helpers);
+    }
+
+    public static (SheetPromise Now, BaselinePromise Before)? OrderChange(IReadOnlyList<SheetPromise> now, IReadOnlyList<BaselinePromise> approved)
+    {
+        ArgumentNullException.ThrowIfNull(now);
+        ArgumentNullException.ThrowIfNull(approved);
+        var unmatched = approved.Select((p, i) => (Promise: p, Index: i)).ToList();
+        int last = -1;
+        BaselinePromise? lastPromise = null;
+        foreach (SheetPromise promise in now)
+        {
+            int found = unmatched.FindIndex(p => SamePromise(p.Promise, promise));
+            if (found < 0)
+            {
+                continue;
+            }
+
+            (BaselinePromise match, int index) = unmatched[found];
+            unmatched.RemoveAt(found);
+            if (index < last && lastPromise is not null)
+            {
+                return (promise, lastPromise);
+            }
+
+            last = index;
+            lastPromise = match;
+        }
+
+        return null;
+    }
+
     private static int LiveCount(ContractSheet sheet, Baseline baseline)
     {
         int carried = 0;
@@ -154,7 +267,7 @@ public static class ApprovalLock
             BaselineFunction? before = baseline.Functions.FirstOrDefault(f => string.Equals(f.Name, function.Name, StringComparison.Ordinal));
             carried += before is null
                 ? 0
-                : function.Promises.Count(p => before.Promises.Any(b => b.AcceptedLower && string.Equals(b.Text, p.Text, StringComparison.Ordinal) && p.Verdict <= b.Verdict));
+                : function.Promises.Count(p => before.Promises.Any(b => b.AcceptedLower && SamePromise(b, p) && p.Verdict <= b.Verdict));
         }
 
         return sheet.Foreign.Count + sheet.ProofHoles + carried;
@@ -176,7 +289,7 @@ public static class ApprovalLock
             foreach (SheetPromise promise in function.Promises)
             {
                 BaselinePromise? match = before?.Promises.FirstOrDefault(b => string.Equals(b.Kind, promise.Kind, StringComparison.Ordinal)
-                    && string.Equals(b.Text, promise.Text, StringComparison.Ordinal));
+                    && SamePromise(b, promise));
                 bool lower = match is not null && (BoundedVerdicts.IsLower(promise.Verdict, promise.Bound, match.Verdict, match.Bound) || (match.AcceptedLower && promise.Verdict <= match.Verdict));
                 promises.Add(lower ? promise with { AcceptedLower = true } : promise);
             }
@@ -198,7 +311,7 @@ public static class ApprovalLock
         var added = new List<SheetPromise>();
         foreach (SheetPromise promise in now)
         {
-            int index = unmatched.FindIndex(p => string.Equals(p.Text, promise.Text, StringComparison.Ordinal));
+            int index = unmatched.FindIndex(p => SamePromise(p, promise));
             if (index < 0)
             {
                 added.Add(promise);
@@ -215,6 +328,30 @@ public static class ApprovalLock
                     $"The promise '{promise.Text}' of {function.Name} is now {BoundedVerdicts.Name(promise.Verdict, promise.Bound)}, but a person approved it as {BoundedVerdicts.Name(match.Verdict, match.Bound)}. Only a person may accept a lower verdict.",
                     new SourceLocation(file, promise.Span)));
             }
+
+            foreach ((string helper, bool isNew) in HelperChanges(promise, match))
+            {
+                diagnostics.Add(isNew
+                    ? new Diagnostic(
+                        DiagnosticCodes.PromiseNotApproved.Code,
+                        Severity.Error,
+                        $"The promise '{promise.Text}' of {function.Name} calls {helper}, whose code is not approved yet. A person must approve it.",
+                        new SourceLocation(file, promise.Span))
+                    : new Diagnostic(
+                        DiagnosticCodes.PromiseChangedSinceApproval.Code,
+                        Severity.Error,
+                        $"The promise '{promise.Text}' of {function.Name} calls {helper}, which changed since a person approved the promise. The promise may now mean something else, so a person must approve it.",
+                        new SourceLocation(file, promise.Span)));
+            }
+        }
+
+        if (OrderChange(now, before) is { } moved)
+        {
+            diagnostics.Add(new Diagnostic(
+                DiagnosticCodes.PromiseChangedSinceApproval.Code,
+                Severity.Error,
+                $"The order of the {moved.Now.Kind} promises of {function.Name} changed since a person approved them: '{moved.Now.Text}' now comes before '{moved.Before.Text}'. They are checked in the order written, so an earlier one may no longer guard a later one, and a person must approve the new order.",
+                new SourceLocation(file, moved.Now.Span)));
         }
 
         for (int i = 0; i < added.Count; i++)

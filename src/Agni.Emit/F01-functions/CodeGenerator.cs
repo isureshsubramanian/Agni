@@ -172,5 +172,7 @@ internal sealed record CodeGenContext(
             ? entry
             : Methods[made.Function];
 
+    public bool MayComeFromDotNet(CoreType function) => LeavingFunctions.Leaves(leaving ??= LeavingFunctions.From(Program), function);
+
     public bool KeepsChecks(string function) => (keepsChecks ??= CheckedReach.From(Program)).Contains(function);
 }

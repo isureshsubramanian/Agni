@@ -62,7 +62,8 @@ public static class NamedApprovals
             SheetFunction? now = sheet.Functions.FirstOrDefault(f => f.Name == function);
             BaselineFunction? before = old?.Functions.FirstOrDefault(f => f.Name == function);
             bool same = now is not null && before is not null && now.Header == before.Header
-                && now.Promises.Select(p => (p.Kind, p.Text, p.Verdict)).SequenceEqual(before.Promises.Select(p => (p.Kind, p.Text, p.Verdict)));
+                && now.Promises.Select(p => (p.Kind, p.Text, p.Verdict)).SequenceEqual(before.Promises.Select(p => (p.Kind, p.Text, p.Verdict)))
+                && now.Promises.Zip(before.Promises).All(static pair => ApprovalLock.SamePromise(pair.Second, pair.First) && ApprovalLock.HelperChanges(pair.First, pair.Second).Count == 0);
             var names = same && old!.Approvals.TryGetValue(function, out var previous) ? previous.ToList() : [];
             if (name is not null && !names.Contains(name, StringComparer.Ordinal))
             {

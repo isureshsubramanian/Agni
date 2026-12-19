@@ -7,6 +7,8 @@ internal sealed partial class CodeGenBody
 {
     private static readonly ClrType ObjectType = ClrType.FromPrimitive(PrimitiveTypeCode.Object);
 
+    private LocalSlot? _visited;
+
     private void WriteFunctionValue(CoreFunctionValue made)
     {
         if (made.Captures is null)
@@ -94,12 +96,36 @@ internal sealed partial class CodeGenBody
 
                 ClrType type = CodeGenerator.ClrTypeOf(primitive.Arguments[0].Type);
                 _method.Call(runtime.Method(type, "Invoke", [.. InvokeParameters(primitive.Arguments[0].Type)]));
+                if (primitive.ResultCheck is { } given && _context.MayComeFromDotNet(primitive.Arguments[0].Type))
+                {
+                    Store(given.Value);
+                    WriteStatements(given.Checks);
+                    Load(given.Value);
+                }
+
                 return true;
             }
 
+            case CoreOperation.FirstVisit:
+                WriteFirstVisit(primitive);
+                return true;
             default:
                 return false;
         }
+    }
+
+    private void WriteFirstVisit(CorePrimitive primitive)
+    {
+        CodeGenLibrary library = _context.Library;
+        _visited ??= _method.DeclareLocal(library.Visited, null);
+        _method.LoadLocal(_visited);
+        _method.Call(library.VisitedEnsure);
+        _method.Emit(ILOpCode.Dup);
+        _method.StoreLocal(_visited);
+        WriteExpression(primitive.Arguments[0]);
+        WriteExpression(primitive.Arguments[1]);
+        BoxIfValue(primitive.Arguments[1].Type);
+        _method.Call(library.VisitedFirst);
     }
 
     private void BoxIfValue(CoreType type)

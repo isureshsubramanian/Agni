@@ -67,7 +67,12 @@ public static class SheetBuilder
                 kind + " " + Formatter.OneLine(tree, condition),
                 verdict(promise.Node),
                 PlainReading.Condition(tree, condition, checkedFile),
-                promise.Node.Span) { Bound = bound(promise.Node) });
+                promise.Node.Span)
+            {
+                Bound = bound(promise.Node),
+                Key = checkedFile is null ? null : Meaning.Key(tree, checkedFile, [condition]),
+                Helpers = checkedFile is null ? [] : Meaning.Helpers(tree, checkedFile, [condition]),
+            });
         }
 
         string name = tree.TextOf(function.Name);

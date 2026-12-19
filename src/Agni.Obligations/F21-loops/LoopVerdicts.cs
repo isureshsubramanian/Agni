@@ -13,6 +13,10 @@ public enum LoopFailure
 public sealed record LoopVerdict(string Function, CoreLoopPromise Promise, bool Proved, LoopFailure Failure, string Reason)
 {
     public bool OthersRetried { get; init; }
+
+    public Counterexample? Counterexample { get; init; }
+
+    public bool IsBroken => Counterexample is not null;
 }
 
 public static class LoopVerdicts

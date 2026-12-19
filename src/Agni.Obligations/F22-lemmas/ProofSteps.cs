@@ -390,9 +390,20 @@ public static class ProofSteps
                 return "it may not finish";
             }
 
-            if (CoreWalk.Statements(callee.Body).OfType<CoreCheck>().FirstOrDefault(static c => c.Kind is CoreCheckKind.Assert or CoreCheckKind.Present or CoreCheckKind.RangeRule) is { } check)
+            foreach (CoreCheck check in CoreWalk.Statements(callee.Body).OfType<CoreCheck>()
+                .Where(static c => c.Kind is CoreCheckKind.Assert or CoreCheckKind.Present or CoreCheckKind.RangeRule or CoreCheckKind.Failed))
             {
-                return "a check inside it is only made as the program runs (" + Verifier.Where(program, check.Span) + ")";
+                var own = results.Where(r => r.Obligation.Kind == ObligationKind.InnerCheck && ReferenceEquals(r.Obligation.Check, check)
+                    && string.Equals(r.Obligation.Function, name, StringComparison.Ordinal)).ToList();
+                if (own.Count == 0)
+                {
+                    return "a check inside it is only made as the program runs (" + Verifier.Where(program, check.Span) + ")";
+                }
+
+                if (own.FirstOrDefault(static r => !r.Proved) is { } open)
+                {
+                    return "a check inside it on " + Verifier.Where(program, check.Span) + " is not proved, so it is only made as the program runs: " + open.Reason;
+                }
             }
 
             foreach (ObligationResult result in results.Where(r => string.Equals(r.Obligation.Function, name, StringComparison.Ordinal)))

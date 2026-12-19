@@ -92,6 +92,13 @@ internal static class CheckedReach
                 case CorePrimitive primitive:
                     callsValue |= primitive.Operation == CoreOperation.CallValue;
                     parts = primitive.Arguments;
+                    if (primitive.ResultCheck is { } given)
+                    {
+                        var checks = new List<CoreExpression>();
+                        Statements(given.Checks, checks, calls);
+                        parts = [.. parts, .. checks];
+                    }
+
                     break;
                 case CoreChoose choose:
                     parts = [choose.Condition, choose.WhenTrue, choose.WhenFalse];

@@ -198,6 +198,10 @@ internal sealed partial class CoreMachine
                     ? found
                     : throw new InvalidOperationException($"The program has no function named '{call.Function}'.");
                 return Invoke(function, EvaluateAll(call.Arguments, frame));
+            case CorePrimitive { Operation: CoreOperation.FirstVisit } visit:
+                object?[] visited = EvaluateAll(visit.Arguments, frame);
+                frame.Visited = VisitedValues.Ensure(frame.Visited);
+                return frame.Visited.First((long)visited[0]!, visited[1]!);
             case CorePrimitive primitive:
                 return Apply(primitive, EvaluateAll(primitive.Arguments, frame));
             case CoreAwait awaited:
@@ -425,6 +429,8 @@ internal sealed partial class CoreMachine
         public object?[] Locals { get; } = locals;
 
         public object? Result { get; set; }
+
+        public VisitedValues? Visited { get; set; }
     }
 
     private sealed class StopSignal(string message) : Exception(message);

@@ -1,3 +1,4 @@
+using System.Numerics;
 using Agni.Core;
 using Agni.Prover;
 
@@ -47,19 +48,72 @@ internal sealed partial class Walker
 
     private void LemmaArguments(CoreCall call, CoreFunction lemma, List<Sym> values, PathState path)
     {
+        const string Never = "; a lemma never runs, so each call must show that its inputs keep their rules";
         for (int i = 0; i < lemma.Parameters.Count && i < values.Count; i++)
         {
-            if (lemma.Parameters[i].RangeType is not { } rangeType)
+            CoreLocal parameter = lemma.Parameters[i];
+            string given = "the value given for '" + parameter.Name + "'";
+            if (parameter.RangeType is { } rangeType)
+            {
+                Formula rule = RuleOf(rangeType, values[i], path) ?? Formula.False;
+                Found.Add(new Obligation(function.Name, ObligationKind.ProofStep, null, null, call.Span, rule, path.Facts, given + " may break the rule of its type " + rangeType + Never));
+            }
+
+            var rules = new List<(Formula Rule, string What)>();
+            TypeRules(parameter.Type, values[i], given, Formula.True, 0, path, rules);
+            foreach ((Formula rule, string what) in rules)
+            {
+                Found.Add(new Obligation(function.Name, ObligationKind.ProofStep, null, null, call.Span, rule, path.Facts, what + Never));
+            }
+        }
+    }
+
+    private void TypeRules(CoreType type, Sym value, string where, Formula when, int depth, PathState path, List<(Formula Rule, string What)> rules)
+    {
+        if (type.Kind == CoreTypeKind.Byte)
+        {
+            Formula fits = value is IntSym number ? Ranges.Within(number.Term, BigInteger.Zero, 255) : Formula.False;
+            rules.Add((Formula.IfThen(when, fits), where + " may not fit in a Byte (0 to 255)"));
+            return;
+        }
+
+        if (depth >= 4 || type.Kind is not (CoreTypeKind.Record or CoreTypeKind.Choice) || program.FindDataType(type.Name) is not { } data || !HasFieldRules(data, depth))
+        {
+            return;
+        }
+
+        if (value is not DataSym made)
+        {
+            rules.Add((Formula.IfThen(when, Formula.False), where + " has fields with rules that cannot be followed here"));
+            return;
+        }
+
+        foreach (CoreCase dataCase in data.Cases)
+        {
+            if (dataCase.Index >= made.Fields.Count)
             {
                 continue;
             }
 
-            Formula rule = RuleOf(rangeType, values[i], path) ?? Formula.False;
-            string limit = "the value given for '" + lemma.Parameters[i].Name + "' may break the rule of its type " + rangeType
-                + "; a lemma never runs, so each call must show that its inputs keep their rules";
-            Found.Add(new Obligation(function.Name, ObligationKind.ProofStep, null, null, call.Span, rule, path.Facts, limit));
+            Formula inCase = data.IsChoice ? Formula.Both(when, Formula.Equal(made.Tag, Term.Number(dataCase.Index))) : when;
+            for (int j = 0; j < dataCase.Fields.Count && j < made.Fields[dataCase.Index].Count; j++)
+            {
+                CoreField field = dataCase.Fields[j];
+                Sym inner = made.Fields[dataCase.Index][j];
+                string place = "field " + field.Name + " of " + where;
+                if (field.RangeType is { } rangeType)
+                {
+                    rules.Add((Formula.IfThen(inCase, RuleOf(rangeType, inner, path) ?? Formula.False), place + " may break the rule of its type " + rangeType));
+                }
+
+                TypeRules(field.Type, inner, place, inCase, depth + 1, path, rules);
+            }
         }
     }
+
+    private bool HasFieldRules(CoreDataType data, int depth) =>
+        depth < 4 && data.Cases.SelectMany(static c => c.Fields).Any(f => f.RangeType is not null || f.Type.Kind == CoreTypeKind.Byte
+            || (f.Type.Kind is CoreTypeKind.Record or CoreTypeKind.Choice && program.FindDataType(f.Type.Name) is { } inner && HasFieldRules(inner, depth + 1)));
 
     private void AssumeRange(string? rangeType, Sym value, Formula when, PathState path)
     {

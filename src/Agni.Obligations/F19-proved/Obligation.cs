@@ -15,6 +15,7 @@ public enum ObligationKind
     DecreasesShrinks,
     DivisorNotZero,
     ProofStep,
+    InnerCheck,
 }
 
 public sealed record Obligation(

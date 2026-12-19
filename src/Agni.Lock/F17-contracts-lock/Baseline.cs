@@ -8,9 +8,22 @@ public sealed record BaselinePromise(string Kind, string Text, Verdict Verdict)
     public bool AcceptedLower { get; init; }
 
     public int? Bound { get; init; }
+
+    public string? Key { get; init; }
+
+    public IReadOnlyList<BaselineHelper> Helpers { get; init; } = [];
 }
 
-public sealed record BaselineTypeFact(string Name, string Text);
+public sealed record BaselineHelper(string Name, string Key);
+
+public sealed record BaselineTypeFact(string Name, string Text)
+{
+    public string? Key { get; init; }
+
+    public IReadOnlyList<BaselineHelper> Helpers { get; init; } = [];
+
+    public IReadOnlyList<string>? Uses { get; init; }
+}
 
 public sealed record BaselineFunction(string Name, IReadOnlyList<BaselinePromise> Promises)
 {
@@ -184,7 +197,8 @@ public sealed record Baseline(
                 bool acceptedLower = promise.TryGetProperty("acceptedLower", out JsonElement flag) && flag.ValueKind == JsonValueKind.True;
                 int? bound = verdict == Verdict.Bounded && promise.TryGetProperty("bound", out JsonElement limit) && limit.ValueKind == JsonValueKind.Number
                     && limit.TryGetInt32(out int n) && n >= 1 ? n : null;
-                promises.Add(new BaselinePromise(kind, text, verdict) { AcceptedLower = acceptedLower, Bound = bound });
+                string? key = StringOf(promise, "key");
+                promises.Add(new BaselinePromise(kind, text, verdict) { AcceptedLower = acceptedLower, Bound = bound, Key = key, Helpers = ReadHelpers(promise, $"the promise '{text}' of {name}", problems) });
             }
 
             functions.Add(new BaselineFunction(name, promises) { Header = header });
@@ -249,10 +263,71 @@ public sealed record Baseline(
                 continue;
             }
 
-            facts.Add(new BaselineTypeFact(name, text));
+            facts.Add(new BaselineTypeFact(name, text)
+            {
+                Key = StringOf(item, "key"),
+                Helpers = ReadHelpers(item, "the type fact " + name, problems),
+                Uses = ReadUses(item, name, problems),
+            });
         }
 
         return facts;
+    }
+
+    private static List<BaselineHelper> ReadHelpers(JsonElement item, string owner, List<string> problems)
+    {
+        var helpers = new List<BaselineHelper>();
+        if (!item.TryGetProperty("helpers", out JsonElement list))
+        {
+            return helpers;
+        }
+
+        if (list.ValueKind != JsonValueKind.Array)
+        {
+            problems.Add($"the \"helpers\" of {owner} is not a list");
+            return helpers;
+        }
+
+        foreach (JsonElement helper in list.EnumerateArray())
+        {
+            if (StringOf(helper, "name") is not { Length: > 0 } name || StringOf(helper, "key") is not { Length: > 0 } key)
+            {
+                problems.Add($"a helper of {owner} has no \"name\" and \"key\"");
+                continue;
+            }
+
+            helpers.Add(new BaselineHelper(name, key));
+        }
+
+        return helpers;
+    }
+
+    private static List<string>? ReadUses(JsonElement item, string name, List<string> problems)
+    {
+        if (!item.TryGetProperty("uses", out JsonElement list))
+        {
+            return null;
+        }
+
+        var uses = new List<string>();
+        if (list.ValueKind != JsonValueKind.Array)
+        {
+            problems.Add($"the \"uses\" of the type fact {name} is not a list");
+            return uses;
+        }
+
+        foreach (JsonElement use in list.EnumerateArray())
+        {
+            if (use.ValueKind != JsonValueKind.String || use.GetString() is not { Length: > 0 } place)
+            {
+                problems.Add($"a use of the type fact {name} is not a text");
+                continue;
+            }
+
+            uses.Add(place);
+        }
+
+        return uses;
     }
 
     public static string ForeignKey(string type, string header) => "foreign \"" + type + "\" " + header;

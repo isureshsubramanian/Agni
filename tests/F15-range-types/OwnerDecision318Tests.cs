@@ -122,8 +122,10 @@ internal static class OwnerDecision318Tests
                 MethodInfo returning = typeof(OwnerDecision318Tests).GetMethod(nameof(Returning), BindingFlags.NonPublic | BindingFlags.Static)!
                     .MakeGenericMethod(program.GetNestedType("Line")!);
                 object maker = returning.Invoke(null, [bad])!;
+                object good = returning.Invoke(null, [Line(program, 2)])!;
                 Check.Equal(StopAt("Qty where value > 0", "line: Line) -> Int {\n    return line.qty"), StopCapture.Stopped(() => Call(program, "count", bad)).Message, "C# calling count with a bad line stops");
-                StopCapture.NotStopped(() => Check.Equal(0L, Call(program, "relay", maker), "relay calls count from Agni code, so count does not check the line again"));
+                StopCapture.NotStopped(() => Check.Equal(2L, Call(program, "relay", good), "relay calls count from Agni code with a good line"));
+                Check.Equal(StopAt("Qty where value > 0", "make()"), StopCapture.Stopped(() => Call(program, "relay", maker)).Message, "the line make gives back is checked where relay calls make (D-364), not by count's entry check, which Agni calls skip");
             },
             cancellationToken);
 

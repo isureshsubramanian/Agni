@@ -9,7 +9,12 @@ public sealed record CoreConstant(CoreType Type, object Value, TextSpan Span) : 
 public sealed record CoreRead(CoreLocal Local, TextSpan Span) : CoreExpression(Local.Type, Span);
 
 public sealed record CorePrimitive(CoreOperation Operation, IReadOnlyList<CoreExpression> Arguments, CoreType Type, TextSpan Span)
-    : CoreExpression(Type, Span);
+    : CoreExpression(Type, Span)
+{
+    public CoreResultCheck? ResultCheck { get; init; }
+}
+
+public sealed record CoreResultCheck(CoreLocal Value, IReadOnlyList<CoreStatement> Checks);
 
 public sealed record CoreCall(string Function, IReadOnlyList<CoreExpression> Arguments, CoreType Type, TextSpan Span)
     : CoreExpression(Type, Span)

@@ -112,7 +112,7 @@ internal static class VerifyCommand
 
         bool allProved = AllProved(report);
         bool wantsAllProved = input.Options.ContainsKey(AllProvedOption);
-        int code = report.Results.Any(static result => result.Counterexample is not null) || (wantsAllProved && !allProved) ? ExitCodes.Failures : ExitCodes.Success;
+        int code = report.Results.Any(static result => result.Counterexample is not null) || report.Loops.Any(static loop => loop.IsBroken) || (wantsAllProved && !allProved) ? ExitCodes.Failures : ExitCodes.Success;
         if (json)
         {
             await SingleFileCommands.WriteJsonAsync(output, "verify", source.Path, "verified", code, diagnostics, [], w =>
@@ -341,7 +341,7 @@ internal static class VerifyCommand
 
         foreach (LoopVerdict loop in report.Loops)
         {
-            Line(text, loop.Proved, null, program.ShownName(loop.Function) + "  " + loop.Promise.Text, loop.Reason, null);
+            Line(text, loop.Proved, loop.Counterexample, program.ShownName(loop.Function) + "  " + loop.Promise.Text, loop.Reason, null);
         }
 
         foreach (OverflowVerdict overflow in report.Overflows)
@@ -478,7 +478,7 @@ internal static class VerifyCommand
             writer.WriteString("kind", loop.Promise.IsInvariant ? "invariant" : "decreases");
             writer.WriteString("text", loop.Promise.Text);
             WritePlace(writer, program, loop.Promise.Span);
-            writer.WriteString("verdict", loop.Proved ? ProvedWord : NotSureWord);
+            writer.WriteString("verdict", Word(loop.Proved, loop.Counterexample, null));
             if (loop.Failure != LoopFailure.None)
             {
                 writer.WriteString("fails", loop.Failure switch
@@ -490,6 +490,7 @@ internal static class VerifyCommand
             }
 
             writer.WriteString("reason", loop.Reason);
+            WriteCounterexample(writer, program, loop.Counterexample);
             writer.WriteEndObject();
         }
 

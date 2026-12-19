@@ -42,6 +42,14 @@ public static class PlainReading
         return new Reader(tree, null, subject).Read(rule, inArithmetic: false);
     }
 
+    public static string RuleInChain(SyntaxTree tree, SyntaxNode rule, string subject)
+    {
+        ArgumentNullException.ThrowIfNull(tree);
+        ArgumentNullException.ThrowIfNull(rule);
+        ArgumentException.ThrowIfNullOrWhiteSpace(subject);
+        return new Reader(tree, null, subject).Part(rule, TokenKind.AndKeyword);
+    }
+
     private sealed class Reader(SyntaxTree tree, CheckedFile? checkedFile, string? subject)
     {
         public string Read(SyntaxNode node, bool inArithmetic)
@@ -91,7 +99,9 @@ public static class PlainReading
         {
             var call = new CallSyntax(node);
             ArgumentSyntax[] arguments = [.. call.Arguments];
-            if (call.Callee.Kind != SyntaxKind.FieldAccessExpression
+            CollectionOperation operation = checkedFile?.SymbolOf(node) is FunctionSymbol function ? function.Collection : CollectionOperation.None;
+            if ((checkedFile is not null && operation is not (CollectionOperation.ListContains or CollectionOperation.SetContains or CollectionOperation.MapContains))
+                || call.Callee.Kind != SyntaxKind.FieldAccessExpression
                 || !string.Equals(tree.TextOf(new FieldAccessSyntax(call.Callee).Name), "contains", StringComparison.Ordinal)
                 || arguments is not [{ Label: null, Marker: null } item])
             {
@@ -99,7 +109,7 @@ public static class PlainReading
             }
 
             SyntaxNode target = new FieldAccessSyntax(call.Callee).Target;
-            string verb = checkedFile?.TypeOf(target).Kind == TypeKind.Map ? " has the key " : " contains ";
+            string verb = operation == CollectionOperation.MapContains || checkedFile?.TypeOf(target).Kind == TypeKind.Map ? " has the key " : " contains ";
             return Read(target, inArithmetic: true) + verb + Read(item.Value, inArithmetic: true);
         }
 
@@ -174,7 +184,7 @@ public static class PlainReading
             }
         }
 
-        private string Part(SyntaxNode child, TokenKind parent)
+        public string Part(SyntaxNode child, TokenKind parent)
         {
             SyntaxNode inner = Strip(child);
             string read = Read(inner, inArithmetic: false);
@@ -219,7 +229,7 @@ public static class PlainReading
         private static bool IsImplication(SyntaxNode node) =>
             LogicalOperator(node) == TokenKind.OrKeyword && IsNot(Strip(new BinarySyntax(node).Left));
 
-        private static bool IsEquivalence(SyntaxNode node) =>
+        private bool IsEquivalence(SyntaxNode node) =>
             node.Kind == SyntaxKind.BinaryExpression && new BinarySyntax(node).Operator.Kind == TokenKind.EqualEqual
             && IsCondition(new BinarySyntax(node).Right);
 
@@ -257,9 +267,14 @@ public static class PlainReading
             return current;
         }
 
-        private static bool IsCondition(SyntaxNode node)
+        private bool IsCondition(SyntaxNode node)
         {
             SyntaxNode inner = Strip(node);
+            if (inner.Kind == SyntaxKind.CallExpression && PropertyReading.Read(tree, inner, static _ => string.Empty) is not null)
+            {
+                return true;
+            }
+
             if (inner.Kind == SyntaxKind.UnaryExpression)
             {
                 return new UnarySyntax(inner).Operator.Kind == TokenKind.NotKeyword;

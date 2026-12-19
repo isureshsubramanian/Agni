@@ -60,14 +60,32 @@ public static class BaselineChanges
         var approved = (old?.TypeFacts ?? []).ToDictionary(static f => f.Name, StringComparer.Ordinal);
         foreach (SheetTypeFact fact in sheet.TypeFacts)
         {
-            if (!approved.Remove(fact.Name, out BaselineTypeFact? before))
+            if (!approved.Remove(fact.Name, out BaselineTypeFact? before) || (fact.Key is not null && before.Uses is null))
             {
                 lines.Add($"added type rule of {fact.Name}: {fact.Reading}");
+                continue;
             }
-            else if (!string.Equals(before.Text, fact.Text, StringComparison.Ordinal))
+
+            if (!ApprovalLock.SameFact(before, fact))
             {
                 lines.Add($"changed type rule of {fact.Name}: was '{before.Text}', now '{fact.Text}'");
             }
+
+            if (fact.Key is null)
+            {
+                continue;
+            }
+
+            foreach ((string helper, bool isNew) in ApprovalLock.HelperChanges(fact.Helpers, before.Helpers))
+            {
+                lines.Add(isNew
+                    ? $"added helper {helper} called by type rule of {fact.Name}"
+                    : $"changed helper {helper} called by type rule of {fact.Name}");
+            }
+
+            IReadOnlyList<string> uses = before.Uses ?? [];
+            lines.AddRange(uses.Where(u => !fact.Uses.Contains(u, StringComparer.Ordinal)).Select(u => $"removed use of type rule {fact.Name}: {u}"));
+            lines.AddRange(fact.Uses.Where(u => !uses.Contains(u, StringComparer.Ordinal)).Select(u => $"added use of type rule {fact.Name}: {u}"));
         }
 
         lines.AddRange(approved.Values.Select(static f => $"removed type rule of {f.Name}: {f.Text}"));
@@ -79,7 +97,7 @@ public static class BaselineChanges
         var added = new List<SheetPromise>();
         foreach (SheetPromise promise in now)
         {
-            int index = unmatched.FindIndex(p => string.Equals(p.Text, promise.Text, StringComparison.Ordinal));
+            int index = unmatched.FindIndex(p => ApprovalLock.SamePromise(p, promise));
             if (index < 0)
             {
                 added.Add(promise);
@@ -92,6 +110,18 @@ public static class BaselineChanges
             {
                 lines.Add($"lower verdict accepted for {function}: {promise.Text} ({BoundedVerdicts.Name(match.Verdict, match.Bound)} before, {BoundedVerdicts.Name(promise.Verdict, promise.Bound)} now)");
             }
+
+            foreach ((string helper, bool isNew) in ApprovalLock.HelperChanges(promise, match))
+            {
+                lines.Add(isNew
+                    ? $"added helper {helper} called by promise of {function}: {promise.Text}"
+                    : $"changed helper {helper} called by promise of {function}: {promise.Text}");
+            }
+        }
+
+        if (ApprovalLock.OrderChange(now, before) is { } moved)
+        {
+            lines.Add($"changed order of {moved.Now.Kind} promises of {function}: '{moved.Now.Text}' now comes before '{moved.Before.Text}'");
         }
 
         for (int i = 0; i < added.Count; i++)

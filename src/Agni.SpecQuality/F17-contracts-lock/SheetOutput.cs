@@ -106,6 +106,12 @@ public static class SheetOutput
                     writer.WriteString("broken", broken);
                 }
 
+                if (promise.Key is { } key)
+                {
+                    writer.WriteString("key", key);
+                    Helpers(writer, promise.Helpers);
+                }
+
                 writer.WriteEndObject();
             }
 
@@ -134,6 +140,19 @@ public static class SheetOutput
             writer.WriteString("name", fact.Name);
             writer.WriteString("text", fact.Text);
             writer.WriteString("reading", fact.Reading);
+            if (fact.Key is { } key)
+            {
+                writer.WriteString("key", key);
+                Helpers(writer, fact.Helpers);
+                writer.WriteStartArray("uses");
+                foreach (string use in fact.Uses)
+                {
+                    writer.WriteStringValue(use);
+                }
+
+                writer.WriteEndArray();
+            }
+
             writer.WriteEndObject();
         }
 
@@ -144,5 +163,19 @@ public static class SheetOutput
         }
 
         writer.WriteNumber("assumptionCount", sheet.AssumptionCount);
+    }
+
+    private static void Helpers(Utf8JsonWriter writer, IReadOnlyList<SheetHelper> helpers)
+    {
+        writer.WriteStartArray("helpers");
+        foreach (SheetHelper helper in helpers)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("name", helper.Name);
+            writer.WriteString("key", helper.Key);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
     }
 }

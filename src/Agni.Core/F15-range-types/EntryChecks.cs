@@ -219,10 +219,23 @@ internal sealed class EntryChecks
                 }
 
                 default:
-                    (AgniType _, CoreLocal stack, CoreLocal top) = Kinds[KindFor(type)];
-                    Append(Order, OrderTop, Number(KindFor(type)), into);
-                    Append(stack, top, new CoreRead(held, at), into);
+                {
+                    int kind = KindFor(type);
+                    (AgniType _, CoreLocal stack, CoreLocal top) = Kinds[kind];
+                    var pushed = new List<CoreStatement>();
+                    Append(Order, OrderTop, Number(kind), pushed);
+                    Append(stack, top, new CoreRead(held, at), pushed);
+                    if (type.Kind is TypeKind.Record or TypeKind.Choice or TypeKind.List or TypeKind.Set or TypeKind.Map)
+                    {
+                        into.Add(new CoreIf(new CorePrimitive(CoreOperation.FirstVisit, [Number(kind), new CoreRead(held, at)], CoreType.Bool, at), pushed, [], at));
+                    }
+                    else
+                    {
+                        into.AddRange(pushed);
+                    }
+
                     break;
+                }
             }
         }
 

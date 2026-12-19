@@ -21,6 +21,8 @@ internal sealed class FillChoice(int variant)
 
     public bool Ran { get; set; }
 
+    public bool Relying { get; init; }
+
     public bool LimitHit { get; set; }
 
     public ValueMaker? Maker { get; set; }
@@ -67,7 +69,7 @@ internal sealed partial class Replay
                     break;
                 }
 
-                var choice = new FillChoice(variant);
+                var choice = new FillChoice(variant) { Relying = fill.Result.ReliesOnUnproved };
                 Counterexample? broken = await TryExtraAsync(fill, choice, cancellationToken).ConfigureAwait(false);
                 if (choice.Ran)
                 {

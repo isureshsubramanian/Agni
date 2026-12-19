@@ -164,6 +164,18 @@ internal static class TypeFactsTests
             BaselineChanges.Describe(CheckedSheet(Types + LineValue), Approved(legacy.ToJsonString())),
             "approving lists them as added");
         Check.Equal(0, CheckedLockAgainst(BaselineJson(CheckedSheet(Types + LineValue)), Types + LineValue).Count, "approved once, the file passes");
+
+        JsonNode beforeUses = JsonNode.Parse(BaselineJson(CheckedSheet(Types + LineValue)))!;
+        foreach (JsonNode? fact in beforeUses["typeFacts"]!.AsArray())
+        {
+            foreach (string field in (string[])["key", "helpers", "uses"])
+            {
+                fact!.AsObject().Remove(field);
+            }
+        }
+
+        IReadOnlyList<Diagnostic> again = CheckedLockAgainst(beforeUses.ToJsonString(), Types + LineValue);
+        Check.SameItems([.. found.Select(d => d.Message)], [.. again.Select(d => d.Message)], "a baseline from before uses were recorded holds every type rule as new too");
     }
 
     [Test]
@@ -180,6 +192,19 @@ internal static class TypeFactsTests
             ],
             changes,
             "the changes");
+
+        const string helped = "fn positive(n: Int) -> Bool { return n >= 1 }\ntype Small = Int where positive(value)\nrecord Box {\n    items: List<Small>\n}\n"
+            + "fn f(box: Box, n: Small?) {}\nfn anchor(n: Small) {}\n";
+        string edited = helped.Replace("n >= 1", "n >= 0", StringComparison.Ordinal).Replace("List<Small>", "List<Int>", StringComparison.Ordinal)
+            .Replace("n: Small?", "n: Int?", StringComparison.Ordinal);
+        Check.SameItems(
+            [
+                "changed helper positive called by type rule of Small",
+                "removed use of type rule Small: Box.items > list item",
+                "removed use of type rule Small: f: parameter n > optional value",
+            ],
+            BaselineChanges.Describe(CheckedSheet(edited), Approved(BaselineJson(CheckedSheet(helped)))),
+            "a changed helper and the places a rule no longer reaches");
     }
 
     [Test(Smoke = true)]

@@ -52,6 +52,12 @@ public static class Counterexamples
         }
 
         changed |= await replay.RefillAsync(results, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<LoopVerdict> loops = await replay.BreakInvariantsAsync(report.Loops, cancellationToken).ConfigureAwait(false);
+        if (!ReferenceEquals(loops, report.Loops))
+        {
+            report = report with { Loops = loops };
+            changed = true;
+        }
 
         return changed ? Verifier.Rebuild(program, report, results) : report;
     }
@@ -104,6 +110,11 @@ internal sealed partial class Replay
 
     public async Task<ObligationResult> JudgeAsync(ObligationResult result, int position, CancellationToken cancellationToken)
     {
+        if (result.Obligation.Kind == ObligationKind.InnerCheck)
+        {
+            return result;
+        }
+
         if (!result.Proved && result.Obligation is { Test: { } test, Kind: ObligationKind.Requires })
         {
             (Counterexample? stopped, string why) = await TestAsync(result.Obligation, test, cancellationToken).ConfigureAwait(false);
@@ -142,7 +153,7 @@ internal sealed partial class Replay
             return result.CandidateProblem is { } problem ? result with { Reason = result.Reason + "; " + problem } : result;
         }
 
-        var plain = new FillChoice(0);
+        var plain = new FillChoice(0) { Relying = result.ReliesOnUnproved };
         (Counterexample? broken, string note) = await TryAsync(result.Obligation, candidate, plain, cancellationToken).ConfigureAwait(false);
         if (broken is null && plain.Used && plain.Built)
         {
@@ -267,10 +278,15 @@ internal sealed partial class Replay
         choice.Ran = true;
         CoreRunResult run = await CoreInterpreter.CallAsync(program, function.Name, values, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
         string stop = (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
+        CounterexampleInput[] inputs = [.. obligation.Inputs.Select((input, i) => new CounterexampleInput(Shown(function, input.Parameter), made[i].Text))];
         if (run.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, stop))
         {
-            CounterexampleInput[] inputs = [.. obligation.Inputs.Select((input, i) => new CounterexampleInput(Shown(function, input.Parameter), made[i].Text))];
             return (new Counterexample(function.Name, inputs, stop), string.Empty);
+        }
+
+        if (choice.Relying && run.Outcome == CoreRunOutcome.Stopped)
+        {
+            invariantStops.Add(new InvariantStop(function, values, inputs, stop));
         }
 
         string what = run.Outcome switch

@@ -62,4 +62,54 @@ internal static class ProofTrustTests
         Check.True(Step(report, "t", "lemma call l(x - 5)").Proved, "x - 5 > 0 follows from requires x > 5");
         Check.True(Operation(report, "t", CoreOperation.DivideInt).Proved, "100 / (x - 5) is Proved");
     }
+
+    [Test]
+    private static async Task A_lemma_trusts_a_function_only_when_each_check_inside_it_is_proved(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        (string Source, string Lemma, string Ensures, bool Trusted)[] rows =
+        [
+            ("fn h(n: Int) -> Int\n    requires n > 100\n    ensures result == n\n{\n    assert n > 100\n    return n\n}\n\n"
+                + "lemma big(n: Int)\n    requires n > 100\n    ensures h(n) == n\n{\n}\n", "big", "ensures h(n) == n", true),
+            ("fn h(n: Int) -> Int\n    ensures result == n\n{\n    assert n > 5\n    return n\n}\n\n"
+                + "lemma same(n: Int)\n    ensures h(n) == n\n{\n}\n", "same", "ensures h(n) == n", false),
+            ("type Pos = Int where value > 0\n\nfn p(n: Int) -> Pos\n    requires n > 0\n    ensures result == n\n{\n    return n\n}\n\n"
+                + "lemma pp(n: Int)\n    requires n > 0\n    ensures p(n) == n\n{\n}\n", "pp", "ensures p(n) == n", true),
+            ("type Pos = Int where value > 0\n\nfn q(n: Int) -> Pos\n    ensures result == n\n{\n    return n\n}\n\n"
+                + "lemma qq(n: Int)\n    ensures q(n) == n\n{\n}\n", "qq", "ensures q(n) == n", false),
+        ];
+        foreach ((string source, string lemma, string ensures, bool trusted) in rows)
+        {
+            VerificationReport report = Verify(source, cancellationToken);
+            PromiseVerdict verdict = Promise(report, lemma, ensures);
+            Check.Equal(trusted, verdict.Proved, lemma + " '" + ensures + "': " + verdict.Reason);
+            if (!trusted)
+            {
+                Check.Contains("only made as the program runs", verdict.Reason);
+            }
+        }
+    }
+
+    [Test]
+    private static async Task A_lemma_call_checks_byte_inputs_and_the_rules_of_record_fields(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        const string Box = "type Pos = Int where value > 0\n\nrecord Box {\n    p: Pos\n    b: Byte\n}\n\nlemma l(box: Box, c: Byte)\n    ensures c <= 255\n{\n}\n\n";
+        (string Source, string Call, bool Proved, string Why)[] rows =
+        [
+            (Box + "fn t(x: Int, c: Byte, d: Byte) -> Int\n    requires x > 5 and x < 1000\n{\n    l(Box(p: x - 5, b: d), c)\n    return x\n}\n", "lemma call l(", true, string.Empty),
+            (Box + "fn t(x: Int, c: Byte, d: Byte) -> Int\n    requires x > 0 and x < 1000\n{\n    l(Box(p: x - 5, b: d), c)\n    return x\n}\n", "lemma call l(", false, "field p of the value given for 'box' may break the rule of its type Pos"),
+        ];
+        foreach ((string source, string call, bool proved, string why) in rows)
+        {
+            VerificationReport report = Verify(source, cancellationToken);
+            ProofStepVerdict step = Step(report, "t", call);
+            Check.Equal(proved, step.Proved, step.Text + ": " + step.Reason);
+            Check.Contains(why, step.Reason);
+            Check.True(report.Results.Any(static r => r.Obligation.Limitation is { } l && l.StartsWith("the value given for 'c' may not fit in a Byte", StringComparison.Ordinal) && r.Proved),
+                "the Byte input c is checked at the call and fits");
+            Check.True(report.Results.Any(static r => r.Obligation.Limitation is { } l && l.StartsWith("field b of the value given for 'box' may not fit in a Byte", StringComparison.Ordinal) && r.Proved),
+                "the Byte field b is checked at the call and fits");
+        }
+    }
 }

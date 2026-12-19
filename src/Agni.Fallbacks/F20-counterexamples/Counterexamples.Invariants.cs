@@ -1,0 +1,110 @@
+using Agni.Core;
+using Agni.Obligations;
+using Agni.Runtime;
+
+namespace Agni.Fallbacks;
+
+internal sealed record InvariantStop(CoreFunction Function, object[] Values, CounterexampleInput[] Inputs, string Stop);
+
+internal sealed partial class Replay
+{
+    private const string KeptMark = " (after a time round the loop)";
+
+    private readonly List<InvariantStop> invariantStops = [];
+
+    public async Task<IReadOnlyList<LoopVerdict>> BreakInvariantsAsync(IReadOnlyList<LoopVerdict> loops, CancellationToken cancellationToken)
+    {
+        if (invariantStops.Count == 0)
+        {
+            return loops;
+        }
+
+        List<LoopVerdict>? changed = null;
+        for (int i = 0; i < loops.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            LoopVerdict loop = loops[i];
+            if (!loop.Promise.IsInvariant || loop.Proved || loop.IsBroken
+                || program.FindFunction(loop.Function) is not { } owner
+                || FindCheck(owner.Body, loop.Promise) is not { } check)
+            {
+                continue;
+            }
+
+            string expected = StopOf(check, check.Description);
+            InvariantStop? found = invariantStops.FirstOrDefault(s => string.Equals(s.Stop, expected, StringComparison.Ordinal));
+            if (found is null)
+            {
+                continue;
+            }
+
+            LoopFailure failure = await WhenAsync(owner, check, found, cancellationToken).ConfigureAwait(false);
+            string with = string.Equals(found.Function.Name, loop.Function, StringComparison.Ordinal)
+                ? "when run with " + string.Join(", ", found.Inputs.Select(static n => n.Name + " = " + n.Text))
+                : "when " + program.ShownName(found.Function.Name) + " is run with " + string.Join(", ", found.Inputs.Select(static n => n.Name + " = " + n.Text));
+            string reason = (failure == LoopFailure.Kept ? "is not kept " : "fails at the start ") + with;
+            changed ??= [.. loops];
+            changed[i] = loop with
+            {
+                Failure = failure,
+                Reason = reason,
+                Counterexample = new Counterexample(found.Function.Name, found.Inputs, found.Stop),
+            };
+        }
+
+        return changed is null ? loops : changed;
+    }
+
+    private string StopOf(CoreCheck check, string description) =>
+        ProgramStop.Format(StopKind.InvariantBroken, program.Locate(check.Span), PromiseChecks.InvariantDetails(check.Promiser, description)).Trim();
+
+    private async Task<LoopFailure> WhenAsync(CoreFunction owner, CoreCheck check, InvariantStop found, CancellationToken cancellationToken)
+    {
+        CoreCheck kept = check with { Description = check.Description + KeptMark };
+        CoreFunction marked = owner with { Body = Mark(owner.Body, check, kept) };
+        CoreProgram copy = program with
+        {
+            Functions = [.. program.Functions.Select(f => ReferenceEquals(f, owner) ? marked : f)],
+        };
+        var limits = new CoreRunLimits { StepBudget = Counterexamples.StepBudget };
+        CoreRunResult run = await CoreInterpreter.CallAsync(copy, found.Function.Name, found.Values, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+        string stop = (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
+        return run.Outcome == CoreRunOutcome.Stopped && string.Equals(stop, StopOf(check, kept.Description), StringComparison.Ordinal)
+            ? LoopFailure.Kept
+            : LoopFailure.Start;
+    }
+
+    private static CoreCheck? FindCheck(IReadOnlyList<CoreStatement> statements, CoreLoopPromise promise)
+    {
+        foreach (CoreStatement statement in statements)
+        {
+            CoreCheck? found = statement switch
+            {
+                CoreIf choice => FindCheck(choice.Then, promise) ?? FindCheck(choice.Else, promise),
+                CoreLoop loop => loop.Before.OfType<CoreCheck>().FirstOrDefault(c => c.Kind == CoreCheckKind.Invariant && c.Span == promise.Span
+                        && string.Equals(c.Description, promise.Text, StringComparison.Ordinal))
+                    ?? FindCheck(loop.Before, promise) ?? FindCheck(loop.Body, promise) ?? FindCheck(loop.Next, promise),
+                _ => null,
+            };
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    private static List<CoreStatement> Mark(IReadOnlyList<CoreStatement> statements, CoreCheck check, CoreCheck kept) =>
+        [.. statements.Select(s => s switch
+        {
+            CoreIf choice => choice with { Then = Mark(choice.Then, check, kept), Else = Mark(choice.Else, check, kept) },
+            CoreLoop loop => loop with
+            {
+                Before = Mark(loop.Before, check, kept),
+                Body = Mark(loop.Body, check, kept),
+                Next = loop.Before.Any(b => ReferenceEquals(b, check)) ? [.. Mark(loop.Next, check, kept), kept] : Mark(loop.Next, check, kept),
+            },
+            _ => s,
+        })];
+}

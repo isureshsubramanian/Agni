@@ -46,6 +46,9 @@ internal sealed class CodeGenLibrary
         Invariant = Method(promiseChecks, "Invariant", truth, text, text, SourceLocation);
         RangeRule = Method(Type("Agni.Runtime.RangeChecks"), "Rule", truth, text, text, SourceLocation);
         ExitCode = Method(checkedProgram, "ExitCode", whole, text, SourceLocation);
+        Visited = Type("Agni.Runtime.VisitedValues");
+        VisitedEnsure = Method(Visited, "Ensure", Visited);
+        VisitedFirst = Method(Visited, "First", whole, ClrType.AnyObject);
         Outcome<MethodTarget> constructor = _catalog.FindConstructor(SourceLocation, [text, int32, int32]);
         if (!constructor.Succeeded)
         {
@@ -114,6 +117,12 @@ internal sealed class CodeGenLibrary
     public MethodTarget RangeRule { get; }
 
     public MethodTarget ExitCode { get; }
+
+    public ClrType Visited { get; }
+
+    public MethodTarget VisitedEnsure { get; }
+
+    public MethodTarget VisitedFirst { get; }
 
     public static Outcome<CodeGenLibrary> Open(ReferenceCatalog catalog)
     {
