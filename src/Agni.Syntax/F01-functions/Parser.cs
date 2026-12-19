@@ -13,6 +13,7 @@ public sealed partial class Parser
     private int _position;
     private int _depth;
     private bool _reportedTooDeep;
+    private bool _inCondition;
     private int _lastRealEnd;
     private int _lastErrorTokenIndex = -1;
     private int _useInsertAt;
@@ -240,14 +241,15 @@ public sealed partial class Parser
 
     private static bool IsClosing(TokenKind kind) => kind is TokenKind.CloseParen or TokenKind.CloseBracket or TokenKind.CloseBrace;
 
-    private List<SyntaxElement> TakeBalanced(bool stopAtComma = false, TokenKind stopAfterClosing = TokenKind.None)
+    private List<SyntaxElement> TakeBalanced(bool stopAtComma = false, TokenKind stopAfterClosing = TokenKind.None, bool stopAtOpenBrace = false)
     {
         var taken = new List<SyntaxElement>();
         int depth = 0;
         while (Kind != TokenKind.EndOfFile)
         {
             TokenKind kind = Kind;
-            if (depth == 0 && (kind == TokenKind.NewLine || IsClosing(kind) || (stopAtComma && kind == TokenKind.Comma)))
+            if (depth == 0 && (kind == TokenKind.NewLine || IsClosing(kind) || (stopAtComma && kind == TokenKind.Comma)
+                || (stopAtOpenBrace && kind == TokenKind.OpenBrace)))
             {
                 break;
             }
@@ -328,17 +330,38 @@ public sealed partial class Parser
 
     private void LeaveNesting() => _depth--;
 
-    private SyntaxNode SkipTooDeep()
+    private SyntaxElement ParseCondition()
+    {
+        bool outer = _inCondition;
+        _inCondition = true;
+        SyntaxElement condition = ParseExpression();
+        _inCondition = outer;
+        return condition;
+    }
+
+    private void LeaveNesting(int count) => _depth -= count;
+
+    private static string ChainTooLong =>
+        $"This expression has too many operators in a row: with the brackets and blocks around it, it goes more than {MaxNesting} levels deep, more than the compiler can follow. Split it into several 'let' lines; the parser skipped the rest of it.";
+
+    private static string PrefixesTooLong =>
+        $"There are too many '-', '~' or 'not' in front of this value: with the brackets and blocks around it, it goes more than {MaxNesting} levels deep, more than the compiler can follow; the parser skipped the rest of it.";
+
+    private static string ElseIfTooLong =>
+        $"This 'if' has too many 'else if' branches: with the blocks around it, it goes more than {MaxNesting} levels deep, more than the compiler can follow. Split it, for example into one function per group of cases; the parser skipped the rest of it.";
+
+    private SyntaxNode SkipTooDeep() =>
+        SkipTooLong([], $"This is nested more than {MaxNesting} levels deep; the parser skipped the innermost part. Brackets, blocks, operators in a row and 'else if' branches all count toward this limit.");
+
+    private SyntaxNode SkipTooLong(IReadOnlyList<SyntaxElement> before, string message)
     {
         int start = Current.Span.Start;
-        List<SyntaxElement> skipped = TakeBalanced(stopAtComma: true);
+        var skipped = new List<SyntaxElement>(before);
+        skipped.AddRange(TakeBalanced(stopAtComma: true, stopAtOpenBrace: _inCondition));
         if (!_reportedTooDeep)
         {
             _reportedTooDeep = true;
-            Report(
-                DiagnosticCodes.NestingTooDeep,
-                new TextSpan(start, 0),
-                $"This is nested more than {MaxNesting} levels deep; the parser skipped the innermost part.");
+            Report(DiagnosticCodes.NestingTooDeep, new TextSpan(start, 0), message);
         }
 
         if (skipped.Count == 0)

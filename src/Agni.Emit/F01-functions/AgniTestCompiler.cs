@@ -34,7 +34,7 @@ public static class AgniTestCompiler
         ArgumentException.ThrowIfNullOrWhiteSpace(dotnetRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(runtimeLibraryPath);
 
-        SyntaxTree tree = Parser.Parse(new SourceFile(fileName, sourceText));
+        SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(fileName, sourceText)), cancellationToken).ConfigureAwait(false);
         CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
         Diagnostic[] diagnostics = [.. checkedFile.AllDiagnostics];
         if (checkedFile.HasErrors)
@@ -42,9 +42,9 @@ public static class AgniTestCompiler
             return Refuse(diagnostics);
         }
 
-        CoreProgram program = CoreLowering.Lower(checkedFile);
+        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
         string[] names = [.. program.Tests.Select(static t => t.Name)];
-        IReadOnlyList<string> programProblems = CodeGenTests.CheckTestProgram(program);
+        IReadOnlyList<string> programProblems = await DeepWork.RunAsync(() => CodeGenTests.CheckTestProgram(program), cancellationToken).ConfigureAwait(false);
         if (programProblems.Count != 0)
         {
             return Refuse(diagnostics, programProblems);
@@ -69,7 +69,12 @@ public static class AgniTestCompiler
         }
 
         using ReferenceCatalog references = catalog.Value;
-        Outcome<ProgramWriter> writer = CodeGenTests.Generate(program, references, profile, CodeGenerator.ProgramNameFor(fileName));
+        if (CodeGenerator.LibraryNameClash(CodeGenerator.ProgramNameFor(fileName), references) is { } clash)
+        {
+            return Refuse(diagnostics, [clash]);
+        }
+
+        Outcome<ProgramWriter> writer = await DeepWork.RunAsync(() => CodeGenTests.Generate(program, references, profile, CodeGenerator.ProgramNameFor(fileName)), cancellationToken).ConfigureAwait(false);
         if (!writer.Succeeded)
         {
             return Refuse(diagnostics, writer.Problems);

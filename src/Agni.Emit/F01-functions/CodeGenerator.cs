@@ -11,6 +11,16 @@ public static class CodeGenerator
         return string.IsNullOrWhiteSpace(name) ? "program" : name;
     }
 
+    public static string? LibraryNameClash(string programName, ReferenceCatalog references)
+    {
+        ArgumentNullException.ThrowIfNull(programName);
+        ArgumentNullException.ThrowIfNull(references);
+        LibraryIdentity? clash = references.Libraries.FirstOrDefault(l => string.Equals(l.Name, programName, StringComparison.OrdinalIgnoreCase));
+        return clash is null
+            ? null
+            : $"A program cannot be named like the .NET library '{clash.Name}'. Rename the file.";
+    }
+
     public static IReadOnlyList<string> CheckProgram(CoreProgram program)
     {
         ArgumentNullException.ThrowIfNull(program);

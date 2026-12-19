@@ -67,7 +67,7 @@ internal sealed class FormatLayout
 
     private static bool ContinuesAfter(FormatItem item) =>
         !item.IsVerbatim
-        && TokenFacts.ContinuesLineAfter(item.Kind)
+        && (TokenFacts.ContinuesLineAfter(item.Kind) || item.Has(ItemFlags.JoinsTwoValues))
         && item.Kind is not (TokenKind.OpenBrace or TokenKind.OpenParen or TokenKind.OpenBracket);
 
     private static bool NoSpaceBetween(FormatItem previous, FormatItem next)

@@ -12,6 +12,7 @@ internal enum ItemFlags
     PromiseStart = 32,
     OwnLine = 64,
     DropComma = 128,
+    JoinsTwoValues = 256,
 }
 
 internal enum ItemRole

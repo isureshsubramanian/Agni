@@ -6,6 +6,15 @@ public sealed partial class Parser
 {
     private SyntaxNode ParseBlock()
     {
+        bool outerCondition = _inCondition;
+        _inCondition = false;
+        SyntaxNode block = ParseBlockBody();
+        _inCondition = outerCondition;
+        return block;
+    }
+
+    private SyntaxNode ParseBlockBody()
+    {
         if (!EnterNesting())
         {
             var deep = new List<SyntaxElement>();
@@ -200,7 +209,7 @@ public sealed partial class Parser
         }
         else
         {
-            children.Add(ExpectNameOrUnderscore());
+            AddBindingName(children, "a 'let' value");
         }
 
         FinishBinding(children);
@@ -209,12 +218,40 @@ public sealed partial class Parser
 
     private SyntaxNode ParseVar()
     {
-        var children = new List<SyntaxElement> { Take(), ExpectNameOrUnderscore() };
+        var children = new List<SyntaxElement> { Take() };
+        AddBindingName(children, "a 'var' variable");
         FinishBinding(children);
         return new SyntaxNode(SyntaxKind.VarStatement, children);
     }
 
     private SyntaxToken ExpectNameOrUnderscore() => Kind == TokenKind.Underscore ? Take() : ExpectName();
+
+    private void AddBindingName(List<SyntaxElement> children, string what)
+    {
+        if (!TryTakeReservedWordAsName(children, what, TokenKind.Equal, TokenKind.Colon))
+        {
+            children.Add(ExpectNameOrUnderscore());
+        }
+    }
+
+    private bool TryTakeReservedWordAsName(List<SyntaxElement> children, string what, params TokenKind[] followers)
+    {
+        if (!TokenFacts.IsKeyword(Kind) || !followers.Contains(PeekKind(1)))
+        {
+            return false;
+        }
+
+        int position = MissingPosition();
+        SyntaxToken word = Take();
+        string text = TextOf(word.Token);
+        string message = TokenFacts.IsBuiltInName(word.Kind)
+            ? $"'{text}' is one of Agni's built-in names (true, false, result, old, value), so it cannot name {what}. Choose another name that says what it holds."
+            : $"'{text}' is a reserved word in Agni, so it cannot name {what}. Choose another name.";
+        Report(DiagnosticCodes.MissingToken, new TextSpan(position, 0), message);
+        children.Add(new SyntaxNode(SyntaxKind.SkippedTokens, [word]));
+        children.Add(SyntaxToken.Missing(TokenKind.Name, word.Span.End));
+        return true;
+    }
 
     private void FinishBinding(List<SyntaxElement> children)
     {
@@ -229,7 +266,7 @@ public sealed partial class Parser
 
     private SyntaxNode ParseWhile()
     {
-        var children = new List<SyntaxElement> { Take(), ParseExpression() };
+        var children = new List<SyntaxElement> { Take(), ParseCondition() };
         ParseLoopPromises(children);
         children.Add(ParseBlock());
         return new SyntaxNode(SyntaxKind.WhileStatement, children);
@@ -237,7 +274,7 @@ public sealed partial class Parser
 
     private SyntaxNode ParseFor()
     {
-        var children = new List<SyntaxElement> { Take(), ExpectNameOrUnderscore(), Expect(TokenKind.InKeyword), ParseExpression() };
+        var children = new List<SyntaxElement> { Take(), ExpectNameOrUnderscore(), Expect(TokenKind.InKeyword), ParseCondition() };
         ParseLoopPromises(children);
         children.Add(ParseBlock());
         return new SyntaxNode(SyntaxKind.ForStatement, children);

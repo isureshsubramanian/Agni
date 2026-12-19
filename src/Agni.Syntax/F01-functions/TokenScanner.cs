@@ -420,11 +420,13 @@ internal sealed partial class TokenScanner
 
         _marks |= TokenMarks.Malformed;
         _textValue.Append(_text, start, _pos - start);
-        Report(
-            DiagnosticCodes.BadCharacterEscape,
-            TextSpan.FromBounds(start, _pos),
-            $"'{_text.AsSpan(start, _pos - start)}' does not name a character. Write \\u{{ then one to six hexadecimal digits then }}, as in \\u{{1F600}}.",
-            null);
+        string escape = _text.Substring(start, _pos - start);
+        string message = value is >= 0xD800 and <= 0xDFFF
+            ? $"'{escape}' does not name a character: numbers D800 to DFFF are surrogate halves, which .NET uses only in pairs to store other characters. Write the character's own number, as in \\u{{1F600}}."
+            : value > 0x10FFFF
+                ? $"'{escape}' does not name a character: the largest character number is 10FFFF."
+                : $"'{escape}' does not name a character. Write \\u{{ then one to six hexadecimal digits then }}, as in \\u{{1F600}}.";
+        Report(DiagnosticCodes.BadCharacterEscape, TextSpan.FromBounds(start, _pos), message, null);
     }
 
     private void CloseHolesAtLineEnd()

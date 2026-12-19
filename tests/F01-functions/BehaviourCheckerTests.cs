@@ -47,9 +47,9 @@ internal static class BehaviourCheckerTests
     {
         await Task.Yield();
         Check.Equal(
-            "AGNI2022,AGNI2022",
+            "AGNI2022",
             Codes(CheckText(Say + "fn main() {\n    let x = if true { say() } else { print(\"b\") }\n}\n")),
-            "each branch is reported");
+            "D-172 and D-193: the 'if' gives nothing, reported once");
     }
 
     [Test(Smoke = true)]

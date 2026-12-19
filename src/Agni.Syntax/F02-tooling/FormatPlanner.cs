@@ -141,6 +141,13 @@ internal sealed class FormatPlanner
             case SyntaxKind.GenericParameterList:
                 AnnotateBrackets(node, TokenKind.Less, TokenKind.Greater, ItemFlags.NoSpaceBefore | ItemFlags.NoSpaceAfter);
                 break;
+            case SyntaxKind.BinaryExpression:
+                foreach (SyntaxToken joiner in node.ChildTokens().Where(t => t.Kind is TokenKind.Greater or TokenKind.GreaterGreater && IsReal(t)))
+                {
+                    Flag(joiner, ItemFlags.JoinsTwoValues);
+                }
+
+                break;
             case SyntaxKind.UnaryExpression:
                 if (node.Children[0] is SyntaxToken { Kind: TokenKind.Minus or TokenKind.Tilde } op && IsReal(op))
                 {

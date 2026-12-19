@@ -468,7 +468,7 @@ internal sealed partial class FileChecker
                 Report(
                     DiagnosticCodes.TypeMismatch,
                     value.Span,
-                    $"{owner} gives nothing back (it has no '-> Type'), but this 'return' gives a {actual}.");
+                    $"{owner} gives nothing back (it has no '-> Type'), but this 'return' gives {WithArticle(actual)}.");
             }
 
             return;

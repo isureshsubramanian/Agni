@@ -27,6 +27,14 @@ internal sealed partial class FileChecker
         return AgniType.Error;
     }
 
+    private static string WithArticle(AgniType type)
+    {
+        string name = type.ToString();
+        return (name.Length > 0 && "AEIOUaeiou".Contains(name[0], StringComparison.Ordinal) ? "an " : "a ") + name;
+    }
+
+    private static string Capitalised(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
+
     private AgniType Record(SyntaxNode expression, AgniType type)
     {
         _types[expression] = type;
@@ -101,7 +109,7 @@ internal sealed partial class FileChecker
                 Report(
                     DiagnosticCodes.TypeMismatch,
                     inserted.Span,
-                    $"A {type} cannot be inserted into a text; only Int, Float, Bool, Text and Byte values can.");
+                    $"{Capitalised(WithArticle(type))} cannot be inserted into a text; only Int, Float, Bool, Text and Byte values can.");
             }
         }
     }
@@ -217,7 +225,7 @@ internal sealed partial class FileChecker
     {
         SyntaxToken? op = TreeReader.OperatorToken(expression);
         SyntaxNode[] operands = [.. TreeReader.Expressions(expression)];
-        if (op is null || operands.Length != 2)
+        if (op is null || operands.Length != 2 || expression.ChildNodes().Any(TreeReader.IsAlreadyReported))
         {
             foreach (SyntaxNode operand in operands)
             {
@@ -737,7 +745,7 @@ internal sealed partial class FileChecker
             SyntaxNode last = statements[^1];
             if (last.Kind == SyntaxKind.ExpressionStatement && TreeReader.FirstExpression(last) is { } value)
             {
-                result = TreeReader.IsAlreadyReported(value) ? (AgniType.Error, value) : (CheckValue(value), value);
+                result = TreeReader.IsAlreadyReported(value) ? (AgniType.Error, value) : (CheckValueOrNothing(value), value);
             }
             else
             {

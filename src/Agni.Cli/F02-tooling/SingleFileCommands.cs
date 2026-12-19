@@ -57,6 +57,10 @@ internal static class SingleFileCommands
         {
             problems.Add($"'{path}' is not an Agni file: Agni files end in .agni.");
         }
+        else if (Directory.Exists(path))
+        {
+            problems.Add($"'{path}' is a folder, not a file. 'agni {command}' takes one .agni file.");
+        }
         else if (!File.Exists(path))
         {
             problems.Add($"The file '{path}' was not found.");
@@ -69,7 +73,8 @@ internal static class SingleFileCommands
     {
         ArgumentNullException.ThrowIfNull(input);
         CommandInfo command = input.Command!;
-        if (!IsBuilt(command.Name) || input.Operands.Count == 0 || Directory.Exists(input.Operands[0]))
+        if (!IsBuilt(command.Name) || input.Operands.Count == 0
+            || (Directory.Exists(input.Operands[0]) && !input.Operands[0].EndsWith(".agni", StringComparison.Ordinal)))
         {
             return null;
         }
@@ -93,7 +98,7 @@ internal static class SingleFileCommands
         }
 
         var source = new SourceInput(path, bytes);
-        if (command.Name is "run" or "build" && HasNoMain(source))
+        if (command.Name is "run" or "build" && await DeepWork.RunAsync(() => HasNoMain(source), cancellationToken).ConfigureAwait(false))
         {
             return await RefuseLibraryAsync(command.Name, source.Path, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
@@ -136,10 +141,12 @@ internal static class SingleFileCommands
 
     private static async Task<int> CheckAsync(SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
-        SyntaxTree tree = Parser.Parse(new SourceFile(source.Path, source.Text));
+        SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(source.Path, source.Text)), cancellationToken).ConfigureAwait(false);
         CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, TargetProfiles.Default, CompileRoot(), cancellationToken).ConfigureAwait(false);
         Diagnostic[] diagnostics = [.. checkedFile.AllDiagnostics];
-        IReadOnlyList<string> problems = checkedFile.HasErrors || checkedFile.Main is null ? [] : CodeGenerator.CheckProgram(CoreLowering.Lower(checkedFile));
+        IReadOnlyList<string> problems = checkedFile.HasErrors || checkedFile.Main is null
+            ? []
+            : await DeepWork.RunAsync(() => CodeGenerator.CheckProgram(CoreLowering.Lower(checkedFile)), cancellationToken).ConfigureAwait(false);
         bool failed = HasErrors(diagnostics, problems);
         int code = failed ? ExitCodes.Failures : ExitCodes.Success;
         if (json)
@@ -227,7 +234,7 @@ internal static class SingleFileCommands
 
     private static async Task<int> FormatAsync(SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
-        FormatResult result = Formatter.FormatText(source.Text, source.Path);
+        FormatResult result = await DeepWork.RunAsync(() => Formatter.FormatText(source.Text, source.Path), cancellationToken).ConfigureAwait(false);
         if (!result.IsFormatted)
         {
             if (json)
@@ -264,7 +271,7 @@ internal static class SingleFileCommands
 
     private static async Task<int> FormatCheckAsync(SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
-        FormatResult result = Formatter.FormatText(source.Text, source.Path);
+        FormatResult result = await DeepWork.RunAsync(() => Formatter.FormatText(source.Text, source.Path), cancellationToken).ConfigureAwait(false);
         bool inLayout = result.IsFormatted && !source.HasByteOrderMark && string.Equals(result.Text, source.Text, StringComparison.Ordinal);
         int code = inLayout ? ExitCodes.Success : ExitCodes.Failures;
         string status = !result.IsFormatted ? "not-formatted" : inLayout ? "unchanged" : "needs-formatting";
@@ -411,6 +418,7 @@ internal static class SingleFileCommands
             w.WriteString("file", path);
             w.WriteBoolean("changed", changed);
             w.WriteNumber("exitCode", exitCode);
+            w.WriteNumber("formatVersion", DiagnosticJson.FormatVersion);
             if (reason is not null)
             {
                 w.WriteString("reason", reason);

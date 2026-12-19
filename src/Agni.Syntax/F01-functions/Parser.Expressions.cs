@@ -63,9 +63,32 @@ public sealed partial class Parser
 
         SyntaxElement left = ParseBinary(level + 1);
         bool chained = false;
-        while (LevelOf(Kind) == level)
+        int entered = 0;
+        while (LevelHere() == level)
         {
+            entered++;
+            if (!EnterNesting())
+            {
+                left = SkipTooLong([left], ChainTooLong);
+                break;
+            }
+
             SyntaxToken op = Take();
+            if (TakeDoubledOperator(op) is { } doubled)
+            {
+                left = new SyntaxNode(SyntaxKind.BinaryExpression, [left, op, doubled, ParseBinary(level + 1)]);
+                chained = true;
+                continue;
+            }
+
+            if (TakeStepOperator(op, left) is { } step)
+            {
+                SyntaxToken missing = SyntaxToken.Missing(TokenKind.Name, _lastRealEnd);
+                left = new SyntaxNode(SyntaxKind.BinaryExpression, [left, op, step, new SyntaxNode(SyntaxKind.NameExpression, [missing])]);
+                chained = true;
+                continue;
+            }
+
             if (chained && level is CompareLevel or RangeLevel)
             {
                 Report(
@@ -94,6 +117,7 @@ public sealed partial class Parser
             chained = true;
         }
 
+        LeaveNesting(entered);
         return left;
     }
 
@@ -101,6 +125,70 @@ public sealed partial class Parser
     {
         int from = Math.Min(_lastRealEnd, Current.Span.Start);
         return Kind != TokenKind.NewLine && _file.Text.AsSpan(from, Current.Span.Start - from).IndexOfAny('\n', '\r') >= 0;
+    }
+
+    private bool NextIsTouching(TokenKind kind) => Kind == kind && Current.Span.Start == _lastRealEnd;
+
+    private int LevelHere()
+    {
+        if (Kind is TokenKind.Ampersand or TokenKind.Bar && PeekKind(1) == Kind
+            && _tokens[_position + 1].Span.Start == Current.Span.End)
+        {
+            return Kind == TokenKind.Ampersand ? 1 : 0;
+        }
+
+        return LevelOf(Kind);
+    }
+
+    private SyntaxNode? TakeDoubledOperator(SyntaxToken op)
+    {
+        if (op.Kind is not (TokenKind.Ampersand or TokenKind.Bar) || !NextIsTouching(op.Kind))
+        {
+            return null;
+        }
+
+        int position = _lastRealEnd;
+        SyntaxToken second = Take();
+        string word = op.Kind == TokenKind.Ampersand ? "and" : "or";
+        string written = op.Kind == TokenKind.Ampersand ? "&&" : "||";
+        var both = TextSpan.FromBounds(op.Span.Start, second.Span.End);
+        Report(
+            DiagnosticCodes.ExpectedExpression,
+            new TextSpan(position, 0),
+            $"Agni writes '{word}', not '{written}', to join two Bool values (true or false).",
+            fix: new SuggestedFix($"Write '{word}'", [new TextEdit(new SourceLocation(_file, both), word)], false));
+        return new SyntaxNode(SyntaxKind.SkippedTokens, [second]);
+    }
+
+    private SyntaxNode? TakeStepOperator(SyntaxToken op, SyntaxElement target)
+    {
+        bool plusPlus = op.Kind == TokenKind.Plus && NextIsTouching(TokenKind.Plus);
+        bool minusMinus = op.Kind == TokenKind.Minus && NextIsTouching(TokenKind.Minus)
+            && (PeekKind(1) is TokenKind.NewLine or TokenKind.EndOfFile or TokenKind.CloseBrace or TokenKind.CloseParen
+                || _file.Text.AsSpan(Current.Span.End, _tokens[_position + 1].Span.Start - Current.Span.End).Contains('\n'));
+        if (!plusPlus && !minusMinus)
+        {
+            return null;
+        }
+
+        int position = _lastRealEnd;
+        SyntaxToken second = Take();
+        string change = plusPlus ? "+=" : "-=";
+        string written = plusPlus ? "++" : "--";
+        string name = target is SyntaxNode { Kind: SyntaxKind.NameExpression } named && named.FirstToken is { IsMissing: false } nameToken
+            ? TextOf(nameToken.Token)
+            : "i";
+        Report(
+            DiagnosticCodes.ExpectedExpression,
+            new TextSpan(position, 0),
+            $"Agni has no '{written}'; write '{name} {change} 1' to {(plusPlus ? "add 1 to" : "take 1 from")} a 'var'.");
+        var skipped = new List<SyntaxElement> { second };
+        while (Kind == TokenKind.Plus || Kind == TokenKind.Minus)
+        {
+            skipped.Add(Take());
+        }
+
+        return new SyntaxNode(SyntaxKind.SkippedTokens, skipped);
     }
 
     private SuggestedFix? SplitComparisonFix(SyntaxElement left, SyntaxToken op)
@@ -132,10 +220,17 @@ public sealed partial class Parser
         var nots = new List<SyntaxToken>();
         while (Kind == TokenKind.NotKeyword)
         {
+            if (!EnterNesting())
+            {
+                LeaveNesting(nots.Count + 1);
+                return SkipTooLong([.. nots], PrefixesTooLong);
+            }
+
             nots.Add(Take());
         }
 
         SyntaxElement operand = ParseBinary(CompareLevel);
+        LeaveNesting(nots.Count);
         for (int i = nots.Count - 1; i >= 0; i--)
         {
             operand = new SyntaxNode(SyntaxKind.UnaryExpression, [nots[i], operand]);
@@ -149,12 +244,19 @@ public sealed partial class Parser
         var prefixes = new List<SyntaxToken>();
         while (Kind is TokenKind.Minus or TokenKind.Tilde or TokenKind.AwaitKeyword or TokenKind.FrozenKeyword)
         {
+            if (!EnterNesting())
+            {
+                LeaveNesting(prefixes.Count + 1);
+                return SkipTooLong([.. prefixes], PrefixesTooLong);
+            }
+
             prefixes.Add(Take());
         }
 
         int awaits = prefixes.Count(p => p.Kind == TokenKind.AwaitKeyword);
         bool negated = prefixes.Count > 0 && prefixes[^1].Kind == TokenKind.Minus;
         SyntaxElement operand = ParsePostfix(ParsePrimary(negated), stopAtTry: awaits > 0);
+        LeaveNesting(prefixes.Count);
         for (int i = prefixes.Count - 1; i >= 0; i--)
         {
             operand = new SyntaxNode(SyntaxKind.UnaryExpression, [prefixes[i], operand]);
@@ -229,12 +331,10 @@ public sealed partial class Parser
         {
             case TokenKind.IntegerLiteral:
                 SyntaxToken number = Take();
-                if (number.Token.IntegerValue == SmallestIntMagnitude && !negated && !number.Token.IsMalformed)
+                bool postfixFollows = Kind is TokenKind.Dot or TokenKind.OpenParen or TokenKind.OpenBracket or TokenKind.Question;
+                if (number.Token.IntegerValue == SmallestIntMagnitude && (!negated || postfixFollows) && !number.Token.IsMalformed)
                 {
-                    Report(
-                        DiagnosticCodes.WholeNumberTooBig,
-                        number.Span,
-                        "This whole number does not fit in 64 bits; the largest Int is 9223372036854775807. Only -9223372036854775808 may be written with this many digits.");
+                    Report(DiagnosticCodes.WholeNumberTooBig, number.Span, SmallestIntMessage(number, negated));
                 }
 
                 return new SyntaxNode(SyntaxKind.LiteralExpression, [number]);
@@ -290,6 +390,20 @@ public sealed partial class Parser
         }
     }
 
+    private string SmallestIntMessage(SyntaxToken number, bool negated)
+    {
+        const string TooBig = "This whole number does not fit in 64 bits; the largest Int is 9223372036854775807.";
+        string text = TextOf(number.Token);
+        if (text.Length > 1 && text[0] == '0' && text[1] is 'x' or 'X' or 'b' or 'B')
+        {
+            return TooBig;
+        }
+
+        return negated
+            ? TooBig + " -9223372036854775808 is allowed only on its own; to use it with '.', '(', '[' or '?', put it in brackets: (-9223372036854775808)."
+            : TooBig + " Only -9223372036854775808 may be written with this many digits.";
+    }
+
     private SyntaxNode ParseText()
     {
         if (Kind == TokenKind.TextLiteral)
@@ -300,6 +414,7 @@ public sealed partial class Parser
         var children = new List<SyntaxElement> { Take() };
         while (true)
         {
+            int openBrace = _lastRealEnd - 1;
             children.Add(new SyntaxNode(SyntaxKind.TextHole, [ParseExpression()]));
             if (Kind is not (TokenKind.TextMiddle or TokenKind.TextEnd or TokenKind.NewLine or TokenKind.EndOfFile))
             {
@@ -310,7 +425,8 @@ public sealed partial class Parser
                     skipped.Add(Take());
                 }
 
-                children.Add(Skip(skipped, DiagnosticCodes.UnexpectedToken, "Only one value may be inserted between '{' and '}' in a text.", firstIndex)!);
+                int? closeBrace = Kind is TokenKind.TextMiddle or TokenKind.TextEnd ? Current.Span.Start : null;
+                children.Add(SkipExtraInsertedValue(skipped, firstIndex, openBrace, closeBrace));
             }
 
             if (Kind == TokenKind.TextMiddle)
@@ -322,6 +438,46 @@ public sealed partial class Parser
             children.Add(Expect(TokenKind.TextEnd));
             return new SyntaxNode(SyntaxKind.TextExpression, children);
         }
+    }
+
+    private SyntaxNode SkipExtraInsertedValue(List<SyntaxElement> skipped, int firstIndex, int openBrace, int? closeBrace)
+    {
+        Token first = skipped[0].FirstToken.Token;
+        if (first.Kind != TokenKind.Unknown && !first.IsMalformed && firstIndex != _lastErrorTokenIndex)
+        {
+            var span = TextSpan.FromBounds(skipped[0].Span.Start, Math.Max(skipped[0].Span.Start, skipped[^1].Span.End));
+            int from = span.Start;
+            while (from > 0 && _file.Text[from - 1] is ' ' or '\t')
+            {
+                from--;
+            }
+
+            var fixes = new List<SuggestedFix>
+            {
+                new($"Delete '{_file.Text[from..span.End]}'", [new TextEdit(new SourceLocation(_file, TextSpan.FromBounds(from, span.End)), string.Empty)], false),
+            };
+            if (closeBrace is int close && openBrace >= 0 && _file.Text[openBrace] == '{' && _file.Text[close] == '}')
+            {
+                fixes.Add(new SuggestedFix(
+                    "Write \\{ and \\} to show braces",
+                    [
+                        new TextEdit(new SourceLocation(_file, new TextSpan(openBrace, 0)), "\\"),
+                        new TextEdit(new SourceLocation(_file, new TextSpan(close, 0)), "\\"),
+                    ],
+                    false));
+            }
+
+            _lastErrorTokenIndex = _position;
+            _diagnostics.Add(new Diagnostic(
+                DiagnosticCodes.UnexpectedToken.Code,
+                Severity.Error,
+                "Only one value may be inserted between '{' and '}' in a text. To show the braces themselves, write \\{ and \\}.",
+                new SourceLocation(_file, span),
+                null,
+                fixes));
+        }
+
+        return new SyntaxNode(SyntaxKind.SkippedTokens, skipped);
     }
 
     private SyntaxNode ParseListOrMap()
@@ -364,13 +520,24 @@ public sealed partial class Parser
 
     private SyntaxNode ParseIf()
     {
-        var children = new List<SyntaxElement> { Take(), ParseExpression(), ParseBlock() };
+        var children = new List<SyntaxElement> { Take(), ParseCondition(), ParseBlock() };
+        int entered = 0;
         while (Kind == TokenKind.ElseKeyword)
         {
+            if (PeekKind(1) == TokenKind.IfKeyword)
+            {
+                entered++;
+                if (!EnterNesting())
+                {
+                    children.Add(SkipTooLong([], ElseIfTooLong));
+                    break;
+                }
+            }
+
             SyntaxToken elseKeyword = Take();
             if (Kind == TokenKind.IfKeyword)
             {
-                children.Add(new SyntaxNode(SyntaxKind.ElseIfClause, [elseKeyword, Take(), ParseExpression(), ParseBlock()]));
+                children.Add(new SyntaxNode(SyntaxKind.ElseIfClause, [elseKeyword, Take(), ParseCondition(), ParseBlock()]));
                 continue;
             }
 
@@ -378,6 +545,7 @@ public sealed partial class Parser
             break;
         }
 
+        LeaveNesting(entered);
         return new SyntaxNode(SyntaxKind.IfExpression, children);
     }
 

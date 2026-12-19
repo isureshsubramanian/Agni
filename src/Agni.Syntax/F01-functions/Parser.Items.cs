@@ -306,7 +306,22 @@ public sealed partial class Parser
             children.Add(Take());
         }
 
-        children.Add(ExpectName());
+        if (Kind == TokenKind.Underscore && PeekKind(1) == TokenKind.Colon)
+        {
+            int position = MissingPosition();
+            SyntaxToken underscore = Take();
+            Report(
+                DiagnosticCodes.MissingToken,
+                new TextSpan(position, 0),
+                "'_' cannot name a parameter. A parameter that is never used should be removed; otherwise give it a name that says what it holds.");
+            children.Add(new SyntaxNode(SyntaxKind.SkippedTokens, [underscore]));
+            children.Add(SyntaxToken.Missing(TokenKind.Name, underscore.Span.End));
+        }
+        else if (!TryTakeReservedWordAsName(children, "a parameter", TokenKind.Colon))
+        {
+            children.Add(ExpectName());
+        }
+
         children.Add(Expect(TokenKind.Colon));
         children.Add(ParseType());
         return new SyntaxNode(SyntaxKind.Parameter, children);

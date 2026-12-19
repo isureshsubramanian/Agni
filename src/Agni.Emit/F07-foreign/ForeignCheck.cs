@@ -1,3 +1,4 @@
+using Agni.Diagnostics;
 using Agni.Metadata;
 using Agni.Semantics;
 using Agni.Syntax;
@@ -18,16 +19,16 @@ public static class ForeignCheck
         ArgumentNullException.ThrowIfNull(profile);
         if (!HasBindings(tree))
         {
-            return Checker.Check(tree);
+            return await DeepWork.RunAsync(() => Checker.Check(tree), cancellationToken).ConfigureAwait(false);
         }
 
         Outcome<string> folder = await ReferencePack.LocateAsync(profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
         if (!folder.Succeeded)
         {
-            return Checker.Check(tree);
+            return await DeepWork.RunAsync(() => Checker.Check(tree), cancellationToken).ConfigureAwait(false);
         }
 
         using ReferenceSet references = await ReferenceSet.OpenAsync(folder.Value, cancellationToken).ConfigureAwait(false);
-        return Checker.Check(tree, references);
+        return await DeepWork.RunAsync(() => Checker.Check(tree, references), cancellationToken).ConfigureAwait(false);
     }
 }

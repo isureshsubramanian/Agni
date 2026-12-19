@@ -141,6 +141,8 @@ internal static class ParserRecoveryTests
         RoundTrips(deepBlocks);
 
         SyntaxTree minus = ParseValue(string.Concat(Enumerable.Repeat("- ", 50_000)) + "1", out _);
-        NoDiagnostics(minus);
+        Check.Equal("AGNI1109", Codes(minus));
+        RoundTrips(minus);
+        NoDiagnostics(ParseValue(string.Concat(Enumerable.Repeat("- ", 50)) + "1", out _));
     }
 }

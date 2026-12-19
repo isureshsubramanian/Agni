@@ -52,7 +52,7 @@ public static class AgniCompiler
         ArgumentException.ThrowIfNullOrWhiteSpace(dotnetRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(runtimeLibraryPath);
 
-        SyntaxTree tree = Parser.Parse(new SourceFile(fileName, sourceText));
+        SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(fileName, sourceText)), cancellationToken).ConfigureAwait(false);
         CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
         Diagnostic[] diagnostics = [.. checkedFile.AllDiagnostics];
         if (checkedFile.HasErrors)
@@ -60,8 +60,8 @@ public static class AgniCompiler
             return Refused(diagnostics);
         }
 
-        CoreProgram program = CoreLowering.Lower(checkedFile);
-        IReadOnlyList<string> programProblems = CodeGenerator.CheckProgram(program);
+        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<string> programProblems = await DeepWork.RunAsync(() => CodeGenerator.CheckProgram(program), cancellationToken).ConfigureAwait(false);
         if (programProblems.Count != 0)
         {
             return Refused(diagnostics, programProblems);
@@ -82,7 +82,12 @@ public static class AgniCompiler
 
         using ReferenceCatalog references = catalog.Value;
         string programName = CodeGenerator.ProgramNameFor(fileName);
-        Outcome<ProgramWriter> writer = CodeGenerator.Generate(program, references, profile, programName);
+        if (CodeGenerator.LibraryNameClash(programName, references) is { } clash)
+        {
+            return Refused(diagnostics, [clash]);
+        }
+
+        Outcome<ProgramWriter> writer = await DeepWork.RunAsync(() => CodeGenerator.Generate(program, references, profile, programName), cancellationToken).ConfigureAwait(false);
         if (!writer.Succeeded)
         {
             return Refused(diagnostics, writer.Problems);
