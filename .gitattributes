@@ -1,1 +1,4 @@
 * text=auto eol=lf
+
+# Formatter test inputs are deliberately messy, including Windows line ends: store them exactly as written.
+tests/F02-tooling/Samples/formatter-messy-*.agni -text
