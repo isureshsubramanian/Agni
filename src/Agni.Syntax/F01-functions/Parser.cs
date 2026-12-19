@@ -19,14 +19,26 @@ public sealed partial class Parser
     private int _useInsertAt;
     private bool _movedUseLine;
     private bool _statementBroken;
+    private readonly List<int> _rawIndexes = [];
+    private readonly StatementEnds.Feeder? _feeder;
+    private int _statementIndent;
+    private bool _blockEndsAtElse;
 
-    private Parser(SourceFile file, IReadOnlyList<Token> tokens)
+    private Parser(SourceFile file, IReadOnlyList<Token> tokens, bool linesFromLexer)
     {
         _file = file;
         _tokens = [];
+        var raw = new List<Token>();
+        bool hasStatementEnds = false;
         foreach (Token token in tokens)
         {
+            hasStatementEnds |= token.Kind == TokenKind.NewLine;
             _tokens.Add(token);
+            if (token.Kind != TokenKind.NewLine)
+            {
+                raw.Add(token);
+            }
+
             if (token.Kind == TokenKind.EndOfFile)
             {
                 break;
@@ -37,6 +49,13 @@ public sealed partial class Parser
         {
             var end = new TextSpan(file.Text.Length, 0);
             _tokens.Add(new Token(TokenKind.EndOfFile, end, end));
+            raw.Add(_tokens[^1]);
+        }
+
+        if (linesFromLexer && hasStatementEnds)
+        {
+            _tokens.Clear();
+            _feeder = new StatementEnds.Feeder(file.Text, raw);
         }
     }
 
@@ -49,7 +68,7 @@ public sealed partial class Parser
     public static SyntaxTree Parse(LexedFile lexed)
     {
         ArgumentNullException.ThrowIfNull(lexed);
-        var parser = new Parser(lexed.File, lexed.Tokens);
+        var parser = new Parser(lexed.File, lexed.Tokens, linesFromLexer: true);
         SyntaxNode root = parser.ParseFile();
         return new SyntaxTree(lexed.File, root, [.. lexed.Diagnostics, .. parser._diagnostics]);
     }
@@ -58,16 +77,26 @@ public sealed partial class Parser
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(tokens);
-        var parser = new Parser(file, tokens);
+        var parser = new Parser(file, tokens, linesFromLexer: false);
         SyntaxNode root = parser.ParseFile();
         return new SyntaxTree(file, root, parser._diagnostics);
     }
 
-    private Token Current => _tokens[_position];
+    private Token Current => TokenAt(_position);
 
     private TokenKind Kind => Current.Kind;
 
-    private TokenKind PeekKind(int ahead) => _tokens[Math.Min(_position + ahead, _tokens.Count - 1)].Kind;
+    private TokenKind PeekKind(int ahead) => TokenAt(_position + ahead).Kind;
+
+    private Token TokenAt(int index)
+    {
+        while (index >= _tokens.Count && _feeder is { Done: false })
+        {
+            _feeder.FeedOne(_tokens, _rawIndexes);
+        }
+
+        return _tokens[Math.Min(index, _tokens.Count - 1)];
+    }
 
     private bool AtEndOfStatement => Kind is TokenKind.NewLine or TokenKind.CloseBrace or TokenKind.EndOfFile;
 
@@ -128,6 +157,11 @@ public sealed partial class Parser
         SyntaxToken missing = SyntaxToken.Missing(kind, position);
         var at = new TextSpan(position, 0);
         string message = $"{Describe(kind)} is missing here; found {DescribeCurrent()}.";
+        if (kind is TokenKind.CloseParen or TokenKind.CloseBracket)
+        {
+            ResumeLinesAfterMissingClose();
+        }
+
         if (IsClosing(kind))
         {
             string text = TokenFacts.FixedText(kind)!;
@@ -145,6 +179,73 @@ public sealed partial class Parser
         }
 
         return missing;
+    }
+
+    private void ResumeLinesAfterMissingClose()
+    {
+        if (_feeder is null || Kind == TokenKind.EndOfFile)
+        {
+            return;
+        }
+
+        int rawIndex = -1;
+        for (int i = _position; i < _tokens.Count; i++)
+        {
+            if (_rawIndexes[i] >= 0)
+            {
+                rawIndex = _rawIndexes[i];
+                if (_tokens[i].Span != _feeder.Raw(rawIndex).Span)
+                {
+                    return;
+                }
+
+                break;
+            }
+        }
+
+        if (rawIndex < 0)
+        {
+            rawIndex = _feeder.Next;
+        }
+
+        _tokens.RemoveRange(_position, _tokens.Count - _position);
+        _rawIndexes.RemoveRange(_position, _rawIndexes.Count - _position);
+        Token? previous = _position > 0 && _tokens[_position - 1].Kind != TokenKind.NewLine ? _tokens[_position - 1] : null;
+        _feeder.Restart(rawIndex, previous, _tokens, _rawIndexes);
+    }
+
+    private int IndentOfLineAt(int offset)
+    {
+        int lineStart = offset;
+        while (lineStart > 0 && _file.Text[lineStart - 1] is not ('\n' or '\r'))
+        {
+            lineStart--;
+        }
+
+        int indentEnd = lineStart;
+        while (indentEnd < _file.Text.Length && _file.Text[indentEnd] is ' ' or '\t')
+        {
+            indentEnd++;
+        }
+
+        return indentEnd - lineStart;
+    }
+
+    private bool StartsNewStatementLine() =>
+        Kind != TokenKind.EndOfFile && NextTokenOnNewLine() && IndentOfLineAt(Current.Span.Start) <= _statementIndent;
+
+    private T AtStatementStart<T>(Func<T> parse)
+    {
+        int outerIndent = _statementIndent;
+        _statementIndent = IndentOfLineAt(Current.Span.Start);
+        try
+        {
+            return parse();
+        }
+        finally
+        {
+            _statementIndent = outerIndent;
+        }
     }
 
     private SuggestedFix AddTokenFix(string text, int position)

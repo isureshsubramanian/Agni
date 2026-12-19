@@ -443,8 +443,13 @@ public sealed partial class Parser
     private SyntaxNode SkipExtraInsertedValue(List<SyntaxElement> skipped, int firstIndex, int openBrace, int? closeBrace)
     {
         Token first = skipped[0].FirstToken.Token;
-        if (first.Kind != TokenKind.Unknown && !first.IsMalformed && firstIndex != _lastErrorTokenIndex)
+        if (first.Kind != TokenKind.Unknown && !first.IsMalformed && firstIndex != _lastErrorTokenIndex && _statementBroken)
         {
+            _lastErrorTokenIndex = _position;
+        }
+        else if (first.Kind != TokenKind.Unknown && !first.IsMalformed && firstIndex != _lastErrorTokenIndex)
+        {
+            _statementBroken = true;
             var span = TextSpan.FromBounds(skipped[0].Span.Start, Math.Max(skipped[0].Span.Start, skipped[^1].Span.End));
             int from = span.Start;
             while (from > 0 && _file.Text[from - 1] is ' ' or '\t')
@@ -520,7 +525,7 @@ public sealed partial class Parser
 
     private SyntaxNode ParseIf()
     {
-        var children = new List<SyntaxElement> { Take(), ParseCondition(), ParseBlock() };
+        var children = new List<SyntaxElement> { Take(), ParseCondition(), ParseBlock(endsAtElse: true) };
         int entered = 0;
         while (Kind == TokenKind.ElseKeyword)
         {
@@ -537,7 +542,7 @@ public sealed partial class Parser
             SyntaxToken elseKeyword = Take();
             if (Kind == TokenKind.IfKeyword)
             {
-                children.Add(new SyntaxNode(SyntaxKind.ElseIfClause, [elseKeyword, Take(), ParseCondition(), ParseBlock()]));
+                children.Add(new SyntaxNode(SyntaxKind.ElseIfClause, [elseKeyword, Take(), ParseCondition(), ParseBlock(endsAtElse: true)]));
                 continue;
             }
 

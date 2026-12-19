@@ -35,11 +35,12 @@ public sealed partial class Parser
             }
             else if (IsItemStart())
             {
-                OwnStatement(() =>
+                OwnStatement(() => AtStatementStart(() =>
                 {
                     children.Add(ParseItem());
                     ReportSecondDeclarationOnLine();
-                });
+                    return true;
+                }));
                 seenItem = true;
             }
             else
@@ -289,14 +290,18 @@ public sealed partial class Parser
     {
         SyntaxToken open = Expect(TokenKind.OpenParen);
         var children = new List<SyntaxElement> { open };
-        if (!open.IsMissing)
+        if (!open.IsMissing || (StartsParameter(Kind) && ClosesLaterOnLine(TokenKind.CloseParen)))
         {
-            ParseSeparated(children, TokenKind.CloseParen, ParseParameter, kind => kind is TokenKind.Name or TokenKind.MutKeyword or TokenKind.OwnedKeyword);
+            ParseSeparated(children, TokenKind.CloseParen, ParseParameter, StartsParameter);
         }
 
         children.Add(Expect(TokenKind.CloseParen, open));
         return new SyntaxNode(SyntaxKind.ParameterList, children);
     }
+
+    private bool StartsParameter(TokenKind kind) =>
+        kind is TokenKind.MutKeyword or TokenKind.OwnedKeyword
+        || (kind == TokenKind.Name && Kind == kind && PeekKind(1) == TokenKind.Colon);
 
     private SyntaxNode ParseParameter()
     {
@@ -401,7 +406,7 @@ public sealed partial class Parser
         Func<SyntaxElement> parseElement,
         Func<TokenKind, bool> canStartElement)
     {
-        if (AtClose(close))
+        if (AtClose(close) || (NextTokenOnNewLine() && !canStartElement(Kind)))
         {
             return;
         }
@@ -441,6 +446,11 @@ public sealed partial class Parser
                 return;
             }
 
+            if (StartsNewStatementLine() || (NextTokenOnNewLine() && !canStartElement(Kind)) || (Kind == TokenKind.Arrow && close == TokenKind.CloseParen && !ClosesLaterOnLine(close)))
+            {
+                return;
+            }
+
             if (canStartElement(Kind))
             {
                 into.Add(Missing(TokenKind.Comma, null));
@@ -457,6 +467,37 @@ public sealed partial class Parser
             }
 
             into.Add(node);
+        }
+    }
+
+    private bool ClosesLaterOnLine(TokenKind close)
+    {
+        int depth = 0;
+        for (int i = _position; ; i++)
+        {
+            TokenKind kind = TokenAt(i).Kind;
+            if (kind is TokenKind.NewLine or TokenKind.EndOfFile || (depth == 0 && kind == TokenKind.OpenBrace))
+            {
+                return false;
+            }
+
+            if (i > _position && depth == 0 && kind == close)
+            {
+                return true;
+            }
+
+            if (IsOpening(kind))
+            {
+                depth++;
+            }
+            else if (IsClosing(kind) && depth > 0)
+            {
+                depth--;
+            }
+            else if (IsClosing(kind))
+            {
+                return false;
+            }
         }
     }
 

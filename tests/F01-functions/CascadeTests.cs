@@ -76,7 +76,7 @@ internal static class CascadeTests
     {
         await Task.Yield();
         CheckedFile file = CheckText("fn f(a: Int -> Int {\n    return a + 1\n}\n");
-        Check.Equal(DiagnosticCodes.UnexpectedToken.Code, ErrorCodes(file));
+        Check.Equal(DiagnosticCodes.MissingClosingBracket.Code, ErrorCodes(file));
     }
 
     [Test(Smoke = true)]

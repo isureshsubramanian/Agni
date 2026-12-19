@@ -4,16 +4,16 @@ namespace Agni.Syntax;
 
 public sealed partial class Parser
 {
-    private SyntaxNode ParseBlock()
+    private SyntaxNode ParseBlock(bool endsAtElse = false)
     {
         bool outerCondition = _inCondition;
         _inCondition = false;
-        SyntaxNode block = ParseBlockBody();
+        SyntaxNode block = ParseBlockBody(endsAtElse);
         _inCondition = outerCondition;
         return block;
     }
 
-    private SyntaxNode ParseBlockBody()
+    private SyntaxNode ParseBlockBody(bool endsAtElse)
     {
         if (!EnterNesting())
         {
@@ -36,11 +36,14 @@ public sealed partial class Parser
 
         SyntaxToken open = Expect(TokenKind.OpenBrace);
         var children = new List<SyntaxElement> { open };
+        bool outerEndsAtElse = _blockEndsAtElse;
+        _blockEndsAtElse = endsAtElse;
         OwnStatement(() =>
         {
             _statementBroken = open.IsMissing;
             ParseStatementsUntilClose(children, open);
         });
+        _blockEndsAtElse = outerEndsAtElse;
         LeaveNesting();
         return new SyntaxNode(SyntaxKind.Block, children);
     }
@@ -61,23 +64,47 @@ public sealed partial class Parser
                 break;
             }
 
+            if (Kind == TokenKind.ElseKeyword && _blockEndsAtElse)
+            {
+                children.Add(MissingBraceBeforeElse(open));
+                break;
+            }
+
             if (Kind == TokenKind.NewLine)
             {
                 children.Add(Take());
                 continue;
             }
 
-            OwnStatement(() =>
+            OwnStatement(() => AtStatementStart(() =>
             {
                 children.Add(ParseStatement());
                 EndStatement(children);
-            });
+                return true;
+            }));
         }
+    }
+
+    private SyntaxToken MissingBraceBeforeElse(SyntaxToken open)
+    {
+        int position = MissingPosition();
+        var at = new TextSpan(position, 0);
+        IReadOnlyList<RelatedLocation>? related = open.IsMissing
+            ? null
+            : [new RelatedLocation(new SourceLocation(_file, open.Span), "'{' opened here")];
+        var fix = new SuggestedFix("Add '}' before 'else'", [new TextEdit(new SourceLocation(_file, new TextSpan(Current.Span.Start, 0)), "} ")], false);
+        Report(
+            DiagnosticCodes.MissingClosingBracket,
+            at,
+            "'}' is missing here; found 'else'. The block before 'else' must be closed first.",
+            related,
+            fix);
+        return SyntaxToken.Missing(TokenKind.CloseBrace, position);
     }
 
     private void EndStatement(List<SyntaxElement> into)
     {
-        if (AtEndOfStatement || IsItemStart())
+        if (AtEndOfStatement || IsItemStart() || (Kind == TokenKind.ElseKeyword && _blockEndsAtElse))
         {
             return;
         }
