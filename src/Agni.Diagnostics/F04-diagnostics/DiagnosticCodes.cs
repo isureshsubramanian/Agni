@@ -73,6 +73,93 @@ public static class DiagnosticCodes
         "An underscore in a number only groups digits, so it must stand between two digits, as in 1_000_000. "
         + "Remove underscores at the start or end, next to a point or prefix, or doubled.");
 
+    public static readonly DiagnosticCodeInfo UnexpectedToken = new(
+        "AGNI1101",
+        "Unexpected word or symbol",
+        "The parser found a word or symbol that does not fit here, so it skipped it and carried on. "
+        + "Remove it, or check the line for a typing slip.");
+
+    public static readonly DiagnosticCodeInfo MissingToken = new(
+        "AGNI1102",
+        "Something is missing",
+        "A word, name or symbol that the line needs is not there, for example the ':' between a parameter "
+        + "and its type. The parser carried on as if it were there. Add it.");
+
+    public static readonly DiagnosticCodeInfo MissingClosingBracket = new(
+        "AGNI1103",
+        "Missing closing bracket",
+        "A '(', '[' or '{' was opened but never closed. Every opening bracket needs its closing partner. "
+        + "A missing ')' or ']' can be added automatically; for a missing '}', check where the block should end.");
+
+    public static readonly DiagnosticCodeInfo ExpectedExpression = new(
+        "AGNI1104",
+        "A value is missing",
+        "The parser expected a value here, such as a number, a name, a call or a text in quotes, "
+        + "but found something else or the end of the line.");
+
+    public static readonly DiagnosticCodeInfo ExpectedStatement = new(
+        "AGNI1105",
+        "Not a statement",
+        "A line inside a block must start like a statement: let, var, return, if, while, for, assert, a call, "
+        + "or a change such as 'count += 1'. The parser skipped the rest of this line.");
+
+    public static readonly DiagnosticCodeInfo ExpectedItem = new(
+        "AGNI1106",
+        "Not a declaration",
+        "At the top level of a file only 'use' lines and declarations such as 'fn' and 'test' may appear. "
+        + "Statements belong inside a function's braces. The parser skipped the rest of this line.");
+
+    public static readonly DiagnosticCodeInfo ComparisonsDoNotChain = new(
+        "AGNI1107",
+        "Comparisons do not chain",
+        "In Agni a comparison such as 'a < b < c' is not allowed, because it is easy to misread. "
+        + "Write the two comparisons separately and join them with 'and': 'a < b and b < c'.");
+
+    public static readonly DiagnosticCodeInfo NotYetSupported = new(
+        "AGNI1108",
+        "Not yet supported in this version",
+        "This part of the language is designed but is not built in this version of the compiler yet. "
+        + "The parser kept the text unchanged and carried on with the rest of the file.");
+
+    public static readonly DiagnosticCodeInfo NestingTooDeep = new(
+        "AGNI1109",
+        "Nested too deeply",
+        "Brackets, blocks or operators are nested more deeply than the compiler can follow. "
+        + "Split the expression or block into smaller parts, for example with 'let' or a helper function.");
+
+    public static readonly DiagnosticCodeInfo ExpectedEndOfLine = new(
+        "AGNI1110",
+        "One statement per line",
+        "A statement ends at the end of its line, and there are no semicolons. "
+        + "Something else starts on the same line after a complete statement. Move it to a line of its own.");
+
+    public static readonly DiagnosticCodeInfo RangesDoNotChain = new(
+        "AGNI1111",
+        "Ranges do not chain",
+        "A range is written 'a..b' with exactly two ends. 'a..b..c' is not allowed.");
+
+    public static readonly DiagnosticCodeInfo ExpectedType = new(
+        "AGNI1112",
+        "A type is missing",
+        "The parser expected a type here, such as Int, Text or List<Int>.");
+
+    public static readonly DiagnosticCodeInfo UseLineAfterDeclaration = new(
+        "AGNI1113",
+        "'use' lines come first",
+        "All 'use' lines of a file come before its first declaration. Move this line to the top of the file.");
+
+    public static readonly DiagnosticCodeInfo CannotAssign = new(
+        "AGNI1114",
+        "This cannot be changed with '='",
+        "The left side of '=', '+=', '-=', '*=', '/=' or '%=' must be a name, a field such as 'order.total', "
+        + "or an element such as 'prices[i]'. Something else is on the left side here.");
+
+    public static readonly DiagnosticCodeInfo PubNotAllowed = new(
+        "AGNI1115",
+        "'pub' does not apply here",
+        "'pub' makes a declaration visible to other files. It does not apply to this kind of declaration. "
+        + "Remove 'pub'.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -86,6 +173,21 @@ public static class DiagnosticCodes
         DecimalNumberTooBig,
         MalformedNumber,
         MisplacedUnderscore,
+        UnexpectedToken,
+        MissingToken,
+        MissingClosingBracket,
+        ExpectedExpression,
+        ExpectedStatement,
+        ExpectedItem,
+        ComparisonsDoNotChain,
+        NotYetSupported,
+        NestingTooDeep,
+        ExpectedEndOfLine,
+        RangesDoNotChain,
+        ExpectedType,
+        UseLineAfterDeclaration,
+        CannotAssign,
+        PubNotAllowed,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

@@ -1,0 +1,76 @@
+record Inventory {
+    counts: Map<Text, Int>
+}
+
+choice StockError {
+    NotEnough(item: Text, wanted: Int, available: Int)
+}
+
+// Gives how many of an item there are, 0 if it is not listed.
+fn count_of(inventory: Inventory, item: Text) -> Int {
+    return match inventory.counts.get(item) {
+        Some(count) => count
+        None => 0
+    }
+}
+
+// Adds stock of an item, changing the inventory in place.
+fn add_stock(mut inventory: Inventory, item: Text, amount: Int) {
+    let current = count_of(inventory, item)
+    mut inventory.counts.set(item, current + amount)
+}
+
+// Removes stock of an item in place; fails if there is not enough. Gives back what is left.
+fn remove_stock(mut inventory: Inventory, item: Text, amount: Int) -> Result<Int, StockError> {
+    let current = count_of(inventory, item)
+    if current < amount {
+        return Err(NotEnough(item: item, wanted: amount, available: current))
+    }
+    mut inventory.counts.set(item, current - amount)
+    return Ok(current - amount)
+}
+
+// Takes the inventory over for good and prints the total count of the named items.
+fn close_out(owned inventory: Inventory, items: List<Text>) {
+    var total = 0
+    for item in items {
+        total += count_of(inventory, item)
+    }
+    print("closing report: {total} items in stock")
+}
+
+fn try_remove(mut inventory: Inventory, item: Text, amount: Int) {
+    match remove_stock(mut inventory, item, amount) {
+        Ok(left) => print("removed {amount} {item}, {left} left")
+        Err(error) => match error {
+            NotEnough(name, wanted, available) => print("cannot remove {wanted} {name}: only {available}")
+        }
+    }
+}
+
+fn main() {
+    var inventory = Inventory(counts: [:])
+    add_stock(mut inventory, "tea", 10)
+    add_stock(mut inventory, "milk", 4)
+    try_remove(mut inventory, "tea", 3)
+    try_remove(mut inventory, "milk", 9)
+    close_out(owned inventory, ["tea", "milk", "sugar"])
+}
+
+test "add then remove" {
+    var inventory = Inventory(counts: [:])
+    add_stock(mut inventory, "tea", 5)
+    match remove_stock(mut inventory, "tea", 2) {
+        Ok(left) => assert left == 3
+        Err(error) => assert false
+    }
+    assert count_of(inventory, "tea") == 3
+}
+
+test "removing too much fails" {
+    var inventory = Inventory(counts: ["tea": 1])
+    match remove_stock(mut inventory, "tea", 2) {
+        Ok(left) => assert false
+        Err(error) => assert count_of(inventory, "tea") == 1
+    }
+}

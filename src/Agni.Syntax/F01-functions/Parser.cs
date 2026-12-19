@@ -1,0 +1,293 @@
+using System.Runtime.CompilerServices;
+using Agni.Diagnostics;
+
+namespace Agni.Syntax;
+
+public sealed partial class Parser
+{
+    public const int MaxNesting = 100;
+
+    private readonly SourceFile _file;
+    private readonly List<Token> _tokens;
+    private readonly List<Diagnostic> _diagnostics = [];
+    private int _position;
+    private int _depth;
+    private bool _reportedTooDeep;
+    private int _lastRealEnd;
+    private int _lastErrorTokenIndex = -1;
+
+    private Parser(SourceFile file, IReadOnlyList<Token> tokens)
+    {
+        _file = file;
+        _tokens = [];
+        foreach (Token token in tokens)
+        {
+            _tokens.Add(token);
+            if (token.Kind == TokenKind.EndOfFile)
+            {
+                break;
+            }
+        }
+
+        if (_tokens.Count == 0 || _tokens[^1].Kind != TokenKind.EndOfFile)
+        {
+            var end = new TextSpan(file.Text.Length, 0);
+            _tokens.Add(new Token(TokenKind.EndOfFile, end, end));
+        }
+    }
+
+    public static SyntaxTree Parse(SourceFile file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        return Parse(Lexer.Lex(file));
+    }
+
+    public static SyntaxTree Parse(LexedFile lexed)
+    {
+        ArgumentNullException.ThrowIfNull(lexed);
+        var parser = new Parser(lexed.File, lexed.Tokens);
+        SyntaxNode root = parser.ParseFile();
+        return new SyntaxTree(lexed.File, root, [.. lexed.Diagnostics, .. parser._diagnostics]);
+    }
+
+    public static SyntaxTree Parse(SourceFile file, IReadOnlyList<Token> tokens)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        ArgumentNullException.ThrowIfNull(tokens);
+        var parser = new Parser(file, tokens);
+        SyntaxNode root = parser.ParseFile();
+        return new SyntaxTree(file, root, parser._diagnostics);
+    }
+
+    private Token Current => _tokens[_position];
+
+    private TokenKind Kind => Current.Kind;
+
+    private TokenKind PeekKind(int ahead) => _tokens[Math.Min(_position + ahead, _tokens.Count - 1)].Kind;
+
+    private bool AtEndOfStatement => Kind is TokenKind.NewLine or TokenKind.CloseBrace or TokenKind.EndOfFile;
+
+    private SyntaxToken Take()
+    {
+        Token token = Current;
+        if (token.Kind == TokenKind.EndOfFile)
+        {
+            return SyntaxToken.Missing(TokenKind.EndOfFile, MissingPosition());
+        }
+
+        _position++;
+        if (!token.IsSynthetic)
+        {
+            _lastRealEnd = token.Span.End;
+        }
+
+        return new SyntaxToken(token);
+    }
+
+    private SyntaxToken? TakeIf(TokenKind kind) => Kind == kind ? Take() : null;
+
+    private int MissingPosition() => _position == 0 ? Current.Span.Start : _lastRealEnd;
+
+    private SyntaxToken Expect(TokenKind kind, SyntaxToken? opening = null)
+    {
+        if (Kind == kind)
+        {
+            return Take();
+        }
+
+        if (kind == TokenKind.Greater && Kind == TokenKind.GreaterGreater)
+        {
+            return TakeFirstHalfOfShift();
+        }
+
+        return Missing(kind, opening);
+    }
+
+    private SyntaxToken ExpectName()
+    {
+        if (Kind is TokenKind.Name or TokenKind.TypeName)
+        {
+            return Take();
+        }
+
+        return Missing(TokenKind.Name, null);
+    }
+
+    private SyntaxToken Missing(TokenKind kind, SyntaxToken? opening)
+    {
+        int position = MissingPosition();
+        SyntaxToken missing = SyntaxToken.Missing(kind, position);
+        var at = new TextSpan(position, 0);
+        string message = $"{Describe(kind)} is missing here; found {DescribeCurrent()}.";
+        if (IsClosing(kind))
+        {
+            string text = TokenFacts.FixedText(kind)!;
+            IReadOnlyList<RelatedLocation>? related = opening is null || opening.IsMissing
+                ? null
+                : [new RelatedLocation(new SourceLocation(_file, opening.Span), $"'{TokenFacts.FixedText(opening.Kind)}' opened here")];
+            var fix = new SuggestedFix($"Add '{text}'", [new TextEdit(new SourceLocation(_file, at), text)], kind != TokenKind.CloseBrace);
+            Report(DiagnosticCodes.MissingClosingBracket, at, message, related, fix);
+        }
+        else
+        {
+            Report(DiagnosticCodes.MissingToken, at, message);
+        }
+
+        return missing;
+    }
+
+    private SyntaxToken TakeFirstHalfOfShift()
+    {
+        Token both = Current;
+        int middle = both.Span.Start + 1;
+        var first = new Token(TokenKind.Greater, new TextSpan(both.Span.Start, 1), TextSpan.FromBounds(both.FullSpan.Start, middle));
+        var second = new Token(TokenKind.Greater, new TextSpan(middle, 1), TextSpan.FromBounds(middle, both.FullSpan.End), both.Marks);
+        _tokens[_position] = second;
+        _lastRealEnd = middle;
+        return new SyntaxToken(first);
+    }
+
+    private void Report(
+        DiagnosticCodeInfo code,
+        TextSpan span,
+        string message,
+        IReadOnlyList<RelatedLocation>? related = null,
+        SuggestedFix? fix = null)
+    {
+        _lastErrorTokenIndex = _position;
+        _diagnostics.Add(new Diagnostic(
+            code.Code,
+            Severity.Error,
+            message,
+            new SourceLocation(_file, span),
+            related,
+            fix is null ? null : [fix]));
+    }
+
+    private void ReportNotYetSupported(SyntaxToken keyword, string what) =>
+        Report(
+            DiagnosticCodes.NotYetSupported,
+            keyword.Span,
+            $"{what} not yet supported in this version of the compiler; the text is kept as it is.");
+
+    private string TextOf(Token token) => _file.Text.Substring(token.Span.Start, token.Span.Length);
+
+    private static string Describe(TokenKind kind) => kind switch
+    {
+        TokenKind.Name => "A name",
+        TokenKind.TypeName => "A type name",
+        TokenKind.TextLiteral => "A text in quotes",
+        TokenKind.TextEnd => "The end of the text",
+        TokenKind.NewLine => "The end of the line",
+        TokenKind.EndOfFile => "The end of the file",
+        _ => $"'{TokenFacts.FixedText(kind) ?? kind.ToString()}'",
+    };
+
+    private string DescribeCurrent() => Kind switch
+    {
+        TokenKind.NewLine => "the end of the line",
+        TokenKind.EndOfFile => "the end of the file",
+        _ => $"'{TextOf(Current)}'",
+    };
+
+    private static bool IsOpening(TokenKind kind) => kind is TokenKind.OpenParen or TokenKind.OpenBracket or TokenKind.OpenBrace;
+
+    private static bool IsClosing(TokenKind kind) => kind is TokenKind.CloseParen or TokenKind.CloseBracket or TokenKind.CloseBrace;
+
+    private List<SyntaxElement> TakeBalanced(bool stopAtComma = false, TokenKind stopAfterClosing = TokenKind.None)
+    {
+        var taken = new List<SyntaxElement>();
+        int depth = 0;
+        while (Kind != TokenKind.EndOfFile)
+        {
+            TokenKind kind = Kind;
+            if (depth == 0 && (kind == TokenKind.NewLine || IsClosing(kind) || (stopAtComma && kind == TokenKind.Comma)))
+            {
+                break;
+            }
+
+            if (IsOpening(kind))
+            {
+                depth++;
+            }
+            else if (IsClosing(kind))
+            {
+                depth--;
+            }
+
+            taken.Add(Take());
+            if (depth == 0 && kind == stopAfterClosing)
+            {
+                break;
+            }
+        }
+
+        return taken;
+    }
+
+    private SyntaxNode? Skip(List<SyntaxElement> skipped, DiagnosticCodeInfo code, string message, int firstIndex)
+    {
+        if (skipped.Count == 0)
+        {
+            return null;
+        }
+
+        Token first = skipped[0].FirstToken.Token;
+        bool lexerAlreadyReported = first.Kind == TokenKind.Unknown || first.IsMalformed;
+        if (!lexerAlreadyReported && firstIndex != _lastErrorTokenIndex)
+        {
+            var span = TextSpan.FromBounds(skipped[0].Span.Start, Math.Max(skipped[0].Span.Start, skipped[^1].Span.End));
+            Report(code, span, message);
+        }
+
+        return new SyntaxNode(SyntaxKind.SkippedTokens, skipped);
+    }
+
+    private SyntaxNode SkipRestOfLine(DiagnosticCodeInfo code, string message)
+    {
+        int firstIndex = _position;
+        var skipped = new List<SyntaxElement>();
+        while (true)
+        {
+            skipped.AddRange(TakeBalanced());
+            if (Kind is TokenKind.CloseParen or TokenKind.CloseBracket || (skipped.Count == 0 && Kind != TokenKind.EndOfFile))
+            {
+                skipped.Add(Take());
+                continue;
+            }
+
+            break;
+        }
+
+        return Skip(skipped, code, message, firstIndex)!;
+    }
+
+    private bool EnterNesting()
+    {
+        _depth++;
+        return _depth <= MaxNesting && RuntimeHelpers.TryEnsureSufficientExecutionStack();
+    }
+
+    private void LeaveNesting() => _depth--;
+
+    private SyntaxNode SkipTooDeep()
+    {
+        int start = Current.Span.Start;
+        List<SyntaxElement> skipped = TakeBalanced(stopAtComma: true);
+        if (!_reportedTooDeep)
+        {
+            _reportedTooDeep = true;
+            Report(
+                DiagnosticCodes.NestingTooDeep,
+                new TextSpan(start, 0),
+                $"This is nested more than {MaxNesting} levels deep; the parser skipped the innermost part.");
+        }
+
+        if (skipped.Count == 0)
+        {
+            skipped.Add(SyntaxToken.Missing(TokenKind.Name, MissingPosition()));
+        }
+
+        return new SyntaxNode(SyntaxKind.SkippedTokens, skipped);
+    }
+}

@@ -1,0 +1,362 @@
+using Agni.Diagnostics;
+
+namespace Agni.Syntax;
+
+public sealed partial class Parser
+{
+    private SyntaxNode ParseFile()
+    {
+        var children = new List<SyntaxElement>();
+        bool seenItem = false;
+        if (Kind == TokenKind.RefinesKeyword)
+        {
+            children.Add(ParseNotYetSupportedLine("A 'refines' line is"));
+        }
+
+        while (Kind != TokenKind.EndOfFile)
+        {
+            if (Kind == TokenKind.NewLine)
+            {
+                children.Add(Take());
+            }
+            else if (Kind == TokenKind.UseKeyword)
+            {
+                children.Add(ParseUseLine(seenItem));
+            }
+            else if (IsItemStart())
+            {
+                children.Add(ParseItem());
+                seenItem = true;
+            }
+            else
+            {
+                children.Add(SkipRestOfLine(
+                    DiagnosticCodes.ExpectedItem,
+                    $"Expected a declaration such as 'fn' or 'test' here; found {DescribeCurrent()}."));
+            }
+        }
+
+        children.Add(new SyntaxToken(Current));
+        return new SyntaxNode(SyntaxKind.File, children);
+    }
+
+    private bool IsItemStart() => Kind switch
+    {
+        TokenKind.FnKeyword or TokenKind.PubKeyword or TokenKind.TestKeyword or TokenKind.AsyncKeyword
+            or TokenKind.RecordKeyword or TokenKind.ChoiceKeyword or TokenKind.InterfaceKeyword or TokenKind.TypeKeyword
+            or TokenKind.KeeperKeyword or TokenKind.ForeignKeyword or TokenKind.LemmaKeyword
+            or TokenKind.UseKeyword or TokenKind.RefinesKeyword => true,
+        TokenKind.MutKeyword => PeekKind(1) == TokenKind.FnKeyword,
+        _ => false,
+    };
+
+    private SyntaxNode ParseUseLine(bool seenItem)
+    {
+        SyntaxToken use = Take();
+        if (seenItem)
+        {
+            Report(DiagnosticCodes.UseLineAfterDeclaration, use.Span, "'use' lines come before the first declaration of a file.");
+        }
+
+        var children = new List<SyntaxElement> { use };
+        if (Kind == TokenKind.Name && TextOf(Current) == "package" && PeekKind(1) is TokenKind.TextLiteral or TokenKind.TextStart)
+        {
+            children.Add(Take());
+            children.Add(ParseText());
+        }
+        else
+        {
+            children.Add(ExpectName());
+        }
+
+        return new SyntaxNode(SyntaxKind.UseLine, children);
+    }
+
+    private SyntaxNode ParseItem()
+    {
+        SyntaxToken? pub = TakeIf(TokenKind.PubKeyword);
+        switch (Kind)
+        {
+            case TokenKind.FnKeyword:
+            case TokenKind.AsyncKeyword:
+            case TokenKind.MutKeyword when PeekKind(1) == TokenKind.FnKeyword:
+                return ParseFunction(pub);
+            case TokenKind.TestKeyword:
+                return ParseTest(pub);
+            case TokenKind.RecordKeyword:
+                return ParseNotYetSupportedLine("Records are", pub);
+            case TokenKind.ChoiceKeyword:
+                return ParseNotYetSupportedLine("Choices are", pub);
+            case TokenKind.InterfaceKeyword:
+                return ParseNotYetSupportedLine("Interfaces are", pub);
+            case TokenKind.TypeKeyword:
+                return ParseNotYetSupportedLine("Named types with 'type' are", pub);
+            case TokenKind.KeeperKeyword:
+                return ParseNotYetSupportedLine("Keepers are", pub);
+            case TokenKind.ForeignKeyword:
+                return ParseNotYetSupportedLine("'foreign' blocks are", pub);
+            case TokenKind.LemmaKeyword:
+                return ParseNotYetSupportedLine("Lemmas are", pub);
+            case TokenKind.RefinesKeyword:
+                return ParseNotYetSupportedLine("A 'refines' line is", pub);
+            case TokenKind.UseKeyword when pub is null:
+                return ParseUseLine(seenItem: true);
+            default:
+                var children = new List<SyntaxElement>();
+                if (pub is not null)
+                {
+                    children.Add(pub);
+                }
+
+                children.Add(Missing(TokenKind.FnKeyword, null));
+                return new SyntaxNode(SyntaxKind.SkippedTokens, children);
+        }
+    }
+
+    private SyntaxNode ParseNotYetSupportedLine(string what, SyntaxToken? pub = null)
+    {
+        var children = new List<SyntaxElement>();
+        if (pub is not null)
+        {
+            children.Add(pub);
+        }
+
+        SyntaxToken keyword = Take();
+        children.Add(keyword);
+        ReportNotYetSupported(keyword, what);
+        children.AddRange(TakeBalanced());
+        return new SyntaxNode(SyntaxKind.NotYetSupported, children);
+    }
+
+    private SyntaxNode ParseFunction(SyntaxToken? pub)
+    {
+        var children = new List<SyntaxElement>();
+        if (pub is not null)
+        {
+            children.Add(pub);
+        }
+
+        if (Kind == TokenKind.AsyncKeyword)
+        {
+            children.Add(Take());
+        }
+
+        if (Kind == TokenKind.MutKeyword)
+        {
+            children.Add(Take());
+        }
+
+        children.Add(Expect(TokenKind.FnKeyword));
+        children.Add(ExpectName());
+        if (Kind == TokenKind.Less)
+        {
+            children.Add(ParseGenericParameters());
+        }
+
+        children.Add(ParseParameters());
+        if (Kind == TokenKind.Arrow)
+        {
+            children.Add(new SyntaxNode(SyntaxKind.ReturnType, [Take(), ParseType()]));
+        }
+
+        while (Kind is TokenKind.RequiresKeyword or TokenKind.EnsuresKeyword or TokenKind.DecreasesKeyword)
+        {
+            children.Add(ParsePromise("Promises ('requires', 'ensures', 'decreases') are"));
+        }
+
+        if (Kind == TokenKind.NewLine && PeekKind(1) == TokenKind.OpenBrace)
+        {
+            children.Add(Take());
+        }
+
+        children.Add(ParseBlock());
+        return new SyntaxNode(SyntaxKind.FunctionDeclaration, children);
+    }
+
+    private SyntaxNode ParsePromise(string what)
+    {
+        SyntaxToken keyword = Take();
+        ReportNotYetSupported(keyword, what);
+        return new SyntaxNode(SyntaxKind.NotYetSupported, [keyword, ParseExpression()]);
+    }
+
+    private SyntaxNode ParseGenericParameters()
+    {
+        SyntaxToken open = Take();
+        var children = new List<SyntaxElement> { open };
+        ParseSeparated(children, TokenKind.Greater, ParseGenericParameter, kind => kind is TokenKind.TypeName or TokenKind.Name);
+        children.Add(Expect(TokenKind.Greater, open));
+        return new SyntaxNode(SyntaxKind.GenericParameterList, children);
+    }
+
+    private SyntaxNode ParseGenericParameter()
+    {
+        var children = new List<SyntaxElement> { ExpectName() };
+        if (Kind == TokenKind.Colon)
+        {
+            children.Add(Take());
+            children.Add(ParseType());
+        }
+
+        return new SyntaxNode(SyntaxKind.GenericParameter, children);
+    }
+
+    private SyntaxNode ParseParameters()
+    {
+        SyntaxToken open = Expect(TokenKind.OpenParen);
+        var children = new List<SyntaxElement> { open };
+        if (!open.IsMissing)
+        {
+            ParseSeparated(children, TokenKind.CloseParen, ParseParameter, kind => kind is TokenKind.Name or TokenKind.MutKeyword or TokenKind.OwnedKeyword);
+        }
+
+        children.Add(Expect(TokenKind.CloseParen, open));
+        return new SyntaxNode(SyntaxKind.ParameterList, children);
+    }
+
+    private SyntaxNode ParseParameter()
+    {
+        var children = new List<SyntaxElement>();
+        if (Kind is TokenKind.MutKeyword or TokenKind.OwnedKeyword)
+        {
+            children.Add(Take());
+        }
+
+        children.Add(ExpectName());
+        children.Add(Expect(TokenKind.Colon));
+        children.Add(ParseType());
+        return new SyntaxNode(SyntaxKind.Parameter, children);
+    }
+
+    private SyntaxNode ParseTest(SyntaxToken? pub)
+    {
+        var children = new List<SyntaxElement>();
+        if (pub is not null)
+        {
+            children.Add(pub);
+            var removal = new TextSpan(pub.Span.Start, Current.Span.Start - pub.Span.Start);
+            Report(
+                DiagnosticCodes.PubNotAllowed,
+                pub.Span,
+                "'pub' does not apply to a test; tests are never used from other files.",
+                fix: new SuggestedFix("Remove 'pub'", [new TextEdit(new SourceLocation(_file, removal), string.Empty)], isMachineSafe: true));
+        }
+
+        children.Add(Take());
+        if (Kind is TokenKind.TextLiteral or TokenKind.TextStart)
+        {
+            children.Add(ParseText());
+        }
+        else
+        {
+            children.Add(Missing(TokenKind.TextLiteral, null));
+        }
+
+        children.Add(ParseBlock());
+        return new SyntaxNode(SyntaxKind.TestDeclaration, children);
+    }
+
+    private SyntaxNode ParseType()
+    {
+        var children = new List<SyntaxElement>();
+        if (Kind is TokenKind.TypeName or TokenKind.Name)
+        {
+            children.Add(Take());
+        }
+        else
+        {
+            int position = MissingPosition();
+            Report(DiagnosticCodes.ExpectedType, new TextSpan(position, 0), $"A type is missing here; found {DescribeCurrent()}.");
+            children.Add(SyntaxToken.Missing(TokenKind.TypeName, position));
+            return new SyntaxNode(SyntaxKind.TypeReference, children);
+        }
+
+        if (Kind == TokenKind.Less)
+        {
+            if (!EnterNesting())
+            {
+                children.Add(SkipTooDeep());
+                LeaveNesting();
+                return new SyntaxNode(SyntaxKind.TypeReference, children);
+            }
+
+            SyntaxToken open = Take();
+            var arguments = new List<SyntaxElement> { open };
+            ParseSeparated(arguments, TokenKind.Greater, ParseType, kind => kind is TokenKind.TypeName or TokenKind.Name);
+            arguments.Add(Expect(TokenKind.Greater, open));
+            children.Add(new SyntaxNode(SyntaxKind.TypeArgumentList, arguments));
+            LeaveNesting();
+        }
+
+        if (Kind == TokenKind.Question)
+        {
+            children.Add(Take());
+        }
+
+        return new SyntaxNode(SyntaxKind.TypeReference, children);
+    }
+
+    private void ParseSeparated(
+        List<SyntaxElement> into,
+        TokenKind close,
+        Func<SyntaxElement> parseElement,
+        Func<TokenKind, bool> canStartElement)
+    {
+        if (Kind == close || (close == TokenKind.Greater && Kind == TokenKind.GreaterGreater))
+        {
+            return;
+        }
+
+        into.Add(parseElement());
+        ParseSeparatedTail(into, close, parseElement, canStartElement);
+    }
+
+    private void ParseSeparatedTail(
+        List<SyntaxElement> into,
+        TokenKind close,
+        Func<SyntaxElement> parseElement,
+        Func<TokenKind, bool> canStartElement)
+    {
+        while (true)
+        {
+            if (Kind == TokenKind.Comma)
+            {
+                into.Add(Take());
+                into.Add(parseElement());
+                continue;
+            }
+
+            if (Kind == close
+                || (close == TokenKind.Greater && Kind == TokenKind.GreaterGreater)
+                || Kind is TokenKind.NewLine or TokenKind.EndOfFile or TokenKind.OpenBrace or TokenKind.CloseBrace)
+            {
+                return;
+            }
+
+            if (IsStatementKeyword(Kind) || (IsItemStart() && Kind != TokenKind.MutKeyword))
+            {
+                return;
+            }
+
+            if (canStartElement(Kind))
+            {
+                into.Add(Missing(TokenKind.Comma, null));
+                into.Add(parseElement());
+                continue;
+            }
+
+            int firstIndex = _position;
+            List<SyntaxElement> skipped = TakeBalanced(stopAtComma: true);
+            SyntaxNode? node = Skip(skipped, DiagnosticCodes.UnexpectedToken, $"Unexpected {DescribeCurrentOf(skipped)} in this list.", firstIndex);
+            if (node is null)
+            {
+                return;
+            }
+
+            into.Add(node);
+        }
+    }
+
+    private string DescribeCurrentOf(List<SyntaxElement> skipped) =>
+        skipped.Count == 0 ? DescribeCurrent() : $"'{_file.Text.Substring(skipped[0].Span.Start, skipped[0].Span.Length)}'";
+}
