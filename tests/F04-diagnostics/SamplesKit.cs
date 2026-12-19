@@ -1,0 +1,109 @@
+using System.Text.Json;
+using Agni.Diagnostics;
+using Agni.Semantics;
+using Agni.Syntax;
+using Agni.Tests.Foundation;
+using Agni.Tests.Tooling;
+using Agni.TestRunner;
+
+namespace Agni.Tests.Diagnostics;
+
+internal static class SamplesKit
+{
+    public static readonly string[] NotProducibleYet = ["AGNI0001"];
+
+    public static readonly IReadOnlyDictionary<string, (int Line, int Column, string? Text)> DocumentedPositions = new Dictionary<string, (int Line, int Column, string? Text)>(StringComparer.Ordinal)
+    {
+        ["AGNI1001"] = (2, 19, "#"),
+        ["AGNI1002"] = (2, 18, ";"),
+        ["AGNI1003"] = (2, 16, "\"ada"),
+        ["AGNI1004"] = (2, 20, "\\q"),
+        ["AGNI1005"] = (2, 18, "\\u{110000}"),
+        ["AGNI1006"] = (3, 19, "\"total {cents"),
+        ["AGNI1007"] = (2, 15, "9223372036854775808"),
+        ["AGNI1008"] = (2, 16, "1.0e999"),
+        ["AGNI1009"] = (2, 17, "12abc"),
+        ["AGNI1010"] = (2, 19, "1__000"),
+        ["AGNI1011"] = (2, 17, "007"),
+        ["AGNI1101"] = (2, 19, ")"),
+        ["AGNI1102"] = (1, 12, ""),
+        ["AGNI1103"] = (2, 19, ""),
+        ["AGNI1104"] = (2, 20, ""),
+        ["AGNI1105"] = (2, 5, "= 5"),
+        ["AGNI1106"] = (5, 1, "print(\"bye\")"),
+        ["AGNI1107"] = (5, 14, "<"),
+        ["AGNI1108"] = (3, 5, "yield"),
+        ["AGNI1109"] = (2, 112, ""),
+        ["AGNI1110"] = (2, 15, "let"),
+        ["AGNI1111"] = (2, 18, ".."),
+        ["AGNI1112"] = (1, 13, ""),
+        ["AGNI1113"] = (5, 1, "use"),
+        ["AGNI1114"] = (3, 5, "total + 1"),
+        ["AGNI1115"] = (1, 1, "pub"),
+        ["AGNI1116"] = (1, 30, "fn"),
+        ["AGNI2001"] = (3, 13, "totl"),
+        ["AGNI2002"] = (1, 14, "int"),
+        ["AGNI2003"] = (5, 4, "greet"),
+        ["AGNI2004"] = (3, 9, "total"),
+        ["AGNI2005"] = (2, 22, "\"three\""),
+        ["AGNI2006"] = (4, 19, "+"),
+        ["AGNI2007"] = (3, 16, "+"),
+        ["AGNI2008"] = (3, 5, "total"),
+        ["AGNI2009"] = (6, 16, "(1)"),
+        ["AGNI2010"] = (3, 13, "total"),
+        ["AGNI2011"] = (1, 4, "double"),
+        ["AGNI2012"] = (6, 5, "double(4)"),
+        ["AGNI2013"] = (3, 16, "if"),
+        ["AGNI2014"] = (2, 5, "break"),
+        ["AGNI2015"] = (6, 23, "c"),
+        ["AGNI2016"] = (2, 9, "Total"),
+        ["AGNI2017"] = (1, 8, "(count: Int)"),
+        ["AGNI2018"] = (1, 12, "-> Nothing"),
+        ["AGNI2019"] = (1, 6, "\"adds {1}\""),
+        ["AGNI2020"] = (5, 6, "\"adds\""),
+        ["AGNI2021"] = (2, 9, "_"),
+        ["AGNI2022"] = (2, 13, "print(\"a\")"),
+        ["AGNI2023"] = (2, 5, "let _ ="),
+    };
+
+    public static string Folder => Path.Combine(Repo.Root, "tests", "F04-diagnostics", "Samples");
+
+    public static string[] SampleNames() =>
+        [.. Directory.EnumerateFiles(Folder, "*.agni").Select(p => Path.GetFileName(p)).Order(StringComparer.Ordinal)];
+
+    public static string CodeOf(string sampleName) => sampleName[..8];
+
+    public static string ExpectedPath(string sampleName) => Path.Combine(Folder, Path.ChangeExtension(sampleName, ".expected.json"));
+
+    public static async Task<ProcessResult> AgniOnCopyAsync(CliKit kit, string sampleName, string text, CancellationToken cancellationToken, params string[] options)
+    {
+        await kit.WriteAsync(sampleName, text, cancellationToken).ConfigureAwait(false);
+        return await kit.AgniAsync(cancellationToken, ["check", sampleName, .. options]).ConfigureAwait(false);
+    }
+
+    public static async Task<string> ReadSampleAsync(string sampleName, CancellationToken cancellationToken) =>
+        (await File.ReadAllTextAsync(Path.Combine(Folder, sampleName), cancellationToken).ConfigureAwait(false)).ReplaceLineEndings("\n");
+
+    public static bool HasMachineSafeFix(JsonElement root)
+    {
+        foreach (JsonElement diagnostic in root.GetProperty("diagnostics").EnumerateArray())
+        {
+            foreach (JsonElement fix in diagnostic.GetProperty("fixes").EnumerateArray())
+            {
+                if (fix.GetProperty("machineSafe").GetBoolean())
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    public static FixResult ApplySafeFixes(string sampleName, string text)
+    {
+        SyntaxTree tree = Parser.Parse(new SourceFile(sampleName, text));
+        CheckedFile file = Checker.Check(tree);
+        return FixApplier.Apply(tree.File, file.AllDiagnostics);
+    }
+}

@@ -1,0 +1,134 @@
+using System.Text.Json;
+using Agni.Diagnostics;
+using Agni.Tests.Tooling;
+using Agni.TestRunner;
+
+namespace Agni.Tests.Diagnostics;
+
+internal static class SamplesTests
+{
+    [Test]
+    private static async Task Every_sample_matches_its_expected_json_and_reports_its_own_code_at_the_documented_position(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f04-samples");
+        foreach (string name in SamplesKit.SampleNames())
+        {
+            string code = SamplesKit.CodeOf(name);
+            string text = await SamplesKit.ReadSampleAsync(name, cancellationToken).ConfigureAwait(false);
+            ProcessResult result = await SamplesKit.AgniOnCopyAsync(kit, name, text, cancellationToken, "--json").ConfigureAwait(false);
+            Check.Equal(1, result.ExitCode, name + " exit code");
+            Check.Equal(string.Empty, result.Error, name + " standard error");
+            string expected = (await File.ReadAllTextAsync(SamplesKit.ExpectedPath(name), cancellationToken).ConfigureAwait(false)).ReplaceLineEndings("\n");
+            Check.Equal(expected, result.Output, name + " json");
+
+            using JsonDocument doc = JsonDocument.Parse(result.Output);
+            JsonElement own = default;
+            int ownCount = 0;
+            foreach (JsonElement diagnostic in doc.RootElement.GetProperty("diagnostics").EnumerateArray())
+            {
+                if (diagnostic.GetProperty("code").GetString() == code)
+                {
+                    own = diagnostic;
+                    ownCount++;
+                }
+            }
+
+            Check.Equal(1, ownCount, name + " reports its own code exactly once");
+            (int line, int column, string? underlined) = SamplesKit.DocumentedPositions[code];
+            Check.Equal(line, own.GetProperty("start").GetProperty("line").GetInt32(), name + " line");
+            Check.Equal(column, own.GetProperty("start").GetProperty("column").GetInt32(), name + " column");
+            if (underlined is not null)
+            {
+                int offset = own.GetProperty("offset").GetInt32();
+                int length = own.GetProperty("length").GetInt32();
+                Check.Equal(underlined, text.Substring(offset, length), name + " underlined text");
+            }
+
+            Check.Equal(name, own.GetProperty("file").GetString(), name + " file");
+            Check.True(DiagnosticCodes.Find(code) is not null, name + " names a registered code");
+        }
+    }
+
+    [Test]
+    private static async Task Every_sample_has_an_expected_file_and_a_documented_position(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        string[] names = SamplesKit.SampleNames();
+        foreach (string name in names)
+        {
+            Check.True(File.Exists(SamplesKit.ExpectedPath(name)), name + " has an .expected.json file");
+            Check.True(SamplesKit.DocumentedPositions.ContainsKey(SamplesKit.CodeOf(name)), name + " has a documented position");
+        }
+
+        string[] expectedFiles = [.. Directory.EnumerateFiles(SamplesKit.Folder, "*.expected.json").Select(p => Path.GetFileName(p)).Order(StringComparer.Ordinal)];
+        Check.SameItems(names.Select(n => Path.ChangeExtension(n, ".expected.json")), expectedFiles, "expected files without a sample");
+        Check.SameItems(names.Select(SamplesKit.CodeOf).Distinct(StringComparer.Ordinal), names.Select(SamplesKit.CodeOf), "one sample per code");
+    }
+
+    [Test]
+    private static async Task Every_machine_safe_fix_in_a_sample_makes_the_file_pass_check(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f04-fixes");
+        int fixedCount = 0;
+        var failures = new List<string>();
+        foreach (string name in SamplesKit.SampleNames())
+        {
+            string expected = await File.ReadAllTextAsync(SamplesKit.ExpectedPath(name), cancellationToken).ConfigureAwait(false);
+            using JsonDocument doc = JsonDocument.Parse(expected);
+            if (!SamplesKit.HasMachineSafeFix(doc.RootElement))
+            {
+                continue;
+            }
+
+            fixedCount++;
+            string text = await SamplesKit.ReadSampleAsync(name, cancellationToken).ConfigureAwait(false);
+            FixResult applied = SamplesKit.ApplySafeFixes(name, text);
+            if (!applied.Succeeded || applied.AppliedFixes == 0 || applied.Text == text)
+            {
+                failures.Add($"{name}: the fixes did not apply: {string.Join("; ", applied.Problems)}");
+                continue;
+            }
+
+            ProcessResult result = await SamplesKit.AgniOnCopyAsync(kit, name, applied.Text, cancellationToken).ConfigureAwait(false);
+            if (result.ExitCode != 0)
+            {
+                failures.Add($"{name}: still fails after the fixes:\n{result.Error}");
+            }
+        }
+
+        Check.True(fixedCount > 0, "some samples have a machine-safe fix");
+        Check.True(failures.Count == 0, string.Join("\n", failures));
+    }
+
+    [Test]
+    private static async Task Every_code_that_can_be_produced_has_a_sample(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        var sampled = new HashSet<string>(SamplesKit.SampleNames().Select(SamplesKit.CodeOf), StringComparer.Ordinal);
+        var missing = new List<string>();
+        foreach (DiagnosticCodeInfo info in DiagnosticCodes.All)
+        {
+            bool listed = SamplesKit.NotProducibleYet.Contains(info.Code, StringComparer.Ordinal);
+            if (!sampled.Contains(info.Code) && !listed)
+            {
+                missing.Add(info.Code);
+            }
+
+            if (sampled.Contains(info.Code) && listed)
+            {
+                Check.Fail($"{info.Code} has a sample, so remove it from the list of codes that cannot be produced yet.");
+            }
+        }
+
+        Check.True(missing.Count == 0, "add a sample in tests/F04-diagnostics/Samples for: " + string.Join(", ", missing));
+        foreach (string code in SamplesKit.NotProducibleYet)
+        {
+            Check.True(DiagnosticCodes.Find(code) is not null, code + " in the not-producible list is a registered code");
+        }
+
+        foreach (string code in sampled)
+        {
+            Check.True(DiagnosticCodes.Find(code) is not null, code + " has a sample but is not registered");
+        }
+    }
+}

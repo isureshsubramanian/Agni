@@ -1,0 +1,3 @@
+fn main() {
+    print("smile \u{110000}")
+}

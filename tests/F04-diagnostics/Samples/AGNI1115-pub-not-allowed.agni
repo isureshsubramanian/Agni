@@ -1,0 +1,7 @@
+pub test "adds" {
+    assert 1 + 1 == 2
+}
+
+fn main() {
+    print("hi")
+}
