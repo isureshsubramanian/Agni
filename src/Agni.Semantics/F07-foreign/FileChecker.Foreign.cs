@@ -106,6 +106,11 @@ internal sealed partial class FileChecker
 
         SyntaxNode? returnTypeNode = header.ChildNode(SyntaxKind.ReturnType);
         BindingReturn declared = ResolveBindingReturn(returnTypeNode, parameterList);
+        if (ReportForeignRangeResult(declared.Type, declared.TypeNode))
+        {
+            declared = declared with { Type = AgniType.Error };
+        }
+
         usable &= !declared.Type.IsError;
 
         string? libraryName = null;

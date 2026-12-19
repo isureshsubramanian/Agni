@@ -174,7 +174,7 @@ public sealed partial class Parser
             case TokenKind.InterfaceKeyword:
                 return ParseNotYetSupportedLine("Interfaces are", pub);
             case TokenKind.TypeKeyword:
-                return ParseNotYetSupportedLine("Named types with 'type' are", pub);
+                return ParseRangeType(pub);
             case TokenKind.KeeperKeyword:
                 return ParseNotYetSupportedLine("Keepers are", pub);
             case TokenKind.ForeignKeyword:

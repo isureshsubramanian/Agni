@@ -136,6 +136,8 @@ internal sealed partial class FileChecker
         {
             case TokenKind.ResultKeyword:
                 return CheckResultName(token);
+            case TokenKind.ValueKeyword when CheckRuleValue(expression) is { } checkedValue:
+                return checkedValue;
             case TokenKind.ValueKeyword:
                 ReportNotYetSupported(token.Span, $"'{name}', which belongs in promises and type rules, is");
                 return AgniType.Error;
@@ -223,7 +225,7 @@ internal sealed partial class FileChecker
             return CheckAwait(expression, op, operand);
         }
 
-        AgniType type = CheckValue(operand);
+        AgniType type = CheckValue(operand).Plain;
         if (type.IsError || ReportUnhandledOperand(operand, type, $"'{TextOf(op)}'"))
         {
             return op.Kind == TokenKind.NotKeyword ? AgniType.Bool : AgniType.Error;
@@ -275,8 +277,8 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
-        AgniType leftType = CheckValue(left);
-        AgniType rightType = op.Kind is TokenKind.EqualEqual or TokenKind.BangEqual ? CheckValue(right, leftType) : CheckValue(right);
+        AgniType leftType = CheckValue(left).Plain;
+        AgniType rightType = (op.Kind is TokenKind.EqualEqual or TokenKind.BangEqual ? CheckValue(right, leftType) : CheckValue(right)).Plain;
         if (op.Kind is not (TokenKind.EqualEqual or TokenKind.BangEqual)
             && (ReportUnhandledOperand(left, leftType, $"'{TextOf(op)}'") || ReportUnhandledOperand(right, rightType, $"'{TextOf(op)}'")))
         {
@@ -422,6 +424,8 @@ internal sealed partial class FileChecker
 
     private AgniType CheckArithmetic(SyntaxToken op, SyntaxNode left, AgniType leftType, SyntaxNode right, AgniType rightType)
     {
+        leftType = leftType.Plain;
+        rightType = rightType.Plain;
         if (leftType.IsError || rightType.IsError)
         {
             return AgniType.Error;
@@ -505,6 +509,11 @@ internal sealed partial class FileChecker
         if (expected.IsError || actual.IsError || expected == actual)
         {
             return true;
+        }
+
+        if (expected.Kind == TypeKind.Range || actual.Kind == TypeKind.Range)
+        {
+            return ExpectRange(expected, actual, value, context);
         }
 
         if (expected == AgniType.Byte && actual == AgniType.IntType && TryTakeByteLiteral(value))
@@ -592,6 +601,11 @@ internal sealed partial class FileChecker
         if (token.Kind != TokenKind.Name && _scope.Lookup(TextOf(token)) is null && _clashedTypeNames.Contains(TextOf(token)))
         {
             CheckArgumentsQuietly(arguments);
+            return AgniType.Error;
+        }
+
+        if (token.Kind != TokenKind.Name && _scope.Lookup(TextOf(token)) is null && ReportRangeTypeCalled(token, arguments))
+        {
             return AgniType.Error;
         }
 
@@ -739,6 +753,11 @@ internal sealed partial class FileChecker
 
             ParameterSymbol parameter = function.Parameters[i];
             CheckArgumentLabel(argument, parameter, function);
+            if (ReportMutRangeArgument(argument, type, parameter, function, value))
+            {
+                continue;
+            }
+
             ExpectType(parameter.Type, type, value, $"Parameter '{parameter.Name}' of '{function.Name}' is {parameter.Type}");
             CheckArgumentMarker(argument, value, type, parameter, function);
         }
@@ -782,6 +801,11 @@ internal sealed partial class FileChecker
         if (receiver is null || nameToken is null || nameToken.IsMissing)
         {
             return AgniType.Error;
+        }
+
+        if (CheckRangeCall(call, callee, arguments, nameToken) is { } converted)
+        {
+            return converted;
         }
 
         string name = TextOf(nameToken);
@@ -830,7 +854,7 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
-        AgniType receiverType = known ?? CheckValue(receiver);
+        AgniType receiverType = (known ?? CheckValue(receiver)).Plain;
         if (receiverType.IsData)
         {
             return CheckMemberCall(call, nameToken, arguments, receiverType);
@@ -947,8 +971,10 @@ internal sealed partial class FileChecker
             }
 
             SyntaxNode at = value ?? ifExpression;
-            ExpectType(result, type, at, $"{giver} of this 'if' gives {result}, so every branch must");
-            return AgniType.Error;
+            if (!ExpectType(result, type, at, $"{giver} of this 'if' gives {result}, so every branch must"))
+            {
+                return AgniType.Error;
+            }
         }
 
         return result;

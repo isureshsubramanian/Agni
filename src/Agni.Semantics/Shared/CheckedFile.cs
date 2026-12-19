@@ -43,6 +43,14 @@ public sealed class CheckedFile
 
     public IReadOnlyList<ForeignBinding> Bindings { get; init; } = [];
 
+    public IReadOnlyList<RangeTypeSymbol> RangeTypes { get; init; } = [];
+
+    public IReadOnlyDictionary<SyntaxNode, RangeTypeSymbol> RangeChecks { get; init; } =
+        new Dictionary<SyntaxNode, RangeTypeSymbol>(ReferenceEqualityComparer.Instance);
+
+    public IReadOnlyDictionary<SyntaxNode, RangeTypeSymbol> RangeConversions { get; init; } =
+        new Dictionary<SyntaxNode, RangeTypeSymbol>(ReferenceEqualityComparer.Instance);
+
     public IReadOnlyDictionary<SyntaxNode, IReadOnlyList<AgniType>> TypeArguments { get; init; } =
         new Dictionary<SyntaxNode, IReadOnlyList<AgniType>>(ReferenceEqualityComparer.Instance);
 
@@ -79,6 +87,11 @@ public sealed class CheckedFile
             if (type.Failure is { } failure)
             {
                 Add(failure);
+            }
+
+            if (type.Base is { } plain)
+            {
+                Add(plain);
             }
 
             if (type.Key is { } key)

@@ -83,7 +83,7 @@ internal sealed partial class FunctionLowerer
         else
         {
             List<CoreExpression> values = Combine([new Lowered([], ReadName(place)), LowerPart(assignment.Value)], into);
-            changed = new CorePrimitive(Arithmetic(op, type, statement), values, type, op.Span);
+            changed = CheckedRange(place, new CorePrimitive(Arithmetic(op, type, statement), values, type, op.Span), into);
         }
 
         StoreName(place, changed, statement.Span, into);

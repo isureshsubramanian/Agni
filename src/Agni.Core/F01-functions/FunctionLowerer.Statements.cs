@@ -112,7 +112,7 @@ internal sealed partial class FunctionLowerer
         };
         List<CoreExpression> values = Combine(operands, into);
         CoreOperation operation = Arithmetic(op, local.Type, statement);
-        into.Add(Set(local, new CorePrimitive(operation, values, local.Type, op.Span), statement.Span));
+        into.Add(Set(local, CheckedRange(place, new CorePrimitive(operation, values, local.Type, op.Span), into), statement.Span));
     }
 
     private void LowerReturn(SyntaxNode statement, List<CoreStatement> into)

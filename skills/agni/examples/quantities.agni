@@ -1,0 +1,42 @@
+// Range types: a kind of value with its rule, written once.
+// Inside the program a plain Int is given where a Quantity is wanted, and the rule is checked there.
+// Text from outside goes through Quantity.from, which gives a Result the program must handle.
+type Quantity = Int where value >= 1 and value <= 1000
+
+foreign "System.Int64" {
+    fn Parse(text: Text) -> Result<Int, ForeignError>
+}
+
+fn total_cents(quantity: Quantity, unit_cents: Int) -> Int
+    requires unit_cents >= 0
+{
+    return quantity * unit_cents
+}
+
+fn read_quantity(text: Text) -> Result<Quantity, Text> {
+    let number = match Parse(text) {
+        Ok(n) => n
+        Err(_) => return Err("not a whole number: {text}")
+    }
+    return Quantity.from(number)
+}
+
+fn main() {
+    let usual: Quantity = 2
+    print("usual order: {total_cents(usual, 250)}")
+    print("order of 3: {read_quantity("3")}")
+    match read_quantity("5000") {
+        Ok(quantity) => print("order of {quantity}")
+        Err(problem) => print("refused: {problem}")
+    }
+    match read_quantity("many") {
+        Ok(quantity) => print("order of {quantity}")
+        Err(problem) => print("refused: {problem}")
+    }
+}
+
+test "a quantity keeps its rule" {
+    let q: Quantity = 1000
+    assert total_cents(q, 2) == 2000
+    assert read_quantity("0") == Err("the value does not fit Quantity where value >= 1 and value <= 1000")
+}

@@ -6,7 +6,8 @@
    T?, Some / None, Result<T, E>, Ok / Err, ? and .unwrap(), waiting with async and await,
    and lists, maps and generic functions: List<T>, Map<K, V>, [1, 2], ["a": 1], xs[i], xs[a..b], fn first<T>;
    and (from Milestone 3) promises: requires and ensures lines with result and old(...), checked
-   while the program runs.
+   while the program runs, and range types: type Quantity = Int where value >= 1 and value <= 1000,
+   whose rule is checked wherever a plain value becomes one, with Quantity.from(n) giving a Result.
    Everything else in the language is designed but not built yet; see the list at the end.
 
    How to read this file
@@ -49,8 +50,8 @@
      types must agree; Int and Float never mix; every name is declared before use and means one
      thing inside a function; a value that is computed must be used, or thrown away with let _ = ;
      a function with -> Type ends with return, or with an if or match whose every branch returns;
-     every type name is Int, Float, Bool, Text, Byte, ForeignError, a record or choice of the file, or a type
-     parameter of the function; List takes one type in < > and Map two, and nothing else takes any; a map key is
+     every type name is Int, Float, Bool, Text, Byte, ForeignError, a record, choice or range type of the file,
+     or a type parameter of the function; List takes one type in < > and Map two, and nothing else takes any; a map key is
      Int, Text, Byte or Bool; all items of a list, and all keys and all values of a map, have one type, and an
      empty [] or [:] stands where its type is written; a generic function learns each type parameter from its
      arguments; a list index is an Int; a list or map changes only through mut xs.push(item) and mut m.set(k, v);
@@ -78,6 +79,12 @@
      nothing with mut or owned, changes no parameter or field, and holds no return and no ?;
      all requires lines come before all ensures lines; main has no requires line, and a binding
      has no promises.
+     The rule of a range type follows the same rules as a promise; in it, value is the value being
+     checked and has the plain type; value is written nowhere else. A range value is used like its plain
+     type; a plain value is given where a range type is wanted (its rule is checked there), except a value
+     straight from a foreign call, which goes through Quantity.from(n); a foreign line never gives back a
+     range type; Quantity(n) is not written, and from is a range type's only function; a mut argument has
+     exactly the parameter's type. List<Quantity> and List<Int> are different types.
      The layout (spaces, blank lines, indentation) is fixed by "agni fmt", not by this grammar. *)
 
 
@@ -149,7 +156,11 @@ GOES_ON_BEFORE = "else" | "{" | "." | "requires" | "ensures" | "invariant" | "de
 (* ---------- The program: tokens ---------- *)
 
 file          = { item NL } ;
-item          = function | test | foreign | record | choice ;
+item          = function | test | foreign | record | choice | range_type ;
+
+(* type Quantity = Int where value >= 1 and value <= 1000 gives a kind of value its rule once.
+   Quantity.from(n) gives Ok(n) when n keeps the rule and Err(message) when it does not. *)
+range_type    = [ "pub" ] "type" TYPENAME "=" ( "Int" | "Float" | "Text" | "Byte" ) "where" expr ;
 
 function      = [ "pub" ] [ "async" ] "fn" NAME [ type_params ] "(" [ parameters ] ")" [ "->" type ] { promise } block ;
 type_params   = "<" TYPENAME { "," TYPENAME } [ "," ] ">" ;
@@ -223,7 +234,7 @@ access        = "." NAME [ "(" [ arguments ] ")" ] ;
    await read(path)? is (await read(path))? . *)
 awaited       = "await" primary { access } { "?" { access } } ;
 primary       = INT | FLOAT | TEXT | "true" | "false" | call | NAME | TYPENAME | "(" expr ")" | if | match
-              | map | list | "result" | "old" "(" expr ")" ;
+              | map | list | "result" | "old" "(" expr ")" | "value" ;
 
 (* [1, 2, 3] is a list; ["tea": 4, "cake": 5] is a map; [] and [:] are empty. xs[i] reads one item
    (the first is xs[0]); xs[a..b] is a new list of the items from a up to, not including, b. *)
@@ -250,7 +261,8 @@ pattern       = "_" | NAME | [ "-" ] INT | TEXT | "true" | "false"
      .unwrap() on a Result, ? on a parameter of a foreign line, a mut fn that gives back a value, generic records or choices,
      Set, for over a list, reading a map with m[k], .get and .set on a list, == on lists and maps, printing a whole list or map,
      generic functions inside a record, limits on a type parameter such as <T: Ordered>, == and printing on a value of a type parameter,
-     owned in front of a field or a mut parameter, interface, type ... where,
+     owned in front of a field or a mut parameter, interface, a type line without where, a range type over another
+     type than Int, Float, Text or Byte,
      use and modules, methods and properties of .NET objects, creating .NET objects,
-     invariant / decreases, forall / exists, value, lemma, calc, refines, keeper, parallel, with, yield,
+     invariant / decreases, forall / exists, lemma, calc, refines, keeper, parallel, with, yield,
      functions as values. *)

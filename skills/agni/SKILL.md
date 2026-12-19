@@ -574,6 +574,43 @@ Agni stopped the program: percent_of broke its promise ensures result >= 0 and r
   line has no promises (`AGNI2806`); put them on an Agni function that calls it.
 - Not yet: `decreases`, loop `invariant`s, `forall` / `exists`.
 
+## Range types: `type ... where`
+
+A range type gives a kind of value its rule once. `value` is the value being checked:
+
+```agni
+type Quantity = Int where value >= 1 and value <= 1000
+
+fn total_cents(quantity: Quantity, unit_cents: Int) -> Int {
+    return quantity * unit_cents       // a Quantity is used like the Int it is
+}
+```
+
+- The plain type after `=` is `Int`, `Float`, `Text` or `Byte`. The rule after `where` is a
+  `Bool` and follows the promise rules: no side effects, no `result`, no `old(...)`, no `?`.
+- **Inside the program** a plain value is given where a `Quantity` is wanted, and the rule is
+  checked right there while the program runs: `let q: Quantity = 5`, `total_cents(12, 250)`,
+  `return n * 2` from a function that gives back a `Quantity`, a field, `Some(9)`, a list item,
+  `q += 1`. A value that is already a `Quantity` is never checked again. A value that breaks the
+  rule stops the program, pointing at the value:
+
+```
+Agni stopped the program: a value does not fit Quantity where value >= 1 and value <= 1000 at main.agni:9:23
+```
+
+- **Where data comes from outside** (a `foreign` call), use the checked conversion
+  `Quantity.from(n)`. It gives a `Result<Quantity, Text>`: `Ok(n)` when `n` keeps the rule, and
+  `Err("the value does not fit Quantity where value >= 1 and value <= 1000")` when it does not.
+  Handle it like any failure, with `match` or `?`. Giving a `foreign` call's value straight to a
+  `Quantity` is refused (`AGNI3000`), and so is a `foreign` line that gives back a range type
+  (`AGNI3001`): bind it with `Int`.
+- `Quantity(5)` is not written (`AGNI3002`); `from` is the only function of a range type
+  (`AGNI3003`).
+- `List<Quantity>` and `List<Int>` are different types; so are `Quantity?` and `Int?`. A `mut`
+  argument must have exactly the parameter's type.
+- Not yet: a `type` line without `where`, and a rule over any other type (`Bool`, records,
+  lists, another range type).
+
 ## Built-in functions
 
 | Name | What it does |
@@ -617,7 +654,8 @@ range`, `decimal does not fit in a whole number` (from `.round()`), `list index 
 (from `xs[i]` and `xs[a..b]`), `assert failed` and
 `exit code out of range` (from `fn main() -> Int`), a broken promise (`the caller broke the
 promise ...` or `... broke its promise ...`, see Promises), and for `foreign` calls `a .NET method
-failed`, `a .NET method gave back no value` and `number too big for .NET`. A Float divided by zero does not stop:
+failed`, `a .NET method gave back no value` and `number too big for .NET`, and `a value does not
+fit ...` (a range type's rule, see Range types). A Float divided by zero does not stop:
 `1.0 / 0.0` is `Infinity`.
 
 To refuse bad input while the program runs, use `assert`. The stop message shows the condition
@@ -748,6 +786,10 @@ back, or stop and ask a person to approve the new sheet.
 | `AGNI2901` | the wrong types in `< >`: `Map<Text>`, `List`, `Int<Text>` | `List<Item>`, `Map<Key, Value>` |
 | `AGNI2902` | a call of a generic function where no argument tells a type parameter | pass an argument whose type names it |
 | `AGNI2903` | a note, not an error: this line copies a list or map that was shared | change it before sharing it, if the copy matters |
+| `AGNI3000` | a value straight from a `foreign` call given where a range type is wanted | `Quantity.from(n)` and handle the `Err` |
+| `AGNI3001` | a `foreign` line that gives back a range type | bind it with the plain type |
+| `AGNI3002` | `Quantity(5)` on a range type | give the plain value, or `Quantity.from(5)` |
+| `AGNI3003` | a function of a range type other than `from` | `Quantity.from(n)` |
 
 ## Not available yet
 
@@ -759,11 +801,11 @@ These are designed and will come, but the compiler refuses them today. Do not wr
 - limits on a type parameter (`<T: Ordered>`), generic functions inside a record, generic records
   and choices, writing the types at a call (`first<Int>(xs)`), `==`, `<` and printing on a value of
   a type parameter
-- `owned` in front of a field or of a `mut` parameter, `interface`, `type ... where`
+- `owned` in front of a field or of a `mut` parameter, `interface`, a `type` line without `where`
 - `use` and modules (and so `pub`), .NET objects (methods on them, properties, creating them)
 - `await` inside a test, a `mut` parameter on an `async fn`, `async mut fn`, and binding .NET
   methods that take a `CancellationToken`
-- `requires` on `main`, `decreases`, `invariant`, `forall`, `exists`, `value`, promises on
+- `requires` on `main`, `decreases`, `invariant`, `forall`, `exists`, `value` outside a type's rule, promises on
   `foreign` lines; and `lemma`, `calc`, `refines`
 - `keeper`, `parallel`, `with`, `yield`, functions passed as values
 - text functions such as `compare_text`, reading input (files only through `foreign`)
@@ -815,6 +857,7 @@ tests pass `agni test`, and all are in the standard layout.
 | `ownership.agni` | `mut` and `owned` parameters, a `mut fn`, `frozen`, and the markers at the call |
 | `waiting.agni` | `async fn`, `await`, an `async` .NET binding, and a failure passed on across an `await` |
 | `promises.agni` | `requires`, `ensures`, `result`, `old(...)`, and a broken promise stopping the program |
+| `quantities.agni` | a range type, its rule checked inside the program, and `Quantity.from` turning outside text into a `Result` |
 | `shopping.agni` | lists, maps, `[i]`, `[a..b]`, `.push`, `.set`, `.get`, `.contains`, a generic function |
 
 `grammar.ebnf` is the exact grammar of what the compiler accepts today. When this file and the

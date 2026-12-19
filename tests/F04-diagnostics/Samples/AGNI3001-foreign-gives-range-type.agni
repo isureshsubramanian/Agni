@@ -1,0 +1,9 @@
+type Quantity = Int where value >= 1 and value <= 1000
+
+foreign "System.Math" {
+    fn Abs(n: Int) -> Quantity
+}
+
+fn main() {
+    print("{Abs(-4)}")
+}

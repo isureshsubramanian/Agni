@@ -22,6 +22,8 @@ public enum CoreCheckKind
     Requires,
 
     Ensures,
+
+    RangeRule,
 }
 
 public abstract record CoreStatement(TextSpan Span);

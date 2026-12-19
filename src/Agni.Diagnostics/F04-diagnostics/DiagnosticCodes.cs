@@ -761,6 +761,35 @@ public static class DiagnosticCodes
         + "whole collection. This line changes a list or map that was shared before, so it copies it. To avoid the copy, "
         + "change the collection before sharing it, or hand it over with 'owned'.");
 
+    public static readonly DiagnosticCodeInfo UncheckedConversion = new(
+        "AGNI3000",
+        "Outside data used as a range type without a check",
+        "A value that comes straight from outside the program, here from a .NET method bound with 'foreign', "
+        + "cannot become a range type such as 'Quantity' by itself, because nothing outside Agni keeps its rule. "
+        + "Convert it with the type's checked conversion, 'Quantity.from(n)', which gives a Result: Ok with the value "
+        + "when it keeps the rule, Err with a message when it does not. Then handle the Err like any other failure.");
+
+    public static readonly DiagnosticCodeInfo ForeignGivesRangeType = new(
+        "AGNI3001",
+        "A binding cannot give back a range type",
+        "A .NET method knows nothing about the rule of an Agni range type, so a 'foreign' line cannot promise that "
+        + "its result keeps one. Bind the method with the plain type (Int, Float, Text or Byte) and convert the "
+        + "result where it enters the program with the type's checked conversion, 'Quantity.from(n)'.");
+
+    public static readonly DiagnosticCodeInfo RangeTypeCalled = new(
+        "AGNI3002",
+        "A range type is not called like a record",
+        "A range type such as 'type Quantity = Int where value >= 1' has no fields, so 'Quantity(5)' does not make "
+        + "one. Inside the program a plain value is given where the range type is wanted, and its rule is checked "
+        + "there: 'let q: Quantity = 5'. Where the value may break the rule and the program must handle that, use "
+        + "the checked conversion 'Quantity.from(n)', which gives a Result.");
+
+    public static readonly DiagnosticCodeInfo RangeTypeFunctionUnknown = new(
+        "AGNI3003",
+        "Unknown function of a range type",
+        "A range type has exactly one function of its own, the checked conversion 'from': 'Quantity.from(n)' gives "
+        + "Ok(n) when n keeps the rule and Err with a message when it does not.");
+
     public static readonly DiagnosticCodeInfo PromiseChangedSinceApproval = new(
         "AGNI3040",
         "Promise changed since it was approved",
@@ -933,6 +962,10 @@ public static class DiagnosticCodes
         TypeArgumentsShape,
         TypeParameterNotKnown,
         CollectionCopied,
+        UncheckedConversion,
+        ForeignGivesRangeType,
+        RangeTypeCalled,
+        RangeTypeFunctionUnknown,
         PromiseChangedSinceApproval,
         PromiseNotApproved,
         PromiseRemovedSinceApproval,

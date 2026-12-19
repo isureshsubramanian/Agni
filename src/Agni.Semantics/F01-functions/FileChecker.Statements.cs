@@ -478,7 +478,7 @@ internal sealed partial class FileChecker
         AgniType result = CheckArithmetic(op, place, targetType, value, valueType);
         if (!result.IsError && result != targetType)
         {
-            ExpectType(targetType, result, value, $"'{symbol.Name}' holds {targetType}");
+            ExpectType(targetType, result, targetType.Kind == TypeKind.Range ? place : value, $"'{symbol.Name}' holds {targetType}");
         }
     }
 

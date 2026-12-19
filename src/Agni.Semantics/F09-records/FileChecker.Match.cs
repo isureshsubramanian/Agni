@@ -159,8 +159,10 @@ internal sealed partial class FileChecker
                 return values.Exists(v => v.Type == AgniType.Nothing) ? AgniType.Nothing : AgniType.Error;
             }
 
-            ExpectType(result, armType, value ?? match, $"The first arm of this 'match' gives {result}, so every arm must");
-            return AgniType.Error;
+            if (!ExpectType(result, armType, value ?? match, $"The first arm of this 'match' gives {result}, so every arm must"))
+            {
+                return AgniType.Error;
+            }
         }
 
         return result;

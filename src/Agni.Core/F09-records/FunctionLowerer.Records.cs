@@ -226,7 +226,7 @@ internal sealed partial class FunctionLowerer
         else
         {
             List<CoreExpression> values = Combine([new Lowered([], ReadPlace(place)), LowerPart(assignment.Value)], into);
-            changed = new CorePrimitive(Arithmetic(op, type, statement), values, type, op.Span);
+            changed = CheckedRange(place, new CorePrimitive(Arithmetic(op, type, statement), values, type, op.Span), into);
         }
 
         Rebuild(place, IsStable(changed) ? changed : Hold(changed, statement.Span, into), statement.Span, into);

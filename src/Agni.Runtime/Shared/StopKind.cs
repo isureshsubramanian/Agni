@@ -29,4 +29,6 @@ public enum StopKind
     RequiresBroken = 20,
 
     EnsuresBroken = 21,
+
+    RangeRuleBroken = 30,
 }

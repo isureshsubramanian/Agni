@@ -20,7 +20,7 @@ internal sealed partial class FunctionLowerer
         return new Lowered(prelude, value);
     }
 
-    private CoreExpression Compute(SyntaxNode expression, List<CoreStatement> into)
+    private CoreExpression ComputePlain(SyntaxNode expression, List<CoreStatement> into)
     {
         switch (expression.Kind)
         {

@@ -181,7 +181,8 @@ internal sealed partial class FileChecker
         }
 
         Symbol? earlier = _dataTypes.TryGetValue(name, out DataTypeSymbol? type) ? type
-            : _cases.TryGetValue(name, out CaseSymbol? existing) ? existing : null;
+            : _cases.TryGetValue(name, out CaseSymbol? existing) ? existing
+            : _rangeTypes.TryGetValue(name, out RangeTypeSymbol? range) ? range : null;
         if (earlier is null)
         {
             return true;
@@ -192,6 +193,7 @@ internal sealed partial class FileChecker
         {
             CaseSymbol { Owner.IsChoice: true } choiceCase => $"a case of the choice '{choiceCase.Owner.Name}'",
             DataTypeSymbol { IsChoice: true } => $"the choice '{name}'",
+            RangeTypeSymbol => $"the type '{name}'",
             _ => $"the record '{name}'",
         };
         Report(
@@ -696,7 +698,7 @@ internal sealed partial class FileChecker
         AgniType result = CheckArithmetic(op, place, targetType, value, valueType);
         if (!result.IsError && result != targetType)
         {
-            ExpectType(targetType, result, value, $"Field '{fieldName}' holds {targetType}");
+            ExpectType(targetType, result, targetType.Kind == TypeKind.Range ? place : value, $"Field '{fieldName}' holds {targetType}");
         }
     }
 

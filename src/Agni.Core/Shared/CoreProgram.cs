@@ -26,11 +26,15 @@ public sealed record CoreFunction(
     public IReadOnlyList<CorePromise> Promises { get; init; } = [];
 
     public IReadOnlyList<CoreType> TypeParameters { get; init; } = [];
+
+    public string? ReturnRange { get; init; }
 }
 
 public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> Functions, IReadOnlyList<CoreFunction> Tests)
 {
     public IReadOnlyList<CoreDataType> DataTypes { get; init; } = [];
+
+    public IReadOnlyList<CoreRangeType> RangeTypes { get; init; } = [];
 
     public CoreDataType? FindDataType(string name) =>
         DataTypes.FirstOrDefault(d => string.Equals(d.Name, name, StringComparison.Ordinal));

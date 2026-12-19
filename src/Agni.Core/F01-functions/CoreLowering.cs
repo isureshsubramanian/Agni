@@ -35,7 +35,12 @@ public static partial class CoreLowering
             }
         }
 
-        return WithData(file, functions, tests);
+        foreach (RangeTypeSymbol range in file.RangeTypes)
+        {
+            functions.Add(new FunctionLowerer(file).LowerRuleHelper(range));
+        }
+
+        return WithData(file, functions, tests) with { RangeTypes = [.. file.RangeTypes.Select(FunctionLowerer.DescribeRange)] };
     }
 
     internal static CoreType TypeOf(AgniType type) => type.Kind switch
@@ -53,6 +58,7 @@ public static partial class CoreLowering
         TypeKind.List => CoreType.ListOf(TypeOf(type.Element!)),
         TypeKind.Map => CoreType.MapOf(TypeOf(type.Key!), TypeOf(type.Element!)),
         TypeKind.TypeParameter => CoreType.Parameter(type.Name, type.Position),
+        TypeKind.Range => TypeOf(type.Base!),
         _ => throw new ArgumentException($"The type {type} has no core form.", nameof(type)),
     };
 }

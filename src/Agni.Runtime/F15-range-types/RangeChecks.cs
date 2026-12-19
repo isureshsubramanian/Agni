@@ -1,0 +1,15 @@
+namespace Agni.Runtime;
+
+public static class RangeChecks
+{
+    public static string RuleDetails(string type, string rule) =>
+        "a value does not fit " + type + " where " + rule;
+
+    public static void Rule(bool kept, string type, string rule, SourceLocation location)
+    {
+        if (!kept)
+        {
+            ProgramStop.Stop(StopKind.RangeRuleBroken, location, RuleDetails(type, rule));
+        }
+    }
+}

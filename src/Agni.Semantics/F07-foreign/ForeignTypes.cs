@@ -21,6 +21,7 @@ public static class ForeignTypes
             TypeKind.Text => "System.String",
             TypeKind.Byte => "System.Byte",
             TypeKind.Nothing => "System.Void",
+            TypeKind.Range => ClrName(type.Base!),
             _ => null,
         };
     }

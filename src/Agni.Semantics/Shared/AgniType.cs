@@ -29,6 +29,8 @@ public enum TypeKind
     Map,
 
     TypeParameter,
+
+    Range,
 }
 
 public sealed class AgniType
@@ -59,6 +61,10 @@ public sealed class AgniType
 
     public AgniType? Element { get; private set; }
 
+    public AgniType? Base { get; private set; }
+
+    public RangeTypeSymbol? Range { get; private set; }
+
     public AgniType? Failure { get; private set; }
 
     public AgniType? Key { get; private set; }
@@ -80,7 +86,9 @@ public sealed class AgniType
     public bool IsNumber => Kind is TypeKind.IntType or TypeKind.FloatType;
 
     public bool CanBeInsertedInText => Kind is TypeKind.IntType or TypeKind.FloatType or TypeKind.Bool or TypeKind.Text or TypeKind.Byte
-        or TypeKind.Record or TypeKind.Choice or TypeKind.Option or TypeKind.Result;
+        or TypeKind.Record or TypeKind.Choice or TypeKind.Option or TypeKind.Result or TypeKind.Range;
+
+    public AgniType Plain => Base ?? this;
 
     public static AgniType? FromName(string name)
     {
@@ -109,6 +117,10 @@ public sealed class AgniType
         kind is TypeKind.List or TypeKind.Map
             ? new AgniType(kind, name) { Key = key, Element = element }
             : throw new ArgumentOutOfRangeException(nameof(kind), "Only lists and maps are made this way.");
+
+    internal static AgniType ForRange(string name, AgniType baseType) => new(TypeKind.Range, name) { Base = baseType };
+
+    internal void Attach(RangeTypeSymbol range) => Range ??= range;
 
     public static AgniType ForTypeParameter(string name, int position)
     {

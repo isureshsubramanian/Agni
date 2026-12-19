@@ -1,0 +1,6 @@
+type Quantity = Int where value >= 1 and value <= 1000
+
+fn main() {
+    let quantity = Quantity(12)
+    print("{quantity}")
+}

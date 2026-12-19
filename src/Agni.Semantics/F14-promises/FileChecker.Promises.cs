@@ -119,7 +119,9 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
-        string message = _promise is null
+        string message = _rule is not null
+            ? "A type's rule is about 'value', the value being checked; there is no 'result' in it."
+            : _promise is null
             ? "'result' is the value a function gives back, and exists only in an 'ensures' line. In the body, keep the value in a 'let' with its own name."
             : _insideOld
                 ? "'old(...)' is the value at the call, before any result exists, so it cannot hold 'result'."
@@ -139,7 +141,9 @@ internal sealed partial class FileChecker
         SyntaxToken keyword = expression.ChildTokens().First();
         if (_promise is not { IsEnsures: true } || _insideOld)
         {
-            string message = _promise is null
+            string message = _rule is not null
+                ? "A type's rule is about 'value' alone, so it has no 'old(...)'."
+                : _promise is null
                 ? "'old(...)' exists only in an 'ensures' line. In the body, keep the starting value in a 'let' before changing it."
                 : _insideOld
                     ? "'old(...)' cannot hold another 'old(...)'; the inner value is already the value at the call."
@@ -200,8 +204,9 @@ internal sealed partial class FileChecker
     private void CheckPromiseEffects()
     {
         Dictionary<FunctionSymbol, string> effects = FindEffects();
-        foreach (SyntaxNode promise in _tree.Root.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.Promise))
+        foreach (SyntaxNode promise in _tree.Root.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.Promise || _symbols.GetValueOrDefault(n) is RangeTypeSymbol))
         {
+            string noun = promise.Kind == SyntaxKind.Promise ? "promise" : "type's rule";
             var onTheirOwnLine = new HashSet<SyntaxNode>(ReferenceEqualityComparer.Instance);
             foreach (SyntaxNode node in promise.DescendantNodesAndSelf())
             {
@@ -221,7 +226,7 @@ internal sealed partial class FileChecker
                     Report(
                         DiagnosticCodes.PromiseHasSideEffect,
                         marker.Span,
-                        $"'{word}' {(marker.Kind == TokenKind.MutKeyword ? "changes a value" : "takes a value over")}, which a promise cannot do: checking a promise must not change what the program does.");
+                        $"'{word}' {(marker.Kind == TokenKind.MutKeyword ? "changes a value" : "takes a value over")}, which a {noun} cannot do: checking a {noun} must not change what the program does.");
                     continue;
                 }
 
@@ -236,11 +241,11 @@ internal sealed partial class FileChecker
                 }
 
                 string? message = function == BuiltIns.Print
-                    ? "A promise cannot write output with 'print': checking a promise must not change what the program does."
+                    ? $"A {noun} cannot write output with 'print': checking a {noun} must not change what the program does."
                     : function.Foreign is not null
-                        ? $"A promise cannot call the .NET method '{function.Name}' through 'foreign', because Agni cannot see whether it has side effects."
+                        ? $"A {noun} cannot call the .NET method '{function.Name}' through 'foreign', because Agni cannot see whether it has side effects."
                         : effects.TryGetValue(function, out string? reason)
-                            ? $"A promise can only call functions without side effects, and '{function.Name}' {reason}."
+                            ? $"A {noun} can only call functions without side effects, and '{function.Name}' {reason}."
                             : null;
                 if (message is null)
                 {

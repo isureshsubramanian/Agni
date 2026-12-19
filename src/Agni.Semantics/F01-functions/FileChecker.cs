@@ -42,6 +42,7 @@ internal sealed partial class FileChecker
     {
         var bodies = new List<(SyntaxNode Body, BodyContext Context, IReadOnlyList<ParameterSymbol> Parameters)>();
         CollectUnsupportedTypeNames();
+        DeclareRangeTypes();
         DeclareDataTypes(bodies);
         foreach (SyntaxNode item in _tree.Root.ChildNodes())
         {
@@ -62,6 +63,7 @@ internal sealed partial class FileChecker
         }
 
         ReportFunctionsNamedLikeMembers();
+        CheckRangeRules();
         foreach ((SyntaxNode body, BodyContext context, IReadOnlyList<ParameterSymbol> parameters) in bodies)
         {
             CheckBody(body, context, parameters);
@@ -71,7 +73,7 @@ internal sealed partial class FileChecker
 
         RenameBySymbol();
         AddLabelRenames();
-        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Bindings = _bindings, DataTypes = [.. _dataTypes.Values], TypeArguments = _typeArguments };
+        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Bindings = _bindings, DataTypes = [.. _dataTypes.Values], TypeArguments = _typeArguments, RangeTypes = [.. _rangeTypes.Values], RangeChecks = _rangeChecks, RangeConversions = _rangeConversions };
     }
 
     private void CollectUnsupportedTypeNames()
@@ -341,6 +343,11 @@ internal sealed partial class FileChecker
         if (_dataTypes.TryGetValue(name, out DataTypeSymbol? data))
         {
             return data.Type;
+        }
+
+        if (_rangeTypes.TryGetValue(name, out RangeTypeSymbol? range))
+        {
+            return range.Type;
         }
 
         if (_unsupportedTypeNames.Contains(name))

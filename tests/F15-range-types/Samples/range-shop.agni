@@ -1,0 +1,35 @@
+type Quantity = Int where value >= 1 and value <= 1000
+
+foreign "System.Int64" {
+    fn Parse(text: Text) -> Result<Int, ForeignError>
+}
+
+fn total_cents(quantity: Quantity, unit_price_cents: Int) -> Int
+    requires unit_price_cents >= 0 and unit_price_cents <= 1_000_000
+    ensures result == quantity * unit_price_cents
+{
+    return quantity * unit_price_cents
+}
+
+fn read_quantity(text: Text) -> Result<Quantity, Text> {
+    let number = match Parse(text) {
+        Ok(n) => n
+        Err(_) => return Err("not a whole number: {text}")
+    }
+    return Quantity.from(number)
+}
+
+fn order(text: Text) -> Text {
+    return match read_quantity(text) {
+        Ok(quantity) => "{quantity} cost {total_cents(quantity, 250)}"
+        Err(problem) => "refused: {problem}"
+    }
+}
+
+fn main() {
+    print(order("3"))
+    print(order("1000"))
+    print(order("0"))
+    print(order("1001"))
+    print(order("three"))
+}

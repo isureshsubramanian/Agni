@@ -45,6 +45,7 @@ internal sealed partial class FunctionLowerer
             IsAsync = function.IsAsync,
             Promises = Describe(_file, function, function.Name),
             TypeParameters = [.. function.TypeParameters.Select(CoreLowering.TypeOf)],
+            ReturnRange = function.ReturnType.Kind == TypeKind.Range ? function.ReturnType.Name : null,
         };
     }
 
@@ -83,7 +84,10 @@ internal sealed partial class FunctionLowerer
 
     private CoreLocal Declare(Symbol symbol, CoreLocalKind kind)
     {
-        var local = new CoreLocal(_locals.Count, symbol.Name, CoreLowering.TypeOf(symbol.Type), kind, symbol.NameSpan);
+        var local = new CoreLocal(_locals.Count, symbol.Name, CoreLowering.TypeOf(symbol.Type), kind, symbol.NameSpan)
+        {
+            RangeType = symbol.Type.Kind == TypeKind.Range ? symbol.Type.Name : null,
+        };
         _locals.Add(local);
         _bySymbol[symbol] = local;
         return local;

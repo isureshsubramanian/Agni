@@ -23,12 +23,10 @@ internal static class CheckerAcceptTests
     }
 
     [Test]
-    private static async Task Clamp_sample_reports_only_what_the_parser_already_reported(CancellationToken cancellationToken)
+    private static async Task Clamp_sample_with_its_range_type_and_promises_is_accepted(CancellationToken cancellationToken)
     {
         CheckedFile file = CheckText(await SampleAsync("clamp", cancellationToken).ConfigureAwait(false));
-        Check.True(file.Tree.Diagnostics.Count > 0, "the parser reports the type rule and promises");
-        Check.True(file.Tree.Diagnostics.All(d => d.Code == DiagnosticCodes.NotYetSupported.Code), "only not-yet-supported from the parser");
-        Check.True(file.Diagnostics.Count == 0, "no follow-on errors from the checker:\n" + DiagnosticText.Format(file.Diagnostics));
+        Accepted(file);
     }
 
     [Test]

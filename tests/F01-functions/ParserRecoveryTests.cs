@@ -108,7 +108,7 @@ internal static class ParserRecoveryTests
     private static async Task Later_declarations_are_kept_as_not_yet_supported(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        SyntaxTree tree = Parse("record Product {\n    name: Text\n}\n\ntype Percent = Int where value >= 0\n\nfn main() {\n}\n");
+        SyntaxTree tree = Parse("record Product {\n    name: Text\n}\n\ninterface Priced {\n    fn price() -> Int\n}\n\nfn main() {\n}\n");
         Check.Equal("AGNI1108", Codes(tree));
         Check.Equal(1, new FileSyntax(tree.Root).Functions.Count());
         RoundTrips(tree);
