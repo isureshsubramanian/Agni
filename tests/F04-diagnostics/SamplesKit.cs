@@ -144,6 +144,8 @@ internal static class SamplesKit
         ["AGNI3044"] = (3, 5, "fn Min(a: Int, b: Int) -> Int"),
         ["AGNI3046"] = (1, 1, ""),
         ["AGNI3080"] = (6, 8, "tax_cents"),
+        ["AGNI3100"] = (2, 4, "withdraw"),
+        ["AGNI3101"] = (1, 1, ""),
     };
 
     public static readonly string[] NoteCodes = ["AGNI2903"];

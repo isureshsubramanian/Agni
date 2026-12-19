@@ -77,13 +77,13 @@ internal static class ContractsCommand
             (old, IReadOnlyList<string> problems) = Baseline.Read(await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false));
             if (old is null)
             {
-                note = $"The old baseline {Path.GetFileName(path)} could not be used ({string.Join("; ", problems)}), so every promise counts as new.";
+                note = $"The old baseline {Path.GetFileName(path)} could not be used ({string.Join("; ", problems)}), so every promise counts as new, and any list of important functions or re-review flags in it is not carried over.";
             }
         }
 
         ContractSheet approved = ApprovalLock.Accept(sheet, old);
-        IReadOnlyList<string> changes = BaselineChanges.Describe(approved, old);
-        string text = Json(source.Path, approved, diagnostics).TrimEnd('\n', '\r') + "\n";
+        IReadOnlyList<string> changes = [.. BaselineChanges.Describe(approved, old), .. Importance.Cleared(old)];
+        string text = Json(source.Path, approved, diagnostics, old?.Important ?? []).TrimEnd('\n', '\r') + "\n";
         await File.WriteAllBytesAsync(path, new UTF8Encoding(false).GetBytes(text), cancellationToken).ConfigureAwait(false);
         await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
         if (json)
@@ -156,7 +156,7 @@ internal static class ContractsCommand
         return sheet is null ? [] : await ApprovalLock.CheckAsync(sheet, checkedFile.Tree.File, cancellationToken).ConfigureAwait(false);
     }
 
-    private static string Json(string path, ContractSheet sheet, IReadOnlyList<Diagnostic> diagnostics)
+    private static string Json(string path, ContractSheet sheet, IReadOnlyList<Diagnostic> diagnostics, IReadOnlyList<string>? important = null)
     {
         using var stream = new MemoryStream();
         var options = new JsonWriterOptions { Indented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, NewLine = "\n" };
@@ -169,6 +169,7 @@ internal static class ContractsCommand
             writer.WriteString("file", path);
             writer.WriteNumber("exitCode", ExitCodes.Success);
             SheetOutput.Write(writer, sheet);
+            Importance.WriteImportant(writer, important ?? []);
             writer.WriteNumber("formatVersion", DiagnosticJson.FormatVersion);
             writer.WriteStartArray("diagnostics");
             foreach (Diagnostic diagnostic in diagnostics)

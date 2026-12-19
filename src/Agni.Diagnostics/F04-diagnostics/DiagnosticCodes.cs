@@ -905,6 +905,22 @@ public static class DiagnosticCodes
         + "compare the promise with it. Write the sentence yourself: no tool can know what the function is for. A "
         + "blank line between the comment and the function means the comment is not the intent line.");
 
+    public static readonly DiagnosticCodeInfo ImportantNeedsTwoApprovals = new(
+        "AGNI3100",
+        "Important function with only one approval",
+        "A function listed as important in the baseline file (name.baseline.json, under \"important\") needs two "
+        + "approvals by people before it counts, because a mistake in its promises costs more. The baseline records one "
+        + "approval, so the file is refused. How a second approval is recorded is not decided yet; until it is, an "
+        + "important function cannot be approved. No tool or AI agent may remove a function from the list: ask a person.");
+
+    public static readonly DiagnosticCodeInfo ImportantFunctionUnknown = new(
+        "AGNI3101",
+        "Important function not found",
+        "The baseline file (name.baseline.json) lists a function as important, but the file has no function of that "
+        + "name. It may have been renamed or removed, and then its extra protection would be lost without anyone "
+        + "noticing. Ask a person to put the function back or to update the list of important functions in a reviewed "
+        + "commit.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -1040,6 +1056,8 @@ public static class DiagnosticCodes
         AssumptionCountRaised,
         BaselineUnreadable,
         IntentLineMissing,
+        ImportantNeedsTwoApprovals,
+        ImportantFunctionUnknown,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

@@ -97,6 +97,7 @@ public static class ApprovalLock
                 Start(file)));
         }
 
+        diagnostics.AddRange(Importance.Check(sheet, baseline, file));
         return [.. diagnostics.OrderBy(d => d.Location.Span.Start)];
     }
 

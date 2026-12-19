@@ -17,6 +17,10 @@ public sealed record Baseline(
 {
     public int ProofHoles { get; init; }
 
+    public IReadOnlyList<string> Important { get; init; } = [];
+
+    public IReadOnlyList<ReReviewFlag> Flags { get; init; } = [];
+
     public const string Extension = ".baseline.json";
 
     public static string PathFor(string sourcePath)
@@ -79,7 +83,10 @@ public sealed record Baseline(
                     : $"its \"assumptionCount\" is {count}, but it lists {binds}, {holes} proof hole{(holes == 1 ? string.Empty : "s")} and {lower} accepted lower verdict{(lower == 1 ? string.Empty : "s")} taken on trust");
             }
 
-            return problems.Count > 0 ? (null, problems) : (new Baseline(functions, foreign, count) { ProofHoles = holes }, problems);
+            (IReadOnlyList<string> important, IReadOnlyList<ReReviewFlag> flags) = Importance.Read(root, problems);
+            return problems.Count > 0
+                ? (null, problems)
+                : (new Baseline(functions, foreign, count) { ProofHoles = holes, Important = important, Flags = flags }, problems);
         }
     }
 

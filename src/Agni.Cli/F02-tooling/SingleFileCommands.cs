@@ -17,16 +17,18 @@ internal static class SingleFileCommands
 
     public const string CheckOption = "--check";
 
-    public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt" or "test" or "contracts";
+    public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt" or "test" or "contracts" or "audit";
 
     public static string? Detail(string name) => name switch
     {
         "check" => "Checks one file for errors and writes nothing. Promises are checked from feature F19.",
         "build" => "Writes name.dll, name.pdb, name.runtimeconfig.json and Agni.Runtime.dll into a bin folder next to the file. Nothing is written when the file has errors.",
-        "run" => "Builds into a temporary folder and runs the program. Nothing may follow the file name, because Agni programs cannot read extra words yet. The exit code is the program's own: 0, the number main gives back, or 70 when Agni stopped the program. Ctrl+C gives 130.",
+        "run" => "Builds into a temporary folder and runs the program. Nothing may follow the file name, because Agni programs cannot read extra words yet. The exit code is the program's own: 0, the number main gives back, or 70 when Agni stopped the program. Ctrl+C gives 130. "
+            + "When a broken promise stops the program and name.baseline.json exists, that promise is flagged for re-review in it until a person approves again.",
         "fmt" => "Rewrites the file in the one standard layout. A file with syntax errors is left as it is. With --check nothing is changed: it gives 0 when the file is already in the standard layout and 1 when it is not.",
         "test" => TestCommand.Detail,
         "contracts" => ContractsCommand.Detail + ExampleCommand.Detail,
+        "audit" => AuditCommand.Detail,
         _ => null,
     };
 
@@ -109,6 +111,7 @@ internal static class SingleFileCommands
             "check" => await CheckAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             "build" => await BuildAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             "run" => await RunAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
+            "audit" => await AuditCommand.RunAsync(source.Path, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             "test" => await TestCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
             "contracts" when ExampleCommand.Wanted(input) => await ExampleCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
             "contracts" => await ContractsCommand.RunAsync(source, input.Json, input.Options.ContainsKey("--approve"), output, error, cancellationToken).ConfigureAwait(false),
@@ -230,17 +233,23 @@ internal static class SingleFileCommands
             if (!json)
             {
                 await WriteDiagnosticsAsync(error, result.Diagnostics, result.Problems, cancellationToken).ConfigureAwait(false);
-                return await ProgramRunner.RunAsync(dotnet, result.Files!.ProgramPath, [], output, error, cancellationToken).ConfigureAwait(false);
+                using var tail = new FailureFeedback.TailWriter(error);
+                int ran = await ProgramRunner.RunAsync(dotnet, result.Files!.ProgramPath, [], output, tail, cancellationToken).ConfigureAwait(false);
+                await FailureFeedback.AfterRunAsync(source.Path, ran, tail.Tail, json: false, error, cancellationToken).ConfigureAwait(false);
+                return ran;
             }
 
             using var programOutput = new StringWriter(CultureInfo.InvariantCulture);
             using var programError = new StringWriter(CultureInfo.InvariantCulture);
             int code = await ProgramRunner.RunAsync(dotnet, result.Files!.ProgramPath, [], programOutput, programError, cancellationToken)
                 .ConfigureAwait(false);
+            Agni.Lock.ReReviewFlag? flag = await FailureFeedback.AfterRunAsync(source.Path, code, programError.ToString(), json: true, error, cancellationToken)
+                .ConfigureAwait(false);
             await WriteJsonAsync(output, "run", source.Path, "ran", code, result.Diagnostics, result.Problems, w =>
             {
                 JsonText.WriteLong(w, "output", programOutput.ToString());
                 JsonText.WriteLong(w, "error", programError.ToString());
+                FailureFeedback.WriteFlag(w, flag);
             }, cancellationToken).ConfigureAwait(false);
             return code;
         }

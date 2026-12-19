@@ -785,6 +785,14 @@ back, or stop and ask a person to approve the new sheet. `agni contracts name.ag
 writes the baseline and lists what changed; it is the person's approval, so never run it unless
 the person asks you to. A new `foreign` binding is reported as `AGNI3044` alone.
 
+A person may list functions as important in the baseline (`"important": ["withdraw"]`). An
+important function needs two approvals by people; until a second approval can be recorded it is
+refused (`AGNI3100`), and a listed name with no function is refused (`AGNI3101`). When a broken
+promise stops `agni run`, that promise is flagged for re-review in the baseline (`"reReview"`), and
+`agni audit file.agni` lists every flag. Only a person clears a flag, by approving with
+`agni contracts --approve`. Never edit the important list or the flags, and never approve or
+clear a flag yourself; fix the code and tell the person what waits for re-review.
+
 Every `pub fn` needs an intent line: one plain sentence in a `//` comment on the line directly
 above it, such as `// Works out the total price in cents.` Without it the file is refused
 (`AGNI3080`); a blank line between the comment and the function does not count.
