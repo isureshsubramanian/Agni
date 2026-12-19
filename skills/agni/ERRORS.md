@@ -180,4 +180,4 @@ Agni does not have these at all. Use the right column.
 
 - In code, a shift by a fixed amount outside 0 to 63 (`x >> 64`, `x << -1`, `x >> (60 + 10)`) is error AGNI3240. A shift by a fixed amount from 0 to 63 has no run-time check.
 - `agni check` also counts loop invariants in files without requires or ensures.
-- In code, an expression made only of written numbers that overflows an Int (`9223372036854775807 + 1`, `-(-9223372036854775808)`) is error AGNI2050, and one that divides by zero (`7 % 0`, `10 / (5 - 5)`) is error AGNI2051. Numbers held in a `let`, `var` or parameter are left to `agni verify`.
+- An expression made only of written numbers that overflows an Int (`9223372036854775807 + 1`, `-(-9223372036854775808)`) is error AGNI2050. Dividing any value by a divisor made only of written numbers that works out to zero (`7 % 0`, `x / 0`, `total / (5 - 5)`) is error AGNI2051. Both apply in code, in requires/ensures, in loop invariants and in type rules; in a type rule they replace AGNI3008 for that operation. Proof code (lemmas, `calc`) is pure maths and gets neither. Numbers held in a `let`, `var` or parameter are left to `agni verify`.

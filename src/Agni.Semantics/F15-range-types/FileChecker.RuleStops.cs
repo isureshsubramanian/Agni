@@ -25,7 +25,7 @@ internal sealed partial class FileChecker
             }
 
             CheckRuleStops(binary.Right, range, rightGuards, stopped, maths);
-            if (!_types.TryGetValue(node, out AgniType? type) || (type != AgniType.IntType && type != AgniType.Byte))
+            if (HasWrittenNumberStop(node) || !_types.TryGetValue(node, out AgniType? type) || (type != AgniType.IntType && type != AgniType.Byte))
             {
                 return;
             }
@@ -65,7 +65,7 @@ internal sealed partial class FileChecker
         {
             var unary = new UnarySyntax(node);
             CheckRuleStops(unary.Operand, range, guards, stopped, maths);
-            if (unary.Operator.Kind == TokenKind.Minus && _types.TryGetValue(node, out AgniType? type) && type == AgniType.IntType
+            if (unary.Operator.Kind == TokenKind.Minus && !HasWrittenNumberStop(node) && _types.TryGetValue(node, out AgniType? type) && type == AgniType.IntType
                 && RuleBounds(unary.Operand, guards).Low == long.MinValue && !RuleExcludes(unary.Operand, long.MinValue, guards))
             {
                 stopped(unary.Operator, "value != -9223372036854775808", false);

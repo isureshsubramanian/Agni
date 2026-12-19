@@ -13,15 +13,18 @@ internal sealed partial class FileChecker
 
     private void CheckWrittenNumbers() => CheckWrittenNumbers(_tree.Root);
 
-    private void CheckWrittenNumbers(SyntaxNode node)
+    private void CheckWrittenNumbers(SyntaxNode node, bool promise = false)
     {
         switch (node.Kind)
         {
-            case SyntaxKind.Promise or SyntaxKind.LoopPromise or SyntaxKind.CalcStatement or SyntaxKind.TypeDeclaration or SyntaxKind.LemmaDeclaration:
+            case SyntaxKind.CalcStatement or SyntaxKind.LemmaDeclaration:
             case SyntaxKind.FunctionDeclaration when new FunctionSyntax(node).IsLemma:
             case SyntaxKind.CallExpression when IsLemmaCall(node):
                 return;
-            case SyntaxKind.BinaryExpression when new BinarySyntax(node).Operator.Kind is TokenKind.LessLess or TokenKind.GreaterGreater:
+            case SyntaxKind.Promise or SyntaxKind.LoopPromise or SyntaxKind.TypeDeclaration:
+                promise = true;
+                break;
+            case SyntaxKind.BinaryExpression when !promise && new BinarySyntax(node).Operator.Kind is TokenKind.LessLess or TokenKind.GreaterGreater:
                 ReportWrittenShiftCount(new BinarySyntax(node));
                 break;
             case SyntaxKind.BinaryExpression when new BinarySyntax(node).Operator.Kind is TokenKind.Plus or TokenKind.Minus or TokenKind.Star or TokenKind.Slash or TokenKind.Percent:
@@ -36,25 +39,34 @@ internal sealed partial class FileChecker
 
         foreach (SyntaxNode child in node.ChildNodes())
         {
-            CheckWrittenNumbers(child);
+            CheckWrittenNumbers(child, promise);
         }
     }
 
     private void ReportWrittenArithmetic(BinarySyntax binary)
     {
-        if (!IsIntNode(binary.Node) || WrittenNumber(binary.Left) is not long left || WrittenNumber(binary.Right) is not long right)
+        if (!IsIntNode(binary.Node))
         {
             return;
         }
 
         TokenKind op = binary.Operator.Kind;
         string written = Formatter.OneLine(_tree, binary.Node);
-        if (op is TokenKind.Slash or TokenKind.Percent && right == 0)
+        if (IsWrittenZeroDivision(binary))
         {
+            SyntaxNode divisor = TreeReader.Unwrap(binary.Right);
+            string by = RuleEvaluator.WrittenValue(divisor) is long
+                ? "divides by zero"
+                : $"divides by '{Formatter.OneLine(_tree, divisor)}', which works out to 0";
             Report(
                 DiagnosticCodes.WrittenDivisionByZero,
                 binary.Node.Span,
-                $"'{written}' divides by zero, so this line would always stop the program. Divide by a number other than 0.");
+                $"'{written}' {by}, so this line would always stop the program. Divide by a number other than 0.");
+            return;
+        }
+
+        if (WrittenNumber(binary.Left) is not long left || WrittenNumber(binary.Right) is not long right)
+        {
             return;
         }
 
@@ -92,6 +104,33 @@ internal sealed partial class FileChecker
             node.Span,
             $"'{written}' works out to {value}, which is {side}, so this line would always stop the program. "
             + "Change the numbers so the answer fits in an Int.");
+    }
+
+    private bool IsWrittenZeroDivision(BinarySyntax binary) =>
+        binary.Operator.Kind is TokenKind.Slash or TokenKind.Percent && WrittenNumber(binary.Right) is 0;
+
+    private bool HasWrittenNumberStop(SyntaxNode node) => node.DescendantNodesAndSelf().Any(IsWrittenNumberStop);
+
+    private bool IsWrittenNumberStop(SyntaxNode node)
+    {
+        node = TreeReader.Unwrap(node);
+        if (!IsIntNode(node))
+        {
+            return false;
+        }
+
+        if (node.Kind == SyntaxKind.UnaryExpression && new UnarySyntax(node) is var unary)
+        {
+            return unary.Operator.Kind == TokenKind.Minus && RuleEvaluator.WrittenValue(node) is not long && WrittenNumber(unary.Operand) is long.MinValue;
+        }
+
+        if (node.Kind != SyntaxKind.BinaryExpression || new BinarySyntax(node) is not { Operator.Kind: TokenKind.Plus or TokenKind.Minus or TokenKind.Star or TokenKind.Slash or TokenKind.Percent } binary)
+        {
+            return false;
+        }
+
+        return IsWrittenZeroDivision(binary)
+            || (WrittenNumber(binary.Left) is long left && WrittenNumber(binary.Right) is long right && Combine(binary.Operator.Kind, left, right) is null);
     }
 
     private bool IsIntNode(SyntaxNode node) =>

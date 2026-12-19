@@ -405,9 +405,10 @@ public static class DiagnosticCodes
     public static readonly DiagnosticCodeInfo WrittenDivisionByZero = new(
         "AGNI2051",
         "Division by zero in written numbers",
-        "This '/' or '%' uses only written numbers and divides by 0, so the line would always stop the program when it "
-        + "runs. It is refused before it runs, as Rust, Go and C# do. Divide by a number other than 0. To test what "
-        + "happens on a division by zero, hold the divisor in a 'let' or a parameter.");
+        "This '/' or '%' divides by a divisor made only of written numbers, such as '0' or '5 - 5', that works out to 0, "
+        + "so the line would always stop the program when it runs. It is refused before it runs, as Rust, Go and C# do. "
+        + "Divide by a number other than 0. To test what happens on a division by zero, hold the divisor in a 'let' or a "
+        + "parameter.");
 
     public static readonly DiagnosticCodeInfo UnknownField = new(
         "AGNI2100",

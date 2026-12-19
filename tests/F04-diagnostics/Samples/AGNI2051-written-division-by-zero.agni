@@ -1,6 +1,5 @@
 fn share_each(total: Int) -> Int {
-    let people = 100 / (10 - 10)
-    return total / people
+    return total / (10 - 10)
 }
 
 fn main() {

@@ -198,14 +198,25 @@ internal static class WalkerBitsTests
             ("fn g(n: Int) -> Int {\n    return n\n}\n\nfn f(x: Int) -> Int {\n    return g(3037000500 * 3037000500)\n}\n", [Agni.Diagnostics.DiagnosticCodes.WrittenNumbersOverflow.Code]),
             ("fn f(x: Int) -> Int {\n    let y = 1.0 / 0.0\n    return x\n}\n", []),
             ("lemma f(n: Int)\n    ensures n + (9223372036854775807 + 1) > n\n{\n}\n", []),
-            ("fn f(x: Int) -> Int\n    ensures result < 9223372036854775807 + 1\n{\n    return x\n}\n", []),
-            ("fn f(x: Int) -> Int {\n    let big = 9223372036854775807\n    return big + 1 + x / 0\n}\n", []),
+            ("fn f(x: Int) -> Int\n    ensures result < 9223372036854775807 + 1\n{\n    return x\n}\n", [Agni.Diagnostics.DiagnosticCodes.WrittenNumbersOverflow.Code]),
+            ("fn f(x: Int) -> Int {\n    let big = 9223372036854775807\n    let zero = 0\n    return big + 1 + x / zero\n}\n", []),
+            ("fn f(x: Int) -> Int {\n    return x / 0 + x % (5 - 5) + x / (5 - 4)\n}\n", [Agni.Diagnostics.DiagnosticCodes.WrittenDivisionByZero.Code, Agni.Diagnostics.DiagnosticCodes.WrittenDivisionByZero.Code]),
+            ("fn f(x: Int) -> Int\n    requires x % 0 == 1\n    ensures result > -(-9223372036854775808)\n{\n    return x\n}\n", [Agni.Diagnostics.DiagnosticCodes.WrittenDivisionByZero.Code, Agni.Diagnostics.DiagnosticCodes.WrittenNumbersOverflow.Code]),
+            ("fn f(n: Int) -> Int {\n    var i = 0\n    while i < n\n        invariant i <= 4611686018427387904 * 2\n        decreases n - i\n    {\n        i += 1\n    }\n    return i\n}\n", [Agni.Diagnostics.DiagnosticCodes.WrittenNumbersOverflow.Code]),
+            ("type Small = Int where value < 9223372036854775807 + 1\n", [Agni.Diagnostics.DiagnosticCodes.WrittenNumbersOverflow.Code]),
+            ("type Wide = Int where value + (9223372036854775807 + 1) > 0\n", [Agni.Diagnostics.DiagnosticCodes.WrittenNumbersOverflow.Code]),
+            ("type Zero = Int where value / (5 - 5) > 0\n", [Agni.Diagnostics.DiagnosticCodes.WrittenDivisionByZero.Code]),
+            ("type Half = Int where value >= 0 and value <= 10 and value / (7 - 5) < 6\n", []),
             ("fn f(x: Int) -> Int\n    ensures result >> 70 == 0\n{\n    return x\n}\n", []),
             ("fn f(x: Int) -> Int {\n    let k = 70\n    return x >> k\n}\n", []),
         ])
         {
             Check.SameItems(codes, CoreKit.Checked(source, "f24.agni").AllDiagnostics.Where(static d => d.Severity == Agni.Diagnostics.Severity.Error).Select(static d => d.Code), source);
         }
+
+        Check.Contains(
+            "'x % (5 - 5)' divides by '5 - 5', which works out to 0",
+            CoreKit.Checked("fn f(x: Int) -> Int {\n    return x % (5 - 5)\n}\n", "f24.agni").AllDiagnostics.Single().Message);
     }
 
     [Test]
