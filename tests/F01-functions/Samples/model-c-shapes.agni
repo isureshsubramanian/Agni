@@ -1,0 +1,38 @@
+choice Shape {
+    Circle(radius: Float)
+    Rectangle(width: Float, height: Float)
+    Triangle(base: Float, height: Float)
+}
+
+// Works out the area of one shape.
+fn area(shape: Shape) -> Float {
+    return match shape {
+        Circle(radius) => 3.14159 * radius * radius
+        Rectangle(width, height) => width * height
+        Triangle(base, height) => 0.5 * base * height
+    }
+}
+
+// Adds up the areas of all the shapes.
+fn total_area(shapes: List<Shape>) -> Float {
+    var total = 0.0
+    for shape in shapes {
+        total += area(shape)
+    }
+    return total
+}
+
+fn main() {
+    let shapes: List<Shape> = [
+        Circle(radius: 1.0),
+        Rectangle(width: 2.0, height: 3.0),
+        Triangle(base: 4.0, height: 5.0)
+    ]
+    let total = total_area(shapes)
+    print("total area is {total}")
+}
+
+test "total of a rectangle and a triangle" {
+    let shapes: List<Shape> = [Rectangle(width: 2.0, height: 3.0), Triangle(base: 4.0, height: 5.0)]
+    assert total_area(shapes) == 16.0
+}

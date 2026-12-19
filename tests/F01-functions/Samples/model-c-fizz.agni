@@ -1,0 +1,30 @@
+// Gives "Fizz", "Buzz", "FizzBuzz" or the number itself as text.
+fn fizz(n: Int) -> Text {
+    if n % 15 == 0 {
+        return "FizzBuzz"
+    }
+    if n % 3 == 0 {
+        return "Fizz"
+    }
+    if n % 5 == 0 {
+        return "Buzz"
+    }
+    return "{n}"
+}
+
+fn main() {
+    for i in 1..21 {
+        print(fizz(i))
+    }
+}
+
+test "multiples of three and five" {
+    assert fizz(3) == "Fizz"
+    assert fizz(10) == "Buzz"
+    assert fizz(30) == "FizzBuzz"
+}
+
+test "other numbers become text" {
+    assert fizz(1) == "1"
+    assert fizz(14) == "14"
+}

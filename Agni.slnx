@@ -5,6 +5,8 @@
     <Project Path="src/Agni.Emit/Agni.Emit.csproj" />
     <Project Path="src/Agni.Metadata/Agni.Metadata.csproj" />
     <Project Path="src/Agni.Runtime/Agni.Runtime.csproj" />
+    <Project Path="src/Agni.Semantics/Agni.Semantics.csproj" />
+    <Project Path="src/Agni.Syntax/Agni.Syntax.csproj" />
     <Project Path="src/Agni.TestRunner/Agni.TestRunner.csproj" />
   </Folder>
   <Folder Name="/tests/">
