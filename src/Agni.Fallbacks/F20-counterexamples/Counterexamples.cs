@@ -16,18 +16,18 @@ public static class Counterexamples
 
     public const string DivisionPhrase = "division by zero";
 
-    public static async Task<VerificationReport> VerifyAsync(CoreProgram program, CancellationToken cancellationToken)
+    public static async Task<VerificationReport> VerifyAsync(CoreProgram program, bool runMain, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         VerificationReport report = await Diagnostics.DeepWork.RunAsync(() => Verifier.Verify(program, cancellationToken), cancellationToken).ConfigureAwait(false);
-        return await ReplayAsync(program, report, cancellationToken).ConfigureAwait(false);
+        return await ReplayAsync(program, report, runMain, cancellationToken).ConfigureAwait(false);
     }
 
-    public static async Task<VerificationReport> ReplayAsync(CoreProgram program, VerificationReport report, CancellationToken cancellationToken)
+    public static async Task<VerificationReport> ReplayAsync(CoreProgram program, VerificationReport report, bool runMain, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(report);
-        var replay = new Replay(program);
+        var replay = new Replay(program, runMain);
         var results = new List<ObligationResult>(report.Results.Count);
         bool changed = false;
         foreach (ObligationResult result in report.Results)
@@ -54,11 +54,14 @@ internal sealed class Replay
 
     private readonly Dictionary<string, (CoreRunOutcome Outcome, string Stop)> fixedRuns = new(StringComparer.Ordinal);
 
+    private readonly bool runMain;
+
     private int runs;
 
-    public Replay(CoreProgram program)
+    public Replay(CoreProgram program, bool runMain)
     {
         this.program = program;
+        this.runMain = runMain;
         reach = new ForeignReach(program);
     }
 
@@ -72,11 +75,22 @@ internal sealed class Replay
                 : result with { Reason = result.Reason + "; " + why };
         }
 
-        if (!result.Proved
+        if (runMain && !result.Proved
             && result.Obligation is { Test: null, Kind: ObligationKind.Requires, Check: not null }
             && program.FindFunction(result.Obligation.Function) is { Parameters.Count: 0 } caller)
         {
             (Counterexample? stopped, string why) = await FixedAsync(result.Obligation, caller, cancellationToken).ConfigureAwait(false);
+            return stopped is not null
+                ? result with { Counterexample = stopped }
+                : result with { Reason = result.Reason + "; " + why };
+        }
+
+        if (runMain && !result.Proved
+            && result.Obligation is { Test: null, Kind: ObligationKind.Overflow or ObligationKind.DivisorNotZero }
+            && program.Main is { Parameters.Count: 0 } main
+            && string.Equals(result.Obligation.Function, main.Name, StringComparison.Ordinal))
+        {
+            (Counterexample? stopped, string why) = await FixedAsync(result.Obligation, main, cancellationToken).ConfigureAwait(false);
             return stopped is not null
                 ? result with { Counterexample = stopped }
                 : result with { Reason = result.Reason + "; " + why };

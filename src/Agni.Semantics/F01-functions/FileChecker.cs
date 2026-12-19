@@ -23,6 +23,9 @@ internal sealed partial class FileChecker
     private readonly List<ParameterRename> _parameterRenames = [];
     private readonly Dictionary<SyntaxNode, List<SyntaxToken>> _matchingLabels = new(ReferenceEqualityComparer.Instance);
 
+    private readonly HashSet<string> _lostDeclarationNames;
+    private readonly bool _hasStrayLines;
+
     private Scope _scope;
     private BodyContext? _body;
 
@@ -32,6 +35,8 @@ internal sealed partial class FileChecker
         _file = tree.File;
         _scope = _fileScope;
         _broken = BrokenSyntax.Find(tree);
+        _lostDeclarationNames = LostDeclarationNames(tree);
+        _hasStrayLines = tree.Root.ChildNodes().Any(n => n.Kind == SyntaxKind.SkippedTokens);
         foreach (FunctionSymbol builtIn in BuiltIns.Functions)
         {
             _fileScope.TryDeclare(builtIn);
@@ -77,7 +82,34 @@ internal sealed partial class FileChecker
 
         RenameBySymbol();
         AddLabelRenames();
+        ReportMisspelledDeclarations();
+        foreach ((Diagnostic error, Symbol value) in _frozenOnLets)
+        {
+            if (_letsThatChange.Contains(value))
+            {
+                _diagnostics.Remove(error);
+            }
+        }
+
         return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Bindings = _bindings, DataTypes = [.. _dataTypes.Values], TypeArguments = _typeArguments, RangeTypes = [.. _rangeTypes.Values.OrderBy(r => r.Declaration!.Span.Start)], RangeChecks = _rangeChecks, RangeCheckedAbove = _rangeCheckedAbove, RangeConversions = _rangeConversions, Captures = _captures, SnapshotLoops = _snapshotLoops };
+    }
+
+    private static HashSet<string> LostDeclarationNames(SyntaxTree tree)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (SyntaxNode skipped in tree.Root.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.SkippedTokens))
+        {
+            SyntaxToken[] tokens = [.. skipped.DescendantNodesAndSelf().SelectMany(n => n.ChildTokens()).OrderBy(t => t.Span.Start).Take(3)];
+            if (tokens.Length == 3
+                && tokens[0].Kind is TokenKind.Name or TokenKind.TypeName
+                && tokens[1].Kind is TokenKind.Name or TokenKind.TypeName
+                && tokens[2].Kind is TokenKind.OpenParen or TokenKind.OpenBrace or TokenKind.Less or TokenKind.Equal or TokenKind.Colon)
+            {
+                names.Add(tree.TextOf(tokens[1]));
+            }
+        }
+
+        return names;
     }
 
     private void CollectUnsupportedTypeNames()
@@ -181,7 +213,11 @@ internal sealed partial class FileChecker
 
         if (name.Length > 0)
         {
-            if (_fileScope.Lookup(name) is FunctionSymbol earlier)
+            if (_fileScope.Lookup(name) is FunctionSymbol open && (BlockLeftOpen(node) || BlockLeftOpen(open.Declaration)))
+            {
+                _brokenBindings.Add(function);
+            }
+            else if (_fileScope.Lookup(name) is FunctionSymbol earlier)
             {
                 string message = earlier.IsBuiltIn
                     ? $"'{name}' is the name of a built-in function; choose another name."
@@ -207,11 +243,15 @@ internal sealed partial class FileChecker
         }
     }
 
+    private static bool BlockLeftOpen(SyntaxNode? declaration) =>
+        declaration is not null && TreeReader.Block(declaration) is { LastToken.IsMissing: true };
+
     private bool IsHeaderBroken(SyntaxNode node, SyntaxNode? parameterList, SyntaxNode? returnTypeNode) =>
         parameterList is null
         || _broken.Contains(parameterList)
         || (returnTypeNode is not null && _broken.Contains(returnTypeNode))
-        || node.Children.Any(c => c is SyntaxNode { Kind: SyntaxKind.SkippedTokens } or SyntaxToken { IsMissing: true });
+        || node.Children.Any(c => c is SyntaxNode { Kind: SyntaxKind.SkippedTokens } or SyntaxToken { IsMissing: true })
+        || TreeReader.Block(node) is { Children: [SyntaxToken { IsMissing: true }, ..] };
 
     private void ReportNothingWritten(SyntaxNode returnTypeNode, SyntaxNode? parameterList)
     {
@@ -376,7 +416,12 @@ internal sealed partial class FileChecker
             return AgniType.FromName(capitalised) ?? AgniType.Error;
         }
 
-        IReadOnlyList<string> closest = NameDistance.Closest(name, AgniType.Named.Select(t => t.Name).Concat(LaterFeatureTypes).Concat(_dataTypes.Keys));
+        if (_lostDeclarationNames.Contains(name))
+        {
+            return AgniType.Error;
+        }
+
+        IReadOnlyList<string> closest = NameDistance.Closest(name, AgniType.Named.Select(t => t.Name).Concat(LaterFeatureTypes).Concat(_dataTypes.Keys).Concat(_rangeTypes.Keys));
         string message = $"There is no type named '{name}'.";
         SuggestedFix? fix = null;
         if (closest.Count == 1)
@@ -385,7 +430,7 @@ internal sealed partial class FileChecker
             fix = new SuggestedFix(
                 $"Use '{closest[0]}'",
                 [new TextEdit(Location(nameToken.Span), closest[0])],
-                isMachineSafe: (AgniType.FromName(closest[0]) is not null || _dataTypes.ContainsKey(closest[0])) && NameDistance.Between(name, closest[0]) <= 1);
+                isMachineSafe: (AgniType.FromName(closest[0]) is not null || _dataTypes.ContainsKey(closest[0]) || _rangeTypes.ContainsKey(closest[0])) && NameDistance.Between(name, closest[0]) <= 1);
         }
         else if (closest.Count > 1)
         {

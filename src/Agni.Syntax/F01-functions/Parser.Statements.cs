@@ -34,8 +34,30 @@ public sealed partial class Parser
             return new SyntaxNode(SyntaxKind.SkippedTokens, deep);
         }
 
-        SyntaxToken open = Expect(TokenKind.OpenBrace);
+        SyntaxNode? wrongOpen = null;
+        SyntaxToken open;
+        if (Kind is TokenKind.OpenParen or TokenKind.OpenBracket && RestOfLineIsBlank(Current.Span.End))
+        {
+            open = SyntaxToken.Missing(TokenKind.OpenBrace, Current.Span.Start);
+            Report(
+                DiagnosticCodes.MissingToken,
+                Current.Span,
+                $"A block starts with '{{', not {DescribeCurrent()}.",
+                fix: new SuggestedFix("Write '{'", [new TextEdit(new SourceLocation(_file, Current.Span), "{")], false));
+            wrongOpen = new SyntaxNode(SyntaxKind.SkippedTokens, [Take()]);
+            ResumeLinesAfterMissingClose();
+        }
+        else
+        {
+            open = Expect(TokenKind.OpenBrace);
+        }
+
         var children = new List<SyntaxElement> { open };
+        if (wrongOpen is not null)
+        {
+            children.Add(wrongOpen);
+        }
+
         bool outerEndsAtElse = _blockEndsAtElse;
         _blockEndsAtElse = endsAtElse;
         OwnStatement(() =>
@@ -151,8 +173,20 @@ public sealed partial class Parser
             return;
         }
 
-        into.Add(SkipRestOfLine(DiagnosticCodes.UnexpectedToken, $"Unexpected {DescribeCurrent()} after the end of the statement."));
+        if (Kind == TokenKind.Equal && into.Count > 0 && into[^1] is SyntaxNode { Kind: SyntaxKind.AssertStatement })
+        {
+            ReportEqualMeantAsComparison("'assert' checks a condition");
+        }
+
+        into.Add(SkipRestOfLine(DiagnosticCodes.UnexpectedToken, $"Unexpected {DescribeCurrent()} after the end of the statement.{OperatorWordHint()}"));
     }
+
+    private void ReportEqualMeantAsComparison(string where) =>
+        Report(
+            DiagnosticCodes.UnexpectedToken,
+            Current.Span,
+            $"{where}, so '=' (which gives a variable a new value) cannot be used here. To compare two values, write '=='.",
+            fix: new SuggestedFix("Write '==' instead of '='", [new TextEdit(new SourceLocation(_file, Current.Span), "==")], false));
 
     private int LineStartOf(int offset)
     {
@@ -240,6 +274,8 @@ public sealed partial class Parser
                 return ParseNotYetSupportedStatement("'calc' proof chains are");
             case TokenKind.Question:
                 return ParseNotYetSupportedStatement("The '?' proof hole is");
+            case TokenKind.OpenBrace:
+                return ParseStrayBlock();
             default:
                 if (IsExpressionStart(Kind))
                 {
@@ -250,6 +286,45 @@ public sealed partial class Parser
                     DiagnosticCodes.ExpectedStatement,
                     $"A statement cannot start with {DescribeCurrent()}; the rest of the line was skipped.");
         }
+    }
+
+    private SyntaxNode ParseStrayBlock()
+    {
+        int start = Current.Span.Start;
+        Report(
+            DiagnosticCodes.ExpectedStatement,
+            Current.Span,
+            "A statement cannot start with '{'; a block in '{ }' belongs to a function, 'if', 'while', 'for' or 'match'. Remove the extra '{' or write the line that should open it.",
+            fix: new SuggestedFix("Remove the extra '{'", [new TextEdit(new SourceLocation(_file, new TextSpan(start, 1)), string.Empty)], false));
+        if (_position > 0 && LastRealTokenBefore(start) == '{')
+        {
+            return new SyntaxNode(SyntaxKind.SkippedTokens, [Take()]);
+        }
+
+        return new SyntaxNode(SyntaxKind.SkippedTokens, [ParseBlock()]);
+    }
+
+    private bool RestOfLineIsBlank(int offset)
+    {
+        string text = _file.Text;
+        int i = offset;
+        while (i < text.Length && text[i] is ' ' or '\t' or '\r')
+        {
+            i++;
+        }
+
+        return i >= text.Length || text[i] == '\n' || (text[i] == '/' && i + 1 < text.Length && text[i + 1] == '/');
+    }
+
+    private char LastRealTokenBefore(int offset)
+    {
+        int i = offset - 1;
+        while (i >= 0 && char.IsWhiteSpace(_file.Text[i]))
+        {
+            i--;
+        }
+
+        return i >= 0 ? _file.Text[i] : '\0';
     }
 
     private SyntaxNode ParseNotYetSupportedStatement(string what)
@@ -392,12 +467,30 @@ public sealed partial class Parser
 
         if (target is SyntaxNode { Kind: SyntaxKind.NameExpression } && IsExpressionStart(Kind) && !NextTokenOnNewLine())
         {
+            if (CloseWord(_file.Text.Substring(target.Span.Start, target.Span.Length), StatementWords) is { } word)
+            {
+                Report(
+                    DiagnosticCodes.ExpectedEndOfLine,
+                    target.Span,
+                    $"'{_file.Text.Substring(target.Span.Start, target.Span.Length)}' is not a word Agni knows here. Did you mean '{word}'?",
+                    fix: new SuggestedFix($"Write '{word}'", [new TextEdit(new SourceLocation(_file, target.Span), word)], false));
+            }
+
             SyntaxNode rest = SkipRestOfLine(DiagnosticCodes.ExpectedEndOfLine, "A statement ends at the end of its line; check the statement keyword.");
             return new SyntaxNode(SyntaxKind.SkippedTokens, [target, rest]);
         }
 
         return new SyntaxNode(SyntaxKind.ExpressionStatement, [target]);
     }
+
+    private static readonly string[] StatementWords = ["let", "var", "return", "assert", "while", "for", "if", "match", "mut", "break", "continue"];
+
+    private static readonly string[] OperatorWords = ["and", "or", "not", "in"];
+
+    private string OperatorWordHint() =>
+        Kind is TokenKind.Name or TokenKind.TypeName && CloseWord(TextOf(Current), OperatorWords) is { } word
+            ? $" Did you mean '{word}'?"
+            : string.Empty;
 
     private static bool IsPlace(SyntaxElement element)
     {

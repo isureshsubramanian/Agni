@@ -203,7 +203,7 @@ internal static class SingleFileCommands
             return null;
         }
 
-        VerificationReport report = await Counterexamples.VerifyAsync(program, cancellationToken).ConfigureAwait(false);
+        VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: false, cancellationToken).ConfigureAwait(false);
         return VerifyCommand.Counts(report);
     }
 

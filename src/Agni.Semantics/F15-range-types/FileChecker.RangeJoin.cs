@@ -15,9 +15,19 @@ internal sealed partial class FileChecker
         || (given.Kind == TypeKind.Range
             && (wanted.Kind == TypeKind.Range ? given.Range!.Descends(wanted.Range!) : given.Plain == wanted));
 
-    private static bool WrittenNumberFor(AgniType wanted, AgniType given, SyntaxNode value) =>
+    private readonly Dictionary<SyntaxNode, SyntaxNode> _writtenKeeps = new(ReferenceEqualityComparer.Instance);
+
+    private static bool WrittenValueFor(AgniType wanted, AgniType given, SyntaxNode value) =>
         wanted.Kind == TypeKind.Range && given.Kind != TypeKind.Range && given == wanted.Plain
-        && RuleEvaluator.WrittenValue(value) is long or double;
+        && RuleEvaluator.WrittenValue(value) is long or double or string;
+
+    private void KeepWrittenValue(SyntaxNode value, bool decided)
+    {
+        if (!decided && _writtenKeeps.TryGetValue(value, out SyntaxNode? rangeVar))
+        {
+            RangeVarsNotKept.Add(rangeVar);
+        }
+    }
 
     private static AgniType? ExpectedCoversAll(AgniType? expected, IEnumerable<AgniType> types) =>
         expected is { IsError: false } wanted && types.Where(t => !t.IsError).All(t => RangeFits(wanted, t)) ? wanted : null;

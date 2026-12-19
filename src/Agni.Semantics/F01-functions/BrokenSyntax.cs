@@ -17,7 +17,35 @@ internal static class BrokenSyntax
         }
 
         MarkMissingAndSkipped(tree.Root, [], broken);
+        MarkStatementsWithSkippedEnds(tree.Root, broken);
         return broken;
+    }
+
+    private static void MarkStatementsWithSkippedEnds(SyntaxNode node, HashSet<SyntaxNode> broken)
+    {
+        if (node.Kind == SyntaxKind.Block)
+        {
+            for (int i = 1; i < node.Children.Count; i++)
+            {
+                if (node.Children[i] is SyntaxNode { Kind: SyntaxKind.SkippedTokens }
+                    && node.Children[i - 1] is SyntaxNode statement
+                    && SyntaxFacts.IsStatement(statement.Kind))
+                {
+                    broken.Add(statement);
+                    broken.UnionWith(statement.ChildNodes().Where(n => SyntaxFacts.IsExpression(n.Kind)));
+                }
+            }
+        }
+
+        if (node.Kind is SyntaxKind.Promise or SyntaxKind.LoopPromise && node.ChildNodes().Any(n => n.Kind == SyntaxKind.SkippedTokens))
+        {
+            broken.UnionWith(node.ChildNodes().Where(n => SyntaxFacts.IsExpression(n.Kind)));
+        }
+
+        foreach (SyntaxNode child in node.ChildNodes())
+        {
+            MarkStatementsWithSkippedEnds(child, broken);
+        }
     }
 
     private static void MarkAround(SyntaxNode root, TextSpan span, HashSet<SyntaxNode> broken)

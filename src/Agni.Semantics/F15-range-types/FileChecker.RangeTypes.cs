@@ -332,6 +332,8 @@ internal sealed partial class FileChecker
             {
                 _rangeChecks.Remove(node);
             }
+
+            KeepWrittenValue(node, !undecided);
         }
     }
 

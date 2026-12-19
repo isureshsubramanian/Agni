@@ -34,7 +34,7 @@ internal static partial class BoundedDifferentialTests
         {
             string source = Program(random);
             CoreProgram program = CoreKit.Lower(source, "diff.agni");
-            VerificationReport report = await Fallbacks.BoundedChecks.VerifyAsync(program, Bound, cancellationToken).ConfigureAwait(false);
+            VerificationReport report = await Fallbacks.BoundedChecks.VerifyAsync(program, Bound, runMain: true, cancellationToken).ConfigureAwait(false);
             var sites = new HashSet<string>(
                 report.Overflows.Where(static o => o.Proved || o.IsBounded).Select(o => Verifier.Where(program, o.Operation.Span)),
                 StringComparer.Ordinal);

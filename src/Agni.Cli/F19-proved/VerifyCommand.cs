@@ -70,7 +70,7 @@ internal static class VerifyCommand
         }
 
         int? bound = BoundOf(input);
-        BoundedRun? run = bound is { } n ? await BoundedChecks.RunAsync(program, report, n, cancellationToken).ConfigureAwait(false) : null;
+        BoundedRun? run = bound is { } n ? await BoundedChecks.RunAsync(program, report, n, runMain: true, cancellationToken).ConfigureAwait(false) : null;
         TimeSpan? compiledDuration = null;
         if (input.Options.ContainsKey("--compiled") || input.Options.ContainsKey("--save"))
         {
@@ -228,7 +228,7 @@ internal static class VerifyCommand
         }
 
         CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
-        VerificationReport report = await Counterexamples.VerifyAsync(program, cancellationToken).ConfigureAwait(false);
+        VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: true, cancellationToken).ConfigureAwait(false);
         return (checkedFile, program, report);
     }
 

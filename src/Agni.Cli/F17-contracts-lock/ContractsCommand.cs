@@ -258,7 +258,7 @@ internal static class ContractsCommand
         }
 
         CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
-        VerificationReport report = await Counterexamples.VerifyAsync(program, cancellationToken).ConfigureAwait(false);
+        VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: false, cancellationToken).ConfigureAwait(false);
         ContractSheet sheet = await DeepWork.RunAsync(() => SheetBuilder.Build(tree, VerifyCommand.VerdictOf(report), VerifyCommand.BoundsOf(report)), cancellationToken).ConfigureAwait(false);
         return (checkedFile, WithBroken(sheet, report));
     }

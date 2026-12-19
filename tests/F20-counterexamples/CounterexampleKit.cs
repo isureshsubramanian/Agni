@@ -10,7 +10,10 @@ namespace Agni.Tests.Replayed;
 internal static class CounterexampleKit
 {
     public static Task<VerificationReport> VerifyAsync(string source, CancellationToken cancellationToken) =>
-        Counterexamples.VerifyAsync(CoreKit.Lower(source, "f20.agni"), cancellationToken);
+        Counterexamples.VerifyAsync(CoreKit.Lower(source, "f20.agni"), runMain: true, cancellationToken);
+
+    public static Task<VerificationReport> CheckAsync(string source, CancellationToken cancellationToken) =>
+        Counterexamples.VerifyAsync(CoreKit.Lower(source, "f20.agni"), runMain: false, cancellationToken);
 
     public static PromiseVerdict IsBroken(VerificationReport report, string function, string text, string inputs)
     {

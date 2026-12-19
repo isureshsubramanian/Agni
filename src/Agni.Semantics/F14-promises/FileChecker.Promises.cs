@@ -157,7 +157,7 @@ internal sealed partial class FileChecker
             Report(DiagnosticCodes.OldOutsideEnsures, keyword.Span, message);
             bool outer = _insideOld;
             _insideOld = true;
-            CheckValue(inner);
+            CheckValue(inner, expected ?? AgniType.Error);
             _insideOld = outer;
             return AgniType.Error;
         }

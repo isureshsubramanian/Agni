@@ -144,7 +144,7 @@ public sealed partial class Parser
 
             children.Add(OwnStatement(() => SkipRestOfLine(
                 DiagnosticCodes.ForeignOnlyFunctionLines,
-                $"Only 'fn' lines that bind a .NET method stand inside a 'foreign' block; found {DescribeCurrent()}.")));
+                $"Only 'fn' lines that bind a .NET method stand inside a 'foreign' block; found {DescribeCurrent()}.{(Kind is TokenKind.Name or TokenKind.TypeName && CloseWord(TextOf(Current), ["fn"]) is not null ? " Did you mean 'fn'?" : string.Empty)}")));
         }
 
         return new SyntaxNode(SyntaxKind.Block, children);

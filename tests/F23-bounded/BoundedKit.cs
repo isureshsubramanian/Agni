@@ -18,10 +18,10 @@ internal static class BoundedKit
         File.ReadAllTextAsync(SamplePath(name), cancellationToken);
 
     public static Task<VerificationReport> VerifyAsync(string source, int bound, CancellationToken cancellationToken) =>
-        BoundedChecks.VerifyAsync(CoreKit.Lower(source, FileName), bound, cancellationToken);
+        BoundedChecks.VerifyAsync(CoreKit.Lower(source, FileName), bound, runMain: true, cancellationToken);
 
     public static Task<VerificationReport> PlainAsync(string source, CancellationToken cancellationToken) =>
-        Counterexamples.VerifyAsync(CoreKit.Lower(source, FileName), cancellationToken);
+        Counterexamples.VerifyAsync(CoreKit.Lower(source, FileName), runMain: true, cancellationToken);
 
     public static PromiseVerdict IsBounded(VerificationReport report, string function, string text, int bound)
     {

@@ -7,6 +7,9 @@ internal sealed partial class FileChecker
 {
     private static readonly string CommentStart = new('/', 2);
 
+    private readonly HashSet<Symbol> _letsThatChange = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<FunctionSymbol> _functionsThatShouldBeMut = new(ReferenceEqualityComparer.Instance);
+    private readonly List<(Diagnostic Error, Symbol Value)> _frozenOnLets = [];
     private SyntaxNode? _finalStatementOfValueFunction;
     private SyntaxNode? _currentBlock;
     private readonly List<(int Index, SyntaxToken NameToken)> _styleRenames = [];
@@ -37,7 +40,7 @@ internal sealed partial class FileChecker
             CheckStatements(body);
         }
 
-        if (needsReturn && !HasSyntaxErrors(body) && !EndsWithReturn(body))
+        if (needsReturn && !HasSyntaxErrors(body) && !EndsWithReturn(body) && !FollowedByStrayLines(context.Declaration))
         {
             ReportMissingReturn(body, context);
         }
@@ -49,6 +52,22 @@ internal sealed partial class FileChecker
         _body = null;
         _typeParameters = [];
         _finalStatementOfValueFunction = null;
+    }
+
+    private bool FollowedByStrayLines(SyntaxNode declaration)
+    {
+        bool after = false;
+        foreach (SyntaxNode item in _tree.Root.ChildNodes())
+        {
+            if (after)
+            {
+                return item.Kind == SyntaxKind.SkippedTokens;
+            }
+
+            after = ReferenceEquals(item, declaration);
+        }
+
+        return false;
     }
 
     private bool HasSyntaxErrors(SyntaxNode body) =>
@@ -300,15 +319,52 @@ internal sealed partial class FileChecker
         }
 
         SyntaxNode inner = WithoutAwait(TreeReader.Unwrap(expression));
-        string message = inner.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(inner, out Symbol? called)
-            ? $"The result of '{called.Name}' ({type}) is not used. Store it with 'let', pass it on, or call a function that gives back Nothing."
-            : $"This line computes a value ({type}) and then throws it away.";
-        Report(
-            DiagnosticCodes.UnusedResult,
-            expression.Span,
-            $"{message} To ignore it on purpose, write 'let _ = ' in front.",
-            fixes: [new SuggestedFix("Ignore the result on purpose: write 'let _ = ' in front", [new TextEdit(Location(new TextSpan(statement.Span.Start, 0)), "let _ = ")], isMachineSafe: true)]);
+        var fixes = new List<SuggestedFix>();
+        bool keepsTheCall = false;
+        string message;
+        if (ComparisonMeantAsAssignment(inner) is { } equals)
+        {
+            message = $"This line compares '{TextOf(inner.Children[0])}' with a value and throws the answer away. To give it a new value, write '=' instead of '=='.";
+            fixes.Add(new SuggestedFix("Write '=' instead of '=='", [new TextEdit(Location(equals.Span), "=")], isMachineSafe: false));
+        }
+        else if (IsValueMeantToBeReturned(statement, type))
+        {
+            message = $"This line computes {WithArticle(type)}, the type '{_body!.Name}' gives back, and then throws it away. To give it back, write 'return' in front.";
+            fixes.Add(new SuggestedFix("Give it back: write 'return' in front", [new TextEdit(Location(new TextSpan(statement.Span.Start, 0)), "return ")], isMachineSafe: false));
+        }
+        else
+        {
+            message = inner.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(inner, out Symbol? called)
+                ? $"The result of '{called.Name}' ({type}) is not used. Store it with 'let', pass it on, or call a function that gives back Nothing."
+                : $"This line computes a value ({type}) and then throws it away.";
+            message += " To ignore it on purpose, write 'let _ = ' in front.";
+            keepsTheCall = inner.Kind == SyntaxKind.CallExpression;
+        }
+
+        fixes.Add(new SuggestedFix("Ignore the result on purpose: write 'let _ = ' in front", [new TextEdit(Location(new TextSpan(statement.Span.Start, 0)), "let _ = ")], isMachineSafe: keepsTheCall));
+        Report(DiagnosticCodes.UnusedResult, expression.Span, message, fixes: fixes);
     }
+
+    private SyntaxToken? ComparisonMeantAsAssignment(SyntaxNode inner)
+    {
+        if (inner.Kind != SyntaxKind.BinaryExpression || inner.Children.Count != 3
+            || inner.Children[1] is not SyntaxToken { Kind: TokenKind.EqualEqual } equals
+            || inner.Children[0] is not SyntaxNode { Kind: SyntaxKind.NameExpression } target)
+        {
+            return null;
+        }
+
+        return _symbols.TryGetValue(target, out Symbol? symbol) && symbol.Kind == SymbolKind.VarVariable ? equals : null;
+    }
+
+    private bool IsValueMeantToBeReturned(SyntaxNode statement, AgniType type) =>
+        _body is { IsTest: false } body
+        && !body.ReturnType.IsError
+        && body.ReturnType.Kind != TypeKind.Nothing
+        && type == body.ReturnType
+        && _currentBlock is { } block
+        && block != TreeReader.Block(body.Declaration)
+        && TreeReader.LastStatement(block) == statement;
 
     private void CheckBinding(SyntaxNode statement, SymbolKind kind)
     {
@@ -468,9 +524,13 @@ internal sealed partial class FileChecker
         SyntaxNode? rangeVar = symbol is not null && _rangeVars.TryGetValue(symbol, out SyntaxNode? declaration) ? declaration : null;
         AgniType valueType = value is null ? AgniType.Error : CheckValue(value, op.Kind == TokenKind.Equal && rangeVar is null ? HintFor(place) : null);
         if (rangeVar is not null && value is not null && symbol is not null
-            && (op.Kind != TokenKind.Equal || (!valueType.IsError && !RangeFits(symbol.Type, valueType) && !WrittenNumberFor(symbol.Type, valueType, value))))
+            && (op.Kind != TokenKind.Equal || (!valueType.IsError && !RangeFits(symbol.Type, valueType) && !WrittenValueFor(symbol.Type, valueType, value))))
         {
             RangeVarsNotKept.Add(rangeVar);
+        }
+        else if (rangeVar is not null && value is not null && symbol is not null && !valueType.IsError && !RangeFits(symbol.Type, valueType))
+        {
+            _writtenKeeps[value] = rangeVar;
         }
 
         if (symbol is null)
@@ -522,6 +582,18 @@ internal sealed partial class FileChecker
             return;
         }
 
+        if (symbol.Kind == SymbolKind.Field && _body is { Owner: not null } owner
+            && _symbols.TryGetValue(owner.Declaration, out Symbol? member) && member is FunctionSymbol memberFunction)
+        {
+            ReportFieldChangedOutsideMutFn(place, symbol, owner, memberFunction);
+            return;
+        }
+
+        if (symbol.Kind == SymbolKind.LetValue)
+        {
+            _letsThatChange.Add(symbol);
+        }
+
         string what = symbol.Kind switch
         {
             SymbolKind.LetValue => $"'{symbol.Name}' is declared with 'let', so it cannot be changed. Declare it with 'var' if it must change.",
@@ -547,6 +619,59 @@ internal sealed partial class FileChecker
         }
 
         Report(DiagnosticCodes.CannotChange, place.Span, what, related, fixes);
+    }
+
+    private void ReportFieldChangedOutsideMutFn(SyntaxNode place, Symbol field, BodyContext owner, FunctionSymbol function)
+    {
+        if (!_functionsThatShouldBeMut.Add(function))
+        {
+            return;
+        }
+
+        var fixes = new List<SuggestedFix>();
+        if (TreeReader.FirstTokenOf(owner.Declaration, TokenKind.FnKeyword) is { IsMissing: false } fnKeyword)
+        {
+            fixes.Add(new SuggestedFix(
+                $"Make '{function.Name}' a 'mut fn'",
+                [new TextEdit(Location(new TextSpan(fnKeyword.Span.Start, 0)), "mut ")],
+                isMachineSafe: EveryCallIsMarkedMut(function.Name)));
+        }
+
+        Report(
+            DiagnosticCodes.CannotChange,
+            place.Span,
+            $"'{field.Name}' is a field of the record. A record's own function reads its fields but cannot change them; a function that changes them is written 'mut fn {function.Name}'.",
+            field.Declaration is null ? null : [Related(field.NameSpan, "declared here")],
+            fixes);
+    }
+
+    private bool EveryCallIsMarkedMut(string name)
+    {
+        var marked = new HashSet<SyntaxNode>(ReferenceEqualityComparer.Instance);
+        foreach (SyntaxNode statement in _tree.Root.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.MutCallStatement))
+        {
+            if (TreeReader.FirstExpression(statement) is { } expression)
+            {
+                marked.Add(TreeReader.Unwrap(expression));
+            }
+        }
+
+        foreach (SyntaxNode call in _tree.Root.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.CallExpression))
+        {
+            SyntaxNode? callee = call.ChildNodes().FirstOrDefault();
+            SyntaxToken? called = callee?.Kind switch
+            {
+                SyntaxKind.FieldAccessExpression => callee.ChildTokens().LastOrDefault(t => t.Kind is TokenKind.Name or TokenKind.TypeName),
+                SyntaxKind.NameExpression => callee.ChildTokens().FirstOrDefault(),
+                _ => null,
+            };
+            if (called is not null && string.Equals(TextOf(called), name, StringComparison.Ordinal) && !marked.Contains(call))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private void CheckReturn(SyntaxNode statement)

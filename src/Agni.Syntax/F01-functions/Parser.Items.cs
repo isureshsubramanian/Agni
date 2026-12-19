@@ -45,14 +45,143 @@ public sealed partial class Parser
             }
             else
             {
-                children.Add(OwnStatement(() => SkipRestOfLine(
-                    DiagnosticCodes.ExpectedItem,
-                    $"Expected a declaration such as 'fn' or 'test' here; found {DescribeCurrent()}.")));
+                children.Add(OwnStatement(() => SkipStrayLine(children)));
+                SkipToNextDeclaration(children);
             }
         }
 
         children.Add(new SyntaxToken(Current));
         return new SyntaxNode(SyntaxKind.File, children);
+    }
+
+    private static readonly string[] DeclarationWords = ["fn", "test", "record", "choice", "type", "pub", "async", "foreign", "use"];
+
+    private SyntaxNode SkipStrayLine(List<SyntaxElement> before)
+    {
+        int firstIndex = _position;
+        string message = $"Expected a declaration such as 'fn' or 'test' here; found {DescribeCurrent()}.";
+        SuggestedFix? fix = null;
+        IReadOnlyList<RelatedLocation>? related = null;
+        if (Kind is TokenKind.Name or TokenKind.TypeName && CloseWord(TextOf(Current), DeclarationWords) is { } word)
+        {
+            message += $" Did you mean '{word}'?";
+            fix = new SuggestedFix($"Write '{word}'", [new TextEdit(new SourceLocation(_file, Current.Span), word)], false);
+        }
+        else if (before.OfType<SyntaxNode>().LastOrDefault() is { } previous
+            && previous.Kind is SyntaxKind.FunctionDeclaration or SyntaxKind.TestDeclaration
+            && previous.LastToken is { IsMissing: false, Kind: TokenKind.CloseBrace } close
+            && (IsStatementStart(Kind) || Kind == TokenKind.CloseBrace)
+            && IndentOfLineAt(Current.Span.Start) > 0)
+        {
+            message += " The '}' before it already ends the declaration above, so this line is outside it; check for one '}' too many.";
+            related = [new RelatedLocation(new SourceLocation(_file, close.Span), "the declaration ends here")];
+        }
+
+        var skipped = new List<SyntaxElement>();
+        while (true)
+        {
+            skipped.AddRange(TakeBalanced());
+            if (Kind is TokenKind.CloseParen or TokenKind.CloseBracket or TokenKind.CloseBrace || (skipped.Count == 0 && Kind != TokenKind.EndOfFile))
+            {
+                skipped.Add(Take());
+                continue;
+            }
+
+            break;
+        }
+
+        Token first = skipped[0].FirstToken.Token;
+        if (first.Kind != TokenKind.Unknown && !first.IsMalformed && firstIndex != _lastErrorTokenIndex)
+        {
+            var span = TextSpan.FromBounds(skipped[0].Span.Start, Math.Max(skipped[0].Span.Start, skipped[^1].Span.End));
+            Report(DiagnosticCodes.ExpectedItem, span, message, related, fix);
+        }
+
+        return new SyntaxNode(SyntaxKind.SkippedTokens, skipped);
+    }
+
+    private void SkipToNextDeclaration(List<SyntaxElement> children)
+    {
+        var quiet = new List<SyntaxElement>();
+        while (Kind != TokenKind.EndOfFile && !IsItemStart())
+        {
+            if (Kind == TokenKind.NewLine)
+            {
+                children.Add(Take());
+                continue;
+            }
+
+            quiet.Clear();
+            while (Kind is not (TokenKind.NewLine or TokenKind.EndOfFile))
+            {
+                quiet.AddRange(TakeBalanced());
+                if (Kind is TokenKind.CloseParen or TokenKind.CloseBracket or TokenKind.CloseBrace)
+                {
+                    quiet.Add(Take());
+                }
+            }
+
+            if (quiet.Count > 0)
+            {
+                children.Add(new SyntaxNode(SyntaxKind.SkippedTokens, [.. quiet]));
+            }
+        }
+    }
+
+    private static string? CloseWord(string text, IEnumerable<string> words)
+    {
+        string? found = null;
+        foreach (string word in words)
+        {
+            if (string.Equals(word, text, StringComparison.Ordinal) || !OneEditApart(text, word))
+            {
+                continue;
+            }
+
+            if (found is not null)
+            {
+                return null;
+            }
+
+            found = word;
+        }
+
+        return found;
+    }
+
+    private static bool OneEditApart(string a, string b)
+    {
+        if (a.Length == b.Length)
+        {
+            int first = -1;
+            int differences = 0;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i] != b[i])
+                {
+                    differences++;
+                    first = first < 0 ? i : first;
+                }
+            }
+
+            return differences == 1
+                || (differences == 2 && first + 1 < a.Length && a[first] == b[first + 1] && a[first + 1] == b[first]);
+        }
+
+        if (Math.Abs(a.Length - b.Length) != 1)
+        {
+            return false;
+        }
+
+        string longer = a.Length > b.Length ? a : b;
+        string shorter = a.Length > b.Length ? b : a;
+        int skip = 0;
+        while (skip < shorter.Length && shorter[skip] == longer[skip])
+        {
+            skip++;
+        }
+
+        return string.Equals(shorter[skip..], longer[(skip + 1)..], StringComparison.Ordinal);
     }
 
     private void ReportSecondDeclarationOnLine()
@@ -261,11 +390,22 @@ public sealed partial class Parser
             children.Add(returnType);
         }
 
-        while (Kind is TokenKind.RequiresKeyword or TokenKind.EnsuresKeyword or TokenKind.DecreasesKeyword)
+        while (Kind is TokenKind.RequiresKeyword or TokenKind.EnsuresKeyword or TokenKind.DecreasesKeyword || MisspelledPromiseAhead() is not null)
         {
+            if (MisspelledPromiseAhead() is { } meant)
+            {
+                children.Add(SkipMisspelledPromise(meant));
+                continue;
+            }
+
             children.Add(Kind == TokenKind.DecreasesKeyword
                 ? ParseLoopPromise()
                 : ParseFunctionPromise());
+        }
+
+        if (SkipHeaderJunkBeforeBrace("function") is { } junk)
+        {
+            children.Add(junk);
         }
 
         if (Kind == TokenKind.NewLine && PeekKind(1) == TokenKind.OpenBrace)
@@ -277,8 +417,128 @@ public sealed partial class Parser
         return new SyntaxNode(SyntaxKind.FunctionDeclaration, children);
     }
 
+    private static readonly string[] PromiseWords = ["requires", "ensures", "decreases"];
+
+    private string? MisspelledPromiseAhead()
+    {
+        int at = Kind == TokenKind.NewLine ? 1 : 0;
+        return PeekKind(at) is TokenKind.Name or TokenKind.TypeName && PeekKind(at + 1) is not (TokenKind.OpenParen or TokenKind.NewLine or TokenKind.EndOfFile or TokenKind.OpenBrace)
+            ? CloseWord(TextOf(TokenAt(_position + at)), PromiseWords)
+            : null;
+    }
+
+    private SyntaxNode SkipMisspelledPromise(string meant) =>
+        OwnStatement(() =>
+        {
+            var skipped = new List<SyntaxElement>();
+            if (Kind == TokenKind.NewLine)
+            {
+                skipped.Add(Take());
+            }
+
+            SyntaxToken word = Take();
+            skipped.Add(word);
+            Report(
+                DiagnosticCodes.UnexpectedToken,
+                word.Span,
+                $"'{TextOf(word.Token)}' is not a word Agni knows here. Did you mean '{meant}'?",
+                fix: new SuggestedFix($"Write '{meant}'", [new TextEdit(new SourceLocation(_file, word.Span), meant)], false));
+            skipped.AddRange(TakeBalanced(stopAtOpenBrace: true));
+            return new SyntaxNode(SyntaxKind.SkippedTokens, skipped);
+        });
+
+    private SyntaxNode? SkipHeaderJunkBeforeBrace(string what)
+    {
+        if (Kind is TokenKind.OpenBrace or TokenKind.NewLine or TokenKind.EndOfFile || !OpenBraceAhead())
+        {
+            return null;
+        }
+
+        int firstIndex = _position;
+        string message = $"Unexpected {DescribeCurrent()} in the {what} header; the body in '{{ }}' comes next.{OperatorWordHint()}";
+        var skipped = new List<SyntaxElement>();
+        while (Kind is not (TokenKind.OpenBrace or TokenKind.EndOfFile))
+        {
+            if (Kind == TokenKind.NewLine && PeekKind(1) == TokenKind.OpenBrace)
+            {
+                break;
+            }
+
+            skipped.AddRange(Kind == TokenKind.NewLine ? [Take()] : TakeBalanced(stopAtOpenBrace: true));
+            if (Kind is TokenKind.CloseParen or TokenKind.CloseBracket)
+            {
+                skipped.Add(Take());
+            }
+        }
+
+        return Skip(skipped, DiagnosticCodes.UnexpectedToken, message, firstIndex);
+    }
+
+    private bool OpenBraceAhead()
+    {
+        int depth = 0;
+        bool newLineSeen = false;
+        for (int i = _position; ; i++)
+        {
+            TokenKind kind = TokenAt(i).Kind;
+            if (kind == TokenKind.EndOfFile)
+            {
+                return false;
+            }
+
+            if (kind == TokenKind.NewLine)
+            {
+                if (newLineSeen || depth > 0)
+                {
+                    return false;
+                }
+
+                newLineSeen = true;
+                continue;
+            }
+
+            if (newLineSeen && depth == 0)
+            {
+                return kind == TokenKind.OpenBrace;
+            }
+
+            if (kind == TokenKind.OpenBrace && depth == 0)
+            {
+                return true;
+            }
+
+            if (kind is TokenKind.OpenParen or TokenKind.OpenBracket)
+            {
+                depth++;
+            }
+            else if (kind is TokenKind.CloseParen or TokenKind.CloseBracket)
+            {
+                depth = Math.Max(0, depth - 1);
+            }
+            else if (kind == TokenKind.CloseBrace)
+            {
+                return false;
+            }
+        }
+    }
+
     private SyntaxNode ParseFunctionPromise() =>
-        OwnStatement(() => new SyntaxNode(SyntaxKind.Promise, [Take(), ParseExpression()]));
+        OwnStatement(() =>
+        {
+            var children = new List<SyntaxElement> { Take(), ParseExpression() };
+            if (Kind == TokenKind.Equal && !NextTokenOnNewLine())
+            {
+                ReportEqualMeantAsComparison("A promise is a condition");
+                children.Add(new SyntaxNode(SyntaxKind.SkippedTokens, TakeBalanced(stopAtOpenBrace: true)));
+            }
+            else if (Kind is TokenKind.Name or TokenKind.TypeName && !NextTokenOnNewLine() && OperatorWordHint() is { Length: > 0 } hint)
+            {
+                Report(DiagnosticCodes.UnexpectedToken, Current.Span, $"Unexpected {DescribeCurrent()} in the promise.{hint}");
+                children.Add(new SyntaxNode(SyntaxKind.SkippedTokens, TakeBalanced(stopAtOpenBrace: true)));
+            }
+
+            return new SyntaxNode(SyntaxKind.Promise, children);
+        });
 
     private SyntaxNode ParseBindingPromise() =>
         OwnStatement(() =>
@@ -325,6 +585,18 @@ public sealed partial class Parser
             return new SyntaxNode(SyntaxKind.ReturnType, [Take(), ParseType()]);
         }
 
+        if (Kind == TokenKind.FatArrow && PeekKind(1) is TokenKind.TypeName or TokenKind.Name)
+        {
+            SyntaxToken fat = Take();
+            bool certain = PeekKind(1) == TokenKind.OpenBrace && PeekKind(0) == TokenKind.TypeName;
+            Report(
+                DiagnosticCodes.UnexpectedToken,
+                fat.Span,
+                "The type a function gives back is written after '->', not '=>'.",
+                fix: new SuggestedFix("Write '->'", [new TextEdit(new SourceLocation(_file, fat.Span), "->")], certain));
+            return new SyntaxNode(SyntaxKind.ReturnType, [new SyntaxNode(SyntaxKind.SkippedTokens, [fat]), SyntaxToken.Missing(TokenKind.Arrow, fat.Span.End), ParseType()]);
+        }
+
         if (arrowWasInside && Kind is TokenKind.TypeName or TokenKind.Name && !NextTokenOnNewLine())
         {
             return new SyntaxNode(SyntaxKind.ReturnType, [SyntaxToken.Missing(TokenKind.Arrow, MissingPosition()), ParseType()]);
@@ -333,12 +605,41 @@ public sealed partial class Parser
         return null;
     }
 
+    private bool LaterOnLineIs(TokenKind wanted)
+    {
+        int end = _file.Text.IndexOf('\n', Current.Span.Start);
+        string line = _file.Text[Current.Span.Start..(end < 0 ? _file.Text.Length : end)];
+        return line.Contains(TokenFacts.FixedText(wanted)!, StringComparison.Ordinal);
+    }
+
     private SyntaxNode ParseParameters()
     {
         _arrowSkippedInParameters = false;
-        SyntaxToken open = Expect(TokenKind.OpenParen);
+        SyntaxNode? wrongOpen = null;
+        SyntaxToken open;
+        if (Kind is TokenKind.OpenBrace or TokenKind.OpenBracket && PeekKind(1) is TokenKind.Name or TokenKind.CloseParen && LaterOnLineIs(TokenKind.CloseParen))
+        {
+            open = SyntaxToken.Missing(TokenKind.OpenParen, Current.Span.Start);
+            Report(
+                DiagnosticCodes.MissingToken,
+                Current.Span,
+                $"The parameters are written in '( )'; found {DescribeCurrent()} where '(' belongs.",
+                fix: new SuggestedFix("Write '('", [new TextEdit(new SourceLocation(_file, Current.Span), "(")], false));
+            wrongOpen = new SyntaxNode(SyntaxKind.SkippedTokens, [Take()]);
+            ResumeLinesAfterMissingClose();
+        }
+        else
+        {
+            open = Expect(TokenKind.OpenParen);
+        }
+
         var children = new List<SyntaxElement> { open };
-        if (!open.IsMissing || (StartsParameter(Kind) && ClosesLaterOnLine(TokenKind.CloseParen)))
+        if (wrongOpen is not null)
+        {
+            children.Add(wrongOpen);
+        }
+
+        if (!open.IsMissing || wrongOpen is not null || (StartsParameter(Kind) && ClosesLaterOnLine(TokenKind.CloseParen)))
         {
             ParseSeparated(children, TokenKind.CloseParen, ParseParameter, StartsParameter);
         }
@@ -442,6 +743,11 @@ public sealed partial class Parser
         else
         {
             children.Add(Missing(TokenKind.TextLiteral, null));
+        }
+
+        if (SkipHeaderJunkBeforeBrace("test") is { } junk)
+        {
+            children.Add(junk);
         }
 
         children.Add(ParseBlock());

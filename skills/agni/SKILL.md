@@ -730,7 +730,10 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
   `var x = q` keeps `Quantity` only when every value later given to `x` is a `Quantity` (for
   example `x = qs[0]` where `qs` is a `List<Quantity>`) or a written number (`x = 4`, checked
   against the rule before the program runs: one that breaks it is `AGNI3004`); given a plain
-  value (`x = n`, `x = 4 + 1`) or changed with `+=`, it holds an `Int`. A range value alone keeps its type (`let x = q` is a
+  value (`x = n`, `x = 4 + 1`) or changed with `+=`, it holds an `Int`. A written number keeps the
+  range type only when Agni can decide the rule before running; when it cannot (for example the
+  rule calls a helper with an `if` in it), `x = 4` makes `x` an `Int`. Written text works the same
+  for a range type over `Text` (`n = "eve"` keeps a `Name`). A range value alone keeps its type (`let x = q` is a
   `Quantity`, `[q, q]` a `List<Quantity>`); write the range type to keep the rule:
   `let xs: List<Quantity> = [q, n]`.
 - `List<Quantity>` and `List<Int>` are different types; so are `Quantity?` and `Int?`. A `mut`
@@ -845,7 +848,9 @@ same program gives the same bytes on Windows, macOS and Linux.
   no parameters, such as `main`, that breaks a `requires` is `Broken` the same way (`in main fails
   when main() is run`), after Agni ran that function and saw it stop at that call; if the run
   finished, the line stays `not sure` and says `main() was run and it finished without breaking
-  it`. Fix the code or
+  it`. An unproved overflow or divide by zero inside `main` is confirmed the same way: `Broken`
+  (`it overflows when main() is run`) only when the run stops at that very check. Only
+  `agni verify` runs `main` for this; `agni check` and `agni contracts` never do. Fix the code or
   tighten a `requires`; do not weaken the promise to make it pass. A `not sure` line may say that
   candidate inputs were run and did not fail. Unproved and broken promises are still checked every
   time the program runs. `agni verify` exits with 1 if anything is Broken, otherwise 0.

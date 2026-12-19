@@ -387,7 +387,7 @@ public static class Verifier
 
     private static OverflowVerdict Overflow(ObligationResult result) =>
         result.Counterexample is { } broken
-            ? new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, false, (result.Obligation.Kind == ObligationKind.DivisorNotZero ? "it divides by zero when run with " : "it overflows when run with ") + broken.Shown) { Counterexample = broken }
+            ? new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, false, (result.Obligation.Kind == ObligationKind.DivisorNotZero ? "it divides by zero " : "it overflows ") + (broken.FixedCall ? "when " + broken.Function + "() is run" : "when run with " + broken.Shown)) { Counterexample = broken }
             : new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, result.Proved, result.Reason);
 
     public static string Where(CoreProgram program, TextSpan span)

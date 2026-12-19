@@ -74,7 +74,16 @@ public sealed partial class Parser
         ArgumentNullException.ThrowIfNull(lexed);
         var parser = new Parser(lexed.File, lexed.Tokens, linesFromLexer: true);
         SyntaxNode root = parser.ParseFile();
-        return new SyntaxTree(lexed.File, root, [.. lexed.Diagnostics, .. parser._diagnostics]);
+        IReadOnlyList<Diagnostic> diagnostics = [.. lexed.Diagnostics, .. parser._diagnostics];
+        return new SyntaxTree(lexed.File, root, ClosingFixCheck.Check(lexed.File, diagnostics, ParseDiagnosticsOnly));
+    }
+
+    private static IReadOnlyList<Diagnostic> ParseDiagnosticsOnly(SourceFile file)
+    {
+        LexedFile lexed = Lexer.Lex(file);
+        var parser = new Parser(lexed.File, lexed.Tokens, linesFromLexer: true);
+        parser.ParseFile();
+        return [.. lexed.Diagnostics, .. parser._diagnostics];
     }
 
     public static SyntaxTree Parse(SourceFile file, IReadOnlyList<Token> tokens)
@@ -522,10 +531,15 @@ public sealed partial class Parser
         _inCondition = outer;
         if (Kind is not (TokenKind.OpenBrace or TokenKind.NewLine or TokenKind.EndOfFile) && KindLaterOnLine(kind => kind == TokenKind.OpenBrace))
         {
+            if (Kind == TokenKind.Equal)
+            {
+                ReportEqualMeantAsComparison("This is a condition");
+            }
+
             SyntaxNode skipped = SkipUntil(
                 kind => kind == TokenKind.OpenBrace,
                 DiagnosticCodes.UnexpectedToken,
-                $"Unexpected {DescribeCurrent()} after the condition; the block in '{{ }}' comes next.");
+                $"Unexpected {DescribeCurrent()} after the condition; the block in '{{ }}' comes next.{OperatorWordHint()}");
             return new SyntaxNode(SyntaxKind.SkippedTokens, [condition, .. skipped.Children]);
         }
 

@@ -43,7 +43,7 @@ internal static class CheckerKit
 
     public static string ApplySafeFixes(CheckedFile file)
     {
-        FixResult result = FixApplier.Apply(file.Tree.File, file.Diagnostics);
+        FixResult result = FixApplier.Apply(file.Tree.File, file.AllDiagnostics);
         Check.True(result.Succeeded, "fixes apply: " + string.Join("; ", result.Problems));
         Check.True(result.AppliedFixes > 0, "at least one machine-safe fix was applied");
         return result.Text;

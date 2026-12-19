@@ -5,15 +5,15 @@ namespace Agni.Fallbacks;
 
 public static class BoundedChecks
 {
-    public static async Task<VerificationReport> VerifyAsync(CoreProgram program, int bound, CancellationToken cancellationToken)
+    public static async Task<VerificationReport> VerifyAsync(CoreProgram program, int bound, bool runMain, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
-        VerificationReport plain = await Counterexamples.VerifyAsync(program, cancellationToken).ConfigureAwait(false);
-        BoundedRun? run = await RunAsync(program, plain, bound, cancellationToken).ConfigureAwait(false);
+        VerificationReport plain = await Counterexamples.VerifyAsync(program, runMain, cancellationToken).ConfigureAwait(false);
+        BoundedRun? run = await RunAsync(program, plain, bound, runMain, cancellationToken).ConfigureAwait(false);
         return run is null ? plain : BoundedVerifier.Merge(program, plain, run);
     }
 
-    public static async Task<BoundedRun?> RunAsync(CoreProgram program, VerificationReport plain, int bound, CancellationToken cancellationToken)
+    public static async Task<BoundedRun?> RunAsync(CoreProgram program, VerificationReport plain, int bound, bool runMain, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(plain);
@@ -23,7 +23,7 @@ public static class BoundedChecks
         }
 
         BoundedRun run = await Diagnostics.DeepWork.RunAsync(() => BoundedVerifier.Verify(program, bound, cancellationToken), cancellationToken).ConfigureAwait(false);
-        VerificationReport replayed = await Counterexamples.ReplayAsync(program, run.Report, cancellationToken).ConfigureAwait(false);
+        VerificationReport replayed = await Counterexamples.ReplayAsync(program, run.Report, runMain, cancellationToken).ConfigureAwait(false);
         return run with { Report = replayed };
     }
 }

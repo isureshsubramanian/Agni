@@ -152,7 +152,7 @@ internal sealed partial class FileChecker
             case TokenKind.TypeName when _scope.Lookup(name) is null && _brokenData.Count > 0:
                 return AgniType.Error;
             case TokenKind.TypeName when _scope.Lookup(name) is null:
-                ReportNotYetSupported(token.Span, $"'{name}' names a type or a case. Records and choices are");
+                ReportUnknownCapitalName(token, call: false);
                 return AgniType.Error;
             default:
                 break;
@@ -183,9 +183,19 @@ internal sealed partial class FileChecker
         }
 
         string name = TextOf(token);
+        if (_lostDeclarationNames.Contains(name))
+        {
+            return;
+        }
+
         IEnumerable<Symbol> visible = _scope.VisibleSymbols().Where(s => (s is FunctionSymbol) == wantFunction);
         IReadOnlyList<string> closest = NameDistance.Closest(name, visible.Select(s => s.Name));
         if (wantFunction && closest.Any(c => _scope.Lookup(c) is FunctionSymbol f && _brokenBindings.Contains(f)))
+        {
+            return;
+        }
+
+        if (wantFunction && closest.Count == 0 && _hasStrayLines)
         {
             return;
         }
@@ -206,6 +216,55 @@ internal sealed partial class FileChecker
         }
 
         Report(DiagnosticCodes.UnknownName, token.Span, message, fixes: fix is null ? null : [fix]);
+        NoteUnknownName(name, wantFunction, fix is not null);
+        if (closest.Count == 1 && _scope.Lookup(closest[0]) is { } meant)
+        {
+            _unknownUses.Add(new UnknownUse(_diagnostics.Count - 1, name, meant));
+        }
+    }
+
+    private void ReportUnknownCapitalName(SyntaxToken token, bool call)
+    {
+        if (_body is { HeaderBroken: true } || _scope.LostNameVisible() || _brokenData.Count > 0)
+        {
+            return;
+        }
+
+        string name = TextOf(token);
+        if (_lostDeclarationNames.Contains(name))
+        {
+            return;
+        }
+
+        IEnumerable<string> values = _scope.VisibleSymbols()
+            .Where(s => !s.Type.IsError && (call ? s is FunctionSymbol || s.Type.Kind == TypeKind.Function : s is not FunctionSymbol))
+            .Where(s => s is not FunctionSymbol { IsBuiltIn: true } || string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase))
+            .Select(s => s.Name);
+        IEnumerable<string> makers = _cases.Keys.Concat(BuiltInCaseNames).Where(c => !_clashedTypeNames.Contains(c));
+        IReadOnlyList<string> closest = NameDistance.Closest(name, values.Concat(makers));
+        if (call && closest.Count == 0 && _hasStrayLines)
+        {
+            return;
+        }
+
+        string message = call
+            ? $"There is no function, record or case named '{name}'."
+            : $"The name '{name}' is not known here.";
+        SuggestedFix? fix = null;
+        if (closest.Count == 1)
+        {
+            message += $" Did you mean '{closest[0]}'?";
+            bool safe = NameDistance.Between(name, closest[0]) <= 1
+                && (call ? _scope.Lookup(closest[0]) is FunctionSymbol : _scope.Lookup(closest[0]) is { } value && value is not FunctionSymbol);
+            fix = new SuggestedFix($"Use '{closest[0]}'", [new TextEdit(Location(token.Span), closest[0])], isMachineSafe: safe);
+        }
+        else if (closest.Count > 1)
+        {
+            message += $" Close names: {string.Join(", ", closest.Select(c => $"'{c}'"))}.";
+        }
+
+        Report(DiagnosticCodes.UnknownName, token.Span, message, fixes: fix is null ? null : [fix]);
+        NoteUnknownName(name, call, fix is not null);
     }
 
     private AgniType CheckUnary(SyntaxNode expression, AgniType? expected)
@@ -620,7 +679,14 @@ internal sealed partial class FileChecker
 
         if (token.Kind != TokenKind.Name && _scope.Lookup(TextOf(token)) is null)
         {
-            ReportNotYetSupported(call.Span, $"Making a value with '{TextOf(token)}(...)' (records, choices, Some, Ok and Err) is");
+            int before = _diagnostics.Count;
+            ReportUnknownCapitalName(token, call: true);
+            AgniType[] given = [.. arguments.Select(a => TreeReader.FirstExpression(a) is { } value ? CheckValue(value) : AgniType.Error)];
+            if (before < _diagnostics.Count)
+            {
+                KeepSuggestionSafeOnlyIfCallChecks(before, arguments, given);
+            }
+
             return AgniType.Error;
         }
 
@@ -762,6 +828,25 @@ internal sealed partial class FileChecker
                 function.IsBuiltIn ? null : [Related(function.NameSpan, "the function is declared here")]);
         }
 
+        if (LabelledOutOfOrder(function, arguments) is { } order)
+        {
+            ReportArgumentsOutOfOrder(function, arguments, order, argumentList ?? call);
+            for (int i = 0; i < arguments.Length; i++)
+            {
+                SyntaxNode value = TreeReader.FirstExpression(arguments[i])!;
+                ParameterSymbol parameter = function.Parameters[order[i]];
+                CheckArgumentLabel(arguments[i], parameter, function);
+                AgniType type = CheckValue(value, parameter.Type);
+                if (!ReportMutRangeArgument(arguments[i], type, parameter, function, value))
+                {
+                    ExpectType(parameter.Type, type, value, $"Parameter '{parameter.Name}' of '{function.Name}' is {parameter.Type}");
+                    CheckArgumentMarker(arguments[i], value, type, parameter, function);
+                }
+            }
+
+            return;
+        }
+
         for (int i = 0; i < arguments.Length; i++)
         {
             SyntaxNode argument = arguments[i];
@@ -782,6 +867,65 @@ internal sealed partial class FileChecker
             ExpectType(parameter.Type, type, value, $"Parameter '{parameter.Name}' of '{function.Name}' is {parameter.Type}");
             CheckArgumentMarker(argument, value, type, parameter, function);
         }
+    }
+
+    private int[]? LabelledOutOfOrder(FunctionSymbol function, SyntaxNode[] arguments)
+    {
+        if (arguments.Length != function.Parameters.Count || arguments.Length < 2)
+        {
+            return null;
+        }
+
+        var order = new int[arguments.Length];
+        var used = new bool[arguments.Length];
+        bool moved = false;
+        for (int i = 0; i < arguments.Length; i++)
+        {
+            SyntaxToken? label = arguments[i].ChildTokens().FirstOrDefault(t => t.Kind is TokenKind.Name or TokenKind.TypeName);
+            if (label is null || label.IsMissing || arguments[i].ChildToken(TokenKind.Colon) is null || TreeReader.FirstExpression(arguments[i]) is null)
+            {
+                return null;
+            }
+
+            string text = TextOf(label);
+            int index = -1;
+            for (int p = 0; p < function.Parameters.Count; p++)
+            {
+                if (string.Equals(function.Parameters[p].Name, text, StringComparison.Ordinal))
+                {
+                    index = p;
+                }
+            }
+
+            if (index < 0 || used[index])
+            {
+                return null;
+            }
+
+            used[index] = true;
+            order[i] = index;
+            moved |= index != i;
+        }
+
+        return moved ? order : null;
+    }
+
+    private void ReportArgumentsOutOfOrder(FunctionSymbol function, SyntaxNode[] arguments, int[] order, SyntaxNode at)
+    {
+        var edits = new List<TextEdit>();
+        for (int i = 0; i < arguments.Length; i++)
+        {
+            int from = Array.IndexOf(order, i);
+            edits.Add(new TextEdit(Location(arguments[i].Span), TextOf(arguments[from])));
+        }
+
+        bool plain = arguments.All(a => !a.DescendantNodesAndSelf().Any(n => n.Kind is SyntaxKind.CallExpression or SyntaxKind.FunctionExpression));
+        Report(
+            DiagnosticCodes.ArgumentNameMismatch,
+            at.Span,
+            $"The labels match the parameters of '{function.Name}', but in a different order; arguments are written in the order of the parameters ({string.Join(", ", function.Parameters.Select(p => p.Name))}).",
+            function.IsBuiltIn ? null : [Related(function.NameSpan, "the function is declared here")],
+            [new SuggestedFix("Put the arguments in the order of the parameters, each value with its label", edits, isMachineSafe: plain)]);
     }
 
     private void CheckArgumentLabel(SyntaxNode argument, ParameterSymbol parameter, FunctionSymbol function)

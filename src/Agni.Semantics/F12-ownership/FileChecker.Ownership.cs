@@ -64,6 +64,10 @@ internal sealed partial class FileChecker
             frozen.Span,
             $"'frozen' has no effect here: {why} Remove 'frozen'.",
             fixes: [new SuggestedFix("Remove 'frozen'", [new TextEdit(Location(RemovalOf(frozen)), string.Empty)], isMachineSafe: true)]);
+        if (PlaceSymbol(inner) is { Kind: SymbolKind.LetValue } letValue)
+        {
+            _frozenOnLets.Add((_diagnostics[^1], letValue));
+        }
     }
 
     private TextSpan RemovalOf(SyntaxToken token)
@@ -105,6 +109,11 @@ internal sealed partial class FileChecker
         }
 
         if ((isMethodCall || isOwnCall) && _symbols.TryGetValue(inner, out Symbol? called) && called is FunctionSymbol { ChangesOwner: true })
+        {
+            return;
+        }
+
+        if (isMethodCall && _symbols.TryGetValue(inner, out Symbol? shouldBeMut) && shouldBeMut is FunctionSymbol shouldBe && _functionsThatShouldBeMut.Contains(shouldBe))
         {
             return;
         }
