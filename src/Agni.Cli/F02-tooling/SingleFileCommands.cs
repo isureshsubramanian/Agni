@@ -1,0 +1,386 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Agni.Core;
+using Agni.Diagnostics;
+using Agni.Emit;
+using Agni.Semantics;
+using Agni.Syntax;
+
+namespace Agni.Cli;
+
+internal static class SingleFileCommands
+{
+    private static readonly UTF8Encoding Utf8NoMark = new(false);
+
+    public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt";
+
+    public static string? Detail(string name) => name switch
+    {
+        "check" => "Checks one file for errors and writes nothing. Promises are checked from feature F19.",
+        "build" => "Writes name.dll, name.pdb, name.runtimeconfig.json and Agni.Runtime.dll into a bin folder next to the file. Nothing is written when the file has errors.",
+        "run" => "Builds into a temporary folder and runs the program; words after the file go to the program. The exit code is the program's own: 0, the number main gives back, or 70 when Agni stopped the program. Ctrl+C gives 130.",
+        "fmt" => "Rewrites the file in the one standard layout. A file with syntax errors is left as it is.",
+        _ => null,
+    };
+
+    public static IReadOnlyList<string> CheckOperands(string command, IReadOnlyList<string> operands)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(operands);
+        var problems = new List<string>();
+        if (operands.Count == 0)
+        {
+            problems.Add($"'agni {command}' needs an .agni file, as in 'agni {command} hello.agni'.");
+            return problems;
+        }
+
+        if (command != "run" && operands.Count > 1)
+        {
+            problems.Add(string.Create(CultureInfo.InvariantCulture, $"'agni {command}' takes one file, but {operands.Count} were given."));
+        }
+
+        string path = operands[0];
+        if (!path.EndsWith(".agni", StringComparison.Ordinal))
+        {
+            problems.Add($"'{path}' is not an Agni file: Agni files end in .agni.");
+        }
+        else if (!File.Exists(path))
+        {
+            problems.Add($"The file '{path}' was not found.");
+        }
+
+        return problems;
+    }
+
+    public static async Task<int?> TryRunAsync(CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        CommandInfo command = input.Command!;
+        if (!IsBuilt(command.Name) || input.Operands.Count == 0 || Directory.Exists(input.Operands[0]))
+        {
+            return null;
+        }
+
+        IReadOnlyList<string> problems = CheckOperands(command.Name, input.Operands);
+        if (problems.Count > 0)
+        {
+            return await AgniCommandLine.ReportUsageAsync(problems, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        string path = input.Operands[0];
+        byte[] bytes;
+        try
+        {
+            bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return await AgniCommandLine.ReportUsageAsync([$"The file '{path}' could not be read: {exception.Message}"], input.Json, output, error, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        var source = new SourceInput(path, bytes);
+        return command.Name switch
+        {
+            "check" => await CheckAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
+            "build" => await BuildAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
+            "run" => await RunAsync(source, [.. input.Operands.Skip(1)], input.Json, output, error, cancellationToken).ConfigureAwait(false),
+            _ => await FormatAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
+        };
+    }
+
+    private static async Task<int> CheckAsync(SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        SyntaxTree tree = Parser.Parse(new SourceFile(source.Path, source.Text));
+        CheckedFile checkedFile = Checker.Check(tree);
+        Diagnostic[] diagnostics = [.. checkedFile.AllDiagnostics];
+        IReadOnlyList<string> problems = checkedFile.HasErrors ? [] : CodeGenerator.CheckProgram(CoreLowering.Lower(checkedFile));
+        bool failed = HasErrors(diagnostics, problems);
+        int code = failed ? ExitCodes.Failures : ExitCodes.Success;
+        if (json)
+        {
+            await WriteJsonAsync(output, "check", source.Path, failed ? "errors" : "checked", code, diagnostics, problems, _ => { }, cancellationToken)
+                .ConfigureAwait(false);
+            return code;
+        }
+
+        await WriteDiagnosticsAsync(error, diagnostics, problems, cancellationToken).ConfigureAwait(false);
+        await (failed ? error : output).WriteLineAsync(Summary(source.Path, diagnostics, problems).AsMemory(), cancellationToken).ConfigureAwait(false);
+        return code;
+    }
+
+    private static async Task<int> BuildAsync(SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        string folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(source.Path)) ?? ".", "bin");
+        CompileResult result = await CompileAsync(source, folder, cancellationToken).ConfigureAwait(false);
+        if (!result.Succeeded)
+        {
+            return await ReportRefusedAsync("build", source.Path, result, json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        ProgramFiles files = result.Files!;
+        if (json)
+        {
+            await WriteJsonAsync(output, "build", source.Path, "built", ExitCodes.Success, result.Diagnostics, result.Problems, w =>
+            {
+                w.WriteString("outputFolder", folder);
+                w.WriteStartObject("files");
+                w.WriteString("program", files.ProgramPath);
+                w.WriteString("debug", files.PdbPath);
+                w.WriteString("runtimeConfig", files.RuntimeConfigPath);
+                w.WriteString("runtimeLibrary", result.RuntimeLibraryPath);
+                w.WriteEndObject();
+            }, cancellationToken).ConfigureAwait(false);
+            return ExitCodes.Success;
+        }
+
+        await WriteDiagnosticsAsync(error, result.Diagnostics, result.Problems, cancellationToken).ConfigureAwait(false);
+        string shown = Path.GetRelativePath(Environment.CurrentDirectory, files.ProgramPath);
+        await output.WriteLineAsync($"Built {source.Path} into {shown}.".AsMemory(), cancellationToken).ConfigureAwait(false);
+        return ExitCodes.Success;
+    }
+
+    private static async Task<int> RunAsync(
+        SourceInput source,
+        IReadOnlyList<string> arguments,
+        bool json,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "agni-run", Guid.NewGuid().ToString("N"));
+        try
+        {
+            CompileResult result = await CompileAsync(source, folder, cancellationToken).ConfigureAwait(false);
+            if (!result.Succeeded)
+            {
+                return await ReportRefusedAsync("run", source.Path, result, json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
+            string dotnet = DotnetHost.Executable(DotnetHost.Root());
+            if (!json)
+            {
+                await WriteDiagnosticsAsync(error, result.Diagnostics, result.Problems, cancellationToken).ConfigureAwait(false);
+                return await ProgramRunner.RunAsync(dotnet, result.Files!.ProgramPath, arguments, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
+            using var programOutput = new StringWriter(CultureInfo.InvariantCulture);
+            using var programError = new StringWriter(CultureInfo.InvariantCulture);
+            int code = await ProgramRunner.RunAsync(dotnet, result.Files!.ProgramPath, arguments, programOutput, programError, cancellationToken)
+                .ConfigureAwait(false);
+            await WriteJsonAsync(output, "run", source.Path, "ran", code, result.Diagnostics, result.Problems, w =>
+            {
+                w.WriteString("output", programOutput.ToString());
+                w.WriteString("error", programError.ToString());
+            }, cancellationToken).ConfigureAwait(false);
+            return code;
+        }
+        finally
+        {
+            TryDelete(folder);
+        }
+    }
+
+    private static async Task<int> FormatAsync(SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        FormatResult result = Formatter.FormatText(source.Text, source.Path);
+        if (!result.IsFormatted)
+        {
+            if (json)
+            {
+                await WriteFormatJsonAsync(output, source.Path, "not-formatted", false, ExitCodes.Failures, result.Reason, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await error.WriteLineAsync($"{source.Path} was not formatted. {result.Reason}".AsMemory(), cancellationToken).ConfigureAwait(false);
+            }
+
+            return ExitCodes.Failures;
+        }
+
+        bool changed = source.HasByteOrderMark || !string.Equals(result.Text, source.Text, StringComparison.Ordinal);
+        if (changed)
+        {
+            await File.WriteAllTextAsync(source.Path, result.Text, Utf8NoMark, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (json)
+        {
+            await WriteFormatJsonAsync(output, source.Path, changed ? "formatted" : "unchanged", changed, ExitCodes.Success, null, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        else
+        {
+            string message = changed ? $"Formatted {source.Path}." : $"{source.Path} is already in the standard layout.";
+            await output.WriteLineAsync(message.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        return ExitCodes.Success;
+    }
+
+    private static async Task<CompileResult> CompileAsync(SourceInput source, string folder, CancellationToken cancellationToken)
+    {
+        string root = DotnetHost.Root() ?? string.Empty;
+        if (root.Length == 0)
+        {
+            root = Path.GetPathRoot(Environment.CurrentDirectory) ?? ".";
+        }
+
+        return await AgniCompiler.CompileAsync(source.Text, source.Path, folder, TargetProfiles.Default, root, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<int> ReportRefusedAsync(
+        string command,
+        string path,
+        CompileResult result,
+        bool json,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        if (json)
+        {
+            await WriteJsonAsync(output, command, path, "errors", ExitCodes.Failures, result.Diagnostics, result.Problems, _ => { }, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        else
+        {
+            await WriteDiagnosticsAsync(error, result.Diagnostics, result.Problems, cancellationToken).ConfigureAwait(false);
+            await error.WriteLineAsync(Summary(path, result.Diagnostics, result.Problems).AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        return ExitCodes.Failures;
+    }
+
+    private static bool HasErrors(IReadOnlyList<Diagnostic> diagnostics, IReadOnlyList<string> problems) =>
+        problems.Count > 0 || diagnostics.Any(d => d.Severity == Severity.Error);
+
+    private static string Summary(string path, IReadOnlyList<Diagnostic> diagnostics, IReadOnlyList<string> problems)
+    {
+        int errors = diagnostics.Count(d => d.Severity == Severity.Error) + problems.Count;
+        int warnings = diagnostics.Count(d => d.Severity == Severity.Warning);
+        string errorText = errors switch
+        {
+            0 => "no errors",
+            1 => "1 error",
+            _ => string.Create(CultureInfo.InvariantCulture, $"{errors} errors"),
+        };
+        string warningText = warnings switch
+        {
+            0 => string.Empty,
+            1 => ", 1 warning",
+            _ => string.Create(CultureInfo.InvariantCulture, $", {warnings} warnings"),
+        };
+        return $"{path}: {errorText}{warningText}.";
+    }
+
+    private static async Task WriteDiagnosticsAsync(
+        TextWriter writer,
+        IReadOnlyList<Diagnostic> diagnostics,
+        IReadOnlyList<string> problems,
+        CancellationToken cancellationToken)
+    {
+        if (diagnostics.Count > 0)
+        {
+            await writer.WriteAsync(DiagnosticText.Format(diagnostics).AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        foreach (string problem in problems)
+        {
+            await writer.WriteLineAsync(("error: " + problem).AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task WriteJsonAsync(
+        TextWriter output,
+        string command,
+        string path,
+        string status,
+        int exitCode,
+        IReadOnlyList<Diagnostic> diagnostics,
+        IReadOnlyList<string> problems,
+        Action<Utf8JsonWriter> extra,
+        CancellationToken cancellationToken)
+    {
+        string json = AgniCommandLine.Json(command, w =>
+        {
+            w.WriteBoolean("ok", exitCode == ExitCodes.Success);
+            w.WriteString("status", status);
+            w.WriteString("file", path);
+            w.WriteNumber("exitCode", exitCode);
+            extra(w);
+            w.WriteNumber("formatVersion", DiagnosticJson.FormatVersion);
+            w.WriteStartArray("diagnostics");
+            foreach (Diagnostic diagnostic in diagnostics)
+            {
+                DiagnosticJson.WriteDiagnostic(w, diagnostic);
+            }
+
+            w.WriteEndArray();
+            w.WriteStartArray("problems");
+            foreach (string problem in problems)
+            {
+                w.WriteStringValue(problem);
+            }
+
+            w.WriteEndArray();
+        });
+        await output.WriteLineAsync(json.AsMemory(), cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task WriteFormatJsonAsync(
+        TextWriter output,
+        string path,
+        string status,
+        bool changed,
+        int exitCode,
+        string? reason,
+        CancellationToken cancellationToken)
+    {
+        string json = AgniCommandLine.Json("fmt", w =>
+        {
+            w.WriteBoolean("ok", exitCode == ExitCodes.Success);
+            w.WriteString("status", status);
+            w.WriteString("file", path);
+            w.WriteBoolean("changed", changed);
+            w.WriteNumber("exitCode", exitCode);
+            if (reason is not null)
+            {
+                w.WriteString("reason", reason);
+            }
+        });
+        await output.WriteLineAsync(json.AsMemory(), cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void TryDelete(string folder)
+    {
+        try
+        {
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+    }
+
+    private sealed class SourceInput
+    {
+        public SourceInput(string path, byte[] bytes)
+        {
+            Path = path;
+            HasByteOrderMark = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+            Text = Utf8NoMark.GetString(bytes, HasByteOrderMark ? 3 : 0, bytes.Length - (HasByteOrderMark ? 3 : 0));
+        }
+
+        public string Path { get; }
+
+        public string Text { get; }
+
+        public bool HasByteOrderMark { get; }
+    }
+}

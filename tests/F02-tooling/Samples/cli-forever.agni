@@ -1,0 +1,10 @@
+// Prints one line, then loops until it is stopped from outside.
+// expect: started
+
+fn main() {
+    print("started")
+    var turns = 0
+    while true {
+        turns = turns + 0
+    }
+}

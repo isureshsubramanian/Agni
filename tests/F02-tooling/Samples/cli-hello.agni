@@ -1,0 +1,16 @@
+// Prints a greeting and a small sum, then ends normally.
+// expect: hello from agni
+// expect: total 10
+
+fn total(limit: Int) -> Int {
+    var sum = 0
+    for n in 0..limit {
+        sum += n
+    }
+    return sum
+}
+
+fn main() {
+    print("hello from agni")
+    print("total {total(5)}")
+}

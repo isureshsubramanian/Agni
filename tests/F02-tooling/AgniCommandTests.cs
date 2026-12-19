@@ -28,7 +28,8 @@ internal static class AgniCommandTests
         }
 
         Check.Contains("Exit codes: 0 success, 1 the command ran and found failures, 2 usage error", output);
-        Check.Contains("provisional", output);
+        Check.Contains("3 the command is not built yet, 130 stopped with Ctrl+C", output);
+        Check.Contains("70 means Agni stopped the program", output);
     }
 
     [Test]
@@ -154,7 +155,7 @@ internal static class AgniCommandTests
             ["test", "--feature", "F14", "--changed", "--json"],
             ["verify", "--bounded", "8"],
             ["spec", "--second-opinion"],
-            ["run", "hello.agni"],
+            ["run"],
             ["spec", "pricing.agni"],
             ["add", "pricing"],
         ];

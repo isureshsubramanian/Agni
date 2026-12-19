@@ -62,7 +62,17 @@ public static class AgniCommandLine
         CancellationToken cancellationToken)
     {
         CommandInfo command = input.Command!;
+        int? handled = await SingleFileCommands.TryRunAsync(input, output, error, cancellationToken).ConfigureAwait(false);
+        if (handled is int code)
+        {
+            return code;
+        }
+
         string message = $"'agni {command.Name}' is not built yet. It arrives with feature {command.Feature}.";
+        if (SingleFileCommands.IsBuilt(command.Name))
+        {
+            message += $" Today it works on one file, as in 'agni {command.Name} hello.agni'.";
+        }
         if (input.Json)
         {
             string json = Json(command.Name, w =>
@@ -104,7 +114,7 @@ public static class AgniCommandLine
         return ExitCodes.Success;
     }
 
-    private static async Task<int> ReportUsageAsync(
+    internal static async Task<int> ReportUsageAsync(
         IReadOnlyList<string> problems,
         bool asJson,
         TextWriter output,
@@ -139,7 +149,7 @@ public static class AgniCommandLine
         return ExitCodes.Usage;
     }
 
-    private static string Json(string? command, Action<Utf8JsonWriter> fields)
+    internal static string Json(string? command, Action<Utf8JsonWriter> fields)
     {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
@@ -202,7 +212,14 @@ public static class AgniCommandLine
 
         text.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  {CommandCatalog.Json.Name,-18} {CommandCatalog.Json.Description}");
         text.AppendLine();
-        text.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"Status: not built yet; it arrives with feature {command.Feature}.");
+        text.AppendLine(SingleFileCommands.IsBuilt(command.Name)
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Status: works on one .agni file; the rest arrives with feature {command.Feature}.")
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Status: not built yet; it arrives with feature {command.Feature}."));
+        string? detail = SingleFileCommands.Detail(command.Name);
+        if (detail is not null)
+        {
+            text.AppendLine(detail);
+        }
         text.AppendLine();
         text.Append(ExitCodeHelp);
         return text.ToString().TrimEnd();
@@ -210,6 +227,7 @@ public static class AgniCommandLine
 
     private const string ExitCodeHelp = """
         Exit codes: 0 success, 1 the command ran and found failures, 2 usage error,
-        3 the command is not built yet (provisional: the owner has decided only 0, 1 and 2).
+        3 the command is not built yet, 130 stopped with Ctrl+C.
+        'agni run' ends with the program's own exit code; 70 means Agni stopped the program.
         """;
 }

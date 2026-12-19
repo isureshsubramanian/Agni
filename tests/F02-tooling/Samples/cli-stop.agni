@@ -1,0 +1,8 @@
+// A whole-number division by zero stops the program with exit code 70 (D-110).
+// expect: before
+
+fn main() {
+    print("before")
+    let zero = 0
+    print("{7 / zero}")
+}
