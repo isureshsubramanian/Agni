@@ -95,7 +95,7 @@ public static class AutoProver
             Formula.And(below, Formula.And(above, Formula.And(positive, negative))));
     }
 
-    private static HashSet<string> Taken(Formula goal, IReadOnlyList<Formula> assumptions)
+    internal static HashSet<string> Taken(Formula goal, IReadOnlyList<Formula> assumptions)
     {
         var taken = new HashSet<string>(StringComparer.Ordinal);
         foreach (Formula formula in assumptions.Prepend(goal))
@@ -158,7 +158,7 @@ public static class AutoProver
         return [.. chosen];
     }
 
-    private static List<(Term Dividend, BigInteger Divisor)> Divisions(Formula goal, IReadOnlyList<Formula> assumptions)
+    internal static List<(Term Dividend, BigInteger Divisor)> Divisions(Formula goal, IReadOnlyList<Formula> assumptions)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var found = new List<(Term, BigInteger)>();
@@ -414,7 +414,7 @@ internal sealed partial class Refuter
 
         if (branch.Choices.Count == 0)
         {
-            if (NonLinear(branch) is int proved)
+            if ((NonLinear(branch) ?? LevelTwo(branch)) is int proved)
             {
                 closed = proved;
                 return true;

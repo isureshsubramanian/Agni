@@ -2,4 +2,8 @@
   <PropertyGroup>
     <RootNamespace>Agni.Prover</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Agni.Algebra/Agni.Algebra.csproj" />
+    <ProjectReference Include="../Agni.Kernel/Agni.Kernel.csproj" />
+  </ItemGroup>
 </Project>
