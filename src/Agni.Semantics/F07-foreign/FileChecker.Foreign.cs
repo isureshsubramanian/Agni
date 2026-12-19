@@ -203,7 +203,7 @@ internal sealed partial class FileChecker
         {
             type = TreeReader.Has(typeReference, TokenKind.Question)
                 ? ReportAbsentParameter(typeReference)
-                : ResolveType(typeReference);
+                : ResolveValueSlotType(typeReference, "A binding's parameter");
         }
 
         var symbol = new ParameterSymbol(name, type, ParameterMarker.None, parameter, nameToken?.Span ?? parameter.Span);

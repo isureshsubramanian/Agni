@@ -714,6 +714,14 @@ internal sealed partial class FileChecker
 
         if (branches.Count == 0)
         {
+            if (IfAlwaysLeaves(ifExpression))
+            {
+                Report(
+                    DiagnosticCodes.NoValueToUse,
+                    ifExpression.FirstToken.Span,
+                    "This 'if' is used as a value, but it never gives one: every block leaves with 'return', 'break' or 'continue' first. Write the 'if' as a statement on a line of its own.");
+            }
+
             return AgniType.Error;
         }
 
@@ -728,6 +736,16 @@ internal sealed partial class FileChecker
             if (type.IsError || type == result)
             {
                 continue;
+            }
+
+            if (result == AgniType.Byte && type == AgniType.IntType && value is not null && TryTakeByteLiteral(value))
+            {
+                if (TypeOfRecorded(value) == AgniType.Byte)
+                {
+                    continue;
+                }
+
+                return AgniType.Error;
             }
 
             SyntaxNode at = value ?? ifExpression;
@@ -754,7 +772,13 @@ internal sealed partial class FileChecker
         if (statements.Length > 0)
         {
             SyntaxNode last = statements[^1];
-            if (last.Kind == SyntaxKind.ExpressionStatement && TreeReader.FirstExpression(last) is { } value)
+            if (last.Kind == SyntaxKind.ExpressionStatement && TreeReader.FirstExpression(last) is { Kind: SyntaxKind.IfExpression } inner
+                && IfAlwaysLeaves(inner))
+            {
+                CheckIfStatement(inner);
+                result = (null, null);
+            }
+            else if (last.Kind == SyntaxKind.ExpressionStatement && TreeReader.FirstExpression(last) is { } value)
             {
                 result = TreeReader.IsAlreadyReported(value) ? (AgniType.Error, value) : (CheckValueOrNothing(value), value);
             }

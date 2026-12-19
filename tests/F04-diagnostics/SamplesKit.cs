@@ -64,6 +64,7 @@ internal static class SamplesKit
         ["AGNI2021"] = (2, 9, "_"),
         ["AGNI2022"] = (2, 13, "print(\"a\")"),
         ["AGNI2023"] = (2, 5, "let _ ="),
+        ["AGNI2024"] = (1, 26, "Nothing"),
         ["AGNI1170"] = (1, 9, "\"System.{Math}\""),
         ["AGNI1171"] = (2, 5, "let limit = 10"),
         ["AGNI1172"] = (2, 35, "{ return a }"),

@@ -350,6 +350,14 @@ public static class DiagnosticCodes
         + "result, so there is nothing to throw away, and writing 'let _ = ' in front suggests it was thought to "
         + "give one. Call such a function on a line of its own; the fix removes 'let _ = '.");
 
+    public static readonly DiagnosticCodeInfo NothingIsNotAValueType = new(
+        "AGNI2024",
+        "'Nothing' is not the type of a value",
+        "'Nothing' means 'there is no answer', so no value ever has this type. A parameter, a 'let' value or a "
+        + "'var' variable therefore cannot be declared as Nothing. A function that gives nothing back simply has no "
+        + "'-> Type'. 'Nothing' is written only inside Result<Nothing, E>, for an action that can fail but has no "
+        + "answer when it works. Give the value a real type such as Int or Text, or remove it.");
+
     public static readonly DiagnosticCodeInfo ForeignTypeNotFound = new(
         "AGNI2200",
         ".NET type not found",
@@ -467,6 +475,7 @@ public static class DiagnosticCodes
         UnderscoreNotAName,
         NoValueToUse,
         NothingToIgnore,
+        NothingIsNotAValueType,
         ForeignTypeNotFound,
         ForeignMemberNotFound,
         ForeignNoMatchingOverload,

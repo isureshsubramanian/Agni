@@ -98,7 +98,8 @@ internal sealed partial class FileChecker
                     return true;
                 }
 
-                return expression.Kind == SyntaxKind.IfExpression && IfAlwaysReturns(expression);
+                SyntaxNode inner = TreeReader.Unwrap(expression);
+                return inner.Kind == SyntaxKind.IfExpression && IfAlwaysReturns(inner);
             default:
                 return false;
         }
@@ -120,6 +121,21 @@ internal sealed partial class FileChecker
         }
 
         return true;
+    }
+
+    private static bool IfAlwaysLeaves(SyntaxNode ifExpression) =>
+        ifExpression.ChildNode(SyntaxKind.ElseClause) is not null && BranchBlocks(ifExpression).All(BlockAlwaysLeaves);
+
+    private static bool BlockAlwaysLeaves(SyntaxNode block)
+    {
+        if (block.Kind != SyntaxKind.Block || TreeReader.LastStatement(block) is not { } last)
+        {
+            return false;
+        }
+
+        return last.Kind is SyntaxKind.ReturnStatement or SyntaxKind.BreakStatement or SyntaxKind.ContinueStatement
+            || (last.Kind == SyntaxKind.ExpressionStatement && TreeReader.FirstExpression(last) is { Kind: SyntaxKind.IfExpression } inner
+                && IfAlwaysLeaves(inner));
     }
 
     private static IEnumerable<SyntaxNode> BranchBlocks(SyntaxNode ifExpression)
@@ -270,22 +286,36 @@ internal sealed partial class FileChecker
         }
 
         SyntaxToken? nameToken = TreeReader.NameToken(statement);
-        AgniType? declared = statement.ChildNode(SyntaxKind.TypeAnnotation)?.ChildNode(SyntaxKind.TypeReference) is { } typeReference
-            ? ResolveType(typeReference)
-            : null;
+        SyntaxNode? typeReference = statement.ChildNode(SyntaxKind.TypeAnnotation)?.ChildNode(SyntaxKind.TypeReference);
+        AgniType? declared = typeReference is null ? null : ResolveType(typeReference);
+        bool nothingDeclared = false;
+        if (typeReference is not null && declared == AgniType.Nothing)
+        {
+            ReportNothingAsValueType(typeReference, kind == SymbolKind.LetValue ? "A 'let' value" : "A 'var' variable");
+            declared = AgniType.Error;
+            nothingDeclared = true;
+        }
+
         SyntaxNode? value = TreeReader.FirstExpression(statement);
         bool ignored = kind == SymbolKind.LetValue && (nameToken is null || nameToken.IsMissing)
             && TreeReader.FirstTokenOf(statement, TokenKind.Underscore) is not null;
         bool broken = _broken.Contains(statement);
+        if (ignored && !broken && !nothingDeclared && value is { Kind: SyntaxKind.IfExpression } && IfAlwaysLeaves(value))
+        {
+            CheckIfStatement(value);
+            ReportNothingIgnored(statement, value);
+            return;
+        }
+
         AgniType valueType = value is null ? AgniType.Error
             : broken ? CheckBrokenValue(value)
-            : ignored ? CheckValueOrNothing(value) : CheckValue(value);
+            : ignored || nothingDeclared ? CheckValueOrNothing(value) : CheckValue(value);
         if (broken)
         {
             declared = AgniType.Error;
         }
 
-        if (ignored && value is not null && valueType.Kind == TypeKind.Nothing)
+        if (ignored && value is not null && valueType.Kind == TypeKind.Nothing && !nothingDeclared)
         {
             ReportNothingIgnored(statement, value);
             return;

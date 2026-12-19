@@ -234,7 +234,9 @@ internal sealed partial class FileChecker
             TokenKind.OwnedKeyword => ParameterMarker.Owned,
             _ => ParameterMarker.None,
         };
-        AgniType type = parameter.ChildNode(SyntaxKind.TypeReference) is { } typeReference ? ResolveType(typeReference) : AgniType.Error;
+        AgniType type = parameter.ChildNode(SyntaxKind.TypeReference) is { } typeReference
+            ? ResolveValueSlotType(typeReference, "A parameter")
+            : AgniType.Error;
         string name = nameToken is null || nameToken.IsMissing ? string.Empty : TextOf(nameToken);
         if (nameToken is not null)
         {
@@ -348,6 +350,24 @@ internal sealed partial class FileChecker
         Report(DiagnosticCodes.UnknownType, nameToken.Span, message, fixes: fix is null ? null : [fix]);
         return AgniType.Error;
     }
+
+    private AgniType ResolveValueSlotType(SyntaxNode typeReference, string what)
+    {
+        AgniType type = ResolveType(typeReference);
+        if (type.Kind != TypeKind.Nothing)
+        {
+            return type;
+        }
+
+        ReportNothingAsValueType(typeReference, what);
+        return AgniType.Error;
+    }
+
+    private void ReportNothingAsValueType(SyntaxNode typeReference, string what) =>
+        Report(
+            DiagnosticCodes.NothingIsNotAValueType,
+            typeReference.Span,
+            $"{what} cannot have the type Nothing, because no value ever has this type. Give it a real type such as Int or Text, or remove it.");
 
     private string TextOf(SyntaxElement element) => _tree.TextOf(element);
 

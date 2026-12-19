@@ -360,6 +360,7 @@ as written, so write a clear one: `assert whole > 0`.
 | `AGNI2018` | `-> Nothing` written | remove it |
 | `AGNI2022` | using the result of something that gives nothing | call it on its own line |
 | `AGNI2023` | `let _ = ` in front of something that gives nothing | remove `let _ = ` |
+| `AGNI2024` | a parameter, `let` or `var` declared as `Nothing` | give it a real type, or remove it |
 | `AGNI1109` | too many operators in a row, `-`/`not` in a row, or `else if` branches (about 100 levels) | split the sum or chain into named `let` parts |
 | `AGNI1104` | `x++`, `x--`, `&&`, `\|\|` | `x += 1`, `x -= 1`, `and`, `or` |
 | `AGNI1102` | `result`, `value`, `old`, `true` or `false` used as a name | choose another name |
