@@ -70,20 +70,25 @@ internal static class ExampleCommand
         string[] unknown = [.. answers.Keys.Where(id => !known.ContainsKey(id)).Order(StringComparer.Ordinal)];
         if (unknown.Length > 0)
         {
-            if (unknown.Any(id => known.Keys.Any(k => id == k[..k.LastIndexOf('-')] || (id.LastIndexOf('-') > 0 && id[..id.LastIndexOf('-')] == k[..k.LastIndexOf('-')]))))
+            string[] changed = [.. unknown.Where(id => known.Keys.Any(k => id == k[..k.LastIndexOf('-')] || (id.LastIndexOf('-') > 0 && id[..id.LastIndexOf('-')] == k[..k.LastIndexOf('-')])))];
+            if (changed.Length > 0)
             {
-                const string Changed = "The example case changed. Run --examples again before answering.";
+                string message = (changed.Length == 1 ? $"The example case changed since it was shown: {changed[0]} is no longer offered" : $"The example cases changed since they were shown: {string.Join(", ", changed)} are no longer offered")
+                    + (changed.Any(id => known.Keys.Any(k => id == k[..k.LastIndexOf('-')])) ? " (an id also needs its four-character fingerprint, as in " + known.Keys.First() + ")" : string.Empty)
+                    + $", so no answer was used. Run --examples again ('agni contracts {source.Path} --examples') and answer with the new ids.";
+                var diagnostic = new Diagnostic(DiagnosticCodes.ExampleChanged.Code, Severity.Error, message,
+                    new SourceLocation(new SourceFile(source.Path, source.Text), new TextSpan(0, 0)));
                 if (input.Json)
                 {
-                    await SingleFileCommands.WriteJsonAsync(output, "contracts", source.Path, "errors", ExitCodes.Failures, diagnostics, [Changed], static w =>
+                    await SingleFileCommands.WriteJsonAsync(output, "contracts", source.Path, "errors", ExitCodes.Failures, [.. diagnostics, diagnostic], [], w =>
                     {
                         w.WriteBoolean("examples", true);
-                        w.WriteString("message", Changed);
+                        w.WriteString("message", message);
                     }, cancellationToken).ConfigureAwait(false);
                 }
                 else
                 {
-                    await error.WriteLineAsync(Changed.AsMemory(), cancellationToken).ConfigureAwait(false);
+                    await SingleFileCommands.WriteDiagnosticsAsync(error, [.. diagnostics, diagnostic], [], cancellationToken).ConfigureAwait(false);
                 }
 
                 return ExitCodes.Failures;

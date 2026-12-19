@@ -4,6 +4,12 @@ namespace Agni.Semantics;
 
 internal sealed partial class FileChecker
 {
+    private readonly Dictionary<Symbol, SyntaxNode> _rangeVars = new(ReferenceEqualityComparer.Instance);
+
+    internal IReadOnlySet<SyntaxNode> PlainVars { get; init; } = new HashSet<SyntaxNode>();
+
+    internal HashSet<SyntaxNode> RangeVarsNotKept { get; } = new(ReferenceEqualityComparer.Instance);
+
     private static bool RangeFits(AgniType wanted, AgniType given) =>
         given == wanted
         || (given.Kind == TypeKind.Range
@@ -11,6 +17,8 @@ internal sealed partial class FileChecker
 
     private static AgniType? ExpectedCoversAll(AgniType? expected, IEnumerable<AgniType> types) =>
         expected is { IsError: false } wanted && types.Where(t => !t.IsError).All(t => RangeFits(wanted, t)) ? wanted : null;
+
+    private readonly HashSet<SyntaxNode> _softLiterals = new(ReferenceEqualityComparer.Instance);
 
     private static AgniType? PlainJoin(IEnumerable<AgniType> types)
     {
@@ -20,51 +28,43 @@ internal sealed partial class FileChecker
             return null;
         }
 
-        AgniType plain = seen[0].Plain;
-        return seen.Contains(plain) && seen.All(t => t.Plain == plain) ? plain : null;
+        AgniType plain = DeepPlain(seen[0]);
+        return seen.All(t => DeepPlain(t) == plain) ? plain : null;
     }
 
-    private AgniType VarTypeFromRange(SyntaxNode statement, string name, AgniType valueType)
+    private static AgniType DeepPlain(AgniType type) => type.Kind switch
     {
-        if (valueType.Kind != TypeKind.Range || _currentBlock is not { } block)
+        TypeKind.Range => type.Plain,
+        TypeKind.List when type.Element is { } item => CollectionTypes.ListOf(DeepPlain(item)),
+        TypeKind.Set when type.Element is { } item => CollectionTypes.SetOf(DeepPlain(item)),
+        TypeKind.Map when type.Key is { } key && type.Element is { } item => CollectionTypes.MapOf(DeepPlain(key), DeepPlain(item)),
+        TypeKind.Option when type.Element is { } item => BuiltInTypes.OptionOf(DeepPlain(item)),
+        TypeKind.Result when type.Element is { } item && type.Failure is { } failure => BuiltInTypes.ResultOf(DeepPlain(item), DeepPlain(failure)),
+        _ => type,
+    };
+
+    private static bool HoldsRange(AgniType type) => type.Kind != TypeKind.Range && DeepPlain(type) != type;
+
+    private static bool WidensTo(AgniType joined, AgniType type) =>
+        type != joined && type.Kind != TypeKind.Range && !type.IsError && DeepPlain(type) == joined;
+
+    private static AgniType? JoinHint(AgniType? type) => type is { Kind: TypeKind.Range } ? type.Plain : type;
+
+    private void MarkSoftLiteral(SyntaxNode? value, AgniType? hint)
+    {
+        if (value is not null && hint is not null && HoldsRange(hint)
+            && TreeReader.Unwrap(value) is { Kind: SyntaxKind.ListExpression or SyntaxKind.MapExpression } literal)
         {
-            return valueType;
+            _softLiterals.Add(literal);
         }
-
-        foreach (SyntaxNode assignment in block.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.AssignmentStatement && n.Span.Start >= statement.Span.End))
-        {
-            if (assignment.ChildNodes().FirstOrDefault() is not { } target
-                || TreeReader.Unwrap(target) is not { Kind: SyntaxKind.NameExpression } place
-                || !string.Equals(TextOf(place), name, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            bool compound = !assignment.ChildTokens().Any(t => t.Kind == TokenKind.Equal);
-            SyntaxNode? value = assignment.ChildNodes().Skip(1).FirstOrDefault(n => TreeReader.IsExpression(n.Kind));
-            if (compound || value is null || KnownValueType(value) is not { } known || !RangeFits(valueType, known))
-            {
-                return valueType.Plain;
-            }
-        }
-
-        return valueType;
     }
 
-    private AgniType? KnownValueType(SyntaxNode value)
+    private void MarkSoftTail(SyntaxNode body, AgniType? hint)
     {
-        value = TreeReader.Unwrap(value);
-        if (value.Kind == SyntaxKind.NameExpression)
+        SyntaxNode? last = body.Kind == SyntaxKind.Block ? TreeReader.Statements(body).LastOrDefault() : body;
+        if (last is { Kind: SyntaxKind.ExpressionStatement })
         {
-            return _scope.Lookup(TextOf(value)) is { } symbol and not FunctionSymbol ? symbol.Type : null;
+            MarkSoftLiteral(TreeReader.FirstExpression(last), hint);
         }
-
-        if (value.Kind == SyntaxKind.CallExpression && TreeReader.Unwrap(new CallSyntax(value).Callee) is { Kind: SyntaxKind.NameExpression } callee
-            && _scope.Lookup(TextOf(callee)) is FunctionSymbol { IsGeneric: false } function)
-        {
-            return function.ReturnType;
-        }
-
-        return null;
     }
 }

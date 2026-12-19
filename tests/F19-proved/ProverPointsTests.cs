@@ -71,7 +71,7 @@ internal static class ProverPointsTests
     {
         await Task.Yield();
         VerificationReport report = Verify(
-            "type Never = Int where value > 0 and value < 0\n\n"
+            "fn nothing(n: Int) -> Bool {\n    return n > 0 and n < 0\n}\n\ntype Never = Int where nothing(value)\n\n"
             + "choice Pick {\n    Gone(n: Never)\n    Here(m: Int)\n}\n\n"
             + "fn which(p: Pick) -> Int\n    ensures result == 1\n{\n    return 2\n}\n\n"
             + "fn made(m: Int) -> Int\n    ensures result == 1\n{\n    let p = Here(m: m)\n    return 2\n}\n",

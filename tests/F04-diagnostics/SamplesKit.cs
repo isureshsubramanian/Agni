@@ -139,6 +139,7 @@ internal static class SamplesKit
         ["AGNI3009"] = (1, 24, "share(value)"),
         ["AGNI3008"] = (1, 27, "/"),
         ["AGNI3007"] = (1, 6, "Small"),
+        ["AGNI3010"] = (1, 26, "value > 5 and value < 3"),
         ["AGNI3040"] = (4, 5, "ensures result >= -1"),
         ["AGNI3041"] = (4, 5, "requires items >= 0"),
         ["AGNI3042"] = (2, 4, "with_tip"),
@@ -146,6 +147,7 @@ internal static class SamplesKit
         ["AGNI3044"] = (3, 5, "fn Min(a: Int, b: Int) -> Int"),
         ["AGNI3046"] = (1, 1, ""),
         ["AGNI3080"] = (6, 8, "tax_cents"),
+        ["AGNI3081"] = (1, 1, ""),
         ["AGNI3100"] = (2, 4, "withdraw"),
         ["AGNI3101"] = (1, 1, ""),
         ["AGNI3102"] = (1, 1, ""),
@@ -178,7 +180,10 @@ internal static class SamplesKit
             await kit.WriteAsync(Path.GetFileName(baseline), approved, cancellationToken).ConfigureAwait(false);
         }
 
-        return await kit.AgniAsync(cancellationToken, (sampleName.StartsWith("AGNI3102", StringComparison.Ordinal) || sampleName.StartsWith("AGNI3103", StringComparison.Ordinal)) ? ["contracts", sampleName, "--approve", .. options] : ["check", sampleName, .. options]).ConfigureAwait(false);
+        string[] arguments = sampleName.StartsWith("AGNI3081", StringComparison.Ordinal) ? ["contracts", sampleName, "--answer", "add-1-0000=yes", .. options]
+            : (sampleName.StartsWith("AGNI3102", StringComparison.Ordinal) || sampleName.StartsWith("AGNI3103", StringComparison.Ordinal)) ? ["contracts", sampleName, "--approve", .. options]
+            : ["check", sampleName, .. options];
+        return await kit.AgniAsync(cancellationToken, arguments).ConfigureAwait(false);
     }
 
     public static async Task<string> ReadSampleAsync(string sampleName, CancellationToken cancellationToken) =>

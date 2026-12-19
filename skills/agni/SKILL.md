@@ -696,7 +696,10 @@ fn total_cents(quantity: Quantity, unit_cents: Int) -> Int {
   program runs (`AGNI3004`); one that fits needs no check. Rules must not overflow or divide by zero. Put guards first: `value != 0 and 10 / value > 1`.
   A rule must always finish without stopping: it may not index or slice (use `.get(i)`), call
   `.unwrap()` or `.round()`, or use `forall` / `exists`. A rule that could stop is refused
-  with one `AGNI3008` error that lists every reason.
+  with one `AGNI3008` error that lists every reason. A rule that no value can meet, such as
+  `value > 5 and value < 3`, `value != value` or `type Big = Small where value > 20` when
+  `Small` stops at 9, is refused (`AGNI3010`): correct the rule. Rules whose answer cannot be
+  worked out before running (calls, `Float`, `Text`, harder arithmetic) are accepted.
   Helpers must be simple and crash-free: avoid loops, recursion, indexing, unwrap, assertions
   and failing promises. Unsafe helper calls are refused (`AGNI3009`). `agni verify` looks inside
   a helper a rule calls, so `type Pct = Int where small(value)` gives the prover what `small`
@@ -719,11 +722,16 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
   (`AGNI3001`): bind it with `Int`.
 - `Quantity(5)` is not written (`AGNI3002`); `from` is the only function of a range type
   (`AGNI3003`).
-- With no written type, values that mix a range type and its plain type give the plain type:
-  `let xs = [q, n]` is a `List<Int>`, `["a": q, "b": n]` a `Map<Text, Int>`, `if c { q } else { n }`
-  and a `match` with such arms give an `Int`, and `var x = q` later given a plain number (or
-  changed with `+=`) holds an `Int`. A range value alone keeps its type (`let x = q` is a
-  `Quantity`); write the range type to keep the rule: `let xs: List<Quantity> = [q, n]`.
+- With no written type, values that mix a range type with its plain type, or with another range
+  type over the same plain type, give the plain type: `let xs = [q, n]` is a `List<Int>`, and so
+  is `[q, s]` with `s: SmallQty`; `["a": q, "b": n]` is a `Map<Text, Int>`, `if c { q } else { n }`
+  and a `match` with such arms give an `Int`. Nested lists and maps that mix them do the same:
+  `[[q], [n]]` is a `List<List<Int>>` and `["a": [q], "b": [n]]` a `Map<Text, List<Int>>`.
+  `var x = q` keeps `Quantity` only when every value later given to `x` is a `Quantity` (for
+  example `x = qs[0]` where `qs` is a `List<Quantity>`); given a plain number (`x = n`, `x = 0`)
+  or changed with `+=`, it holds an `Int`. A range value alone keeps its type (`let x = q` is a
+  `Quantity`, `[q, q]` a `List<Quantity>`); write the range type to keep the rule:
+  `let xs: List<Quantity> = [q, n]`.
 - `List<Quantity>` and `List<Int>` are different types; so are `Quantity?` and `Int?`. A `mut`
   argument must have exactly the parameter's type.
 - A range over a range, `type SmallQty = Quantity where value <= 10`, must meet both rules (the
@@ -890,7 +898,9 @@ above it, such as `// Works out the total price in cents.` Without it the file i
 price = 250 gives 750: correct?`. Copy the full `name-N-hhhh` ID, including its four lowercase hexadecimal fingerprint characters. The person answers with `--answer total-1-a3f9=yes,total-2-b421=no`. A
 yes is saved at the end of the file as an ordinary test named `<function> approved example <n>`,
 so `agni test` repeats it. A no is flagged with the case shown: the promise allows a result the
-person says is wrong. An approved example that no longer holds is reported as `FAILING`, and
+person says is wrong. An answer whose id no longer matches a shown example, because the code or
+the promise changed since the examples were shown, is refused with `AGNI3081` (status `errors`)
+and nothing is saved: run `--examples` again and let the person answer the new ids. An approved example that no longer holds is reported as `FAILING`, and
 `agni test` fails it. Answering is a person's job, like approving: never run `--answer` yourself,
 and never edit or delete an approved example; make the code give the approved result again.
 
@@ -965,6 +975,8 @@ and never edit or delete an approved example; make the code give the approved re
 | `AGNI3001` | a `foreign` line that gives back a range type | bind it with the plain type |
 | `AGNI3002` | `Quantity(5)` on a range type | give the plain value, or `Quantity.from(5)` |
 | `AGNI3003` | a function of a range type other than `from` | `Quantity.from(n)` |
+| `AGNI3010` | a range rule that no value meets, such as `value > 5 and value < 3` | correct the rule |
+| `AGNI3081` | an `--answer` id for an example that changed since it was shown | run `--examples` again; a person answers the new ids |
 | `AGNI3140` | `forall` or `exists` outside a promise | write a loop, or move it into a promise |
 | `AGNI3141` | `forall` or `exists` over something that is not a list, a set or a range | go through a range `0..n` or a list |
 | `AGNI3142` | a second `decreases` line on one loop or function | keep one |

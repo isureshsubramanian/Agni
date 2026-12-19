@@ -44,6 +44,13 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        AgniType? soft = null;
+        if (_softLiterals.Remove(list) && expected is { Kind: TypeKind.List, Element: { } softElement })
+        {
+            soft = softElement;
+            expected = null;
+        }
+
         if (expected is not null && expected.Kind != TypeKind.List)
         {
             if (expected.Kind == TypeKind.Option && expected.Element is { Kind: TypeKind.List } inner)
@@ -68,7 +75,13 @@ internal sealed partial class FileChecker
         bool broken = false;
         foreach (SyntaxNode item in element is null ? items.OrderBy(NeedsCollectionContext).ToArray() : items)
         {
-            AgniType type = CheckValue(item, inferred ? element?.Plain : element);
+            AgniType? hint = inferred ? JoinHint(element ?? soft) : element;
+            if (inferred)
+            {
+                MarkSoftLiteral(item, hint);
+            }
+
+            AgniType type = CheckValue(item, hint);
             if (type.IsError)
             {
                 broken = true;
@@ -96,7 +109,7 @@ internal sealed partial class FileChecker
             element = PlainJoin(later.Select(l => l.Type).Append(element)) ?? element;
             foreach ((SyntaxNode item, AgniType type) in later)
             {
-                broken |= !ExpectType(element, type, item, $"This list holds {element} items");
+                broken |= !WidensTo(element, type) && !ExpectType(element, type, item, $"This list holds {element} items");
             }
         }
 
@@ -136,6 +149,15 @@ internal sealed partial class FileChecker
         if (expected is { Kind: TypeKind.Option, Element.Kind: TypeKind.Map })
         {
             expected = expected.Element;
+        }
+
+        AgniType? softKey = null;
+        AgniType? softValue = null;
+        if (_softLiterals.Remove(map) && entries.Length > 0 && expected is { Kind: TypeKind.Map } softMap)
+        {
+            softKey = softMap.Key;
+            softValue = softMap.Element;
+            expected = null;
         }
 
         if (entries.Length == 0)
@@ -194,8 +216,8 @@ internal sealed partial class FileChecker
                 continue;
             }
 
-            broken |= !CheckEntryPart(parts[0], ref key, "keys", laterKeys);
-            broken |= !CheckEntryPart(parts[1], ref value, "values", laterValues);
+            broken |= !CheckEntryPart(parts[0], ref key, "keys", laterKeys, softKey);
+            broken |= !CheckEntryPart(parts[1], ref value, "values", laterValues, softValue);
         }
 
         broken |= !JoinEntryParts(ref key, "keys", laterKeys);
@@ -215,9 +237,15 @@ internal sealed partial class FileChecker
         return CollectionTypes.MapOf(key, value);
     }
 
-    private bool CheckEntryPart(SyntaxNode part, ref AgniType? slot, string role, List<(SyntaxNode Part, AgniType Type)>? later)
+    private bool CheckEntryPart(SyntaxNode part, ref AgniType? slot, string role, List<(SyntaxNode Part, AgniType Type)>? later, AgniType? soft)
     {
-        AgniType type = CheckValue(part, later is null ? slot : slot?.Plain);
+        AgniType? hint = later is null ? slot : JoinHint(slot ?? soft);
+        if (later is not null)
+        {
+            MarkSoftLiteral(part, hint);
+        }
+
+        AgniType type = CheckValue(part, hint);
         if (type.IsError)
         {
             return false;
@@ -250,7 +278,7 @@ internal sealed partial class FileChecker
         bool fine = true;
         foreach ((SyntaxNode part, AgniType type) in later)
         {
-            fine &= ExpectType(joined, type, part, $"The {role} of this map are {joined}");
+            fine &= WidensTo(joined, type) || ExpectType(joined, type, part, $"The {role} of this map are {joined}");
         }
 
         return fine;

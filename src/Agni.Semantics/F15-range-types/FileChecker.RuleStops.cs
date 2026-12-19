@@ -163,7 +163,8 @@ internal sealed partial class FileChecker
         switch (a.Kind)
         {
             case SyntaxKind.NameExpression:
-                return _symbols.TryGetValue(a, out Symbol? first) && _symbols.TryGetValue(b, out Symbol? second) && ReferenceEquals(first, second);
+                return _symbols.TryGetValue(a, out Symbol? first) && _symbols.TryGetValue(b, out Symbol? second)
+                    && (ReferenceEquals(first, second) || (_ruleValues is { } values && values.Contains(first) && values.Contains(second)));
             case SyntaxKind.BinaryExpression:
                 var left = new BinarySyntax(a);
                 var right = new BinarySyntax(b);

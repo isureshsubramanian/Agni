@@ -392,14 +392,20 @@ internal sealed partial class FileChecker
                 safeToRename: true);
         }
 
-        if (declared is null && kind == SymbolKind.VarVariable)
+        bool rangeVar = declared is null && kind == SymbolKind.VarVariable && valueType.Kind == TypeKind.Range;
+        if (rangeVar && PlainVars.Contains(statement))
         {
-            valueType = VarTypeFromRange(statement, TextOf(nameToken), valueType);
+            valueType = valueType.Plain;
+            rangeVar = false;
         }
 
         var symbol = new LocalSymbol(TextOf(nameToken), kind, declared ?? valueType, statement, nameToken.Span);
         _symbols[statement] = symbol;
         DeclareLocal(symbol);
+        if (rangeVar)
+        {
+            _rangeVars[symbol] = statement;
+        }
     }
 
     private AgniType CheckBrokenValue(SyntaxNode value)
@@ -456,10 +462,17 @@ internal sealed partial class FileChecker
             return;
         }
 
-        AgniType valueType = value is null ? AgniType.Error : CheckValue(value, op.Kind == TokenKind.Equal ? HintFor(place) : null);
         Symbol? symbol = place.ChildTokens().FirstOrDefault() is { IsMissing: false, Kind: TokenKind.Name } nameToken
             ? _scope.Lookup(TextOf(nameToken))
             : null;
+        SyntaxNode? rangeVar = symbol is not null && _rangeVars.TryGetValue(symbol, out SyntaxNode? declaration) ? declaration : null;
+        AgniType valueType = value is null ? AgniType.Error : CheckValue(value, op.Kind == TokenKind.Equal && rangeVar is null ? HintFor(place) : null);
+        if (rangeVar is not null && value is not null && symbol is not null
+            && (op.Kind != TokenKind.Equal || (!valueType.IsError && !RangeFits(symbol.Type, valueType))))
+        {
+            RangeVarsNotKept.Add(rangeVar);
+        }
+
         if (symbol is null)
         {
             CheckExpression(place);

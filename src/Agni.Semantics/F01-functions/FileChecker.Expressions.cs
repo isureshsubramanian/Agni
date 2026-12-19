@@ -930,6 +930,11 @@ internal sealed partial class FileChecker
             }
 
             AgniType? hint = expected ?? branches.FirstOrDefault(b => !b.Type.IsError).Type;
+            if (expected is null)
+            {
+                MarkSoftTail(block, hint);
+            }
+
             (AgniType? type, SyntaxNode? value) = CheckValueBlock(block, hint);
             if (type is not null)
             {
@@ -981,7 +986,7 @@ internal sealed partial class FileChecker
 
         foreach ((AgniType type, SyntaxNode? value) in branches)
         {
-            if (type.IsError || type == result)
+            if (type.IsError || type == result || WidensTo(result, type))
             {
                 continue;
             }

@@ -102,6 +102,11 @@ internal sealed partial class FileChecker
                 if (asValue)
                 {
                     AgniType? hint = expected ?? values.FirstOrDefault(v => !v.Type.IsError && v.Type.Kind != TypeKind.Nothing).Type;
+                    if (expected is null)
+                    {
+                        MarkSoftTail(body, hint);
+                    }
+
                     (AgniType? armType, SyntaxNode? value) = body.Kind == SyntaxKind.Block ? CheckValueBlock(body, hint) : CheckArmValue(body, finalLine, hint);
                     if (armType is not null)
                     {
@@ -154,7 +159,7 @@ internal sealed partial class FileChecker
 
         foreach ((AgniType armType, SyntaxNode? value) in values)
         {
-            if (armType.IsError || RangeFits(result, armType))
+            if (armType.IsError || RangeFits(result, armType) || WidensTo(result, armType))
             {
                 continue;
             }

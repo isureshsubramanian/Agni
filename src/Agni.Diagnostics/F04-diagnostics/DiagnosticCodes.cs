@@ -830,6 +830,14 @@ public static class DiagnosticCodes
         "A range rule calls a function that could stop the program",
         "Use simple crash-free helpers, guard arithmetic, and remove loops and recursive calls.");
 
+    public static readonly DiagnosticCodeInfo RangeRuleNeverHolds = new(
+        "AGNI3010",
+        "A range rule that no value meets",
+        "The rule after 'where' says which values a range type holds. Agni found that no value can meet this rule, as in "
+        + "'value > 5 and value < 3': together its parts, and the rules of the types it is built on, rule out every value. "
+        + "Such a type could never hold a value, and every promise about one would count as proved while saying nothing. "
+        + "Correct the rule so that the values meant really meet it, for example 'value >= 3 and value <= 5'.");
+
     public static readonly DiagnosticCodeInfo RangeRuleMayStop = new(
         "AGNI3008",
         "A range rule that could stop the program",
@@ -914,6 +922,14 @@ public static class DiagnosticCodes
         + "slashes that start a comment. A person reviewing the promises reads this line first, and later checks "
         + "compare the promise with it. Write the sentence yourself: no tool can know what the function is for. A "
         + "blank line between the comment and the function means the comment is not the intent line.");
+
+    public static readonly DiagnosticCodeInfo ExampleChanged = new(
+        "AGNI3081",
+        "Example changed since it was shown",
+        "An answer given with --answer names an example by its id, such as 'total-1-a3f9'. The last four characters are a "
+        + "fingerprint of the case: its inputs and the result the code gives. The code or the promise changed after the "
+        + "examples were shown, so this example is no longer the one the person saw, and the answer is not used. Run "
+        + "'agni contracts name.agni --examples' again, show the person the new examples, and answer with their new ids.");
 
     public static readonly DiagnosticCodeInfo ImportantNeedsTwoApprovals = new(
         "AGNI3100",
@@ -1100,6 +1116,7 @@ public static class DiagnosticCodes
         RangeTypesDependOnEachOther,
         RangeRuleMayStop,
         RangeRuleCallMayStop,
+        RangeRuleNeverHolds,
         PromiseChangedSinceApproval,
         PromiseNotApproved,
         PromiseRemovedSinceApproval,
@@ -1108,6 +1125,7 @@ public static class DiagnosticCodes
         AssumptionCountRaised,
         BaselineUnreadable,
         IntentLineMissing,
+        ExampleChanged,
         ImportantNeedsTwoApprovals,
         ImportantFunctionUnknown,
         ApprovalNameRequired,

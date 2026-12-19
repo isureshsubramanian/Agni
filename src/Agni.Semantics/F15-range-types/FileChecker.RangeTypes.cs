@@ -217,8 +217,10 @@ internal sealed partial class FileChecker
 
     private void CheckRangeRules()
     {
+        var usable = new HashSet<RangeTypeSymbol>(ReferenceEqualityComparer.Instance);
         foreach (RangeTypeSymbol range in _rangeTypes.Values)
         {
+            int errorsBefore = _diagnostics.Count(d => d.Severity == Severity.Error);
             _body = new BodyContext(range.Name, AgniType.Bool, IsTest: false, range.Declaration!, null);
             _scope = new Scope(ScopeKind.Function, _fileScope);
             _rule = range;
@@ -229,6 +231,10 @@ internal sealed partial class FileChecker
                 if (_types.TryGetValue(range.Rule, out AgniType? ruleType) && ruleType == AgniType.Bool)
                 {
                     CheckRuleStopsOnce(range);
+                    if (_diagnostics.Count(d => d.Severity == Severity.Error) == errorsBefore)
+                    {
+                        usable.Add(range);
+                    }
                 }
             }
             finally
@@ -240,6 +246,8 @@ internal sealed partial class FileChecker
                 _body = null;
             }
         }
+
+        CheckRulesThatNeverHold(usable);
     }
 
     private AgniType? CheckRuleValue(SyntaxNode expression)
