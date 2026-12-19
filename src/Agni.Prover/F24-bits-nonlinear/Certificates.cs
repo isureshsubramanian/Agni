@@ -22,8 +22,6 @@ public static class AlgebraCertificates
 
     public const string TooLargeForKernel = "the algebra solver's certificate is too large for the kernel";
 
-    private static readonly BigInteger HugeNumber = BigInteger.One << 62;
-
     public static AlgebraRefutation Refute(IReadOnlyList<Formula> facts, AlgebraLimits limits, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(facts);
@@ -62,7 +60,7 @@ public static class AlgebraCertificates
 
     internal static Outcome Solve(IEnumerable<(int Step, Formula Fact)> literals, AlgebraLimits limits, BigInteger? huge, CancellationToken cancellationToken)
     {
-        Facts? facts = Facts.Read(literals, huge ?? HugeNumber);
+        Facts? facts = Facts.Read(literals, huge ?? (BigInteger.One << limits.LargeNumberBits));
         if (facts is null)
         {
             return new Outcome(AlgebraMethod.None, Positivstellensatz.NoCertificate, null, null, []);
@@ -458,11 +456,17 @@ internal sealed partial class Refuter
 {
     public AlgebraLimits? Algebra { get; set; }
 
+    public SolverAccount? Account { get; set; }
+
     public string? AlgebraReason { get; private set; }
 
     public AlgebraMethod AlgebraMethod { get; private set; }
 
     public long AlgebraSteps { get; private set; }
+
+    private bool SolverSpent => Account is { Spent: true };
+
+    private void ChargeSolver(long units) => Account?.Charge(units);
 
     private int? LevelTwo(Branch branch)
     {
@@ -471,11 +475,19 @@ internal sealed partial class Refuter
             return null;
         }
 
+        if (SolverSpent)
+        {
+            AlgebraReason = SolverReason.FileBudgetUsed;
+            return null;
+        }
+
+        Account?.Starting?.Invoke();
         AlgebraCertificates.Outcome outcome = AlgebraCertificates.Solve(branch.Literals, Algebra, null, writer.CancellationToken);
         AlgebraSteps += outcome.Steps;
+        ChargeSolver(outcome.Steps);
         if (outcome.Found is not { } found)
         {
-            AlgebraReason = outcome.Reason;
+            AlgebraReason = SolverReason.Fixed(outcome.Reason);
             return null;
         }
 

@@ -40,6 +40,7 @@ internal static class VerifyOptionsTests
         Check.Contains("\rbounded pass: checked 3 of 9 checks...", written);
         Check.True(written.EndsWith("\r" + new string(' ', "bounded pass: checked 3 of 9 checks...".Length) + "\r", StringComparison.Ordinal), "the line is cleared: " + written);
         Check.True(!progress.Shown, "nothing is left on the line");
+        Check.Equal("checked 5 of 9 checks (algebra solver)...", VerifyProgress.Line(string.Empty, new ProofProgress(5, 9) { Solving = true }), "the line says when the algebra solver is working");
     }
 
     [Test]

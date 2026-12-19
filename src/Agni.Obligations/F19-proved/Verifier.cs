@@ -73,11 +73,20 @@ public sealed record VerificationReport(
     }
 }
 
-public sealed record ProofProgress(int Done, int Total);
+public sealed record ProofProgress(int Done, int Total)
+{
+    public bool Solving { get; init; }
+}
 
 internal sealed record ProofEffort(int StepBudget, long WorkBudget, long FileWorkBudget, bool ForBuild)
 {
     public static ProofEffort Full { get; } = new(ProofKernel.DefaultStepBudget, AutoProver.DefaultWorkBudget, Verifier.FileWorkBudget, ForBuild: false);
+
+    public SolverBudget? Solver { get; init; }
+
+    public SolverAccount? Account { get; init; }
+
+    public ProofEffort ForFile() => this with { Account = Solver is null ? null : new SolverAccount(Solver) };
 
     public static ProofEffort Build { get; } = new(Verifier.BuildStepBudget, Verifier.BuildWorkBudget, Verifier.BuildFileWorkBudget, ForBuild: true);
 }
@@ -101,18 +110,22 @@ public static class Verifier
     public static VerificationReport Verify(CoreProgram program, CancellationToken cancellationToken) =>
         Verify(program, ProofKernel.DefaultStepBudget, cancellationToken);
 
-    public static VerificationReport Verify(CoreProgram program, Action<ProofProgress>? progress, CancellationToken cancellationToken)
+    public static VerificationReport Verify(CoreProgram program, Action<ProofProgress>? progress, CancellationToken cancellationToken) =>
+        Verify(program, progress, null, cancellationToken);
+
+    public static VerificationReport Verify(CoreProgram program, Action<ProofProgress>? progress, SolverBudget? solver, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         program = Obligations.ProofSteps.View(program);
-        return ProveAll(program, RangeHints.Generate(program, ProofEffort.Full, null, cancellationToken), ProofEffort.Full, cancellationToken, progress, retry: true);
+        ProofEffort effort = (ProofEffort.Full with { Solver = solver }).ForFile();
+        return ProveAll(program, RangeHints.Generate(program, effort, null, cancellationToken), effort, cancellationToken, progress, retry: true);
     }
 
     public static VerificationReport Verify(CoreProgram program, int stepBudget, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         program = Obligations.ProofSteps.View(program);
-        var effort = ProofEffort.Full with { StepBudget = stepBudget };
+        ProofEffort effort = (ProofEffort.Full with { StepBudget = stepBudget }).ForFile();
         return ProveAll(program, RangeHints.Generate(program, effort, null, cancellationToken), effort, cancellationToken, retry: true);
     }
 
@@ -124,7 +137,7 @@ public static class Verifier
     }
 
     public static VerificationReport ProveAll(CoreProgram program, ObligationSet set, int stepBudget, CancellationToken cancellationToken) =>
-        ProveAll(program, set, ProofEffort.Full with { StepBudget = stepBudget }, cancellationToken);
+        ProveAll(program, set, (ProofEffort.Full with { StepBudget = stepBudget }).ForFile(), cancellationToken);
 
     internal static VerificationReport ProveAll(CoreProgram program, ObligationSet set, ProofEffort effort, CancellationToken cancellationToken, Action<ProofProgress>? progress = null, bool retry = false)
     {
@@ -171,6 +184,12 @@ public static class Verifier
                     }
                     else
                     {
+                        if (effort.Account is { } account)
+                        {
+                            int done = found.Count;
+                            account.Starting = report is null ? null : () => report(new ProofProgress(done, obligations.Count) { Solving = true });
+                        }
+
                         (known, long spent) = Attempt(obligation, effort, cancellationToken);
                         work += spent;
                     }
@@ -220,10 +239,14 @@ public static class Verifier
     {
         ArgumentNullException.ThrowIfNull(obligation);
         int stepBudget = effort.StepBudget;
-        ProofAttempt attempt = AutoProver.Prove(obligation.Goal, obligation.Assumptions, stepBudget, effort.WorkBudget, cancellationToken);
+        SolverAccount? solver = effort.Account ?? (effort.Solver is { } budget ? new SolverAccount(budget) : null);
+        ProofAttempt attempt = AutoProver.Prove(obligation.Goal, obligation.Assumptions, stepBudget, effort.WorkBudget, solver, cancellationToken);
         if (!attempt.Found)
         {
-            var open = new ObligationResult(obligation, false, obligation.Limitation ?? attempt.Reason, null);
+            string reason = attempt.SolverReason is { } solverReason && obligation.Limitation is null or Limits.NonLinear or Limits.TwoProducts
+                ? solverReason
+                : obligation.Limitation ?? attempt.Reason;
+            var open = new ObligationResult(obligation, false, reason, null);
             if (attempt.Open.Count > 0 && obligation.Inputs.Count > 0)
             {
                 open = Candidates.Pick(open, attempt.Open);

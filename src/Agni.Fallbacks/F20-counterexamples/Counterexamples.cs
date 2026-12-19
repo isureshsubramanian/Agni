@@ -23,14 +23,18 @@ public static class Counterexamples
     public const int MostFills = 8;
 
     public static Task<VerificationReport> VerifyAsync(CoreProgram program, bool runMain, CancellationToken cancellationToken) =>
-        VerifyAsync(program, runMain, new ReplayRuns(), null, cancellationToken);
+        VerifyAsync(program, runMain, new ReplayRuns(), null, null, cancellationToken);
+
+    public static Task<VerificationReport> VerifyAsync(
+        CoreProgram program, bool runMain, ReplayRuns runs, Action<ProofProgress>? progress, CancellationToken cancellationToken) =>
+        VerifyAsync(program, runMain, runs, progress, SolverBudget.Default, cancellationToken);
 
     public static async Task<VerificationReport> VerifyAsync(
-        CoreProgram program, bool runMain, ReplayRuns runs, Action<ProofProgress>? progress, CancellationToken cancellationToken)
+        CoreProgram program, bool runMain, ReplayRuns runs, Action<ProofProgress>? progress, SolverBudget? solver, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(runs);
-        VerificationReport report = await Diagnostics.DeepWork.RunAsync(() => Verifier.Verify(program, progress, cancellationToken), cancellationToken).ConfigureAwait(false);
+        VerificationReport report = await Diagnostics.DeepWork.RunAsync(() => Verifier.Verify(program, progress, solver, cancellationToken), cancellationToken).ConfigureAwait(false);
         return await ReplayAsync(program, report, runMain, runs, cancellationToken).ConfigureAwait(false);
     }
 

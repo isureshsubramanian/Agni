@@ -313,7 +313,7 @@ internal sealed partial class Refuter
 
     private bool Cases(Branch branch, Queue<(int Step, Formula Fact)> queue)
     {
-        if (casesApply == false || !BitSearch.Cases || Target is not (int goalStep, Formula goal) || branch.Choices.Exists(c => !Settled(branch, c.Fact)))
+        if (casesApply == false || !BitSearch.Cases || SolverSpent || Target is not (int goalStep, Formula goal) || branch.Choices.Exists(c => !Settled(branch, c.Fact)))
         {
             return false;
         }
@@ -328,6 +328,7 @@ internal sealed partial class Refuter
         if (!casesTried.TryGetValue(key, out bool holds))
         {
             writer.Spend(found.Combinations);
+            ChargeSolver(found.Combinations * KnownBits.Nodes(goal));
             holds = HoldsEverywhere(goal, found.Ranges, found.Combinations, caseFinds);
             casesTried.Add(key, holds);
         }

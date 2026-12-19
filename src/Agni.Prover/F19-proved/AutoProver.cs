@@ -9,6 +9,10 @@ public sealed record ProofAttempt(string? Certificate, string Reason, int Steps)
 
     public IReadOnlyList<IReadOnlyList<Formula>> Open { get; init; } = [];
 
+    public string? SolverReason { get; init; }
+
+    public long SolverWork { get; init; }
+
     public bool Found => Certificate is not null;
 }
 
@@ -26,24 +30,28 @@ public static class AutoProver
     public static ProofAttempt Prove(Formula goal, IReadOnlyList<Formula> assumptions, int stepBudget, long workBudget) =>
         Prove(goal, assumptions, stepBudget, workBudget, CancellationToken.None);
 
-    public static ProofAttempt Prove(Formula goal, IReadOnlyList<Formula> assumptions, int stepBudget, long workBudget, CancellationToken cancellationToken)
+    public static ProofAttempt Prove(Formula goal, IReadOnlyList<Formula> assumptions, int stepBudget, long workBudget, CancellationToken cancellationToken) =>
+        Prove(goal, assumptions, stepBudget, workBudget, null, cancellationToken);
+
+    public static ProofAttempt Prove(Formula goal, IReadOnlyList<Formula> assumptions, int stepBudget, long workBudget, SolverAccount? solver, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(goal);
         ArgumentNullException.ThrowIfNull(assumptions);
         List<int> relevant = Relevant(goal, assumptions);
-        ProofAttempt first = Attempt(goal, assumptions, relevant, stepBudget, workBudget, cancellationToken);
+        ProofAttempt first = Attempt(goal, assumptions, relevant, stepBudget, workBudget, solver, cancellationToken);
         if (first.Found || relevant.Count == assumptions.Count || assumptions.Count > MaxRetryAssumptions)
         {
             return first;
         }
 
-        ProofAttempt second = Attempt(goal, assumptions, [.. Enumerable.Range(0, assumptions.Count)], stepBudget, workBudget, cancellationToken);
-        return second with { Work = first.Work + second.Work };
+        ProofAttempt second = Attempt(goal, assumptions, [.. Enumerable.Range(0, assumptions.Count)], stepBudget, workBudget, solver, cancellationToken);
+        return second with { Work = first.Work + second.Work, SolverWork = first.SolverWork + second.SolverWork, SolverReason = second.SolverReason ?? first.SolverReason };
     }
 
-    private static ProofAttempt Attempt(Formula goal, IReadOnlyList<Formula> assumptions, List<int> chosen, int stepBudget, long workBudget, CancellationToken cancellationToken)
+    private static ProofAttempt Attempt(Formula goal, IReadOnlyList<Formula> assumptions, List<int> chosen, int stepBudget, long workBudget, SolverAccount? solver, CancellationToken cancellationToken)
     {
         var writer = new CertificateWriter(stepBudget, workBudget, cancellationToken);
+        var refuter = new Refuter(writer, Taken(goal, assumptions)) { Algebra = solver?.AlgebraLimits, Account = solver };
         try
         {
             var start = new List<(int Step, Formula Fact)>();
@@ -60,7 +68,6 @@ public static class AutoProver
                 start.Add((writer.Add("div", dividend.Text + " " + divisor.ToString(CultureInfo.InvariantCulture), fact), fact));
             }
 
-            var refuter = new Refuter(writer, Taken(goal, assumptions));
             refuter.Target = (start[0].Step, goal);
             int? contradiction = refuter.Refute(new Branch(), start);
             if (contradiction is int found)
@@ -69,12 +76,12 @@ public static class AutoProver
             }
 
             return contradiction is null
-                ? new ProofAttempt(null, "the prover found a case it could not rule out", writer.Steps) { Work = writer.Work, Open = refuter.Open }
-                : new ProofAttempt(writer.Text(), "proved", writer.Steps) { Work = writer.Work };
+                ? new ProofAttempt(null, "the prover found a case it could not rule out", writer.Steps) { Work = writer.Work, Open = refuter.Open, SolverReason = refuter.AlgebraReason, SolverWork = refuter.AlgebraSteps }
+                : new ProofAttempt(writer.Text(), "proved", writer.Steps) { Work = writer.Work, SolverWork = refuter.AlgebraSteps };
         }
         catch (OutOfBudget budget)
         {
-            return new ProofAttempt(null, budget.Message, writer.Steps) { Work = writer.Work };
+            return new ProofAttempt(null, budget.Message, writer.Steps) { Work = writer.Work, SolverReason = refuter.AlgebraReason, SolverWork = refuter.AlgebraSteps };
         }
     }
 

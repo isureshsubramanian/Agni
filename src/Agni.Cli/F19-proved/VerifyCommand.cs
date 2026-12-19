@@ -6,6 +6,7 @@ using Agni.Diagnostics;
 using Agni.Emit;
 using Agni.Fallbacks;
 using Agni.Obligations;
+using Agni.Prover;
 using Agni.Semantics;
 using Agni.SpecQuality;
 using Agni.Syntax;
@@ -516,6 +517,7 @@ internal static class VerifyCommand
             writer.WriteString("verdict", promise.NoCaller ? NoCallerWord : Word(promise.Proved, promise.Counterexample, promise.IsBounded ? promise.Bound : null));
             WriteBound(writer, promise.IsBounded ? promise.Bound : null);
             writer.WriteString("reason", promise.Reason);
+            WriteReasonCode(writer, promise.Reason);
             WriteCounterexample(writer, program, promise.Counterexample);
             writer.WriteEndObject();
         }
@@ -542,6 +544,7 @@ internal static class VerifyCommand
             }
 
             writer.WriteString("reason", loop.Reason);
+            WriteReasonCode(writer, loop.Reason);
             WriteCounterexample(writer, program, loop.Counterexample);
             writer.WriteEndObject();
         }
@@ -558,11 +561,20 @@ internal static class VerifyCommand
             writer.WriteString("verdict", Word(overflow.Proved, overflow.Counterexample, overflow.IsBounded ? overflow.Bound : null));
             WriteBound(writer, overflow.IsBounded ? overflow.Bound : null);
             writer.WriteString("reason", overflow.Reason);
+            WriteReasonCode(writer, overflow.Reason);
             WriteCounterexample(writer, program, overflow.Counterexample);
             writer.WriteEndObject();
         }
 
         writer.WriteEndArray();
+    }
+
+    private static void WriteReasonCode(Utf8JsonWriter writer, string reason)
+    {
+        if (SolverReason.CodeIn(reason) is { } code)
+        {
+            writer.WriteString("reasonCode", code);
+        }
     }
 
     private static void WritePlace(Utf8JsonWriter writer, CoreProgram program, TextSpan span)

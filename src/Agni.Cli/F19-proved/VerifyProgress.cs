@@ -12,6 +12,8 @@ public sealed class VerifyProgress
 
     public const string BoundedStage = "bounded pass: ";
 
+    public const string SolverNote = " (algebra solver)";
+
     private readonly TextWriter writer;
 
     private readonly Func<TimeSpan> clock;
@@ -54,7 +56,7 @@ public sealed class VerifyProgress
         ArgumentNullException.ThrowIfNull(progress);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{stage}checked {progress.Done} of {progress.Total} {(progress.Total == 1 ? "check" : "checks")}...");
+            $"{stage}checked {progress.Done} of {progress.Total} {(progress.Total == 1 ? "check" : "checks")}{(progress.Solving ? SolverNote : string.Empty)}...");
     }
 
     public void Report(string stage, ProofProgress progress)

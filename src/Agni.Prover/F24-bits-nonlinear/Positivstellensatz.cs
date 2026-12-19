@@ -17,28 +17,29 @@ public enum AlgebraMethod
 
 public sealed record AlgebraLimits
 {
-    public static AlgebraLimits Default { get; } = new();
+    public static AlgebraLimits Default { get; } = SolverBudget.Default.KernelLimits();
 
-    public int MaxDegree { get; init; } = 6;
+    public required int MaxDegree { get; init; }
 
-    public int MaxUnknowns { get; init; } = 6;
+    public required int MaxUnknowns { get; init; }
 
-    public int KernelMaxBits { get; init; } = ProofKernel.MaxBits;
+    public required int MaxProducts { get; init; }
 
-    public int KernelMaxDegree { get; init; } = ProofKernel.MaxDegree;
+    public required int ReductionWork { get; init; }
 
-    public int KernelMaxMonomials { get; init; } = ProofKernel.MaxMonomials;
+    public required int LargeNumberBits { get; init; }
 
-    public GroebnerLimits Groebner { get; init; } = GroebnerLimits.Default with
-    {
-        MaxBits = ProofKernel.MaxBits,
-        MaxCofactorDegree = ProofKernel.MaxDegree,
-        MaxCofactorTerms = ProofKernel.MaxMonomials,
-    };
+    public required int KernelMaxBits { get; init; }
 
-    public SimplexLimits Simplex { get; init; } = SimplexLimits.Default;
+    public required int KernelMaxDegree { get; init; }
 
-    public SdpLimits Sdp { get; init; } = SdpLimits.Default;
+    public required int KernelMaxMonomials { get; init; }
+
+    public required GroebnerLimits Groebner { get; init; }
+
+    public required SimplexLimits Simplex { get; init; }
+
+    public required SdpLimits Sdp { get; init; }
 
     public GroebnerLimits KernelBoundGroebner => Groebner with
     {
@@ -92,10 +93,9 @@ public static class Positivstellensatz
 {
     public const string NoCertificate = "the algebra solver found no proof of this shape";
 
-    public const string OutOfSteps = "the algebra solver ran out of steps";
+    public const string OutOfSteps = SolverReason.OutOfSteps;
 
-    public static string TooManyUnknowns(int unknowns, int most) =>
-        "too many unknowns for the algebra solver: " + unknowns.ToString(CultureInfo.InvariantCulture) + " (most " + most.ToString(CultureInfo.InvariantCulture) + ")";
+    public static string TooManyUnknowns(int unknowns, int most) => SolverReason.TooManyUnknowns(unknowns, most);
 
     public static Poly ProductOf(AlgebraProblem problem, IReadOnlyList<int> product)
     {
@@ -165,9 +165,9 @@ public static class Positivstellensatz
             }
 
             List<IReadOnlyList<int>> products = Products();
-            if (products.Count + 1 > limits.Simplex.MaxColumns)
+            if (products.Count + 1 > Math.Min(limits.MaxProducts, limits.Simplex.MaxColumns))
             {
-                Reason = "too many products of facts for the algebra solver: " + products.Count.ToString(CultureInfo.InvariantCulture) + " (most " + limits.Simplex.MaxColumns.ToString(CultureInfo.InvariantCulture) + ")";
+                Reason = "too many products of facts for the algebra solver: " + products.Count.ToString(CultureInfo.InvariantCulture) + " (most " + Math.Min(limits.MaxProducts, limits.Simplex.MaxColumns).ToString(CultureInfo.InvariantCulture) + ")";
                 return null;
             }
 
@@ -254,7 +254,7 @@ public static class Positivstellensatz
         private void Reduction()
         {
             Spend(1);
-            if (++reductions > limits.Groebner.MaxSteps)
+            if (++reductions > limits.ReductionWork)
             {
                 throw new OutOfBudget(OutOfSteps);
             }

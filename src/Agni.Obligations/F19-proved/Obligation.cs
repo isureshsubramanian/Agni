@@ -86,9 +86,9 @@ public static class Limits
 
     public const string InvariantNoBitsLost = "a '<<' in the invariant may lose bits when it is checked as the program runs";
 
-    public const string SolverBudget = "the algebra solver ran out of steps";
+    public const string SolverBudget = SolverReason.OutOfSteps;
 
-    public const string NoSumOfSquares = "no sum-of-squares proof found; a lemma may help";
+    public const string NoSumOfSquares = SolverReason.NoProof;
 
     public const string DecimalsAndText = "it depends on decimals or text, which Agni cannot prove yet";
 
@@ -168,9 +168,7 @@ public static class Limits
             : limit;
     }
 
-    public static string SolverUnknowns(int unknowns, int most) =>
-        "too many unknowns for the algebra solver: " + unknowns.ToString(System.Globalization.CultureInfo.InvariantCulture)
-        + " (most " + most.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
+    public static string SolverUnknowns(int unknowns, int most) => SolverReason.TooManyUnknowns(unknowns, most);
 
     public static bool IsValueLimit(string limit) => limit is NonLinear or TwoProducts or Bits or BitMask or ShiftAmount or DecimalsAndText or FunctionValue or Collections or Division
         or Foreign or TooLarge or SetChanged or ListLookup or Captured;
