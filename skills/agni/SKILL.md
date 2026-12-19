@@ -970,3 +970,7 @@ List items can supply context for sibling empty lists and None, as in `[[], [9]]
 Agents never pass `--clear`; only people clear re-review flags after re-reading the promises.
 
 Example IDs use `name-N-hhhh`; copy the full ID from --examples, including its four lowercase hexadecimal fingerprint characters.
+
+Agents may run agni verify and use Broken inputs to fix code. Use --save only when asked.
+
+Functions used in range rules must be simple and crash-free: guard whole-number arithmetic, avoid loops, recursion, indexing, unwrap, assertions and failing promises, and call only crash-free helpers. AGNI3009 reports unsafe helper calls.

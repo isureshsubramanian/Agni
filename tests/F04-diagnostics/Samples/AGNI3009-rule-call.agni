@@ -1,0 +1,4 @@
+type Share = Int where share(value)
+fn share(n: Int) -> Bool {
+    return 10 / n > 0
+}

@@ -74,7 +74,7 @@ internal static class RangeWrittenTests
     private static async Task A_rule_that_cannot_be_worked_out_falls_back_to_the_run_time_check(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        string slow = "fn all_fine(n: Int) -> Bool {\n    var i = 0\n    while i < n {\n        i += 1\n    }\n    return n > 0\n}\n\ntype Pos = Int where all_fine(value)\n\n";
+        string slow = "fn all_fine(n: Int) -> Bool {\n    let positive = n > 0\n    return positive\n}\n\ntype Pos = Int where all_fine(value)\n\n";
         NoErrors(slow + "fn main() {\n    let p: Pos = 0\n    print(\"{p}\")\n}\n");
         string main = CoreKit.Printed(CoreKit.Lower(slow + "fn main() {\n    let p: Pos = 3\n    print(\"{p}\")\n}\n"), "main");
         Check.Contains("check rangerule", main);
@@ -84,7 +84,7 @@ internal static class RangeWrittenTests
     private static Task A_fallback_check_still_stops_when_the_program_runs(CancellationToken cancellationToken) =>
         StopsAsync(
             "fallback",
-            "fn all_fine(n: Int) -> Bool {\n    var i = 0\n    while i < n {\n        i += 1\n    }\n    return n > 0\n}\n\ntype Pos = Int where all_fine(value)\n\nfn main() {\n    let ok: Pos = 3\n    print(\"{ok}\")\n    let bad: Pos = @0\n    print(\"never {bad}\")\n}\n",
+            "fn all_fine(n: Int) -> Bool {\n    let positive = n > 0\n    return positive\n}\n\ntype Pos = Int where all_fine(value)\n\nfn main() {\n    let ok: Pos = 3\n    print(\"{ok}\")\n    let bad: Pos = @0\n    print(\"never {bad}\")\n}\n",
             "3\n",
             DoesNotFit("Pos", "all_fine(value)"),
             cancellationToken);

@@ -95,7 +95,7 @@ internal static class RangeRunTests
     private static Task A_rule_may_call_a_function_without_side_effects_and_promises_see_the_value(CancellationToken cancellationToken) =>
         RunsAsync(
             "pure",
-            "fn is_even(n: Int) -> Bool\n    requires n >= 0\n{\n    return n % 2 == 0\n}\n\n"
+            "fn is_even(n: Int) -> Bool\n{\n    return n >= 0 and n % 2 == 0\n}\n\n"
             + "type Even = Int where value >= 0 and is_even(value)\n\n"
             + "fn half(n: Even) -> Int\n    ensures result * 2 == n\n{\n    return n / 2\n}\n\n"
             + "fn main() {\n    print(\"{half(10)} {Even.from(3)} {Even.from(-2)} {Even.from(8)}\")\n}\n",

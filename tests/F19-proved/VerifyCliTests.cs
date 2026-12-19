@@ -17,7 +17,7 @@ internal static class VerifyCliTests
         using CliKit kit = CliKit.Open("f19-verify");
         await kit.WriteAsync("shop.agni", Shop, cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "shop.agni").ConfigureAwait(false);
-        Check.Equal(0, result.ExitCode, "an unproved promise does not fail the command (D-26). " + result.Error);
+        Check.Equal(1, result.ExitCode, "Broken fails verify. " + result.Error);
         Check.Contains("shop.agni: 2 of 3 promises proved, 1 broken; 1 of 2 overflow checks proved, 1 broken.", result.Output);
         Check.Contains("Proved    add_fee  ensures result > amount", result.Output);
         Check.Contains("Broken    less  ensures result > amount\n          at the return on line 11, column 5 it fails when run with amount = 0", result.Output);
@@ -31,7 +31,7 @@ internal static class VerifyCliTests
         using CliKit kit = CliKit.Open("f19-verify-json");
         await kit.WriteAsync("shop.agni", Shop, cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "shop.agni", "--json").ConfigureAwait(false);
-        Check.Equal(0, result.ExitCode, "exit code");
+        Check.Equal(1, result.ExitCode, "exit code");
         using JsonDocument document = JsonDocument.Parse(result.Output);
         JsonElement root = document.RootElement;
         Check.Equal("verify", root.GetProperty("command").GetString(), "command");

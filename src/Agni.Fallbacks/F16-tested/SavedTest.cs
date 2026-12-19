@@ -72,6 +72,15 @@ public static class SavedTest
         return (setup, receiver is null ? call : receiver + "." + call);
     }
 
+    public static string Body(CoreFunction function, IReadOnlyList<string> inputs)
+    {
+        ArgumentNullException.ThrowIfNull(function);
+        ArgumentNullException.ThrowIfNull(inputs);
+        (IReadOnlyList<string> setup, string call) = CallOf(function, [.. inputs.Select(static text => new Generated(null, text))]);
+        return string.Concat(setup.Select(static line => "    " + line + "\n"))
+            + "    " + (function.ReturnType != CoreType.Nothing ? "let _ = " : string.Empty) + call + "\n";
+    }
+
     public static string Body(GeneratedFunctionReport report)
     {
         ArgumentNullException.ThrowIfNull(report);

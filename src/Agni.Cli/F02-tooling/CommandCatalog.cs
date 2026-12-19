@@ -41,7 +41,7 @@ public static class CommandCatalog
             [new("--check", null, "change nothing; fail when a file is not in the standard layout")], "[path]"),
         new("check", "check the code and its promises", "F19", [], "[path]"),
         new("verify", "prove the promises of the code", "F19",
-            [new("--bounded", "<n>", "check by trying all cases up to size n")], "[path]"),
+            [new("--bounded", "<n>", "check by trying all cases up to size n"), new("--compiled", null, "confirm Broken inputs in the compiled program"), new("--save", null, "save Broken inputs as tests; implies --compiled")], "[path]"),
         new("contracts", "list the promises of the code", "F17",
             [
                 new("--clear", "<function>", "clear one function after a person re-reads its flagged promises"),

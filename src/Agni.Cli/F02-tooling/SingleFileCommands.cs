@@ -118,7 +118,7 @@ internal static class SingleFileCommands
             "test" => await TestCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
             "contracts" when ExampleCommand.Wanted(input) => await ExampleCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
             "contracts" => await ContractsCommand.RunAsync(source, input.Json, input.Options.ContainsKey("--approve"), input.Options.GetValueOrDefault("--clear"), input.Options.GetValueOrDefault("--by"), output, error, cancellationToken).ConfigureAwait(false),
-            "verify" => await VerifyCommand.RunAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
+            "verify" => await VerifyCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
             _ when input.Options.ContainsKey(CheckOption) => await FormatCheckAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             _ => await FormatAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
         };

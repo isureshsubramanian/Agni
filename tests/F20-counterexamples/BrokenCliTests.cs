@@ -17,7 +17,7 @@ internal static class BrokenCliTests
         using CliKit kit = CliKit.Open("f20-verify");
         await kit.WriteAsync("shop.agni", Shop, cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "shop.agni").ConfigureAwait(false);
-        Check.Equal(0, result.ExitCode, "a broken promise is still checked at run time and does not fail the command (D-26). " + result.Error);
+        Check.Equal(1, result.ExitCode, "Broken fails verify. " + result.Error);
         Check.Contains("shop.agni: 3 of 4 promises proved, 1 broken; 2 of 2 overflow checks proved.", result.Output);
         Check.Contains(
             "Broken    less  ensures result > amount\n          at the return on line 12, column 5 it fails when run with amount = 1\n          Agni stopped the program: less broke its promise ensures result > amount at shop.agni:12:5\n",
@@ -30,7 +30,7 @@ internal static class BrokenCliTests
         using CliKit kit = CliKit.Open("f20-verify-json");
         await kit.WriteAsync("shop.agni", Shop, cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "shop.agni", "--json").ConfigureAwait(false);
-        Check.Equal(0, result.ExitCode, "exit code");
+        Check.Equal(1, result.ExitCode, "exit code");
         using JsonDocument document = JsonDocument.Parse(result.Output);
         JsonElement less = document.RootElement.GetProperty("promises")[3];
         Check.Equal("ensures result > amount", less.GetProperty("text").GetString(), "text");

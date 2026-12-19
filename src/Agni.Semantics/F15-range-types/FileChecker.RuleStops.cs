@@ -6,7 +6,7 @@ namespace Agni.Semantics;
 
 internal sealed partial class FileChecker
 {
-    private void CheckRuleStops(SyntaxNode node, RangeTypeSymbol range, List<SyntaxNode> guards)
+    private void CheckRuleStops(SyntaxNode node, RangeTypeSymbol range, List<SyntaxNode> guards, Action<SyntaxToken, string>? stopped = null)
     {
         node = TreeReader.Unwrap(node);
         if (RuleEvaluator.WrittenValue(node) is long)
@@ -17,14 +17,14 @@ internal sealed partial class FileChecker
         if (node.Kind == SyntaxKind.BinaryExpression)
         {
             var binary = new BinarySyntax(node);
-            CheckRuleStops(binary.Left, range, guards);
+            CheckRuleStops(binary.Left, range, guards, stopped);
             List<SyntaxNode> rightGuards = [.. guards];
             if (binary.Operator.Kind == TokenKind.AndKeyword)
             {
                 AddRuleGuards(binary.Left, rightGuards);
             }
 
-            CheckRuleStops(binary.Right, range, rightGuards);
+            CheckRuleStops(binary.Right, range, rightGuards, stopped);
             if (!_types.TryGetValue(node, out AgniType? type) || (type != AgniType.IntType && type != AgniType.Byte))
             {
                 return;
@@ -48,24 +48,39 @@ internal sealed partial class FileChecker
                 string guard = binary.Operator.Kind is TokenKind.Slash or TokenKind.Percent
                     ? $"{Formatter.OneLine(_tree, binary.Right)} != 0" + (a.Low == long.MinValue ? $" and {Formatter.OneLine(_tree, binary.Left)} != -9223372036854775808" : "")
                     : "value >= 0 and value <= 1";
-                ReportRuleStop(binary.Operator, range, guard);
+                if (stopped is null) ReportRuleStop(binary.Operator, range, guard);
+                else stopped(binary.Operator, guard);
             }
         }
         else if (node.Kind == SyntaxKind.UnaryExpression)
         {
             var unary = new UnarySyntax(node);
-            CheckRuleStops(unary.Operand, range, guards);
+            CheckRuleStops(unary.Operand, range, guards, stopped);
             if (unary.Operator.Kind == TokenKind.Minus && _types.TryGetValue(node, out AgniType? type) && type == AgniType.IntType
                 && RuleBounds(unary.Operand, guards).Low == long.MinValue && !RuleExcludes(unary.Operand, long.MinValue, guards))
             {
-                ReportRuleStop(unary.Operator, range, "value != -9223372036854775808");
+                if (stopped is null) ReportRuleStop(unary.Operator, range, "value != -9223372036854775808");
+                else stopped(unary.Operator, "value != -9223372036854775808");
             }
+        }
+        else if (node.Kind == SyntaxKind.IfExpression)
+        {
+            var conditional = new IfSyntax(node);
+            foreach (var (condition, body) in conditional.Branches)
+            {
+                CheckRuleStops(condition, range, guards, stopped);
+                List<SyntaxNode> branchGuards = [.. guards];
+                AddRuleGuards(condition, branchGuards);
+                CheckRuleStops(body, range, branchGuards, stopped);
+            }
+
+            if (conditional.ElseBody is { } otherwise) CheckRuleStops(otherwise, range, guards, stopped);
         }
         else
         {
             foreach (SyntaxNode child in node.ChildNodes())
             {
-                CheckRuleStops(child, range, guards);
+                CheckRuleStops(child, range, guards, stopped);
             }
         }
     }

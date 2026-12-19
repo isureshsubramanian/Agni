@@ -19,7 +19,7 @@ internal static class VerifyCommand
         + "Each promise is listed as Proved, Broken or not sure with the reason. A proof counts only when the proof kernel accepted its certificate. "
         + "Broken means the prover's case was turned into concrete inputs and the function really failed when run with them on the reference interpreter; the inputs and the stop are shown. "
         + "An unproved promise is still checked every time the program runs (Guarded), so it never blocks a build. "
-        + "Overflow checks that were proved are left out when the program is built. --bounded comes with feature F23.";
+        + "Exits 1 if anything is Broken, otherwise 0; existing error codes still apply. --compiled confirms Broken inputs in compiled tests; --save implies --compiled and appends confirmed failing tests. Overflow checks that were proved are left out when the program is built. --bounded comes with feature F23.";
 
     public const string ProvedWord = "Proved";
 
@@ -27,9 +27,10 @@ internal static class VerifyCommand
 
     public const string BrokenWord = "Broken";
 
-    public static async Task<int> RunAsync(SingleFileCommands.SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    public static async Task<int> RunAsync(SingleFileCommands.SourceInput source, CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(source);
+        bool json = input.Json;
         (CheckedFile checkedFile, CoreProgram? program, VerificationReport? report) = await VerifyAsync(source, cancellationToken).ConfigureAwait(false);
         Diagnostic[] diagnostics = [.. checkedFile.AllDiagnostics];
         if (program is null || report is null)
@@ -50,16 +51,97 @@ internal static class VerifyCommand
             return ExitCodes.Failures;
         }
 
+        TimeSpan? compiledDuration = null;
+        if (input.Options.ContainsKey("--compiled") || input.Options.ContainsKey("--save"))
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            report = await ConfirmAsync(source, program, report, input.Options.ContainsKey("--save"), cancellationToken).ConfigureAwait(false);
+            compiledDuration = watch.Elapsed;
+        }
+
+        int code = report.Results.Any(static result => result.Counterexample is not null) ? ExitCodes.Failures : ExitCodes.Success;
         if (json)
         {
-            await SingleFileCommands.WriteJsonAsync(output, "verify", source.Path, "verified", ExitCodes.Success, diagnostics, [], w => WriteJson(w, program, report), cancellationToken)
+            await SingleFileCommands.WriteJsonAsync(output, "verify", source.Path, "verified", code, diagnostics, [], w =>
+            {
+                WriteJson(w, program, report);
+                if (compiledDuration is { } duration)
+                {
+                    w.WriteNumber("compiledDurationMs", (long)duration.TotalMilliseconds);
+                }
+            }, cancellationToken)
                 .ConfigureAwait(false);
-            return ExitCodes.Success;
+            return code;
         }
 
         await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
         await output.WriteAsync(Text(source.Path, program, report).AsMemory(), cancellationToken).ConfigureAwait(false);
-        return ExitCodes.Success;
+        if (compiledDuration is { } elapsed)
+        {
+            await output.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"Compiled confirmation: {elapsed.TotalSeconds:0.0} s").AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        return code;
+    }
+
+    private static async Task<VerificationReport> ConfirmAsync(
+        SingleFileCommands.SourceInput source, CoreProgram program, VerificationReport report, bool save, CancellationToken cancellationToken)
+    {
+        string text = source.Text.ReplaceLineEndings("\n");
+        string original = text;
+        var taken = new HashSet<string>(program.Tests.Select(static test => test.Name), StringComparer.Ordinal);
+        var results = new List<ObligationResult>();
+        foreach (ObligationResult result in report.Results)
+        {
+            if (result.Counterexample is not { } broken || program.FindFunction(broken.Function) is not { } function)
+            {
+                results.Add(result);
+                continue;
+            }
+
+            string body = SavedTest.Body(function, [.. broken.Inputs.Select(static value => value.Text)]);
+            string first = broken.Function + " verify failing input";
+            string name = first;
+            for (int n = 2; taken.Contains(name); n++)
+            {
+                name = first + " " + n.ToString(CultureInfo.InvariantCulture);
+            }
+
+            string candidate = SavedTest.Append(text, name, body);
+            using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timer.CancelAfter(TestCommand.DefaultTimeLimit);
+            string? problem;
+            try
+            {
+                problem = await GeneratedTestCommand.RepeatsAsync(source.Path, candidate, name, StopReason.Key(broken.Stop), timer.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                problem = "compiled confirmation timed out";
+            }
+
+            results.Add(problem is null ? result : result with
+            {
+                Counterexample = null,
+                Reason = "the compiled program did not fail the same way: " + problem,
+            });
+            if (save && problem is null && !text.Contains(" {\n" + body + "}", StringComparison.Ordinal))
+            {
+                text = candidate;
+                taken.Add(name);
+            }
+        }
+
+        if (!string.Equals(text, original, StringComparison.Ordinal))
+        {
+            string written = GeneratedTestCommand.UsesWindowsLineEndings(source.Text)
+                ? text.ReplaceLineEndings("\r\n")
+                : source.Text.TrimEnd(' ', '\t', '\r', '\n') + text[original.TrimEnd(' ', '\t', '\r', '\n').Length..];
+            byte[] mark = source.HasByteOrderMark ? [0xEF, 0xBB, 0xBF] : [];
+            await File.WriteAllBytesAsync(source.Path, [.. mark, .. new UTF8Encoding(false).GetBytes(written)], cancellationToken).ConfigureAwait(false);
+        }
+
+        return Verifier.Rebuild(program, report, results);
     }
 
     public static async Task<(CheckedFile File, CoreProgram? Program, VerificationReport? Report)> VerifyAsync(

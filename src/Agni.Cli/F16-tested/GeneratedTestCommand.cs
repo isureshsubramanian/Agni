@@ -172,7 +172,7 @@ internal static class GeneratedTestCommand
         return saved;
     }
 
-    private static bool UsesWindowsLineEndings(string text)
+    internal static bool UsesWindowsLineEndings(string text)
     {
         int crlf = 0;
         int lf = 0;
@@ -200,7 +200,7 @@ internal static class GeneratedTestCommand
         _ => null,
     };
 
-    private static async Task<string?> RepeatsAsync(string path, string text, string name, string expected, CancellationToken cancellationToken)
+    internal static async Task<string?> RepeatsAsync(string path, string text, string name, string expected, CancellationToken cancellationToken)
     {
         string folder = Path.Combine(Path.GetTempPath(), "agni-test", Guid.NewGuid().ToString("N"));
         try

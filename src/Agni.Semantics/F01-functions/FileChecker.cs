@@ -71,6 +71,7 @@ internal sealed partial class FileChecker
 
         ResolveWrittenValues();
         CheckRangeLoops();
+        CheckRuleCalls();
         CheckPromiseEffects();
         CheckIntentLines();
 
