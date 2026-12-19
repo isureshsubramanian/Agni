@@ -32,4 +32,31 @@ internal static class NameSpelling
 
         return text.ToString();
     }
+
+    public static string? WithoutStrayUnderscores(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var text = new StringBuilder(name.Length);
+        foreach (char c in name)
+        {
+            if (c == '_' && (text.Length == 0 || text[^1] == '_'))
+            {
+                continue;
+            }
+
+            text.Append(c);
+        }
+
+        while (text.Length > 0 && text[^1] == '_')
+        {
+            text.Length--;
+        }
+
+        if (text.Length == 0 || !char.IsAsciiLetter(text[0]))
+        {
+            return null;
+        }
+
+        return LowerCaseWithUnderscores(text.ToString());
+    }
 }

@@ -243,12 +243,14 @@ internal sealed partial class FileChecker
                 return AgniType.Bool;
             case TokenKind.EqualEqual:
             case TokenKind.BangEqual:
+                TakeByteLiteralInComparison(left, ref leftType, right, ref rightType);
                 CheckEquality(op, left, leftType, right, rightType);
                 return AgniType.Bool;
             case TokenKind.Less:
             case TokenKind.LessEqual:
             case TokenKind.Greater:
             case TokenKind.GreaterEqual:
+                TakeByteLiteralInComparison(left, ref leftType, right, ref rightType);
                 CheckOrdering(op, left, leftType, right, rightType);
                 return AgniType.Bool;
             case TokenKind.Ampersand:
@@ -445,6 +447,11 @@ internal sealed partial class FileChecker
     private void ExpectType(AgniType expected, AgniType actual, SyntaxNode value, string context)
     {
         if (expected.IsError || actual.IsError || expected == actual)
+        {
+            return;
+        }
+
+        if (expected == AgniType.Byte && actual == AgniType.IntType && TryTakeByteLiteral(value))
         {
             return;
         }

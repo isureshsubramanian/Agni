@@ -1,0 +1,5 @@
+fn main() {
+    let letter: Byte = 65
+    let is_letter = letter == 65
+    print("{letter} {is_letter}")
+}

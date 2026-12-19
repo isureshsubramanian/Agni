@@ -48,7 +48,9 @@ agni test double.agni     runs the test "doubles"
 - **Comments** start with `//` and run to the end of the line. There is no other kind.
 - **Names:** functions, parameters and values are `lower_case_with_underscores`, using only `a`
   to `z`, digits and `_`. Types start with a capital letter: `Int`, `Float`, `Bool`, `Text`,
-  `Byte`. A name in the wrong style is an error.
+  `Byte`. A name in the wrong style is an error. An underscore stands between two letters or
+  digits: `count_`, `a__b` and `_x` are errors (the fix gives `count`, `a_b`, `x`). A lone `_`
+  only ignores a result.
 - Inside one function a name means one thing: you cannot declare the same name twice, not even
   in an inner block. Use a new name.
 - Braces are always written: `if ready { ... }`. No parentheses are needed around a condition.
@@ -105,8 +107,10 @@ layout from the start, so `agni fmt --check` passes:
 - Texts can be compared with `==` and `!=` only, not with `<` or `>`.
 - **Byte** can be the type of a parameter or a result, can be compared and inserted into text,
   and `b.to_int()` turns it into an Int. A Byte has no arithmetic and no bit operators: convert
-  it first. Today no Agni code can make a Byte value (`n.to_byte()` arrives with failure values),
-  so do not plan programs around Bytes yet.
+  it first. A whole number written in the code becomes a Byte where a Byte is expected:
+  `let b: Byte = 65`, `v = 255`, an argument, a `return`, or `b == 65`. Outside 0 to 255 it is
+  an error (`AGNI2300`). Only a written number converts, never a computed Int (`n`, `60 + 5`);
+  `n.to_byte()` arrives with failure values.
 
 ### Operators, tightest first
 
@@ -304,11 +308,12 @@ range`, `decimal does not fit in a whole number` (from `.round()`), `assert fail
 | `AGNI2011` | a function with `-> Type` can end without `return` | end with `return` |
 | `AGNI2012` | a result is not used | use it, or write `let _ = ` |
 | `AGNI2013` | an `if` that gives a value has no `else` | add the `else` |
-| `AGNI2016` | a name in the wrong style | `lower_case_with_underscores` |
+| `AGNI2016` | a name in the wrong style, or with `_` first, last or twice in a row | `lower_case_with_underscores` |
 | `AGNI2017` | `main` has the wrong shape | `fn main()` or `fn main() -> Int` |
 | `AGNI2018` | `-> Nothing` written | remove it |
 | `AGNI2022` | using the result of something that gives nothing | call it on its own line |
 | `AGNI2023` | `let _ = ` in front of something that gives nothing | remove `let _ = ` |
+| `AGNI2300` | a number written for a Byte is outside 0 to 255 | write a number from 0 to 255 |
 
 ## Not available yet
 

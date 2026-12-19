@@ -26,6 +26,8 @@ internal sealed partial class FunctionLowerer
         {
             case SyntaxKind.ParenthesizedExpression:
                 return Compute(Expression(expression), into);
+            case SyntaxKind.LiteralExpression when _file.TypeOf(expression) == AgniType.Byte:
+                return new CoreConstant(CoreType.Byte, checked((byte)expression.ChildTokens().First().Token.IntegerValue), expression.Span);
             case SyntaxKind.LiteralExpression:
                 return Literal(expression.ChildTokens().First(), negated: false, expression.Span);
             case SyntaxKind.TextExpression:
@@ -94,6 +96,11 @@ internal sealed partial class FunctionLowerer
     {
         var unary = new UnarySyntax(expression);
         SyntaxToken op = unary.Operator;
+        if (_file.TypeOf(expression) == AgniType.Byte)
+        {
+            return new CoreConstant(CoreType.Byte, (byte)0, expression.Span);
+        }
+
         if (op.Kind == TokenKind.Minus && unary.Operand.Kind == SyntaxKind.LiteralExpression
             && unary.Operand.ChildTokens().First() is { Kind: TokenKind.IntegerLiteral or TokenKind.FloatLiteral } number)
         {

@@ -404,6 +404,13 @@ public static class DiagnosticCodes
         "This command checked the binding's spelling and types but did not open the .NET reference libraries, so it "
         + "could not compare the binding with the real method. 'agni build' and 'agni run' compare every binding.");
 
+    public static readonly DiagnosticCodeInfo NumberDoesNotFitByte = new(
+        "AGNI2300",
+        "Number does not fit in a Byte",
+        "A whole number written in the code becomes a Byte where a Byte is expected, as in 'let b: Byte = 65', "
+        + "but only when it is from 0 to 255. Write a number in that range. A number worked out by the program "
+        + "is an Int and is never turned into a Byte by itself.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -468,6 +475,7 @@ public static class DiagnosticCodes
         ForeignFailureType,
         ForeignBindingNamedTwice,
         ForeignNotCompared,
+        NumberDoesNotFitByte,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

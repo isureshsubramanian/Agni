@@ -74,6 +74,7 @@ internal static class SamplesKit
         ["AGNI2204"] = (2, 35, "Text"),
         ["AGNI2205"] = (2, 48, "Text"),
         ["AGNI2206"] = (3, 8, "Max"),
+        ["AGNI2300"] = (2, 19, "256"),
     };
 
     public static string Folder => Path.Combine(Repo.Root, "tests", "F04-diagnostics", "Samples");

@@ -74,9 +74,10 @@ RESERVED       = "fn" | "let" | "var" | "record" | "choice" | "interface" | "typ
                | "async" | "await"
                | "true" | "false" | "result" | "old" | "value" ;
 
-(* Functions, parameters and values: lower_case_with_underscores. A lone _ is not a name. *)
-NAME           = WORD - RESERVED - "_" ;
-WORD           = ( LOWER | "_" ) { LOWER | DIGIT | "_" } ;
+(* Functions, parameters and values: lower_case_with_underscores. An underscore stands between
+   two letters or digits: never first, never last, never twice in a row. A lone _ is not a name. *)
+NAME           = WORD - RESERVED ;
+WORD           = LOWER { [ "_" ] ( LOWER | DIGIT ) } ;
 
 (* Types start with a capital letter: Int, Float, Bool, Text, Byte. *)
 TYPENAME       = UPPER { UPPER | LOWER | DIGIT } ;

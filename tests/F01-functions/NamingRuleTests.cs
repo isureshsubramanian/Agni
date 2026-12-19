@@ -64,6 +64,6 @@ internal static class NamingRuleTests
     private static async Task D120_underscores_and_digits_in_lower_case_names_stay_accepted(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Accepted(CheckBody("let count_ = 1\nlet a__b = 2\nlet item2 = 3\nlet x_1 = 4\nprint(\"{count_}{a__b}{item2}{x_1}\")"));
+        Accepted(CheckBody("let count = 1\nlet a_b = 2\nlet item2 = 3\nlet x_1 = 4\nprint(\"{count}{a_b}{item2}{x_1}\")"));
     }
 }

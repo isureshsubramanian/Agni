@@ -618,16 +618,33 @@ internal sealed partial class FileChecker
         }
 
         string name = TextOf(nameToken);
-        if (!name.Any(char.IsAsciiLetterUpper))
+        bool badUnderscore = name != "_" && (name[0] == '_' || name[^1] == '_' || name.Contains("__", StringComparison.Ordinal));
+        if (!badUnderscore && !name.Any(char.IsAsciiLetterUpper))
         {
             return;
         }
 
-        string problem = char.IsAsciiLetterUpper(name[0])
-            ? "starts with a capital letter. Capitalised names are kept for types"
-            : "has a capital letter inside it. Capital letters are kept for types";
-        string? renamed = NameSpelling.LowerCaseWithUnderscores(name);
-        string message = $"'{name}' is {what} but {problem}; functions and values are written lower_case_with_underscores.";
+        string problem;
+        string? renamed;
+        if (badUnderscore)
+        {
+            problem = name[0] == '_'
+                ? "starts with an underscore"
+                : name[^1] == '_' ? "ends with an underscore" : "has two underscores in a row";
+            renamed = NameSpelling.WithoutStrayUnderscores(name);
+        }
+        else
+        {
+            problem = char.IsAsciiLetterUpper(name[0])
+                ? "starts with a capital letter. Capitalised names are kept for types"
+                : "has a capital letter inside it. Capital letters are kept for types";
+            renamed = NameSpelling.LowerCaseWithUnderscores(name);
+        }
+
+        string rule = badUnderscore
+            ? "an underscore joins two words and is never at the start or the end"
+            : "functions and values are written lower_case_with_underscores";
+        string message = $"'{name}' is {what} but {problem}; {rule}.";
         SuggestedFix[]? fixes = null;
         if (renamed is not null)
         {
