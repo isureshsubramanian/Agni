@@ -1,0 +1,4 @@
+fn main() {
+    let myValue = 1
+    print("{myValue}")
+}

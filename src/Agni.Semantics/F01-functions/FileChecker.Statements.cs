@@ -612,14 +612,22 @@ internal sealed partial class FileChecker
 
     private void CheckNameStyle(SyntaxToken nameToken, string what, SyntaxNode region, int from, bool safeToRename)
     {
-        if (nameToken.IsMissing || nameToken.Kind != TokenKind.TypeName)
+        if (nameToken.IsMissing || nameToken.Kind is not (TokenKind.TypeName or TokenKind.Name))
         {
             return;
         }
 
         string name = TextOf(nameToken);
+        if (!name.Any(char.IsAsciiLetterUpper))
+        {
+            return;
+        }
+
+        string problem = char.IsAsciiLetterUpper(name[0])
+            ? "starts with a capital letter. Capitalised names are kept for types"
+            : "has a capital letter inside it. Capital letters are kept for types";
         string? renamed = NameSpelling.LowerCaseWithUnderscores(name);
-        string message = $"'{name}' is {what} but starts with a capital letter. Capitalised names are kept for types; functions and values are written lower_case_with_underscores.";
+        string message = $"'{name}' is {what} but {problem}; functions and values are written lower_case_with_underscores.";
         SuggestedFix[]? fixes = null;
         if (renamed is not null)
         {
@@ -627,7 +635,7 @@ internal sealed partial class FileChecker
             var edits = new List<TextEdit>();
             foreach (SyntaxToken token in region.DescendantTokens())
             {
-                if (!token.IsMissing && token.Kind == TokenKind.TypeName && token.Span.Start >= from
+                if (!token.IsMissing && (token.Kind is TokenKind.TypeName or TokenKind.Name) && token.Span.Start >= from
                     && string.Equals(TextOf(token), name, StringComparison.Ordinal))
                 {
                     edits.Add(new TextEdit(Location(token.Span), renamed));
