@@ -71,10 +71,11 @@ internal sealed partial class Replay
                         return field;
                     }
 
-                    if (fieldShape is not null && data.Type.Kind == CoreTypeKind.Record && data.Fields[index][i] is NumberInput
+                    if (!choice.KeepRuleBreaks && fieldShape is not null && data.Type.Kind == CoreTypeKind.Record && data.Fields[index][i] is NumberInput
                         && !await MeetsAsync(value, fieldShape, cancellationToken).ConfigureAwait(false))
                     {
                         choice.Used = true;
+                        choice.RuleSwapped = true;
                         if (await FillAsync(data.Fields[index][i].Type, fieldShape, 0, choice, cancellationToken).ConfigureAwait(false) is not { } filled)
                         {
                             return MadeInput.Unknown;

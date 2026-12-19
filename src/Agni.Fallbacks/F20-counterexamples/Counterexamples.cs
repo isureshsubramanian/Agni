@@ -232,8 +232,35 @@ internal sealed partial class Replay
         }
 
         (Counterexample? Broken, string Note) outcome = await RunAsync(obligation, function, made, shown, choice, cancellationToken).ConfigureAwait(false);
+        if (outcome.Broken is null && choice.Variant == 0 && choice.RuleSwapped)
+        {
+            var unswapped = new FillChoice(0) { Relying = choice.Relying, KeepRuleBreaks = true };
+            (List<Generated>? asFound, _) = await MakeAllAsync(obligation, function, candidate, unswapped, cancellationToken).ConfigureAwait(false);
+            if (asFound is not null && await RuleNoteAsync(obligation, function, asFound, cancellationToken).ConfigureAwait(false) is { } ruleNote)
+            {
+                outcome = (null, ruleNote);
+            }
+        }
+
         seen[key] = outcome;
         return outcome;
+    }
+
+    private async Task<string?> RuleNoteAsync(Obligation obligation, CoreFunction function, List<Generated> made, CancellationToken cancellationToken)
+    {
+        var limits = new CoreRunLimits { StepBudget = Counterexamples.StepBudget };
+        for (int i = 0; i < obligation.Inputs.Count; i++)
+        {
+            CoreLocal parameter = obligation.Inputs[i].Parameter;
+            string name = Shown(function, parameter);
+            if (await BreaksRangeAsync(made[i].Value!, RangeShapeOf(parameter), name, 0, limits, cancellationToken).ConfigureAwait(false) is { } broken)
+            {
+                string place = string.Equals(broken.Where, name, StringComparison.Ordinal) ? string.Empty : " in " + broken.Where;
+                return "the candidate input " + name + " = " + made[i].Text + " breaks the rule of " + broken.Rule + place + ", so no caller can pass it and it is not reported as broken";
+            }
+        }
+
+        return null;
     }
 
     private async Task<(List<Generated>? Made, string? Failure)> MakeAllAsync(
@@ -267,16 +294,9 @@ internal sealed partial class Replay
 
         var limits = new CoreRunLimits { StepBudget = Counterexamples.StepBudget };
         object[] values = [.. made.Select(static m => m.Value!)];
-        for (int i = 0; i < obligation.Inputs.Count; i++)
+        if (await RuleNoteAsync(obligation, function, made, cancellationToken).ConfigureAwait(false) is { } ruleNote)
         {
-            CoreLocal parameter = obligation.Inputs[i].Parameter;
-            CoreRangeShape? shape = RangeShapeOf(parameter);
-            string name = Shown(function, parameter);
-            if (await BreaksRangeAsync(values[i], shape, name, 0, limits, cancellationToken).ConfigureAwait(false) is { } broken)
-            {
-                string place = string.Equals(broken.Where, name, StringComparison.Ordinal) ? string.Empty : " in " + broken.Where;
-                return (null, "the candidate input " + name + " = " + made[i].Text + " breaks the rule of " + broken.Rule + place + ", so no caller can pass it and it is not reported as broken");
-            }
+            return (null, ruleNote);
         }
 
         foreach (CorePromise promise in function.Promises.Where(static p => p.Kind == CorePromiseKind.Requires))

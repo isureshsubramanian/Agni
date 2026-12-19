@@ -25,6 +25,10 @@ internal sealed class FillChoice(int variant)
 
     public bool LimitHit { get; set; }
 
+    public bool RuleSwapped { get; set; }
+
+    public bool KeepRuleBreaks { get; init; }
+
     public ValueMaker? Maker { get; set; }
 
     public FillChoice Plain => Variant == 0 ? this : plain ??= new FillChoice(0);
