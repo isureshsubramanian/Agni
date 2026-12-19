@@ -64,6 +64,7 @@ public static class CodeGenerator
             NamedParameter[] parameters = [.. function.Parameters.Select(static p => new NamedParameter(p.Name, CodeGenBody.ParameterType(p)))];
             MethodWriter method = AsyncCode.DefineFunction(type, catalog, function, parameters);
             method.GenericParameterNames = [.. function.TypeParameters.Select(static t => t.Name)];
+            method.IsAssemblyOnly = !function.IsPublic;
             methods.Add(function.Name, method);
         }
 

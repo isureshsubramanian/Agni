@@ -113,6 +113,8 @@ public sealed partial class MethodWriter
 
     public bool IsRuntimeAsync { get; }
 
+    public bool IsAssemblyOnly { get; internal set; }
+
     public IReadOnlyList<LocalSlot> Locals => _locals;
 
     public IReadOnlyList<string> GenericParameterNames { get; internal set; } = [];

@@ -158,7 +158,7 @@ internal sealed partial class MetadataEmitter
         }
 
         _metadata.AddMethodDefinition(
-            MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig,
+            (method.IsAssemblyOnly ? MethodAttributes.Assembly : MethodAttributes.Public) | MethodAttributes.Static | MethodAttributes.HideBySig,
             implementation,
             _metadata.GetOrAddString(method.Name),
             _metadata.GetOrAddBlob(signature),

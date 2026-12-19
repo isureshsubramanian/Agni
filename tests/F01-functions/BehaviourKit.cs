@@ -45,7 +45,7 @@ internal static class BehaviourKit
             using var stream = new MemoryStream(image);
             Assembly program = context.LoadFromStream(stream);
             Type type = program.GetType(name) ?? throw new CheckFailedException($"the program has no class '{name}'");
-            MethodInfo method = type.GetMethod(function, BindingFlags.Public | BindingFlags.Static)
+            MethodInfo method = type.GetMethod(function, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
                 ?? throw new CheckFailedException($"the class '{name}' has no method '{function}'");
             return method.Invoke(null, arguments);
         }

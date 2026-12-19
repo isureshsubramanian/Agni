@@ -930,7 +930,10 @@ same program gives the same bytes on Windows, macOS and Linux.
   be confirmed in compiled code or saved as a test (a test cannot call a function value by name). The summary line reads `N of M promises proved; N of M arithmetic
   checks proved.`, and `--json` lists each arithmetic check under `"arithmetic"`. Proved arithmetic
   checks are left out of the built program, except in `pub fn`s and every function a `pub fn` can
-  reach (through calls, or through a call of a function value), which keep them. `agni check` counts promises on its
+  reach (through calls, or through a call of a function value), which keep them. In the built
+  .NET program only `pub fn`s are public methods; every other function (including `main`) is an
+  `internal` method that C# code cannot call, so a .NET caller can reach Agni code only through a
+  `pub fn` and its kept checks. `agni check` counts promises on its
   `Promises:` line and the contract sheet shows the breaking inputs under the promise.
 - Loops without written invariants: the prover tries simple range facts by itself (such as
   `0 <= i` or `i <= n` for a counter) and uses one only after the kernel checked that it holds when

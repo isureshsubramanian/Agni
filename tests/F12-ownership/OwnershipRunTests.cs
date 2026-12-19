@@ -179,7 +179,7 @@ internal static class OwnershipRunTests
         {
             using var stream = new MemoryStream(image);
             Assembly program = context.LoadFromStream(stream);
-            MethodInfo bump = program.GetType("ownbyref")!.GetMethod("bump", BindingFlags.Public | BindingFlags.Static)!;
+            MethodInfo bump = program.GetType("ownbyref")!.GetMethod("bump", BindingFlags.NonPublic | BindingFlags.Static)!;
             ParameterInfo[] parameters = bump.GetParameters();
             Check.True(parameters[0].ParameterType.IsByRef, "the mut parameter is passed by reference");
             Check.True(!parameters[1].ParameterType.IsByRef && !parameters[2].ParameterType.IsByRef, "the other parameters are passed by value");
