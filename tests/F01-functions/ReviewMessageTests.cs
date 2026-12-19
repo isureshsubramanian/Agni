@@ -102,19 +102,20 @@ internal static class ReviewMessageTests
     }
 
     [Test]
-    private static async Task Long_operator_chains_prefix_runs_and_else_if_chains_count_toward_the_nesting_limit(CancellationToken cancellationToken)
+    private static async Task D206_long_operator_chains_prefix_runs_and_else_if_chains_do_not_count_toward_the_nesting_limit(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Accepted(CheckBody("    let x = " + string.Join(" + ", Enumerable.Repeat("1", 50)) + "\n    print(\"{x}\")"));
-        Check.Equal("AGNI1109", Codes(CheckBody("    let x = " + string.Join(" + ", Enumerable.Repeat("1", 200)) + "\n    print(\"{x}\")")));
-        Check.Equal("AGNI1109", Codes(CheckBody("    let x = " + string.Concat(Enumerable.Repeat("not ", 200)) + "true\n    print(\"{x}\")")));
+        Accepted(CheckBody("    let x = " + string.Join(" + ", Enumerable.Repeat("1", 200)) + "\n    print(\"{x}\")"));
+        Accepted(CheckBody("    let x = " + string.Concat(Enumerable.Repeat("not ", 200)) + "true\n    print(\"{x}\")"));
         var chain = new StringBuilder("    let x = 5\n    if x == 0 {\n        print(\"0\")\n    }");
         for (int i = 1; i < 200; i++)
         {
             chain.Append(" else if x == ").Append(i).Append(" {\n        print(\"").Append(i).Append("\")\n    }");
         }
 
-        Check.Equal("AGNI1109", Codes(CheckBody(chain.ToString())));
+        Accepted(CheckBody(chain.ToString()));
+        Check.Equal("AGNI1109", Codes(CheckBody("    let x = " + new string('(', 150) + "1" + new string(')', 150) + "\n    print(\"{x}\")")));
+        Check.Equal("AGNI1109", Codes(CheckBody("    let x = " + string.Concat(Enumerable.Repeat("-(", 300)) + "1" + new string(')', 300) + "\n    print(\"{x}\")")));
     }
 
     private static string Apply(string text, SuggestedFix fix)

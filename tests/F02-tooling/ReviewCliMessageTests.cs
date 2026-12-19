@@ -55,7 +55,32 @@ internal static class ReviewCliMessageTests
         string nots = string.Concat(Enumerable.Repeat("not ", 5000));
         await kit.WriteAsync("p.agni", "fn main() {\n    let x = " + nots + "true\n    print(\"{x}\")\n}\n", cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "run", "p.agni").ConfigureAwait(false);
-        Check.Equal(1, result.ExitCode, "exit code");
-        Check.Contains("AGNI1109", result.Error);
+        Check.Equal(0, result.ExitCode, "exit code: " + result.Error);
+        Check.Equal("true\n", result.Output.ReplaceLineEndings("\n"), "5000 'not' in a row give back the same value (D-206)");
+    }
+
+    [Test]
+    private static async Task D206_a_ten_thousand_term_sum_and_a_two_thousand_branch_else_if_compile_and_run(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("review-long-chains");
+        string sum = "fn main() {\n    let x = " + string.Join(" + ", Enumerable.Range(1, 10_000)) + "\n    print(\"{x}\")\n}\n";
+        await kit.WriteAsync("sum.agni", sum, cancellationToken).ConfigureAwait(false);
+        ProcessResult summed = await kit.AgniAsync(cancellationToken, "run", "sum.agni").ConfigureAwait(false);
+        Check.Equal(0, summed.ExitCode, "sum exit code: " + summed.Error);
+        Check.Equal("50005000\n", summed.Output.ReplaceLineEndings("\n"), "the sum of 1 to 10000");
+
+        var chain = new System.Text.StringBuilder("fn pick(x: Int) -> Int {\n    if x == 0 {\n        return 0\n    }");
+        for (int i = 1; i < 2000; i++)
+        {
+            chain.Append(" else if x == ").Append(i).Append(" {\n        return ").Append(i * 2).Append("\n    }");
+        }
+
+        chain.Append(" else {\n        return -1\n    }\n}\n\nfn main() {\n    print(\"{pick(1999)} {pick(7)} {pick(5000)}\")\n}\n");
+        await kit.WriteAsync("branches.agni", chain.ToString(), cancellationToken).ConfigureAwait(false);
+        ProcessResult picked = await kit.AgniAsync(cancellationToken, "run", "branches.agni").ConfigureAwait(false);
+        Check.Equal(0, picked.ExitCode, "else-if exit code: " + picked.Error);
+        Check.Equal("3998 14 -1\n", picked.Output.ReplaceLineEndings("\n"), "the 2000-branch 'else if' picks the right branch");
+        ProcessResult formatted = await kit.AgniAsync(cancellationToken, "fmt", "--check", "branches.agni").ConfigureAwait(false);
+        Check.Equal(0, formatted.ExitCode, "the formatter handles the long chain: " + formatted.Error + formatted.Output);
     }
 }

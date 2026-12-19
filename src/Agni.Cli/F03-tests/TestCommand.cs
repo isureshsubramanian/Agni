@@ -159,7 +159,7 @@ internal static class TestCommand
             string separator = result.Output.Length > 0 && !result.Output.EndsWith('\n') ? "\n" : string.Empty;
             foreach (string line in (result.Output + separator + result.Message).TrimEnd('\n').Split('\n'))
             {
-                text.AppendLine().Append(Indent).Append(line);
+                text.Append('\n').Append(Indent).Append(line);
             }
         }
 

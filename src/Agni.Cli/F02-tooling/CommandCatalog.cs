@@ -6,6 +6,7 @@ public static class ExitCodes
     public const int Failures = 1;
     public const int Usage = 2;
     public const int NotBuiltYet = 3;
+    public const int InternalError = 70;
     public const int Cancelled = 130;
 }
 

@@ -56,12 +56,12 @@ public static class CheckedInt
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static long Remainder(long left, long right, SourceLocation location)
     {
-        if (right == 0 || (right == -1 && left == long.MinValue))
+        if (right == 0)
         {
             FailDivide(left, "%", right, location);
         }
 
-        return left % right;
+        return right == -1 ? 0 : left % right;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

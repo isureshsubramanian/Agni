@@ -17,6 +17,7 @@ internal sealed class ConsoleRoute : TextWriter
         : base(fallback.FormatProvider)
     {
         _fallback = fallback;
+        CoreNewLine = ['\n'];
     }
 
     public override Encoding Encoding => _fallback.Encoding;

@@ -531,17 +531,8 @@ public sealed partial class Parser
 
     private void LeaveNesting(int count) => _depth -= count;
 
-    private static string ChainTooLong =>
-        $"This expression has too many operators in a row: with the brackets and blocks around it, it goes more than {MaxNesting} levels deep, more than the compiler can follow. Split it into several 'let' lines; the parser skipped the rest of it.";
-
-    private static string PrefixesTooLong =>
-        $"There are too many '-', '~' or 'not' in front of this value: with the brackets and blocks around it, it goes more than {MaxNesting} levels deep, more than the compiler can follow; the parser skipped the rest of it.";
-
-    private static string ElseIfTooLong =>
-        $"This 'if' has too many 'else if' branches: with the blocks around it, it goes more than {MaxNesting} levels deep, more than the compiler can follow. Split it, for example into one function per group of cases; the parser skipped the rest of it.";
-
     private SyntaxNode SkipTooDeep() =>
-        SkipTooLong([], $"This is nested more than {MaxNesting} levels deep; the parser skipped the innermost part. Brackets, blocks, operators in a row and 'else if' branches all count toward this limit.");
+        SkipTooLong([], $"This is nested more than {MaxNesting} levels deep; the parser skipped the innermost part. Brackets, blocks and patterns inside each other count toward this limit; a long flat chain of operators, a run of '-' or 'not', or many 'else if' branches does not.");
 
     private SyntaxNode SkipTooLong(IReadOnlyList<SyntaxElement> before, string message)
     {

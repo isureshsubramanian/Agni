@@ -61,6 +61,7 @@ internal sealed partial class FileChecker
             }
         }
 
+        ReportFunctionsNamedLikeMembers();
         foreach ((SyntaxNode body, BodyContext context, IReadOnlyList<ParameterSymbol> parameters) in bodies)
         {
             CheckBody(body, context, parameters);

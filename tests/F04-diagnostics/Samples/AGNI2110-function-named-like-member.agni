@@ -1,0 +1,15 @@
+record Order {
+    cents: Int
+
+    fn tax() -> Int {
+        return cents / 10
+    }
+}
+
+fn tax() -> Int {
+    return 0
+}
+
+fn main() {
+    print("{tax()}")
+}

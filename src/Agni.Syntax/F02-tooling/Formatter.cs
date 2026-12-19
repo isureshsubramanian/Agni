@@ -1,3 +1,4 @@
+using System.Text;
 using Agni.Diagnostics;
 
 namespace Agni.Syntax;
@@ -36,6 +37,63 @@ public static class Formatter
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(path);
         return FormatWithReason(Parser.Parse(new SourceFile(path, text)));
+    }
+
+    public static string OneLine(SyntaxTree tree, SyntaxNode node)
+    {
+        ArgumentNullException.ThrowIfNull(tree);
+        ArgumentNullException.ThrowIfNull(node);
+        string text = tree.File.Text;
+        List<FormatItem> items = FormatPlanner.Plan(text, node);
+        var line = new StringBuilder();
+        FormatItem? previous = null;
+        for (int i = 0; i < items.Count; i++)
+        {
+            FormatItem item = items[i];
+            if (item.Has(ItemFlags.DropComma) || IsTrailingComma(items, i))
+            {
+                continue;
+            }
+
+            if (previous is not null && !FormatLayout.NoSpaceBetween(previous, item))
+            {
+                line.Append(' ');
+            }
+
+            line.Append(item.IsVerbatim ? OneSpaced(text.AsSpan(item.Start, item.End - item.Start)) : text.Substring(item.Start, item.End - item.Start));
+            previous = item;
+        }
+
+        return line.ToString();
+    }
+
+    private static bool IsTrailingComma(List<FormatItem> items, int index) =>
+        items[index] is { IsVerbatim: false, Kind: TokenKind.Comma }
+        && index + 1 < items.Count
+        && items[index + 1] is { IsVerbatim: false, Kind: TokenKind.CloseParen or TokenKind.CloseBracket or TokenKind.CloseBrace };
+
+    private static string OneSpaced(ReadOnlySpan<char> text)
+    {
+        var line = new StringBuilder(text.Length);
+        bool space = false;
+        foreach (char c in text)
+        {
+            if (char.IsWhiteSpace(c))
+            {
+                space = line.Length > 0;
+                continue;
+            }
+
+            if (space)
+            {
+                line.Append(' ');
+                space = false;
+            }
+
+            line.Append(c);
+        }
+
+        return line.ToString();
     }
 
     private static string? FindProblem(SyntaxTree tree)

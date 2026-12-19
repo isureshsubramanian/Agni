@@ -5,6 +5,35 @@ namespace Agni.Semantics;
 
 internal sealed partial class FileChecker
 {
+    private static bool IsWrittenWholeNumber(SyntaxNode value)
+    {
+        SyntaxNode current = value;
+        bool negated = false;
+        while (true)
+        {
+            if (current.Kind == SyntaxKind.ParenthesizedExpression && TreeReader.FirstExpression(current) is { } inner)
+            {
+                current = inner;
+                continue;
+            }
+
+            if (current.Kind == SyntaxKind.UnaryExpression && !negated)
+            {
+                var unary = new UnarySyntax(current);
+                if (unary.Operator.Kind == TokenKind.Minus && unary.Operand.Kind == SyntaxKind.LiteralExpression)
+                {
+                    negated = true;
+                    current = unary.Operand;
+                    continue;
+                }
+            }
+
+            return current.Kind == SyntaxKind.LiteralExpression
+                && current.ChildTokens().FirstOrDefault() is { Kind: TokenKind.IntegerLiteral, IsMissing: false } number
+                && !number.Token.IsMalformed;
+        }
+    }
+
     private bool TryTakeByteLiteral(SyntaxNode value)
     {
         List<SyntaxNode> chain = [];

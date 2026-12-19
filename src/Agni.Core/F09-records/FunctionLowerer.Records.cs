@@ -75,9 +75,19 @@ internal sealed partial class FunctionLowerer
     private CoreExpression LowerMemberCall(SyntaxNode call, MemberFunction member, List<CoreStatement> into)
     {
         var syntax = new CallSyntax(call);
-        var access = new FieldAccessSyntax(syntax.Callee);
         var writeBacks = new List<WriteBack>();
-        var parts = new List<Lowered> { member.Function.ChangesOwner ? LowerChangedPlace(access.Target, writeBacks) : LowerPart(access.Target) };
+        var parts = new List<Lowered>();
+        if (syntax.Callee.Kind == SyntaxKind.FieldAccessExpression)
+        {
+            SyntaxNode target = new FieldAccessSyntax(syntax.Callee).Target;
+            parts.Add(member.Function.ChangesOwner ? LowerChangedPlace(target, writeBacks) : LowerPart(target));
+        }
+        else
+        {
+            CoreLocal receiver = _receiver ?? throw Unexpected(call, "calls a record's function by its bare name outside the record");
+            parts.Add(new Lowered([], new CoreRead(receiver, syntax.Callee.Span)));
+        }
+
         int index = 0;
         foreach (ArgumentSyntax argument in syntax.Arguments)
         {

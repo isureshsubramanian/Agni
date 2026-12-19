@@ -46,7 +46,7 @@ internal sealed partial class FunctionLowerer
             case SyntaxKind.AssertStatement:
                 SyntaxNode condition = Expression(statement);
                 CoreExpression check = LowerValue(condition, into);
-                into.Add(new CoreCheck(CoreCheckKind.Assert, check, TextOf(condition), statement.Span));
+                into.Add(new CoreCheck(CoreCheckKind.Assert, check, Formatter.OneLine(_file.Tree, condition), statement.Span));
                 break;
             case SyntaxKind.WhileStatement:
                 LowerWhile(statement, into);

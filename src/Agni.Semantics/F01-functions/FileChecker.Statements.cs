@@ -88,7 +88,7 @@ internal sealed partial class FileChecker
             return true;
         }
 
-        SyntaxNode? last = TreeReader.LastStatement(block);
+        SyntaxNode? last = FirstLeavingStatement(block) ?? TreeReader.LastStatement(block);
         if (last is null)
         {
             return false;
@@ -138,14 +138,7 @@ internal sealed partial class FileChecker
 
     private static bool BlockAlwaysLeaves(SyntaxNode block)
     {
-        if (block.Kind != SyntaxKind.Block || TreeReader.LastStatement(block) is not { } last)
-        {
-            return false;
-        }
-
-        return last.Kind is SyntaxKind.ReturnStatement or SyntaxKind.BreakStatement or SyntaxKind.ContinueStatement
-            || (last.Kind == SyntaxKind.ExpressionStatement && TreeReader.FirstExpression(last) is { Kind: SyntaxKind.IfExpression } inner
-                && IfAlwaysLeaves(inner));
+        return block.Kind == SyntaxKind.Block && FirstLeavingStatement(block) is not null;
     }
 
     private static IEnumerable<SyntaxNode> BranchBlocks(SyntaxNode ifExpression)
@@ -204,6 +197,7 @@ internal sealed partial class FileChecker
             CheckStatement(statement);
         }
 
+        ReportLinesThatNeverRun(block);
         _scope = outer;
         _currentBlock = outerBlock;
     }

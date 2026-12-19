@@ -99,8 +99,17 @@ internal static class CheckedIntTests
     {
         Expect(static () => CheckedInt.Divide(long.MinValue, -1, Here),
             "Agni stopped the program: whole-number overflow in -9223372036854775808 / -1 at pricing.agni:12:9");
-        Expect(static () => CheckedInt.Remainder(long.MinValue, -1, Here),
-            "Agni stopped the program: whole-number overflow in -9223372036854775808 % -1 at pricing.agni:12:9");
+        return Task.CompletedTask;
+    }
+
+    [Test]
+    private static Task Min_value_remainder_by_minus_one_is_zero(CancellationToken cancellationToken)
+    {
+        StopCapture.NotStopped(static () =>
+        {
+            Check.Equal(0L, CheckedInt.Remainder(long.MinValue, -1, Here), "D-211: the remainder fits, so it is 0");
+            Check.Equal(0L, CheckedInt.Remainder(-5, -1, Here), "any remainder by -1 is 0");
+        });
         return Task.CompletedTask;
     }
 

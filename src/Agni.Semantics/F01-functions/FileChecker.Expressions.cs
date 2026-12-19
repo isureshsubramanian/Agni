@@ -574,6 +574,13 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        if (function.ChangesOwner)
+        {
+            ReportNotYetSupported(token.Span, $"Calling the record's own 'mut fn' '{name}' by its bare name, from inside the record, is");
+            CheckArgumentsQuietly(arguments);
+            return AgniType.Error;
+        }
+
         CheckArguments(call, function, arguments, argumentList);
         return function.ReturnType;
     }
@@ -813,6 +820,14 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        string giver = "The first branch";
+        if (result == AgniType.IntType && branches.Any(b => b.Type == AgniType.Byte)
+            && branches.All(b => b.Type != AgniType.IntType || b.Value is null || IsWrittenWholeNumber(b.Value)))
+        {
+            result = AgniType.Byte;
+            giver = "A branch";
+        }
+
         foreach ((AgniType type, SyntaxNode? value) in branches)
         {
             if (type.IsError || type == result)
@@ -831,7 +846,7 @@ internal sealed partial class FileChecker
             }
 
             SyntaxNode at = value ?? ifExpression;
-            ExpectType(result, type, at, $"The first branch of this 'if' gives {result}, so every branch must");
+            ExpectType(result, type, at, $"{giver} of this 'if' gives {result}, so every branch must");
             return AgniType.Error;
         }
 
@@ -875,6 +890,7 @@ internal sealed partial class FileChecker
             }
         }
 
+        ReportLinesThatNeverRun(block);
         _scope = outer;
         _currentBlock = outerBlock;
         return result;

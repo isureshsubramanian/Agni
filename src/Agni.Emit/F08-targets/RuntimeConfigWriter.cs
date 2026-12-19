@@ -18,6 +18,9 @@ public static class RuntimeConfigWriter
             writer.WriteString("name", profile.FrameworkName);
             writer.WriteString("version", profile.FrameworkMinimumVersion);
             writer.WriteEndObject();
+            writer.WriteStartObject("configProperties");
+            writer.WriteBoolean("System.Globalization.Invariant", true);
+            writer.WriteEndObject();
             writer.WriteEndObject();
             writer.WriteEndObject();
         }

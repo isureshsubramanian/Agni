@@ -21,6 +21,12 @@ internal sealed partial class FileChecker
         bool headerBroken = node.Children.Any(c => c is SyntaxNode { Kind: SyntaxKind.SkippedTokens } or SyntaxToken { IsMissing: true });
         string? typeName = headerBroken ? null : syntax.TypeNameText;
         TypeLocation? location = null;
+        if (typeName is not null && syntax.TypeName is { } paddedNode && typeName.Trim().Length > 0 && typeName.Trim().Length != typeName.Length)
+        {
+            ReportPaddedTypeName(typeName, paddedNode);
+            typeName = null;
+        }
+
         if (typeName is not null && syntax.TypeName is { } typeNode)
         {
             if (References is null)
@@ -43,6 +49,19 @@ internal sealed partial class FileChecker
         {
             DeclareBinding(header, typeName, location);
         }
+    }
+
+    private void ReportPaddedTypeName(string typeName, SyntaxElement typeNode)
+    {
+        string trimmed = typeName.Trim();
+        string replacement = "\"" + trimmed + "\"";
+        bool plain = string.Equals(TextOf(typeNode), "\"" + typeName + "\"", StringComparison.Ordinal);
+        var fix = new SuggestedFix($"Remove the spaces: {replacement}", [new TextEdit(Location(typeNode.Span), replacement)], isMachineSafe: plain);
+        Report(
+            DiagnosticCodes.ForeignTypeNotFound,
+            typeNode.Span,
+            $"The .NET type name '{typeName}' has spaces around it. A .NET type name is written without spaces: {replacement}.",
+            fixes: [fix]);
     }
 
     private TypeLocation? FindForeignType(string typeName, SyntaxElement typeNode)

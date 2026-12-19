@@ -70,7 +70,7 @@ internal sealed class FormatLayout
         && (TokenFacts.ContinuesLineAfter(item.Kind) || item.Has(ItemFlags.JoinsTwoValues))
         && item.Kind is not (TokenKind.OpenBrace or TokenKind.OpenParen or TokenKind.OpenBracket);
 
-    private static bool NoSpaceBetween(FormatItem previous, FormatItem next)
+    internal static bool NoSpaceBetween(FormatItem previous, FormatItem next)
     {
         if (previous.Has(ItemFlags.NoSpaceAfter) || next.Has(ItemFlags.NoSpaceBefore))
         {
@@ -196,7 +196,6 @@ internal sealed class FormatLayout
 
         bool preserved = gap.HasBreak
             && _previous is not null
-            && (Top is null || Top.Kind is FrameKind.Exploded or FrameKind.Multi)
             && (item.Kind == TokenKind.Dot || ContinuesAfter(_previous));
         return preserved ? LineStart.Continuation : LineStart.Join;
     }

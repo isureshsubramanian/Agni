@@ -273,7 +273,7 @@ internal sealed partial class CoreMachine
 
                 return text.ToString();
             case CoreOperation.Print:
-                _output.WriteLine((string)a[0]!);
+                _output.Write(string.Concat((string)a[0]!, ProgramOutput.LineEnd));
                 return null;
             case CoreOperation.QuoteText:
                 return DataText.Quote((string)a[0]!);
@@ -307,12 +307,17 @@ internal sealed partial class CoreMachine
             throw Stop(StopKind.DivisionByZero, at, Expression(left, op, right));
         }
 
+        if (op != "/")
+        {
+            return right == -1 ? 0 : left % right;
+        }
+
         if (right == -1 && left == long.MinValue)
         {
             throw Overflow(left, op, right, at);
         }
 
-        return op == "/" ? left / right : left % right;
+        return left / right;
     }
 
     private long RoundToInt(double value, TextSpan at) =>

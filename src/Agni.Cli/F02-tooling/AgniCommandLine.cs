@@ -31,10 +31,13 @@ public static class AgniCommandLine
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
+        string? command = null;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
             (CommandLineInput? input, IReadOnlyList<string> problems) = CommandLineInput.Parse(args);
+            command = input?.Command?.Name;
+            InternalError.ThrowIfTestHookIsSet();
             if (input is null)
             {
                 return await ReportUsageAsync(problems, CommandLineInput.AsksForJson(args), output, error, cancellationToken)
@@ -52,6 +55,12 @@ public static class AgniCommandLine
         {
             await error.WriteLineAsync("Cancelled.".AsMemory(), CancellationToken.None).ConfigureAwait(false);
             return ExitCodes.Cancelled;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return await InternalError
+                .ReportAsync(exception, args, command, CommandLineInput.AsksForJson(args), output, error)
+                .ConfigureAwait(false);
         }
     }
 
@@ -192,7 +201,7 @@ public static class AgniCommandLine
         text.AppendLine("  --help     show help");
         text.AppendLine();
         text.Append(ExitCodeHelp);
-        return text.ToString().TrimEnd();
+        return text.ToString().ReplaceLineEndings("\n").TrimEnd();
     }
 
     public static string CommandHelp(CommandInfo command)
@@ -222,12 +231,13 @@ public static class AgniCommandLine
         }
         text.AppendLine();
         text.Append(ExitCodeHelp);
-        return text.ToString().TrimEnd();
+        return text.ToString().ReplaceLineEndings("\n").TrimEnd();
     }
 
     private const string ExitCodeHelp = """
         Exit codes: 0 success, 1 the command ran and found failures, 2 usage error,
         3 the command is not built yet, 130 stopped with Ctrl+C.
         'agni run' ends with the program's own exit code; 70 means Agni stopped the program.
+        70 from any other command means agni itself has a bug (internal error).
         """;
 }

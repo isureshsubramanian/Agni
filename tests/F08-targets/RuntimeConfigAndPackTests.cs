@@ -22,6 +22,9 @@ internal static class RuntimeConfigAndPackTests
             + "    \"framework\": {\n"
             + "      \"name\": \"Microsoft.NETCore.App\",\n"
             + "      \"version\": \"11.0.0\"\n"
+            + "    },\n"
+            + "    \"configProperties\": {\n"
+            + "      \"System.Globalization.Invariant\": true\n"
             + "    }\n"
             + "  }\n"
             + "}\n";

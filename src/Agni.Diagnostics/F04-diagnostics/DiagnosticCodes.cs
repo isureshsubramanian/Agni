@@ -132,8 +132,9 @@ public static class DiagnosticCodes
     public static readonly DiagnosticCodeInfo NestingTooDeep = new(
         "AGNI1109",
         "Nested too deeply",
-        "Brackets, blocks or operators are nested more deeply than the compiler can follow. "
-        + "Split the expression or block into smaller parts, for example with 'let' or a helper function.");
+        "Brackets, blocks or patterns are nested inside each other more than about 100 levels deep, more than the "
+        + "compiler can follow. Only real nesting counts: a long flat chain such as a + b + c, a run of '-' or 'not', "
+        + "or many 'else if' branches is fine. Move the inner part into a 'let' or a helper function.");
 
     public static readonly DiagnosticCodeInfo ExpectedEndOfLine = new(
         "AGNI1110",
@@ -385,6 +386,13 @@ public static class DiagnosticCodes
         + "'-> Type'. 'Nothing' is written only inside Result<Nothing, E>, for an action that can fail but has no "
         + "answer when it works. Give the value a real type such as Int or Text, or remove it.");
 
+    public static readonly DiagnosticCodeInfo LineNeverRuns = new(
+        "AGNI2025",
+        "This line can never run",
+        "The line above always leaves: it is a 'return', 'break' or 'continue', or an 'if' or 'match' in which every "
+        + "branch leaves. So the lines after it in the same block can never run. Delete them, or move them above the "
+        + "line that leaves; the fix deletes them.");
+
     public static readonly DiagnosticCodeInfo UnknownField = new(
         "AGNI2100",
         "Unknown field",
@@ -450,6 +458,21 @@ public static class DiagnosticCodes
         "A choice needs at least one case",
         "A choice says that a value is exactly one of several cases. With no cases, no value of it could ever be made. "
         + "Add the cases between the braces, or remove the choice.");
+
+    public static readonly DiagnosticCodeInfo FunctionNamedLikeMember = new(
+        "AGNI2110",
+        "Function named like a record's function",
+        "Inside a record's function, a call by the bare name, as in 'tax()', finds the record's own function first. "
+        + "So that such a call never has two meanings, a function outside the record may not have the same name as a "
+        + "function of a record in the same file. Rename one of them.");
+
+    public static readonly DiagnosticCodeInfo RecordContainsItself = new(
+        "AGNI2111",
+        "A record contains itself",
+        "A record value holds a value for every field. When a field holds the record itself, directly or through "
+        + "other records, making one value needs another one first, without end, so no value of it could ever be made. "
+        + "Remove the field, or hold a choice that has a case without it. Optional values ('Node?'), the usual way to "
+        + "end such a chain, arrive with F10.");
 
     public static readonly DiagnosticCodeInfo ForeignTypeNotFound = new(
         "AGNI2200",
@@ -629,6 +652,7 @@ public static class DiagnosticCodes
         NoValueToUse,
         NothingToIgnore,
         NothingIsNotAValueType,
+        LineNeverRuns,
         UnknownField,
         MissingCase,
         TypeDeclaredTwice,
@@ -639,6 +663,8 @@ public static class DiagnosticCodes
         ArmNeverRuns,
         ChoiceFieldRead,
         ChoiceWithoutCases,
+        FunctionNamedLikeMember,
+        RecordContainsItself,
         ForeignTypeNotFound,
         ForeignMemberNotFound,
         ForeignNoMatchingOverload,

@@ -103,12 +103,14 @@ layout from the start, so `agni fmt --check` passes:
   `n.to_float()` turns an Int into a Float; `x.round()` turns a Float into the nearest Int,
   halves going away from zero (`2.5` gives `3`, `-2.5` gives `-3`).
 - `/` on two Ints divides and drops the fraction toward zero (`-7 / 2` is `-3`); `%` is the
-  remainder. On Floats, `/` is ordinary division.
+  remainder. Any Int `% -1` is `0`, even for the smallest Int, but the smallest Int `/ -1`
+  stops the program (the answer does not fit). On Floats, `/` is ordinary division.
 - Two Floats may be compared with `==`, but decimals are often off by a tiny amount:
   `0.1 + 0.2 == 0.3` is `false`.
 - **How values print:** a Float always shows a point: `3.0`, `0.1`, `21.666666666666668`. Very
   small or very large Floats use the `e` form: `1.0e-5`, `1.5e20`. Special Floats print as `NaN`,
-  `Infinity` and `-Infinity`. Bools print as `true` and `false`.
+  `Infinity` and `-Infinity`. Bools print as `true` and `false`. Numbers look the same on every
+  computer, whatever its country settings, also when they come from a .NET call.
 - Texts can be compared with `==` and `!=` only, not with `<` or `>`.
 - **Byte** can be the type of a parameter or a result, can be compared and inserted into text
   (it prints as its number, `65`),
@@ -263,7 +265,8 @@ fn main() {
 A `record` bundles named fields. Make one by giving every field by name, in the declared order;
 read a field with `.`. A record is a value: `var b = a` makes a copy, `==` compares every field,
 and only a field of a `var` can change. Functions written inside the record read its fields by
-their bare names and are called with `.`.
+their bare names and are called with `.`. Inside the record, another of its functions is called
+by its bare name, as in `tax()`, so no function outside the record may have the same name.
 
 ```agni
 record Line {
@@ -301,6 +304,8 @@ fn area(s: Shape) -> Float {
   fields are patterns too, as in `Square(_)`. Decimals cannot be patterns.
 - Fields and cases are separated by a line break or one comma. Many cases fit on one line;
   fields always go one per line.
+- A record cannot hold itself in a field, directly or through other records: no value of it
+  could ever be made.
 - Records or choices with type parameters are not available yet.
 
 ## Changing data: `mut`, `owned`, `frozen`
@@ -345,7 +350,7 @@ fn main() {
 
 | Name | What it does |
 |---|---|
-| `print(text)` | writes one line; gives nothing back |
+| `print(text)` | writes one line, ending in `\n` on every system; gives nothing back |
 | `n.to_float()` | Int to Float |
 | `x.round()` | Float to the nearest Int, halves away from zero |
 | `b.to_int()` | Byte to Int |
@@ -384,7 +389,10 @@ failed`, `a .NET method gave back no value` and `number too big for .NET`. A Flo
 `1.0 / 0.0` is `Infinity`.
 
 To refuse bad input while the program runs, use `assert`. The stop message shows the condition
-as written, so write a clear one: `assert whole > 0`.
+on one line in the standard layout, without comments, so write a clear one: `assert whole > 0`.
+
+A program's output and error output are UTF-8 (no byte-order mark) with `\n` line ends, so the
+same program gives the same bytes on Windows, macOS and Linux.
 
 ## The agni command
 
@@ -404,6 +412,8 @@ as written, so write a clear one: `assert whole > 0`.
 - Exit codes of `agni`: `0` success; `1` the file has mistakes, a test failed, or a layout check
   failed; `2` the command was used wrongly; `3` this command is not built yet; `130` stopped with
   Ctrl+C. `agni run` gives the program's own exit code, and `70` when Agni stopped it.
+- If `agni` itself has a bug, it prints one line, `agni has a bug (internal error): <reason>.
+  Please report it.`, plus the file where the details were saved, and exits with `70`.
 - `agni test` on a file with no tests succeeds and says so. A name filter that matches no test
   fails, so a typing slip is never taken for success. A test that never ends is stopped by the time
   limit (10 minutes for the whole run unless `--time-limit` says otherwise), and the run fails
@@ -416,6 +426,7 @@ as written, so write a clear one: `assert whole > 0`.
   - `fmt`: `formatted`, `unchanged` or `not-formatted`; with `--check`: `unchanged`,
     `needs-formatting` or `not-formatted`
   - a command that is not built yet: `not-available`
+  - any command, when `agni` itself has a bug: `internal-error` (exit code `70`)
 - Every mistake has a code such as `AGNI2005`, a position (`file.agni:6:5`), a plain message and
   often a suggested fix. In `--json` the fixes are exact text edits. A fix marked
   **machine-safe** can be applied as it is; read any other fix before applying it.
@@ -436,6 +447,7 @@ as written, so write a clear one: `assert whole > 0`.
 | `AGNI2007` | operator does not fit the type, such as `+` on text | insert values into text instead |
 | `AGNI2008` | changing a `let` value or a parameter | declare it with `var` |
 | `AGNI2011` | a function with `-> Type` can end without `return` | end with `return` |
+| `AGNI2025` | a line after `return`, `break` or `continue`, which can never run | delete it, or move it above |
 | `AGNI2012` | a result is not used | use it, or write `let _ = ` |
 | `AGNI2013` | an `if` that gives a value has no `else` | add the `else` |
 | `AGNI2016` | a name in the wrong style, or with `_` first, last or twice in a row | `lower_case_with_underscores` |
@@ -444,7 +456,9 @@ as written, so write a clear one: `assert whole > 0`.
 | `AGNI2022` | using the result of something that gives nothing | call it on its own line |
 | `AGNI2023` | `let _ = ` in front of something that gives nothing | remove `let _ = ` |
 | `AGNI2024` | a parameter, `let` or `var` declared as `Nothing` | give it a real type, or remove it |
-| `AGNI1109` | too many operators in a row, `-`/`not` in a row, or `else if` branches (about 100 levels) | split the sum or chain into named `let` parts |
+| `AGNI2110` | a function named like a function of a record in the same file | rename one of them |
+| `AGNI2111` | a record that holds itself in a field | remove the field |
+| `AGNI1109` | brackets, blocks or patterns nested inside each other more than about 100 levels (long sums and `else if` chains are fine) | move the inner part into a `let` or a helper function |
 | `AGNI1104` | `x++`, `x--`, `&&`, `\|\|` | `x += 1`, `x -= 1`, `and`, `or` |
 | `AGNI1102` | `result`, `value`, `old`, `true` or `false` used as a name | choose another name |
 | `AGNI2300` | a number written for a Byte is outside 0 to 255 | write a number from 0 to 255 |

@@ -140,9 +140,22 @@ internal static class ParserRecoveryTests
         Check.Equal(2, new FileSyntax(deepBlocks.Root).Functions.Count());
         RoundTrips(deepBlocks);
 
-        SyntaxTree minus = ParseValue(string.Concat(Enumerable.Repeat("- ", 50_000)) + "1", out _);
-        Check.Equal("AGNI1109", Codes(minus));
-        RoundTrips(minus);
         NoDiagnostics(ParseValue(string.Concat(Enumerable.Repeat("- ", 50)) + "1", out _));
+    }
+
+    [Test]
+    private static async Task D206_a_long_run_of_prefixes_is_not_nesting(CancellationToken cancellationToken)
+    {
+        string text = string.Concat(Enumerable.Repeat("- ", 10_000)) + "1";
+        bool parsed = await DeepWork.RunAsync(
+            () =>
+            {
+                SyntaxTree minus = ParseValue(text, out _);
+                NoDiagnostics(minus);
+                RoundTrips(minus);
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        Check.True(parsed, "parsed");
     }
 }

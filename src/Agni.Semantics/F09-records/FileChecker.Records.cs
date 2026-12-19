@@ -50,6 +50,7 @@ internal sealed partial class FileChecker
             }
         }
 
+        ReportRecordsThatContainThemselves([.. declared.Select(d => d.Symbol)]);
         foreach ((SyntaxNode node, DataTypeSymbol symbol) in declared.Where(d => !d.Symbol.IsChoice))
         {
             foreach (SyntaxNode function in Members(node, SyntaxKind.RecordBody).Where(n => n.Kind == SyntaxKind.FunctionDeclaration))
@@ -359,6 +360,39 @@ internal sealed partial class FileChecker
             }
 
             _scope.TryDeclare(field);
+        }
+
+        foreach (MemberFunction member in owner.Members)
+        {
+            if (_fileScope.Lookup(member.Function.Name) is FunctionSymbol { IsBuiltIn: true })
+            {
+                continue;
+            }
+
+            _scope.TryDeclare(member.Function);
+        }
+    }
+
+    private void ReportFunctionsNamedLikeMembers()
+    {
+        var reported = new HashSet<FunctionSymbol>(ReferenceEqualityComparer.Instance);
+        foreach (DataTypeSymbol data in _dataTypes.Values)
+        {
+            foreach (MemberFunction member in data.Members)
+            {
+                if (_fileScope.Lookup(member.Function.Name) is not FunctionSymbol { IsBuiltIn: false } top
+                    || top.Declaration is null
+                    || !reported.Add(top))
+                {
+                    continue;
+                }
+
+                Report(
+                    DiagnosticCodes.FunctionNamedLikeMember,
+                    top.NameSpan,
+                    $"'{top.Name}' is already the name of a function of the record '{data.Name}'. Inside '{data.Name}' a call to '{top.Name}()' finds the record's own function, so a function outside it needs a different name.",
+                    [Related(member.Function.NameSpan, $"the function of '{data.Name}' is here")]);
+            }
         }
     }
 
@@ -681,5 +715,78 @@ internal sealed partial class FileChecker
 
         CheckArguments(call, member.Function, arguments, argumentList);
         return member.Function.ReturnType;
+    }
+
+    private static IEnumerable<FieldSymbol> RecordFieldsHoldingRecords(DataTypeSymbol record) =>
+        record.IsChoice || record.Cases.Count != 1
+            ? []
+            : record.Cases[0].Fields.Where(f => f.Type.Data is { IsChoice: false });
+
+    private static List<DataTypeSymbol>? RecordPath(DataTypeSymbol from, DataTypeSymbol to)
+    {
+        var previous = new Dictionary<DataTypeSymbol, DataTypeSymbol>(ReferenceEqualityComparer.Instance);
+        var queue = new Queue<DataTypeSymbol>();
+        queue.Enqueue(from);
+        var seen = new HashSet<DataTypeSymbol>(ReferenceEqualityComparer.Instance) { from };
+        while (queue.Count > 0)
+        {
+            DataTypeSymbol current = queue.Dequeue();
+            if (ReferenceEquals(current, to))
+            {
+                var path = new List<DataTypeSymbol> { current };
+                while (!ReferenceEquals(current, from))
+                {
+                    current = previous[current];
+                    path.Add(current);
+                }
+
+                path.Reverse();
+                return path;
+            }
+
+            foreach (FieldSymbol field in RecordFieldsHoldingRecords(current))
+            {
+                DataTypeSymbol next = field.Type.Data!;
+                if (seen.Add(next))
+                {
+                    previous[next] = current;
+                    queue.Enqueue(next);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private void ReportRecordsThatContainThemselves(IReadOnlyList<DataTypeSymbol> declared)
+    {
+        var reported = new HashSet<DataTypeSymbol>(ReferenceEqualityComparer.Instance);
+        foreach (DataTypeSymbol record in declared)
+        {
+            if (record.IsChoice || reported.Contains(record) || _brokenData.Contains(record))
+            {
+                continue;
+            }
+
+            foreach (FieldSymbol field in RecordFieldsHoldingRecords(record))
+            {
+                if (RecordPath(field.Type.Data!, record) is not { } path)
+                {
+                    continue;
+                }
+
+                foreach (DataTypeSymbol member in path)
+                {
+                    reported.Add(member);
+                }
+
+                TextSpan at = field.Declaration?.ChildNode(SyntaxKind.TypeReference)?.Span ?? field.NameSpan;
+                string message = path.Count == 1
+                    ? $"The record '{record.Name}' holds another '{record.Name}' in its field '{field.Name}', so making one needs another one first, without end. No value of '{record.Name}' could ever be made. Remove the field; optional values ('{record.Name}?') arrive with F10."
+                    : $"The record '{record.Name}' holds itself through its field '{field.Name}': {record.Name} holds {string.Join(", which holds ", path.Select(p => p.Name))}. Making one needs another one first, without end, so no value of '{record.Name}' could ever be made. Remove one of these fields; optional values arrive with F10.";
+                Report(DiagnosticCodes.RecordContainsItself, at, message);
+                break;
+            }
+        }
     }
 }

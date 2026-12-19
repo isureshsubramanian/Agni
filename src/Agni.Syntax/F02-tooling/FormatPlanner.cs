@@ -18,6 +18,15 @@ internal sealed partial class FormatPlanner
         return planner._items;
     }
 
+    public static List<FormatItem> Plan(string text, SyntaxNode node)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(node);
+        var planner = new FormatPlanner(text);
+        planner.Walk(node);
+        return planner._items;
+    }
+
     private static bool IsReal(SyntaxElement? element) =>
         element is SyntaxToken { IsMissing: false, IsSynthetic: false };
 

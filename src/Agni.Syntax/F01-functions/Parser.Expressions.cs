@@ -63,16 +63,8 @@ public sealed partial class Parser
 
         SyntaxElement left = ParseBinary(level + 1);
         bool chained = false;
-        int entered = 0;
         while (LevelHere() == level)
         {
-            entered++;
-            if (!EnterNesting())
-            {
-                left = SkipTooLong([left], ChainTooLong);
-                break;
-            }
-
             SyntaxToken op = Take();
             if (TakeDoubledOperator(op) is { } doubled)
             {
@@ -125,7 +117,6 @@ public sealed partial class Parser
             chained = true;
         }
 
-        LeaveNesting(entered);
         return left;
     }
 
@@ -250,20 +241,17 @@ public sealed partial class Parser
         var nots = new List<SyntaxToken>();
         while (Kind == TokenKind.NotKeyword)
         {
-            if (!EnterNesting())
-            {
-                LeaveNesting(nots.Count + 1);
-                return SkipTooLong([.. nots], PrefixesTooLong);
-            }
-
             nots.Add(Take());
         }
 
-        SyntaxElement operand = ParseBinary(CompareLevel);
-        LeaveNesting(nots.Count);
-        for (int i = nots.Count - 1; i >= 0; i--)
+        return WrapInPrefixes(nots, ParseBinary(CompareLevel));
+    }
+
+    private static SyntaxElement WrapInPrefixes(List<SyntaxToken> prefixes, SyntaxElement operand)
+    {
+        for (int i = prefixes.Count - 1; i >= 0; i--)
         {
-            operand = new SyntaxNode(SyntaxKind.UnaryExpression, [nots[i], operand]);
+            operand = new SyntaxNode(SyntaxKind.UnaryExpression, [prefixes[i], operand]);
         }
 
         return operand;
@@ -274,19 +262,12 @@ public sealed partial class Parser
         var prefixes = new List<SyntaxToken>();
         while (Kind is TokenKind.Minus or TokenKind.Tilde or TokenKind.AwaitKeyword or TokenKind.FrozenKeyword)
         {
-            if (!EnterNesting())
-            {
-                LeaveNesting(prefixes.Count + 1);
-                return SkipTooLong([.. prefixes], PrefixesTooLong);
-            }
-
             prefixes.Add(Take());
         }
 
         int awaits = prefixes.Count(p => p.Kind == TokenKind.AwaitKeyword);
         bool negated = prefixes.Count > 0 && prefixes[^1].Kind == TokenKind.Minus;
         SyntaxElement operand = ParsePostfix(ParsePrimary(negated), stopAtTry: awaits > 0);
-        LeaveNesting(prefixes.Count);
         for (int i = prefixes.Count - 1; i >= 0; i--)
         {
             operand = new SyntaxNode(SyntaxKind.UnaryExpression, [prefixes[i], operand]);
@@ -556,19 +537,8 @@ public sealed partial class Parser
     private SyntaxNode ParseIf()
     {
         var children = new List<SyntaxElement> { Take(), ParseCondition(), ParseBlock(endsAtElse: true) };
-        int entered = 0;
         while (Kind == TokenKind.ElseKeyword)
         {
-            if (PeekKind(1) == TokenKind.IfKeyword)
-            {
-                entered++;
-                if (!EnterNesting())
-                {
-                    children.Add(SkipTooLong([], ElseIfTooLong));
-                    break;
-                }
-            }
-
             SyntaxToken elseKeyword = Take();
             if (Kind == TokenKind.IfKeyword)
             {
@@ -580,7 +550,6 @@ public sealed partial class Parser
             break;
         }
 
-        LeaveNesting(entered);
         return new SyntaxNode(SyntaxKind.IfExpression, children);
     }
 
