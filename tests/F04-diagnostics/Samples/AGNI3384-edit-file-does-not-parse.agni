@@ -1,0 +1,4 @@
+// agni edit add-line --fn half --text "requires n >= 0": the file has a syntax error.
+fn half(n: Int) -> Int {
+    return (n / 2
+}

@@ -20,7 +20,8 @@ internal static class LoopVerifyCliTests
         Check.Contains("Proved    count  invariant 0 <= i and i <= n", result.Output);
         Check.Contains("not sure  count  invariant i <= 5\n          is not kept: it may be false after one more time round the loop", result.Output);
         Check.Contains("Proved    count  decreases n - i", result.Output);
-        Check.Contains("not sure  count  ensures result == n\n          it relies on 'invariant i <= 5' in count, which is not proved", result.Output);
+        Check.Contains("Proved    count  ensures result == n\n", result.Output);
+        Check.Contains("count.agni: 2 of 2 promises proved;", result.Output);
     }
 
     [Test]

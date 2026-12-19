@@ -1,0 +1,4 @@
+// agni edit replace-body --fn half --text "{ return missing }": the new body names something unknown.
+fn half(n: Int) -> Int {
+    return n / 2
+}

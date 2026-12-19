@@ -9,10 +9,10 @@ internal static class AsyncCode
     private const string ValueTaskName = "System.Threading.Tasks.ValueTask";
     private const string HelpersName = "System.Runtime.CompilerServices.AsyncHelpers";
 
-    public static MethodWriter DefineFunction(ClassWriter type, ReferenceCatalog catalog, CoreFunction function, NamedParameter[] parameters) =>
+    public static MethodWriter DefineFunction(ClassWriter type, ReferenceCatalog catalog, CoreFunction function, NamedParameter[] parameters, string? name = null) =>
         function.IsAsync
-            ? type.DefineAsyncMethod(function.Name, TaskOf(catalog, CodeGenerator.ClrTypeOf(function.ReturnType)), parameters)
-            : type.DefineMethod(function.Name, CodeGenerator.ClrTypeOf(function.ReturnType), parameters);
+            ? type.DefineAsyncMethod(name ?? function.Name, TaskOf(catalog, CodeGenerator.ClrTypeOf(function.ReturnType)), parameters)
+            : type.DefineMethod(name ?? function.Name, CodeGenerator.ClrTypeOf(function.ReturnType), parameters);
 
     public static ClrType TaskOf(ReferenceCatalog catalog, ClrType result) => WaitTypeOf(catalog, CoreWait.Task, result);
 

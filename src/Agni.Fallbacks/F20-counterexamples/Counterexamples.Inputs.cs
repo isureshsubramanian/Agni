@@ -23,12 +23,14 @@ internal sealed partial class Replay
 
     private const int MostRandomFills = 32;
 
+    private const int MostSetDraws = 8;
+
     private const ulong FillSeed = 0x51EDA9C0FFEE0317UL;
 
     private static CoreRangeShape? RangeShapeOf(CoreLocal parameter) =>
         parameter.RangeShape ?? (parameter.RangeType is { } range ? new CoreRangeShape(range, []) : null);
 
-    private async Task<MadeInput> MakeAsync(InputShape shape, CoreRangeShape? range, Candidate candidate, CancellationToken cancellationToken)
+    private async Task<MadeInput> MakeAsync(InputShape shape, CoreRangeShape? range, Candidate candidate, FillChoice choice, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         switch (shape)
@@ -63,7 +65,7 @@ internal sealed partial class Replay
                 for (int i = 0; i < data.Fields[index].Count; i++)
                 {
                     CoreRangeShape? fieldShape = i < made.Fields.Count ? ValueMaker.ShapeOf(data.Data, made, i, range) : null;
-                    MadeInput field = await MakeAsync(data.Fields[index][i], fieldShape, candidate, cancellationToken).ConfigureAwait(false);
+                    MadeInput field = await MakeAsync(data.Fields[index][i], fieldShape, candidate, choice, cancellationToken).ConfigureAwait(false);
                     if (field.Value is not { } value)
                     {
                         return field;
@@ -77,13 +79,13 @@ internal sealed partial class Replay
 
             case ListInput list:
             {
-                (IReadOnlyList<Generated>? items, string? problem) = await ItemsAsync(list, range?.Argument(0), candidate, distinct: false, cancellationToken).ConfigureAwait(false);
+                (IReadOnlyList<Generated>? items, string? problem) = await ItemsAsync(list, range?.Argument(0), candidate, distinct: false, choice, cancellationToken).ConfigureAwait(false);
                 return items is null ? MadeInput.Cannot(problem ?? "the list could not be built") : MadeInput.Of(ValueMaker.OfList(list.Type, items));
             }
 
             case SetInput set:
             {
-                (IReadOnlyList<Generated>? items, string? problem) = await ItemsAsync(set.Items, range?.Argument(0), candidate, distinct: true, cancellationToken).ConfigureAwait(false);
+                (IReadOnlyList<Generated>? items, string? problem) = await ItemsAsync(set.Items, range?.Argument(0), candidate, distinct: true, choice, cancellationToken).ConfigureAwait(false);
                 return items is null ? MadeInput.Cannot(problem ?? "the set could not be built") : MadeInput.Of(ValueMaker.OfSet(set.Type, items));
             }
 
@@ -93,7 +95,7 @@ internal sealed partial class Replay
     }
 
     private async Task<(IReadOnlyList<Generated>? Items, string? Problem)> ItemsAsync(
-        ListInput list, CoreRangeShape? itemShape, Candidate candidate, bool distinct, CancellationToken cancellationToken)
+        ListInput list, CoreRangeShape? itemShape, Candidate candidate, bool distinct, FillChoice choice, CancellationToken cancellationToken)
     {
         string what = distinct ? "set" : "list";
         BigInteger count = candidate.Evaluate(list.Length) ?? BigInteger.Zero;
@@ -154,20 +156,41 @@ internal sealed partial class Replay
         {
             if (slots.Any(static s => s is null))
             {
-                if (await FillAsync(list.Element, itemShape, 0, cancellationToken).ConfigureAwait(false) is not { } filler)
+                choice.Used = true;
+                if (choice.Seeded)
                 {
-                    return (null, "it cannot yet build items of type " + list.Element.Name + " to fill the " + what + " with");
-                }
+                    for (int i = 0; i < slots.Length; i++)
+                    {
+                        if (slots[i] is not null)
+                        {
+                            continue;
+                        }
 
-                for (int i = 0; i < slots.Length; i++)
+                        slots[i] = await FillAsync(list.Element, itemShape, 0, choice, cancellationToken).ConfigureAwait(false);
+                        if (slots[i] is null)
+                        {
+                            return (null, "it cannot yet build items of type " + list.Element.Name + " to fill the " + what + " with");
+                        }
+                    }
+                }
+                else
                 {
-                    slots[i] ??= filler;
+                    if (await FillAsync(list.Element, itemShape, 0, choice, cancellationToken).ConfigureAwait(false) is not { } filler)
+                    {
+                        return (null, "it cannot yet build items of type " + list.Element.Name + " to fill the " + what + " with");
+                    }
+
+                    for (int i = 0; i < slots.Length; i++)
+                    {
+                        slots[i] ??= filler;
+                    }
                 }
             }
 
             return ([.. slots.Select(static s => s!)], null);
         }
 
+        choice.Used |= slots.Any(static s => s is null);
         int next = 0;
         for (int i = 0; i < slots.Length; i++)
         {
@@ -177,6 +200,15 @@ internal sealed partial class Replay
             }
 
             Generated? found = null;
+            for (int attempt = 0; choice.Variant > 0 && found is null && attempt < (choice.Seeded ? MostSetDraws : 1); attempt++)
+            {
+                Generated? preferred = await FillAsync(list.Element, itemShape, 0, choice, cancellationToken).ConfigureAwait(false);
+                if (preferred is not null && !used.Contains(preferred.Text))
+                {
+                    found = preferred;
+                }
+            }
+
             while (found is null && next < length + used.Count + MostFillTries)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -210,7 +242,7 @@ internal sealed partial class Replay
         return await BreaksRangeAsync(value.Value, shape, "a filled item", 0, limits, cancellationToken).ConfigureAwait(false) is null;
     }
 
-    private async Task<Generated?> FillAsync(CoreType type, CoreRangeShape? shape, int depth, CancellationToken cancellationToken)
+    private async Task<Generated?> FillAsync(CoreType type, CoreRangeShape? shape, int depth, FillChoice choice, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (depth > MostFillDepth)
@@ -218,9 +250,15 @@ internal sealed partial class Replay
             return null;
         }
 
+        if (choice.Variant > 0 && await VariedAsync(type, shape, depth, choice, cancellationToken).ConfigureAwait(false) is { } varied)
+        {
+            return varied;
+        }
+
+        FillChoice plain = choice.Plain;
         if (type.Kind is CoreTypeKind.Record or CoreTypeKind.Choice)
         {
-            if (await FillDataAsync(type, shape, depth, cancellationToken).ConfigureAwait(false) is { } data)
+            if (await FillDataAsync(type, shape, depth, plain, cancellationToken).ConfigureAwait(false) is { } data)
             {
                 return data;
             }
@@ -241,22 +279,25 @@ internal sealed partial class Replay
             }
         }
 
-        return await RandomFillAsync(type, shape, cancellationToken).ConfigureAwait(false);
+        return await RandomFillAsync(type, shape, plain, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<Generated?> FillDataAsync(CoreType type, CoreRangeShape? shape, int depth, CancellationToken cancellationToken)
+    private async Task<Generated?> FillDataAsync(CoreType type, CoreRangeShape? shape, int depth, FillChoice choice, CancellationToken cancellationToken)
     {
         if (program.FindDataType(type.Name) is not { } data)
         {
             return null;
         }
 
-        foreach (CoreCase made in data.Cases.OrderBy(static c => c.Fields.Count))
+        IEnumerable<CoreCase> ordered = [.. data.Cases.OrderBy(static c => c.Fields.Count)];
+        int turn = choice.Variant > 0 && data.Cases.Count > 1 ? (choice.Variant - 1) % data.Cases.Count : 0;
+        ordered = ordered.Skip(turn).Concat(ordered.Take(turn));
+        foreach (CoreCase made in ordered)
         {
             var fields = new List<Generated>();
             for (int i = 0; i < made.Fields.Count; i++)
             {
-                if (await FillAsync(made.Fields[i].Type, ValueMaker.ShapeOf(data, made, i, shape), depth + 1, cancellationToken).ConfigureAwait(false) is not { } field)
+                if (await FillAsync(made.Fields[i].Type, ValueMaker.ShapeOf(data, made, i, shape), depth + 1, choice, cancellationToken).ConfigureAwait(false) is not { } field)
                 {
                     break;
                 }
@@ -279,14 +320,16 @@ internal sealed partial class Replay
         return null;
     }
 
-    private async Task<Generated?> RandomFillAsync(CoreType type, CoreRangeShape? shape, CancellationToken cancellationToken)
+    private async Task<Generated?> RandomFillAsync(CoreType type, CoreRangeShape? shape, FillChoice choice, CancellationToken cancellationToken)
     {
         if (ValueMaker.Unsupported(type, program) is not null)
         {
             return null;
         }
 
-        var maker = new ValueMaker(program, new SplitMix(FillSeed));
+        ValueMaker maker = choice.Variant == 0
+            ? new ValueMaker(program, new SplitMix(FillSeed))
+            : choice.Maker ??= new ValueMaker(program, new SplitMix(FillSeed + (ulong)choice.Variant));
         for (int i = 0; i < MostRandomFills; i++)
         {
             Generated value;

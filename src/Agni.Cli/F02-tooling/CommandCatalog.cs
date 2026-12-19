@@ -58,7 +58,7 @@ public static class CommandCatalog
         new("add", "add a library", "F35", [], "<library>"),
         new("doc", "produce the reference of a library", "F35", [], "[path]"),
         new("assist", "start the AI assistant interface", "F37", [], string.Empty),
-        new("edit", "change code by structured instruction", "F38", [], "[instruction]"),
+        new("edit", "change code by structured instruction", "F38", EditCommand.Options, "<file.agni> <instruction>"),
     ];
 
     public static CommandInfo? Find(string name) =>

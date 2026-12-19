@@ -205,6 +205,8 @@ internal sealed class Branch
 
     public HashSet<string> Tried { get; } = new(StringComparer.Ordinal);
 
+    public HashSet<string> Checked { get; } = new(StringComparer.Ordinal);
+
     public HashSet<string> Bounded { get; } = new(StringComparer.Ordinal);
 
     public int Rounds { get; set; }
@@ -267,7 +269,7 @@ internal sealed partial class Refuter
                 return arithmetic;
             }
 
-            if (BoundProducts(branch, queue) || Instantiate(branch, queue) || Congruence(branch, queue))
+            if (BoundProducts(branch, queue) || Propagate(branch, queue) || Instantiate(branch, queue) || Congruence(branch, queue))
             {
                 continue;
             }

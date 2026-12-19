@@ -1,0 +1,41 @@
+{
+  "command": "contracts",
+  "ok": true,
+  "status": "listed",
+  "file": "AGNI3385-edit-locked-promise-with-errors.agni",
+  "exitCode": 0,
+  "sheetVersion": 1,
+  "functions": [
+    {
+      "name": "half",
+      "intent": [
+        "// agni edit add-line --fn half --text \u0022requires n \u003C 100\u0022: the promises are locked and the file has an error."
+      ],
+      "header": "fn half(n: Int) -\u003E Int",
+      "promises": [
+        {
+          "kind": "requires",
+          "text": "requires n \u003E= 0",
+          "verdict": "Guarded",
+          "reading": "n is at least 0"
+        },
+        {
+          "kind": "ensures",
+          "text": "ensures result \u003E= 0",
+          "verdict": "Proved",
+          "reading": "the result is at least 0"
+        }
+      ],
+      "reading": "Needs: n is at least 0. Guarantees: the result is at least 0."
+    }
+  ],
+  "foreign": [],
+  "typeFacts": [],
+  "assumptionCount": 0,
+  "formatVersion": 1,
+  "diagnostics": [],
+  "problems": [],
+  "rejectedExamples": null,
+  "approvals": {},
+  "reReview": []
+}

@@ -1,0 +1,74 @@
+fn same(values: List<Int>) -> List<Int>
+    ensures same_items(result, values)
+{
+    return values
+}
+
+fn same_twice(values: List<Int>) -> List<Int>
+    ensures same_items(result, values)
+{
+    let first = same(values)
+    return same(first)
+}
+
+fn sorted_two(a: Int, b: Int) -> List<Int>
+    ensures is_sorted(result) and same_items(result, [a, b])
+{
+    if a <= b {
+        return [a, b]
+    }
+    return [b, a]
+}
+
+fn swap_first(values: List<Int>) -> List<Int>
+    requires values.length >= 2
+    ensures same_items(result, values)
+{
+    var xs = values
+    let t = xs[0]
+    mut xs.set(0, xs[1])
+    mut xs.set(1, t)
+    return xs
+}
+
+fn add_largest(values: List<Int>, x: Int) -> List<Int>
+    requires is_sorted(values)
+    requires forall v in values: v <= x
+    ensures is_sorted(result)
+{
+    var xs = values
+    mut xs.push(x)
+    return xs
+}
+
+fn copy(values: List<Int>) -> List<Int>
+    ensures same_items(result, values)
+{
+    var made: List<Int> = []
+    for i in 0..values.length
+        invariant made.length == i
+        invariant same_items(made, values[0..i])
+    {
+        mut made.push(values[i])
+    }
+    return made
+}
+
+fn first_two_in_order(values: List<Int>) -> Bool
+    requires is_sorted(values) and values.length >= 2
+    ensures result
+{
+    return values[0] <= values[1]
+}
+
+fn same_length(a: List<Int>, b: List<Int>) -> Bool
+    requires same_items(a, b)
+    ensures result
+{
+    return a.length == b.length
+}
+
+fn main() {
+    print("{same([1])} {same_twice([2, 1])} {sorted_two(2, 1)} {swap_first([1, 2, 3])} {add_largest([1, 2], 5)} {copy([3, 4])}")
+    print("{first_two_in_order([1, 2, 2])} {same_length([1, 2], [2, 1])}")
+}

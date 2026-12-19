@@ -67,5 +67,6 @@ public static class CoreDataNames
 
     public static bool IsHelper(string functionName) =>
         functionName.StartsWith(EqualsPrefix, StringComparison.Ordinal) || functionName.StartsWith(TextPrefix, StringComparison.Ordinal)
-        || functionName.StartsWith(FitsPrefix, StringComparison.Ordinal);
+        || functionName.StartsWith(FitsPrefix, StringComparison.Ordinal)
+        || CoreNamedProperties.IsProperty(functionName);
 }

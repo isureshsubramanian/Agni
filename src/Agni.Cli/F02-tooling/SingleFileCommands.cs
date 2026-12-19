@@ -19,7 +19,7 @@ internal static class SingleFileCommands
 
     public const string CheckOption = "--check";
 
-    public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt" or "test" or "contracts" or "audit" or "verify";
+    public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt" or "test" or "contracts" or "audit" or "verify" or "edit";
 
     public static string? Detail(string name) => name switch
     {
@@ -32,6 +32,7 @@ internal static class SingleFileCommands
         "contracts" => ContractsCommand.Detail + ExampleCommand.Detail,
         "audit" => AuditCommand.Detail,
         "verify" => VerifyCommand.Detail,
+        "edit" => EditCommand.Detail,
         _ => null,
     };
 
@@ -83,6 +84,11 @@ internal static class SingleFileCommands
             || (Directory.Exists(input.Operands[0]) && !input.Operands[0].EndsWith(".agni", StringComparison.Ordinal)))
         {
             return null;
+        }
+
+        if (command.Name == "edit")
+        {
+            return await EditCommand.RunAsync(input, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         IReadOnlyList<string> problems = CheckOperands(command.Name, input.Operands);

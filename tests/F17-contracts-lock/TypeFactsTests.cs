@@ -141,14 +141,29 @@ internal static class TypeFactsTests
     }
 
     [Test]
-    private static async Task A_baseline_from_before_type_facts_is_not_held_against_a_file(CancellationToken cancellationToken)
+    private static async Task A_baseline_from_before_type_facts_holds_every_type_rule_as_new(CancellationToken cancellationToken)
     {
         await Task.Yield();
         JsonNode legacy = JsonNode.Parse(BaselineJson(CheckedSheet(Types + LineValue)))!;
         legacy.AsObject().Remove("typeFacts");
-        string looser = Types.Replace("value <= 1000000\n", "value <= 2000000\n", StringComparison.Ordinal) + LineValue;
-        Check.Equal(0, CheckedLockAgainst(legacy.ToJsonString(), looser).Count, "nothing approved about types, nothing to compare");
-        Check.True(Approved(legacy.ToJsonString()).TypeFacts is null, "the baseline says it has no type facts");
+        IReadOnlyList<Diagnostic> found = CheckedLockAgainst(legacy.ToJsonString(), Types + LineValue);
+        Check.Equal(2, found.Count, "both rules the sheet reaches are new");
+        Check.True(found.All(d => d.Code == DiagnosticCodes.PromiseNotApproved.Code), "each one is AGNI3041");
+        Check.SameItems(
+            [
+                "The type rule of Item.quantity (Item: quantity is from 0 to 1,000,000) is not approved yet. A person must approve it.",
+                "The type rule of Item.price (Item: price is from 0 to 100,000,000) is not approved yet. A person must approve it.",
+            ],
+            [.. found.Select(d => d.Message)],
+            "the same wording as any new type rule");
+        Check.SameItems(
+            [
+                "added type rule of Item.quantity: Item: quantity is from 0 to 1,000,000",
+                "added type rule of Item.price: Item: price is from 0 to 100,000,000",
+            ],
+            BaselineChanges.Describe(CheckedSheet(Types + LineValue), Approved(legacy.ToJsonString())),
+            "approving lists them as added");
+        Check.Equal(0, CheckedLockAgainst(BaselineJson(CheckedSheet(Types + LineValue)), Types + LineValue).Count, "approved once, the file passes");
     }
 
     [Test]

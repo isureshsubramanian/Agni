@@ -1043,6 +1043,50 @@ public static class DiagnosticCodes
         + "without changing what the program does. A proof file may use ordinary files, never the other way round. "
         + "Move the lemma this file needs into it, or remove the 'use' line.");
 
+    public static readonly DiagnosticCodeInfo EditTargetNotFound = new(
+        "AGNI3380",
+        "Nothing to edit by that name",
+        "'agni edit' finds what to change by name: a function or lemma, a loop by its number counted from 1, a line by "
+        + "its number or its exact text, a local name, or the item to insert after. Nothing in the file has the name or "
+        + "number the instruction gave. The message lists what is there; fix the instruction and run it again. The file "
+        + "was not changed.");
+
+    public static readonly DiagnosticCodeInfo EditTargetAmbiguous = new(
+        "AGNI3381",
+        "More than one place fits the edit",
+        "The instruction names something that appears more than once, so 'agni edit' cannot tell which one is meant. "
+        + "Choose a line by its number instead of its text, or rename one of the two things first. The file was not "
+        + "changed.");
+
+    public static readonly DiagnosticCodeInfo EditTextDoesNotFit = new(
+        "AGNI3382",
+        "The edit's text does not fit there",
+        "The text the instruction gave cannot go where it was asked to go: a line must start with the right word "
+        + "('requires', 'ensures' or 'decreases' on a function, 'invariant' or 'decreases' on a loop), a body must be one "
+        + "'{ ... }' block, an inserted item must be exactly one function or lemma with a new name, a new local name must "
+        + "be free, and the edited file must still parse. The file was not changed.");
+
+    public static readonly DiagnosticCodeInfo EditWouldAddErrors = new(
+        "AGNI3383",
+        "The edit would add errors",
+        "After the edit, 'agni check' would report errors that the file does not have now, so the edit was refused and "
+        + "the file was not changed. The message lists the new errors. Change the instruction, or first add what it "
+        + "needs (for example a helper function it calls).");
+
+    public static readonly DiagnosticCodeInfo EditFileDoesNotParse = new(
+        "AGNI3384",
+        "The file must parse before it is edited",
+        "'agni edit' works on the structure of the file, so it needs a file without syntax errors. Fix the syntax errors "
+        + "that 'agni check' reports first. The file was not changed.");
+
+    public static readonly DiagnosticCodeInfo EditLockedPromiseWithErrors = new(
+        "AGNI3385",
+        "A locked promise cannot be edited while the file has errors",
+        "The file's promises are locked by its baseline file, and the approval lock can only compare promises once the "
+        + "file has no errors. Until then, 'agni edit' refuses instructions that add, change or remove a 'requires' or "
+        + "'ensures' line. Fix the errors first; a person approves promise changes with 'agni contracts --approve'. The "
+        + "file was not changed.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -1199,6 +1243,12 @@ public static class DiagnosticCodes
         HoleSpelling,
         ProofFileContent,
         DependsOnProofFile,
+        EditTargetNotFound,
+        EditTargetAmbiguous,
+        EditTextDoesNotFit,
+        EditWouldAddErrors,
+        EditFileDoesNotParse,
+        EditLockedPromiseWithErrors,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

@@ -17,7 +17,7 @@ public static class BuiltIns
 
     public static FunctionSymbol Round { get; } = Method("round", AgniType.FloatType, AgniType.IntType);
 
-    public static IReadOnlyList<FunctionSymbol> Functions { get; } = [Print];
+    public static IReadOnlyList<FunctionSymbol> Functions { get; } = [Print, .. NamedProperties.All];
 
     public static FunctionSymbol ToInt { get; } = Method("to_int", AgniType.Byte, AgniType.IntType);
 

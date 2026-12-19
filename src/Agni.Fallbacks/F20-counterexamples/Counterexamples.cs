@@ -18,6 +18,8 @@ public static class Counterexamples
 
     public const int MostListItems = 1_000;
 
+    public const int MostFills = 8;
+
     public static Task<VerificationReport> VerifyAsync(CoreProgram program, bool runMain, CancellationToken cancellationToken) =>
         VerifyAsync(program, runMain, new ReplayRuns(), null, cancellationToken);
 
@@ -44,10 +46,12 @@ public static class Counterexamples
         foreach (ObligationResult result in report.Results)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            ObligationResult judged = await replay.JudgeAsync(result, cancellationToken).ConfigureAwait(false);
+            ObligationResult judged = await replay.JudgeAsync(result, results.Count, cancellationToken).ConfigureAwait(false);
             changed |= !ReferenceEquals(judged, result);
             results.Add(judged);
         }
+
+        changed |= await replay.RefillAsync(results, cancellationToken).ConfigureAwait(false);
 
         return changed ? Verifier.Rebuild(program, report, results) : report;
     }
@@ -80,6 +84,10 @@ internal sealed partial class Replay
 
     private readonly ReplayRuns shared;
 
+    private readonly List<PendingFill> pending = [];
+
+    private readonly Dictionary<string, FillEdges> edges = new(StringComparer.Ordinal);
+
     private readonly bool runMain;
 
     private int runs;
@@ -94,7 +102,7 @@ internal sealed partial class Replay
         reach = new ForeignReach(program);
     }
 
-    public async Task<ObligationResult> JudgeAsync(ObligationResult result, CancellationToken cancellationToken)
+    public async Task<ObligationResult> JudgeAsync(ObligationResult result, int position, CancellationToken cancellationToken)
     {
         if (!result.Proved && result.Obligation is { Test: { } test, Kind: ObligationKind.Requires })
         {
@@ -134,13 +142,19 @@ internal sealed partial class Replay
             return result.CandidateProblem is { } problem ? result with { Reason = result.Reason + "; " + problem } : result;
         }
 
-        (Counterexample? broken, string note) = await TryAsync(result.Obligation, candidate, cancellationToken).ConfigureAwait(false);
+        var plain = new FillChoice(0);
+        (Counterexample? broken, string note) = await TryAsync(result.Obligation, candidate, plain, cancellationToken).ConfigureAwait(false);
+        if (broken is null && plain.Used && plain.Built)
+        {
+            pending.Add(new PendingFill(position, result, candidate, note, plain.Ran));
+        }
+
         return broken is not null
             ? result with { Counterexample = broken }
             : result with { Reason = result.Reason + "; " + note };
     }
 
-    private async Task<(Counterexample? Broken, string Note)> TryAsync(Obligation obligation, Candidate candidate, CancellationToken cancellationToken)
+    private async Task<(Counterexample? Broken, string Note)> TryAsync(Obligation obligation, Candidate candidate, FillChoice choice, CancellationToken cancellationToken)
     {
         if (program.FindFunction(obligation.Function) is not { } function)
         {
@@ -167,10 +181,32 @@ internal sealed partial class Replay
             return (null, "the candidate inputs were not run, because " + program.ShownName(function.Name) + " uses values from the code around it, which cannot be made from the prover's case yet");
         }
 
+        (List<Generated>? made, string? failure) = await MakeAllAsync(obligation, function, candidate, choice, cancellationToken).ConfigureAwait(false);
+        if (made is null)
+        {
+            return (null, failure ?? string.Empty);
+        }
+
+        choice.Built = true;
+        string shown = string.Join(", ", obligation.Inputs.Select((input, i) => Shown(function, input.Parameter) + " = " + made[i].Text));
+        string key = obligation.Kind + "|" + obligation.Span.Start + "|" + function.Name + "|" + shown;
+        if (seen.TryGetValue(key, out (Counterexample? Broken, string Note) known))
+        {
+            return known;
+        }
+
+        (Counterexample? Broken, string Note) outcome = await RunAsync(obligation, function, made, shown, choice, cancellationToken).ConfigureAwait(false);
+        seen[key] = outcome;
+        return outcome;
+    }
+
+    private async Task<(List<Generated>? Made, string? Failure)> MakeAllAsync(
+        Obligation obligation, CoreFunction function, Candidate candidate, FillChoice choice, CancellationToken cancellationToken)
+    {
         var made = new List<Generated>();
         foreach (ParameterInput input in obligation.Inputs)
         {
-            MadeInput built = await MakeAsync(input.Shape, RangeShapeOf(input.Parameter), candidate, cancellationToken).ConfigureAwait(false);
+            MadeInput built = await MakeAsync(input.Shape, RangeShapeOf(input.Parameter), candidate, choice, cancellationToken).ConfigureAwait(false);
             if (built.Value is not { } value)
             {
                 string because = built.Problem ?? "it cannot yet build a value of type " + input.Parameter.Type.Name + " for "
@@ -182,22 +218,13 @@ internal sealed partial class Replay
             made.Add(value);
         }
 
-        string shown = string.Join(", ", obligation.Inputs.Select((input, i) => Shown(function, input.Parameter) + " = " + made[i].Text));
-        string key = obligation.Kind + "|" + obligation.Span.Start + "|" + function.Name + "|" + shown;
-        if (seen.TryGetValue(key, out (Counterexample? Broken, string Note) known))
-        {
-            return known;
-        }
-
-        (Counterexample? Broken, string Note) outcome = await RunAsync(obligation, function, made, shown, cancellationToken).ConfigureAwait(false);
-        seen[key] = outcome;
-        return outcome;
+        return (made, null);
     }
 
     private async Task<(Counterexample? Broken, string Note)> RunAsync(
-        Obligation obligation, CoreFunction function, List<Generated> made, string shown, CancellationToken cancellationToken)
+        Obligation obligation, CoreFunction function, List<Generated> made, string shown, FillChoice choice, CancellationToken cancellationToken)
     {
-        if (++runs > Counterexamples.MostReplays)
+        if (choice.Variant == 0 && ++runs > Counterexamples.MostReplays)
         {
             return (null, "the candidate inputs " + shown + " were not run, because the limit of " + Counterexamples.MostReplays + " runs for this file was reached");
         }
@@ -225,6 +252,14 @@ internal sealed partial class Replay
             }
         }
 
+        if (choice.Variant != 0 && ++runs > Counterexamples.MostReplays)
+        {
+            runs--;
+            choice.LimitHit = true;
+            return (null, "the candidate inputs " + shown + " were not run, because the limit of " + Counterexamples.MostReplays + " runs for this file was reached");
+        }
+
+        choice.Ran = true;
         CoreRunResult run = await CoreInterpreter.CallAsync(program, function.Name, values, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
         string stop = (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
         if (run.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, stop))

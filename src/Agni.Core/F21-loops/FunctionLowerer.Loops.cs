@@ -96,6 +96,7 @@ internal sealed partial class FunctionLowerer
         return new CoreFunction(name, CoreFunctionKind.Function, IsPublic: false, parameters, returnType, [.. _locals], body, promise.Node.Span, promise.Keyword.Span)
         {
             TypeParameters = _typeParameters,
+            IsPromise = true,
         };
     }
 
@@ -141,7 +142,7 @@ internal sealed partial class FunctionLowerer
             }
 
             items = Temporary(listType, at);
-            into.Add(Set(items, value, at));
+            into.Add(Set(items, value, at) with { NoShare = true });
             into.Add(Set(index, new CoreConstant(CoreType.IntType, 0L, at), at));
             into.Add(Set(end, new CorePrimitive(CoreOperation.ListLength, [new CoreRead(items, at)], CoreType.IntType, at), at));
         }

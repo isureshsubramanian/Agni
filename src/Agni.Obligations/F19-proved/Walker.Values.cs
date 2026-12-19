@@ -468,6 +468,11 @@ internal sealed partial class Walker
             return new BoolSym(Inline(call.Function, values, path));
         }
 
+        if (CoreNamedProperties.PropertyOf(call.Function) is { } property)
+        {
+            return (Sym?)NamedProperty(property, values, path) ?? Fresh(CoreType.Bool, "property", path, 0);
+        }
+
         if (call.Function.StartsWith(CoreDataNames.EqualsPrefix, StringComparison.Ordinal) && values.Count == 2)
         {
             return new BoolSym(Same(values[0], values[1], path));

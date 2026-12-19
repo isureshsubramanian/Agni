@@ -44,15 +44,7 @@ public static class CodeGenTests
         SourceDocument document = writer.AddDocument(Path.GetFullPath(program.Source.Path), program.Source.Text);
         ClassWriter type = writer.DefineStaticClass(string.Empty, programName);
         IReadOnlyDictionary<string, DataTypeWriter> data = DataTypes.Define(writer, type, program);
-        var methods = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
-        foreach (CoreFunction function in program.Functions)
-        {
-            NamedParameter[] parameters = [.. function.Parameters.Select(static p => new NamedParameter(p.Name, CodeGenBody.ParameterType(p)))];
-            MethodWriter method = AsyncCode.DefineFunction(type, catalog, function, parameters);
-            method.GenericParameterNames = [.. function.TypeParameters.Select(static t => t.Name)];
-            method.IsAssemblyOnly = !function.IsPublic;
-            methods.Add(function.Name, method);
-        }
+        (Dictionary<string, MethodWriter> methods, Dictionary<string, MethodWriter> entries) = CodeGenBody.DefineFunctions(type, catalog, program);
 
         var tests = new List<MethodWriter>();
         for (int i = 0; i < program.Tests.Count; i++)
@@ -71,10 +63,7 @@ public static class CodeGenTests
         }
 
         var context = new CodeGenContext(program, document, library.Value, methods) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog, Runtime = runtime };
-        foreach (CoreFunction function in program.Functions)
-        {
-            new CodeGenBody(context, function, methods[function.Name]).Write();
-        }
+        CodeGenBody.WriteFunctions(context, entries);
 
         for (int i = 0; i < program.Tests.Count; i++)
         {

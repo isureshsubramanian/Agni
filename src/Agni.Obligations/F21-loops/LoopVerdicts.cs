@@ -10,7 +10,10 @@ public enum LoopFailure
     Shrink,
 }
 
-public sealed record LoopVerdict(string Function, CoreLoopPromise Promise, bool Proved, LoopFailure Failure, string Reason);
+public sealed record LoopVerdict(string Function, CoreLoopPromise Promise, bool Proved, LoopFailure Failure, string Reason)
+{
+    public bool OthersRetried { get; init; }
+}
 
 public static class LoopVerdicts
 {
@@ -69,7 +72,7 @@ public static class LoopVerdicts
 
             verdicts.Add(failed is null
                 ? new LoopVerdict(function, promise, true, LoopFailure.None, Verifier.ProvedReason)
-                : IsArithmeticOnly(mine, failed.Obligation.Kind)
+                : failed.ReliesOnUnproved || IsArithmeticOnly(mine, failed.Obligation.Kind)
                     ? new LoopVerdict(function, promise, false, LoopFailure.None, failed.Reason)
                     : new LoopVerdict(function, promise, false, FailureOf(failed.Obligation.Kind), Describe(program, promise, failed)));
         }
@@ -103,7 +106,7 @@ public static class LoopVerdicts
 
         CoreLoopPromise? promise = All(program).Select(static p => p.Promise)
             .FirstOrDefault(p => string.Equals(p.Helper, open.Obligation.Helper, StringComparison.Ordinal));
-        return Limits.Finishing + (promise is null ? open.Reason : "'" + promise.Text + "' " + Describe(program, promise, open));
+        return Limits.Finishing + (promise is null || open.ReliesOnUnproved ? open.Reason : "'" + promise.Text + "' " + Describe(program, promise, open));
     }
 
     internal static PromiseVerdict Relying(CoreProgram program, PromiseVerdict verdict, bool ensures, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops)
@@ -119,7 +122,7 @@ public static class LoopVerdicts
                 && string.Equals(r.Obligation.Helper, verdict.Promise.Helper, StringComparison.Ordinal)).Select(static r => r.Obligation.Function));
         }
 
-        LoopVerdict? weak = loops.FirstOrDefault(l => l.Promise.IsInvariant && !l.Proved && users.Contains(l.Function));
+        LoopVerdict? weak = loops.FirstOrDefault(l => l.Promise.IsInvariant && !l.Proved && !l.OthersRetried && users.Contains(l.Function));
         return weak is null
             ? verdict
             : verdict with { Proved = false, Reason = "it relies on '" + weak.Promise.Text + "' in " + program.ShownName(weak.Function) + ", which is not proved" };

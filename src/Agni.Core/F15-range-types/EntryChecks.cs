@@ -81,145 +81,258 @@ internal sealed class EntryChecks
         }
     }
 
-    private CoreFunction Build(AgniType type, string name)
+    private static CoreFunction Build(AgniType type, string name)
     {
         TextSpan at = default;
         var value = new CoreLocal(0, "value", CoreLowering.TypeOf(type), CoreLocalKind.Parameter, at);
-        var locals = new List<CoreLocal> { value };
-        var body = new List<CoreStatement>();
-        switch (type.Kind)
+        var walk = new Walk([value]);
+        var pushes = new List<CoreStatement>();
+        walk.Push(type, new CoreRead(value, at), pushes);
+        var branches = new List<(CoreLocal Stack, CoreLocal Top, List<CoreStatement> Work)>();
+        for (int i = 0; i < walk.Kinds.Count; i++)
         {
-            case TypeKind.List or TypeKind.Set or TypeKind.Map:
-                CoreType walked = type.Kind == TypeKind.List ? value.Type : CoreType.ListOf(CoreLowering.TypeOf(type.Kind == TypeKind.Map ? type.Key! : type.Element!));
-                CoreExpression items = type.Kind switch
-                {
-                    TypeKind.Map => new CorePrimitive(CoreOperation.MapKeys, [new CoreRead(value, at)], walked, at),
-                    TypeKind.Set => new CorePrimitive(CoreOperation.SetItems, [new CoreRead(value, at)], walked, at),
-                    _ => new CoreRead(value, at),
-                };
-                CoreLocal list = Add(locals, "items", walked, CoreLocalKind.Var);
-                CoreLocal index = Add(locals, "index", CoreType.IntType, CoreLocalKind.Var);
-                CoreLocal count = Add(locals, "count", CoreType.IntType, CoreLocalKind.Var);
-                var current = new CorePrimitive(CoreOperation.ListGet, [new CoreRead(list, at), new CoreRead(index, at)], walked.Arguments[0], at);
-                var each = new List<CoreStatement>();
-                if (type.Kind == TypeKind.Map)
-                {
-                    Visit(type.Key!, current, each, locals);
-                    CoreType entry = CoreLowering.TypeOf(type.Element!);
-                    var found = new CorePrimitive(CoreOperation.MapGet, [new CoreRead(value, at), current], CoreBuiltInData.OptionOf(type.Element!), at);
-                    Visit(type.Element!, new CoreGetField(found, BuiltInTypes.Some, 0, entry, at), each, locals);
-                }
-                else
-                {
-                    Visit(type.Element!, current, each, locals);
-                }
-
-                body.Add(new CoreSet(list, items, at));
-                body.Add(new CoreSet(index, new CoreConstant(CoreType.IntType, 0L, at), at));
-                body.Add(new CoreSet(count, new CorePrimitive(CoreOperation.ListLength, [new CoreRead(list, at)], CoreType.IntType, at), at));
-                body.Add(new CoreLoop(
-                    0,
-                    [],
-                    new CorePrimitive(CoreOperation.Less, [new CoreRead(index, at), new CoreRead(count, at)], CoreType.Bool, at),
-                    each,
-                    [new CoreSet(index, new CorePrimitive(CoreOperation.AddInt, [new CoreRead(index, at), new CoreConstant(CoreType.IntType, 1L, at)], CoreType.IntType, at), at)],
-                    at));
-                break;
-            case TypeKind.Record or TypeKind.Choice when type.Data is { } data:
-                foreach (CaseSymbol made in data.Cases)
-                {
-                    var fields = new List<CoreStatement>();
-                    foreach (FieldSymbol field in made.Fields)
-                    {
-                        Visit(field.Type, new CoreGetField(new CoreRead(value, at), made.Name, field.Index, CoreLowering.TypeOf(field.Type), at), fields, locals);
-                    }
-
-                    if (fields.Count > 0 && data.IsChoice)
-                    {
-                        body.Add(new CoreIf(new CoreIsCase(new CoreRead(value, at), made.Name, at), fields, [], at));
-                    }
-                    else
-                    {
-                        body.AddRange(fields);
-                    }
-                }
-
-                break;
-            default:
-                Visit(type, new CoreRead(value, at), body, locals, inline: true);
-                break;
+            (AgniType kind, CoreLocal stack, CoreLocal top) = walk.Kinds[i];
+            CoreLocal item = walk.Add("item", CoreLowering.TypeOf(kind));
+            var work = new List<CoreStatement>
+            {
+                new CoreSet(top, Minus(top), at),
+                new CoreSet(item, new CorePrimitive(CoreOperation.ListGet, [new CoreRead(stack, at), new CoreRead(top, at)], item.Type, at), at),
+            };
+            walk.Process(kind, item, work);
+            branches.Add((stack, top, work));
         }
 
+        CoreLocal picked = walk.Add("kind", CoreType.IntType);
+        IReadOnlyList<CoreStatement> dispatch = [];
+        for (int i = branches.Count - 1; i >= 0; i--)
+        {
+            dispatch =
+            [
+                new CoreIf(
+                    new CorePrimitive(CoreOperation.Equal, [new CoreRead(picked, at), Number(i)], CoreType.Bool, at),
+                    branches[i].Work,
+                    dispatch,
+                    at),
+            ];
+        }
+
+        var body = new List<CoreStatement>
+        {
+            new CoreSet(walk.Order, Empty(walk.Order.Type), at),
+            new CoreSet(walk.OrderTop, Number(0), at),
+        };
+        foreach ((AgniType _, CoreLocal stack, CoreLocal top) in walk.Kinds)
+        {
+            body.Add(new CoreSet(stack, Empty(stack.Type), at));
+            body.Add(new CoreSet(top, Number(0), at));
+        }
+
+        body.AddRange(pushes);
+        body.Add(new CoreLoop(
+            walk.NextLoop(),
+            [],
+            new CorePrimitive(CoreOperation.Greater, [new CoreRead(walk.OrderTop, at), Number(0)], CoreType.Bool, at),
+            [
+                new CoreSet(walk.OrderTop, Minus(walk.OrderTop), at),
+                new CoreSet(picked, new CorePrimitive(CoreOperation.ListGet, [new CoreRead(walk.Order, at), new CoreRead(walk.OrderTop, at)], CoreType.IntType, at), at),
+                .. dispatch,
+            ],
+            [],
+            at));
         body.Add(new CoreJump(CoreJumpKind.Return, null, Fine(at), at));
-        return new CoreFunction(name, CoreFunctionKind.Function, IsPublic: false, [value], CoreType.Text, locals, body, at, at);
+        return new CoreFunction(name, CoreFunctionKind.Function, IsPublic: false, [value], CoreType.Text, walk.Locals, body, at, at);
     }
 
-    private void Visit(AgniType type, CoreExpression value, List<CoreStatement> into, List<CoreLocal> locals, bool inline = false)
-    {
-        TextSpan at = default;
-        if (!HoldsRange(type))
-        {
-            return;
-        }
+    private static CoreConstant Number(long value) => new(CoreType.IntType, value, default);
 
-        switch (type.Kind)
-        {
-            case TypeKind.Range when type.Range is { } range:
-                foreach (RangeTypeSymbol step in range.Chain)
-                {
-                    into.Add(new CoreIf(
-                        new CorePrimitive(CoreOperation.Not, [new CoreCall(step.Helper, [value], CoreType.Bool, at)], CoreType.Bool, at),
-                        [new CoreJump(CoreJumpKind.Return, null, new CoreConstant(CoreType.Text, step.Name, at), at)],
-                        [],
-                        at));
-                }
+    private static CorePrimitive Empty(CoreType list) => new(CoreOperation.ListMake, [], list, default);
 
-                break;
-            case TypeKind.Option:
-            {
-                var inside = new List<CoreStatement>();
-                Visit(type.Element!, new CoreGetField(value, BuiltInTypes.Some, 0, CoreLowering.TypeOf(type.Element!), at), inside, locals);
-                into.Add(new CoreIf(new CoreIsCase(value, BuiltInTypes.Some, at), inside, [], at));
-                break;
-            }
+    private static CorePrimitive Minus(CoreLocal counter) =>
+        new(CoreOperation.SubtractInt, [new CoreRead(counter, default), Number(1)], CoreType.IntType, default);
 
-            case TypeKind.Result:
-            {
-                var ok = new List<CoreStatement>();
-                if (type.Element!.Kind != TypeKind.Nothing)
-                {
-                    Visit(type.Element!, new CoreGetField(value, BuiltInTypes.Ok, 0, CoreLowering.TypeOf(type.Element!), at), ok, locals);
-                }
-
-                var err = new List<CoreStatement>();
-                Visit(type.Failure!, new CoreGetField(value, BuiltInTypes.Err, 0, CoreLowering.TypeOf(type.Failure!), at), err, locals);
-                into.Add(new CoreIf(new CoreIsCase(value, BuiltInTypes.Ok, at), ok, err, at));
-                break;
-            }
-
-            default:
-                if (inline)
-                {
-                    throw new InvalidOperationException("The entry check cannot walk the type " + type.Name + ".");
-                }
-
-                CoreLocal held = Add(locals, "$t" + locals.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), CoreType.Text, CoreLocalKind.Temporary);
-                into.Add(new CoreSet(held, new CoreCall(HelperFor(type), [value], CoreType.Text, at), at));
-                into.Add(new CoreIf(
-                    new CorePrimitive(CoreOperation.NotEqual, [new CoreRead(held, at), Fine(at)], CoreType.Bool, at),
-                    [new CoreJump(CoreJumpKind.Return, null, new CoreRead(held, at), at)],
-                    [],
-                    at));
-                break;
-        }
-    }
-
-    private static CoreLocal Add(List<CoreLocal> locals, string name, CoreType type, CoreLocalKind kind)
-    {
-        var local = new CoreLocal(locals.Count, name, type, kind, default);
-        locals.Add(local);
-        return local;
-    }
+    private static CorePrimitive Plus(CoreLocal counter) =>
+        new(CoreOperation.AddInt, [new CoreRead(counter, default), Number(1)], CoreType.IntType, default);
 
     private static CoreConstant Fine(TextSpan at) => new(CoreType.Text, string.Empty, at);
+
+    private sealed class Walk
+    {
+        private readonly Dictionary<string, int> _kindOf = new(StringComparer.Ordinal);
+        private int _loops;
+
+        public Walk(List<CoreLocal> locals)
+        {
+            Locals = locals;
+            Order = Add("kinds", CoreType.ListOf(CoreType.IntType));
+            OrderTop = Add("top", CoreType.IntType);
+        }
+
+        public List<CoreLocal> Locals { get; }
+
+        public List<(AgniType Type, CoreLocal Stack, CoreLocal Top)> Kinds { get; } = [];
+
+        public CoreLocal Order { get; }
+
+        public CoreLocal OrderTop { get; }
+
+        public int NextLoop() => _loops++;
+
+        public CoreLocal Add(string name, CoreType type)
+        {
+            var local = new CoreLocal(Locals.Count, "$w" + Locals.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + "$" + name, type, CoreLocalKind.Temporary, default);
+            Locals.Add(local);
+            return local;
+        }
+
+        public void Push(AgniType type, CoreExpression value, List<CoreStatement> into)
+        {
+            TextSpan at = default;
+            if (!HoldsRange(type))
+            {
+                return;
+            }
+
+            CoreLocal held = Add("held", CoreLowering.TypeOf(type));
+            into.Add(new CoreSet(held, value, at));
+            switch (type.Kind)
+            {
+                case TypeKind.Option:
+                {
+                    var inside = new List<CoreStatement>();
+                    Push(type.Element!, new CoreGetField(new CoreRead(held, at), BuiltInTypes.Some, 0, CoreLowering.TypeOf(type.Element!), at), inside);
+                    into.Add(new CoreIf(new CoreIsCase(new CoreRead(held, at), BuiltInTypes.Some, at), inside, [], at));
+                    break;
+                }
+
+                case TypeKind.Result:
+                {
+                    var ok = new List<CoreStatement>();
+                    if (type.Element!.Kind != TypeKind.Nothing)
+                    {
+                        Push(type.Element!, new CoreGetField(new CoreRead(held, at), BuiltInTypes.Ok, 0, CoreLowering.TypeOf(type.Element!), at), ok);
+                    }
+
+                    var err = new List<CoreStatement>();
+                    Push(type.Failure!, new CoreGetField(new CoreRead(held, at), BuiltInTypes.Err, 0, CoreLowering.TypeOf(type.Failure!), at), err);
+                    into.Add(new CoreIf(new CoreIsCase(new CoreRead(held, at), BuiltInTypes.Ok, at), ok, err, at));
+                    break;
+                }
+
+                default:
+                    (AgniType _, CoreLocal stack, CoreLocal top) = Kinds[KindFor(type)];
+                    Append(Order, OrderTop, Number(KindFor(type)), into);
+                    Append(stack, top, new CoreRead(held, at), into);
+                    break;
+            }
+        }
+
+        public void Process(AgniType type, CoreLocal item, List<CoreStatement> into)
+        {
+            TextSpan at = default;
+            switch (type.Kind)
+            {
+                case TypeKind.Range when type.Range is { } range:
+                    foreach (RangeTypeSymbol step in range.Chain)
+                    {
+                        into.Add(new CoreIf(
+                            new CorePrimitive(CoreOperation.Not, [new CoreCall(step.Helper, [new CoreRead(item, at)], CoreType.Bool, at)], CoreType.Bool, at),
+                            [new CoreJump(CoreJumpKind.Return, null, new CoreConstant(CoreType.Text, step.Name, at), at)],
+                            [],
+                            at));
+                    }
+
+                    break;
+                case TypeKind.Record or TypeKind.Choice when type.Data is { } data:
+                    foreach (CaseSymbol made in data.Cases)
+                    {
+                        var fields = new List<CoreStatement>();
+                        for (int i = made.Fields.Count - 1; i >= 0; i--)
+                        {
+                            FieldSymbol field = made.Fields[i];
+                            Push(field.Type, new CoreGetField(new CoreRead(item, at), made.Name, field.Index, CoreLowering.TypeOf(field.Type), at), fields);
+                        }
+
+                        if (fields.Count > 0 && data.IsChoice)
+                        {
+                            into.Add(new CoreIf(new CoreIsCase(new CoreRead(item, at), made.Name, at), fields, [], at));
+                        }
+                        else
+                        {
+                            into.AddRange(fields);
+                        }
+                    }
+
+                    break;
+                case TypeKind.List or TypeKind.Set or TypeKind.Map:
+                {
+                    AgniType walked = type.Kind == TypeKind.Map ? type.Key! : type.Element!;
+                    CoreType listType = type.Kind == TypeKind.List ? item.Type : CoreType.ListOf(CoreLowering.TypeOf(walked));
+                    CoreExpression items = type.Kind switch
+                    {
+                        TypeKind.Map => new CorePrimitive(CoreOperation.MapKeys, [new CoreRead(item, at)], listType, at),
+                        TypeKind.Set => new CorePrimitive(CoreOperation.SetItems, [new CoreRead(item, at)], listType, at),
+                        _ => new CoreRead(item, at),
+                    };
+                    CoreLocal list = Add("items", listType);
+                    CoreLocal index = Add("index", CoreType.IntType);
+                    CoreLocal current = Add("current", listType.Arguments[0]);
+                    var each = new List<CoreStatement>
+                    {
+                        new CoreSet(current, new CorePrimitive(CoreOperation.ListGet, [new CoreRead(list, at), new CoreRead(index, at)], listType.Arguments[0], at), at),
+                    };
+                    if (type.Kind == TypeKind.Map)
+                    {
+                        var found = new CorePrimitive(CoreOperation.MapGet, [new CoreRead(item, at), new CoreRead(current, at)], CoreBuiltInData.OptionOf(type.Element!), at);
+                        Push(type.Element!, new CoreGetField(found, BuiltInTypes.Some, 0, CoreLowering.TypeOf(type.Element!), at), each);
+                    }
+
+                    Push(walked, new CoreRead(current, at), each);
+                    each.Add(new CoreSet(index, Minus(index), at));
+                    into.Add(new CoreSet(list, items, at));
+                    into.Add(new CoreSet(index, LastIndex(list, at), at));
+                    into.Add(new CoreLoop(
+                        NextLoop(),
+                        [],
+                        new CorePrimitive(CoreOperation.GreaterEqual, [new CoreRead(index, at), Number(0)], CoreType.Bool, at),
+                        each,
+                        [],
+                        at));
+                    break;
+                }
+
+                default:
+                    throw new InvalidOperationException("The entry check cannot walk the type " + type.Name + ".");
+            }
+        }
+
+        private static CorePrimitive LastIndex(CoreLocal list, TextSpan at) =>
+            new(CoreOperation.SubtractInt, [new CorePrimitive(CoreOperation.ListLength, [new CoreRead(list, at)], CoreType.IntType, at), Number(1)], CoreType.IntType, at);
+
+        private int KindFor(AgniType type)
+        {
+            string key = CoreBuiltInData.KeyOf(type);
+            if (_kindOf.TryGetValue(key, out int kind))
+            {
+                return kind;
+            }
+
+            kind = Kinds.Count;
+            _kindOf.Add(key, kind);
+            CoreLocal stack = Add("stack", CoreType.ListOf(CoreLowering.TypeOf(type)));
+            CoreLocal top = Add("top", CoreType.IntType);
+            Kinds.Add((type, stack, top));
+            return kind;
+        }
+
+        private static void Append(CoreLocal stack, CoreLocal top, CoreExpression value, List<CoreStatement> into)
+        {
+            TextSpan at = default;
+            into.Add(new CoreIf(
+                new CorePrimitive(CoreOperation.Less, [new CoreRead(top, at), new CorePrimitive(CoreOperation.ListLength, [new CoreRead(stack, at)], CoreType.IntType, at)], CoreType.Bool, at),
+                [new CoreSet(stack, new CorePrimitive(CoreOperation.ListSet, [new CoreRead(stack, at), new CoreRead(top, at), value], stack.Type, at), at)],
+                [new CoreSet(stack, new CorePrimitive(CoreOperation.ListPush, [new CoreRead(stack, at), value], stack.Type, at), at)],
+                at));
+            into.Add(new CoreSet(top, Plus(top), at));
+        }
+    }
 }

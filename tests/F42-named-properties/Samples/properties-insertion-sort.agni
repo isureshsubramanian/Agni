@@ -1,0 +1,35 @@
+fn insertion_sort(values: List<Int>) -> List<Int>
+    ensures is_sorted(result) and same_items(result, values)
+{
+    var xs = values
+    var i = 0
+    while i < xs.length
+        invariant 0 <= i and i <= xs.length
+        invariant xs.length == values.length
+        invariant is_sorted(xs[0..i])
+        invariant same_items(xs, values)
+        decreases xs.length - i
+    {
+        var j = i
+        while j > 0 and xs[j - 1] > xs[j]
+            invariant 0 <= j and j <= i and i < xs.length
+            invariant xs.length == values.length
+            invariant same_items(xs, values)
+            invariant is_sorted(xs[0..j])
+            invariant is_sorted(xs[j..i + 1])
+            invariant j == 0 or j == i or forall b in j + 1..i + 1: xs[j - 1] <= xs[b]
+            decreases j
+        {
+            let t = xs[j]
+            mut xs.set(j, xs[j - 1])
+            mut xs.set(j - 1, t)
+            j -= 1
+        }
+        i += 1
+    }
+    return xs
+}
+
+fn main() {
+    print("{insertion_sort([3, 1, 2, 1])} {insertion_sort([])} {insertion_sort([5])}")
+}

@@ -80,6 +80,8 @@ public static class PlainReading
                     return Single(node);
                 case SyntaxKind.CallExpression when Contains(node) is { } contains:
                     return contains;
+                case SyntaxKind.CallExpression when PropertyReading.Read(tree, node, n => Read(n, inArithmetic: true)) is { } property:
+                    return property;
                 default:
                     return Code(node);
             }
@@ -138,7 +140,7 @@ public static class PlainReading
             switch (op)
             {
                 case TokenKind.AndKeyword:
-                    return Range(binary) ?? Part(binary.Left, op) + " and " + Part(binary.Right, op);
+                    return Range(binary) ?? PropertyReading.Pair(tree, binary.Left, binary.Right, n => Read(n, inArithmetic: true)) ?? Part(binary.Left, op) + " and " + Part(binary.Right, op);
                 case TokenKind.OrKeyword:
                     return IsImplication(binary.Node)
                         ? "if " + Condition(new UnarySyntax(Strip(binary.Left)).Operand) + ", then " + Part(binary.Right, op)

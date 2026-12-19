@@ -13,12 +13,14 @@ internal sealed partial class CodeGenBody
     private readonly Dictionary<int, LocalSlot> _slots = [];
     private readonly Dictionary<int, (CodeLabel Break, CodeLabel Continue)> _loops = [];
     private bool _reachable = true;
+    private bool _promiseRead;
 
     public CodeGenBody(CodeGenContext context, CoreFunction function, MethodWriter method)
     {
         _context = context;
         _function = function;
         _method = method;
+        _promiseRead = function.IsPromise;
     }
 
     public void Write()
@@ -29,7 +31,6 @@ internal sealed partial class CodeGenBody
             _slots[local.Index] = _method.DeclareLocal(CodeGenerator.ClrTypeOf(local.Type), name);
         }
 
-        WriteStatements(_function.EntryChecks);
         WriteStatements(_function.Body);
         if (_reachable)
         {
@@ -180,7 +181,10 @@ internal sealed partial class CodeGenBody
     private void WriteCheck(CoreCheck check)
     {
         MarkLine(check.Span);
+        bool promiseRead = _promiseRead;
+        _promiseRead = promiseRead || check.Kind == CoreCheckKind.Assert;
         WriteExpression(check.Condition);
+        _promiseRead = promiseRead;
         if (check.Kind == CoreCheckKind.Failed)
         {
             CallChecked(_context.Library.Failed, check.Span);
@@ -284,7 +288,7 @@ internal sealed partial class CodeGenBody
             case CoreForeignCall foreign:
                 foreach (CoreExpression argument in foreign.Arguments)
                 {
-                    WriteExpression(argument);
+                    WriteHandedOn(argument);
                 }
 
                 ForeignWrappers.WriteCall(_method, _context, foreign);

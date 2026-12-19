@@ -9,7 +9,7 @@ internal sealed partial class Walker
 {
     private Continuation EnterLoop(CoreLoop loop, PathState path, Continuation next)
     {
-        CoreLoopPromise[] invariants = [.. loop.Promises.Where(static p => p.IsInvariant)];
+        CoreLoopPromise[] invariants = [.. loop.Promises.Where(p => p.IsInvariant && !Mode.Dropped.Contains(p.Helper))];
         foreach (CoreLoopPromise invariant in invariants)
         {
             Prove(ObligationKind.InvariantStart, invariant.Helper, invariant.Span, path, probe => Holds(invariant, probe));
@@ -45,7 +45,7 @@ internal sealed partial class Walker
     private void BackEdge(BackEdgeFrame back, PathState path)
     {
         CheckHintsKept(back.Loop, path);
-        foreach (CoreLoopPromise invariant in back.Loop.Promises.Where(static p => p.IsInvariant))
+        foreach (CoreLoopPromise invariant in back.Loop.Promises.Where(p => p.IsInvariant && !Mode.Dropped.Contains(p.Helper)))
         {
             Prove(ObligationKind.InvariantKept, invariant.Helper, invariant.Span, path, probe => Holds(invariant, probe));
         }

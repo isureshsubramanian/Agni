@@ -12,10 +12,27 @@ internal sealed partial class CodeGenBody
             return;
         }
 
+        WriteHandedOn(expression);
+    }
+
+    private void WriteHandedOn(CoreExpression expression)
+    {
         WriteExpression(expression);
+        if (_promiseRead)
+        {
+            Share(expression.Type);
+        }
     }
 
     private void MarkShared(CoreType type)
+    {
+        if (!_promiseRead)
+        {
+            Share(type);
+        }
+    }
+
+    private void Share(CoreType type)
     {
         if (type.IsCollection)
         {
@@ -31,7 +48,7 @@ internal sealed partial class CodeGenBody
         for (int i = 0; i < call.Arguments.Count; i++)
         {
             CoreLocal? parameter = callee is not null && i < callee.Parameters.Count ? callee.Parameters[i] : null;
-            bool quiet = parameter is not null && parameter.Kind switch
+            bool quiet = callee is { IsPromise: true } || parameter is not null && parameter.Kind switch
             {
                 CoreLocalKind.OwnedParameter => true,
                 CoreLocalKind.Parameter => !hasReference && !parameter.Type.HoldsTypeParameter,
@@ -57,6 +74,12 @@ internal sealed partial class CodeGenBody
 
     private void WriteSetValue(CoreSet set)
     {
+        if (set.NoShare && set.Value is CoreRead read)
+        {
+            Load(read.Local);
+            return;
+        }
+
         if (ChangesInPlace(set))
         {
             WriteCollection((CorePrimitive)set.Value, quietFirst: true);

@@ -1,0 +1,6 @@
+// agni edit add-line --fn half --text "invariant n > 0": a function takes requires, ensures or decreases.
+fn half(n: Int) -> Int
+    requires n >= 0
+{
+    return n / 2
+}

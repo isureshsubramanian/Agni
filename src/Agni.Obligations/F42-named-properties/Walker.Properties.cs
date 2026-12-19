@@ -1,0 +1,197 @@
+using System.Numerics;
+using Agni.Core;
+using Agni.Prover;
+
+namespace Agni.Obligations;
+
+internal sealed partial class Walker
+{
+    private bool? countsUsed;
+
+    private readonly HashSet<string> countSteps = new(StringComparer.Ordinal);
+
+    private readonly HashSet<string> oneRules = new(StringComparer.Ordinal);
+
+    private bool CountsUsed => countsUsed ??= program.FindFunction(CoreNamedProperties.FunctionName(PropertyFacts.SameItems)) is not null;
+
+    private BoolSym? NamedProperty(string property, List<Sym> values, PathState path)
+    {
+        switch (property)
+        {
+            case PropertyFacts.IsSorted when values is [ListSym list]:
+                if (!list.HasNumbers)
+                {
+                    path.Note(ItemsLimit(list.Element));
+                    return null;
+                }
+
+                if (list.Written is int count && count <= WrittenLists.MostItems && Logic.Value(list.Start) == BigInteger.Zero)
+                {
+                    return new BoolSym(PropertyFacts.SortedItems(list.List, count));
+                }
+
+                return new BoolSym(PropertyFacts.Sorted(list.List, list.Start, list.End, names.Fresh("a"), names.Fresh("b")));
+            case PropertyFacts.SameItems when values is [ListSym first, ListSym second]:
+                if (!first.HasNumbers || !second.HasNumbers)
+                {
+                    path.Note(ItemsLimit(first.HasNumbers ? second.Element : first.Element));
+                    return null;
+                }
+
+                CountSteps(first, path);
+                CountSteps(second, path);
+                return new BoolSym(PropertyFacts.Same(first.List, first.Start, first.End, second.List, second.Start, second.End, first.Length, second.Length, names.Fresh("v")));
+            default:
+                path.Note(Limits.Unknown);
+                return null;
+        }
+    }
+
+    private void CountSteps(ListSym list, PathState path)
+    {
+        string key = list.Key;
+        if (IsWhole(list) || !countSteps.Add(key))
+        {
+            return;
+        }
+
+        Term last = PropertyFacts.Before(list.End);
+        OneRule(At(list.List, last), path);
+        path.Assume(StandardFacts.Use(StandardFacts.EmptyRule(), [list.List, list.Start, list.End]).Instance);
+        path.Assume(StandardFacts.Use(StandardFacts.StepRule(), [list.List, list.Start, last, list.End]).Instance);
+    }
+
+    private static bool IsWhole(ListSym list) =>
+        list.Start.IsNumber && list.Start.Value.IsZero && list.Length.Equals(Len(list.List));
+
+    private void OneRule(Term item, PathState path)
+    {
+        if (oneRules.Add(item.Text))
+        {
+            path.Assume(StandardFacts.Use(StandardFacts.OneRule(), [item]).Instance);
+        }
+    }
+
+    private void CountsAfterSet(ListSym source, ListSym made, Term index, Term placed, PathState path)
+    {
+        if (!CountsUsed || !source.HasNumbers)
+        {
+            return;
+        }
+
+        Term old = At(source.List, Term.Add(source.Start, index));
+        OneRule(old, path);
+        OneRule(placed, path);
+        path.Assume(PropertyFacts.AfterSet(made.List, made.Start, made.End, source.List, source.Start, source.End, old, placed, names.Fresh("v")));
+    }
+
+    private void CountsAfterPush(ListSym source, ListSym made, Term pushed, PathState path)
+    {
+        if (!CountsUsed || !source.HasNumbers)
+        {
+            return;
+        }
+
+        OneRule(pushed, path);
+        path.Assume(PropertyFacts.AfterPush(made.List, made.Start, made.End, source.List, source.Start, source.End, pushed, names.Fresh("v")));
+    }
+
+    private void CountsOfWritten(ListSym made, int count, PathState path)
+    {
+        if (!CountsUsed || !made.HasNumbers || count > WrittenLists.MostItems)
+        {
+            return;
+        }
+
+        path.Assume(StandardFacts.Use(StandardFacts.EmptyRule(), [made.List, Zero, count == 0 ? made.End : Zero]).Instance);
+        for (int i = 0; i < count; i++)
+        {
+            Term index = Term.Number(i);
+            Term end = i == count - 1 ? made.End : Term.Number(i + 1);
+            OneRule(At(made.List, index), path);
+            path.Assume(StandardFacts.Use(StandardFacts.StepRule(), [made.List, Zero, index, end]).Instance);
+        }
+    }
+}
+
+public static class PropertyFacts
+{
+    public const string IsSorted = "is_sorted";
+
+    public const string SameItems = "same_items";
+
+    public const string CountName = "occ";
+
+    public const string OneName = "one";
+
+    private static Term Zero => Term.Number(BigInteger.Zero);
+
+    private static Term One => Term.Number(BigInteger.One);
+
+    public static Term Count(Term list, Term start, Term end, Term value) => Term.Apply(CountName, [list, start, end, value]);
+
+    public static Term Indicator(Term item, Term value) => Term.Apply(OneName, [item, value]);
+
+    private static Term At(Term list, Term index) => Term.Apply(Walker.ItemName, [list, index]);
+
+    public static Term Before(Term end)
+    {
+        ArgumentNullException.ThrowIfNull(end);
+        if (end.IsNumber)
+        {
+            return Term.Number(end.Value - BigInteger.One);
+        }
+
+        if (end.Kind == TermKind.Add && end.Args[1].IsNumber && end.Args[1].Value.IsOne)
+        {
+            return end.Args[0];
+        }
+
+        return Term.Subtract(end, One);
+    }
+
+    public static Formula Sorted(Term list, Term start, Term end, string a, string b)
+    {
+        Term first = Term.Name(a);
+        Term second = Term.Name(b);
+        Formula inside = Formula.AllOf([Formula.AtMost(start, first), Formula.Below(first, second), Formula.Below(second, end)]);
+        return Formula.Forall(a, Formula.Forall(b, Formula.IfThen(inside, Formula.AtMost(At(list, first), At(list, second)))));
+    }
+
+    public static Formula SortedItems(Term list, int count)
+    {
+        var pairs = new List<Formula>();
+        for (int i = 0; i + 1 < count; i++)
+        {
+            pairs.Add(Formula.AtMost(At(list, Term.Number(i)), At(list, Term.Number(i + 1))));
+        }
+
+        return Formula.AllOf(pairs);
+    }
+
+    public static Formula Same(Term firstList, Term firstStart, Term firstEnd, Term secondList, Term secondStart, Term secondEnd, Term firstLength, Term secondLength, string v)
+    {
+        Term value = Term.Name(v);
+        return Formula.Both(
+            Formula.Equal(firstLength, secondLength),
+            Formula.Forall(v, Formula.Equal(Count(firstList, firstStart, firstEnd, value), Count(secondList, secondStart, secondEnd, value))));
+    }
+
+    public static Formula AfterSet(Term made, Term madeStart, Term madeEnd, Term source, Term sourceStart, Term sourceEnd, Term old, Term placed, string v)
+    {
+        Term value = Term.Name(v);
+        return Formula.Forall(
+            v,
+            Formula.Equal(
+                Term.Add(Count(made, madeStart, madeEnd, value), Indicator(old, value)),
+                Term.Add(Count(source, sourceStart, sourceEnd, value), Indicator(placed, value))));
+    }
+
+    public static Formula AfterPush(Term made, Term madeStart, Term madeEnd, Term source, Term sourceStart, Term sourceEnd, Term pushed, string v)
+    {
+        Term value = Term.Name(v);
+        return Formula.Forall(
+            v,
+            Formula.Equal(Count(made, madeStart, madeEnd, value), Term.Add(Count(source, sourceStart, sourceEnd, value), Indicator(pushed, value))));
+    }
+}

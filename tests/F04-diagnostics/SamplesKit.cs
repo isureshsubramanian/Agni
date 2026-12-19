@@ -164,6 +164,22 @@ internal static class SamplesKit
         ["AGNI3184"] = (5, 5, "??"),
         ["AGNI3185"] = (4, 5, "?"),
         ["AGNI3186"] = (6, 4, "main"),
+        ["AGNI3380"] = (1, 1, ""),
+        ["AGNI3381"] = (4, 5, "ensures result >= 0"),
+        ["AGNI3382"] = (2, 4, "half"),
+        ["AGNI3383"] = (2, 24, "{\n    return n / 2\n}"),
+        ["AGNI3384"] = (3, 18, ""),
+        ["AGNI3385"] = (3, 5, "requires n >= 0"),
+    };
+
+    public static readonly IReadOnlyDictionary<string, string[]> EditArguments = new Dictionary<string, string[]>(StringComparer.Ordinal)
+    {
+        ["AGNI3380"] = ["add-line", "--fn", "biggest", "--text", "requires true"],
+        ["AGNI3381"] = ["remove-line", "--fn", "half", "--line", "ensures result >= 0"],
+        ["AGNI3382"] = ["add-line", "--fn", "half", "--text", "invariant n > 0"],
+        ["AGNI3383"] = ["replace-body", "--fn", "half", "--text", "{ return missing }"],
+        ["AGNI3384"] = ["add-line", "--fn", "half", "--text", "requires n >= 0"],
+        ["AGNI3385"] = ["add-line", "--fn", "half", "--text", "requires n < 100"],
     };
 
     public static readonly string[] NoteCodes = ["AGNI2903", "AGNI3184"];
@@ -189,6 +205,7 @@ internal static class SamplesKit
 
         string[] arguments = sampleName.StartsWith("AGNI3081", StringComparison.Ordinal) ? ["contracts", sampleName, "--answer", "add-1-0000=yes", .. options]
             : (sampleName.StartsWith("AGNI3102", StringComparison.Ordinal) || sampleName.StartsWith("AGNI3103", StringComparison.Ordinal)) ? ["contracts", sampleName, "--approve", .. options]
+            : EditArguments.TryGetValue(CodeOf(sampleName), out string[]? edit) ? ["edit", sampleName, .. edit, .. options]
             : ["check", sampleName, .. options];
         return await kit.AgniAsync(cancellationToken, arguments).ConfigureAwait(false);
     }

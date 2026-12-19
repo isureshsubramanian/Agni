@@ -27,7 +27,7 @@ internal sealed partial class CoreMachine
     {
         try
         {
-            object? value = Invoke(function, arguments);
+            object? value = Invoke(function, arguments, fromOutside: true);
             int exitCode = isMain && value is long code ? ExitCode(function, code) : 0;
             return new CoreRunResult(CoreRunOutcome.Finished, exitCode, null, value, _steps);
         }
@@ -46,7 +46,7 @@ internal sealed partial class CoreMachine
             ? (int)code
             : throw Stop(StopKind.ExitCodeOutOfRange, main.NameSpan, CheckedProgram.ExitCodeDetails(code, main.Name));
 
-    private object? Invoke(CoreFunction function, object?[] arguments)
+    private object? Invoke(CoreFunction function, object?[] arguments, bool fromOutside = false)
     {
         _cancellationToken.ThrowIfCancellationRequested();
         if (_depth >= _limits.MaxCallDepth)
@@ -60,7 +60,7 @@ internal sealed partial class CoreMachine
         var frame = new Frame(new object?[function.Locals.Count]);
         Array.Copy(arguments, frame.Locals, arguments.Length);
         WrapReferences(function, frame.Locals);
-        if (function.EntryChecks.Count > 0)
+        if (fromOutside && function.EntryChecks.Count > 0)
         {
             Execute(function.EntryChecks, frame);
         }

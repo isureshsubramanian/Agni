@@ -295,6 +295,11 @@ internal sealed partial class FunctionLowerer
             return new CorePrimitive(CoreOperation.Print, arguments, CoreType.Nothing, call.Span);
         }
 
+        if (NamedProperties.IsProperty(function))
+        {
+            return new CoreCall(CoreNamedProperties.FunctionName(function.Name), arguments, CoreType.Bool, call.Span);
+        }
+
         if (function.IsBuiltIn)
         {
             throw Unexpected(call, $"calls the built-in '{function.Name}', which has no core form");

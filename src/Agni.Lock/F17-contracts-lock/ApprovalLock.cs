@@ -114,11 +114,7 @@ public static class ApprovalLock
 
     private static void CompareTypeFacts(ContractSheet sheet, Baseline baseline, SourceFile file, List<Diagnostic> diagnostics)
     {
-        if (baseline.TypeFacts is not { } approvedFacts)
-        {
-            return;
-        }
-
+        IReadOnlyList<BaselineTypeFact> approvedFacts = baseline.TypeFacts ?? [];
         var approved = approvedFacts.ToDictionary(f => f.Name, StringComparer.Ordinal);
         foreach (SheetTypeFact fact in sheet.TypeFacts)
         {

@@ -13,6 +13,8 @@ public sealed record ObligationResult(Obligation Obligation, bool Proved, string
     public string? CandidateProblem { get; init; }
 
     public Counterexample? Counterexample { get; init; }
+
+    public bool ReliesOnUnproved { get; init; }
 }
 
 public sealed record PromiseVerdict(string Function, CorePromise Promise, bool Proved, string Reason)
@@ -102,7 +104,7 @@ public static class Verifier
     {
         ArgumentNullException.ThrowIfNull(program);
         program = Obligations.ProofSteps.View(program);
-        return ProveAll(program, RangeHints.Generate(program, ProofEffort.Full, null, cancellationToken), ProofEffort.Full, cancellationToken, progress);
+        return ProveAll(program, RangeHints.Generate(program, ProofEffort.Full, null, cancellationToken), ProofEffort.Full, cancellationToken, progress, retry: true);
     }
 
     public static VerificationReport Verify(CoreProgram program, int stepBudget, CancellationToken cancellationToken)
@@ -110,57 +112,70 @@ public static class Verifier
         ArgumentNullException.ThrowIfNull(program);
         program = Obligations.ProofSteps.View(program);
         var effort = ProofEffort.Full with { StepBudget = stepBudget };
-        return ProveAll(program, RangeHints.Generate(program, effort, null, cancellationToken), effort, cancellationToken);
+        return ProveAll(program, RangeHints.Generate(program, effort, null, cancellationToken), effort, cancellationToken, retry: true);
     }
 
     public static VerificationReport VerifyForBuild(CoreProgram program, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         program = Obligations.ProofSteps.View(program);
-        return ProveAll(program, RangeHints.Generate(program, ProofEffort.Build, null, cancellationToken), ProofEffort.Build, cancellationToken);
+        return ProveAll(program, RangeHints.Generate(program, ProofEffort.Build, null, cancellationToken), ProofEffort.Build, cancellationToken, retry: true);
     }
 
     public static VerificationReport ProveAll(CoreProgram program, ObligationSet set, int stepBudget, CancellationToken cancellationToken) =>
         ProveAll(program, set, ProofEffort.Full with { StepBudget = stepBudget }, cancellationToken);
 
-    internal static VerificationReport ProveAll(CoreProgram program, ObligationSet set, ProofEffort effort, CancellationToken cancellationToken, Action<ProofProgress>? progress = null)
+    internal static VerificationReport ProveAll(CoreProgram program, ObligationSet set, ProofEffort effort, CancellationToken cancellationToken, Action<ProofProgress>? progress = null, bool retry = false)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(set);
         program = Obligations.ProofSteps.View(program);
-        var results = new List<ObligationResult>();
         var cache = new Dictionary<string, ObligationResult>(StringComparer.Ordinal);
         long work = 0;
-        foreach (Obligation obligation in set.Obligations)
+        List<ObligationResult> results = Run(set.Obligations, progress);
+        HashSet<string> retried = new(StringComparer.Ordinal);
+        if (retry)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            string key = obligation.Goal.Text + "\n" + string.Join("\n", obligation.Assumptions.Select(static a => a.Text));
-            if (!cache.TryGetValue(key, out ObligationResult? known))
-            {
-                if (Skipped(obligation, effort) is { } reason)
-                {
-                    known = new ObligationResult(obligation, false, reason, null);
-                }
-                else if (work > effort.FileWorkBudget)
-                {
-                    known = new ObligationResult(obligation, false, FileBudgetUsed, null);
-                }
-                else
-                {
-                    (known, long spent) = Attempt(obligation, effort, cancellationToken);
-                    work += spent;
-                }
-
-                cache.Add(key, known);
-            }
-
-            results.Add(known with { Obligation = obligation });
-            progress?.Invoke(new ProofProgress(results.Count, set.Obligations.Count));
+            InvariantRetry.Outcome outcome = InvariantRetry.Run(program, set, results, again => Run(again, null), effort, cancellationToken);
+            (set, results, retried) = (outcome.Set, outcome.Results, outcome.Retried);
         }
 
         (results, List<ProofStepVerdict> steps) = Obligations.ProofSteps.Settle(program, set, results);
-        List<LoopVerdict> loops = LoopVerdicts.Judge(program, set, results);
+        List<LoopVerdict> loops = [.. LoopVerdicts.Judge(program, set, results).Select(l => retried.Contains(l.Function) ? l with { OthersRetried = true } : l)];
         return new VerificationReport(Promises(program, set.Functions, set.Tests, results, loops), Overflows(results), results) { Functions = set.Functions, Loops = loops, Tests = set.Tests, ProofSteps = steps };
+
+        List<ObligationResult> Run(IReadOnlyList<Obligation> obligations, Action<ProofProgress>? report)
+        {
+            var found = new List<ObligationResult>();
+            foreach (Obligation obligation in obligations)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string key = obligation.Goal.Text + "\n" + string.Join("\n", obligation.Assumptions.Select(static a => a.Text));
+                if (!cache.TryGetValue(key, out ObligationResult? known))
+                {
+                    if (Skipped(obligation, effort) is { } reason)
+                    {
+                        known = new ObligationResult(obligation, false, reason, null);
+                    }
+                    else if (work > effort.FileWorkBudget)
+                    {
+                        known = new ObligationResult(obligation, false, FileBudgetUsed, null);
+                    }
+                    else
+                    {
+                        (known, long spent) = Attempt(obligation, effort, cancellationToken);
+                        work += spent;
+                    }
+
+                    cache.Add(key, known);
+                }
+
+                found.Add(known with { Obligation = obligation });
+                report?.Invoke(new ProofProgress(found.Count, obligations.Count));
+            }
+
+            return found;
+        }
     }
 
     public static VerificationReport Rebuild(CoreProgram program, VerificationReport report, IReadOnlyList<ObligationResult> results)
@@ -333,9 +348,9 @@ public static class Verifier
             };
         }
 
-        if (mine.FirstOrDefault(static r => !r.Proved) is { } failed)
+        if ((mine.FirstOrDefault(static r => !r.Proved && !r.ReliesOnUnproved) ?? mine.FirstOrDefault(static r => !r.Proved)) is { } failed)
         {
-            return new PromiseVerdict(function.Name, promise, false, "at the return on " + Where(program, failed.Obligation.Span) + ": " + failed.Reason);
+            return new PromiseVerdict(function.Name, promise, false, failed.ReliesOnUnproved ? failed.Reason : "at the return on " + Where(program, failed.Obligation.Span) + ": " + failed.Reason);
         }
 
         if (summary.MayNotFinish is { } open)
@@ -372,8 +387,8 @@ public static class Verifier
             };
         }
 
-        return calls.FirstOrDefault(static r => !r.Proved) is { } failed
-            ? new PromiseVerdict(function.Name, promise, false, "the call on " + Where(program, failed.Obligation.Span) + " in " + program.ShownName(failed.Obligation.Function) + ": " + failed.Reason)
+        return (calls.FirstOrDefault(static r => !r.Proved && !r.ReliesOnUnproved) ?? calls.FirstOrDefault(static r => !r.Proved)) is { } failed
+            ? new PromiseVerdict(function.Name, promise, false, failed.ReliesOnUnproved ? failed.Reason : "the call on " + Where(program, failed.Obligation.Span) + " in " + program.ShownName(failed.Obligation.Function) + ": " + failed.Reason)
             : new PromiseVerdict(function.Name, promise, true, ProvedReason);
     }
 

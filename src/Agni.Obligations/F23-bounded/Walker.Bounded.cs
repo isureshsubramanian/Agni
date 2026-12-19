@@ -40,6 +40,8 @@ internal sealed record WalkMode
     public bool CheckHints { get; init; }
 
     public BoundedTally Tally { get; init; } = new();
+
+    public IReadOnlySet<string> Dropped { get; init; } = new HashSet<string>(StringComparer.Ordinal);
 }
 
 internal sealed record ReturnedPath(ImmutableList<Formula> Facts, Sym? Value, ImmutableList<string> Limits);

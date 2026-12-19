@@ -4,7 +4,7 @@ namespace Agni.Prover;
 
 internal sealed partial class Refuter
 {
-    private const int MaxRounds = 6;
+    private const int MaxRounds = 8;
 
     private const int MaxInstances = 400;
 

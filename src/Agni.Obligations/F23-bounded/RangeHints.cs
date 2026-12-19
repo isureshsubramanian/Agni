@@ -124,7 +124,13 @@ public static class RangeHints
     public static ObligationSet Generate(CoreProgram program, int stepBudget, List<VerifiedHint>? verified, CancellationToken cancellationToken) =>
         Generate(program, ProofEffort.Full with { StepBudget = stepBudget }, verified, cancellationToken);
 
-    internal static ObligationSet Generate(CoreProgram program, ProofEffort effort, List<VerifiedHint>? verified, CancellationToken cancellationToken)
+    internal static ObligationSet Generate(CoreProgram program, ProofEffort effort, List<VerifiedHint>? verified, CancellationToken cancellationToken) =>
+        Build(program, effort, verified, new HashSet<string>(StringComparer.Ordinal), null, cancellationToken);
+
+    internal static ObligationSet Without(CoreProgram program, ProofEffort effort, IReadOnlySet<string> dropped, IReadOnlySet<string> only, CancellationToken cancellationToken) =>
+        Build(program, effort, null, dropped, only, cancellationToken);
+
+    private static ObligationSet Build(CoreProgram program, ProofEffort effort, List<VerifiedHint>? verified, IReadOnlySet<string> dropped, IReadOnlySet<string>? only, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         program = ProofSteps.View(program);
@@ -135,7 +141,7 @@ public static class RangeHints
         int goals = 0;
         foreach (CoreFunction function in program.Functions)
         {
-            if (CoreWalk.IsPromiseHelper(function.Name) || CoreDataNames.IsHelper(function.Name))
+            if (CoreWalk.IsPromiseHelper(function.Name) || CoreDataNames.IsHelper(function.Name) || (only is not null && !only.Contains(function.Name)))
             {
                 continue;
             }
@@ -146,7 +152,7 @@ public static class RangeHints
             Walker? walker = null;
             for (int round = 0; live.Count > 0 && walker is null; round++)
             {
-                var trial = new Walker(program, facts, function) { Mode = new WalkMode { Hints = live, CheckHints = true } };
+                var trial = new Walker(program, facts, function) { Mode = new WalkMode { Hints = live, CheckHints = true, Dropped = dropped } };
                 if (!trial.Walk() || round >= MostRounds || goals + trial.HintGoals.Count > MostHintGoals)
                 {
                     live = [];
@@ -187,7 +193,7 @@ public static class RangeHints
 
             if (walker is null)
             {
-                walker = new Walker(program, facts, function);
+                walker = new Walker(program, facts, function) { Mode = new WalkMode { Dropped = dropped } };
                 if (!walker.Walk())
                 {
                     walker = null;
@@ -205,7 +211,7 @@ public static class RangeHints
             functions.Add(new FunctionSummary(function.Name, mayNotFinish, null));
         }
 
-        List<FunctionSummary> tests = ObligationGenerator.TestCallers(program, facts, obligations);
+        List<FunctionSummary> tests = only is null ? ObligationGenerator.TestCallers(program, facts, obligations) : [];
         return new ObligationSet(obligations, functions) { Tests = tests };
     }
 }

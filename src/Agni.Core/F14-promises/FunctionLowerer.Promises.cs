@@ -131,7 +131,7 @@ internal sealed partial class FunctionLowerer
         if (jump.Value is not null)
         {
             _resultTemporary ??= Temporary(returnType, at);
-            into.Add(Set(_resultTemporary, jump.Value, at));
+            into.Add(Set(_resultTemporary, jump.Value, at) with { NoShare = jump.Value is CoreRead read && !parameters.Contains(read.Local) });
             given = new CoreRead(_resultTemporary, at);
         }
 
@@ -239,6 +239,7 @@ internal sealed partial class FunctionLowerer
         body.Add(new CoreJump(CoreJumpKind.Return, null, kept, promise.Condition!.Span));
         return new CoreFunction(name, CoreFunctionKind.Function, IsPublic: false, parameters, CoreType.Bool, [.. _locals], body, promise.Node.Span, promise.Keyword.Span)
         {
+            IsPromise = true,
             TypeParameters = [.. function.TypeParameters.Select(CoreLowering.TypeOf)],
         };
     }

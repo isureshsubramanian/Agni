@@ -129,7 +129,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
         return Make(type, size, depth, shape);
     }
 
-    private static IEnumerable<CoreConstant> Constants(CoreExpression expression) => expression switch
+    internal static IEnumerable<CoreConstant> Constants(CoreExpression expression) => expression switch
     {
         CoreConstant constant => [constant],
         CorePrimitive primitive => primitive.Arguments.SelectMany(Constants),

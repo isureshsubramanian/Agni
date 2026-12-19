@@ -74,7 +74,8 @@ internal static class LoopProvedTests
         await Task.Yield();
         VerificationReport report = LoopKit.Verify(Shrinking.Replace("invariant 0 <= i", "invariant 1 <= i", StringComparison.Ordinal), cancellationToken);
         LoopFails(report, "count_up", "invariant 1 <= i and i <= n", LoopFailure.Start, "fails at the start");
-        NotSure(report, "count_up", "ensures result == n", "it relies on 'invariant 1 <= i and i <= n' in count_up");
+        IsProved(report, "count_up", "ensures result == n");
+        EveryProofPassesTheKernel(report);
     }
 
     [Test]

@@ -85,6 +85,16 @@ internal sealed partial class FileChecker
 
     private bool Shares(SyntaxNode read, Symbol symbol, Dictionary<SyntaxNode, SyntaxNode> parents)
     {
+        switch (PromiseUseOf(read, parents))
+        {
+            case PromiseUse.ProofOnly:
+                return false;
+            case PromiseUse.Checked:
+                return SharesInPromise(read, parents);
+            default:
+                break;
+        }
+
         for (SyntaxNode? outer = parents.GetValueOrDefault(read); outer is not null; outer = parents.GetValueOrDefault(outer))
         {
             if (outer.Kind == SyntaxKind.FunctionExpression && _captures.TryGetValue(outer, out IReadOnlyList<Symbol>? captured) && captured.Contains(symbol))
@@ -124,6 +134,48 @@ internal sealed partial class FileChecker
         }
     }
 
+    private PromiseUse PromiseUseOf(SyntaxNode read, Dictionary<SyntaxNode, SyntaxNode> parents)
+    {
+        PromiseUse use = PromiseUse.None;
+        for (SyntaxNode? outer = parents.GetValueOrDefault(read); outer is not null; outer = parents.GetValueOrDefault(outer))
+        {
+            switch (outer.Kind)
+            {
+                case SyntaxKind.OldExpression or SyntaxKind.CalcStatement:
+                    return PromiseUse.ProofOnly;
+                case SyntaxKind.LoopPromise:
+                    return new LoopPromiseSyntax(outer).IsInvariant ? PromiseUse.Checked : PromiseUse.ProofOnly;
+                case SyntaxKind.CallExpression when IsLemmaCall(outer):
+                    return PromiseUse.ProofOnly;
+                case SyntaxKind.AssertStatement or SyntaxKind.Promise:
+                    use = PromiseUse.Checked;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        return use;
+    }
+
+    private bool SharesInPromise(SyntaxNode read, Dictionary<SyntaxNode, SyntaxNode> parents)
+    {
+        SyntaxNode? parent = parents.GetValueOrDefault(read);
+        while (parent is { Kind: SyntaxKind.ParenthesizedExpression })
+        {
+            parent = parents.GetValueOrDefault(parent);
+        }
+
+        if (parent is not { Kind: SyntaxKind.Argument })
+        {
+            return false;
+        }
+
+        SyntaxNode? list = parents.GetValueOrDefault(parent);
+        SyntaxNode? call = list is null ? null : parents.GetValueOrDefault(list);
+        return call is not null && _symbols.GetValueOrDefault(call) is FunctionSymbol { IsBuiltIn: false } && SharesAsArgument(parent, parents);
+    }
+
     private static bool IsEquality(SyntaxNode binary) =>
         new BinarySyntax(binary).Operator.Kind is TokenKind.EqualEqual or TokenKind.BangEqual;
 
@@ -137,7 +189,8 @@ internal sealed partial class FileChecker
 
         SyntaxNode? list = parents.GetValueOrDefault(argument);
         SyntaxNode? call = list is null ? null : parents.GetValueOrDefault(list);
-        if (call is not null && ReferenceEquals(_symbols.GetValueOrDefault(call), CollectionTypes.SetMaker))
+        if (call is not null && (ReferenceEquals(_symbols.GetValueOrDefault(call), CollectionTypes.SetMaker)
+            || NamedProperties.IsProperty(_symbols.GetValueOrDefault(call) as FunctionSymbol)))
         {
             return false;
         }
@@ -220,6 +273,15 @@ internal sealed partial class FileChecker
 
     private void Note(TextSpan span, string message, IReadOnlyList<RelatedLocation> related) =>
         _diagnostics.Add(new Diagnostic(DiagnosticCodes.CollectionCopied.Code, Severity.Note, message, Location(span), related, null));
+
+    private enum PromiseUse
+    {
+        None,
+
+        Checked,
+
+        ProofOnly,
+    }
 
     private enum CopyEventKind
     {

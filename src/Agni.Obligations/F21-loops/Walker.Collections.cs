@@ -75,7 +75,13 @@ internal sealed partial class Walker
                     }
                 }
 
-                return new ListSym(list, Zero, Len(list), element) { Written = values.Count };
+                var written = new ListSym(list, Zero, Len(list), element) { Written = values.Count };
+                if (values.All(static v => v is IntSym))
+                {
+                    CountsOfWritten(written, values.Count, path);
+                }
+
+                return written;
             }
 
             case CoreOperation.ListLength when values[0] is ListSym list:
@@ -101,6 +107,7 @@ internal sealed partial class Walker
                 if (pushed is IntSym item && list.HasNumbers)
                 {
                     path.Assume(Formula.Equal(At(made.List, list.Length), item.Term));
+                    CountsAfterPush(list, made, item.Term, path);
                 }
 
                 return made;
@@ -113,6 +120,7 @@ internal sealed partial class Walker
                 if (placed is IntSym item && list.HasNumbers)
                 {
                     path.Assume(Formula.Equal(At(made.List, index.Term), item.Term));
+                    CountsAfterSet(list, made, index.Term, item.Term, path);
                 }
 
                 return made;

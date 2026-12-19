@@ -259,20 +259,29 @@ internal static class ListBrokenTests
     {
         VerificationReport report = await VerifyAsync(
             """
+            fn fair(n: Int) -> Bool {
+                if n >= 1 {
+                    return true
+                }
+                return false
+            }
+
+            type Price = Int where fair(value)
+
             record Item {
-                price: Int
+                price: Price
             }
 
             fn first_price(items: List<Item>) -> Int
                 requires items.length > 0
-                ensures result < 5
+                ensures result >= 1
             {
                 return items[0].price
             }
             """,
             cancellationToken).ConfigureAwait(false);
         NoneBroken(report);
-        NotSure(report, "first_price", "ensures result < 5", "the candidate inputs items = [Item(price: 0)] were run and it finished without breaking it");
+        NotSure(report, "first_price", "ensures result >= 1", "the candidate inputs items = [Item(price: 1)] were run and it finished without breaking it");
     }
 
     [Test]

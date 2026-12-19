@@ -496,7 +496,11 @@ fn main() {
   show in `saved`, and a function never changes a list you pass it, unless the parameter is `mut`.
   Agni shares one list between the two until one of them changes it; that change then copies it
   once, and `agni check` shows a note (`AGNI2903`) on that line. To avoid the copy, change the list
-  before sharing it.
+  before sharing it. Naming a list in a promise (`invariant`, `requires`, `ensures`, `decreases`,
+  `assert`, `old(...)`, `calc` or a lemma call) only reads it and never shares it, so
+  `invariant forall d in late: d < today` causes no copy and no note on a later `mut late.push(...)`.
+  Passing it from a promise to a function of yours with a type parameter, or to a .NET function,
+  still shares it.
 - A written number becomes a Byte inside a `List<Byte>` or a `Map<..., Byte>`.
 - A **generic function** names its type parameters in `< >` after its name: `fn first<T>(values: List<T>) -> T?`.
   A call never writes the types: `first(prices)` learns `T` from its arguments, so every type
@@ -715,8 +719,12 @@ fn largest(values: List<Int>) -> Int
   it fails at the start, it is not kept, or it does not shrink. When the prover cannot follow
   something the invariant uses (such as fields of records inside a list), the reason says that
   first: "it depends on fields of records inside a list or set, which the prover does not follow
-  yet, so it was not checked when the loop is first reached". A promise that relies on an
-  invariant that is not proved is not proved either. A loop that changes a value and has no
+  yet, so it was not checked when the loop is first reached". When an invariant is not proved,
+  the other promises of that function (other invariants, `decreases`, `ensures`, calls and
+  arithmetic checks) are proved again without it; what still holds is Proved, and what needs it
+  stays not sure with "it relies on 'invariant ...' in f, which is not proved". So one weak
+  invariant never sinks a promise that does not need it, and `--all-proved` still fails until the
+  weak invariant is proved or removed. A loop that changes a value and has no
   invariant leaves the promises that depend on it not sure; a `while` loop or a function that calls
   itself without `decreases` leaves every `ensures` not sure.
 
@@ -773,6 +781,62 @@ fn fast_double(n: Int) -> Int
   `main`, `test` or `foreign` (`AGNI3186`). A file that runs does not `use` one (`AGNI3187`).
 - Lemmas are not on the contract sheet and not in the approval lock: `agni contracts` leaves them
   out, and adding or changing a lemma needs no new approval.
+
+### Named properties: `is_sorted` and `same_items`
+
+Two standard properties say common things about lists of whole numbers in one word each. They
+are always there (no `use`), work in promises, loop promises and ordinary code, and
+`agni verify` knows what they mean:
+
+| Property | True when | Contract sheet reads |
+|---|---|---|
+| `is_sorted(xs)` | every item is at most the item after it (`xs[a] <= xs[b]` for every `a < b`) | "xs is in order" |
+| `same_items(a, b)` | `a` and `b` hold the same items, each the same number of times, in any order | "a has exactly the same items as b" |
+
+```agni
+fn insertion_sort(values: List<Int>) -> List<Int>
+    ensures is_sorted(result) and same_items(result, values)
+{
+    var xs = values
+    var i = 0
+    while i < xs.length
+        invariant 0 <= i and i <= xs.length
+        invariant xs.length == values.length
+        invariant is_sorted(xs[0..i])
+        invariant same_items(xs, values)
+        decreases xs.length - i
+    {
+        var j = i
+        while j > 0 and xs[j - 1] > xs[j]
+            invariant 0 <= j and j <= i and i < xs.length
+            invariant xs.length == values.length
+            invariant same_items(xs, values)
+            invariant is_sorted(xs[0..j])
+            invariant is_sorted(xs[j..i + 1])
+            invariant j == 0 or j == i or forall b in j + 1..i + 1: xs[j - 1] <= xs[b]
+            decreases j
+        {
+            let t = xs[j]
+            mut xs.set(j, xs[j - 1])
+            mut xs.set(j - 1, t)
+            j -= 1
+        }
+        i += 1
+    }
+    return xs
+}
+```
+
+- Both take `List<Int>` only, and a slice such as `xs[0..i]` works. A list of another item type
+  is a type error (`AGNI2005`). No function of your own may be named `is_sorted` or `same_items`
+  (`AGNI2003`).
+- The prover knows: a list given back unchanged, swapped with `mut xs.set`, copied item by item
+  with `mut made.push(...)`, or written out as `[a, b]` keeps track of its items; `same_items`
+  gives equal lengths; `is_sorted` gives `xs[i] <= xs[j]` for any `i <= j`. Pushing an item no
+  smaller than every item keeps a list in order.
+- A function that loses, adds or misorders an item is `Broken` when its inputs are whole numbers
+  (`fails when run with a = 0, b = -1`). Finding a breaking list input is not available yet.
+- When the program runs, `same_items` compares counts (time grows with the square of the length).
 
 ## Range types: `type ... where`
 
@@ -856,11 +920,13 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
 | `n.to_float()` | Int to Float |
 | `x.round()` | Float to the nearest Int, halves away from zero |
 | `b.to_int()` | Byte to Int |
+| `is_sorted(xs)` | true when the `List<Int>` is in order, smallest first (see "Named properties") |
+| `same_items(a, b)` | true when two `List<Int>` hold the same items the same number of times |
 
 Lists, maps and sets have their own: `xs.length`, `xs[i]`, `xs[a..b]`, `mut xs.push(item)`,
 `xs.contains(item)`, `xs.get(i)`, `mut xs.set(i, item)`, `m.get(key)`, `mut m.set(key, value)`,
 `m.contains(key)`, `m.length`, `Set(xs)`, `s.contains(item)`, `s.length`, `mut s.add(item)`, `mut s.remove(item)` (see
-"Lists, maps and generic functions"). There is nothing else of Agni's own today: no text
+"Lists, maps and generic functions"). Apart from these and the two named properties there is nothing else of Agni's own today: no text
 functions, no input. Files and more are reached only through `foreign`.
 
 ## Tests
@@ -922,6 +988,8 @@ same program gives the same bytes on Windows, macOS and Linux.
 | `agni build file.agni` | writes the program into a `bin` folder next to the file |
 | `agni contracts file.agni` | the contract sheet: every function's first line and promises, each with a plain reading, every `foreign` binding, and the type facts (below); no code inside the functions |
 | `agni contracts file.agni --examples` | up to 3 example cases per function with an `ensures` line, each with an id such as `total-1-a3f9`, for a person to confirm (see below) |
+| `agni edit file.agni <instruction> ...` | changes the file by one instruction and writes it back in the standard layout (see "Editing with `agni edit`" below) |
+| `agni edit file.agni <instruction> ... --dry-run` | changes nothing; prints the change as a diff |
 
 - Give exactly one `.agni` file (a folder, even one named `x.agni`, is refused). Programs cannot read extra words after the file name yet, so
   `agni run greet.agni Ana` is refused.
@@ -975,11 +1043,13 @@ same program gives the same bytes on Windows, macOS and Linux.
   reach (through calls, or through a call of a function value), which keep them. In the built
   .NET program only `pub fn`s are public methods; every other function (including `main`) is an
   `internal` method that C# code cannot call, so a .NET caller can reach Agni code only through a
-  `pub fn` and its kept checks. A `pub fn` also checks on entry every value it receives that has a
-  range type: plain range parameters and range-typed fields inside records, choices, `T?`,
-  `Result`, lists, sets and maps, at any depth. A value from C# that breaks a rule stops the call
-  with the usual `a value does not fit Quantity where ...` message at the parameter; records keep
-  public constructors. Functions that are not `pub` do no entry checks, because Agni values were
+  `pub fn` and its kept checks. When .NET code calls a `pub fn`, it first checks every value it
+  receives that has a range type: plain range parameters and range-typed fields inside records,
+  choices, `T?`, `Result`, lists, sets and maps, at any depth with no limit (a chain of records
+  100,000 levels deep is checked without running out of stack). A value from C# that breaks a rule
+  stops the call with the usual `a value does not fit Quantity where ...` message at the parameter;
+  records keep public constructors. Calls from Agni code (direct calls, function values, tests)
+  skip these entry checks, and functions that are not `pub` have none, because Agni values were
   checked when made. `agni check` counts promises on its
   `Promises:` line and the contract sheet shows the breaking inputs under the promise.
 - Loops without written invariants: the prover tries simple range facts by itself (such as
@@ -1005,6 +1075,8 @@ same program gives the same bytes on Windows, macOS and Linux.
     that tools can match on: the function's own name (`total`), or for a function value the id of the
     function it is written in, then `.fn@line:column` where it is made (`main.fn@12:9`).
     A Broken that could not be confirmed in compiled code has a `"note"` in its counterexample.
+  - `edit`: `edited`, `unchanged`, `dry-run` (the change is in `"diff"`), or `refused` (the
+    reason is in `"reason"`; the file was not changed)
   - a command that is not built yet: `not-available`
   - any command, when `agni` itself has a bug: `internal-error` (exit code `70`)
 - Every mistake has a code such as `AGNI2005`, a position (`file.agni:6:5`), a plain message and
@@ -1054,10 +1126,10 @@ People approve promises; you do not. When `name.baseline.json` sits next to `nam
 the sheet a person approved, and `agni check`, `agni build` and `agni run` refuse the file until
 it matches: a changed promise (`AGNI3040`), a new one (`AGNI3041`), a removed one (`AGNI3042`), a
 lower verdict (`AGNI3043`), a new `foreign` binding (`AGNI3044`), more taken on trust
-(`AGNI3045`), or a baseline that cannot be used (`AGNI3046`). A type rule on the sheet is held the same way: when
-the baseline lists `"typeFacts"`, a changed rule is `AGNI3040`, a new one `AGNI3041` and a removed
-one `AGNI3042`. A baseline written before type facts existed has no `"typeFacts"` and is not
-checked for them until a person approves the sheet again. Spacing and the code inside a
+(`AGNI3045`), or a baseline that cannot be used (`AGNI3046`). A type rule on the sheet is held the same way: a changed rule is `AGNI3040`, a new one `AGNI3041` and a removed
+one `AGNI3042`. A baseline written before type facts existed has no `"typeFacts"`: it counts as
+approving no type rules, so every type rule on the sheet is reported as new (`AGNI3041`) until a
+person approves the sheet once; `--approve` lists them as added. Spacing and the code inside a
 function do not count. Never write, edit or delete a baseline file: put the approved promise
 back, or stop and ask a person to approve the new sheet. `agni contracts name.agni --approve`
 writes the baseline and lists what changed; it is the person's approval, so never run it. Only people approve. A new `foreign` binding is reported as `AGNI3044` alone.
@@ -1091,6 +1163,40 @@ the promise changed since the examples were shown, is refused with `AGNI3081` (s
 and nothing is saved: run `--examples` again and let the person answer the new ids. An approved example that no longer holds is reported as `FAILING`, and
 `agni test` fails it. Answering is a person's job, like approving: never run `--answer` yourself,
 and never edit or delete an approved example; make the code give the approved result again.
+
+### Editing with `agni edit`
+
+`agni edit` changes code and proofs by naming the place instead of retyping text. It finds a
+function or lemma by name (`--fn`), a loop inside it by number (`--loop 1` is the first loop to
+start), and a `requires`, `ensures`, `invariant` or `decreases` line by number or exact text
+(`--line 2` or `--line "ensures result >= 0"`). It writes the file back in the standard layout.
+An edit that names nothing, fits two places, does not parse, or adds errors that `agni check`
+would report is refused (`AGNI3380` to `AGNI3384`, exit `1`) and the file is not changed. A
+malformed instruction is a usage error (exit `2`).
+
+| Instruction | Example |
+|---|---|
+| `add-line` | `agni edit a.agni add-line --fn largest --loop 1 --text "invariant 1 <= i and i <= values.length"` |
+| `replace-line` | `agni edit a.agni replace-line --fn clamp --line "ensures result >= low" --text "ensures result >= low and result <= high"` |
+| `remove-line` | `agni edit a.agni remove-line --fn largest --loop 1 --line 2` |
+| `replace-body` | `agni edit a.agni replace-body --fn main --text "{ print(\"{largest([3, 9])}\") }"` |
+| `insert-function` | `agni edit a.agni insert-function --after largest --text "fn twice(n: Int) -> Int { return n * 2 }"` |
+| `insert-lemma` | `agni edit a.agni insert-lemma --after largest --text "lemma add_zero(n: Int) ensures n + 0 == n {}"` |
+| `rename-local` | `agni edit a.agni rename-local --fn largest --name best --to top` |
+
+- `add-line` puts a `requires` after the other `requires` lines, an `ensures` after the other
+  `ensures` lines, an `invariant` after the other `invariant` lines, and `decreases` last.
+- `insert-function` and `insert-lemma` go at the end of the file without `--after`.
+- `rename-local` renames a `let`, `var` or `for` name declared once in the function, everywhere it
+  is used (text holes such as `"{best}"` included); field names and argument names stay.
+- The same instruction as one JSON object:
+  `agni edit a.agni --instruction '{"edit":"add-line","fn":"largest","loop":1,"text":"invariant i >= 1"}'`.
+  The fields are `edit`, `fn`, `loop`, `line`, `text`, `name`, `to` and `after`.
+- The approval lock applies: in a file with a baseline, an edit that adds, changes or removes a
+  `requires` or `ensures` line is refused with the code `agni check` would give (`AGNI3040`,
+  `AGNI3041`, `AGNI3042`, or `AGNI3043` for a lower verdict), and with `AGNI3385` while the file
+  still has errors. Loop lines, lemmas and function bodies can still be edited. Never try to get
+  round a refusal; tell the person what change needs approval.
 
 ### The mistakes you will meet most
 
@@ -1258,16 +1364,27 @@ arithmetic check is still checked every time the program runs.
   that rules the case out.
 - **Lists and sets in a case.** For a `List<Int>` (or `Byte`) the prover's case gives the length
   and the items the promise reads (`xs[0]`, `xs[2]`); Agni builds a list of that length, puts those
-  items in, and fills every other item with a simple value (`0`, `""`, `false`, or a record built
-  from such values) that meets the item type's range rules. If running it breaks the promise the
-  line is `Broken` and shows the list (`xs = [5, 0, 7]`). Items of a list of records, `Text`, or
-  other lists are not followed by the prover, so those items are always filled with simple values:
-  a case that needs a particular price in a `List<Item>` may stay `not sure` ("were run and it
-  finished without breaking it"). A set is built the same way with different items
-  (`s = Set([0, 1, -1])`). A case that needs more than 1,000 items stays `not sure` ("the prover's
-  case needs a list of 5,001 items, and Agni builds at most 1,000 items for a case"). A case whose
-  item breaks a range rule is never reported (it says "breaks the rule of Percent ... in an item
-  of xs"). Maps are not built.
+  items in, and fills every other item with a value that meets the item type's range rules (and
+  each field of a record item meets its own). The first fill is the simple one (`0`, `""`, `false`,
+  or a record built from such values). If running it breaks the promise the line is `Broken` and
+  shows the list (`xs = [5, 0, 7]`). Items of a list of records, `Text`, or other lists are not
+  followed by the prover, so those items are filled by Agni, not taken from the case. When the
+  simple fill does not break the promise, Agni tries up to 8 different fills of the items the case
+  does not constrain (the simple one counts as the first): `1`, `-1`, the lowest and the highest
+  value the type allows, a large value (`1,000,000,000`), then two seeded random values; a choice
+  also tries its other cases. A record item gets the same kind of value in each field, and a field
+  that cannot take it keeps its simple value. Items the case constrains are never changed.
+  The first fill that really breaks the promise makes the line `Broken` and shows that list: a
+  `List<Item>` whose promise fails only for a large `price` is `Broken` with the prices shown. A
+  fill that gives a different stop, or does not meet the `requires` lines, never makes a `Broken`.
+  The fills share the 200 runs a file gets, and use only what the first fills leave. If no fill
+  breaks it the line stays `not sure` ("were run and it finished without breaking it ... (4
+  different fills of the items the case does not constrain were tried)"; fills that make the same
+  list are counted once). A set is built the same way with different items (`s = Set([0, 1, -1])`).
+  A case that needs more than 1,000 items stays `not sure` ("the prover's case needs a list of
+  5,001 items, and Agni builds at most 1,000 items for a case"). A case whose item breaks a range
+  rule is never reported (it says "breaks the rule of Percent ... in an item of xs"). Maps are not
+  built.
 - **`Float` and `Text`**: a promise or arithmetic check that depends on a `Float` or a `Text` is
   `not sure` ("it depends on decimals or text, which Agni cannot prove yet"). Promises may
   read `xs.length`, `m.length`, `s.length`, `xs[i]`, `xs[a..b]`, `.contains(...)`, `.get(...)` and a

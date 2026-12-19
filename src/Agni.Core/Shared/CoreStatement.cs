@@ -30,7 +30,10 @@ public enum CoreCheckKind
 
 public abstract record CoreStatement(TextSpan Span);
 
-public sealed record CoreSet(CoreLocal Local, CoreExpression Value, TextSpan Span) : CoreStatement(Span);
+public sealed record CoreSet(CoreLocal Local, CoreExpression Value, TextSpan Span) : CoreStatement(Span)
+{
+    public bool NoShare { get; init; }
+}
 
 public sealed record CoreDo(CoreExpression Value, TextSpan Span) : CoreStatement(Span);
 

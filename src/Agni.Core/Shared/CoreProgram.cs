@@ -33,6 +33,8 @@ public sealed record CoreFunction(
 
     public bool IsLemma { get; init; }
 
+    public bool IsPromise { get; init; }
+
     public IReadOnlyList<CoreStatement> EntryChecks { get; init; } = [];
 }
 
