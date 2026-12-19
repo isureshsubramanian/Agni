@@ -23,6 +23,8 @@ internal sealed class Checker
 
     private int step;
 
+    private long linWork;
+
     public Checker(int budget)
     {
         this.budget = budget;
@@ -119,6 +121,22 @@ internal sealed class Checker
 
     private static void Shape(bool condition, string rule, string wanted) =>
         Refusal.Unless(condition, $"{rule} needs {wanted}");
+
+    private Node DivisionFact(Node a, BigInteger k)
+    {
+        Node divisor = reader.Number(k);
+        Node zero = reader.Number(BigInteger.Zero);
+        Node q = reader.Build(Kind.Div, "/", a, divisor);
+        Node r = reader.Build(Kind.Rem, "%", a, divisor);
+        Node sum = reader.Build(Kind.Add, "+", reader.Build(Kind.Mul, "*", divisor, q), r);
+        Node below = reader.Build(Kind.Lt, "<", r, reader.Number(BigInteger.Abs(k)));
+        Node above = reader.Build(Kind.Lt, "<", reader.Number(-BigInteger.Abs(k)), r);
+        Node positive = reader.Build(Kind.Implies, "implies", reader.Build(Kind.Le, "<=", zero, a), reader.Build(Kind.Le, "<=", zero, r));
+        Node negative = reader.Build(Kind.Implies, "implies", reader.Build(Kind.Le, "<=", a, zero), reader.Build(Kind.Le, "<=", r, zero));
+        Node signs = reader.Build(Kind.And, "and", positive, negative);
+        Node bounds = reader.Build(Kind.And, "and", above, signs);
+        return reader.Build(Kind.And, "and", reader.Build(Kind.Eq, "=", a, sum), reader.Build(Kind.And, "and", below, bounds));
+    }
 
     private Node Apply(string rule, Node goal)
     {
@@ -350,7 +368,17 @@ internal sealed class Checker
                 }
 
                 Node c = reader.Conclusion();
-                Linear.Sum(premises, c, literals);
+                linWork = Linear.Sum(premises, c, literals, linWork);
+                return c;
+            }
+
+            case "div":
+            {
+                Node a = reader.Term(0);
+                BigInteger k = reader.Integer("a whole-number divisor");
+                Node c = reader.Conclusion();
+                Refusal.Unless(!k.IsZero, "div needs a divisor other than 0");
+                Need(Tree.Same(c, DivisionFact(a, k)), rule);
                 return c;
             }
 

@@ -1,0 +1,4 @@
+agni-certificate 1
+1 goal : (not (= x x))
+2 div x 0 : (and (= x (+ (* 0 (/ x 0)) (% x 0))) (and (< (% x 0) 0) (and (< 0 (% x 0)) (and (implies (<= 0 x) (<= 0 (% x 0))) (implies (<= x 0) (<= (% x 0) 0))))))
+3 and-elim #2 : (< (% x 0) 0)

@@ -1,0 +1,4 @@
+verdict: refused
+step: 0
+goal: true
+assumption: (= (/ x 2) (div x 2))

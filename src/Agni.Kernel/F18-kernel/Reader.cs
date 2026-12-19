@@ -15,7 +15,7 @@ internal sealed class Reader
     {
         "true", "false", "not", "and", "or", "implies", "forall", "exists",
         "hyp", "goal", "assume", "close", "contra", "notnot", "inst", "witness",
-        "alpha", "refl", "subst", "neq", "lin", "agni",
+        "alpha", "refl", "subst", "neq", "lin", "agni", "div",
     };
 
     private static readonly Node[] None = [];
@@ -193,6 +193,8 @@ internal sealed class Reader
             "+" => Make(Kind.Add, head, [Term(depth + 1), Term(depth + 1)]),
             "-" => Make(Kind.Sub, head, [Term(depth + 1), Term(depth + 1)]),
             "*" => Make(Kind.Mul, head, [Term(depth + 1), Term(depth + 1)]),
+            "/" => Make(Kind.Div, head, [Term(depth + 1), Term(depth + 1)]),
+            "%" => Make(Kind.Rem, head, [Term(depth + 1), Term(depth + 1)]),
             _ => Application(Kind.App, head, depth, "T"),
         };
         Expect(Close, "')'");
@@ -244,6 +246,10 @@ internal sealed class Reader
         };
 
     public Node NameNode(string name) => Make(Kind.Name, name, None);
+
+    public Node Build(Kind kind, string head, params Node[] args) => Make(kind, head, args);
+
+    public Node Number(BigInteger value) => Intern(Kind.Int, string.Empty, None, value);
 
     private Node Make(Kind kind, string head, IReadOnlyList<Node> args) => Intern(kind, head, args, BigInteger.Zero);
 

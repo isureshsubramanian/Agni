@@ -9,6 +9,8 @@
     <Project Path="src/Agni.Kernel/Agni.Kernel.csproj" />
     <Project Path="src/Agni.Kernel.Second/Agni.Kernel.Second.csproj" />
     <Project Path="src/Agni.Metadata/Agni.Metadata.csproj" />
+    <Project Path="src/Agni.Obligations/Agni.Obligations.csproj" />
+    <Project Path="src/Agni.Prover/Agni.Prover.csproj" />
     <Project Path="src/Agni.Runtime/Agni.Runtime.csproj" />
     <Project Path="src/Agni.Semantics/Agni.Semantics.csproj" />
     <Project Path="src/Agni.SpecQuality/Agni.SpecQuality.csproj" />

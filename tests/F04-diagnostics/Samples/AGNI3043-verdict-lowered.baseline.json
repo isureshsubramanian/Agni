@@ -7,11 +7,11 @@
   "sheetVersion": 1,
   "functions": [
     {
-      "name": "double",
+      "name": "square",
       "intent": [
-        "// Doubles a small number."
+        "// Squares a small number."
       ],
-      "header": "fn double(n: Int) -> Int",
+      "header": "fn square(n: Int) -> Int",
       "promises": [
         {
           "kind": "requires",
@@ -21,12 +21,12 @@
         },
         {
           "kind": "ensures",
-          "text": "ensures result == n * 2",
+          "text": "ensures result >= n",
           "verdict": "Tested",
-          "reading": "the result is n times 2"
+          "reading": "the result is at least n"
         }
       ],
-      "reading": "Needs: n is from 0 to 1,000. Guarantees: the result is n times 2."
+      "reading": "Needs: n is from 0 to 1,000. Guarantees: the result is at least n."
     }
   ],
   "foreign": [],

@@ -30,6 +30,7 @@ public static class SecondChecker
         private readonly List<int> scopes = [];
         private readonly HashSet<int> openScopes = [];
         private readonly List<Node> hypotheses = [];
+        private BigInteger linearWork;
         private Node goal = Node.Make("false");
 
         internal SecondResult Run(string goalText, IReadOnlyList<string> assumptionTexts, string certificate, int budget)
@@ -102,6 +103,10 @@ public static class SecondChecker
             Node? term = null;
             switch (rule)
             {
+                case "div":
+                    term = reader.ReadNode(true);
+                    index = Reader.Integer(reader.Take());
+                    break;
                 case "hyp":
                     index = Reader.Integer(reader.Take());
                     break;
@@ -163,6 +168,9 @@ public static class SecondChecker
             bool valid;
             switch (rule)
             {
+                case "div":
+                    valid = term is not null && !index.IsZero && Node.Identical(result, DivisionFact(term, index));
+                    break;
                 case "hyp":
                     valid = index >= 1 && index <= hypotheses.Count && Node.Identical(result, hypotheses[(int)index - 1]);
                     break;
@@ -240,13 +248,31 @@ public static class SecondChecker
                             Node.Make("<", a.Children[0].Children[1], a.Children[0].Children[0])));
                     break;
                 case "lin":
-                    valid = Linear.Verify(linearPremises, result);
+                    valid = Linear.Verify(linearPremises, result, ref linearWork);
                     break;
                 default:
                     throw new InvalidProofException("Unknown rule.");
             }
             Reader.Require(valid, "Rule condition does not hold.");
             steps.Add((result, scopes.Count == 0 ? 0 : scopes[^1]));
+        }
+
+        private static Node DivisionFact(Node term, BigInteger divisor)
+        {
+            Node k = new("integer", "", divisor, true);
+            Node magnitude = new("integer", "", BigInteger.Abs(divisor), true);
+            Node negativeMagnitude = new("integer", "", -BigInteger.Abs(divisor), true);
+            Node zero = new("integer", "", BigInteger.Zero, true);
+            Node quotient = new("/", "", BigInteger.Zero, true, term, k);
+            Node remainder = new("%", "", BigInteger.Zero, true, term, k);
+            Node product = new("*", "", BigInteger.Zero, true, k, quotient);
+            Node sum = new("+", "", BigInteger.Zero, true, product, remainder);
+            return Node.Make("and", Node.Make("=", term, sum),
+                Node.Make("and", Node.Make("<", remainder, magnitude),
+                    Node.Make("and", Node.Make("<", negativeMagnitude, remainder),
+                        Node.Make("and",
+                            Node.Make("implies", Node.Make("<=", zero, term), Node.Make("<=", zero, remainder)),
+                            Node.Make("implies", Node.Make("<=", term, zero), Node.Make("<=", remainder, zero))))));
         }
 
         private static bool NegationRule(string rule, Node premise, Node result)

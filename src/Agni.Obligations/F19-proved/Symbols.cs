@@ -1,0 +1,163 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Numerics;
+using System.Text;
+using Agni.Core;
+using Agni.Prover;
+
+namespace Agni.Obligations;
+
+internal abstract class Sym
+{
+    public abstract string Key { get; }
+}
+
+internal sealed class IntSym : Sym
+{
+    public IntSym(Term term)
+    {
+        Term = term;
+    }
+
+    public Term Term { get; }
+
+    public override string Key => Term.Text;
+}
+
+internal sealed class BoolSym : Sym
+{
+    public BoolSym(Formula formula)
+    {
+        Formula = formula;
+    }
+
+    public Formula Formula { get; }
+
+    public override string Key => Formula.Text;
+}
+
+internal sealed class DataSym : Sym
+{
+    public DataSym(CoreDataType type, Term tag, IReadOnlyList<IReadOnlyList<Sym>> fields)
+    {
+        Type = type;
+        Tag = tag;
+        Fields = fields;
+    }
+
+    public CoreDataType Type { get; }
+
+    public Term Tag { get; }
+
+    public IReadOnlyList<IReadOnlyList<Sym>> Fields { get; }
+
+    public override string Key =>
+        "{" + Type.Name + " " + Tag.Text + " " + string.Join(" ", Fields.Select(f => "[" + string.Join(" ", f.Select(s => s.Key)) + "]")) + "}";
+}
+
+internal sealed class OpaqueSym : Sym
+{
+    public OpaqueSym(int id, CoreType type)
+    {
+        Id = id;
+        Type = type;
+    }
+
+    public int Id { get; }
+
+    public CoreType Type { get; }
+
+    public override string Key => "o" + Id.ToString(CultureInfo.InvariantCulture);
+}
+
+internal sealed class NothingSym : Sym
+{
+    public static NothingSym Value { get; } = new();
+
+    public override string Key => "nothing";
+}
+
+internal sealed class NameMaker
+{
+    private int counter;
+
+    public string Fresh(string hint)
+    {
+        counter++;
+        var builder = new StringBuilder();
+        foreach (char c in hint)
+        {
+            if (char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '_')
+            {
+                builder.Append(c);
+            }
+
+            if (builder.Length >= 40)
+            {
+                break;
+            }
+        }
+
+        if (builder.Length == 0 || !char.IsAsciiLetterLower(builder[0]))
+        {
+            builder.Insert(0, 'v');
+        }
+
+        return builder.Append('_').Append(counter.ToString(CultureInfo.InvariantCulture)).ToString();
+    }
+}
+
+internal sealed class PathState
+{
+    public PathState(ImmutableDictionary<int, Sym> locals, ImmutableList<Formula> facts, ImmutableDictionary<string, Sym> memo, ImmutableList<string> limits, bool afterLoop)
+    {
+        Locals = locals;
+        Facts = facts;
+        Memo = memo;
+        Limits = limits;
+        AfterLoop = afterLoop;
+    }
+
+    public ImmutableDictionary<int, Sym> Locals { get; set; }
+
+    public ImmutableList<Formula> Facts { get; set; }
+
+    public ImmutableDictionary<string, Sym> Memo { get; set; }
+
+    public ImmutableList<string> Limits { get; set; }
+
+    public bool AfterLoop { get; set; }
+
+    public static PathState Empty() =>
+        new(ImmutableDictionary<int, Sym>.Empty, [], ImmutableDictionary<string, Sym>.Empty.WithComparers(StringComparer.Ordinal), [], afterLoop: false);
+
+    public PathState Copy() => new(Locals, Facts, Memo, Limits, AfterLoop);
+
+    public void Assume(Formula fact)
+    {
+        if (fact.Kind != FormulaKind.True && Logic.Value(fact) != true)
+        {
+            Facts = Facts.Add(fact);
+        }
+    }
+
+    public void Note(string limit)
+    {
+        if (!Limits.Contains(limit))
+        {
+            Limits = Limits.Add(limit);
+        }
+    }
+}
+
+internal static class Ranges
+{
+    public static readonly BigInteger Smallest = long.MinValue;
+
+    public static readonly BigInteger Largest = long.MaxValue;
+
+    public static Formula Within(Term term, BigInteger low, BigInteger high) =>
+        Formula.Both(Formula.AtMost(Term.Number(low), term), Formula.AtMost(term, Term.Number(high)));
+
+    public static Formula Int(Term term) => Within(term, Smallest, Largest);
+}

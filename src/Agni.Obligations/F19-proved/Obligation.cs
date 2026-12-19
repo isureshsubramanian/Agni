@@ -1,0 +1,59 @@
+using Agni.Core;
+using Agni.Diagnostics;
+using Agni.Prover;
+
+namespace Agni.Obligations;
+
+public enum ObligationKind
+{
+    Ensures,
+    Requires,
+    Overflow,
+}
+
+public sealed record Obligation(
+    string Function,
+    ObligationKind Kind,
+    string? Helper,
+    CorePrimitive? Operation,
+    TextSpan Span,
+    Formula Goal,
+    IReadOnlyList<Formula> Assumptions,
+    string? Limitation);
+
+public sealed record FunctionSummary(string Name, string? MayNotFinish, string? TooComplex);
+
+public sealed record ObligationSet(IReadOnlyList<Obligation> Obligations, IReadOnlyList<FunctionSummary> Functions);
+
+public static class Limits
+{
+    public const string NonLinear = "it multiplies two values that are both unknown; proofs about that need non-linear arithmetic, which comes with F24";
+
+    public const string Bits = "it uses bit operations or shifts, which the prover handles from F24";
+
+    public const string DecimalsAndText = "it depends on decimals or text, which the prover handles from F25";
+
+    public const string Collections = "it depends on lists or maps, which the prover handles from F21";
+
+    public const string Division = "it divides by a value that is not a fixed number, which the prover cannot follow yet";
+
+    public const string Foreign = "it depends on a .NET call, and no promise of .NET is trusted (D-25)";
+
+    public const string Loop = "it depends on a value changed inside a loop; facts about loops are proved with invariants, which come with F21";
+
+    public const string NestedPromise = "it depends on a promise that calls a function with its own promises; that is not followed yet";
+
+    public const string TooLarge = "a value is built from too many operations for the prover to follow";
+
+    public const string Unknown = "it depends on a construct the prover does not model yet";
+
+    public const string Old = "it depends on old(...) inside a called function's promise, which is not followed yet";
+
+    public const string MayNotFinish = "the promise holds whenever the function finishes, but that it always finishes is not proved: loops and calls to itself need decreases, which comes with F21";
+
+    public const string TooManyPaths = "the function has too many paths through it to check one by one";
+
+    public const string NoCaller = "nothing in this file calls the function, so no call was checked against it";
+
+    public const string NoReturn = "no return of the function could be checked";
+}

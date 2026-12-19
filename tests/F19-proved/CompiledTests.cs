@@ -1,0 +1,95 @@
+using System.Reflection;
+using System.Runtime.Loader;
+using Agni.Emit;
+using Agni.Tests.Functions;
+using Agni.TestRunner;
+
+namespace Agni.Tests.Proved;
+
+internal static class CompiledTests
+{
+    private const string Program =
+        "fn add_fee(amount: Int) -> Int\n    requires amount >= 0 and amount <= 1_000_000\n    ensures result > amount\n{\n    return amount + 25\n}\n\n"
+        + "fn add(a: Int, b: Int) -> Int {\n    return a + b\n}\n\n"
+        + "fn scale(n: Int) -> Int\n    requires n >= -100 and n <= 100\n{\n    return -(n * 3 - 1)\n}\n\n"
+        + "fn sum_to(n: Int) -> Int\n    requires n >= 0 and n <= 10\n{\n    var total = 0\n    for i in 0..n {\n        total += i\n    }\n    return total\n}\n\n";
+
+    [Test(Smoke = true)]
+    private static async Task Proved_overflow_checks_are_left_out_of_the_compiled_program(CancellationToken cancellationToken)
+    {
+        string source = Program + "fn main() {\n    print(\"{add_fee(5)} {add(1, 2)} {scale(4)} {sum_to(4)}\")\n}\n";
+        Dictionary<string, int> checkedCalls = await CheckedArithmeticCallsAsync("f19checks", source, cancellationToken).ConfigureAwait(false);
+        Check.Equal(0, checkedCalls["add_fee"], "checked arithmetic calls in add_fee");
+        Check.Equal(0, checkedCalls["scale"], "checked arithmetic calls in scale");
+        Check.Equal(1, checkedCalls["add"], "the unproved addition in add keeps its check");
+        Check.Equal(1, checkedCalls["sum_to"], "total += i inside the loop keeps its check; the loop counter's step is proved");
+    }
+
+    [Test]
+    private static async Task Compiled_and_interpreted_programs_still_agree(CancellationToken cancellationToken)
+    {
+        string source = Program + "fn main() {\n    print(\"{add_fee(5)} {scale(4)} {scale(-100)} {sum_to(10)}\")\n    print(\"{add(9_223_372_036_854_775_807, 1)}\")\n}\n";
+        await BehaviourKit.SameAsInterpreterAsync(
+            "f19agree",
+            source,
+            "30 -11 301 45\n",
+            70,
+            "Agni stopped the program: whole-number overflow in 9223372036854775807 + 1 at f19agree.agni:9:14",
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<Dictionary<string, int>> CheckedArithmeticCallsAsync(string name, string source, CancellationToken cancellationToken)
+    {
+        using CodeGenKit kit = CodeGenKit.Open(name);
+        ProgramFiles files = await kit.CompileOrFailAsync(source, name + ".agni", cancellationToken).ConfigureAwait(false);
+        byte[] image = await File.ReadAllBytesAsync(files.ProgramPath, cancellationToken).ConfigureAwait(false);
+        var context = new AssemblyLoadContext(name, isCollectible: true);
+        try
+        {
+            using var stream = new MemoryStream(image);
+            Assembly program = context.LoadFromStream(stream);
+            Type type = program.GetType(name) ?? throw new CheckFailedException("no program class");
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (MethodInfo method in type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly))
+            {
+                counts[method.Name] = CountCheckedCalls(method);
+            }
+
+            return counts;
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
+
+    private static int CountCheckedCalls(MethodInfo method)
+    {
+        byte[] il = method.GetMethodBody()?.GetILAsByteArray() ?? [];
+        int count = 0;
+        for (int i = 0; i + 4 < il.Length; i++)
+        {
+            if (il[i] != 0x28)
+            {
+                continue;
+            }
+
+            int token = BitConverter.ToInt32(il, i + 1);
+            try
+            {
+                MethodBase? called = method.Module.ResolveMethod(token);
+                if (called?.DeclaringType?.Name == "CheckedInt" && called.Name is "Add" or "Subtract" or "Multiply" or "Negate")
+                {
+                    count++;
+                    i += 4;
+                }
+            }
+            catch (ArgumentException)
+            {
+                continue;
+            }
+        }
+
+        return count;
+    }
+}

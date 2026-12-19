@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Agni.Obligations</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Agni.Diagnostics/Agni.Diagnostics.csproj" />
+    <ProjectReference Include="../Agni.Core/Agni.Core.csproj" />
+    <ProjectReference Include="../Agni.Kernel/Agni.Kernel.csproj" />
+    <ProjectReference Include="../Agni.Prover/Agni.Prover.csproj" />
+  </ItemGroup>
+</Project>

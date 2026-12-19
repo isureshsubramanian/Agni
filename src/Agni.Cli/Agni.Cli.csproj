@@ -14,5 +14,6 @@
     <ProjectReference Include="../Agni.Runtime/Agni.Runtime.csproj" />
     <ProjectReference Include="../Agni.SpecQuality/Agni.SpecQuality.csproj" />
     <ProjectReference Include="../Agni.Lock/Agni.Lock.csproj" />
+    <ProjectReference Include="../Agni.Obligations/Agni.Obligations.csproj" />
   </ItemGroup>
 </Project>

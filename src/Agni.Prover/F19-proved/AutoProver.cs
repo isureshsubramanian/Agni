@@ -1,0 +1,338 @@
+using System.Globalization;
+using System.Numerics;
+
+namespace Agni.Prover;
+
+public sealed record ProofAttempt(string? Certificate, string Reason, int Steps)
+{
+    public long Work { get; init; }
+
+    public bool Found => Certificate is not null;
+}
+
+public static class AutoProver
+{
+    public const int DefaultStepBudget = 100_000;
+
+    public const long DefaultWorkBudget = 2_000_000;
+
+    public const int MaxRetryAssumptions = 400;
+
+    public static ProofAttempt Prove(Formula goal, IReadOnlyList<Formula> assumptions) =>
+        Prove(goal, assumptions, DefaultStepBudget, DefaultWorkBudget);
+
+    public static ProofAttempt Prove(Formula goal, IReadOnlyList<Formula> assumptions, int stepBudget, long workBudget)
+    {
+        ArgumentNullException.ThrowIfNull(goal);
+        ArgumentNullException.ThrowIfNull(assumptions);
+        List<int> relevant = Relevant(goal, assumptions);
+        ProofAttempt first = Attempt(goal, assumptions, relevant, stepBudget, workBudget);
+        if (first.Found || relevant.Count == assumptions.Count || assumptions.Count > MaxRetryAssumptions)
+        {
+            return first;
+        }
+
+        ProofAttempt second = Attempt(goal, assumptions, [.. Enumerable.Range(0, assumptions.Count)], stepBudget, workBudget);
+        return second with { Work = first.Work + second.Work };
+    }
+
+    private static ProofAttempt Attempt(Formula goal, IReadOnlyList<Formula> assumptions, List<int> chosen, int stepBudget, long workBudget)
+    {
+        var writer = new CertificateWriter(stepBudget, workBudget);
+        try
+        {
+            var start = new List<(int Step, Formula Fact)>();
+            Formula negated = Formula.Not(goal);
+            start.Add((writer.Add("goal", string.Empty, negated), negated));
+            foreach (int index in chosen)
+            {
+                start.Add((writer.Add("hyp", (index + 1).ToString(CultureInfo.InvariantCulture), assumptions[index]), assumptions[index]));
+            }
+
+            foreach ((Term dividend, BigInteger divisor) in Divisions(goal, assumptions))
+            {
+                Formula fact = DivisionFact(dividend, divisor);
+                start.Add((writer.Add("div", dividend.Text + " " + divisor.ToString(CultureInfo.InvariantCulture), fact), fact));
+            }
+
+            int? contradiction = new Refuter(writer).Refute(new Branch(), start);
+            return contradiction is null
+                ? new ProofAttempt(null, "the prover found a case it could not rule out", writer.Steps) { Work = writer.Work }
+                : new ProofAttempt(writer.Text(), "proved", writer.Steps) { Work = writer.Work };
+        }
+        catch (OutOfBudget budget)
+        {
+            return new ProofAttempt(null, budget.Message, writer.Steps) { Work = writer.Work };
+        }
+    }
+
+    public static Formula DivisionFact(Term dividend, BigInteger divisor)
+    {
+        ArgumentNullException.ThrowIfNull(dividend);
+        Term k = Term.Number(divisor);
+        Term zero = Term.Number(BigInteger.Zero);
+        Term quotient = Term.Exact(TermKind.Divide, dividend, k);
+        Term remainder = Term.Exact(TermKind.Remainder, dividend, k);
+        Term sum = Term.Exact(TermKind.Add, Term.Exact(TermKind.Multiply, k, quotient), remainder);
+        Formula below = Formula.Below(remainder, Term.Number(BigInteger.Abs(divisor)));
+        Formula above = Formula.Below(Term.Number(-BigInteger.Abs(divisor)), remainder);
+        Formula positive = Formula.Implies(Formula.AtMost(zero, dividend), Formula.AtMost(zero, remainder));
+        Formula negative = Formula.Implies(Formula.AtMost(dividend, zero), Formula.AtMost(remainder, zero));
+        return Formula.And(
+            Formula.Equal(dividend, sum),
+            Formula.And(below, Formula.And(above, Formula.And(positive, negative))));
+    }
+
+    private static List<int> Relevant(Formula goal, IReadOnlyList<Formula> assumptions)
+    {
+        var names = new HashSet<string>(Logic.NamesOf(goal), StringComparer.Ordinal);
+        var chosen = new SortedSet<int>();
+        var namesOf = assumptions.Select(a => new HashSet<string>(Logic.NamesOf(a), StringComparer.Ordinal)).ToList();
+        for (int i = 0; i < assumptions.Count; i++)
+        {
+            if (namesOf[i].Count == 0)
+            {
+                chosen.Add(i);
+            }
+        }
+
+        bool grew = true;
+        while (grew)
+        {
+            grew = false;
+            for (int i = 0; i < assumptions.Count; i++)
+            {
+                if (!chosen.Contains(i) && namesOf[i].Overlaps(names))
+                {
+                    chosen.Add(i);
+                    names.UnionWith(namesOf[i]);
+                    grew = true;
+                }
+            }
+        }
+
+        return [.. chosen];
+    }
+
+    private static List<(Term Dividend, BigInteger Divisor)> Divisions(Formula goal, IReadOnlyList<Formula> assumptions)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var found = new List<(Term, BigInteger)>();
+        foreach (Formula formula in assumptions.Prepend(goal))
+        {
+            foreach (Term term in Logic.TermsOf(formula))
+            {
+                if (term.Kind is TermKind.Divide or TermKind.Remainder
+                    && term.Args[1].IsNumber
+                    && !term.Args[1].Value.IsZero
+                    && seen.Add(term.Args[0].Text + "/" + term.Args[1].Text))
+                {
+                    found.Add((term.Args[0], term.Args[1].Value));
+                }
+            }
+        }
+
+        return found;
+    }
+}
+
+internal sealed class Branch
+{
+    public Branch()
+    {
+    }
+
+    private Branch(Branch other)
+    {
+        Seen = new Dictionary<string, int>(other.Seen, StringComparer.Ordinal);
+        Literals = [.. other.Literals];
+        Choices = [.. other.Choices];
+    }
+
+    public Dictionary<string, int> Seen { get; } = new(StringComparer.Ordinal);
+
+    public List<(int Step, Formula Fact)> Literals { get; } = [];
+
+    public List<(int Step, Formula Fact)> Choices { get; } = [];
+
+    public Branch Copy() => new(this);
+}
+
+internal sealed class Refuter
+{
+    private readonly CertificateWriter writer;
+
+    public Refuter(CertificateWriter writer)
+    {
+        this.writer = writer;
+    }
+
+    public int? Refute(Branch branch, IEnumerable<(int Step, Formula Fact)> start)
+    {
+        var queue = new Queue<(int Step, Formula Fact)>(start);
+        while (true)
+        {
+            while (queue.Count > 0)
+            {
+                (int step, Formula fact) = queue.Dequeue();
+                if (Take(branch, queue, step, fact) is int found)
+                {
+                    return found;
+                }
+            }
+
+            if (new Elimination(writer).Refute(branch.Literals) is int arithmetic)
+            {
+                return arithmetic;
+            }
+
+            if (!Split(branch, queue, out int? closed))
+            {
+                return null;
+            }
+
+            if (closed is int done)
+            {
+                return done;
+            }
+        }
+    }
+
+    private int? Take(Branch branch, Queue<(int Step, Formula Fact)> queue, int step, Formula fact)
+    {
+        writer.Spend(1);
+        if (fact.Kind == FormulaKind.False)
+        {
+            return step;
+        }
+
+        if (branch.Seen.ContainsKey(fact.Text))
+        {
+            return null;
+        }
+
+        if (fact.Kind == FormulaKind.Not && branch.Seen.TryGetValue(fact.A.Text, out int positive))
+        {
+            return writer.Add("contra", Refs(positive, step), Formula.False);
+        }
+
+        if (branch.Seen.TryGetValue(Formula.Not(fact).Text, out int negative))
+        {
+            return writer.Add("contra", Refs(step, negative), Formula.False);
+        }
+
+        branch.Seen.Add(fact.Text, step);
+        switch (fact.Kind)
+        {
+            case FormulaKind.True:
+                break;
+            case FormulaKind.And:
+                Push(queue, "and-elim", step, fact.A);
+                Push(queue, "and-elim", step, fact.B);
+                break;
+            case FormulaKind.Or:
+                branch.Choices.Add((step, fact));
+                break;
+            case FormulaKind.Implies:
+                Push(queue, "imp-or", step, Formula.Or(Formula.Not(fact.A), fact.B));
+                break;
+            case FormulaKind.Not:
+                return Negated(branch, queue, step, fact);
+            default:
+                branch.Literals.Add((step, fact));
+                break;
+        }
+
+        return null;
+    }
+
+    private int? Negated(Branch branch, Queue<(int Step, Formula Fact)> queue, int step, Formula fact)
+    {
+        Formula inner = fact.A;
+        switch (inner.Kind)
+        {
+            case FormulaKind.True:
+                int truth = writer.Add("true", string.Empty, Formula.True);
+                return writer.Add("contra", Refs(truth, step), Formula.False);
+            case FormulaKind.False:
+                break;
+            case FormulaKind.Not:
+                Push(queue, "notnot", step, inner.A);
+                break;
+            case FormulaKind.And:
+                Push(queue, "not-and", step, Formula.Or(Formula.Not(inner.A), Formula.Not(inner.B)));
+                break;
+            case FormulaKind.Or:
+                Push(queue, "not-or", step, Formula.And(Formula.Not(inner.A), Formula.Not(inner.B)));
+                break;
+            case FormulaKind.Implies:
+                Push(queue, "not-imp", step, Formula.And(inner.A, Formula.Not(inner.B)));
+                break;
+            case FormulaKind.Equal:
+                Push(queue, "neq", step, Formula.Or(Formula.Below(inner.Left, inner.Right), Formula.Below(inner.Right, inner.Left)));
+                break;
+            default:
+                branch.Literals.Add((step, fact));
+                break;
+        }
+
+        return null;
+    }
+
+    private bool Split(Branch branch, Queue<(int Step, Formula Fact)> queue, out int? closed)
+    {
+        closed = null;
+        for (int i = 0; i < branch.Choices.Count; i++)
+        {
+            (int step, Formula choice) = branch.Choices[i];
+            if (branch.Seen.ContainsKey(choice.A.Text) || branch.Seen.ContainsKey(choice.B.Text))
+            {
+                branch.Choices.RemoveAt(i);
+                i--;
+                continue;
+            }
+
+            if (branch.Seen.TryGetValue(Formula.Not(choice.A).Text, out int notA))
+            {
+                branch.Choices.RemoveAt(i);
+                Push(queue, "or-elim", step, notA, choice.B);
+                return true;
+            }
+
+            if (branch.Seen.TryGetValue(Formula.Not(choice.B).Text, out int notB))
+            {
+                branch.Choices.RemoveAt(i);
+                Push(queue, "or-elim", step, notB, choice.A);
+                return true;
+            }
+        }
+
+        if (branch.Choices.Count == 0)
+        {
+            return false;
+        }
+
+        (int orStep, Formula or) = branch.Choices[0];
+        branch.Choices.RemoveAt(0);
+        int assumed = writer.Add("assume", string.Empty, or.A);
+        int? inside = Refute(branch.Copy(), [(assumed, or.A)]);
+        if (inside is not int contradiction)
+        {
+            return false;
+        }
+
+        Formula denied = Formula.Not(or.A);
+        int close = writer.Add("close", Refs(assumed, contradiction), denied);
+        queue.Enqueue((close, denied));
+        Push(queue, "or-elim", orStep, close, or.B);
+        return true;
+    }
+
+    private void Push(Queue<(int Step, Formula Fact)> queue, string rule, int from, Formula result) =>
+        queue.Enqueue((writer.Add(rule, CertificateWriter.Ref(from), result), result));
+
+    private void Push(Queue<(int Step, Formula Fact)> queue, string rule, int first, int second, Formula result) =>
+        queue.Enqueue((writer.Add(rule, Refs(first, second), result), result));
+
+    private static string Refs(int first, int second) => CertificateWriter.Ref(first) + " " + CertificateWriter.Ref(second);
+}

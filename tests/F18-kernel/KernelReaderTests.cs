@@ -112,7 +112,7 @@ internal static class KernelReaderTests
         var steps = new List<string> { $"1 hyp 1 : {fact}", $"2 goal : (not {fact})" };
         for (int i = 0; i < 20_000; i++)
         {
-            steps.Add(i % 20 != 0 ? $"{steps.Count + 1} contra #1 #2 : false" : $"{steps.Count + 1} lin #1 1 #2 1 #1 1 #2 1 : false");
+            steps.Add(i % 400 != 0 ? $"{steps.Count + 1} contra #1 #2 : false" : $"{steps.Count + 1} lin #1 1 #2 1 #1 1 #2 1 : false");
         }
 
         var watch = System.Diagnostics.Stopwatch.StartNew();

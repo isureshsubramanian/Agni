@@ -4,6 +4,7 @@ using System.Text.Json;
 using Agni.Core;
 using Agni.Diagnostics;
 using Agni.Emit;
+using Agni.Obligations;
 using Agni.Semantics;
 using Agni.Syntax;
 
@@ -17,11 +18,11 @@ internal static class SingleFileCommands
 
     public const string CheckOption = "--check";
 
-    public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt" or "test" or "contracts" or "audit";
+    public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt" or "test" or "contracts" or "audit" or "verify";
 
     public static string? Detail(string name) => name switch
     {
-        "check" => "Checks one file for errors and writes nothing. Promises are checked from feature F19.",
+        "check" => "Checks one file for errors and writes nothing. When the file has promises, it also says how many were proved; agni verify gives the reasons.",
         "build" => "Writes name.dll, name.pdb, name.runtimeconfig.json and Agni.Runtime.dll into a bin folder next to the file. Nothing is written when the file has errors.",
         "run" => "Builds into a temporary folder and runs the program. Nothing may follow the file name, because Agni programs cannot read extra words yet. The exit code is the program's own: 0, the number main gives back, or 70 when Agni stopped the program. Ctrl+C gives 130. "
             + "When a broken promise stops the program and name.baseline.json exists, that promise is flagged for re-review in it until a person approves again.",
@@ -29,6 +30,7 @@ internal static class SingleFileCommands
         "test" => TestCommand.Detail,
         "contracts" => ContractsCommand.Detail + ExampleCommand.Detail,
         "audit" => AuditCommand.Detail,
+        "verify" => VerifyCommand.Detail,
         _ => null,
     };
 
@@ -76,7 +78,7 @@ internal static class SingleFileCommands
     {
         ArgumentNullException.ThrowIfNull(input);
         CommandInfo command = input.Command!;
-        if (!IsBuilt(command.Name) || input.Operands.Count == 0
+        if (!IsBuilt(command.Name) || input.Operands.Count == 0 || (command.Name == "verify" && input.Options.ContainsKey("--bounded"))
             || (Directory.Exists(input.Operands[0]) && !input.Operands[0].EndsWith(".agni", StringComparison.Ordinal)))
         {
             return null;
@@ -115,6 +117,7 @@ internal static class SingleFileCommands
             "test" => await TestCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
             "contracts" when ExampleCommand.Wanted(input) => await ExampleCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
             "contracts" => await ContractsCommand.RunAsync(source, input.Json, input.Options.ContainsKey("--approve"), output, error, cancellationToken).ConfigureAwait(false),
+            "verify" => await VerifyCommand.RunAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             _ when input.Options.ContainsKey(CheckOption) => await FormatCheckAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             _ => await FormatAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
         };
@@ -160,16 +163,39 @@ internal static class SingleFileCommands
 
         bool failed = HasErrors(diagnostics, problems);
         int code = failed ? ExitCodes.Failures : ExitCodes.Success;
+        string? proofs = failed ? null : await ProofCountsAsync(checkedFile, cancellationToken).ConfigureAwait(false);
         if (json)
         {
-            await WriteJsonAsync(output, "check", source.Path, failed ? "errors" : "checked", code, diagnostics, problems, _ => { }, cancellationToken)
-                .ConfigureAwait(false);
+            await WriteJsonAsync(output, "check", source.Path, failed ? "errors" : "checked", code, diagnostics, problems, w =>
+            {
+                if (proofs is not null)
+                {
+                    w.WriteString("proofs", proofs);
+                }
+            }, cancellationToken).ConfigureAwait(false);
             return code;
         }
 
         await WriteDiagnosticsAsync(error, diagnostics, problems, cancellationToken).ConfigureAwait(false);
         await (failed ? error : output).WriteLineAsync(Summary(source.Path, diagnostics, problems).AsMemory(), cancellationToken).ConfigureAwait(false);
+        if (proofs is not null)
+        {
+            await output.WriteLineAsync(("Promises: " + proofs + " agni verify gives the reasons.").AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
         return code;
+    }
+
+    private static async Task<string?> ProofCountsAsync(CheckedFile checkedFile, CancellationToken cancellationToken)
+    {
+        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
+        if (!program.Functions.Any(static f => f.Promises.Count > 0))
+        {
+            return null;
+        }
+
+        VerificationReport report = await DeepWork.RunAsync(() => Verifier.Verify(program, cancellationToken), cancellationToken).ConfigureAwait(false);
+        return VerifyCommand.Counts(report);
     }
 
     private static async Task<int> BuildAsync(SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)

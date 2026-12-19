@@ -1,7 +1,7 @@
-// Doubles a small number.
-fn double(n: Int) -> Int
+// Squares a small number.
+fn square(n: Int) -> Int
     requires n >= 0 and n <= 1000
-    ensures result == n * 2
+    ensures result >= n
 {
-    return n * 2
+    return n * n
 }

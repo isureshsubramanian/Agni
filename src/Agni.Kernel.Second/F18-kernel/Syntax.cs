@@ -120,7 +120,7 @@ internal sealed class Reader
         }
         return word is not ("true" or "false" or "not" or "and" or "or" or "implies" or
             "forall" or "exists" or "hyp" or "goal" or "assume" or "close" or "contra" or
-            "notnot" or "inst" or "witness" or "alpha" or "refl" or "subst" or "neq" or "lin" or "agni");
+            "notnot" or "inst" or "witness" or "alpha" or "refl" or "subst" or "neq" or "lin" or "agni" or "div");
     }
     internal static BigInteger Integer(string word)
     {
@@ -174,7 +174,7 @@ internal sealed class Reader
                 int count;
                 bool childTerm;
                 string kind = head;
-                if (expectedTerm && head is "+" or "-" or "*")
+                if (expectedTerm && head is "+" or "-" or "*" or "/" or "%")
                 {
                     count = 2;
                     childTerm = true;

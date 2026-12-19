@@ -16,6 +16,8 @@
     <ProjectReference Include="../src/Agni.Kernel/Agni.Kernel.csproj" />
     <ProjectReference Include="../src/Agni.Kernel.Second/Agni.Kernel.Second.csproj" />
     <ProjectReference Include="../src/Agni.Metadata/Agni.Metadata.csproj" />
+    <ProjectReference Include="../src/Agni.Obligations/Agni.Obligations.csproj" />
+    <ProjectReference Include="../src/Agni.Prover/Agni.Prover.csproj" />
     <ProjectReference Include="../src/Agni.Runtime/Agni.Runtime.csproj" />
     <ProjectReference Include="../src/Agni.Semantics/Agni.Semantics.csproj" />
     <ProjectReference Include="../src/Agni.Syntax/Agni.Syntax.csproj" />

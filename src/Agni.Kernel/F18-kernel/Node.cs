@@ -22,6 +22,8 @@ internal enum Kind
     Implies,
     Forall,
     Exists,
+    Div,
+    Rem,
 }
 
 internal sealed class Node
@@ -62,7 +64,7 @@ internal sealed class Node
 
     public HashSet<string> Names => names ??= Tree.Names(this);
 
-    public bool IsTerm => Kind is Kind.Int or Kind.Name or Kind.App or Kind.Add or Kind.Sub or Kind.Mul;
+    public bool IsTerm => Kind is Kind.Int or Kind.Name or Kind.App or Kind.Add or Kind.Sub or Kind.Mul or Kind.Div or Kind.Rem;
 
     public bool IsBinder => Kind is Kind.Forall or Kind.Exists;
 

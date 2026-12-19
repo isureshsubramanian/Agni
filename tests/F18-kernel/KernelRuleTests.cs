@@ -9,6 +9,17 @@ internal static class KernelRuleTests
         CertificateCases.ExpectAsync(cancellationToken, "hyp-accept", "hyp-refuse");
 
     [Test]
+    private static Task Div_rule_for_division_and_remainder_by_a_fixed_number(CancellationToken cancellationToken) =>
+        CertificateCases.ExpectAsync(
+            cancellationToken,
+            "div-accept",
+            "div-accept-negative",
+            "div-refuse-zero",
+            "div-refuse-floor-rounding",
+            "div-refuse-other-term",
+            "div-refuse-reserved-name");
+
+    [Test]
     private static Task Goal_rule(CancellationToken cancellationToken) =>
         CertificateCases.ExpectAsync(cancellationToken, "goal-accept", "goal-refuse");
 

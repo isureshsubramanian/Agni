@@ -1,5 +1,6 @@
 using Agni.Core;
 using Agni.Diagnostics;
+using Agni.Obligations;
 using Agni.Semantics;
 using Agni.Syntax;
 
@@ -66,6 +67,9 @@ public static class AgniCompiler
         {
             return Refused(diagnostics, programProblems);
         }
+
+        CoreProgram lowered = program;
+        program = await DeepWork.RunAsync(() => lowered with { ProvedSafe = Verifier.Verify(lowered, cancellationToken).ProvedSafe }, cancellationToken).ConfigureAwait(false);
 
         if (!File.Exists(runtimeLibraryPath))
         {

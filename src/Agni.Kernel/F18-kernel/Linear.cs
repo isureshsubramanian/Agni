@@ -50,10 +50,11 @@ internal static class Linear
         return value;
     }
 
-    public static void Sum(IReadOnlyList<(Node Fact, BigInteger Factor)> premises, Node result, Dictionary<int, (Form Form, bool Equality)> literals)
+    public static long Sum(IReadOnlyList<(Node Fact, BigInteger Factor)> premises, Node result, Dictionary<int, (Form Form, bool Equality)> literals, long workUsed)
     {
         Refusal.Unless(premises.Count > 0, "lin needs at least one cited step");
-        var sum = new Form();
+        var forms = new List<Form>(premises.Count);
+        long work = workUsed;
         foreach ((Node fact, BigInteger factor) in premises)
         {
             if (!literals.TryGetValue(fact.Id, out (Form Form, bool Equality) literal))
@@ -65,7 +66,15 @@ internal static class Linear
             (Form form, bool equality) = literal;
             Refusal.Unless(!factor.IsZero, "a lin factor may not be 0");
             Refusal.Unless(equality || factor.Sign > 0, "a lin factor for an inequality must be positive");
-            sum.Add(form, factor);
+            forms.Add(form);
+            work += 1 + form.Atoms.Count;
+        }
+
+        Refusal.Unless(work <= ProofKernel.LinWorkLimit, $"the lin work limit of {ProofKernel.LinWorkLimit} is used up");
+        var sum = new Form();
+        for (int i = 0; i < forms.Count; i++)
+        {
+            sum.Add(forms[i], premises[i].Factor);
         }
 
         sum.Check();
@@ -73,7 +82,7 @@ internal static class Linear
         {
             Refusal.Unless(!sum.HasAtoms, "the sum still contains unknowns, so it is not a contradiction");
             Refusal.Unless(sum.Constant.Sign > 0, "the sum is not a contradiction: its constant must be above 0");
-            return;
+            return work;
         }
 
         BigInteger divisor = BigInteger.Zero;
@@ -99,6 +108,7 @@ internal static class Linear
 
         BigInteger rounded = -FloorDivide(-sum.Constant, divisor);
         Refusal.Unless(claimed.Constant <= rounded, "the result is stronger than the sum allows");
+        return work;
     }
 
     public static BigInteger FloorDivide(BigInteger numerator, BigInteger positiveDivisor)
@@ -135,7 +145,7 @@ internal static class Linear
             case Kind.Int:
                 form.Constant = term.Value;
                 break;
-            case Kind.Name or Kind.App:
+            case Kind.Name or Kind.App or Kind.Div or Kind.Rem:
                 form.Atoms.Add(term.Id, BigInteger.One);
                 break;
             case Kind.Add or Kind.Sub:

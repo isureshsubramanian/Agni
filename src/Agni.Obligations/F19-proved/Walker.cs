@@ -1,0 +1,345 @@
+using System.Numerics;
+using Agni.Core;
+using Agni.Prover;
+
+namespace Agni.Obligations;
+
+public static class ObligationGenerator
+{
+    public const int MaxPaths = 2000;
+
+    public const int MaxObligations = 3000;
+
+    public static ObligationSet Generate(CoreProgram program)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        var facts = new ProgramFacts(program);
+        var obligations = new List<Obligation>();
+        var functions = new List<FunctionSummary>();
+        foreach (CoreFunction function in program.Functions)
+        {
+            if (CoreWalk.IsPromiseHelper(function.Name) || CoreDataNames.IsHelper(function.Name))
+            {
+                continue;
+            }
+
+            string? mayNotFinish = CoreWalk.Statements(function.Body).Any(static s => s is CoreLoop) || facts.CallsItself(function.Name)
+                ? Limits.MayNotFinish
+                : null;
+            var walker = new Walker(program, facts, function);
+            if (walker.Walk())
+            {
+                obligations.AddRange(walker.Found);
+                functions.Add(new FunctionSummary(function.Name, mayNotFinish, null));
+            }
+            else
+            {
+                functions.Add(new FunctionSummary(function.Name, mayNotFinish, Limits.TooManyPaths));
+            }
+        }
+
+        return new ObligationSet(obligations, functions);
+    }
+}
+
+internal sealed class TooManyPaths : Exception
+{
+    public TooManyPaths()
+    {
+    }
+
+    public TooManyPaths(string message)
+        : base(message)
+    {
+    }
+
+    public TooManyPaths(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
+internal abstract record Frame;
+
+internal sealed record SequenceFrame(IReadOnlyList<CoreStatement> Statements, int Index) : Frame;
+
+internal sealed record LoopTestFrame(CoreLoop Loop) : Frame;
+
+internal sealed record BodyEndFrame(CoreLoop Loop) : Frame;
+
+internal sealed record LoopExitFrame(CoreLoop Loop) : Frame;
+
+internal sealed record EndFrame : Frame;
+
+internal sealed record Continuation(Frame Head, Continuation? Tail);
+
+internal sealed partial class Walker
+{
+    private readonly CoreProgram program;
+
+    private readonly ProgramFacts facts;
+
+    private readonly CoreFunction function;
+
+    private readonly NameMaker names = new();
+
+    private readonly Dictionary<CoreLoop, HashSet<int>> changedByLoop = new(ReferenceEqualityComparer.Instance);
+
+    private readonly Dictionary<string, int> opaqueConstants = new(StringComparer.Ordinal);
+
+    private int paths;
+
+    private int opaque;
+
+    public Walker(CoreProgram program, ProgramFacts facts, CoreFunction function)
+    {
+        this.program = program;
+        this.facts = facts;
+        this.function = function;
+    }
+
+    public List<Obligation> Found { get; } = [];
+
+    public bool Walk()
+    {
+        try
+        {
+            PathState path = PathState.Empty();
+            var arguments = new List<Sym>();
+            foreach (CoreLocal parameter in function.Parameters)
+            {
+                Sym value = Fresh(parameter.Type, parameter.Name, path, 0);
+                path.Locals = path.Locals.SetItem(parameter.Index, value);
+                arguments.Add(value);
+            }
+
+            foreach (CorePromise promise in function.Promises.Where(static p => p.Kind == CorePromiseKind.Requires))
+            {
+                path.Assume(Inline(promise.Helper, arguments, path));
+            }
+
+            Run(path, new Continuation(new SequenceFrame(function.Body, 0), null));
+            return true;
+        }
+        catch (TooManyPaths)
+        {
+            Found.Clear();
+            return false;
+        }
+    }
+
+    private void Run(PathState path, Continuation? next)
+    {
+        paths++;
+        if (paths > ObligationGenerator.MaxPaths || Found.Count > ObligationGenerator.MaxObligations)
+        {
+            throw new TooManyPaths();
+        }
+
+        while (next is not null)
+        {
+            switch (next.Head)
+            {
+                case SequenceFrame sequence when sequence.Index >= sequence.Statements.Count:
+                    next = next.Tail;
+                    break;
+                case SequenceFrame sequence:
+                {
+                    CoreStatement statement = sequence.Statements[sequence.Index];
+                    next = new Continuation(sequence with { Index = sequence.Index + 1 }, next.Tail);
+                    next = Execute(statement, path, next);
+                    break;
+                }
+
+                case LoopTestFrame test:
+                {
+                    Formula condition = Truth(test.Loop.Condition, null, path, promise: false);
+                    PathState inside = path.Copy();
+                    inside.Assume(condition);
+                    var body = new Continuation(
+                        new SequenceFrame(test.Loop.Body, 0),
+                        new Continuation(new BodyEndFrame(test.Loop), new Continuation(new LoopExitFrame(test.Loop), next.Tail)));
+                    Run(inside, body);
+                    path.Assume(Formula.Negate(condition));
+                    next = next.Tail;
+                    break;
+                }
+
+                case BodyEndFrame end:
+                    next = new Continuation(new SequenceFrame(end.Loop.Next, 0), new Continuation(new EndFrame(), null));
+                    break;
+                case LoopExitFrame:
+                    next = next.Tail;
+                    break;
+                default:
+                    return;
+            }
+        }
+    }
+
+    private Continuation? Execute(CoreStatement statement, PathState path, Continuation next)
+    {
+        switch (statement)
+        {
+            case CoreSet set:
+                path.Locals = path.Locals.SetItem(set.Local.Index, Eval(set.Value, null, path, promise: false));
+                return next;
+            case CoreDo effect:
+                Eval(effect.Value, null, path, promise: false);
+                return next;
+            case CoreIf choice:
+            {
+                Formula condition = Truth(choice.Condition, null, path, promise: false);
+                PathState other = path.Copy();
+                other.Assume(Formula.Negate(condition));
+                Run(other, new Continuation(new SequenceFrame(choice.Else, 0), next));
+                path.Assume(condition);
+                return new Continuation(new SequenceFrame(choice.Then, 0), next);
+            }
+
+            case CoreLoop loop:
+                Havoc(loop, path);
+                return new Continuation(new SequenceFrame(loop.Before, 0), new Continuation(new LoopTestFrame(loop), next));
+            case CoreJump { Kind: CoreJumpKind.Return } jump:
+                if (jump.Value is not null)
+                {
+                    Eval(jump.Value, null, path, promise: false);
+                }
+
+                return null;
+            case CoreJump { Kind: CoreJumpKind.Break } jump:
+                return Unwind(next, frame => frame is LoopExitFrame exit && exit.Loop.Id == jump.Loop)?.Tail;
+            case CoreJump jump:
+                return Unwind(next, frame => frame is BodyEndFrame end && end.Loop.Id == jump.Loop);
+            case CoreCheck check:
+                Check(check, path);
+                return next;
+            default:
+                path.Note(Limits.Unknown);
+                return next;
+        }
+    }
+
+    private static Continuation? Unwind(Continuation? next, Func<Frame, bool> target)
+    {
+        while (next is not null && !target(next.Head))
+        {
+            next = next.Tail;
+        }
+
+        return next;
+    }
+
+    private void Havoc(CoreLoop loop, PathState path)
+    {
+        if (!changedByLoop.TryGetValue(loop, out HashSet<int>? changed))
+        {
+            changed = CoreWalk.Changed(loop);
+            changedByLoop.Add(loop, changed);
+        }
+
+        foreach (int index in changed.Order())
+        {
+            CoreLocal local = function.Locals[index];
+            path.Locals = path.Locals.SetItem(index, Fresh(local.Type, local.Name, path, 0));
+        }
+
+        if (changed.Count > 0)
+        {
+            path.Note(Limits.Loop);
+        }
+    }
+
+    private void Check(CoreCheck check, PathState path)
+    {
+        int known = path.Limits.Count;
+        Formula condition = Truth(check.Condition, null, path, promise: false);
+        if (check.Kind is CoreCheckKind.Requires or CoreCheckKind.Ensures)
+        {
+            string? helper = (check.Condition as CoreCall)?.Function;
+            string? limit = path.Limits.Count > known ? path.Limits[known] : path.Limits.FirstOrDefault();
+            Found.Add(new Obligation(
+                function.Name,
+                check.Kind == CoreCheckKind.Requires ? ObligationKind.Requires : ObligationKind.Ensures,
+                helper,
+                null,
+                check.Span,
+                condition,
+                path.Facts,
+                limit));
+        }
+
+        path.Assume(condition);
+    }
+
+    private void Overflow(CorePrimitive primitive, Term value, PathState path)
+    {
+        string? limit = Logic.SubTerms(value).Any(static t => t.Kind == TermKind.Apply && t.Head == Logic.Product)
+            ? Limits.NonLinear
+            : path.Limits.FirstOrDefault();
+        Formula range = Ranges.Int(value);
+        Found.Add(new Obligation(function.Name, ObligationKind.Overflow, null, primitive, primitive.Span, range, path.Facts, limit));
+        path.Assume(range);
+    }
+
+    private Sym Fresh(CoreType type, string hint, PathState path, int depth)
+    {
+        switch (type.Kind)
+        {
+            case CoreTypeKind.IntType:
+            {
+                Term term = Term.Name(names.Fresh(hint));
+                path.Assume(Ranges.Int(term));
+                return new IntSym(term);
+            }
+
+            case CoreTypeKind.Byte:
+            {
+                Term term = Term.Name(names.Fresh(hint));
+                path.Assume(Ranges.Within(term, BigInteger.Zero, 255));
+                return new IntSym(term);
+            }
+
+            case CoreTypeKind.Bool:
+                return new BoolSym(Formula.Name(names.Fresh("p_" + hint)));
+            case CoreTypeKind.Nothing:
+                return NothingSym.Value;
+            case CoreTypeKind.Record or CoreTypeKind.Choice when depth < 4 && program.FindDataType(type.Name) is { } data:
+            {
+                Term tag;
+                if (data.IsChoice)
+                {
+                    tag = Term.Name(names.Fresh(hint + "_case"));
+                    path.Assume(Ranges.Within(tag, BigInteger.Zero, data.Cases.Count - 1));
+                }
+                else
+                {
+                    tag = Term.Number(BigInteger.Zero);
+                }
+
+                var fields = new List<IReadOnlyList<Sym>>();
+                foreach (CoreCase dataCase in data.Cases)
+                {
+                    fields.Add([.. dataCase.Fields.Select(f => Fresh(f.Type, hint + "_" + f.Name, path, depth + 1))]);
+                }
+
+                return new DataSym(data, tag, fields);
+            }
+
+            default:
+                return new OpaqueSym(++opaque, type);
+        }
+    }
+
+    private OpaqueSym Constant(CoreType type, object value)
+    {
+        string key = type.Name + ":" + value;
+        if (!opaqueConstants.TryGetValue(key, out int id))
+        {
+            id = ++opaque;
+            opaqueConstants.Add(key, id);
+        }
+
+        return new OpaqueSym(id, type);
+    }
+}

@@ -1,9 +1,11 @@
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using Agni.Core;
 using Agni.Diagnostics;
 using Agni.Emit;
 using Agni.Lock;
+using Agni.Obligations;
 using Agni.Semantics;
 using Agni.SpecQuality;
 using Agni.Syntax;
@@ -140,7 +142,9 @@ internal static class ContractsCommand
             return (checkedFile, null);
         }
 
-        ContractSheet sheet = await DeepWork.RunAsync(() => SheetBuilder.Build(tree), cancellationToken).ConfigureAwait(false);
+        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
+        VerificationReport report = await DeepWork.RunAsync(() => Verifier.Verify(program, cancellationToken), cancellationToken).ConfigureAwait(false);
+        ContractSheet sheet = await DeepWork.RunAsync(() => SheetBuilder.Build(tree, VerifyCommand.VerdictOf(report)), cancellationToken).ConfigureAwait(false);
         return (checkedFile, sheet);
     }
 

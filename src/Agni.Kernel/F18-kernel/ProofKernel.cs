@@ -31,6 +31,8 @@ public static class ProofKernel
 
     public const int MaxBits = 13_000;
 
+    public const long LinWorkLimit = 200_000;
+
     public static KernelResult Check(string goal, IReadOnlyList<string> assumptions, string certificate) =>
         Check(goal, assumptions, certificate, DefaultStepBudget);
 

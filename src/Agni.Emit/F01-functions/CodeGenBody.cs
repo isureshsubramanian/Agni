@@ -340,6 +340,12 @@ internal sealed partial class CodeGenBody
             WriteExpression(argument);
         }
 
+        if (_context.Program.ProvedSafe.Contains(primitive) && ProvedOpCode(primitive.Operation) is { } plain)
+        {
+            _method.Emit(plain);
+            return;
+        }
+
         CodeGenLibrary library = _context.Library;
         CoreTypeKind operand = primitive.Arguments.Count > 0 ? primitive.Arguments[0].Type.Kind : CoreTypeKind.Nothing;
         switch (primitive.Operation)
@@ -490,6 +496,15 @@ internal sealed partial class CodeGenBody
         _method.LoadInt32(0);
         _method.Emit(ILOpCode.Ceq);
     }
+
+    private static ILOpCode? ProvedOpCode(CoreOperation operation) => operation switch
+    {
+        CoreOperation.AddInt => ILOpCode.Add,
+        CoreOperation.SubtractInt => ILOpCode.Sub,
+        CoreOperation.MultiplyInt => ILOpCode.Mul,
+        CoreOperation.NegateInt => ILOpCode.Neg,
+        _ => null,
+    };
 
     private void CallChecked(MethodTarget operation, TextSpan span)
     {

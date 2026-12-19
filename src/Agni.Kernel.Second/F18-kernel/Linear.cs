@@ -144,14 +144,21 @@ internal sealed class Linear
         return (value, comparison.Kind == "=");
     }
 
-    internal static bool Verify(List<(Node Premise, BigInteger Factor)> premises, Node result)
+    internal static bool Verify(List<(Node Premise, BigInteger Factor)> premises, Node result, ref BigInteger work)
     {
-        Linear sum = new();
+        List<(Linear Value, BigInteger Factor)> normalized = [];
         foreach (var pair in premises)
         {
             var literal = Literal(pair.Premise);
             Reader.Require(!pair.Factor.IsZero && (literal.Equality || pair.Factor.Sign > 0), "Invalid linear factor.");
-            sum.Add(literal.Value, pair.Factor, true);
+            work += BigInteger.One + literal.Value.coefficients.Count;
+            Reader.Require(work <= 200_000, "Linear work limit exceeded.");
+            normalized.Add((literal.Value, pair.Factor));
+        }
+        Linear sum = new();
+        foreach (var pair in normalized)
+        {
+            sum.Add(pair.Value, pair.Factor, true);
         }
         sum.CheckSize();
         if (result.Kind == "false")

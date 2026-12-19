@@ -1,7 +1,7 @@
 {
   "kernelGroup": "F18-kernel",
   "kernelFolder": "src/Agni.Kernel",
-  "proofFeatures": [],
+  "proofFeatures": ["F19-proved"],
   "shared": {
     "global.json": ["*"],
     "Directory.Build.props": ["*"],
@@ -14,6 +14,8 @@
     "src/Agni.Cli/Agni.Cli.csproj": ["F02-tooling"],
     "src/Agni.SpecQuality/Agni.SpecQuality.csproj": ["F17-contracts-lock"],
     "src/Agni.Lock/Agni.Lock.csproj": ["F17-contracts-lock", "F43-importance-feedback"],
+    "src/Agni.Obligations/Agni.Obligations.csproj": ["F19-proved"],
+    "src/Agni.Prover/Agni.Prover.csproj": ["F19-proved"],
     "src/Agni.Cli/Shared": ["F02-tooling"],
     "src/Agni.Kernel.Second/Agni.Kernel.Second.csproj": ["F18-kernel"],
     "src/Agni.Emit/Agni.Emit.csproj": ["F08-targets", "F01-functions"],

@@ -1,0 +1,82 @@
+using System.Globalization;
+using System.Text;
+
+namespace Agni.Prover;
+
+internal sealed class OutOfBudget : Exception
+{
+    public OutOfBudget()
+    {
+    }
+
+    public OutOfBudget(string message)
+        : base(message)
+    {
+    }
+
+    public OutOfBudget(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
+internal sealed class CertificateWriter
+{
+    public const string Header = "agni-certificate 1";
+
+    private readonly List<string> lines = [Header];
+
+    private readonly int stepBudget;
+
+    private readonly long workBudget;
+
+    private long work;
+
+    public CertificateWriter(int stepBudget, long workBudget)
+    {
+        this.stepBudget = stepBudget;
+        this.workBudget = workBudget;
+    }
+
+    public int Steps => lines.Count - 1;
+
+    public long Work => work;
+
+    public int Add(string rule, string arguments, Formula result)
+    {
+        int step = lines.Count;
+        if (step > stepBudget)
+        {
+            throw new OutOfBudget("the proof needs more than " + stepBudget.ToString(CultureInfo.InvariantCulture) + " steps");
+        }
+
+        string text = arguments.Length == 0
+            ? step.ToString(CultureInfo.InvariantCulture) + " " + rule + " : " + result.Text
+            : step.ToString(CultureInfo.InvariantCulture) + " " + rule + " " + arguments + " : " + result.Text;
+        lines.Add(text);
+        Spend(1);
+        return step;
+    }
+
+    public void Spend(long units)
+    {
+        work += units;
+        if (work > workBudget)
+        {
+            throw new OutOfBudget("the proof search used up its budget of " + workBudget.ToString(CultureInfo.InvariantCulture) + " steps");
+        }
+    }
+
+    public string Text()
+    {
+        var builder = new StringBuilder();
+        foreach (string line in lines)
+        {
+            builder.Append(line).Append('\n');
+        }
+
+        return builder.ToString();
+    }
+
+    public static string Ref(int step) => "#" + step.ToString(CultureInfo.InvariantCulture);
+}

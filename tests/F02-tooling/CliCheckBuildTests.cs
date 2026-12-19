@@ -147,7 +147,7 @@ internal static class CliCheckBuildTests
         [
             ["new", "shop"],
             ["test"],
-            ["verify", "cli-hello.agni"],
+            ["verify", "cli-hello.agni", "--bounded", "3"],
             ["contracts"],
             ["build"],
             ["fmt", "."],

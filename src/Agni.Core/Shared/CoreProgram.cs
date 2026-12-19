@@ -35,6 +35,7 @@ public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> 
     public IReadOnlyList<CoreDataType> DataTypes { get; init; } = [];
 
     public IReadOnlyList<CoreRangeType> RangeTypes { get; init; } = [];
+    public IReadOnlySet<CoreExpression> ProvedSafe { get; init; } = new HashSet<CoreExpression>(ReferenceEqualityComparer.Instance);
 
     public CoreDataType? FindDataType(string name) =>
         DataTypes.FirstOrDefault(d => string.Equals(d.Name, name, StringComparison.Ordinal));

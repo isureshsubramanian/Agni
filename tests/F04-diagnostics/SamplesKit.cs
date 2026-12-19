@@ -140,7 +140,7 @@ internal static class SamplesKit
         ["AGNI3040"] = (4, 5, "ensures result >= -1"),
         ["AGNI3041"] = (4, 5, "requires items >= 0"),
         ["AGNI3042"] = (2, 4, "with_tip"),
-        ["AGNI3043"] = (4, 5, "ensures result == n * 2"),
+        ["AGNI3043"] = (4, 5, "ensures result >= n"),
         ["AGNI3044"] = (3, 5, "fn Min(a: Int, b: Int) -> Int"),
         ["AGNI3046"] = (1, 1, ""),
         ["AGNI3080"] = (6, 8, "tax_cents"),
