@@ -140,7 +140,11 @@ internal sealed partial class Walker
                     value = Term.Name(names.Fresh("large"));
                 }
 
-                if (!promise)
+                if (!promise && primitive.Operation == CoreOperation.DivideInt)
+                {
+                    Division(primitive, values, value, path);
+                }
+                else if (!promise)
                 {
                     Overflow(primitive, value, path);
                 }
@@ -161,7 +165,11 @@ internal sealed partial class Walker
                     path.Note(Limits.Division);
                 }
 
-                if (promise && checking is not null)
+                if (!promise)
+                {
+                    DivisorNotZero(primitive, right, path);
+                }
+                else if (checking is not null)
                 {
                     PromiseArithmetic(primitive, values, null, path);
                 }
@@ -438,7 +446,9 @@ internal sealed partial class Walker
             return earlier;
         }
 
-        Sym result = Fresh(call.Type, callee.Name.Replace('.', '_') + "_result", path, 0);
+        Sym result = promise
+            ? Fresh(call.Type, callee.Name.Replace('.', '_') + "_result", path, 0)
+            : FreshReal(call.Type, callee.ReturnRange, callee.Name.Replace('.', '_') + "_result", path);
         var after = new List<Sym>(values);
         for (int i = 0; i < call.Arguments.Count; i++)
         {
@@ -473,7 +483,12 @@ internal sealed partial class Walker
                 given.Add(result);
             }
 
-            CoreCheck? outer = checking;
+            if (OldValues(callee, values, path) is { } olds)
+            {
+                given.AddRange(olds);
+            }
+
+            PromiseSite? outer = checking;
             checking = null;
             foreach (CorePromise ensures in callee.Promises.Where(static p => p.Kind == CorePromiseKind.Ensures))
             {

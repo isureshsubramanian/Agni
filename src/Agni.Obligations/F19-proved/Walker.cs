@@ -36,7 +36,29 @@ public static class ObligationGenerator
             }
         }
 
-        return new ObligationSet(obligations, functions);
+        List<FunctionSummary> tests = TestCallers(program, facts, obligations);
+        return new ObligationSet(obligations, functions) { Tests = tests };
+    }
+
+    internal static List<FunctionSummary> TestCallers(CoreProgram program, ProgramFacts facts, List<Obligation> obligations)
+    {
+        var tests = new List<FunctionSummary>();
+        foreach (CoreFunction test in program.Tests)
+        {
+            var walker = new Walker(program, facts, test);
+            if (walker.Walk())
+            {
+                string caller = "test \"" + test.Name + "\"";
+                obligations.AddRange(walker.Found.Where(static o => o.Kind == ObligationKind.Requires).Select(o => o with { Function = caller }));
+                tests.Add(new FunctionSummary(test.Name, null, null));
+            }
+            else
+            {
+                tests.Add(new FunctionSummary(test.Name, null, Limits.TooManyPaths));
+            }
+        }
+
+        return tests;
     }
 }
 
@@ -90,7 +112,7 @@ internal sealed partial class Walker
     private int paths;
 
     private Term? entryMeasure;
-    private CoreCheck? checking;
+    private PromiseSite? checking;
 
     private int opaque;
 
@@ -113,7 +135,7 @@ internal sealed partial class Walker
             var arguments = new List<Sym>();
             foreach (CoreLocal parameter in function.Parameters)
             {
-                Sym value = Fresh(parameter.Type, parameter.Name, path, 0);
+                Sym value = FreshReal(parameter.Type, parameter.RangeType, parameter.Name, path);
                 path.Locals = path.Locals.SetItem(parameter.Index, value);
                 arguments.Add(value);
             }
@@ -273,7 +295,9 @@ internal sealed partial class Walker
     private void Check(CoreCheck check, PathState path)
     {
         int known = path.Limits.Count;
-        checking = check.Kind is CoreCheckKind.Requires or CoreCheckKind.Ensures ? check : null;
+        checking = check.Kind is CoreCheckKind.Requires or CoreCheckKind.Ensures
+            ? new PromiseSite(check.Kind == CoreCheckKind.Requires ? ObligationKind.Requires : ObligationKind.Ensures, (check.Condition as CoreCall)?.Function, check.Span, check)
+            : null;
         Formula condition;
         try
         {
@@ -307,7 +331,7 @@ internal sealed partial class Walker
 
     private void PromiseArithmetic(CorePrimitive primitive, List<Sym> values, Term? value, PathState path)
     {
-        if (checking is not { } check)
+        if (checking is not { } site)
         {
             return;
         }
@@ -326,15 +350,15 @@ internal sealed partial class Walker
         Formula goal = Formula.AllOf(goals);
         Found.Add(new Obligation(
             function.Name,
-            check.Kind == CoreCheckKind.Requires ? ObligationKind.Requires : ObligationKind.Ensures,
-            (check.Condition as CoreCall)?.Function,
+            site.Kind,
+            site.Helper,
             null,
-            check.Span,
+            site.Span,
             goal,
             path.Facts,
-            Limits.PromiseArithmetic)
+            site.Check is null ? Limits.InvariantArithmetic : Limits.PromiseArithmetic)
         {
-            Check = check,
+            Check = site.Check,
         });
         path.Assume(goal);
     }
@@ -389,9 +413,31 @@ internal sealed partial class Walker
                 }
 
                 var fields = new List<IReadOnlyList<Sym>>();
-                foreach (CoreCase dataCase in data.Cases)
+                Formula? outerWhen = rangeWhen;
+                try
                 {
-                    fields.Add([.. dataCase.Fields.Select(f => Fresh(f.Type, hint + "_" + f.Name, path, depth + 1))]);
+                    foreach (CoreCase dataCase in data.Cases)
+                    {
+                        Formula? when = FieldsWhen(data, tag, dataCase);
+                        rangeWhen = when;
+                        var made = new List<Sym>();
+                        foreach (CoreField field in dataCase.Fields)
+                        {
+                            Sym value = Fresh(field.Type, hint + "_" + field.Name, path, depth + 1);
+                            if (when is not null)
+                            {
+                                AssumeRange(field.RangeType, value, when, path);
+                            }
+
+                            made.Add(value);
+                        }
+
+                        fields.Add(made);
+                    }
+                }
+                finally
+                {
+                    rangeWhen = outerWhen;
                 }
 
                 return new DataSym(data, tag, fields);

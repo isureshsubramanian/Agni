@@ -31,9 +31,13 @@ internal static class NotReplayedTests
     private static async Task A_candidate_that_breaks_a_range_rule_is_not_reported(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(
+            "fn ok(n: Int) -> Bool {\n    return n >= 1\n}\n\ntype Quantity = Int where ok(value)\n\nfn units(q: Quantity) -> Int\n    ensures result >= 1\n{\n    return q\n}\n",
+            cancellationToken).ConfigureAwait(false);
+        NotSure(report, "units", "ensures result >= 1", "the candidate input q = 0 breaks the rule of Quantity (ok(value)), so no caller can pass it");
+        VerificationReport plain = await VerifyAsync(
             "type Quantity = Int where value >= 1\n\nfn units(q: Quantity) -> Int\n    ensures result >= 1\n{\n    return q\n}\n",
             cancellationToken).ConfigureAwait(false);
-        NotSure(report, "units", "ensures result >= 1", "the candidate input q = 0 breaks the rule of Quantity (value >= 1), so no caller can pass it");
+        Check.True(ProvedKit.Promise(plain, "units", "ensures result >= 1").Proved, "a rule the prover can read is assumed inside the function (D-258)");
     }
 
     [Test]

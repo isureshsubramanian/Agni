@@ -16,7 +16,7 @@ internal static class VerifyCommand
 {
     public const string Detail =
         "Tries to prove every promise of one file, and that no whole-number arithmetic can overflow, with no proof lines written. "
-        + "Each promise is listed as Proved, Broken or not sure with the reason. A proof counts only when the proof kernel accepted its certificate. "
+        + "Each promise is listed as Proved, Broken or not sure with the reason; a requires that nothing in the file calls, test blocks included, is listed as no caller yet. A proof counts only when the proof kernel accepted its certificate. "
         + "Broken means the prover's case was turned into concrete inputs and the function really failed when run with them on the reference interpreter; the inputs and the stop are shown. "
         + "An unproved promise is still checked every time the program runs (Guarded), so it never blocks a build. "
         + "Exits 1 if anything is Broken, otherwise 0; existing error codes still apply. --compiled confirms Broken inputs in compiled tests; --save implies --compiled and appends confirmed failing tests. Overflow checks that were proved are left out when the program is built. Range hints (simple facts such as 0 <= i for a loop counter) are suggested to the prover; "
@@ -41,6 +41,8 @@ internal static class VerifyCommand
     public const string NotSureWord = "not sure";
 
     public const string BrokenWord = "Broken";
+
+    public const string NoCallerWord = "no caller yet";
 
     public static async Task<int> RunAsync(SingleFileCommands.SourceInput source, CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
@@ -246,6 +248,13 @@ internal static class VerifyCommand
 
         foreach (PromiseVerdict promise in report.Promises)
         {
+            if (promise.NoCaller)
+            {
+                text.Append(NoCallerWord + "  ").Append(promise.Function + "  " + promise.Promise.Text).Append('\n');
+                text.Append("          ").Append(promise.Reason).Append('\n');
+                continue;
+            }
+
             Line(text, promise.Proved, promise.Counterexample, promise.Function + "  " + promise.Promise.Text, promise.Reason, promise.IsBounded ? promise.Bound : null);
         }
 
@@ -321,7 +330,12 @@ internal static class VerifyCommand
     }
 
     private static string OverflowText(CoreProgram program, OverflowVerdict overflow) =>
-        "'" + CoreOperations.Symbol(overflow.Operation.Operation) + "' at " + Verifier.Where(program, overflow.Operation.Span) + " cannot overflow";
+        "'" + CoreOperations.Symbol(overflow.Operation.Operation) + "' at " + Verifier.Where(program, overflow.Operation.Span) + overflow.Operation.Operation switch
+        {
+            CoreOperation.DivideInt => " cannot overflow or divide by zero",
+            CoreOperation.RemainderInt => " cannot divide by zero",
+            _ => " cannot overflow",
+        };
 
     private static void WriteJson(Utf8JsonWriter writer, CoreProgram program, VerificationReport report, int? bound)
     {
@@ -339,7 +353,7 @@ internal static class VerifyCommand
             writer.WriteString("kind", promise.Promise.Kind == CorePromiseKind.Requires ? "requires" : "ensures");
             writer.WriteString("text", promise.Promise.Text);
             WritePlace(writer, program, promise.Promise.Span);
-            writer.WriteString("verdict", Word(promise.Proved, promise.Counterexample, promise.IsBounded ? promise.Bound : null));
+            writer.WriteString("verdict", promise.NoCaller ? NoCallerWord : Word(promise.Proved, promise.Counterexample, promise.IsBounded ? promise.Bound : null));
             WriteBound(writer, promise.IsBounded ? promise.Bound : null);
             writer.WriteString("reason", promise.Reason);
             WriteCounterexample(writer, promise.Counterexample);

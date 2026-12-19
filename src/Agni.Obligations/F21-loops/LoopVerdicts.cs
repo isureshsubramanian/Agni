@@ -63,12 +63,15 @@ public static class LoopVerdicts
             ObligationResult? failed = null;
             foreach (ObligationKind kind in (ObligationKind[])[ObligationKind.InvariantStart, ObligationKind.InvariantKept, ObligationKind.DecreasesBounded, ObligationKind.DecreasesShrinks])
             {
-                failed ??= mine.FirstOrDefault(r => r.Obligation.Kind == kind && !r.Proved);
+                failed ??= mine.FirstOrDefault(r => r.Obligation.Kind == kind && !r.Proved && !string.Equals(r.Obligation.Limitation, Limits.InvariantArithmetic, StringComparison.Ordinal))
+                    ?? mine.FirstOrDefault(r => r.Obligation.Kind == kind && !r.Proved);
             }
 
             verdicts.Add(failed is null
                 ? new LoopVerdict(function, promise, true, LoopFailure.None, Verifier.ProvedReason)
-                : new LoopVerdict(function, promise, false, FailureOf(failed.Obligation.Kind), Describe(program, promise, failed)));
+                : IsArithmeticOnly(mine, failed.Obligation.Kind)
+                    ? new LoopVerdict(function, promise, false, LoopFailure.None, failed.Reason)
+                    : new LoopVerdict(function, promise, false, FailureOf(failed.Obligation.Kind), Describe(program, promise, failed)));
         }
 
         return verdicts;
@@ -106,6 +109,10 @@ public static class LoopVerdicts
             ? verdict
             : verdict with { Proved = false, Reason = "it relies on '" + weak.Promise.Text + "' in " + weak.Function + ", which is not proved" };
     }
+
+    private static bool IsArithmeticOnly(List<ObligationResult> mine, ObligationKind kind) =>
+        mine.Where(r => r.Obligation.Kind == kind && !r.Proved)
+            .All(static r => string.Equals(r.Obligation.Limitation, Limits.InvariantArithmetic, StringComparison.Ordinal));
 
     private static LoopFailure FailureOf(ObligationKind kind) => kind switch
     {

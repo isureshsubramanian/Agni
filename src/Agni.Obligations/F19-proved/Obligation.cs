@@ -13,6 +13,7 @@ public enum ObligationKind
     InvariantKept,
     DecreasesBounded,
     DecreasesShrinks,
+    DivisorNotZero,
 }
 
 public sealed record Obligation(
@@ -32,7 +33,10 @@ public sealed record Obligation(
 
 public sealed record FunctionSummary(string Name, string? MayNotFinish, string? TooComplex);
 
-public sealed record ObligationSet(IReadOnlyList<Obligation> Obligations, IReadOnlyList<FunctionSummary> Functions);
+public sealed record ObligationSet(IReadOnlyList<Obligation> Obligations, IReadOnlyList<FunctionSummary> Functions)
+{
+    public IReadOnlyList<FunctionSummary> Tests { get; init; } = [];
+}
 
 public static class Limits
 {
@@ -74,7 +78,13 @@ public static class Limits
 
     public const string PromiseArithmetic = "the promise's own arithmetic may overflow or divide by zero when it is checked as the program runs (D-260)";
 
-    public const string UncheckedCaller = "it is called from a promise, a test block or through a function value, and those calls are not checked against it yet";
+    public const string InvariantArithmetic = "the invariant's own arithmetic may overflow or divide by zero when it is checked as the program runs (D-266)";
+
+    public const string DivisorMayBeZero = "that the divisor is never 0 is not proved, so the division keeps its run-time check (D-258)";
+
+    public const string DivisionOverflow = "that it never divides the smallest whole number by -1 is not proved, so the division keeps its run-time check";
+
+    public const string UncheckedCaller = "it is called from a promise or through a function value, and those calls are not checked against it yet";
 
     public const string CalleeMayNotFinish = "calls a function that may not finish";
 

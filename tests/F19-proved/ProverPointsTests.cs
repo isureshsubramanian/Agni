@@ -1,0 +1,233 @@
+using Agni.Core;
+using Agni.Obligations;
+using Agni.Tests.Functions;
+using Agni.Tests.Replayed;
+using Agni.Tests.Tooling;
+using Agni.TestRunner;
+using static Agni.Tests.Proved.ProvedKit;
+
+namespace Agni.Tests.Proved;
+
+internal static class ProverPointsTests
+{
+    private const string Quantity = "type Quantity = Int where value >= 1 and value <= 1000\n\n";
+
+    [Test]
+    private static async Task A_range_typed_parameter_meets_its_rule_inside_the_function(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = Verify(
+            Quantity + "type Few = Quantity where value <= 10\n\n"
+            + "fn total(q: Quantity) -> Int\n    ensures result >= 3 and result <= 3000\n{\n    return q * 3\n}\n\n"
+            + "fn few(f: Few) -> Int\n    ensures result <= 10 and result >= 1\n{\n    return f\n}\n\n"
+            + "fn plain(q: Int) -> Int\n    ensures result >= 3\n{\n    return q * 3\n}\n",
+            cancellationToken);
+        IsProved(report, "total", "ensures result >= 3 and result <= 3000");
+        AllOverflowsProved(report, "total");
+        IsProved(report, "few", "ensures result <= 10 and result >= 1");
+        NotSure(report, "plain", "ensures result >= 3", string.Empty);
+        EveryProofPassesTheKernel(report);
+    }
+
+    [Test]
+    private static async Task A_range_typed_field_and_a_range_typed_call_result_meet_their_rules(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = Verify(
+            Quantity + "record Order {\n    qty: Quantity\n    note: Int\n}\n\n"
+            + "fn line(o: Order) -> Int\n    ensures result >= 1\n{\n    return o.qty\n}\n\n"
+            + "fn loose(o: Order) -> Int\n    ensures result >= 1\n{\n    return o.note\n}\n\n"
+            + "fn pick(n: Int) -> Quantity {\n    if n >= 1 and n <= 1000 {\n        return n\n    }\n    return 1\n}\n\n"
+            + "fn uses(n: Int) -> Int\n    ensures result <= 1001\n{\n    return pick(n) + 1\n}\n",
+            cancellationToken);
+        IsProved(report, "line", "ensures result >= 1");
+        NotSure(report, "loose", "ensures result >= 1", string.Empty);
+        IsProved(report, "uses", "ensures result <= 1001");
+        AllOverflowsProved(report, "uses");
+    }
+
+    [Test]
+    private static async Task The_rules_the_prover_assumes_are_checked_when_the_program_runs(CancellationToken cancellationToken)
+    {
+        CoreProgram program = CoreKit.Lower(
+            Quantity + "record Order {\n    qty: Quantity\n}\n\n"
+            + "fn pick(n: Int) -> Quantity {\n    return n\n}\n\n"
+            + "fn order(n: Int) -> Int {\n    let o = Order(qty: n)\n    return o.qty\n}\n\n"
+            + "fn takes(q: Quantity) -> Int {\n    return q\n}\n\n"
+            + "fn passes(n: Int) -> Int {\n    return takes(n)\n}\n\n"
+            + "fn grow(mut q: Quantity, n: Int) {\n    q = n\n}\n\n"
+            + "fn grows(n: Int) -> Int {\n    var q: Quantity = 5\n    grow(mut q, n)\n    return q\n}\n",
+            "d258rules.agni");
+        foreach (string name in (string[])["pick", "order", "passes", "grows"])
+        {
+            CoreRunResult run = await CoreInterpreter.CallAsync(program, name, [0L], TextWriter.Null, null, cancellationToken).ConfigureAwait(false);
+            Check.Equal(CoreRunOutcome.Stopped, run.Outcome, name + "(0) stops at the rule of Quantity");
+            Check.Contains("Quantity", run.StopMessage ?? string.Empty);
+        }
+    }
+
+    [Test]
+    private static async Task A_range_rule_of_a_case_not_taken_is_not_assumed(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = Verify(
+            "type Never = Int where value > 0 and value < 0\n\n"
+            + "choice Pick {\n    Gone(n: Never)\n    Here(m: Int)\n}\n\n"
+            + "fn which(p: Pick) -> Int\n    ensures result == 1\n{\n    return 2\n}\n\n"
+            + "fn made(m: Int) -> Int\n    ensures result == 1\n{\n    let p = Here(m: m)\n    return 2\n}\n",
+            cancellationToken);
+        NotSure(report, "which", "ensures result == 1", string.Empty);
+        NotSure(report, "made", "ensures result == 1", string.Empty);
+    }
+
+    [Test]
+    private static async Task A_range_rule_that_calls_a_function_gives_only_what_that_function_promises(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = Verify(
+            "fn small(n: Int) -> Bool {\n    return n >= 0 and n <= 100\n}\n\ntype Pct = Int where small(value)\n\n"
+            + "fn double(p: Pct) -> Int\n    ensures result <= 200\n{\n    return p + p\n}\n",
+            cancellationToken);
+        NotSure(report, "double", "ensures result <= 200", string.Empty);
+    }
+
+    [Test]
+    private static async Task A_requires_with_no_caller_shows_no_caller_yet(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = Verify(
+            "fn lone(x: Int) -> Int\n    requires x > 0\n{\n    return x\n}\n\n"
+            + "fn valued(x: Int) -> Int\n    requires x > 0\n{\n    return x\n}\n\n"
+            + "fn holder(a: Int) -> Int\n    ensures valued(1) > 0\n{\n    return 1\n}\n",
+            cancellationToken);
+        PromiseVerdict lone = Promise(report, "lone", "requires x > 0");
+        Check.True(lone.NoCaller && !lone.Proved, "lone has no caller yet");
+        PromiseVerdict valued = Promise(report, "valued", "requires x > 0");
+        Check.True(!valued.NoCaller && !valued.Proved, "a call inside a promise is a caller that is not checked, so not sure");
+        Check.Contains("called from a promise", valued.Reason);
+    }
+
+    [Test]
+    private static async Task Verify_prints_no_caller_yet(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("d258-nocaller");
+        await kit.WriteAsync("lone.agni", "fn lone(x: Int) -> Int\n    requires x > 0\n{\n    return x\n}\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "lone.agni").ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, "no caller yet does not fail verify. " + result.Error);
+        Check.Contains("no caller yet  lone  requires x > 0", result.Output);
+        ProcessResult json = await kit.AgniAsync(cancellationToken, "verify", "lone.agni", "--json").ConfigureAwait(false);
+        Check.Contains("\"verdict\": \"no caller yet\"", json.Output.Replace("\":\"", "\": \"", StringComparison.Ordinal));
+    }
+
+    [Test]
+    private static async Task A_call_in_a_test_block_is_a_caller(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport good = Verify(
+            "fn g(x: Int) -> Int\n    requires x >= 0\n{\n    return x\n}\n\n"
+            + "test \"uses g\" {\n    assert g(5) == 5\n    let n = 7\n    assert g(n + 1) == 8\n}\n",
+            cancellationToken);
+        IsProved(good, "g", "requires x >= 0");
+        VerificationReport bad = Verify(
+            "fn g(x: Int) -> Int\n    requires x >= 0\n{\n    return x\n}\n\n"
+            + "fn f() -> Int {\n    return g(1)\n}\n\n"
+            + "test \"uses g\" {\n    assert g(-1) == -1\n}\n",
+            cancellationToken);
+        NotSure(bad, "g", "requires x >= 0", "in test \"uses g\"");
+        Check.True(!Promise(bad, "g", "requires x >= 0").NoCaller, "a test block is a caller");
+    }
+
+    [Test]
+    private static async Task A_test_block_adds_no_overflow_checks_of_its_own(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = Verify(
+            "fn g(x: Int) -> Int\n    requires x >= 0\n{\n    return x\n}\n\n"
+            + "test \"sums\" {\n    let big = 9_223_372_036_854_775_807\n    assert big + 0 > 0\n    assert g(1) == 1\n}\n",
+            cancellationToken);
+        Check.Equal(0, report.Overflows.Count, "a test block's own arithmetic is not listed");
+        IsProved(report, "g", "requires x >= 0");
+    }
+
+    [Test]
+    private static async Task Old_in_a_called_function_promise_means_the_value_before_that_call(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        string bump = "fn bump(mut k: Int)\n    requires k < 1000 and k > -1000\n    ensures k == old(k) + 1\n{\n    k = k + 1\n}\n\n";
+        VerificationReport report = Verify(
+            bump
+            + "fn twice(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n + 2\n{\n    var k = n\n    bump(mut k)\n    bump(mut k)\n    return k\n}\n\n"
+            + "fn wrong(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n + 1\n{\n    var k = n\n    bump(mut k)\n    bump(mut k)\n    return k\n}\n\n"
+            + "fn same(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n\n{\n    var k = n\n    bump(mut k)\n    return k\n}\n",
+            cancellationToken);
+        IsProved(report, "twice", "ensures result == n + 2");
+        NotSure(report, "wrong", "ensures result == n + 1", string.Empty);
+        NotSure(report, "same", "ensures result == n", string.Empty);
+        IsProved(report, "bump", "requires k < 1000 and k > -1000");
+        EveryProofPassesTheKernel(report);
+    }
+
+    [Test]
+    private static async Task Old_of_an_expression_is_worked_out_from_the_arguments_at_the_call(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = Verify(
+            "record Acct {\n    bal: Int\n}\n\n"
+            + "fn pay(mut a: Acct, n: Int)\n    requires n >= 0 and n <= 100 and a.bal >= 0 and a.bal <= 1000\n    ensures a.bal == old(a.bal + n)\n{\n    a.bal = a.bal + n\n}\n\n"
+            + "fn spend(b: Int) -> Int\n    requires b >= 0 and b <= 1000\n    ensures result == b + 5\n{\n    var a = Acct(bal: b)\n    pay(mut a, 5)\n    return a.bal\n}\n",
+            cancellationToken);
+        IsProved(report, "spend", "ensures result == b + 5");
+    }
+
+    [Test]
+    private static async Task A_division_by_a_value_proved_not_zero_is_proved(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = Verify(
+            "fn share(a: Int, b: Int) -> Int\n    requires b > 0\n{\n    return a / b\n}\n\n"
+            + "fn rest(a: Int, b: Int) -> Int\n    requires b != 0\n{\n    return a % b\n}\n\n"
+            + "fn risky(a: Int, b: Int) -> Int\n    requires b != 0\n{\n    return a / b\n}\n\n"
+            + "fn open(a: Int, b: Int) -> Int {\n    return a / b\n}\n\n"
+            + "fn main() {\n    print(\"{share(7, 2)} {rest(7, 2)} {risky(7, 2)} {open(7, 2)}\")\n}\n",
+            cancellationToken);
+        AllOverflowsProved(report, "share");
+        AllOverflowsProved(report, "rest");
+        Check.Contains("smallest whole number by -1", Overflows(report, "risky").Single().Reason);
+        Check.Contains("divisor is never 0", Overflows(report, "open").Single().Reason);
+        EveryProofPassesTheKernel(report);
+    }
+
+    [Test]
+    private static async Task A_division_by_zero_is_broken_with_the_inputs(CancellationToken cancellationToken)
+    {
+        VerificationReport report = await CounterexampleKit.VerifyAsync(
+            "fn open(a: Int, b: Int) -> Int {\n    return a / b\n}\n\n"
+            + "fn rest(a: Int, b: Int) -> Int {\n    return a % b\n}\n",
+            cancellationToken).ConfigureAwait(false);
+        OverflowVerdict open = Overflows(report, "open").Single();
+        Check.True(open.IsBroken, "a / b is Broken: " + open.Reason);
+        Check.Contains("b = 0", open.Counterexample!.Shown);
+        Check.Contains("division by zero", open.Counterexample.Stop);
+        Check.Contains("divides by zero", open.Reason);
+        OverflowVerdict rest = Overflows(report, "rest").Single();
+        Check.True(rest.IsBroken, "a % b is Broken: " + rest.Reason);
+    }
+
+    [Test]
+    private static async Task A_proved_division_drops_its_check_only_in_the_compiled_program(CancellationToken cancellationToken)
+    {
+        string source = "fn share(a: Int, b: Int) -> Int\n    requires b > 0\n{\n    return a / b\n}\n\n"
+            + "fn open(a: Int, b: Int) -> Int {\n    return a / b\n}\n\n"
+            + "fn main() {\n    print(\"{share(-7, 2)} {open(7, 2)}\")\n    print(\"{open(1, 0)}\")\n}\n";
+        CoreProgram program = CoreKit.Lower(source, "d258div.agni");
+        VerificationReport report = Verifier.Verify(program, cancellationToken);
+        Check.Equal(1, report.ProvedSafe.Count(static e => e is CorePrimitive { Operation: CoreOperation.DivideInt }), "only the division in share is proved safe");
+        await BehaviourKit.SameAsInterpreterAsync(
+            "d258div",
+            source,
+            "-3 3\n",
+            70,
+            "Agni stopped the program: division by zero in 1 / 0 at d258div.agni:8:14",
+            cancellationToken).ConfigureAwait(false);
+    }
+}

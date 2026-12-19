@@ -24,6 +24,8 @@ public sealed record PromiseVerdict(string Function, CorePromise Promise, bool P
     public bool IsBounded => Bound is not null && !Proved && Counterexample is null;
 
     public bool IsBroken => Counterexample is not null;
+
+    public bool NoCaller { get; init; }
 }
 
 public sealed record OverflowVerdict(string Function, CorePrimitive Operation, bool Proved, string Reason)
@@ -45,6 +47,8 @@ public sealed record VerificationReport(
     public IReadOnlyList<FunctionSummary> Functions { get; init; } = [];
     public IReadOnlyList<LoopVerdict> Loops { get; init; } = [];
 
+    public IReadOnlyList<FunctionSummary> Tests { get; init; } = [];
+
     public IReadOnlySet<CoreExpression> ProvedSafe
     {
         get
@@ -53,7 +57,7 @@ public sealed record VerificationReport(
             foreach (OverflowVerdict overflow in Overflows)
             {
                 if (overflow.Proved && overflow.Operation.Operation is CoreOperation.AddInt or CoreOperation.SubtractInt
-                    or CoreOperation.MultiplyInt or CoreOperation.NegateInt)
+                    or CoreOperation.MultiplyInt or CoreOperation.NegateInt or CoreOperation.DivideInt)
                 {
                     safe.Add(overflow.Operation);
                 }
@@ -111,7 +115,7 @@ public static class Verifier
         }
 
         List<LoopVerdict> loops = LoopVerdicts.Judge(program, set, results);
-        return new VerificationReport(Promises(program, set.Functions, results, loops), Overflows(results), results) { Functions = set.Functions, Loops = loops };
+        return new VerificationReport(Promises(program, set.Functions, set.Tests, results, loops), Overflows(results), results) { Functions = set.Functions, Loops = loops, Tests = set.Tests };
     }
 
     public static VerificationReport Rebuild(CoreProgram program, VerificationReport report, IReadOnlyList<ObligationResult> results)
@@ -120,7 +124,7 @@ public static class Verifier
         ArgumentNullException.ThrowIfNull(report);
         ArgumentNullException.ThrowIfNull(results);
         List<ObligationResult> all = [.. results];
-        return new VerificationReport(Promises(program, report.Functions, all, [.. report.Loops]), Overflows(all), all) { Functions = report.Functions, Loops = report.Loops };
+        return new VerificationReport(Promises(program, report.Functions, report.Tests, all, [.. report.Loops]), Overflows(all), all) { Functions = report.Functions, Loops = report.Loops, Tests = report.Tests };
     }
 
     public static ObligationResult Prove(Obligation obligation, int stepBudget) => Attempt(obligation, stepBudget).Result;
@@ -161,12 +165,14 @@ public static class Verifier
                 certificate);
     }
 
-    private static List<PromiseVerdict> Promises(CoreProgram program, IReadOnlyList<FunctionSummary> functions, List<ObligationResult> results, List<LoopVerdict> loops)
+    private static List<PromiseVerdict> Promises(CoreProgram program, IReadOnlyList<FunctionSummary> functions, IReadOnlyList<FunctionSummary> tests, List<ObligationResult> results, List<LoopVerdict> loops)
     {
         var verdicts = new List<PromiseVerdict>();
         var summaries = functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
         var facts = new ProgramFacts(program);
         var crowded = functions.Where(static f => f.TooComplex is not null).Select(static f => f.Name).ToList();
+        var walkedTests = tests.Where(static t => t.TooComplex is null).Select(static t => t.Name).ToHashSet(StringComparer.Ordinal);
+        var crowdedTests = tests.Where(static t => t.TooComplex is not null).Select(static t => t.Name).ToList();
         foreach (CoreFunction function in program.Functions)
         {
             if (!summaries.TryGetValue(function.Name, out FunctionSummary? summary))
@@ -174,12 +180,12 @@ public static class Verifier
                 continue;
             }
 
-            bool notVisited = UncheckedCaller(program, summaries, function.Name);
+            bool notVisited = UncheckedCaller(program, summaries, walkedTests, function.Name);
             foreach (CorePromise promise in function.Promises)
             {
                 PromiseVerdict verdict = promise.Kind == CorePromiseKind.Ensures
                     ? Ensures(program, function, promise, summary, results)
-                    : Requires(program, function, promise, results, crowded.Any(c => facts.Calls(c, function.Name)));
+                    : Requires(program, function, promise, results, crowded.Any(c => facts.Calls(c, function.Name)) || crowdedTests.Any(t => TestCalls(program, t, function.Name)), notVisited);
                 if (verdict.Proved && promise.Kind == CorePromiseKind.Ensures && facts.MayNotFinish(function.Name, f => Finishes(program, facts, summaries, f, results)) is { } endless)
                 {
                     verdict = verdict with { Proved = false, Reason = Limits.CalleeMayNotFinish + " (" + endless + ")" };
@@ -211,11 +217,17 @@ public static class Verifier
         return !CoreWalk.Statements(callee.Body).Any(static s => s is CoreLoop { Quantifier: null }) && !facts.CallsItself(callee.Name);
     }
 
-    private static bool UncheckedCaller(CoreProgram program, Dictionary<string, FunctionSummary> walked, string name)
+    private static bool TestCalls(CoreProgram program, string test, string name) =>
+        program.FindTest(test) is { } found
+        && CoreWalk.Expressions(found.Body).Any(e => e is CoreCall call && string.Equals(call.Function, name, StringComparison.Ordinal));
+
+    private static bool UncheckedCaller(CoreProgram program, Dictionary<string, FunctionSummary> walked, HashSet<string> walkedTests, string name)
     {
         foreach (CoreFunction caller in program.Functions.Concat(program.Tests))
         {
-            bool visited = caller.Kind == CoreFunctionKind.Function && walked.ContainsKey(caller.Name);
+            bool visited = caller.Kind == CoreFunctionKind.Function
+                ? walked.ContainsKey(caller.Name)
+                : walkedTests.Contains(caller.Name);
             foreach (CoreExpression expression in CoreWalk.Expressions(caller.Body))
             {
                 switch (expression)
@@ -271,7 +283,7 @@ public static class Verifier
             : new PromiseVerdict(function.Name, promise, true, ProvedReason);
     }
 
-    private static PromiseVerdict Requires(CoreProgram program, CoreFunction function, CorePromise promise, List<ObligationResult> results, bool crowdedCaller)
+    private static PromiseVerdict Requires(CoreProgram program, CoreFunction function, CorePromise promise, List<ObligationResult> results, bool crowdedCaller, bool notVisited)
     {
         if (crowdedCaller)
         {
@@ -282,7 +294,9 @@ public static class Verifier
             && string.Equals(r.Obligation.Helper, promise.Helper, StringComparison.Ordinal)).ToList();
         if (calls.Count == 0)
         {
-            return new PromiseVerdict(function.Name, promise, false, Limits.NoCaller);
+            return notVisited
+                ? new PromiseVerdict(function.Name, promise, false, Limits.UncheckedCaller)
+                : new PromiseVerdict(function.Name, promise, false, Limits.NoCaller) { NoCaller = true };
         }
 
         if (calls.FirstOrDefault(static r => r.Counterexample is not null) is { } broken)
@@ -325,7 +339,7 @@ public static class Verifier
 
     private static OverflowVerdict Overflow(ObligationResult result) =>
         result.Counterexample is { } broken
-            ? new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, false, "it overflows when run with " + broken.Shown) { Counterexample = broken }
+            ? new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, false, (result.Obligation.Kind == ObligationKind.DivisorNotZero ? "it divides by zero when run with " : "it overflows when run with ") + broken.Shown) { Counterexample = broken }
             : new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, result.Proved, result.Reason);
 
     public static string Where(CoreProgram program, TextSpan span)

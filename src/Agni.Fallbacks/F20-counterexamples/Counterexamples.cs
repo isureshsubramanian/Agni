@@ -14,6 +14,8 @@ public static class Counterexamples
 
     public const string OverflowPhrase = "whole-number overflow";
 
+    public const string DivisionPhrase = "division by zero";
+
     public static async Task<VerificationReport> VerifyAsync(CoreProgram program, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
@@ -171,6 +173,11 @@ internal sealed class Replay
         if (obligation.Kind == ObligationKind.Overflow)
         {
             return stop.EndsWith(at, StringComparison.Ordinal) && string.Equals(StopReason.Key(stop), Counterexamples.OverflowPhrase, StringComparison.Ordinal);
+        }
+
+        if (obligation.Kind == ObligationKind.DivisorNotZero)
+        {
+            return stop.EndsWith(at, StringComparison.Ordinal) && string.Equals(StopReason.Key(stop), Counterexamples.DivisionPhrase, StringComparison.Ordinal);
         }
 
         if (obligation.Check is not { } check)

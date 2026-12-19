@@ -504,6 +504,7 @@ internal sealed partial class CodeGenBody
         CoreOperation.SubtractInt => ILOpCode.Sub,
         CoreOperation.MultiplyInt => ILOpCode.Mul,
         CoreOperation.NegateInt => ILOpCode.Neg,
+        CoreOperation.DivideInt => ILOpCode.Div,
         _ => null,
     };
 

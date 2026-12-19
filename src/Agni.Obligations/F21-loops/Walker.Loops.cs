@@ -78,7 +78,18 @@ internal sealed partial class Walker
     {
         PathState probe = path.Copy();
         int known = probe.Limits.Count;
-        Formula condition = goal(probe);
+        PromiseSite? outer = checking;
+        checking = kind is ObligationKind.InvariantStart or ObligationKind.InvariantKept ? new PromiseSite(kind, helper, span, null) : null;
+        Formula condition;
+        try
+        {
+            condition = goal(probe);
+        }
+        finally
+        {
+            checking = outer;
+        }
+
         string? limit = probe.Limits.Count > known ? probe.Limits[known] : probe.Limits.FirstOrDefault();
         Found.Add(new Obligation(function.Name, kind, helper, null, span, condition, probe.Facts, limit));
     }

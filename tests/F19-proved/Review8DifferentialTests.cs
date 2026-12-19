@@ -17,7 +17,12 @@ internal static partial class Review8DifferentialTests
         + "fn bump(mut k: Int, n: Int)\n    ensures k == n\n{\n    k = n\n}\n\n"
         + "fn ident(x: Int) -> Int\n    ensures result == x\n{\n    return x\n}\n\n"
         + "fn half(x: Int) -> Int {\n    return x / 2\n}\n\n"
-        + "fn twice(g: fn(Int) -> Int, v: Int) -> Int {\n    return g(g(v))\n}\n\n";
+        + "fn twice(g: fn(Int) -> Int, v: Int) -> Int {\n    return g(g(v))\n}\n\n"
+        + "type Small = Int where value >= -1000 and value <= 1000\n\n"
+        + "fn inc(mut k: Int)\n    requires k > -1000000 and k < 1000000\n    ensures k == old(k) + 1\n{\n    k = k + 1\n}\n\n"
+        + "fn pos(x: Int) -> Int\n    requires x >= 0\n    ensures result == x\n{\n    return x\n}\n\n";
+
+    private const string Big = "9_223_372_036_854_774_000";
 
     private static readonly long[] Edges =
     [
@@ -33,7 +38,8 @@ internal static partial class Review8DifferentialTests
         int programs = 60;
         for (int n = 0; n < programs; n++)
         {
-            string source = Helpers + new Generator(random).Function();
+            var generator = new Generator(random);
+            string source = Helpers + generator.Function() + generator.TestBlock();
             CoreProgram program = CoreKit.Lower(source, "diff.agni");
             VerificationReport report = Verifier.Verify(program, cancellationToken);
             var proved = new HashSet<string>(
@@ -43,10 +49,17 @@ internal static partial class Review8DifferentialTests
                 report.Promises.Where(static p => p.Proved).Select(static p => p.Function + "|" + p.Promise.Text),
                 StringComparer.Ordinal);
             provedSites += proved.Count;
+            CoreRunResult test = await CoreInterpreter.RunTestAsync(program, "t", TextWriter.Null, new CoreRunLimits { StepBudget = 20_000 }, cancellationToken).ConfigureAwait(false);
+            CheckStop(test, proved, promises, "test t", source);
             foreach (long a in Edges)
             {
                 foreach (long b in Edges)
                 {
+                    if (generator.SmallB && (b < -1000 || b > 1000))
+                    {
+                        continue;
+                    }
+
                     runs++;
                     CoreRunResult run = await CoreInterpreter.CallAsync(
                         program,
@@ -55,18 +68,7 @@ internal static partial class Review8DifferentialTests
                         TextWriter.Null,
                         new CoreRunLimits { StepBudget = 20_000 },
                         cancellationToken).ConfigureAwait(false);
-                    if (run.Outcome == CoreRunOutcome.Finished || run.StopMessage is not { } message)
-                    {
-                        continue;
-                    }
-
-                    Match overflow = OverflowAt().Match(message);
-                    string where = overflow.Success ? "line " + overflow.Groups[1].Value + ", column " + overflow.Groups[2].Value : string.Empty;
-                    Check.True(!proved.Contains(where), $"f({a}, {b}) stops at a proved-safe operation: {message}\n{source}");
-                    Match broke = BrokePromise().Match(message);
-                    Check.True(
-                        !broke.Success || !promises.Contains(broke.Groups[1].Value + "|" + broke.Groups[2].Value),
-                        $"f({a}, {b}) breaks a proved promise: {message}\n{source}");
+                    CheckStop(run, proved, promises, $"f({a}, {b})", source);
                 }
             }
         }
@@ -74,7 +76,23 @@ internal static partial class Review8DifferentialTests
         Check.True(provedSites >= 50, $"the programs have proved-safe operations to test ({provedSites} in {programs} programs, {runs} runs)");
     }
 
-    [GeneratedRegex(@"whole-number overflow in .* at diff\.agni:(\d+):(\d+)")]
+    private static void CheckStop(CoreRunResult run, HashSet<string> proved, HashSet<string> promises, string what, string source)
+    {
+        if (run.Outcome == CoreRunOutcome.Finished || run.StopMessage is not { } message)
+        {
+            return;
+        }
+
+        Match overflow = OverflowAt().Match(message);
+        string where = overflow.Success ? "line " + overflow.Groups[1].Value + ", column " + overflow.Groups[2].Value : string.Empty;
+        Check.True(!proved.Contains(where), $"{what} stops at a proved-safe operation: {message}\n{source}");
+        Match broke = BrokePromise().Match(message);
+        Check.True(
+            !broke.Success || !promises.Contains(broke.Groups[1].Value + "|" + broke.Groups[2].Value),
+            $"{what} breaks a proved promise: {message}\n{source}");
+    }
+
+    [GeneratedRegex(@"(?:whole-number overflow|division by zero) in .* at diff\.agni:(\d+):(\d+)")]
     private static partial Regex OverflowAt();
 
     [GeneratedRegex(@"stopped the program: (\S+) broke its promise (.*) at diff\.agni")]
@@ -97,9 +115,19 @@ internal static partial class Review8DifferentialTests
             this.random = random;
         }
 
+        public bool SmallB { get; private set; }
+
+        public string TestBlock()
+        {
+            string x = ((string[])["-1", "0", "5"])[random.Next(3)];
+            string k = ((string[])["5", "999_999", "1_000_000"])[random.Next(3)];
+            return $"\ntest \"t\" {{\n    assert pos({x}) == {x}\n    var k = {k}\n    inc(mut k)\n    assert k == {k} + 1\n}}\n";
+        }
+
         public string Function()
         {
-            text.Append("fn f(a: Int, b: Int) -> Int {\n");
+            SmallB = random.Next(2) == 0;
+            text.Append(SmallB ? "fn f(a: Int, b: Small) -> Int {\n" : "fn f(a: Int, b: Int) -> Int {\n");
             int size = random.Next(2, 6);
             for (int i = 0; i < size; i++)
             {
@@ -133,8 +161,44 @@ internal static partial class Review8DifferentialTests
         private void Statement()
         {
             string c = (++counter).ToString(CultureInfo.InvariantCulture);
-            switch (random.Next(7))
+            switch (random.Next(11))
             {
+                case 7:
+                {
+                    string k = "k" + c;
+                    string r = "r" + c;
+                    string sign = random.Next(2) == 0 ? "+" : "-";
+                    string guard = random.Next(4) == 0 ? "true" : $"{k} > -1000 and {k} < 1000";
+                    text.Append($"    var {k}: Int = {Pick()}\n    var {r} = 0\n    if {guard} {{\n        inc(mut {k})\n        inc(mut {k})\n        {r} = {k} {sign} {Big}\n    }}\n");
+                    values.Add(r);
+                    break;
+                }
+
+                case 8:
+                {
+                    string d = "d" + c;
+                    string q = "q" + c;
+                    string guard = ((string[])[$"{d} > 0", $"{d} != 0", $"{d} >= 0", $"{d} < -1"])[random.Next(4)];
+                    string op = random.Next(2) == 0 ? "/" : "%";
+                    text.Append($"    let {d} = {Pick()}\n    var {q} = 0\n    if {guard} {{\n        {q} = {Pick()} {op} {d}\n    }}\n");
+                    values.Add(q);
+                    break;
+                }
+
+                case 9:
+                {
+                    string op = random.Next(2) == 0 ? "/" : "%";
+                    text.Append($"    let {Next()} = {Pick()} {op} {Pick()}\n");
+                    break;
+                }
+
+                case 10:
+                {
+                    string sign = random.Next(2) == 0 ? "+" : "-";
+                    text.Append($"    let {Next()} = {Pick()} {sign} {Big}\n");
+                    break;
+                }
+
                 case 0:
                 {
                     string r = Next();
@@ -182,7 +246,7 @@ internal static partial class Review8DifferentialTests
                 case 5:
                 {
                     string k = "k" + c;
-                    text.Append($"    var {k} = {Pick()}\n    for i{c} in 0..2 {{\n        bump(mut {k}, {Small()})\n    }}\n");
+                    text.Append($"    var {k}: Int = {Pick()}\n    for i{c} in 0..2 {{\n        bump(mut {k}, {Small()})\n    }}\n");
                     values.Add(k);
                     text.Append($"    let {Next()} = {k} + 1\n");
                     break;

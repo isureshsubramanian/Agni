@@ -201,6 +201,7 @@ public static class RangeHints
             functions.Add(new FunctionSummary(function.Name, mayNotFinish, null));
         }
 
-        return new ObligationSet(obligations, functions);
+        List<FunctionSummary> tests = ObligationGenerator.TestCallers(program, facts, obligations);
+        return new ObligationSet(obligations, functions) { Tests = tests };
     }
 }
