@@ -14,7 +14,7 @@
     "src/Agni.Cli/Agni.Cli.csproj": ["F02-tooling"],
     "src/Agni.Cli/Shared": ["F02-tooling"],
     "src/Agni.Emit/Agni.Emit.csproj": ["F08-targets"],
-    "src/Agni.Emit/Shared": ["F08-targets"],
+    "src/Agni.Emit/Shared": ["F08-targets", "F01-functions"],
     "src/Agni.Metadata/Agni.Metadata.csproj": ["F07-foreign"],
     "src/Agni.Metadata/Shared": ["F07-foreign"],
     "src/Agni.Runtime/Agni.Runtime.csproj": ["F06-runtime-checks"],
