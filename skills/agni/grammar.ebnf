@@ -81,7 +81,11 @@
      all requires lines come before all ensures lines; main has no requires line, and a binding
      has no promises.
      The rule of a range type follows the same rules as a promise; in it, value is the value being
-     checked and has the plain type; value is written nowhere else. A range value is used like its plain
+     checked and has the plain type; value is written nowhere else; the type after = may be another
+     range type of the file (both rules must hold, the base rule first), never a circle, and a type line
+     always has where. A rule must not give a value to its own range type, directly or through
+     functions. A number, text or decimal written in the code that breaks the rule is refused before
+     running. A range value is used like its plain
      type; a plain value is given where a range type is wanted (its rule is checked there), except a value
      straight from a foreign call, which goes through Quantity.from(n); a foreign line never gives back a
      range type; Quantity(n) is not written, and from is a range type's only function; a mut argument has
@@ -161,7 +165,7 @@ item          = function | test | foreign | record | choice | range_type ;
 
 (* type Quantity = Int where value >= 1 and value <= 1000 gives a kind of value its rule once.
    Quantity.from(n) gives Ok(n) when n keeps the rule and Err(message) when it does not. *)
-range_type    = [ "pub" ] "type" TYPENAME "=" ( "Int" | "Float" | "Text" | "Byte" ) "where" expr ;
+range_type    = [ "pub" ] "type" TYPENAME "=" ( "Int" | "Float" | "Text" | "Byte" | TYPENAME ) "where" expr ;
 
 function      = [ "pub" ] [ "async" ] "fn" NAME [ type_params ] "(" [ parameters ] ")" [ "->" type ] { promise } block ;
 type_params   = "<" TYPENAME { "," TYPENAME } [ "," ] ">" ;

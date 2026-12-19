@@ -10,14 +10,100 @@ internal sealed partial class FileChecker
     private readonly Dictionary<string, RangeTypeSymbol> _rangeTypes = new(StringComparer.Ordinal);
     private readonly Dictionary<SyntaxNode, RangeTypeSymbol> _rangeChecks = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SyntaxNode, RangeTypeSymbol> _rangeConversions = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SyntaxNode, RangeTypeSymbol> _rangeCheckedAbove = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SyntaxNode, (RangeTypeSymbol Target, object Written)> _writtenValues = new(ReferenceEqualityComparer.Instance);
     private RangeTypeSymbol? _rule;
 
     private void DeclareRangeTypes()
     {
-        foreach (SyntaxNode item in _tree.Root.ChildNodes().Where(n => n.Kind == SyntaxKind.TypeDeclaration))
+        List<SyntaxNode> pending = [.. _tree.Root.ChildNodes().Where(n => n.Kind == SyntaxKind.TypeDeclaration)];
+        bool progress = true;
+        while (pending.Count > 0 && progress)
         {
-            DeclareRangeType(item);
+            progress = false;
+            foreach (SyntaxNode item in pending.ToArray())
+            {
+                if (WaitsForRangeType(item, pending))
+                {
+                    continue;
+                }
+
+                pending.Remove(item);
+                DeclareRangeType(item);
+                progress = true;
+            }
         }
+
+        ReportCircles(pending);
+    }
+
+    private void ReportCircles(List<SyntaxNode> pending)
+    {
+        var byName = new Dictionary<string, SyntaxNode>(StringComparer.Ordinal);
+        foreach (SyntaxNode item in pending)
+        {
+            if (new RangeTypeSyntax(item).Name is { IsMissing: false } name)
+            {
+                byName[TextOf(name)] = item;
+                _unsupportedTypeNames.Add(TextOf(name));
+            }
+        }
+
+        var reported = new HashSet<string>(StringComparer.Ordinal);
+        foreach (SyntaxNode item in pending)
+        {
+            var path = new List<string>();
+            SyntaxNode? current = item;
+            while (current is not null && new RangeTypeSyntax(current).Name is { IsMissing: false } token && !path.Contains(TextOf(token)))
+            {
+                path.Add(TextOf(token));
+                current = new RangeTypeSyntax(current).Base is { } baseNode && new TypeSyntax(baseNode) is { Name.IsMissing: false } written
+                    && byName.TryGetValue(TextOf(written.Name), out SyntaxNode? next) ? next : null;
+            }
+
+            if (current is null || new RangeTypeSyntax(current).Name is not { IsMissing: false } start)
+            {
+                continue;
+            }
+
+            int at = path.IndexOf(TextOf(start));
+            string[] circle = [.. path.Skip(at)];
+            if (!reported.Add(string.Join(">", circle.Order(StringComparer.Ordinal))))
+            {
+                continue;
+            }
+
+            SyntaxNode first = byName[circle[0]];
+            Report(
+                DiagnosticCodes.RangeTypesDependOnEachOther,
+                new RangeTypeSyntax(first).Name!.Span,
+                $"The range types {string.Join(" -> ", circle.Append(circle[0]))} are defined over each other in a circle, so none of them ends in a plain type. Base one of them on Int, Float, Text or Byte.");
+        }
+    }
+
+    private bool WaitsForRangeType(SyntaxNode item, List<SyntaxNode> pending)
+    {
+        if (new RangeTypeSyntax(item).Base is not { } baseNode || new TypeSyntax(baseNode) is { Name.IsMissing: true })
+        {
+            return false;
+        }
+
+        string baseName = TextOf(new TypeSyntax(baseNode).Name);
+        if (RangeBases.Contains(baseName))
+        {
+            return false;
+        }
+
+        foreach (SyntaxNode other in pending)
+        {
+            var view = new RangeTypeSyntax(other);
+            if (view.Where is not null && view.Name is { IsMissing: false } name && string.Equals(TextOf(name), baseName, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void DeclareRangeType(SyntaxNode item)
@@ -42,12 +128,16 @@ internal sealed partial class FileChecker
 
         if (view.Where is null)
         {
-            ReportNotYetSupported(item.Span, "A 'type' line without a 'where' rule (another name for an existing type) is");
+            Report(
+                DiagnosticCodes.RangeTypeWithoutRule,
+                nameToken.Span,
+                $"The type '{name}' has no 'where' rule, so it would only be another name for {_tree.TextOf(baseNode)}, which adds no safety. "
+                + $"Give it a rule, as in 'type {name} = {_tree.TextOf(baseNode)} where value >= 0', or use {_tree.TextOf(baseNode)} itself.");
             _unsupportedTypeNames.Add(name);
             return;
         }
 
-        AgniType? baseType = RangeBase(baseNode);
+        (AgniType? baseType, RangeTypeSymbol? parent) = RangeBase(baseNode);
         if (baseType is null || view.Rule is not { } rule)
         {
             _unsupportedTypeNames.Add(name);
@@ -60,24 +150,35 @@ internal sealed partial class FileChecker
         }
 
         AgniType type = AgniType.ForRange(name, baseType);
-        var symbol = new RangeTypeSymbol(name, type, view.IsPublic, item, nameToken.Span, rule, Formatter.OneLine(_tree, rule));
+        var symbol = new RangeTypeSymbol(name, type, view.IsPublic, item, nameToken.Span, rule, Formatter.OneLine(_tree, rule), parent);
         type.Attach(symbol);
         _symbols[item] = symbol;
         _rangeTypes[name] = symbol;
     }
 
-    private AgniType? RangeBase(SyntaxNode baseNode)
+    private (AgniType? Plain, RangeTypeSymbol? Parent) RangeBase(SyntaxNode baseNode)
     {
         var written = new TypeSyntax(baseNode);
         if (written.Name.IsMissing)
         {
-            return null;
+            return (null, null);
         }
 
         string name = TextOf(written.Name);
-        if (!written.MayBeAbsent && !written.Arguments.Any() && RangeBases.Contains(name))
+        bool plainName = !written.MayBeAbsent && !written.Arguments.Any();
+        if (plainName && RangeBases.Contains(name))
         {
-            return AgniType.FromName(name);
+            return (AgniType.FromName(name), null);
+        }
+
+        if (plainName && _rangeTypes.TryGetValue(name, out RangeTypeSymbol? parent))
+        {
+            return (parent.Base, parent);
+        }
+
+        if (_unsupportedTypeNames.Contains(name))
+        {
+            return (null, null);
         }
 
         bool known = AgniType.FromName(name) is not null
@@ -86,12 +187,12 @@ internal sealed partial class FileChecker
             || DeclaredTypeNames().Contains(name);
         if (known)
         {
-            ReportNotYetSupported(baseNode.Span, $"A range type over {_tree.TextOf(baseNode)} (so far a rule can be given to Int, Float, Text and Byte) is");
-            return null;
+            ReportNotYetSupported(baseNode.Span, $"A range type over {_tree.TextOf(baseNode)} (so far a rule can be given to Int, Float, Text, Byte and another range type) is");
+            return (null, null);
         }
 
         ResolveType(baseNode);
-        return null;
+        return (null, null);
     }
 
     private HashSet<string> DeclaredTypeNames()
@@ -155,6 +256,12 @@ internal sealed partial class FileChecker
             return ExpectType(expected, actual.Plain, value, context);
         }
 
+        RangeTypeSymbol target = expected.Range!;
+        if (actual.Kind == TypeKind.Range && actual.Range!.Descends(target))
+        {
+            return true;
+        }
+
         if (!ExpectType(expected.Base!, actual.Plain, value, context))
         {
             return false;
@@ -162,12 +269,158 @@ internal sealed partial class FileChecker
 
         if (FromOutside(value) is { } foreign)
         {
-            ReportUncheckedConversion(expected.Range!, value, foreign);
+            ReportUncheckedConversion(target, value, foreign);
             return false;
         }
 
-        _rangeChecks[value] = expected.Range!;
+        _rangeChecks[value] = target;
+        if (actual.Kind == TypeKind.Range && target.Descends(actual.Range!))
+        {
+            _rangeCheckedAbove[value] = actual.Range!;
+        }
+        else if (actual.Kind != TypeKind.Range && RuleEvaluator.WrittenValue(value) is { } written)
+        {
+            _writtenValues[value] = (target, written);
+        }
+
         return true;
+    }
+
+    private void ResolveWrittenValues()
+    {
+        var evaluator = new RuleEvaluator(_symbols, _types);
+        foreach ((SyntaxNode node, (RangeTypeSymbol target, object written)) in _writtenValues)
+        {
+            if (target.Base == AgniType.Byte && written is long number && (number < 0 || number > 255))
+            {
+                continue;
+            }
+
+            bool undecided = false;
+            foreach (RangeTypeSymbol range in target.Chain)
+            {
+                bool? holds = evaluator.Holds(range.Rule, range.Value, written);
+                if (holds == false)
+                {
+                    Report(
+                        DiagnosticCodes.WrittenValueBreaksRule,
+                        node.Span,
+                        $"The value {ShownValue(written)} does not fit {range.Name} where {range.RuleText}. "
+                        + $"Write a value that keeps the rule, or use '{range.Name}.{RangeTypeSymbol.ConversionName}(...)', which gives a Result.",
+                        [Related(range.NameSpan, $"the rule of {range.Name} is here")]);
+                    _rangeChecks.Remove(node);
+                    undecided = false;
+                    break;
+                }
+
+                undecided |= holds is null;
+            }
+
+            if (!undecided)
+            {
+                _rangeChecks.Remove(node);
+            }
+        }
+    }
+
+    private static string ShownValue(object written) => written switch
+    {
+        string text => "\"" + text + "\"",
+        double fraction => fraction.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+        long whole => whole.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        _ => written.ToString() ?? string.Empty,
+    };
+
+    private void CheckRangeLoops()
+    {
+        var edges = new Dictionary<object, List<object>>(ReferenceEqualityComparer.Instance);
+        List<object> EdgesOf(object key)
+        {
+            if (edges.TryGetValue(key, out List<object>? known))
+            {
+                return known;
+            }
+
+            var found = new List<object>();
+            edges[key] = found;
+            SyntaxNode? root = key is RangeTypeSymbol range ? range.Rule : (key as FunctionSymbol)?.Declaration;
+            if (root is null)
+            {
+                return found;
+            }
+
+            foreach (SyntaxNode node in root.DescendantNodesAndSelf())
+            {
+                if (_rangeChecks.TryGetValue(node, out RangeTypeSymbol? checkedType))
+                {
+                    found.AddRange(checkedType.Chain);
+                }
+
+                if (_rangeConversions.TryGetValue(node, out RangeTypeSymbol? converted))
+                {
+                    found.AddRange(converted.Chain);
+                }
+
+                if (_symbols.TryGetValue(node, out Symbol? symbol) && symbol is FunctionSymbol { IsBuiltIn: false, Declaration: not null } function)
+                {
+                    found.Add(function);
+                }
+            }
+
+            return found;
+        }
+
+        foreach (RangeTypeSymbol start in _rangeTypes.Values.OrderBy(r => r.Declaration!.Span.Start))
+        {
+            var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            List<object>? path = FindWayBack(start, start, [start], seen, EdgesOf);
+            if (path is null)
+            {
+                continue;
+            }
+
+            Report(
+                DiagnosticCodes.RangeRuleLoops,
+                start.NameSpan,
+                $"Checking a {start.Name} runs its rule, and the rule ends up giving a value to a {start.Name}, which runs the rule again, forever: "
+                + string.Join(" -> ", path.Select(NameOfNode)) + ". "
+                + "Write the rule with plain comparisons, or have the function it calls take the plain type.",
+                [Related(start.Rule.Span, "the rule is here")]);
+        }
+    }
+
+    private static string NameOfNode(object node) => node switch
+    {
+        RangeTypeSymbol range => range.Name,
+        FunctionSymbol function => "'" + function.Name + "'",
+        _ => string.Empty,
+    };
+
+    private static List<object>? FindWayBack(object current, RangeTypeSymbol goal, List<object> path, HashSet<object> seen, Func<object, List<object>> edgesOf)
+    {
+        foreach (object next in edgesOf(current))
+        {
+            if (ReferenceEquals(next, goal))
+            {
+                return [.. path, next];
+            }
+
+            if (!seen.Add(next))
+            {
+                continue;
+            }
+
+            path.Add(next);
+            List<object>? found = FindWayBack(next, goal, path, seen, edgesOf);
+            if (found is not null)
+            {
+                return found;
+            }
+
+            path.RemoveAt(path.Count - 1);
+        }
+
+        return null;
     }
 
     private FunctionSymbol? FromOutside(SyntaxNode value)

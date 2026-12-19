@@ -810,6 +810,36 @@ public static class DiagnosticCodes
         "A range type has exactly one function of its own, the checked conversion 'from': 'Quantity.from(n)' gives "
         + "Ok(n) when n keeps the rule and Err with a message when it does not.");
 
+    public static readonly DiagnosticCodeInfo WrittenValueBreaksRule = new(
+        "AGNI3004",
+        "A written value breaks the rule of a range type",
+        "A value written directly in the code, such as the 0 in 'let q: Quantity = 0', is checked against the rule "
+        + "of the range type before the program runs, and this one does not keep it. Write a value that keeps the "
+        + "rule. Where the value comes from outside or may break the rule, use the checked conversion "
+        + "'Quantity.from(n)', which gives a Result.");
+
+    public static readonly DiagnosticCodeInfo RangeTypeWithoutRule = new(
+        "AGNI3005",
+        "A range type needs a rule",
+        "A 'type' line gives a new type a rule: 'type Quantity = Int where value >= 1'. Without 'where' it would "
+        + "only be a second name for an existing type, which adds no safety, so Agni does not have it. Add a "
+        + "'where' rule, or use the existing type.");
+
+    public static readonly DiagnosticCodeInfo RangeRuleLoops = new(
+        "AGNI3006",
+        "The rule of a range type needs the range type itself",
+        "Every value given to a range type is checked with its rule. This rule calls a function that, directly or "
+        + "through other functions, gives a value to the same range type, so checking the rule would start another "
+        + "check of the rule, forever. Write the rule with plain comparisons, or have the function take the plain "
+        + "type (Int, Float, Text or Byte).");
+
+    public static readonly DiagnosticCodeInfo RangeTypesDependOnEachOther = new(
+        "AGNI3007",
+        "Range types are defined in terms of each other",
+        "A range type can be defined over another range type, as in 'type SmallQty = Quantity where value <= 10', "
+        + "but the chain has to end in Int, Float, Text or Byte. Here the types refer to each other in a circle. "
+        + "Base one of them on a plain type.");
+
     public static readonly DiagnosticCodeInfo PromiseChangedSinceApproval = new(
         "AGNI3040",
         "Promise changed since it was approved",
@@ -989,6 +1019,10 @@ public static class DiagnosticCodes
         ForeignGivesRangeType,
         RangeTypeCalled,
         RangeTypeFunctionUnknown,
+        WrittenValueBreaksRule,
+        RangeTypeWithoutRule,
+        RangeRuleLoops,
+        RangeTypesDependOnEachOther,
         PromiseChangedSinceApproval,
         PromiseNotApproved,
         PromiseRemovedSinceApproval,

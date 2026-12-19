@@ -45,7 +45,7 @@ internal static class RangeStopTests
     private static Task A_field_that_breaks_the_rule_stops_where_the_record_is_made(CancellationToken cancellationToken) =>
         StopsAsync(
             "field",
-            Quantity + "record Line {\n    quantity: Quantity\n}\n\nfn main() {\n    let line = Line(quantity: @0)\n    print(\"never {line}\")\n}\n",
+            Quantity + "record Line {\n    quantity: Quantity\n}\n\nfn main() {\n    let none = 0\n    let line = Line(quantity: @none)\n    print(\"never {line}\")\n}\n",
             string.Empty,
             DoesNotFit("Quantity", Rule),
             cancellationToken);

@@ -634,13 +634,17 @@ fn total_cents(quantity: Quantity, unit_cents: Int) -> Int {
 }
 ```
 
-- The plain type after `=` is `Int`, `Float`, `Text` or `Byte`. The rule after `where` is a
+- The type after `=` is `Int`, `Float`, `Text`, `Byte` or another range type. A `type` line
+  always has a `where` rule: `type Count = Int` is refused (`AGNI3005`). The rule after `where` is a
   `Bool` and follows the promise rules: no side effects, no `result`, no `old(...)`, no `?`.
 - **Inside the program** a plain value is given where a `Quantity` is wanted, and the rule is
   checked right there while the program runs: `let q: Quantity = 5`, `total_cents(12, 250)`,
   `return n * 2` from a function that gives back a `Quantity`, a field, `Some(9)`, a list item,
-  `q += 1`. A value that is already a `Quantity` is never checked again. A value that breaks the
-  rule stops the program, pointing at the value:
+  `q += 1`. A value that is already a `Quantity` is never checked again. A value written
+  directly in the code that breaks the rule (`let q: Quantity = 0`) is refused before the
+  program runs (`AGNI3004`); one that fits needs no check. A rule that cannot be worked out
+  before running (it calls a function with a loop) is checked while the program runs. A value
+  that breaks the rule while running stops the program, pointing at the value:
 
 ```
 Agni stopped the program: a value does not fit Quantity where value >= 1 and value <= 1000 at main.agni:9:23
@@ -656,8 +660,14 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
   (`AGNI3003`).
 - `List<Quantity>` and `List<Int>` are different types; so are `Quantity?` and `Int?`. A `mut`
   argument must have exactly the parameter's type.
-- Not yet: a `type` line without `where`, and a rule over any other type (`Bool`, records,
-  lists, another range type).
+- A range over a range, `type SmallQty = Quantity where value <= 10`, must meet both rules (the
+  base rule is checked first). A `SmallQty` is used where a `Quantity` is wanted with no check; a
+  `Quantity` given where a `SmallQty` is wanted is checked by `SmallQty`'s own rule. The stop
+  message and the `Err` of `SmallQty.from(n)` name the rule that failed. Range types that are
+  defined over each other in a circle are refused (`AGNI3007`).
+- A rule whose check would start the same check again, such as a rule that calls a function
+  which gives a value to the same range type, is refused (`AGNI3006`).
+- Not yet: a rule over any other type (`Bool`, records, lists).
 
 ## Built-in functions
 

@@ -118,12 +118,10 @@ internal static class RangeCheckTests
     private static async Task What_is_not_decided_yet_is_refused_as_not_yet_supported(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Check.Contains("without a 'where' rule", RejectedWith("type Count = Int\n\nfn main() {\n    let c: Count = 3\n    print(\"{c}\")\n}\n", DiagnosticCodes.NotYetSupported).Message);
         Check.Contains("A range type over List<Int>", RejectedWith("type Few = List<Int> where value.length < 3\n", DiagnosticCodes.NotYetSupported).Message);
         Check.Contains("A range type over Bool", RejectedWith("type Yes = Bool where value\n", DiagnosticCodes.NotYetSupported).Message);
-        Check.Contains("A range type over Quantity", RejectedWith(Quantity + "type Small = Quantity where value < 10\n", DiagnosticCodes.NotYetSupported).Message);
+        Check.Contains("A range type over", RejectedWith("record Point {\n    x: Int\n}\n\ntype Right = Point where value.x > 0\n", DiagnosticCodes.NotYetSupported).Message);
         RejectedWith("fn main() {\n    print(\"{value}\")\n}\n", DiagnosticCodes.NotYetSupported);
-        RejectedWith("type Count = Int\n\nfn main() {\n    let c = Count(3)\n    print(\"{c}\")\n}\n", DiagnosticCodes.NotYetSupported);
     }
 
     [Test]

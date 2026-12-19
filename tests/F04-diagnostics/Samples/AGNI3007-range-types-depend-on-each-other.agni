@@ -1,0 +1,6 @@
+type Small = Big where value <= 10
+type Big = Small where value >= 1
+
+fn main() {
+    print("circle")
+}

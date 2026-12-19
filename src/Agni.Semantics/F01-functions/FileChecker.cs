@@ -69,11 +69,13 @@ internal sealed partial class FileChecker
             CheckBody(body, context, parameters);
         }
 
+        ResolveWrittenValues();
+        CheckRangeLoops();
         CheckPromiseEffects();
 
         RenameBySymbol();
         AddLabelRenames();
-        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Bindings = _bindings, DataTypes = [.. _dataTypes.Values], TypeArguments = _typeArguments, RangeTypes = [.. _rangeTypes.Values], RangeChecks = _rangeChecks, RangeConversions = _rangeConversions, Captures = _captures, SnapshotLoops = _snapshotLoops };
+        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Bindings = _bindings, DataTypes = [.. _dataTypes.Values], TypeArguments = _typeArguments, RangeTypes = [.. _rangeTypes.Values.OrderBy(r => r.Declaration!.Span.Start)], RangeChecks = _rangeChecks, RangeCheckedAbove = _rangeCheckedAbove, RangeConversions = _rangeConversions, Captures = _captures, SnapshotLoops = _snapshotLoops };
     }
 
     private void CollectUnsupportedTypeNames()

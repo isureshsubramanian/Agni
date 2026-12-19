@@ -20,11 +20,17 @@ internal sealed partial class FunctionLowerer
             return value;
         }
 
+        _file.RangeCheckedAbove.TryGetValue(node, out RangeTypeSymbol? known);
+        RangeTypeSymbol[] pending = [.. range.Chain.Where(r => known is null || !known.Descends(r))];
         CoreExpression kept = value is CoreConstant ? value : Hold(value, node.Span, into);
-        into.Add(new CoreCheck(CoreCheckKind.RangeRule, new CoreCall(range.Helper, [kept], CoreType.Bool, node.Span), range.RuleText, node.Span)
+        foreach (RangeTypeSymbol step in pending)
         {
-            Promiser = range.Name,
-        });
+            into.Add(new CoreCheck(CoreCheckKind.RangeRule, new CoreCall(step.Helper, [kept], CoreType.Bool, node.Span), step.RuleText, node.Span)
+            {
+                Promiser = step.Name,
+            });
+        }
+
         return kept;
     }
 
@@ -34,11 +40,21 @@ internal sealed partial class FunctionLowerer
         CoreExpression value = LowerValue(argument, into);
         CoreExpression kept = value is CoreConstant ? value : Hold(value, argument.Span, into);
         CoreType result = TypeOf(call);
-        return new CoreChoose(
+        CoreChoose answer = new(
             new CoreCall(range.Helper, [kept], CoreType.Bool, call.Span),
             new CoreConstruct(result, BuiltInTypes.Ok, [kept], call.Span),
             new CoreConstruct(result, BuiltInTypes.Err, [new CoreConstant(CoreType.Text, range.FailureText, call.Span)], call.Span),
             call.Span);
+        for (RangeTypeSymbol? parent = range.Parent; parent is not null; parent = parent.Parent)
+        {
+            answer = new CoreChoose(
+                new CoreCall(parent.Helper, [kept], CoreType.Bool, call.Span),
+                answer,
+                new CoreConstruct(result, BuiltInTypes.Err, [new CoreConstant(CoreType.Text, parent.FailureText, call.Span)], call.Span),
+                call.Span);
+        }
+
+        return answer;
     }
 
     public CoreFunction LowerRuleHelper(RangeTypeSymbol range)
@@ -61,5 +77,5 @@ internal sealed partial class FunctionLowerer
     }
 
     internal static CoreRangeType DescribeRange(RangeTypeSymbol range) =>
-        new(range.Name, CoreLowering.TypeOf(range.Base), range.Helper, range.RuleText, range.IsPublic, range.Declaration!.Span);
+        new(range.Name, CoreLowering.TypeOf(range.Base), range.Helper, range.RuleText, range.IsPublic, range.Declaration!.Span, range.Parent?.Name);
 }

@@ -13,12 +13,12 @@ internal static class RangeCoreTests
     private static async Task A_value_already_of_the_type_is_never_checked_again(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        CoreProgram program = CoreKit.Lower(Quantity + Uses + "fn main() {\n    let q: Quantity = 7\n    print(\"{twice(q)} {cost(q)}\")\n}\n");
+        CoreProgram program = CoreKit.Lower(Quantity + Uses + "fn main() {\n    let n = 7\n    let q: Quantity = n\n    print(\"{twice(q)} {cost(q)}\")\n}\n");
         string twice = CoreKit.Printed(program, "twice");
         Check.True(!twice.Contains("check rangerule", StringComparison.Ordinal), "no rule check where a Quantity is handed on:\n" + twice);
         string main = CoreKit.Printed(program, "main");
-        Check.Equal(1, CountOf(main, "check rangerule"), "only the plain 7 is checked in main:\n" + main);
-        Check.Contains("check rangerule (call Quantity$rule 7)", main);
+        Check.Equal(1, CountOf(main, "check rangerule"), "only the plain n is checked in main:\n" + main);
+        Check.Contains("check rangerule (call Quantity$rule n)", main);
     }
 
     [Test]
