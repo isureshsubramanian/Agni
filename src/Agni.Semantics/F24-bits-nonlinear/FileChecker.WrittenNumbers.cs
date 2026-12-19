@@ -13,7 +13,7 @@ internal sealed partial class FileChecker
 
     private void CheckWrittenNumbers() => CheckWrittenNumbers(_tree.Root);
 
-    private void CheckWrittenNumbers(SyntaxNode node, bool promise = false)
+    private void CheckWrittenNumbers(SyntaxNode node, bool promise = false, bool rule = false)
     {
         switch (node.Kind)
         {
@@ -21,10 +21,14 @@ internal sealed partial class FileChecker
             case SyntaxKind.FunctionDeclaration when new FunctionSyntax(node).IsLemma:
             case SyntaxKind.CallExpression when IsLemmaCall(node):
                 return;
-            case SyntaxKind.Promise or SyntaxKind.LoopPromise or SyntaxKind.TypeDeclaration:
+            case SyntaxKind.Promise or SyntaxKind.LoopPromise:
                 promise = true;
                 break;
-            case SyntaxKind.BinaryExpression when !promise && new BinarySyntax(node).Operator.Kind is TokenKind.LessLess or TokenKind.GreaterGreater:
+            case SyntaxKind.TypeDeclaration:
+                promise = true;
+                rule = true;
+                break;
+            case SyntaxKind.BinaryExpression when (!promise || rule) && new BinarySyntax(node).Operator.Kind is TokenKind.LessLess or TokenKind.GreaterGreater:
                 ReportWrittenShiftCount(new BinarySyntax(node));
                 break;
             case SyntaxKind.BinaryExpression when new BinarySyntax(node).Operator.Kind is TokenKind.Plus or TokenKind.Minus or TokenKind.Star or TokenKind.Slash or TokenKind.Percent:
@@ -39,7 +43,7 @@ internal sealed partial class FileChecker
 
         foreach (SyntaxNode child in node.ChildNodes())
         {
-            CheckWrittenNumbers(child, promise);
+            CheckWrittenNumbers(child, promise, rule);
         }
     }
 
@@ -122,6 +126,11 @@ internal sealed partial class FileChecker
         if (node.Kind == SyntaxKind.UnaryExpression && new UnarySyntax(node) is var unary)
         {
             return unary.Operator.Kind == TokenKind.Minus && RuleEvaluator.WrittenValue(node) is not long && WrittenNumber(unary.Operand) is long.MinValue;
+        }
+
+        if (node.Kind == SyntaxKind.BinaryExpression && new BinarySyntax(node) is { Operator.Kind: TokenKind.LessLess or TokenKind.GreaterGreater } shift)
+        {
+            return WrittenNumber(shift.Right) is long count && count is < 0 or > LastShiftCount;
         }
 
         if (node.Kind != SyntaxKind.BinaryExpression || new BinarySyntax(node) is not { Operator.Kind: TokenKind.Plus or TokenKind.Minus or TokenKind.Star or TokenKind.Slash or TokenKind.Percent } binary)

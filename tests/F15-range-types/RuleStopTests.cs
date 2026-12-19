@@ -125,14 +125,14 @@ internal static class RuleStopTests
     {
         await Task.Yield();
         cancellationToken.ThrowIfCancellationRequested();
-        OnlyError("type Valid = Int where value << -1 == 0\n", DiagnosticCodes.RangeRuleMayStop);
+        OnlyError("type Valid = Int where value << -1 == 0\n", DiagnosticCodes.ShiftCountOutOfRange);
     }
     [Test]
     private static async Task TooLargeShift(CancellationToken cancellationToken)
     {
         await Task.Yield();
         cancellationToken.ThrowIfCancellationRequested();
-        OnlyError("type Valid = Int where value >> 64 == 0\n", DiagnosticCodes.RangeRuleMayStop);
+        OnlyError("type Valid = Int where value >> 64 == 0\n", DiagnosticCodes.ShiftCountOutOfRange);
     }
     [Test]
     private static async Task LateShiftGuard(CancellationToken cancellationToken)

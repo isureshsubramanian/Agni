@@ -208,12 +208,22 @@ internal static class WalkerBitsTests
             ("type Zero = Int where value / (5 - 5) > 0\n", [Agni.Diagnostics.DiagnosticCodes.WrittenDivisionByZero.Code]),
             ("type Half = Int where value >= 0 and value <= 10 and value / (7 - 5) < 6\n", []),
             ("fn f(x: Int) -> Int\n    ensures result >> 70 == 0\n{\n    return x\n}\n", []),
+            ("type S = Int where value >> 70 == 0\n", [Agni.Diagnostics.DiagnosticCodes.ShiftCountOutOfRange.Code]),
+            ("type S = Int where value << -1 == 0 and value >> 64 == 0\n", [Agni.Diagnostics.DiagnosticCodes.ShiftCountOutOfRange.Code, Agni.Diagnostics.DiagnosticCodes.ShiftCountOutOfRange.Code]),
+            ("type S = Int where value << (60 + 10) == 0 and value + 1 > 0\n", [Agni.Diagnostics.DiagnosticCodes.RangeRuleMayStop.Code, Agni.Diagnostics.DiagnosticCodes.ShiftCountOutOfRange.Code]),
+            ("type S = Int where value >= 0 and value <= 10 and value >> (64 - 1) == 0\n", []),
+            ("type Small = Int where value >= 0 and value <= 10\n\ntype Tiny = Small where value <= 5\n\nfn f(x: Small, y: Tiny) -> Int {\n    return x / 0 + y % (2 - 2)\n}\n", [Agni.Diagnostics.DiagnosticCodes.WrittenDivisionByZero.Code, Agni.Diagnostics.DiagnosticCodes.WrittenDivisionByZero.Code]),
+            ("fn f(b: Byte) -> Int {\n    return b / 0\n}\n", [Agni.Diagnostics.DiagnosticCodes.OperatorNotForType.Code]),
             ("fn f(x: Int) -> Int {\n    let k = 70\n    return x >> k\n}\n", []),
         ])
         {
             Check.SameItems(codes, CoreKit.Checked(source, "f24.agni").AllDiagnostics.Where(static d => d.Severity == Agni.Diagnostics.Severity.Error).Select(static d => d.Code), source);
         }
 
+        Agni.Diagnostics.Diagnostic[] mixed = [.. CoreKit.Checked("type S = Int where value << (60 + 10) == 0 and value + 1 > 0\n", "f24.agni").AllDiagnostics];
+        Check.Contains("value >= 0 and value <= 1", mixed.Single(static d => d.Code == Agni.Diagnostics.DiagnosticCodes.RangeRuleMayStop.Code).Message);
+        Check.DoesNotContain("63", mixed.Single(static d => d.Code == Agni.Diagnostics.DiagnosticCodes.RangeRuleMayStop.Code).Message);
+        Check.Contains("shifts by 70 places", mixed.Single(static d => d.Code == Agni.Diagnostics.DiagnosticCodes.ShiftCountOutOfRange.Code).Message);
         Check.Contains(
             "'x % (5 - 5)' divides by '5 - 5', which works out to 0",
             CoreKit.Checked("fn f(x: Int) -> Int {\n    return x % (5 - 5)\n}\n", "f24.agni").AllDiagnostics.Single().Message);
