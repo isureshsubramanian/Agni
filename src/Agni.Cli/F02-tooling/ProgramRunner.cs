@@ -6,14 +6,25 @@ namespace Agni.Cli;
 
 internal static class ProgramRunner
 {
-    public static async Task<int> RunAsync(
+    public static Task<int> RunAsync(
         string dotnet,
         string programPath,
         IReadOnlyList<string> arguments,
         TextWriter output,
         TextWriter error,
+        CancellationToken cancellationToken) =>
+        RunAsync(dotnet, programPath, arguments, new Dictionary<string, string>(StringComparer.Ordinal), output, error, cancellationToken);
+
+    public static async Task<int> RunAsync(
+        string dotnet,
+        string programPath,
+        IReadOnlyList<string> arguments,
+        IReadOnlyDictionary<string, string> environment,
+        TextWriter output,
+        TextWriter error,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(environment);
         var start = new ProcessStartInfo(dotnet)
         {
             RedirectStandardOutput = true,
@@ -29,6 +40,11 @@ internal static class ProgramRunner
         foreach (string argument in arguments)
         {
             start.ArgumentList.Add(argument);
+        }
+
+        foreach (KeyValuePair<string, string> variable in environment)
+        {
+            start.Environment[variable.Key] = variable.Value;
         }
 
         using var process = new Process { StartInfo = start };

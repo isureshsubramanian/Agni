@@ -1,0 +1,351 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Agni.Emit;
+
+namespace Agni.Cli;
+
+internal static class TestCommand
+{
+    public const string TimeLimitVariable = "AGNI_TEST_TIME_LIMIT_SECONDS";
+
+    public static readonly TimeSpan DefaultTimeLimit = TimeSpan.FromMinutes(10);
+
+    public const string Detail =
+        "Runs every test in one .agni file, each in its own compiled run, and reports each one. A word after the file runs only the tests whose name contains it, as in 'agni test math.agni double'. "
+        + "Gives 0 when every test passed or the file has no tests, and 1 when a test failed, the file has mistakes, no test name contains the filter, or the time limit of 10 minutes for the whole run ran out.";
+
+    private const string Indent = "      ";
+
+    public static async Task<int> RunAsync(
+        SingleFileCommands.SourceInput source,
+        CommandLineInput input,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(error);
+        if (input.Options.Count > 0)
+        {
+            return await NotAvailableAsync(input, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        string? filter = input.Operands.Count > 1 ? input.Operands[1] : null;
+        string folder = Path.Combine(Path.GetTempPath(), "agni-test", Guid.NewGuid().ToString("N"));
+        try
+        {
+            TestBuild build = await AgniTestCompiler
+                .CompileAsync(source.Text, source.Path, folder, TargetProfiles.Default, SingleFileCommands.CompileRoot(), cancellationToken)
+                .ConfigureAwait(false);
+            if (build.Refused)
+            {
+                return await ReportNotBuiltAsync(source.Path, filter, build, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (!input.Json)
+            {
+                await SingleFileCommands.WriteDiagnosticsAsync(error, build.Diagnostics, build.Problems, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (build.TestNames.Count == 0)
+            {
+                return await ReportEmptyAsync(source.Path, filter, build, "no-tests", ExitCodes.Success,
+                    $"{source.Path} has no tests, so nothing ran. Write one as 'test \"name\" {{ assert ... }}'.",
+                    input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
+            int[] selected = [.. Enumerable.Range(0, build.TestNames.Count)
+                .Where(i => filter is null || build.TestNames[i].Contains(filter, StringComparison.Ordinal))];
+            if (selected.Length == 0)
+            {
+                string names = string.Join(", ", build.TestNames.Select(static n => $"\"{n}\""));
+                return await ReportEmptyAsync(source.Path, filter, build, "no-match", ExitCodes.Failures,
+                    $"No test name in {source.Path} contains '{filter}', so nothing ran. Its tests are: {names}.",
+                    input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
+            var run = new TestRun(build.Files!.ProgramPath, TimeLimit());
+            var results = new List<TestOutcome>();
+            var watch = Stopwatch.StartNew();
+            foreach (int index in selected)
+            {
+                TestOutcome result = await run.RunOneAsync(index, build.TestNames[index], cancellationToken).ConfigureAwait(false);
+                results.Add(result);
+                if (!input.Json)
+                {
+                    await output.WriteLineAsync(Line(result).AsMemory(), cancellationToken).ConfigureAwait(false);
+                }
+
+                if (result.Kind == OutcomeKind.TimedOut)
+                {
+                    break;
+                }
+            }
+
+            watch.Stop();
+            var summary = new RunSummary(results, selected.Length - results.Count, build.TestNames.Count - selected.Length, watch.Elapsed, run.Limit);
+            int code = summary.AllPassed ? ExitCodes.Success : ExitCodes.Failures;
+            if (input.Json)
+            {
+                await WriteResultJsonAsync(source.Path, filter, build, summary, code, output, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await output.WriteLineAsync(summary.Text(filter).AsMemory(), cancellationToken).ConfigureAwait(false);
+            }
+
+            return code;
+        }
+        finally
+        {
+            SingleFileCommands.TryDelete(folder);
+        }
+    }
+
+    internal static TimeSpan TimeLimit()
+    {
+        string? text = Environment.GetEnvironmentVariable(TimeLimitVariable);
+        return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) && seconds is >= 1 and <= 86_400
+            ? TimeSpan.FromSeconds(seconds)
+            : DefaultTimeLimit;
+    }
+
+    internal static string Describe(TimeSpan limit) =>
+        limit.TotalSeconds % 60 == 0
+            ? Plural((int)limit.TotalMinutes, "minute")
+            : Plural((int)limit.TotalSeconds, "second");
+
+    private static string Plural(int count, string word) =>
+        string.Create(CultureInfo.InvariantCulture, $"{count} {word}{(count == 1 ? string.Empty : "s")}");
+
+    private static string Line(TestOutcome result)
+    {
+        var text = new StringBuilder();
+        string word = result.Kind == OutcomeKind.Passed ? "PASS" : "FAIL";
+        text.Append(CultureInfo.InvariantCulture, $"{word}  {result.Name}  ({result.Duration.TotalMilliseconds:0} ms)");
+        if (result.Kind != OutcomeKind.Passed)
+        {
+            foreach (string line in (result.Output + result.Message).TrimEnd('\n').Split('\n'))
+            {
+                text.AppendLine().Append(Indent).Append(line);
+            }
+        }
+
+        return text.ToString();
+    }
+
+    private static async Task<int> NotAvailableAsync(CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        string options = string.Join(", ", input.Options.Keys.Order(StringComparer.Ordinal));
+        string message = $"'agni test' with {options} is not built yet. Today it runs the tests of one file, as in 'agni test hello.agni'.";
+        if (input.Json)
+        {
+            string json = AgniCommandLine.Json("test", w =>
+            {
+                w.WriteBoolean("ok", false);
+                w.WriteString("status", "not-available");
+                w.WriteString("feature", input.Command!.Feature);
+                w.WriteString("message", message);
+                w.WriteNumber("exitCode", ExitCodes.NotBuiltYet);
+            });
+            await output.WriteLineAsync(json.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await error.WriteLineAsync(message.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        return ExitCodes.NotBuiltYet;
+    }
+
+    private static async Task<int> ReportNotBuiltAsync(
+        string path, string? filter, TestBuild build, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        if (json)
+        {
+            await SingleFileCommands.WriteJsonAsync(output, "test", path, "not-built", ExitCodes.Failures, build.Diagnostics, build.Problems,
+                w => WriteFilter(w, filter), cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await SingleFileCommands.WriteDiagnosticsAsync(error, build.Diagnostics, build.Problems, cancellationToken).ConfigureAwait(false);
+            string summary = SingleFileCommands.Summary(path, build.Diagnostics, build.Problems);
+            await error.WriteLineAsync((summary + " No tests ran.").AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        return ExitCodes.Failures;
+    }
+
+    private static async Task<int> ReportEmptyAsync(
+        string path,
+        string? filter,
+        TestBuild build,
+        string status,
+        int code,
+        string message,
+        bool json,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        if (json)
+        {
+            await SingleFileCommands.WriteJsonAsync(output, "test", path, status, code, build.Diagnostics, build.Problems, w =>
+            {
+                WriteFilter(w, filter);
+                w.WriteString("message", message);
+                WriteCounts(w, 0, 0, 0, 0, build.TestNames.Count, 0);
+                w.WriteStartArray("tests");
+                w.WriteEndArray();
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await (code == ExitCodes.Success ? output : error).WriteLineAsync(message.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        return code;
+    }
+
+    private static async Task WriteResultJsonAsync(
+        string path, string? filter, TestBuild build, RunSummary summary, int code, TextWriter output, CancellationToken cancellationToken)
+    {
+        string status = summary.TimedOut ? "timed-out" : summary.AllPassed ? "passed" : "failed";
+        await SingleFileCommands.WriteJsonAsync(output, "test", path, status, code, build.Diagnostics, build.Problems, w =>
+        {
+            WriteFilter(w, filter);
+            WriteCounts(w, summary.Passed, summary.Failed, summary.Results.Count, summary.NotRun, summary.FilteredOut,
+                (long)summary.Duration.TotalMilliseconds);
+            w.WriteNumber("timeLimitSeconds", (long)summary.Limit.TotalSeconds);
+            w.WriteStartArray("tests");
+            foreach (TestOutcome result in summary.Results)
+            {
+                w.WriteStartObject();
+                w.WriteString("name", result.Name);
+                w.WriteString("outcome", result.Kind switch
+                {
+                    OutcomeKind.Passed => "passed",
+                    OutcomeKind.TimedOut => "timed-out",
+                    _ => "failed",
+                });
+                w.WriteNumber("durationMs", (long)result.Duration.TotalMilliseconds);
+                w.WriteString("output", result.Output);
+                if (result.Kind != OutcomeKind.Passed)
+                {
+                    w.WriteString("message", result.Message.TrimEnd('\n'));
+                }
+
+                w.WriteEndObject();
+            }
+
+            w.WriteEndArray();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void WriteFilter(Utf8JsonWriter w, string? filter)
+    {
+        if (filter is null)
+        {
+            w.WriteNull("filter");
+        }
+        else
+        {
+            w.WriteString("filter", filter);
+        }
+    }
+
+    private static void WriteCounts(Utf8JsonWriter w, int passed, int failed, int total, int notRun, int filteredOut, long durationMs)
+    {
+        w.WriteNumber("passed", passed);
+        w.WriteNumber("failed", failed);
+        w.WriteNumber("total", total);
+        w.WriteNumber("notRun", notRun);
+        w.WriteNumber("filteredOut", filteredOut);
+        w.WriteNumber("durationMs", durationMs);
+    }
+
+    private enum OutcomeKind
+    {
+        Passed,
+        Failed,
+        TimedOut,
+    }
+
+    private sealed record TestOutcome(string Name, OutcomeKind Kind, TimeSpan Duration, string Output, string Message);
+
+    private sealed record RunSummary(IReadOnlyList<TestOutcome> Results, int NotRun, int FilteredOut, TimeSpan Duration, TimeSpan Limit)
+    {
+        public int Passed => Results.Count(static r => r.Kind == OutcomeKind.Passed);
+
+        public int Failed => Results.Count - Passed;
+
+        public bool TimedOut => Results.Any(static r => r.Kind == OutcomeKind.TimedOut);
+
+        public bool AllPassed => Failed == 0 && NotRun == 0;
+
+        public string Text(string? filter)
+        {
+            var text = new StringBuilder();
+            text.Append(CultureInfo.InvariantCulture, $"Result: {Passed} passed, {Failed} failed, {Results.Count} total in {Duration.TotalSeconds:0.0} s");
+            if (NotRun > 0)
+            {
+                text.Append(CultureInfo.InvariantCulture, $"; {NotRun} not run because the time limit ran out");
+            }
+
+            if (FilteredOut > 0)
+            {
+                text.Append(CultureInfo.InvariantCulture, $"; {FilteredOut} left out because the name does not contain '{filter}'");
+            }
+
+            return text.ToString();
+        }
+    }
+
+    private sealed class TestRun(string programPath, TimeSpan limit)
+    {
+        private readonly Stopwatch _clock = Stopwatch.StartNew();
+        private readonly string _dotnet = DotnetHost.Executable(DotnetHost.Root());
+
+        public TimeSpan Limit => limit;
+
+        public async Task<TestOutcome> RunOneAsync(int index, string name, CancellationToken cancellationToken)
+        {
+            using var printed = new StringWriter(CultureInfo.InvariantCulture);
+            using var stopped = new StringWriter(CultureInfo.InvariantCulture);
+            using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            TimeSpan left = limit - _clock.Elapsed;
+            timer.CancelAfter(left > TimeSpan.Zero ? left : TimeSpan.Zero);
+            var environment = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [CodeGenTests.SelectorVariable] = CodeGenTests.SelectorFor(index),
+            };
+            var watch = Stopwatch.StartNew();
+            int code;
+            try
+            {
+                code = await ProgramRunner.RunAsync(_dotnet, programPath, [], environment, printed, stopped, timer.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                string message = $"The time limit of {Describe(limit)} for the whole run ran out while this test was running, so it was stopped and no further tests ran.";
+                return new TestOutcome(name, OutcomeKind.TimedOut, watch.Elapsed, Normalize(printed), message);
+            }
+
+            string error = Normalize(stopped);
+            string output = Normalize(printed);
+            return code switch
+            {
+                0 when error.Length == 0 => new TestOutcome(name, OutcomeKind.Passed, watch.Elapsed, output, string.Empty),
+                Agni.Runtime.ProgramStop.ExitCode => new TestOutcome(name, OutcomeKind.Failed, watch.Elapsed, output, error),
+                _ => new TestOutcome(name, OutcomeKind.Failed, watch.Elapsed, output,
+                    string.Create(CultureInfo.InvariantCulture, $"The test ended unexpectedly with exit code {code}.\n") + error),
+            };
+        }
+
+        private static string Normalize(StringWriter writer) => writer.ToString().ReplaceLineEndings("\n");
+    }
+}

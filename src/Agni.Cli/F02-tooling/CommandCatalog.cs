@@ -33,7 +33,7 @@ public static class CommandCatalog
                 new("--changed", null, "run only the tests the uncommitted changes can affect"),
                 new("--generated", null, "run the generated tests"),
             ],
-            "[name filter]"),
+            "<file.agni> [name filter]"),
         new("fmt", "format source files", "F02",
             [new("--check", null, "change nothing; fail when a file is not in the standard layout")], "[path]"),
         new("check", "check the code and its promises", "F19", [], "[path]"),

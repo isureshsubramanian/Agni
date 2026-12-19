@@ -1,0 +1,23 @@
+// Three tests beside the code; the second one fails on purpose.
+// main is not run by 'agni test'.
+
+fn double(n: Int) -> Int {
+    return n * 2
+}
+
+fn main() {
+    print("main ran")
+}
+
+test "doubles two" {
+    assert double(2) == 4
+}
+
+test "doubles three wrongly" {
+    print("checking three")
+    assert double(3) == 7
+}
+
+test "doubles zero" {
+    assert double(0) == 0
+}

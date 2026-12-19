@@ -17,7 +17,7 @@ internal static class SingleFileCommands
 
     public const string CheckOption = "--check";
 
-    public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt";
+    public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt" or "test";
 
     public static string? Detail(string name) => name switch
     {
@@ -25,6 +25,7 @@ internal static class SingleFileCommands
         "build" => "Writes name.dll, name.pdb, name.runtimeconfig.json and Agni.Runtime.dll into a bin folder next to the file. Nothing is written when the file has errors.",
         "run" => "Builds into a temporary folder and runs the program. Nothing may follow the file name, because Agni programs cannot read extra words yet. The exit code is the program's own: 0, the number main gives back, or 70 when Agni stopped the program. Ctrl+C gives 130.",
         "fmt" => "Rewrites the file in the one standard layout. A file with syntax errors is left as it is. With --check nothing is changed: it gives 0 when the file is already in the standard layout and 1 when it is not.",
+        "test" => TestCommand.Detail,
         _ => null,
     };
 
@@ -40,7 +41,12 @@ internal static class SingleFileCommands
         }
 
         string path = operands[0];
-        if (operands.Count > 1)
+        if (command == "test" && operands.Count > 2)
+        {
+            string extra = string.Join(' ', operands.Skip(1).Select(word => $"'{word}'"));
+            problems.Add($"'agni test' takes one .agni file and at most one name filter, but {extra} came after '{path}'.");
+        }
+        else if (command != "test" && operands.Count > 1)
         {
             string extra = string.Join(' ', operands.Skip(1).Select(word => $"'{word}'"));
             string reason = command == "run" ? " " + ExtraWordsRefused : string.Empty;
@@ -92,6 +98,7 @@ internal static class SingleFileCommands
             "check" => await CheckAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             "build" => await BuildAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             "run" => await RunAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
+            "test" => await TestCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
             _ when input.Options.ContainsKey(CheckOption) => await FormatCheckAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             _ => await FormatAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
         };
@@ -246,14 +253,15 @@ internal static class SingleFileCommands
         return code;
     }
 
-    private static async Task<CompileResult> CompileAsync(SourceInput source, string folder, CancellationToken cancellationToken)
+    internal static string CompileRoot()
     {
         string root = DotnetHost.Root() ?? string.Empty;
-        if (root.Length == 0)
-        {
-            root = Path.GetPathRoot(Environment.CurrentDirectory) ?? ".";
-        }
+        return root.Length == 0 ? Path.GetPathRoot(Environment.CurrentDirectory) ?? "." : root;
+    }
 
+    private static async Task<CompileResult> CompileAsync(SourceInput source, string folder, CancellationToken cancellationToken)
+    {
+        string root = CompileRoot();
         return await AgniCompiler.CompileAsync(source.Text, source.Path, folder, TargetProfiles.Default, root, cancellationToken).ConfigureAwait(false);
     }
 
@@ -281,10 +289,10 @@ internal static class SingleFileCommands
         return ExitCodes.Failures;
     }
 
-    private static bool HasErrors(IReadOnlyList<Diagnostic> diagnostics, IReadOnlyList<string> problems) =>
+    internal static bool HasErrors(IReadOnlyList<Diagnostic> diagnostics, IReadOnlyList<string> problems) =>
         problems.Count > 0 || diagnostics.Any(d => d.Severity == Severity.Error);
 
-    private static string Summary(string path, IReadOnlyList<Diagnostic> diagnostics, IReadOnlyList<string> problems)
+    internal static string Summary(string path, IReadOnlyList<Diagnostic> diagnostics, IReadOnlyList<string> problems)
     {
         int errors = diagnostics.Count(d => d.Severity == Severity.Error) + problems.Count;
         int warnings = diagnostics.Count(d => d.Severity == Severity.Warning);
@@ -303,7 +311,7 @@ internal static class SingleFileCommands
         return $"{path}: {errorText}{warningText}.";
     }
 
-    private static async Task WriteDiagnosticsAsync(
+    internal static async Task WriteDiagnosticsAsync(
         TextWriter writer,
         IReadOnlyList<Diagnostic> diagnostics,
         IReadOnlyList<string> problems,
@@ -320,7 +328,7 @@ internal static class SingleFileCommands
         }
     }
 
-    private static async Task WriteJsonAsync(
+    internal static async Task WriteJsonAsync(
         TextWriter output,
         string command,
         string path,
@@ -381,7 +389,7 @@ internal static class SingleFileCommands
         await output.WriteLineAsync(json.AsMemory(), cancellationToken).ConfigureAwait(false);
     }
 
-    private static void TryDelete(string folder)
+    internal static void TryDelete(string folder)
     {
         try
         {
@@ -396,7 +404,7 @@ internal static class SingleFileCommands
         }
     }
 
-    private sealed class SourceInput
+    internal sealed class SourceInput
     {
         public SourceInput(string path, byte[] bytes)
         {
