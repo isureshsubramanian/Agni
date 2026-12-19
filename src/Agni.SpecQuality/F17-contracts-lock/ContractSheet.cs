@@ -44,6 +44,8 @@ public sealed record SheetPromise(string Kind, string Text, Verdict Verdict, str
     public bool AcceptedLower { get; init; }
 
     public string? Broken { get; init; }
+
+    public int? Bound { get; init; }
 }
 
 public sealed record SheetFunction(

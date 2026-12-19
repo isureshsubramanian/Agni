@@ -23,7 +23,9 @@ internal sealed partial class Walker
             end = AsTerm(Read(counter.End, null, path), path);
         }
 
+        CheckHintsAtEntry(loop, path);
         Havoc(loop, path);
+        AssumeHints(loop, path);
         if (loop.Counter is { } counted && start is not null && end is not null)
         {
             Term now = AsTerm(Read(counted.Counter, null, path), path);
@@ -42,6 +44,7 @@ internal sealed partial class Walker
 
     private void BackEdge(BackEdgeFrame back, PathState path)
     {
+        CheckHintsKept(back.Loop, path);
         foreach (CoreLoopPromise invariant in back.Loop.Promises.Where(static p => p.IsInvariant))
         {
             Prove(ObligationKind.InvariantKept, invariant.Helper, invariant.Span, path, probe => Holds(invariant, probe));

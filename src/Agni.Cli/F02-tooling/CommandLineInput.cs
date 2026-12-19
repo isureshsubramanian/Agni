@@ -70,9 +70,9 @@ public sealed record CommandLineInput(
                 {
                     string value = args[++i];
                     if (arg == "--bounded"
-                        && !(int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n >= 1))
+                        && !(int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n >= 1 && n <= Agni.Obligations.BoundedVerifier.LargestBound))
                     {
-                        problems.Add("--bounded needs a whole number of at least 1, for example --bounded 8.");
+                        problems.Add($"--bounded needs a whole number from 1 to 1,000, for example --bounded 8, but '{value}' was given.");
                     }
                     else if (arg == TestCommand.TimeLimitOption && !TestCommand.TryParseTimeLimit(value, out _))
                     {

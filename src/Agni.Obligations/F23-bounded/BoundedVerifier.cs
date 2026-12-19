@@ -1,0 +1,232 @@
+using System.Globalization;
+using Agni.Core;
+using Agni.Kernel;
+
+namespace Agni.Obligations;
+
+public sealed record BoundedFunction(string Name, bool LoopsCut, bool RecursionCut)
+{
+    public bool Complete => !LoopsCut && !RecursionCut;
+}
+
+public sealed record BoundedRun(VerificationReport Report, IReadOnlyDictionary<string, BoundedFunction> Functions, int Bound);
+
+public static class BoundedVerifier
+{
+    public const int LargestBound = 1000;
+
+    public const int MostReachChecks = 20;
+
+    public const long MostFacts = 100_000;
+
+    public const long MostFactText = 4_000_000;
+
+    public const string TooMuchToProve = "following its loops and recursive calls that many times gives the prover more to check than its budget for one function; a smaller bound may work";
+
+    public static BoundedRun Verify(CoreProgram program, int bound, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentOutOfRangeException.ThrowIfLessThan(bound, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(bound, LargestBound);
+        var facts = new ProgramFacts(program);
+        var obligations = new List<Obligation>();
+        var summaries = new List<FunctionSummary>();
+        var cutoffs = new List<(string Function, Obligation Cutoff)>();
+        var tallies = new Dictionary<string, BoundedTally>(StringComparer.Ordinal);
+        foreach (CoreFunction function in program.Functions)
+        {
+            if (CoreWalk.IsPromiseHelper(function.Name) || CoreDataNames.IsHelper(function.Name))
+            {
+                continue;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var tally = new BoundedTally();
+            var walker = new Walker(program, facts, function) { Mode = new WalkMode { Bound = bound, Tally = tally } };
+            if (!walker.Walk())
+            {
+                summaries.Add(new FunctionSummary(function.Name, null, Limits.TooManyPaths));
+                continue;
+            }
+
+            List<Obligation> all = [.. walker.Found, .. walker.Cutoffs];
+            if (all.Sum(static o => (long)o.Assumptions.Count) > MostFacts
+                || all.Sum(static o => o.Goal.Text.Length + o.Assumptions.Sum(static a => (long)a.Text.Length)) > MostFactText)
+            {
+                summaries.Add(new FunctionSummary(function.Name, null, TooMuchToProve));
+                continue;
+            }
+
+            obligations.AddRange(walker.Found.Select(o => o with { Inputs = walker.Inputs }));
+            cutoffs.AddRange(walker.Cutoffs.Select(c => (function.Name, c)));
+            tallies[function.Name] = tally;
+            summaries.Add(new FunctionSummary(function.Name, null, null));
+        }
+
+        VerificationReport report = Verifier.ProveAll(program, new ObligationSet(obligations, summaries), ProofKernel.DefaultStepBudget, cancellationToken);
+        var loopsLeft = new HashSet<string>(StringComparer.Ordinal);
+        var tried = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach ((string name, Obligation cutoff) in cutoffs)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (loopsLeft.Contains(name))
+            {
+                continue;
+            }
+
+            string key = cutoff.Goal.Text + "\n" + string.Join("\n", cutoff.Assumptions.Select(static a => a.Text));
+            if (!tried.TryGetValue(key, out bool ends))
+            {
+                ends = Verifier.Prove(cutoff, ProofKernel.DefaultStepBudget).Proved;
+                tried.Add(key, ends);
+            }
+
+            if (!ends)
+            {
+                loopsLeft.Add(name);
+            }
+        }
+
+        var functions = new Dictionary<string, BoundedFunction>(StringComparer.Ordinal);
+        foreach ((string name, BoundedTally tally) in tallies)
+        {
+            functions[name] = new BoundedFunction(name, loopsLeft.Contains(name) || tally.LoopCut, tally.RecursionCut);
+        }
+
+        return new BoundedRun(report, functions, bound);
+    }
+
+    public static VerificationReport Merge(CoreProgram program, VerificationReport plain, BoundedRun bounded)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(plain);
+        ArgumentNullException.ThrowIfNull(bounded);
+        var promises = new List<PromiseVerdict>();
+        foreach (PromiseVerdict before in plain.Promises)
+        {
+            PromiseVerdict? found = bounded.Report.Promises.FirstOrDefault(p => string.Equals(p.Function, before.Function, StringComparison.Ordinal)
+                && p.Promise.Span == before.Promise.Span);
+            if (before.Proved || before.IsBroken || found is null)
+            {
+                promises.Add(before);
+                continue;
+            }
+
+            if (found.IsBroken)
+            {
+                promises.Add(found with { Reason = found.Reason + Within(bounded.Bound) });
+                continue;
+            }
+
+            List<ObligationResult> mine = [.. bounded.Report.Results.Where(r => string.Equals(r.Obligation.Helper, found.Promise.Helper, StringComparison.Ordinal)
+                && (found.Promise.Kind == CorePromiseKind.Ensures
+                    ? r.Obligation.Kind == ObligationKind.Ensures && string.Equals(r.Obligation.Function, found.Function, StringComparison.Ordinal)
+                    : r.Obligation.Kind == ObligationKind.Requires))];
+            bool allProved = mine.Count > 0 && mine.All(static r => r.Proved);
+            if (!found.Proved && (!allProved || Untried(found.Reason) || string.Equals(found.Reason, Limits.UncheckedCaller, StringComparison.Ordinal)
+                || string.Equals(found.Reason, Limits.NoCaller, StringComparison.Ordinal)))
+            {
+                promises.Add(Untried(found.Reason) ? before with { Reason = before.Reason + WithBound(bounded.Bound, found.Reason) } : before);
+                continue;
+            }
+
+            string? cut = Judged(mine.Select(static r => r.Obligation.Function), bounded);
+            if (found.Proved && cut is null)
+            {
+                promises.Add(found with { Reason = Verifier.ProvedReason });
+                continue;
+            }
+
+            string reason = (cut ?? Reason(bounded.Bound, loops: true, recursion: false)) + (found.Proved ? string.Empty : "; " + found.Reason);
+            promises.Add(Reachable(mine) ? before with { Bound = bounded.Bound, Reason = reason } : before with { Reason = before.Reason + Unreached(bounded.Bound) });
+        }
+
+        var overflows = new List<OverflowVerdict>();
+        foreach (OverflowVerdict before in plain.Overflows)
+        {
+            OverflowVerdict? found = bounded.Report.Overflows.FirstOrDefault(o => ReferenceEquals(o.Operation, before.Operation));
+            if (before.Proved || before.IsBroken || found is null)
+            {
+                overflows.Add(before);
+            }
+            else if (found.IsBroken)
+            {
+                overflows.Add(found with { Reason = found.Reason + Within(bounded.Bound) });
+            }
+            else if (!found.Proved)
+            {
+                overflows.Add(Untried(found.Reason) ? before with { Reason = before.Reason + WithBound(bounded.Bound, found.Reason) } : before);
+            }
+            else
+            {
+                List<ObligationResult> mine = [.. bounded.Report.Results.Where(r => ReferenceEquals(r.Obligation.Operation, found.Operation))];
+                overflows.Add(Judged([found.Function], bounded) is not { } reason
+                    ? found with { Reason = Verifier.ProvedReason }
+                    : Reachable(mine) ? before with { Bound = bounded.Bound, Reason = reason }
+                    : before with { Reason = before.Reason + Unreached(bounded.Bound) });
+            }
+        }
+
+        List<ObligationResult> results = [.. plain.Results, .. bounded.Report.Results.Where(static r => r.Counterexample is not null)];
+        return new VerificationReport(promises, overflows, results) { Functions = plain.Functions, Loops = plain.Loops };
+    }
+
+    private static bool Untried(string reason) =>
+        string.Equals(reason, TooMuchToProve, StringComparison.Ordinal) || string.Equals(reason, Limits.TooManyPaths, StringComparison.Ordinal)
+        || string.Equals(reason, Verifier.FileBudgetUsed, StringComparison.Ordinal);
+
+    private static string WithBound(int bound, string reason) =>
+        "; with --bounded " + bound.ToString(CultureInfo.InvariantCulture) + ": " + reason;
+
+    private static bool Reachable(List<ObligationResult> results)
+    {
+        foreach (ObligationResult result in results.Take(MostReachChecks))
+        {
+            if (!Verifier.Prove(result.Obligation with { Goal = Prover.Formula.False }, ProofKernel.DefaultStepBudget).Proved)
+            {
+                return true;
+            }
+        }
+
+        return results.Count > MostReachChecks;
+    }
+
+    private static string Unreached(int bound) =>
+        "; following loops up to " + bound.ToString(CultureInfo.InvariantCulture) + " times and recursive calls up to "
+        + bound.ToString(CultureInfo.InvariantCulture) + " deep reached it with no input at all, so the bound says nothing about it; a larger bound may";
+
+    private static string Within(int bound) =>
+        " (found while following loops and recursive calls up to " + bound.ToString(CultureInfo.InvariantCulture) + " times)";
+
+    private static string? Judged(IEnumerable<string> owners, BoundedRun bounded)
+    {
+        bool loops = false;
+        bool recursion = false;
+        foreach (string owner in owners.Distinct(StringComparer.Ordinal))
+        {
+            if (!bounded.Functions.TryGetValue(owner, out BoundedFunction? function))
+            {
+                loops = true;
+                recursion = true;
+                continue;
+            }
+
+            loops |= function.LoopsCut;
+            recursion |= function.RecursionCut;
+        }
+
+        return loops || recursion ? Reason(bounded.Bound, loops, recursion) : null;
+    }
+
+    public static string Reason(int bound, bool loops, bool recursion)
+    {
+        string n = bound.ToString(CultureInfo.InvariantCulture);
+        string what = (loops, recursion) switch
+        {
+            (true, true) => "each loop runs at most " + n + " times and recursive calls nest at most " + n + " deep",
+            (false, true) => "recursive calls nest at most " + n + " deep",
+            _ => "each loop runs at most " + n + " times",
+        };
+        return "no input breaks it while " + what + "; beyond that bound it is not proved, and it is still checked when the program runs";
+    }
+}

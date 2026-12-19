@@ -147,10 +147,10 @@ internal static class CliCheckBuildTests
         [
             ["new", "shop"],
             ["test"],
-            ["verify", "cli-hello.agni", "--bounded", "3"],
             ["contracts"],
             ["build"],
             ["fmt", "."],
+            ["verify", "--bounded", "8"],
         ];
         foreach (string[] line in lines)
         {

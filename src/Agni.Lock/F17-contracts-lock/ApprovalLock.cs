@@ -142,7 +142,7 @@ public static class ApprovalLock
             {
                 BaselinePromise? match = before?.Promises.FirstOrDefault(b => string.Equals(b.Kind, promise.Kind, StringComparison.Ordinal)
                     && string.Equals(b.Text, promise.Text, StringComparison.Ordinal));
-                bool lower = match is not null && (promise.Verdict < match.Verdict || (match.AcceptedLower && promise.Verdict <= match.Verdict));
+                bool lower = match is not null && (BoundedVerdicts.IsLower(promise.Verdict, promise.Bound, match.Verdict, match.Bound) || (match.AcceptedLower && promise.Verdict <= match.Verdict));
                 promises.Add(lower ? promise with { AcceptedLower = true } : promise);
             }
 
@@ -172,12 +172,12 @@ public static class ApprovalLock
 
             BaselinePromise match = unmatched[index];
             unmatched.RemoveAt(index);
-            if (promise.Verdict < match.Verdict)
+            if (BoundedVerdicts.IsLower(promise.Verdict, promise.Bound, match.Verdict, match.Bound))
             {
                 diagnostics.Add(new Diagnostic(
                     DiagnosticCodes.VerdictLowered.Code,
                     Severity.Error,
-                    $"The promise '{promise.Text}' of {function.Name} is now {Verdicts.Name(promise.Verdict)}, but a person approved it as {Verdicts.Name(match.Verdict)}. Only a person may accept a lower verdict.",
+                    $"The promise '{promise.Text}' of {function.Name} is now {BoundedVerdicts.Name(promise.Verdict, promise.Bound)}, but a person approved it as {BoundedVerdicts.Name(match.Verdict, match.Bound)}. Only a person may accept a lower verdict.",
                     new SourceLocation(file, promise.Span)));
             }
         }

@@ -6,6 +6,8 @@ namespace Agni.Lock;
 public sealed record BaselinePromise(string Kind, string Text, Verdict Verdict)
 {
     public bool AcceptedLower { get; init; }
+
+    public int? Bound { get; init; }
 }
 
 public sealed record BaselineFunction(string Name, IReadOnlyList<BaselinePromise> Promises)
@@ -175,7 +177,9 @@ public sealed record Baseline(
                 }
 
                 bool acceptedLower = promise.TryGetProperty("acceptedLower", out JsonElement flag) && flag.ValueKind == JsonValueKind.True;
-                promises.Add(new BaselinePromise(kind, text, verdict) { AcceptedLower = acceptedLower });
+                int? bound = verdict == Verdict.Bounded && promise.TryGetProperty("bound", out JsonElement limit) && limit.ValueKind == JsonValueKind.Number
+                    && limit.TryGetInt32(out int n) && n >= 1 ? n : null;
+                promises.Add(new BaselinePromise(kind, text, verdict) { AcceptedLower = acceptedLower, Bound = bound });
             }
 
             functions.Add(new BaselineFunction(name, promises) { Header = header });

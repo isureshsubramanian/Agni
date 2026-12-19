@@ -55,7 +55,7 @@ internal static class VerifyCliTests
         Check.Equal(1, result.ExitCode, "exit code");
         Check.Contains("Promises are proved once the file has no errors.", result.Error);
         ProcessResult bounded = await kit.AgniAsync(cancellationToken, "verify", "bad.agni", "--bounded", "3").ConfigureAwait(false);
-        Check.Equal(3, bounded.ExitCode, "--bounded comes with F23");
+        Check.Equal(1, bounded.ExitCode, "--bounded proves nothing either while the file has errors");
     }
 
     [Test]

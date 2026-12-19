@@ -22,9 +22,9 @@ internal static class NotReplayedTests
     private static async Task A_candidate_inside_a_loop_that_does_not_fail_stays_not_sure(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(
-            "fn count(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n\n{\n    var i = 0\n    while i < n {\n        i += 1\n    }\n    return i\n}\n",
+            "fn count(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n\n{\n    var left = n\n    var i = 0\n    while left > 0 {\n        left -= 1\n        i += 1\n    }\n    return i\n}\n",
             cancellationToken).ConfigureAwait(false);
-        NotSure(report, "count", "ensures result == n", "say what stays true with 'invariant'; the candidate inputs n = 0 were run and it finished without breaking it");
+        NotSure(report, "count", "ensures result == n", "say what stays true with 'invariant'; the candidate inputs n = 1 were run and it finished without breaking it");
     }
 
     [Test]

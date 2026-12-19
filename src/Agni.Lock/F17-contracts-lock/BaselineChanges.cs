@@ -69,9 +69,9 @@ public static class BaselineChanges
 
             BaselinePromise match = unmatched[index];
             unmatched.RemoveAt(index);
-            if (promise.Verdict < match.Verdict)
+            if (BoundedVerdicts.IsLower(promise.Verdict, promise.Bound, match.Verdict, match.Bound))
             {
-                lines.Add($"lower verdict accepted for {function}: {promise.Text} ({Verdicts.Name(match.Verdict)} before, {Verdicts.Name(promise.Verdict)} now)");
+                lines.Add($"lower verdict accepted for {function}: {promise.Text} ({BoundedVerdicts.Name(match.Verdict, match.Bound)} before, {BoundedVerdicts.Name(promise.Verdict, promise.Bound)} now)");
             }
         }
 

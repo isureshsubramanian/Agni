@@ -47,10 +47,9 @@ internal static class NotSureTests
     {
         await Task.Yield();
         VerificationReport report = Verify(
-            "fn count(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n\n{\n    var i = 0\n    while i < n {\n        i += 1\n    }\n    return i\n}\n",
+            "fn count(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n\n{\n    var left = n\n    var i = 0\n    while left > 0 {\n        left -= 1\n        i += 1\n    }\n    return i\n}\n",
             cancellationToken);
         NotSure(report, "count", "ensures result == n", "a loop that has no invariant line");
-        AllOverflowsProved(report, "count");
     }
 
     [Test]

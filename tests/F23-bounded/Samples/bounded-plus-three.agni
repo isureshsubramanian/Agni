@@ -1,0 +1,14 @@
+fn plus_three(x: Int) -> Int
+    requires x >= 0 and x <= 100
+    ensures result == x + 3
+{
+    var t = x
+    for i in 0..3 {
+        t = t + 1
+    }
+    return t
+}
+
+fn main() {
+    print("{plus_three(1)}")
+}

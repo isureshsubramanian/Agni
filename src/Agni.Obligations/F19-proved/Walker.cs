@@ -81,7 +81,7 @@ internal sealed partial class Walker
 
     private readonly CoreFunction function;
 
-    private readonly NameMaker names = new();
+    private NameMaker names = new();
 
     private readonly Dictionary<CoreLoop, HashSet<int>> changedByLoop = new(ReferenceEqualityComparer.Instance);
 
@@ -189,6 +189,9 @@ internal sealed partial class Walker
                 case LoopExitFrame:
                     next = next.Tail;
                     break;
+                case WalkFrame extra:
+                    next = Step(extra, path, next);
+                    break;
                 default:
                     return;
             }
@@ -215,19 +218,17 @@ internal sealed partial class Walker
                 return new Continuation(new SequenceFrame(choice.Then, 0), next);
             }
 
+            case CoreLoop { Quantifier: null } loop when Mode.Bound > 0:
+                return Unroll(loop, next);
             case CoreLoop loop:
                 return EnterLoop(loop, path, next);
             case CoreJump { Kind: CoreJumpKind.Return } jump:
-                if (jump.Value is not null)
-                {
-                    Eval(jump.Value, null, path, promise: false);
-                }
-
+                Returned(jump.Value is null ? null : Eval(jump.Value, null, path, promise: false), path);
                 return null;
             case CoreJump { Kind: CoreJumpKind.Break } jump:
                 return Unwind(next, frame => frame is LoopExitFrame exit && exit.Loop.Id == jump.Loop)?.Tail;
             case CoreJump jump:
-                return Unwind(next, frame => frame is BodyEndFrame end && end.Loop.Id == jump.Loop);
+                return Unwind(next, frame => (frame is BodyEndFrame end && end.Loop.Id == jump.Loop) || (frame is RoundEndFrame round && round.Loop.Id == jump.Loop));
             case CoreCheck { Kind: CoreCheckKind.Invariant }:
                 return next;
             case CoreCheck check:

@@ -19,12 +19,20 @@ public sealed record PromiseVerdict(string Function, CorePromise Promise, bool P
 {
     public Counterexample? Counterexample { get; init; }
 
+    public int? Bound { get; init; }
+
+    public bool IsBounded => Bound is not null && !Proved && Counterexample is null;
+
     public bool IsBroken => Counterexample is not null;
 }
 
 public sealed record OverflowVerdict(string Function, CorePrimitive Operation, bool Proved, string Reason)
 {
     public Counterexample? Counterexample { get; init; }
+
+    public int? Bound { get; init; }
+
+    public bool IsBounded => Bound is not null && !Proved && Counterexample is null;
 
     public bool IsBroken => Counterexample is not null;
 }
@@ -70,7 +78,13 @@ public static class Verifier
     public static VerificationReport Verify(CoreProgram program, int stepBudget, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
-        ObligationSet set = ObligationGenerator.Generate(program);
+        return ProveAll(program, RangeHints.Generate(program, stepBudget, cancellationToken), stepBudget, cancellationToken);
+    }
+
+    public static VerificationReport ProveAll(CoreProgram program, ObligationSet set, int stepBudget, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(set);
         var results = new List<ObligationResult>();
         var cache = new Dictionary<string, ObligationResult>(StringComparer.Ordinal);
         long work = 0;

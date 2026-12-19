@@ -79,7 +79,7 @@ internal static class SingleFileCommands
     {
         ArgumentNullException.ThrowIfNull(input);
         CommandInfo command = input.Command!;
-        if (!IsBuilt(command.Name) || input.Operands.Count == 0 || (command.Name == "verify" && input.Options.ContainsKey("--bounded"))
+        if (!IsBuilt(command.Name) || input.Operands.Count == 0
             || (Directory.Exists(input.Operands[0]) && !input.Operands[0].EndsWith(".agni", StringComparison.Ordinal)))
         {
             return null;

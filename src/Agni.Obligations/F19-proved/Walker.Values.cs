@@ -483,6 +483,7 @@ internal sealed partial class Walker
             checking = outer;
         }
 
+        FollowRecursion(callee, values, result, changes, path);
         if (remember)
         {
             path.Memo = path.Memo.SetItem(key, result);

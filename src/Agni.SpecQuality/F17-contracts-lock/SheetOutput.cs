@@ -26,6 +26,10 @@ public static class SheetOutput
             foreach (SheetPromise promise in function.Promises)
             {
                 text.Append("       ").Append(promise.Text).Append('\n');
+                if (promise.Verdict == Verdict.Bounded && promise.Bound is { } bound)
+                {
+                    text.Append(CultureInfo.InvariantCulture, $"         Bounded: no input breaks it while loops run at most {bound} times and recursive calls nest at most {bound} deep\n");
+                }
                 if (promise.Broken is { } broken)
                 {
                     text.Append("         Broken: fails when run as ").Append(broken).Append('\n');
@@ -78,6 +82,10 @@ public static class SheetOutput
                 writer.WriteString("kind", promise.Kind);
                 writer.WriteString("text", promise.Text);
                 writer.WriteString("verdict", Verdicts.Name(promise.Verdict));
+                if (promise.Verdict == Verdict.Bounded && promise.Bound is { } bound)
+                {
+                    writer.WriteNumber("bound", bound);
+                }
                 writer.WriteString("reading", promise.Reading);
                 if (promise.AcceptedLower)
                 {

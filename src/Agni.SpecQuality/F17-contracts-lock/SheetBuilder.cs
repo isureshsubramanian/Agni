@@ -6,10 +6,11 @@ public static class SheetBuilder
 {
     private static readonly string CommentStart = new('/', 2);
 
-    public static ContractSheet Build(SyntaxTree tree, Func<SyntaxNode, Verdict>? verdictOf = null)
+    public static ContractSheet Build(SyntaxTree tree, Func<SyntaxNode, Verdict>? verdictOf = null, Func<SyntaxNode, int?>? boundOf = null)
     {
         ArgumentNullException.ThrowIfNull(tree);
         Func<SyntaxNode, Verdict> verdict = verdictOf ?? (_ => Verdict.Guarded);
+        Func<SyntaxNode, int?> bound = boundOf ?? (_ => null);
         var functions = new List<SheetFunction>();
         var foreign = new List<SheetForeign>();
         foreach (SyntaxNode item in new FileSyntax(tree.Root).Items)
@@ -17,14 +18,14 @@ public static class SheetBuilder
             switch (item.Kind)
             {
                 case SyntaxKind.FunctionDeclaration:
-                    functions.Add(Function(tree, item, null, verdict));
+                    functions.Add(Function(tree, item, null, verdict, bound));
                     break;
                 case SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration:
                     string owner = tree.TextOf(item.ChildTokens().First(t => t.Kind == TokenKind.TypeName));
                     IEnumerable<SyntaxNode> members = item.ChildNodes().SelectMany(n => n.ChildNodes());
                     foreach (SyntaxNode member in members.Where(n => n.Kind == SyntaxKind.FunctionDeclaration))
                     {
-                        functions.Add(Function(tree, member, owner, verdict));
+                        functions.Add(Function(tree, member, owner, verdict, bound));
                     }
 
                     break;
@@ -45,7 +46,7 @@ public static class SheetBuilder
         return new ContractSheet(tree.File.Path, functions, foreign);
     }
 
-    private static SheetFunction Function(SyntaxTree tree, SyntaxNode node, string? owner, Func<SyntaxNode, Verdict> verdict)
+    private static SheetFunction Function(SyntaxTree tree, SyntaxNode node, string? owner, Func<SyntaxNode, Verdict> verdict, Func<SyntaxNode, int?> bound)
     {
         var function = new FunctionSyntax(node);
         var promises = new List<SheetPromise>();
@@ -62,7 +63,7 @@ public static class SheetBuilder
                 kind + " " + Formatter.OneLine(tree, condition),
                 verdict(promise.Node),
                 PlainReading.Condition(tree, condition),
-                promise.Node.Span));
+                promise.Node.Span) { Bound = bound(promise.Node) });
         }
 
         string name = tree.TextOf(function.Name);

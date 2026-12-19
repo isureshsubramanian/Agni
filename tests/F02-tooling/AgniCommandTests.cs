@@ -235,6 +235,7 @@ internal static class AgniCommandTests
             ["verify", "--bounded"],
             ["verify", "--bounded", "0"],
             ["verify", "--bounded", "many"],
+            ["verify", "--bounded", "1001"],
             ["test", "--feature"],
             ["test", "--feature", "--json"],
         ];

@@ -791,6 +791,7 @@ same program gives the same bytes on Windows, macOS and Linux.
 | `agni test file.agni --time-limit 30s` | changes the time limit for the whole run (`30s`, `5m`, `1h`; 1 second to 24 hours; default 10 minutes) |
 | `agni test file.agni --generated` | makes up inputs for every function with an `ensures` line and hunts for a broken promise (see below) |
 | `agni verify file.agni` | tries to prove every promise, and that no whole-number arithmetic overflows: each is `Proved`, `Broken` (with the inputs that break it) or `not sure` (with the reason) |
+| `agni verify file.agni --bounded 8` | (n from 1 to 1,000) also follows every loop up to 8 times and recursive calls up to 8 deep: a promise true on all those paths is `Bounded 8` (true only for inputs within that bound); a bug on one of them is `Broken` with real inputs |
 | `agni fmt file.agni` | rewrites the file in the standard layout |
 | `agni fmt --check file.agni` | changes nothing; fails when the file is not in the standard layout |
 | `agni build file.agni` | writes the program into a `bin` folder next to the file |
@@ -825,6 +826,11 @@ same program gives the same bytes on Windows, macOS and Linux.
   Agents may use Broken inputs to fix code. Use `--save` only when asked; it confirms inputs
   in compiled tests and saves confirmed failures as tests. `agni check` counts promises on its
   `Promises:` line and the contract sheet shows the breaking inputs under the promise.
+- Loops without written invariants: the prover tries simple range facts by itself (such as
+  `0 <= i` or `i <= n` for a counter) and uses one only after the kernel checked that it holds when
+  the loop starts and stays true each time round. `--bounded n` gives `Bounded` with the bound
+  (`"verdict": "Bounded", "bound": 8` in `--json`); when every loop is shown to stop within n
+  rounds the promise is `Proved` instead. `Bounded` is not `Proved`: your target is always `Proved`.
 - Add `--json` to any command for one machine-readable answer. Its `"status"` tells what happened:
   - `check`: `checked` or `errors`
   - `run`: `ran` (the program's printed lines are in `"output"` and `"error"`), or `not-built`

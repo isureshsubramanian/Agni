@@ -120,9 +120,9 @@ internal static class LoopProvedTests
     {
         await Task.Yield();
         VerificationReport report = LoopKit.Verify(
-            "fn sum(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result >= 0\n{\n    var total = 0\n    for i in 0..n {\n        total += i\n    }\n    return total\n}\n",
+            "fn sum(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result <= 5050\n{\n    var total = 0\n    for i in 0..n {\n        total += i\n    }\n    return total\n}\n",
             cancellationToken);
-        NotSure(report, "sum", "ensures result >= 0", "a loop that has no invariant line");
+        NotSure(report, "sum", "ensures result <= 5050", "a loop that has no invariant line");
     }
 
     [Test(Smoke = true)]
