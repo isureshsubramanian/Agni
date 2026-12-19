@@ -473,6 +473,15 @@ public sealed partial class Parser
             int position = MissingPosition();
             Report(DiagnosticCodes.ExpectedType, new TextSpan(position, 0), $"A type is missing here; found {DescribeCurrent()}.");
             children.Add(SyntaxToken.Missing(TokenKind.TypeName, position));
+            if (Kind == TokenKind.OpenParen)
+            {
+                children.AddRange(TakeBalanced(stopAfterClosing: TokenKind.CloseParen));
+                if (Kind == TokenKind.Question)
+                {
+                    children.Add(Take());
+                }
+            }
+
             return new SyntaxNode(SyntaxKind.TypeReference, children);
         }
 

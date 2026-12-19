@@ -124,7 +124,9 @@ internal sealed partial class FileChecker
             Report(
                 DiagnosticCodes.TypeMismatch,
                 token.Span,
-                $"'None' is an absent value, but {expected} is expected here, and {WithArticle(expected)} is never absent. To let it be absent, give it the type '{expected}?'.");
+                $"'None' is an absent value, but {expected} is expected here, and {WithArticle(expected)} is never absent. " + (expected.Kind == TypeKind.Function
+                    ? "A function value cannot be absent yet."
+                    : $"To let it be absent, give it the type '{expected}?'."));
             return AgniType.Error;
         }
 

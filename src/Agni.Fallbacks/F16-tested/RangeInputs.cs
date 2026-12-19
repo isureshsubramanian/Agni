@@ -1,0 +1,69 @@
+using Agni.Core;
+
+namespace Agni.Fallbacks;
+
+internal static class RangeInputs
+{
+    public static async Task<bool> MeetsAsync(CoreProgram program, CoreFunction function, object[] values, CoreRunLimits limits, CancellationToken cancellationToken)
+    {
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (!await ValueMeetsAsync(program, values[i], function.Parameters[i].RangeType, limits, cancellationToken).ConfigureAwait(false))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static async Task<bool> ValueMeetsAsync(CoreProgram program, object? value, string? rangeName, CoreRunLimits limits, CancellationToken cancellationToken)
+    {
+        while (rangeName is not null)
+        {
+            CoreRangeType range = program.RangeTypes.First(r => string.Equals(r.Name, rangeName, StringComparison.Ordinal));
+            CoreRunResult result = await CoreInterpreter.CallAsync(program, range.Helper, [value!], TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+            if (result.Outcome != CoreRunOutcome.Finished || result.Value is not true)
+            {
+                return false;
+            }
+
+            rangeName = range.Parent;
+        }
+
+        if (value is CoreDataValue data && program.FindDataType(data.Type)?.FindCase(data.Case) is { } made)
+        {
+            for (int i = 0; i < data.Fields.Count; i++)
+            {
+                if (!await ValueMeetsAsync(program, data.Fields[i], made.Fields[i].RangeType, limits, cancellationToken).ConfigureAwait(false))
+                {
+                    return false;
+                }
+            }
+        }
+        else if (value is System.Collections.Immutable.ImmutableList<object?> items)
+        {
+            foreach (object? item in items)
+            {
+                if (!await ValueMeetsAsync(program, item, null, limits, cancellationToken).ConfigureAwait(false))
+                {
+                    return false;
+                }
+            }
+        }
+
+        if (CoreValues.MapEntries(value) is { } entries)
+        {
+            foreach (KeyValuePair<object, object?> entry in entries)
+            {
+                if (!await ValueMeetsAsync(program, entry.Key, null, limits, cancellationToken).ConfigureAwait(false)
+                    || !await ValueMeetsAsync(program, entry.Value, null, limits, cancellationToken).ConfigureAwait(false))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+}

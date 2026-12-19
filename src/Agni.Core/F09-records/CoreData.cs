@@ -2,7 +2,10 @@ using Agni.Diagnostics;
 
 namespace Agni.Core;
 
-public sealed record CoreField(string Name, CoreType Type);
+public sealed record CoreField(string Name, CoreType Type)
+{
+    public string? RangeType { get; init; }
+}
 
 public sealed record CoreCase(string Name, int Index, IReadOnlyList<CoreField> Fields);
 

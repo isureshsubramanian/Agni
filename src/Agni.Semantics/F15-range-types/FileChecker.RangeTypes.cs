@@ -325,8 +325,8 @@ internal sealed partial class FileChecker
 
     private static string ShownValue(object written) => written switch
     {
-        string text => "\"" + text + "\"",
-        double fraction => fraction.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+        string text => Agni.Runtime.DataText.Quote(text),
+        double fraction => Agni.Runtime.AgniText.OfFloat(fraction),
         long whole => whole.ToString(System.Globalization.CultureInfo.InvariantCulture),
         _ => written.ToString() ?? string.Empty,
     };

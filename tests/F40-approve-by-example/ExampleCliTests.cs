@@ -219,9 +219,9 @@ internal static class ExampleCliTests
         await CopySampleAsync(kit, "examples-none.agni", cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", "examples-none.agni", "--examples").ConfigureAwait(false);
         Check.Equal(0, result.ExitCode, "nothing to answer is not a failure");
-        Check.Contains("NO EXAMPLES names: its result holds a list or a map", result.Output);
+        Check.Contains("  ASK         names-2  n = 0 gives []: correct?\n", result.Output);
         Check.Contains("NO EXAMPLES bump: it changes a value it is given", result.Output);
-        Check.Contains("Result: 0 examples, 0 approved, 0 flagged, 0 waiting for an answer; 0 approved examples failing", result.Output);
+        Check.Contains("Result: 3 examples, 0 approved, 0 flagged, 3 waiting for an answer; 0 approved examples failing", result.Output);
     }
 
     [Test]

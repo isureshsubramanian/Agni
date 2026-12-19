@@ -152,7 +152,7 @@ public static class GeneratedTests
             Generated[] inputs;
             try
             {
-                inputs = [.. function.Parameters.Select(p => maker.Make(p.Type, size))];
+                inputs = [.. function.Parameters.Select(p => maker.Make(p.Type, size, p.RangeType))];
             }
             catch (CannotGenerateException cannot)
             {
@@ -160,7 +160,8 @@ public static class GeneratedTests
             }
 
             object[] values = [.. inputs.Select(static i => i.Value!)];
-            if (!await MeetsAsync(program, requires, values, limits, cancellationToken).ConfigureAwait(false))
+            if (!await RangeInputs.MeetsAsync(program, function, values, limits, cancellationToken).ConfigureAwait(false)
+                || !await MeetsAsync(program, requires, values, limits, cancellationToken).ConfigureAwait(false))
             {
                 skipped++;
                 continue;
@@ -216,7 +217,8 @@ public static class GeneratedTests
                     tries++;
                     Generated[] attempt = [.. current.Select((x, i) => i == p ? candidate : x)];
                     object[] values = [.. attempt.Select(static i => i.Value!)];
-                    if (!await MeetsAsync(program, requires, values, limits, cancellationToken).ConfigureAwait(false))
+                    if (!await RangeInputs.MeetsAsync(program, function, values, limits, cancellationToken).ConfigureAwait(false)
+                || !await MeetsAsync(program, requires, values, limits, cancellationToken).ConfigureAwait(false))
                     {
                         steps += 1;
                         continue;

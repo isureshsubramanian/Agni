@@ -51,18 +51,18 @@ public static class CoreBuiltInData
                     OptionType(element).Name,
                     IsChoice: true,
                     IsPublic: true,
-                    [new CoreCase(BuiltInTypes.Some, 0, [new CoreField(BuiltInTypes.ValueField, element)]), new CoreCase(BuiltInTypes.None, 1, [])],
+                    [new CoreCase(BuiltInTypes.Some, 0, [new CoreField(BuiltInTypes.ValueField, element) { RangeType = type.Element!.Range?.Name }]), new CoreCase(BuiltInTypes.None, 1, [])],
                     nowhere)
                 { Origin = CoreDataOrigin.Option, TypeArguments = [element] };
             case TypeKind.Result:
                 CoreType success = CoreLowering.TypeOf(type.Element!);
                 CoreType failure = CoreLowering.TypeOf(type.Failure!);
-                IReadOnlyList<CoreField> kept = success == CoreType.Nothing ? [] : [new CoreField(BuiltInTypes.ValueField, success)];
+                IReadOnlyList<CoreField> kept = success == CoreType.Nothing ? [] : [new CoreField(BuiltInTypes.ValueField, success) { RangeType = type.Element!.Range?.Name }];
                 return new CoreDataType(
                     ResultType(success, failure).Name,
                     IsChoice: true,
                     IsPublic: true,
-                    [new CoreCase(BuiltInTypes.Ok, 0, kept), new CoreCase(BuiltInTypes.Err, 1, [new CoreField(BuiltInTypes.ErrorField, failure)])],
+                    [new CoreCase(BuiltInTypes.Ok, 0, kept), new CoreCase(BuiltInTypes.Err, 1, [new CoreField(BuiltInTypes.ErrorField, failure) { RangeType = type.Failure!.Range?.Name }])],
                     nowhere)
                 { Origin = CoreDataOrigin.Result, TypeArguments = [success, failure] };
             case TypeKind.Record when ReferenceEquals(type, BuiltInTypes.ForeignError):

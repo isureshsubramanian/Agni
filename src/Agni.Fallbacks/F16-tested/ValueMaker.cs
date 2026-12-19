@@ -81,6 +81,48 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
     public Generated Make(CoreType type, int size) => Make(type, size, 0);
 
+    public Generated Make(CoreType type, int size, string? rangeName) => MakeRange(type, size, 0, rangeName);
+
+    private Generated MakeRange(CoreType type, int size, int depth, string? rangeName)
+    {
+        if (rangeName is not null)
+        {
+            size = Math.Max(size, 12);
+        }
+
+        if (rangeName is not null && random.OneIn(2))
+        {
+            CoreRangeType range = program.RangeTypes.First(r => string.Equals(r.Name, rangeName, StringComparison.Ordinal));
+            CoreFunction? helper = program.FindFunction(range.Helper);
+            CoreConstant[] constants = helper is null ? [] : [.. helper.Body.OfType<CoreJump>()
+                .Where(static jump => jump.Value is not null)
+                .SelectMany(static jump => Constants(jump.Value!))
+                .Where(c => c.Type == type)];
+            if (constants.Length > 0)
+            {
+                object value = constants[random.Below(constants.Length)].Value;
+                return value switch
+                {
+                    long number => OfInt(number),
+                    double number => OfFloat(number),
+                    string text => OfText(text),
+                    byte number => OfByte(number),
+                    _ => Make(type, size, depth),
+                };
+            }
+        }
+
+        return Make(type, size, depth);
+    }
+
+    private static IEnumerable<CoreConstant> Constants(CoreExpression expression) => expression switch
+    {
+        CoreConstant constant => [constant],
+        CorePrimitive primitive => primitive.Arguments.SelectMany(Constants),
+        CoreChoose choice => Constants(choice.Condition).Concat(Constants(choice.WhenTrue)).Concat(Constants(choice.WhenFalse)),
+        _ => [],
+    };
+
     private Generated Make(CoreType type, int size, int depth)
     {
         if (depth > DeepestAtAll)
@@ -257,7 +299,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
         }
 
         CoreCase made = cases[random.Below(cases.Count)];
-        Generated[] fields = [.. made.Fields.Select(f => Make(f.Type, size, depth + 1))];
+        Generated[] fields = [.. made.Fields.Select(f => MakeRange(f.Type, size, depth + 1, f.RangeType))];
         return OfData(type, data, made, fields);
     }
 

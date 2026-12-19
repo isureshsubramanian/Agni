@@ -12,7 +12,7 @@ public static partial class CoreLowering
         {
             TextSpan span = data.Declaration?.Span ?? data.NameSpan;
             var cases = data.Cases
-                .Select((c, i) => new CoreCase(c.Name, i, [.. c.Fields.Select(f => new CoreField(f.Name, TypeOf(f.Type)))]))
+                .Select((c, i) => new CoreCase(c.Name, i, [.. c.Fields.Select(f => new CoreField(f.Name, TypeOf(f.Type)) { RangeType = f.Type.Range?.Name })]))
                 .ToList();
             types.Add(new CoreDataType(data.Name, data.IsChoice, data.IsPublic, cases, span));
         }

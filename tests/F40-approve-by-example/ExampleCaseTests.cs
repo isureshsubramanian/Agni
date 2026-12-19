@@ -64,9 +64,9 @@ internal static class ExampleCaseTests
         string text = await File.ReadAllTextAsync(SamplePath("examples-none.agni"), cancellationToken).ConfigureAwait(false);
         IReadOnlyList<ExampleFunction> functions = await ExamplesAsync(text, cancellationToken).ConfigureAwait(false);
         Check.Equal("names,bump", string.Join(",", functions.Select(static f => f.Name)), "only functions with an ensures line");
-        Check.Contains("holds a list or a map", Only(functions, "names").Reason);
+        Check.Equal(3, Only(functions, "names").Cases.Count, "a list result gets cases now that lists compare with ==");
         Check.Contains("changes a value it is given", Only(functions, "bump").Reason);
-        Check.True(functions.All(static f => f.Cases.Count == 0), "no cases");
+        Check.Equal(0, Only(functions, "bump").Cases.Count, "no cases for bump");
     }
 
     [Test]

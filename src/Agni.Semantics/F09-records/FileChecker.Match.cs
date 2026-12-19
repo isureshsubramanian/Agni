@@ -233,13 +233,24 @@ internal sealed partial class FileChecker
             return (Pat.Wild, false);
         }
 
-        if (type != wanted)
+        if (type.Plain != wanted)
         {
             Report(
                 DiagnosticCodes.TypeMismatch,
                 node.Span,
                 $"This pattern is {what}, but the value being matched is {type}.");
             return (Pat.Wild, false);
+        }
+
+        if (type.Range is { } range)
+        {
+            object? written = wanted == AgniType.IntType
+                ? long.Parse(key.AsSpan(2), CultureInfo.InvariantCulture)
+                : wanted == AgniType.Text ? key[2..] : null;
+            if (written is not null)
+            {
+                _writtenValues[node] = (range, written);
+            }
         }
 
         return (Pat.Of(key), true);

@@ -98,7 +98,7 @@ public static class ExampleCases
             Generated[] inputs;
             try
             {
-                inputs = [.. function.Parameters.Select(p => maker.Make(p.Type, size))];
+                inputs = [.. function.Parameters.Select(p => maker.Make(p.Type, size, p.RangeType))];
             }
             catch (CannotGenerateException cannot)
             {
@@ -117,7 +117,8 @@ public static class ExampleCases
             }
 
             object[] values = [.. inputs.Select(static i => i.Value!)];
-            if (!await MeetsAsync(program, requires, values, limits, cancellationToken).ConfigureAwait(false))
+            if (!await RangeInputs.MeetsAsync(program, function, values, limits, cancellationToken).ConfigureAwait(false)
+                || !await MeetsAsync(program, requires, values, limits, cancellationToken).ConfigureAwait(false))
             {
                 continue;
             }
@@ -189,16 +190,9 @@ public static class ExampleCases
     }
 
     private static string? ResultUnsupported(CoreType type, CoreProgram program) =>
-        HoldsCollection(type, program, new HashSet<string>(StringComparer.Ordinal))
-            ? "its result holds a list or a map, and comparing those with == in a saved example is not built yet"
-            : type.IsData && program.FindDataType(type.Name) is { Origin: CoreDataOrigin.ForeignError }
-                ? "a ForeignError comes only from .NET, so it is not shown in examples"
-                : null;
-
-    private static bool HoldsCollection(CoreType type, CoreProgram program, HashSet<string> seen) =>
-        type.IsCollection
-        || (type.IsData && seen.Add(type.Name) && program.FindDataType(type.Name) is { } data
-            && data.Cases.SelectMany(static c => c.Fields).Any(f => HoldsCollection(f.Type, program, seen)));
+        type.IsData && program.FindDataType(type.Name) is { Origin: CoreDataOrigin.ForeignError }
+            ? "a ForeignError comes only from .NET, so it is not shown in examples"
+            : null;
 
     private static async Task<bool> MeetsAsync(CoreProgram program, CoreFunction[] requires, object[] values, CoreRunLimits limits, CancellationToken cancellationToken)
     {
@@ -227,10 +221,28 @@ public static class ExampleCases
             CoreTypeKind.Bool when value is bool flag => AgniText.OfBool(flag),
             CoreTypeKind.Byte when value is byte small => AgniText.OfByte(small),
             CoreTypeKind.Text when value is string text => DataText.Quote(text),
-            CoreTypeKind.List when value is ImmutableList<object?> { Count: > 0 } items => ListSource(items, type.Arguments[0], program),
+            CoreTypeKind.List when value is ImmutableList<object?> items => ListSource(items, type.Arguments[0], program),
+            CoreTypeKind.Map when CoreValues.MapEntries(value) is { } entries => MapSource(entries, type, program),
             CoreTypeKind.Record or CoreTypeKind.Choice when value is CoreDataValue data => DataSource(data, type, program),
             _ => null,
         };
+    }
+
+    private static string? MapSource(IReadOnlyList<KeyValuePair<object, object?>> entries, CoreType type, CoreProgram program)
+    {
+        var parts = new List<string>();
+        foreach (KeyValuePair<object, object?> entry in entries)
+        {
+            if (Source(entry.Key, type.Arguments[0], program) is not { } key
+                || Source(entry.Value, type.Arguments[1], program) is not { } value)
+            {
+                return null;
+            }
+
+            parts.Add(key + ": " + value);
+        }
+
+        return parts.Count == 0 ? "[:]" : "[" + string.Join(", ", parts) + "]";
     }
 
     private static string? ListSource(ImmutableList<object?> items, CoreType item, CoreProgram program)
