@@ -85,7 +85,7 @@ internal sealed partial class Walker
                 if (!list.HasNumbers)
                 {
                     path.Note(ItemsLimit(list.Element));
-                    return Fresh(list.Element, "item", path, 0);
+                    return FreshReal(list.Element, null, "item", path);
                 }
 
                 return new IntSym(At(list.List, Term.Add(list.Start, index.Term)));

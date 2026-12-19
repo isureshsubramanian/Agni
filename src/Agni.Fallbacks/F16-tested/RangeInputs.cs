@@ -32,11 +32,11 @@ internal static class RangeInputs
             rangeName = range.Parent;
         }
 
-        if (value is CoreDataValue data && program.FindDataType(data.Type)?.FindCase(data.Case) is { } made)
+        if (value is CoreDataValue data && program.FindDataType(data.Type) is { } type && type.FindCase(data.Case) is { } made)
         {
             for (int i = 0; i < data.Fields.Count; i++)
             {
-                if (!await ValueMeetsAsync(program, data.Fields[i], ValueMaker.ShapeOf(made.Fields[i]), limits, cancellationToken).ConfigureAwait(false))
+                if (!await ValueMeetsAsync(program, data.Fields[i], ValueMaker.ShapeOf(type, made, i, shape), limits, cancellationToken).ConfigureAwait(false))
                 {
                     return false;
                 }

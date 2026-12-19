@@ -96,12 +96,21 @@ public static class CoreBuiltInData
         var found = new SortedDictionary<string, CoreDataType>(StringComparer.Ordinal);
         foreach (AgniType type in file.TypesInUse())
         {
-            if (Describe(type) is { } data)
+            if (Describe(type) is { } data && !found.TryAdd(data.Name, data) && !SameRanges(found[data.Name], data))
             {
-                found.TryAdd(data.Name, data);
+                found[data.Name] = WithoutRanges(data);
             }
         }
 
         return [.. found.Values];
     }
+
+    private static bool SameRanges(CoreDataType first, CoreDataType second) =>
+        first.Cases.Count == second.Cases.Count
+        && first.Cases.Zip(second.Cases).All(static pair => pair.First.Fields.Count == pair.Second.Fields.Count
+            && pair.First.Fields.Zip(pair.Second.Fields).All(static f => string.Equals(f.First.RangeType, f.Second.RangeType, StringComparison.Ordinal)
+                && Equals(f.First.RangeShape, f.Second.RangeShape)));
+
+    private static CoreDataType WithoutRanges(CoreDataType data) =>
+        data with { Cases = [.. data.Cases.Select(static c => c with { Fields = [.. c.Fields.Select(static f => f with { RangeType = null, RangeShape = null })] })] };
 }

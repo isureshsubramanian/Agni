@@ -88,6 +88,14 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
     internal static CoreRangeShape? ShapeOf(CoreField field) =>
         field.RangeShape ?? (field.RangeType is null ? null : new CoreRangeShape(field.RangeType, []));
 
+    internal static CoreRangeShape? ShapeOf(CoreDataType data, CoreCase made, int field, CoreRangeShape? outer) =>
+        data.Origin switch
+        {
+            CoreDataOrigin.Option when outer is not null => outer.Argument(0),
+            CoreDataOrigin.Result when outer is not null => outer.Argument(made.Index == 0 ? 0 : 1),
+            _ => ShapeOf(made.Fields[field]),
+        };
+
     private Generated MakeRange(CoreType type, int size, int depth, CoreRangeShape? shape)
     {
         string? rangeName = shape?.Range;
@@ -145,7 +153,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
             CoreTypeKind.Text => Text(size),
             CoreTypeKind.List => List(type, size, depth, shape),
             CoreTypeKind.Map => Map(type, size, depth, shape),
-            CoreTypeKind.Record or CoreTypeKind.Choice => Data(type, size, depth),
+            CoreTypeKind.Record or CoreTypeKind.Choice => Data(type, size, depth, shape),
             _ => throw new CannotGenerateException("the type " + type.Name + " is not generated yet"),
         };
     }
@@ -279,7 +287,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
         };
     }
 
-    private Generated Data(CoreType type, int size, int depth)
+    private Generated Data(CoreType type, int size, int depth, CoreRangeShape? shape)
     {
         CoreDataType data = program.FindDataType(type.Name)
             ?? throw new CannotGenerateException("the type " + type.Name + " is not known to the generator");
@@ -305,7 +313,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
         }
 
         CoreCase made = cases[random.Below(cases.Count)];
-        Generated[] fields = [.. made.Fields.Select(f => MakeRange(f.Type, size, depth + 1, ShapeOf(f)))];
+        Generated[] fields = [.. made.Fields.Select((f, i) => MakeRange(f.Type, size, depth + 1, ShapeOf(data, made, i, shape)))];
         return OfData(type, data, made, fields);
     }
 

@@ -72,6 +72,10 @@ internal sealed class Replay
 
     private readonly Dictionary<string, (CoreRunOutcome Outcome, string Stop)> fixedRuns;
 
+    private const int MostRangeDepth = 64;
+
+    private const int MostRangeParents = 32;
+
     private readonly ReplayRuns shared;
 
     private readonly bool runMain;
@@ -198,9 +202,12 @@ internal sealed class Replay
         for (int i = 0; i < obligation.Inputs.Count; i++)
         {
             CoreLocal parameter = obligation.Inputs[i].Parameter;
-            if (parameter.RangeType is { } range && await BreaksRangeAsync(range, values[i], limits, cancellationToken).ConfigureAwait(false) is { } rule)
+            CoreRangeShape? shape = parameter.RangeShape ?? (parameter.RangeType is { } range ? new CoreRangeShape(range, []) : null);
+            string name = Shown(function, parameter);
+            if (await BreaksRangeAsync(values[i], shape, name, 0, limits, cancellationToken).ConfigureAwait(false) is { } broken)
             {
-                return (null, "the candidate input " + Shown(function, parameter) + " = " + made[i].Text + " breaks the rule of " + rule + ", so no caller can pass it and it is not reported as broken");
+                string place = string.Equals(broken.Where, name, StringComparison.Ordinal) ? string.Empty : " in " + broken.Where;
+                return (null, "the candidate input " + name + " = " + made[i].Text + " breaks the rule of " + broken.Rule + place + ", so no caller can pass it and it is not reported as broken");
             }
         }
 
@@ -348,13 +355,71 @@ internal sealed class Replay
         return string.Equals(expected.Trim(), stop, StringComparison.Ordinal);
     }
 
-    private async Task<string?> BreaksRangeAsync(string name, object value, CoreRunLimits limits, CancellationToken cancellationToken)
+    private async Task<(string Rule, string Where)?> BreaksRangeAsync(
+        object? value, CoreRangeShape? shape, string where, int depth, CoreRunLimits limits, CancellationToken cancellationToken)
     {
-        for (CoreRangeType? range = program.RangeTypes.FirstOrDefault(r => string.Equals(r.Name, name, StringComparison.Ordinal));
-            range is not null;
-            range = range.Parent is { } parent ? program.RangeTypes.FirstOrDefault(r => string.Equals(r.Name, parent, StringComparison.Ordinal)) : null)
+        if (depth > MostRangeDepth)
         {
-            CoreRunResult check = await CoreInterpreter.CallAsync(program, range.Helper, [value], TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+
+        if (shape?.Range is { } name && await BreaksRuleAsync(name, value, limits, cancellationToken).ConfigureAwait(false) is { } rule)
+        {
+            return (rule, where);
+        }
+
+        if (value is CoreDataValue data && program.FindDataType(data.Type) is { } type && type.FindCase(data.Case) is { } made)
+        {
+            for (int i = 0; i < data.Fields.Count && i < made.Fields.Count; i++)
+            {
+                CoreField field = made.Fields[i];
+                string inside = !type.IsChoice ? "field " + field.Name + " of " + where
+                    : type.Origin is CoreDataOrigin.Option or CoreDataOrigin.Result ? "the value inside " + made.Name + " of " + where
+                    : "field " + field.Name + " of case " + made.Name + " of " + where;
+                if (await BreaksRangeAsync(data.Fields[i], ValueMaker.ShapeOf(type, made, i, shape), inside, depth + 1, limits, cancellationToken).ConfigureAwait(false) is { } broken)
+                {
+                    return broken;
+                }
+            }
+        }
+        else if (value is System.Collections.Immutable.ImmutableList<object?> items)
+        {
+            foreach (object? item in items)
+            {
+                if (await BreaksRangeAsync(item, shape?.Argument(0), "an item of " + where, depth + 1, limits, cancellationToken).ConfigureAwait(false) is { } broken)
+                {
+                    return broken;
+                }
+            }
+        }
+
+        if (CoreValues.MapEntries(value) is { } entries)
+        {
+            foreach (KeyValuePair<object, object?> entry in entries)
+            {
+                if (await BreaksRangeAsync(entry.Key, shape?.Argument(0), "a key of " + where, depth + 1, limits, cancellationToken).ConfigureAwait(false) is { } key)
+                {
+                    return key;
+                }
+
+                if (await BreaksRangeAsync(entry.Value, shape?.Argument(1), "a value of " + where, depth + 1, limits, cancellationToken).ConfigureAwait(false) is { } kept)
+                {
+                    return kept;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private async Task<string?> BreaksRuleAsync(string name, object? value, CoreRunLimits limits, CancellationToken cancellationToken)
+    {
+        int steps = 0;
+        for (CoreRangeType? range = program.RangeTypes.FirstOrDefault(r => string.Equals(r.Name, name, StringComparison.Ordinal));
+            range is not null && steps < MostRangeParents;
+            range = range.Parent is { } parent ? program.RangeTypes.FirstOrDefault(r => string.Equals(r.Name, parent, StringComparison.Ordinal)) : null, steps++)
+        {
+            CoreRunResult check = await CoreInterpreter.CallAsync(program, range.Helper, [value!], TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
             if (check.Outcome != CoreRunOutcome.Finished || check.Value is not true)
             {
                 return range.Name + " (" + range.Rule + ")";

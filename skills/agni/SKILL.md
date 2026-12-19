@@ -1114,9 +1114,12 @@ arithmetic check is still checked every time the program runs.
   (`requires q >= 0 and q <= 1000 and p >= 0` for `q * p`), the `*` stays `not sure` with "it
   multiplies two values that are both unknown, and known limits on both ... were not enough; other
   proofs about such products need non-linear arithmetic, which comes with F24". Fix it by giving
-  both sides limits (a range type or a `requires`). Products of values read from a list of records
-  (`items[i].quantity * items[i].price_cents`) stay `not sure`, because the fields of list items
-  are not followed yet; a `List<Int>` with `requires forall q in qs: q >= 0 and q <= 1000000` works.
+  both sides limits (a range type or a `requires`). Items read from a list of records keep their
+  fields' range types, so `items[i].quantity * items[i].price_cents` and `item.quantity *
+  item.price_cents` in `for item in items` are Proved the same way. A running sum over such a list
+  needs a bound on the length and an invariant that bounds the sum, e.g. `requires items.length <=
+  1000` with `invariant i >= 0 and i <= items.length` and `invariant sum >= 0 and sum <= i *
+  1_000_000_000_000` (10,000 × 100,000,000 per item). A `List<Int>` with `requires forall q in qs: q >= 0 and q <= 1000000` works too.
   The run-time check of an unproved product stays, so a real overflow still stops the program
   (`whole-number overflow in 5000000000 * 5000000000`). Multiplying by a written number
   (`n * 2`, `1000 * n`) is always fine.

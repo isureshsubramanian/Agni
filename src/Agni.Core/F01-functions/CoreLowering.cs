@@ -62,6 +62,8 @@ public static partial class CoreLowering
         {
             TypeKind.List or TypeKind.Set => [RangeShapeOf(plain.Element!)],
             TypeKind.Map => [RangeShapeOf(plain.Key!), RangeShapeOf(plain.Element!)],
+            TypeKind.Option => [RangeShapeOf(plain.Element!)],
+            TypeKind.Result => [RangeShapeOf(plain.Element!), RangeShapeOf(plain.Failure!)],
             _ => [],
         };
         return range is null && arguments.All(static a => a is null) ? null : new CoreRangeShape(range, arguments);
