@@ -815,6 +815,7 @@ same program gives the same bytes on Windows, macOS and Linux.
 | `agni test file.agni --generated` | makes up inputs for every function with an `ensures` line and hunts for a broken promise (see below) |
 | `agni verify file.agni` | tries to prove every promise, and that no whole-number arithmetic overflows or divides by zero (the arithmetic checks): each is `Proved`, `Broken` (with the inputs that break it) or `not sure` (with the reason) |
 | `agni verify file.agni --bounded 8` | (n from 1 to 1,000) also follows every loop up to 8 times and recursive calls up to 8 deep: a promise true on all those paths is `Bounded 8` (true only for inputs within that bound); a bug on one of them is `Broken` with real inputs |
+| `agni verify file.agni --all-proved` | the same list, but exits 1 unless everything is `Proved`: `not sure`, `no caller yet`, `Bounded` and `Broken` all fail it; works with `--bounded`, `--compiled`, `--save` and `--json` |
 | `agni fmt file.agni` | rewrites the file in the standard layout |
 | `agni fmt --check file.agni` | changes nothing; fails when the file is not in the standard layout |
 | `agni build file.agni` | writes the program into a `bin` folder next to the file |
@@ -848,15 +849,24 @@ same program gives the same bytes on Windows, macOS and Linux.
   no parameters, such as `main`, that breaks a `requires` is `Broken` the same way (`in main fails
   when main() is run`), after Agni ran that function and saw it stop at that call; if the run
   finished, the line stays `not sure` and says `main() was run and it finished without breaking
-  it`. An unproved overflow or divide by zero inside `main` is confirmed the same way: `Broken`
+  it`. An unproved overflow or divide by zero inside any function with no parameters (`main` or
+  another) is confirmed the same way, by running that function once: `Broken`
   (`it overflows when main() is run`) only when the run stops at that very check. Only
-  `agni verify` runs `main` for this; `agni check` and `agni contracts` never do. Fix the code or
+  `agni verify` runs these functions for this; `agni check` and `agni contracts` never do.
+  On a long run `agni verify` shows a progress line on the terminal (`checked 40 of 120 checks...`),
+  which it clears before the results; the answers never depend on time (the prover counts steps),
+  and nothing extra is printed with `--json` or when the error output is not a terminal.
+  With `--all-proved`, verify exits 1 unless every promise, loop line and arithmetic check is
+  `Proved`, and prints `Not everything is Proved, so --all-proved fails.`; without it the exit codes
+  are unchanged. Fix the code or
   tighten a `requires`; do not weaken the promise to make it pass. A `not sure` line may say that
   candidate inputs were run and did not fail. Unproved and broken promises are still checked every
   time the program runs. `agni verify` exits with 1 if anything is Broken, otherwise 0.
   Agents may use Broken inputs to fix code. Use `--save` only when asked; it confirms inputs
   in compiled tests and saves confirmed failures as tests (a broken test block is already a test,
-  and a broken call in `main` is already in the file, so nothing is added for them). The summary line reads `N of M promises proved; N of M arithmetic
+  and a broken call in `main` is already in the file, so nothing is added for them). A `Broken`
+  inside a function value stays `Broken` with `--compiled` or `--save`, with a note that it could not
+  be confirmed in compiled code or saved as a test (a test cannot call a function value by name). The summary line reads `N of M promises proved; N of M arithmetic
   checks proved.`, and `--json` lists each arithmetic check under `"arithmetic"`. Proved arithmetic
   checks are left out of the built program, except in `pub fn`s and every function a `pub fn` can
   reach (through calls, or through a call of a function value), which keep them. `agni check` counts promises on its
@@ -878,7 +888,12 @@ same program gives the same bytes on Windows, macOS and Linux.
     `needs-formatting` or `not-formatted`
   - `contracts`: `listed` (the sheet, written over several lines), or `errors`; with `--examples`:
     `examples`, `flagged` (an answer was no, or an approved example fails) or `errors`
-  - `verify`: `verified` (each promise with `"verdict"` and, when Broken, a `"counterexample"` with the inputs and the stop), or `errors`
+  - `verify`: `verified` (each promise with `"verdict"` and, when Broken, a `"counterexample"` with the inputs and the stop), or `errors`.
+    A top-level `"allProved"` is `true` only when everything is `Proved`. Every entry with a
+    `"function"` (readable text, such as `the function value made on line 12`) also has an `"id"`
+    that tools can match on: the function's own name (`total`), or for a function value the id of the
+    function it is written in, then `.fn@line:column` where it is made (`main.fn@12:9`).
+    A Broken that could not be confirmed in compiled code has a `"note"` in its counterexample.
   - a command that is not built yet: `not-available`
   - any command, when `agni` itself has a bug: `internal-error` (exit code `70`)
 - Every mistake has a code such as `AGNI2005`, a position (`file.agni:6:5`), a plain message and

@@ -99,12 +99,14 @@ internal static class MainRunTests
     }
 
     [Test]
-    private static async Task An_overflow_in_a_function_with_no_parameters_other_than_main_is_not_run(CancellationToken cancellationToken)
+    private static async Task An_overflow_in_a_function_with_no_parameters_other_than_main_is_run_too(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(
             "fn helper() -> Int {\n    let big = 4_000_000_000\n    return big * big\n}\n\nfn main() {\n    print(\"hi\")\n}\n",
             cancellationToken).ConfigureAwait(false);
-        NoneBroken(report);
+        OverflowVerdict verdict = ProvedKit.Overflows(report, "helper").Single();
+        Check.True(verdict.IsBroken, "D-297: the overflow in helper is Broken: " + verdict.Reason);
+        Check.Equal("it overflows when helper() is run", verdict.Reason, "the reason");
     }
 
     [Test]

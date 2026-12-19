@@ -1,0 +1,123 @@
+using System.Text.Json;
+using Agni.Cli;
+using Agni.Obligations;
+using Agni.Tests.Tooling;
+using Agni.TestRunner;
+
+namespace Agni.Tests.Proved;
+
+internal static class VerifyOptionsTests
+{
+    private const string AllProved = "fn two() -> Int\n    ensures result == 2\n{\n    return 1 + 1\n}\n";
+
+    private const string NoCaller = "fn half(n: Int) -> Int\n    requires n >= 0\n{\n    return n / 2\n}\n";
+
+    private const string Values =
+        "fn apply(f: fn(Int) -> Int, v: Int) -> Int {\n    return f(v)\n}\n\n"
+        + "fn main() {\n    let k = [1, 2, 3].length\n    let g = fn(x: Int) -> Int { return x + k }\n    let c = [4, 5].length\n    print(\"{apply(g, 4) * c}\")\n}\n";
+
+    [Test]
+    private static async Task Progress_waits_then_prints_at_most_a_few_times_a_second_and_clears_its_line(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        TimeSpan now = TimeSpan.Zero;
+        using var error = new StringWriter();
+        var progress = new VerifyProgress(error, () => now, TimeSpan.FromSeconds(2), TimeSpan.FromMilliseconds(250));
+        progress.Report(string.Empty, new ProofProgress(1, 120));
+        now = TimeSpan.FromSeconds(1.9);
+        progress.Report(string.Empty, new ProofProgress(10, 120));
+        Check.Equal(string.Empty, error.ToString(), "nothing before 2 seconds");
+        now = TimeSpan.FromSeconds(2);
+        progress.Report(string.Empty, new ProofProgress(40, 120));
+        now = TimeSpan.FromSeconds(2.1);
+        progress.Report(string.Empty, new ProofProgress(41, 120));
+        Check.Equal("\rchecked 40 of 120 checks...", error.ToString(), "one line, then nothing within a quarter second");
+        now = TimeSpan.FromSeconds(2.3);
+        progress.Report(VerifyProgress.BoundedStage, new ProofProgress(3, 9));
+        Check.True(progress.Shown, "a line is shown");
+        progress.Finish();
+        string written = error.ToString();
+        Check.Contains("\rbounded pass: checked 3 of 9 checks...", written);
+        Check.True(written.EndsWith("\r" + new string(' ', "bounded pass: checked 3 of 9 checks...".Length) + "\r", StringComparison.Ordinal), "the line is cleared: " + written);
+        Check.True(!progress.Shown, "nothing is left on the line");
+    }
+
+    [Test]
+    private static async Task Progress_is_never_shown_for_json_or_output_that_is_not_the_terminal(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        using var error = new StringWriter();
+        Check.True(VerifyProgress.ForTerminal(error, json: false) is null, "a captured writer gets no progress");
+        Check.True(VerifyProgress.ForTerminal(Console.Error, json: true) is null, "--json gets no progress");
+    }
+
+    [Test]
+    private static async Task Verify_json_gives_every_entry_a_stable_id(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("d292-ids");
+        await kit.WriteAsync("values.agni", Values, cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "values.agni", "--json").ConfigureAwait(false);
+        using JsonDocument document = JsonDocument.Parse(result.Output);
+        JsonElement[] entries = [.. document.RootElement.GetProperty("arithmetic").EnumerateArray(), .. document.RootElement.GetProperty("promises").EnumerateArray()];
+        Check.True(entries.Length > 0, "there are entries");
+        foreach (JsonElement entry in entries)
+        {
+            Check.True(entry.TryGetProperty("id", out JsonElement id) && id.GetString() is { Length: > 0 }, "every entry has an id: " + entry);
+        }
+
+        JsonElement made = entries.First(static e => e.GetProperty("function").GetString() == "the function value made on line 7");
+        Check.Equal("main.fn@7:13", made.GetProperty("id").GetString(), "a function value's id names its function and where it is made");
+        if (made.TryGetProperty("counterexample", out JsonElement broken))
+        {
+            Check.Equal("main.fn@7:13", broken.GetProperty("id").GetString(), "the counterexample has the same id");
+        }
+
+        JsonElement named = entries.First(static e => e.GetProperty("function").GetString() == "main");
+        Check.Equal("main", named.GetProperty("id").GetString(), "a named function's id is its name");
+        Check.True(!result.Output.Contains('$', StringComparison.Ordinal), "no internal name in an id:\n" + result.Output);
+    }
+
+    [Test]
+    private static async Task All_proved_fails_unless_everything_is_proved(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("d299-all-proved");
+        await kit.WriteAsync("two.agni", AllProved, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("half.agni", NoCaller, cancellationToken).ConfigureAwait(false);
+        ProcessResult proved = await kit.AgniAsync(cancellationToken, "verify", "two.agni", "--all-proved").ConfigureAwait(false);
+        Check.Equal(0, proved.ExitCode, "everything is Proved. " + proved.Output + proved.Error);
+        Check.True(!proved.Output.Contains(VerifyCommandText.NotAllProved, StringComparison.Ordinal), "no failure line");
+        ProcessResult plain = await kit.AgniAsync(cancellationToken, "verify", "half.agni").ConfigureAwait(false);
+        Check.Equal(0, plain.ExitCode, "without the option, no caller yet still exits 0. " + plain.Output);
+        ProcessResult strict = await kit.AgniAsync(cancellationToken, "verify", "half.agni", "--all-proved").ConfigureAwait(false);
+        Check.Equal(1, strict.ExitCode, "no caller yet fails --all-proved. " + strict.Output);
+        Check.Contains(VerifyCommandText.NotAllProved, strict.Output);
+        ProcessResult json = await kit.AgniAsync(cancellationToken, "verify", "half.agni", "--all-proved", "--json").ConfigureAwait(false);
+        Check.Equal(1, json.ExitCode, "the JSON run has the same exit code");
+        using (JsonDocument document = JsonDocument.Parse(json.Output))
+        {
+            Check.True(!document.RootElement.GetProperty("allProved").GetBoolean(), "allProved is false");
+            Check.Equal(1, document.RootElement.GetProperty("exitCode").GetInt32(), "exitCode in JSON");
+        }
+
+        ProcessResult provedJson = await kit.AgniAsync(cancellationToken, "verify", "two.agni", "--json").ConfigureAwait(false);
+        using JsonDocument provedDocument = JsonDocument.Parse(provedJson.Output);
+        Check.True(provedDocument.RootElement.GetProperty("allProved").GetBoolean(), "allProved is true");
+        ProcessResult bounded = await kit.AgniAsync(cancellationToken, "verify", "half.agni", "--all-proved", "--bounded", "4").ConfigureAwait(false);
+        Check.Equal(1, bounded.ExitCode, "works with --bounded. " + bounded.Output);
+    }
+
+    [Test]
+    private static async Task The_help_of_verify_lists_all_proved(CancellationToken cancellationToken)
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        int code = await AgniCommandLine.RunAsync(["verify", "--help"], output, error, cancellationToken).ConfigureAwait(false);
+        Check.Equal(0, code, "help exits 0. " + error);
+        Check.Contains("--all-proved", output.ToString());
+    }
+}
+
+internal static class VerifyCommandText
+{
+    public const string NotAllProved = "Not everything is Proved, so --all-proved fails.";
+}

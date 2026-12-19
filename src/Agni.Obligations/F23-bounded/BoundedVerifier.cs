@@ -23,7 +23,10 @@ public static class BoundedVerifier
 
     public const string TooMuchToProve = "following its loops and recursive calls that many times gives the prover more to check than its budget for one function; a smaller bound may work";
 
-    public static BoundedRun Verify(CoreProgram program, int bound, CancellationToken cancellationToken)
+    public static BoundedRun Verify(CoreProgram program, int bound, CancellationToken cancellationToken) =>
+        Verify(program, bound, null, cancellationToken);
+
+    public static BoundedRun Verify(CoreProgram program, int bound, Action<ProofProgress>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentOutOfRangeException.ThrowIfLessThan(bound, 1);
@@ -64,7 +67,7 @@ public static class BoundedVerifier
         }
 
         List<FunctionSummary> tests = ObligationGenerator.TestCallers(program, facts, obligations);
-        VerificationReport report = Verifier.ProveAll(program, new ObligationSet(obligations, summaries) { Tests = tests }, ProofKernel.DefaultStepBudget, cancellationToken);
+        VerificationReport report = Verifier.ProveAll(program, new ObligationSet(obligations, summaries) { Tests = tests }, ProofEffort.Full, cancellationToken, progress);
         var loopsLeft = new HashSet<string>(StringComparer.Ordinal);
         var tried = new Dictionary<string, bool>(StringComparer.Ordinal);
         foreach ((string name, Obligation cutoff) in cutoffs)

@@ -16,18 +16,27 @@ public static class Counterexamples
 
     public const string DivisionPhrase = "division by zero";
 
-    public static async Task<VerificationReport> VerifyAsync(CoreProgram program, bool runMain, CancellationToken cancellationToken)
+    public static Task<VerificationReport> VerifyAsync(CoreProgram program, bool runMain, CancellationToken cancellationToken) =>
+        VerifyAsync(program, runMain, new ReplayRuns(), null, cancellationToken);
+
+    public static async Task<VerificationReport> VerifyAsync(
+        CoreProgram program, bool runMain, ReplayRuns runs, Action<ProofProgress>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
-        VerificationReport report = await Diagnostics.DeepWork.RunAsync(() => Verifier.Verify(program, cancellationToken), cancellationToken).ConfigureAwait(false);
-        return await ReplayAsync(program, report, runMain, cancellationToken).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(runs);
+        VerificationReport report = await Diagnostics.DeepWork.RunAsync(() => Verifier.Verify(program, progress, cancellationToken), cancellationToken).ConfigureAwait(false);
+        return await ReplayAsync(program, report, runMain, runs, cancellationToken).ConfigureAwait(false);
     }
 
-    public static async Task<VerificationReport> ReplayAsync(CoreProgram program, VerificationReport report, bool runMain, CancellationToken cancellationToken)
+    public static Task<VerificationReport> ReplayAsync(CoreProgram program, VerificationReport report, bool runMain, CancellationToken cancellationToken) =>
+        ReplayAsync(program, report, runMain, new ReplayRuns(), cancellationToken);
+
+    public static async Task<VerificationReport> ReplayAsync(CoreProgram program, VerificationReport report, bool runMain, ReplayRuns runs, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(report);
-        var replay = new Replay(program, runMain);
+        ArgumentNullException.ThrowIfNull(runs);
+        var replay = new Replay(program, runMain, runs);
         var results = new List<ObligationResult>(report.Results.Count);
         bool changed = false;
         foreach (ObligationResult result in report.Results)
@@ -42,6 +51,15 @@ public static class Counterexamples
     }
 }
 
+public sealed class ReplayRuns
+{
+    internal Dictionary<string, (CoreRunOutcome Outcome, string Stop)> Tests { get; } = new(StringComparer.Ordinal);
+
+    internal Dictionary<string, (CoreRunOutcome Outcome, string Stop)> Fixed { get; } = new(StringComparer.Ordinal);
+
+    public int Made { get; internal set; }
+}
+
 internal sealed class Replay
 {
     private readonly CoreProgram program;
@@ -50,18 +68,23 @@ internal sealed class Replay
 
     private readonly Dictionary<string, (Counterexample? Broken, string Note)> seen = new(StringComparer.Ordinal);
 
-    private readonly Dictionary<string, (CoreRunOutcome Outcome, string Stop)> testRuns = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (CoreRunOutcome Outcome, string Stop)> testRuns;
 
-    private readonly Dictionary<string, (CoreRunOutcome Outcome, string Stop)> fixedRuns = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (CoreRunOutcome Outcome, string Stop)> fixedRuns;
+
+    private readonly ReplayRuns shared;
 
     private readonly bool runMain;
 
     private int runs;
 
-    public Replay(CoreProgram program, bool runMain)
+    public Replay(CoreProgram program, bool runMain, ReplayRuns shared)
     {
         this.program = program;
         this.runMain = runMain;
+        this.shared = shared;
+        testRuns = shared.Tests;
+        fixedRuns = shared.Fixed;
         reach = new ForeignReach(program);
     }
 
@@ -87,10 +110,9 @@ internal sealed class Replay
 
         if (runMain && !result.Proved
             && result.Obligation is { Test: null, Kind: ObligationKind.Overflow or ObligationKind.DivisorNotZero }
-            && program.Main is { Parameters.Count: 0 } main
-            && string.Equals(result.Obligation.Function, main.Name, StringComparison.Ordinal))
+            && program.FindFunction(result.Obligation.Function) is { Parameters.Count: 0 } alone)
         {
-            (Counterexample? stopped, string why) = await FixedAsync(result.Obligation, main, cancellationToken).ConfigureAwait(false);
+            (Counterexample? stopped, string why) = await FixedAsync(result.Obligation, alone, cancellationToken).ConfigureAwait(false);
             return stopped is not null
                 ? result with { Counterexample = stopped }
                 : result with { Reason = result.Reason + "; " + why };
@@ -234,6 +256,7 @@ internal sealed class Replay
 
             var limits = new CoreRunLimits { StepBudget = Counterexamples.StepBudget };
             CoreRunResult run = await CoreInterpreter.RunTestAsync(program, name, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+            shared.Made++;
             done = (run.Outcome, (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim());
             testRuns[name] = done;
         }
@@ -255,7 +278,7 @@ internal sealed class Replay
 
     private async Task<(Counterexample? Broken, string Note)> FixedAsync(Obligation obligation, CoreFunction function, CancellationToken cancellationToken)
     {
-        string called = function.Name + "()";
+        string called = function.Name.StartsWith(LiftedFunctions.Prefix, StringComparison.Ordinal) ? program.ShownName(function.Name) : function.Name + "()";
         if (function.IsAsync)
         {
             return (null, called + " was not run, because running an async fn to check it is not built yet");
@@ -280,13 +303,14 @@ internal sealed class Replay
 
             var limits = new CoreRunLimits { StepBudget = Counterexamples.StepBudget };
             CoreRunResult run = await CoreInterpreter.CallAsync(program, function.Name, [], TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+            shared.Made++;
             done = (run.Outcome, (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim());
             fixedRuns[function.Name] = done;
         }
 
         if (done.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, done.Stop))
         {
-            return (new Counterexample(function.Name, [], done.Stop) { FixedCall = true }, string.Empty);
+            return (new Counterexample(function.Name, [], done.Stop) { FixedCall = true, Called = called }, string.Empty);
         }
 
         string what = done.Outcome switch

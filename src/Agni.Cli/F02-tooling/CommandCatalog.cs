@@ -41,7 +41,7 @@ public static class CommandCatalog
             [new("--check", null, "change nothing; fail when a file is not in the standard layout")], "[path]"),
         new("check", "check the code and its promises", "F19", [], "[path]"),
         new("verify", "prove the promises of the code", "F19",
-            [new("--bounded", "<n>", "also follow every loop up to n times and recursive calls up to n deep (Bounded verdict), n from 1 to 1,000"), new("--compiled", null, "confirm Broken inputs in the compiled program"), new("--save", null, "save Broken inputs as tests; implies --compiled")], "[path]"),
+            [new("--bounded", "<n>", "also follow every loop up to n times and recursive calls up to n deep (Bounded verdict), n from 1 to 1,000"), new("--compiled", null, "confirm Broken inputs in the compiled program"), new("--save", null, "save Broken inputs as tests; implies --compiled"), new("--all-proved", null, "exit 1 unless everything is Proved (not sure, no caller yet, Bounded and Broken all fail)")], "[path]"),
         new("contracts", "list the promises of the code", "F17",
             [
                 new("--clear", "<function>", "clear one function after a person re-reads its flagged promises"),

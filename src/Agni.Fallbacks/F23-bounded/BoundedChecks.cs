@@ -13,17 +13,22 @@ public static class BoundedChecks
         return run is null ? plain : BoundedVerifier.Merge(program, plain, run);
     }
 
-    public static async Task<BoundedRun?> RunAsync(CoreProgram program, VerificationReport plain, int bound, bool runMain, CancellationToken cancellationToken)
+    public static Task<BoundedRun?> RunAsync(CoreProgram program, VerificationReport plain, int bound, bool runMain, CancellationToken cancellationToken) =>
+        RunAsync(program, plain, bound, runMain, new ReplayRuns(), null, cancellationToken);
+
+    public static async Task<BoundedRun?> RunAsync(
+        CoreProgram program, VerificationReport plain, int bound, bool runMain, ReplayRuns runs, Action<ProofProgress>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(plain);
+        ArgumentNullException.ThrowIfNull(runs);
         if (plain.Promises.All(static p => p.Proved || p.IsBroken) && plain.Overflows.All(static o => o.Proved || o.IsBroken))
         {
             return null;
         }
 
-        BoundedRun run = await Diagnostics.DeepWork.RunAsync(() => BoundedVerifier.Verify(program, bound, cancellationToken), cancellationToken).ConfigureAwait(false);
-        VerificationReport replayed = await Counterexamples.ReplayAsync(program, run.Report, runMain, cancellationToken).ConfigureAwait(false);
+        BoundedRun run = await Diagnostics.DeepWork.RunAsync(() => BoundedVerifier.Verify(program, bound, progress, cancellationToken), cancellationToken).ConfigureAwait(false);
+        VerificationReport replayed = await Counterexamples.ReplayAsync(program, run.Report, runMain, runs, cancellationToken).ConfigureAwait(false);
         return run with { Report = replayed };
     }
 }

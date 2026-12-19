@@ -68,6 +68,8 @@ public sealed record VerificationReport(
     }
 }
 
+public sealed record ProofProgress(int Done, int Total);
+
 internal sealed record ProofEffort(int StepBudget, long WorkBudget, long FileWorkBudget, bool ForBuild)
 {
     public static ProofEffort Full { get; } = new(ProofKernel.DefaultStepBudget, AutoProver.DefaultWorkBudget, Verifier.FileWorkBudget, ForBuild: false);
@@ -94,6 +96,12 @@ public static class Verifier
     public static VerificationReport Verify(CoreProgram program, CancellationToken cancellationToken) =>
         Verify(program, ProofKernel.DefaultStepBudget, cancellationToken);
 
+    public static VerificationReport Verify(CoreProgram program, Action<ProofProgress>? progress, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        return ProveAll(program, RangeHints.Generate(program, ProofEffort.Full, null, cancellationToken), ProofEffort.Full, cancellationToken, progress);
+    }
+
     public static VerificationReport Verify(CoreProgram program, int stepBudget, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
@@ -110,7 +118,7 @@ public static class Verifier
     public static VerificationReport ProveAll(CoreProgram program, ObligationSet set, int stepBudget, CancellationToken cancellationToken) =>
         ProveAll(program, set, ProofEffort.Full with { StepBudget = stepBudget }, cancellationToken);
 
-    internal static VerificationReport ProveAll(CoreProgram program, ObligationSet set, ProofEffort effort, CancellationToken cancellationToken)
+    internal static VerificationReport ProveAll(CoreProgram program, ObligationSet set, ProofEffort effort, CancellationToken cancellationToken, Action<ProofProgress>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(set);
@@ -141,6 +149,7 @@ public static class Verifier
             }
 
             results.Add(known with { Obligation = obligation });
+            progress?.Invoke(new ProofProgress(results.Count, set.Obligations.Count));
         }
 
         List<LoopVerdict> loops = LoopVerdicts.Judge(program, set, results);
@@ -349,7 +358,7 @@ public static class Verifier
 
         if (calls.FirstOrDefault(static r => r.Counterexample is not null) is { } broken)
         {
-            return new PromiseVerdict(function.Name, promise, false, "the call on " + Where(program, broken.Obligation.Span) + " in " + program.ShownName(broken.Obligation.Function) + " fails " + (broken.Counterexample!.Test is not null ? "when the test is run" : broken.Counterexample.FixedCall ? "when " + broken.Counterexample.Function + "() is run" : "when run with " + broken.Counterexample.Shown))
+            return new PromiseVerdict(function.Name, promise, false, "the call on " + Where(program, broken.Obligation.Span) + " in " + program.ShownName(broken.Obligation.Function) + " fails " + (broken.Counterexample!.Test is not null ? "when the test is run" : broken.Counterexample.FixedCall ? "when " + broken.Counterexample.CalledText + " is run" : "when run with " + broken.Counterexample.Shown))
             {
                 Counterexample = broken.Counterexample,
             };
@@ -387,7 +396,7 @@ public static class Verifier
 
     private static OverflowVerdict Overflow(ObligationResult result) =>
         result.Counterexample is { } broken
-            ? new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, false, (result.Obligation.Kind == ObligationKind.DivisorNotZero ? "it divides by zero " : "it overflows ") + (broken.FixedCall ? "when " + broken.Function + "() is run" : "when run with " + broken.Shown)) { Counterexample = broken }
+            ? new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, false, (result.Obligation.Kind == ObligationKind.DivisorNotZero ? "it divides by zero " : "it overflows ") + (broken.FixedCall ? "when " + broken.CalledText + " is run" : "when run with " + broken.Shown)) { Counterexample = broken }
             : new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, result.Proved, result.Reason);
 
     public static string Where(CoreProgram program, TextSpan span)

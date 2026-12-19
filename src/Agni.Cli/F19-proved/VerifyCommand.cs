@@ -20,7 +20,7 @@ internal static class VerifyCommand
         + "Broken means the prover's case was turned into concrete inputs and the function really failed when run with them on the reference interpreter; the inputs and the stop are shown. "
         + "A call in a test block that breaks a requires is Broken too, named by the test, once the test block was run and stopped there; --save adds nothing for it, as the test is already in the file. "
         + "An unproved promise is still checked every time the program runs (Guarded), so it never blocks a build. "
-        + "Exits 1 if anything is Broken, otherwise 0; existing error codes still apply. --compiled confirms Broken inputs in compiled tests; --save implies --compiled and appends confirmed failing tests. Arithmetic checks that were proved are left out when the program is built, except in pub functions, which keep them until C# callers are checked on entry. Range hints (simple facts such as 0 <= i for a loop counter) are suggested to the prover; "
+        + "Exits 1 if anything is Broken, otherwise 0; existing error codes still apply. With --all-proved it also exits 1 when anything is not Proved. --compiled confirms Broken inputs in compiled tests; --save implies --compiled and appends confirmed failing tests. Arithmetic checks that were proved are left out when the program is built, except in pub functions, which keep them until C# callers are checked on entry. Range hints (simple facts such as 0 <= i for a loop counter) are suggested to the prover; "
         + "a hint is used only after the kernel has checked that it holds when the loop starts and stays true each time round. "
         + "--bounded n (1 to " + BoundedLimit + ") also follows every loop up to n times and recursive calls up to n deep: a promise true on all those paths is Bounded, with the bound stated, "
         + "and a promise that fails on one of them is Broken with the real inputs; if every loop is shown to end within n rounds, the promise is Proved.";
@@ -49,7 +49,27 @@ internal static class VerifyCommand
     {
         ArgumentNullException.ThrowIfNull(source);
         bool json = input.Json;
-        (CheckedFile checkedFile, CoreProgram? program, VerificationReport? report) = await VerifyAsync(source, cancellationToken).ConfigureAwait(false);
+        VerifyProgress? progress = VerifyProgress.ForTerminal(error, json);
+        var runs = new ReplayRuns();
+        CheckedFile checkedFile;
+        CoreProgram? program;
+        VerificationReport? report;
+        BoundedRun? run = null;
+        int? bound = BoundOf(input);
+        try
+        {
+            (checkedFile, program, report) = await VerifyAsync(source, runs, progress is null ? null : p => progress.Report(string.Empty, p), cancellationToken).ConfigureAwait(false);
+            if (program is not null && report is not null && bound is { } n)
+            {
+                run = await BoundedChecks.RunAsync(
+                    program, report, n, runMain: true, runs, progress is null ? null : p => progress.Report(VerifyProgress.BoundedStage, p), cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            progress?.Finish();
+        }
+
         Diagnostic[] diagnostics = [.. checkedFile.AllDiagnostics];
         if (program is null || report is null)
         {
@@ -69,8 +89,6 @@ internal static class VerifyCommand
             return ExitCodes.Failures;
         }
 
-        int? bound = BoundOf(input);
-        BoundedRun? run = bound is { } n ? await BoundedChecks.RunAsync(program, report, n, runMain: true, cancellationToken).ConfigureAwait(false) : null;
         TimeSpan? compiledDuration = null;
         if (input.Options.ContainsKey("--compiled") || input.Options.ContainsKey("--save"))
         {
@@ -92,11 +110,14 @@ internal static class VerifyCommand
             report = BoundedVerifier.Merge(program, report, run);
         }
 
-        int code = report.Results.Any(static result => result.Counterexample is not null) ? ExitCodes.Failures : ExitCodes.Success;
+        bool allProved = AllProved(report);
+        bool wantsAllProved = input.Options.ContainsKey(AllProvedOption);
+        int code = report.Results.Any(static result => result.Counterexample is not null) || (wantsAllProved && !allProved) ? ExitCodes.Failures : ExitCodes.Success;
         if (json)
         {
             await SingleFileCommands.WriteJsonAsync(output, "verify", source.Path, "verified", code, diagnostics, [], w =>
             {
+                w.WriteBoolean("allProved", allProved);
                 WriteJson(w, program, report, bound);
                 if (compiledDuration is { } duration)
                 {
@@ -109,6 +130,10 @@ internal static class VerifyCommand
 
         await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
         await output.WriteAsync(Text(source.Path, program, report, bound).AsMemory(), cancellationToken).ConfigureAwait(false);
+        if (wantsAllProved && !allProved)
+        {
+            await output.WriteLineAsync(NotAllProvedLine.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
         if (compiledDuration is { } elapsed)
         {
             await output.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"Compiled confirmation: {elapsed.TotalSeconds:0.0} s").AsMemory(), cancellationToken).ConfigureAwait(false);
@@ -116,6 +141,21 @@ internal static class VerifyCommand
 
         return code;
     }
+
+    public const string AllProvedOption = "--all-proved";
+
+    public const string NotAllProvedLine = "Not everything is Proved, so --all-proved fails.";
+
+    public static bool AllProved(VerificationReport report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        return report.Promises.All(static p => p.Proved && !p.IsBroken && !p.IsBounded && !p.NoCaller)
+            && report.Loops.All(static l => l.Proved)
+            && report.Overflows.All(static o => o.Proved && !o.IsBroken && !o.IsBounded);
+    }
+
+    public static string NotConfirmedNote(string shown) =>
+        "this could not be confirmed in compiled code or saved as a test, because a test cannot call " + shown + " by name; the run on the reference interpreter stopped as shown";
 
     private static async Task<List<ObligationResult>> ConfirmResultsAsync(
         SingleFileCommands.SourceInput source, CoreProgram program, IReadOnlyList<ObligationResult> found, bool save, CancellationToken cancellationToken)
@@ -140,11 +180,7 @@ internal static class VerifyCommand
 
             if (function.Name.StartsWith(LiftedFunctions.Prefix, StringComparison.Ordinal))
             {
-                results.Add(result with
-                {
-                    Counterexample = null,
-                    Reason = "the compiled program was not checked: a test cannot call " + program.ShownName(function.Name) + " by name, so it is not reported as broken",
-                });
+                results.Add(result with { Counterexample = broken with { Note = NotConfirmedNote(program.ShownName(function.Name)) } });
                 continue;
             }
 
@@ -215,8 +251,12 @@ internal static class VerifyCommand
         };
     }
 
+    public static Task<(CheckedFile File, CoreProgram? Program, VerificationReport? Report)> VerifyAsync(
+        SingleFileCommands.SourceInput source, CancellationToken cancellationToken) =>
+        VerifyAsync(source, new ReplayRuns(), null, cancellationToken);
+
     public static async Task<(CheckedFile File, CoreProgram? Program, VerificationReport? Report)> VerifyAsync(
-        SingleFileCommands.SourceInput source, CancellationToken cancellationToken)
+        SingleFileCommands.SourceInput source, ReplayRuns runs, Action<ProofProgress>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(source);
         SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(source.Path, source.Text)), cancellationToken).ConfigureAwait(false);
@@ -228,7 +268,7 @@ internal static class VerifyCommand
         }
 
         CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
-        VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: true, cancellationToken).ConfigureAwait(false);
+        VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: true, runs, progress, cancellationToken).ConfigureAwait(false);
         return (checkedFile, program, report);
     }
 
@@ -272,7 +312,7 @@ internal static class VerifyCommand
         ArgumentNullException.ThrowIfNull(counterexample);
         return counterexample.Test is not null ? counterexample.Function
             : counterexample.Inputs.Count == 0
-            ? counterexample.Function + "()"
+            ? counterexample.CalledText
             : counterexample.Function + " with " + counterexample.Shown;
     }
 
@@ -325,6 +365,11 @@ internal static class VerifyCommand
             text.Append(BrokenWord + "    ").Append(what).Append('\n');
             text.Append("          ").Append(reason).Append('\n');
             text.Append("          ").Append(broken.Stop).Append('\n');
+            if (broken.Note is { } note)
+            {
+                text.Append("          ").Append(note).Append('\n');
+            }
+
             return;
         }
 
@@ -355,6 +400,7 @@ internal static class VerifyCommand
 
         writer.WriteStartObject("counterexample");
         writer.WriteString("function", program.ShownName(broken.Function));
+        writer.WriteString("id", StableId(program, broken.Function));
         writer.WriteStartArray("inputs");
         foreach (CounterexampleInput input in broken.Inputs)
         {
@@ -366,7 +412,27 @@ internal static class VerifyCommand
 
         writer.WriteEndArray();
         writer.WriteString("stop", broken.Stop);
+        if (broken.Note is { } note)
+        {
+            writer.WriteString("note", note);
+        }
+
         writer.WriteEndObject();
+    }
+
+    public static string StableId(CoreProgram program, string function)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(function);
+        int mark = function.LastIndexOf('$');
+        if (!function.StartsWith(LiftedFunctions.Prefix, StringComparison.Ordinal) || mark <= LiftedFunctions.Prefix.Length || program.FindFunction(function) is not { } lifted)
+        {
+            return program.ShownName(function);
+        }
+
+        LinePosition position = program.Source.GetPosition(Math.Min(lifted.Span.Start, program.Source.Text.Length));
+        return StableId(program, function[LiftedFunctions.Prefix.Length..mark]) + ".fn@"
+            + position.Line.ToString(CultureInfo.InvariantCulture) + ":" + position.Column.ToString(CultureInfo.InvariantCulture);
     }
 
     private static string OverflowText(CoreProgram program, OverflowVerdict overflow) =>
@@ -390,6 +456,7 @@ internal static class VerifyCommand
         {
             writer.WriteStartObject();
             writer.WriteString("function", program.ShownName(promise.Function));
+            writer.WriteString("id", StableId(program, promise.Function));
             writer.WriteString("kind", promise.Promise.Kind == CorePromiseKind.Requires ? "requires" : "ensures");
             writer.WriteString("text", promise.Promise.Text);
             WritePlace(writer, program, promise.Promise.Span);
@@ -406,6 +473,7 @@ internal static class VerifyCommand
         {
             writer.WriteStartObject();
             writer.WriteString("function", program.ShownName(loop.Function));
+            writer.WriteString("id", StableId(program, loop.Function));
             writer.WriteString("kind", loop.Promise.IsInvariant ? "invariant" : "decreases");
             writer.WriteString("text", loop.Promise.Text);
             WritePlace(writer, program, loop.Promise.Span);
@@ -430,6 +498,7 @@ internal static class VerifyCommand
         {
             writer.WriteStartObject();
             writer.WriteString("function", program.ShownName(overflow.Function));
+            writer.WriteString("id", StableId(program, overflow.Function));
             writer.WriteString("operation", CoreOperations.Symbol(overflow.Operation.Operation));
             WritePlace(writer, program, overflow.Operation.Span);
             writer.WriteString("verdict", Word(overflow.Proved, overflow.Counterexample, overflow.IsBounded ? overflow.Bound : null));
