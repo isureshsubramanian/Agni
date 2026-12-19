@@ -81,6 +81,7 @@ public static class CodeGenerator
         {
             MethodWriter entry = type.DefineMethod("Main", ClrType.ExitCode, []);
             Agni.Runtime.SourceLocation at = program.Locate(main.NameSpan);
+            entry.Call(library.Value.UseUtf8);
             entry.Call(methods[main.Name]);
             entry.LoadText(main.Name);
             entry.LoadText(at.File);
@@ -93,7 +94,11 @@ public static class CodeGenerator
         }
         else
         {
-            writer.SetEntryPoint(methods[main.Name]);
+            MethodWriter entry = type.DefineMethod("Main", ClrType.Void, []);
+            entry.Call(library.Value.UseUtf8);
+            entry.Call(methods[main.Name]);
+            entry.Return();
+            writer.SetEntryPoint(entry);
         }
 
         return Outcome.Ok(writer);

@@ -20,6 +20,7 @@ internal sealed class CodeGenLibrary
         ClrType console = Type("System.Console");
 
         WriteLine = Method(console, "WriteLine", text);
+        UseUtf8 = Method(Type("Agni.Runtime.ProgramOutput"), "UseUtf8");
         Concat = Method(text, "Concat", text, text);
         TextEquals = Method(text, "Equals", text, text);
         IntText = Method(agniText, "OfInt", whole);
@@ -53,6 +54,8 @@ internal sealed class CodeGenLibrary
     public MethodTarget NewSourceLocation { get; }
 
     public MethodTarget WriteLine { get; }
+
+    public MethodTarget UseUtf8 { get; }
 
     public MethodTarget Concat { get; }
 
