@@ -1,0 +1,27 @@
+// Calling .NET: a foreign block binds static methods of System.Math.
+// A binding keeps the .NET spelling and is called by its bare name.
+foreign "System.Math" {
+    fn Max(a: Int, b: Int) -> Int
+    fn Abs(n: Int) -> Int
+    fn Sqrt(x: Float) -> Float
+    fn Pow(x: Float, power: Float) -> Float
+}
+
+fn largest_of_three(a: Int, b: Int, c: Int) -> Int {
+    return Max(a, Max(b, c))
+}
+
+fn distance(x: Float, y: Float) -> Float {
+    return Sqrt(Pow(x, 2.0) + Pow(y, 2.0))
+}
+
+fn main() {
+    print("largest of 4, 11, 7 is {largest_of_three(4, 11, 7)}")
+    print("absolute value of -12 is {Abs(-12)}")
+    print("hypotenuse of 3 and 4 is {distance(3.0, 4.0)}")
+}
+
+test "largest of three" {
+    assert largest_of_three(4, 11, 7) == 11
+    assert largest_of_three(-1, -5, -3) == -1
+}

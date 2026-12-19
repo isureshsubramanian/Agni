@@ -221,8 +221,8 @@ internal static class SingleFileCommands
                 .ConfigureAwait(false);
             await WriteJsonAsync(output, "run", source.Path, "ran", code, result.Diagnostics, result.Problems, w =>
             {
-                w.WriteString("output", programOutput.ToString());
-                w.WriteString("error", programError.ToString());
+                JsonText.WriteLong(w, "output", programOutput.ToString());
+                JsonText.WriteLong(w, "error", programError.ToString());
             }, cancellationToken).ConfigureAwait(false);
             return code;
         }

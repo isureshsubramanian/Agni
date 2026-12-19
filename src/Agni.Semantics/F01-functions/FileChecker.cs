@@ -20,6 +20,8 @@ internal sealed partial class FileChecker
     private readonly HashSet<string> _unsupportedTypeNames = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TestSymbol> _testsByTitle = new(StringComparer.Ordinal);
     private readonly HashSet<SyntaxNode> _broken;
+    private readonly List<ParameterRename> _parameterRenames = [];
+    private readonly Dictionary<SyntaxNode, List<SyntaxToken>> _matchingLabels = new(ReferenceEqualityComparer.Instance);
 
     private Scope _scope;
     private BodyContext? _body;
@@ -63,6 +65,7 @@ internal sealed partial class FileChecker
             CheckBody(body, context, parameters);
         }
 
+        AddLabelRenames();
         return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Bindings = _bindings };
     }
 
@@ -235,7 +238,7 @@ internal sealed partial class FileChecker
         string name = nameToken is null || nameToken.IsMissing ? string.Empty : TextOf(nameToken);
         if (nameToken is not null)
         {
-            CheckNameStyle(nameToken, "a parameter", function, function.Span.Start, safeToRename: true);
+            CheckNameStyle(nameToken, "a parameter", function, function.Span.Start, safeToRename: true, parameter);
         }
 
         var symbol = new ParameterSymbol(name, type, marker, parameter, nameToken?.Span ?? parameter.Span);

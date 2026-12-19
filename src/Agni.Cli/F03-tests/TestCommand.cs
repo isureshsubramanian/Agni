@@ -156,7 +156,8 @@ internal static class TestCommand
         text.Append(CultureInfo.InvariantCulture, $"{word}  {result.Name}  ({result.Duration.TotalMilliseconds:0} ms)");
         if (result.Kind != OutcomeKind.Passed)
         {
-            foreach (string line in (result.Output + result.Message).TrimEnd('\n').Split('\n'))
+            string separator = result.Output.Length > 0 && !result.Output.EndsWith('\n') ? "\n" : string.Empty;
+            foreach (string line in (result.Output + separator + result.Message).TrimEnd('\n').Split('\n'))
             {
                 text.AppendLine().Append(Indent).Append(line);
             }
@@ -260,10 +261,10 @@ internal static class TestCommand
                     _ => "failed",
                 });
                 w.WriteNumber("durationMs", (long)result.Duration.TotalMilliseconds);
-                w.WriteString("output", result.Output);
+                JsonText.WriteLong(w, "output", result.Output);
                 if (result.Kind != OutcomeKind.Passed)
                 {
-                    w.WriteString("message", result.Message.TrimEnd('\n'));
+                    JsonText.WriteLong(w, "message", result.Message.TrimEnd('\n'));
                 }
 
                 w.WriteEndObject();

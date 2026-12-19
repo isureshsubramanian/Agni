@@ -191,7 +191,7 @@ internal sealed partial class FileChecker
         string name = nameToken is null || nameToken.IsMissing ? string.Empty : TextOf(nameToken);
         if (nameToken is not null)
         {
-            CheckNameStyle(nameToken, "a parameter", header, header.Span.Start, safeToRename: true);
+            CheckNameStyle(nameToken, "a parameter", header, header.Span.Start, safeToRename: true, parameter);
         }
 
         AgniType type = AgniType.Error;
@@ -333,24 +333,10 @@ internal sealed partial class FileChecker
             return null;
         }
 
-        ForeignMember? exact = null;
-        ParameterFit[] exactFits = [];
-        int fewestNarrowed = int.MaxValue;
-        foreach (ForeignMember candidate in statics.Where(m => m.Parameters.Length == parameters.Count))
+        (ForeignMember? exact, ParameterFit[] exactFits) = ChooseOverload(statics, parameters, declared, matchResult: true);
+        if (exact is null)
         {
-            ParameterFit[] fits = [.. candidate.Parameters.Select((p, i) => ForeignTypes.Fit(parameters[i].Type, p))];
-            if (fits.Any(f => f == ParameterFit.None))
-            {
-                continue;
-            }
-
-            int narrowed = fits.Count(f => f == ParameterFit.Narrowed);
-            if (narrowed < fewestNarrowed)
-            {
-                exact = candidate;
-                exactFits = fits;
-                fewestNarrowed = narrowed;
-            }
+            (exact, exactFits) = ChooseOverload(statics, parameters, declared, matchResult: false);
         }
 
         if (exact is null)
@@ -368,6 +354,40 @@ internal sealed partial class FileChecker
             exact.DeclaringType.Assembly,
             [.. exactFits.Select(f => f == ParameterFit.Narrowed)],
             ForeignTypes.Of(exact.ReturnType).Narrowed);
+    }
+
+    private static (ForeignMember? Member, ParameterFit[] Fits) ChooseOverload(
+        ForeignMember[] statics,
+        List<ParameterSymbol> parameters,
+        BindingReturn declared,
+        bool matchResult)
+    {
+        ForeignMember? chosen = null;
+        ParameterFit[] chosenFits = [];
+        int fewestNarrowed = int.MaxValue;
+        foreach (ForeignMember candidate in statics.Where(m => m.Parameters.Length == parameters.Count))
+        {
+            if (matchResult && ForeignTypes.Of(candidate.ReturnType).Type != declared.Type)
+            {
+                continue;
+            }
+
+            ParameterFit[] fits = [.. candidate.Parameters.Select((p, i) => ForeignTypes.Fit(parameters[i].Type, p))];
+            if (fits.Any(f => f == ParameterFit.None))
+            {
+                continue;
+            }
+
+            int narrowed = fits.Count(f => f == ParameterFit.Narrowed);
+            if (narrowed < fewestNarrowed)
+            {
+                chosen = candidate;
+                chosenFits = fits;
+                fewestNarrowed = narrowed;
+            }
+        }
+
+        return (chosen, chosenFits);
     }
 
     private void ReportMemberNotFound(string typeName, SyntaxToken nameToken, string? problem)

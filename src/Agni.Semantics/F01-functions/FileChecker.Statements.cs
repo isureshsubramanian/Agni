@@ -645,7 +645,7 @@ internal sealed partial class FileChecker
         }
     }
 
-    private void CheckNameStyle(SyntaxToken nameToken, string what, SyntaxNode region, int from, bool safeToRename)
+    private void CheckNameStyle(SyntaxToken nameToken, string what, SyntaxNode region, int from, bool safeToRename, SyntaxNode? parameter = null)
     {
         if (nameToken.IsMissing || nameToken.Kind is not (TokenKind.TypeName or TokenKind.Name))
         {
@@ -699,7 +699,35 @@ internal sealed partial class FileChecker
         }
 
         Report(DiagnosticCodes.NameStyle, nameToken.Span, message, fixes: fixes);
+        if (parameter is not null && renamed is not null)
+        {
+            _parameterRenames.Add(new ParameterRename(_diagnostics.Count - 1, parameter, renamed));
+        }
     }
+
+    private void AddLabelRenames()
+    {
+        foreach (ParameterRename rename in _parameterRenames)
+        {
+            if (!_matchingLabels.TryGetValue(rename.Parameter, out List<SyntaxToken>? labels))
+            {
+                continue;
+            }
+
+            Diagnostic old = _diagnostics[rename.DiagnosticIndex];
+            SuggestedFix fix = old.Fixes[0];
+            TextEdit[] edits = [.. fix.Edits, .. labels.Select(l => new TextEdit(Location(l.Span), rename.Renamed))];
+            _diagnostics[rename.DiagnosticIndex] = new Diagnostic(
+                old.Code,
+                old.Severity,
+                old.Message,
+                old.Location,
+                old.Related,
+                [new SuggestedFix(fix.Title, edits, fix.IsMachineSafe)]);
+        }
+    }
+
+    private sealed record ParameterRename(int DiagnosticIndex, SyntaxNode Parameter, string Renamed);
 
     private bool NameIsInUse(string name)
     {

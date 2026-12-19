@@ -11,7 +11,7 @@ internal static class ForeignInvoker
 {
     private static readonly ConcurrentDictionary<string, MethodInfo> Found = new(StringComparer.Ordinal);
 
-    public static ForeignOutcome Invoke(CoreForeignCall call, object?[] arguments, CoreProgram program)
+    public static ForeignOutcome Invoke(CoreForeignCall call, object?[] arguments, CoreProgram program, TextWriter output)
     {
         CoreForeignTarget target = call.Target;
         MethodInfo method = Found.GetOrAdd(target.Key + " in " + target.LibraryName, _ => Resolve(target));
@@ -40,15 +40,20 @@ internal static class ForeignInvoker
         }
 
         object? value;
+        TextWriter? previous = ConsoleRoute.Enter(output);
         try
         {
             value = method.Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, passed, CultureInfo.InvariantCulture);
         }
-        catch (Exception error) when (error is not OutOfMemoryException)
+        catch (Exception error)
         {
             return new ForeignOutcome(
                 null,
                 ProgramStop.Format(StopKind.ForeignFailed, program.Locate(call.Span), ForeignChecks.FailedDetails(error, target.FullMemberName)));
+        }
+        finally
+        {
+            ConsoleRoute.Leave(previous);
         }
 
         if (target.ChecksAbsentResult && value is null)

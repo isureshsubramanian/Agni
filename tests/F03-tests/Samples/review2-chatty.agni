@@ -1,0 +1,6 @@
+// Prints about 210 MB, more than one JSON text value can hold.
+test "prints a lot" {
+    for i in 0..4000000 {
+        print("line {i} with some padding text to make it longer")
+    }
+}

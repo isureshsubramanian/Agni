@@ -609,6 +609,17 @@ internal sealed partial class FileChecker
 
         if (string.Equals(TextOf(label), parameter.Name, StringComparison.Ordinal))
         {
+            if (parameter.Declaration is { } declaration)
+            {
+                if (!_matchingLabels.TryGetValue(declaration, out List<SyntaxToken>? labels))
+                {
+                    labels = [];
+                    _matchingLabels[declaration] = labels;
+                }
+
+                labels.Add(label);
+            }
+
             return;
         }
 

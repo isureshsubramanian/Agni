@@ -412,6 +412,7 @@ tests pass `agni test`, and all are in the standard layout.
 | `collatz.agni` | a loop that calls a function with its own loop, `for _ in` |
 | `ignore_result.agni` | using a result, and `let _ = ` |
 | `exit_code.agni` | `fn main() -> Int` and the exit code |
+| `maths.agni` | a `foreign` block that binds `System.Math` methods, and calling them |
 | `stopped.agni` | a failed `assert` stopping a program with exit code 70 |
 
 `grammar.ebnf` is the exact grammar of what the compiler accepts today. When this file and the
