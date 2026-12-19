@@ -629,6 +629,7 @@ same program gives the same bytes on Windows, macOS and Linux.
 | `agni test file.agni` | runs every test |
 | `agni test file.agni part` | runs the tests whose name contains `part` (capital letters count) |
 | `agni test file.agni --time-limit 30s` | changes the time limit for the whole run (`30s`, `5m`, `1h`; 1 second to 24 hours; default 10 minutes) |
+| `agni test file.agni --generated` | makes up inputs for every function with an `ensures` line and hunts for a broken promise (see below) |
 | `agni fmt file.agni` | rewrites the file in the standard layout |
 | `agni fmt --check file.agni` | changes nothing; fails when the file is not in the standard layout |
 | `agni build file.agni` | writes the program into a `bin` folder next to the file |
@@ -644,6 +645,14 @@ same program gives the same bytes on Windows, macOS and Linux.
   fails, so a typing slip is never taken for success. A test that never ends is stopped by the time
   limit (10 minutes for the whole run unless `--time-limit` says otherwise), and the run fails
   naming that test. A passing test's printed lines are hidden; a failing test's are shown.
+- `agni test file.agni --generated` runs no written tests. For each function with an `ensures`
+  line it makes up to 100 inputs that meet its `requires` lines (always the same inputs: the seed
+  is fixed) and calls it. `TESTED` means no input broke a promise (the verdict Tested, not a
+  proof); `BROKEN` shows the first failing input and the stop message, and the failing call is
+  added to the end of the file as an ordinary test named `<function> generated failing input`,
+  so `agni test` repeats it until the function is fixed. Any stop counts, overflow included, so
+  bound the inputs with `requires` (`requires x >= 0 and x <= 1000`). Generic functions, `async fn`s
+  and functions that call .NET are `NOT TESTED`, with the reason. Exit code 1 when one is broken.
 - Add `--json` to any command for one machine-readable answer. Its `"status"` tells what happened:
   - `check`: `checked` or `errors`
   - `run`: `ran` (the program's printed lines are in `"output"` and `"error"`), or `not-built`

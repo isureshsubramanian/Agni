@@ -14,7 +14,8 @@ internal static class TestCommand
 
     public const string Detail =
         "Runs every test in one .agni file, each in its own compiled run, and reports each one. A word after the file runs only the tests whose name contains it, as in 'agni test math.agni double'. "
-        + "Gives 0 when every test passed or the file has no tests, and 1 when a test failed, the file has mistakes, no test name contains the filter, or the time limit of 10 minutes for the whole run ran out. --time-limit changes the limit, as in '--time-limit 30s', '--time-limit 5m' or '--time-limit 1h'; it must be at least 1 second and at most 24 hours.";
+        + "Gives 0 when every test passed or the file has no tests, and 1 when a test failed, the file has mistakes, no test name contains the filter, or the time limit of 10 minutes for the whole run ran out. --time-limit changes the limit, as in '--time-limit 30s', '--time-limit 5m' or '--time-limit 1h'; it must be at least 1 second and at most 24 hours."
+        + GeneratedTestCommand.Detail;
 
     private const string Indent = "      ";
 
@@ -29,9 +30,14 @@ internal static class TestCommand
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
-        if (input.Options.Keys.Any(static o => o != TimeLimitOption))
+        if (input.Options.Keys.Any(static o => o != TimeLimitOption && o != GeneratedTestCommand.Option))
         {
             return await NotAvailableAsync(input, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (input.Options.ContainsKey(GeneratedTestCommand.Option))
+        {
+            return await GeneratedTestCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         string? filter = input.Operands.Count > 1 ? input.Operands[1] : null;
@@ -168,7 +174,7 @@ internal static class TestCommand
 
     private static async Task<int> NotAvailableAsync(CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
-        string options = string.Join(", ", input.Options.Keys.Where(static o => o != TimeLimitOption).Order(StringComparer.Ordinal));
+        string options = string.Join(", ", input.Options.Keys.Where(static o => o != TimeLimitOption && o != GeneratedTestCommand.Option).Order(StringComparer.Ordinal));
         string message = $"'agni test' with {options} is not built yet. Today it runs the tests of one file, as in 'agni test hello.agni'.";
         if (input.Json)
         {

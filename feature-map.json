@@ -24,6 +24,7 @@
     "src/Agni.Semantics/Agni.Semantics.csproj": ["F01-functions"],
     "src/Agni.Semantics/Shared": ["F01-functions", "F09-records", "F10-option-result", "F12-ownership", "F13-async", "F14-promises", "F11-collections"],
     "src/Agni.Core/Agni.Core.csproj": ["F01-functions"],
+    "src/Agni.Fallbacks/Agni.Fallbacks.csproj": ["F16-tested"],
     "src/Agni.Core/Shared": ["F01-functions", "F10-option-result", "F12-ownership", "F13-async", "F14-promises", "F11-collections"],
     "tests/Agni.Tests.csproj": ["*"],
     "tests/Program.cs": ["*"],

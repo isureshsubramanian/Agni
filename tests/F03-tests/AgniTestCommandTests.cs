@@ -354,11 +354,11 @@ internal static class AgniTestCommandTests
     {
         using TestKit kit = TestKit.Open("options");
         await kit.CopySampleAsync("test-math.agni", cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "test", "test-math.agni", "--generated", "--json").ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "test", "test-math.agni", "--changed", "--json").ConfigureAwait(false);
         Check.Equal(3, result.ExitCode, "exit code");
         using JsonDocument doc = JsonDocument.Parse(result.Output);
         Check.Equal("not-available", doc.RootElement.GetProperty("status").GetString(), "status");
-        Check.Contains("--generated", doc.RootElement.GetProperty("message").GetString()!);
+        Check.Contains("--changed", doc.RootElement.GetProperty("message").GetString()!);
     }
 
     [Test]
