@@ -457,7 +457,7 @@ internal sealed partial class FileChecker
             Report(
                 DiagnosticCodes.OperatorNotForType,
                 op.Span,
-                $"'{TextOf(op)}' does not put texts in order, because the order of texts depends on language and country. Use the function 'compare_text', which orders texts in one fixed way.");
+                $"'{TextOf(op)}' does not put texts in order, because the order of texts depends on language and country. Use the function 'compare_text(a, b)', which orders texts in one fixed way, by character code.");
             return;
         }
 

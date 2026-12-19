@@ -13,11 +13,23 @@ public static class BuiltIns
         nameSpan: default,
         isBuiltIn: true);
 
+    public static FunctionSymbol CompareText { get; } = new(
+        "compare_text",
+        [
+            new ParameterSymbol("a", AgniType.Text, ParameterMarker.None, null, default),
+            new ParameterSymbol("b", AgniType.Text, ParameterMarker.None, null, default),
+        ],
+        AgniType.IntType,
+        isPublic: true,
+        declaration: null,
+        nameSpan: default,
+        isBuiltIn: true);
+
     public static FunctionSymbol ToFloat { get; } = Method("to_float", AgniType.IntType, AgniType.FloatType);
 
     public static FunctionSymbol Round { get; } = Method("round", AgniType.FloatType, AgniType.IntType);
 
-    public static IReadOnlyList<FunctionSymbol> Functions { get; } = [Print, .. NamedProperties.All];
+    public static IReadOnlyList<FunctionSymbol> Functions { get; } = [Print, CompareText, .. NamedProperties.All];
 
     public static FunctionSymbol ToInt { get; } = Method("to_int", AgniType.Byte, AgniType.IntType);
 

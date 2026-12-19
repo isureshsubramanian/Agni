@@ -837,7 +837,8 @@ fn insertion_sort(values: List<Int>) -> List<Int>
 ```
 
 - `is_sorted` takes a list of Int, Byte or Float (or a range type of these), ordered as `<=`
-  orders them; a list of Text, Bool, records, choices or `T?` has no order (`AGNI2005`).
+  orders them, or a list of Text, ordered as `compare_text` orders them; a list of Bool, records,
+  choices or `T?` has no order (`AGNI2005`). Proofs about Text items stay "not sure".
   `same_items` takes two lists of the same item type with `==` (records field by field); a
   `List<T>` inside a generic function is refused (`AGNI1108`). A slice such as `xs[0..i]` works.
   No function of your own may be named `is_sorted` or `same_items` (`AGNI2003`).
@@ -935,13 +936,14 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
 | `n.to_float()` | Int to Float |
 | `x.round()` | Float to the nearest Int, halves away from zero |
 | `b.to_int()` | Byte to Int |
-| `is_sorted(xs)` | true when a list of Int, Byte or Float is in order, smallest first (see "Named properties") |
+| `compare_text(a, b)` | -1 when `a` comes first, 0 when equal, 1 when `b` comes first; by character code on every machine, so `"Zebra"` comes before `"apple"` |
+| `is_sorted(xs)` | true when a list of Int, Byte, Float or Text is in order, smallest first (see "Named properties") |
 | `same_items(a, b)` | true when two lists hold the same items (by `==`) the same number of times |
 
 Lists, maps and sets have their own: `xs.length`, `xs[i]`, `xs[a..b]`, `mut xs.push(item)`,
 `xs.contains(item)`, `xs.get(i)`, `mut xs.set(i, item)`, `m.get(key)`, `mut m.set(key, value)`,
 `m.contains(key)`, `m.length`, `Set(xs)`, `s.contains(item)`, `s.length`, `mut s.add(item)`, `mut s.remove(item)` (see
-"Lists, maps and generic functions"). Apart from these and the two named properties there is nothing else of Agni's own today: no text
+"Lists, maps and generic functions"). Apart from these, `compare_text` and the two named properties there is nothing else of Agni's own today: no other text
 functions, no input. Files and more are reached only through `foreign`.
 
 ## Tests
@@ -1229,7 +1231,7 @@ malformed instruction is a usage error (exit `2`).
 | `AGNI2004` | a name declared twice in one function | choose a new name |
 | `AGNI2005` | a value of the wrong type | make the types agree |
 | `AGNI2006` | Int and Float mixed | `.to_float()` or `.round()` |
-| `AGNI2007` | operator does not fit the type, such as `+` on text | insert values into text instead |
+| `AGNI2007` | operator does not fit the type, such as `+` or `<` on text | insert values into text; order texts with `compare_text(a, b)` |
 | `AGNI2008` | changing a `let` value or a parameter | declare it with `var` |
 | `AGNI2011` | a function with `-> Type` can end without `return` | end with `return` |
 | `AGNI2025` | a line after `return`, `break` or `continue`, which can never run | delete it, or move it above |
@@ -1423,7 +1425,7 @@ These are designed and will come, but the compiler refuses them today. Do not wr
 - `requires` on `main`, `decreases` on a `for` loop, `forall` / `exists` over a map, `value` outside a type's rule, promises on
   `foreign` lines; and `refines`
 - `keeper`, `parallel`, `with`, `yield`; the function value limits listed under "Function values"
-- text functions such as `compare_text`, reading input (files only through `foreign`)
+- text functions other than `compare_text`, reading input (files only through `foreign`)
 
 ## Habits to drop
 

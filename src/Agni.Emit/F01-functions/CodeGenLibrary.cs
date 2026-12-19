@@ -24,6 +24,7 @@ internal sealed class CodeGenLibrary
         Concat = Method(text, "Concat", text, text);
         TextEquals = Method(text, "Equals", text, text);
         IntText = Method(agniText, "OfInt", whole);
+        CompareText = Method(agniText, "Compare", text, text);
         ByteText = Method(agniText, "OfByte", ClrType.AgniByte);
         BoolText = Method(agniText, "OfBool", truth);
         FloatText = Method(agniText, "OfFloat", real);
@@ -71,6 +72,8 @@ internal sealed class CodeGenLibrary
     public MethodTarget TextEquals { get; }
 
     public MethodTarget IntText { get; }
+
+    public MethodTarget CompareText { get; }
 
     public MethodTarget ByteText { get; }
 

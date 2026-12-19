@@ -161,11 +161,11 @@ internal static class PropertyAnyTypeTests
     private static async Task Is_sorted_refuses_items_without_an_order_and_names_the_allowed_types(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        foreach (string item in new[] { "Text", "Bool", "Line", "Int?" })
+        foreach (string item in new[] { "Bool", "Line", "Int?" })
         {
             Diagnostic error = RejectedWith(Line + $"fn f(values: List<{item}>) -> Bool {{\n    return is_sorted(values)\n}}\n", DiagnosticCodes.TypeMismatch);
             Check.Equal("values", Underlined(error), "underlined for " + item);
-            Check.Contains("Int, Byte or Float, or a range type of one of these", error.Message);
+            Check.Contains("Int, Byte, Float or Text (texts by character code, as compare_text orders them), or a range type of one of these", error.Message);
             Check.Contains($"List<{item}>", error.Message);
         }
     }

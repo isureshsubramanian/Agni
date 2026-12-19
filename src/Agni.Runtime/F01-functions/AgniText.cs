@@ -10,6 +10,24 @@ public static class AgniText
 
     public static string OfInt(long value) => value.ToString(CultureInfo.InvariantCulture);
 
+    public static long Compare(string first, string second)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+        int shorter = Math.Min(first.Length, second.Length);
+        for (int i = 0; i < shorter; i++)
+        {
+            char a = first[i];
+            char b = second[i];
+            if (a != b)
+            {
+                return CodePointOrder(a) < CodePointOrder(b) ? -1 : 1;
+            }
+        }
+
+        return first.Length == second.Length ? 0 : first.Length < second.Length ? -1 : 1;
+    }
+
     public static string OfBool(bool value) => value ? "true" : "false";
 
     public static string OfByte(byte value) => value.ToString(CultureInfo.InvariantCulture);
@@ -61,4 +79,11 @@ public static class AgniText
 
         return sign + digits[..pointAt] + "." + digits[pointAt..];
     }
+
+    private static int CodePointOrder(char unit) => unit switch
+    {
+        >= '\uE000' => unit - 0x800,
+        >= '\uD800' => unit + 0x2000,
+        _ => unit,
+    };
 }

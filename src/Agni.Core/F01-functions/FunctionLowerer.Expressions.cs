@@ -295,6 +295,11 @@ internal sealed partial class FunctionLowerer
             return new CorePrimitive(CoreOperation.Print, arguments, CoreType.Nothing, call.Span);
         }
 
+        if (function == BuiltIns.CompareText)
+        {
+            return new CorePrimitive(CoreOperation.CompareText, arguments, CoreType.IntType, call.Span);
+        }
+
         if (NamedProperties.IsProperty(function))
         {
             return new CoreCall(CoreNamedProperties.FunctionName(function.Name, arguments[0].Type.Arguments[0]), arguments, CoreType.Bool, call.Span);

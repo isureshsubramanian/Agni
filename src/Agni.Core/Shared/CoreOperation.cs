@@ -70,6 +70,8 @@ public enum CoreOperation
     CaptureMake,
     CaptureGet,
     CallValue,
+
+    CompareText,
 }
 
 public static class CoreOperations

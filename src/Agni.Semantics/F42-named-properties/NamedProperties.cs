@@ -8,7 +8,7 @@ public static class NamedProperties
 
     public const string SameItemsName = "same_items";
 
-    public const string OrderedItems = "Int, Byte or Float, or a range type of one of these";
+    public const string OrderedItems = "Int, Byte, Float or Text (texts by character code, as compare_text orders them), or a range type of one of these";
 
     public static FunctionSymbol IsSorted { get; } = Property(IsSortedName, ["values"]);
 
@@ -32,7 +32,7 @@ public static class NamedProperties
     }
 
     public static bool IsOrdered(AgniType item) =>
-        Unranged(item).Kind is TypeKind.IntType or TypeKind.Byte or TypeKind.FloatType;
+        Unranged(item).Kind is TypeKind.IntType or TypeKind.Byte or TypeKind.FloatType or TypeKind.Text;
 
     private static FunctionSymbol Property(string name, IReadOnlyList<string> parameters)
     {

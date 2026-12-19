@@ -461,6 +461,9 @@ internal sealed partial class CodeGenBody
             case CoreOperation.QuoteText:
                 _method.Call(library.QuoteText);
                 break;
+            case CoreOperation.CompareText:
+                _method.Call(library.CompareText);
+                break;
             default:
                 throw new InvalidOperationException("The code generator does not know the operation " + primitive.Operation + ".");
         }

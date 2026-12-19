@@ -87,14 +87,13 @@ internal sealed partial class FileChecker
 
             string why = NamedProperties.Unranged(item).Kind switch
             {
-                TypeKind.Text => " Texts have no '<=', because the order of texts depends on language and country.",
                 TypeKind.TypeParameter => $" '{item}' is a type parameter, and limiting a type parameter to types that can be put in order is not decided yet.",
                 _ => $" Values of type {item} have no '<='.",
             };
             Report(
                 DiagnosticCodes.TypeMismatch,
                 at.Span,
-                $"'is_sorted' needs a list whose items can be put in order with '<=': {NamedProperties.OrderedItems}. This is a List<{item}>.{why}");
+                $"'is_sorted' needs a list whose items can be put in order: {NamedProperties.OrderedItems}. This is a List<{item}>.{why}");
             return;
         }
 

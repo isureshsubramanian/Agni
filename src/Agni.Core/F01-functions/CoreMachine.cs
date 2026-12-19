@@ -303,6 +303,8 @@ internal sealed partial class CoreMachine
                 return null;
             case CoreOperation.QuoteText:
                 return DataText.Quote((string)a[0]!);
+            case CoreOperation.CompareText:
+                return AgniText.Compare((string)a[0]!, (string)a[1]!);
             default:
                 return ApplyCollection(primitive, a);
         }

@@ -68,12 +68,10 @@ internal static class PropertyUseTests
     }
 
     [Test]
-    private static async Task Is_sorted_takes_no_list_of_texts(CancellationToken cancellationToken)
+    private static async Task Is_sorted_takes_a_list_of_texts_in_a_promise(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Diagnostic error = RejectedWith(
-            "fn f(names: List<Text>) -> Bool\n    ensures result == is_sorted(names)\n{\n    return true\n}\n", DiagnosticCodes.TypeMismatch);
-        Check.Equal("names", Underlined(error), "underlined");
+        Accepted(CheckText("fn f(names: List<Text>) -> Bool\n    ensures result == is_sorted(names)\n{\n    return is_sorted(names)\n}\n"));
     }
 
     [Test]

@@ -68,8 +68,11 @@ public static partial class CoreLowering
         var count = new CoreLocal(2, "count", CoreType.IntType, CoreLocalKind.Var, at);
         CoreExpression previous = Item(values, item, Minus(new CoreRead(index, at), at), at);
         CoreExpression current = Item(values, item, new CoreRead(index, at), at);
+        CoreExpression inOrder = item.Kind == CoreTypeKind.Text
+            ? new CorePrimitive(CoreOperation.LessEqual, [new CorePrimitive(CoreOperation.CompareText, [previous, current], CoreType.IntType, at), Int(0, at)], CoreType.Bool, at)
+            : new CorePrimitive(CoreOperation.LessEqual, [previous, current], CoreType.Bool, at);
         var unordered = new CoreIf(
-            new CorePrimitive(CoreOperation.Not, [new CorePrimitive(CoreOperation.LessEqual, [previous, current], CoreType.Bool, at)], CoreType.Bool, at),
+            new CorePrimitive(CoreOperation.Not, [inOrder], CoreType.Bool, at),
             [ReturnBool(false, at)],
             [],
             at);
