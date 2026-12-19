@@ -1,0 +1,126 @@
+using Agni.Tests.Tooling;
+using Agni.TestRunner;
+using static Agni.Tests.Examples.ExamplesKit;
+
+namespace Agni.Tests.Examples;
+
+internal static class ExampleIdTests
+{
+    private const string FileName = "examples-weak.agni";
+    [Test]
+    private static async Task Stable_ids(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f40-id-Stable_ids");
+        string source = await CopySampleAsync(kit, FileName, cancellationToken).ConfigureAwait(false);
+        string id = await FullIdAsync(kit, FileName, "total_cents-1", cancellationToken).ConfigureAwait(false);
+        Check.Equal(id, await FullIdAsync(kit, FileName, "total_cents-1", cancellationToken).ConfigureAwait(false), "stable");
+    }
+
+    [Test]
+    private static async Task Four_hex_digits(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f40-id-Four_hex_digits");
+        string source = await CopySampleAsync(kit, FileName, cancellationToken).ConfigureAwait(false);
+        string id = await FullIdAsync(kit, FileName, "total_cents-1", cancellationToken).ConfigureAwait(false);
+        Check.True(id[^4..].All(static c => char.IsAsciiHexDigitLower(c)), "hex");
+    }
+
+    [Test]
+    private static async Task Text_and_json_agree(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f40-id-Text_and_json_agree");
+        string source = await CopySampleAsync(kit, FileName, cancellationToken).ConfigureAwait(false);
+        string id = await FullIdAsync(kit, FileName, "total_cents-1", cancellationToken).ConfigureAwait(false);
+        var shown = await kit.AgniAsync(cancellationToken, "contracts", FileName, "--examples").ConfigureAwait(false);
+        Check.Contains(id, shown.Output);
+    }
+
+    [Test]
+    private static async Task Stale_answer_refused(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f40-id-Stale_answer_refused");
+        string source = await CopySampleAsync(kit, FileName, cancellationToken).ConfigureAwait(false);
+        string id = await FullIdAsync(kit, FileName, "total_cents-1", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync(FileName, source.Replace("return quantity + price", "return quantity * price", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+        var answer = await kit.AgniAsync(cancellationToken, "contracts", FileName, "--answer", id + "=yes").ConfigureAwait(false);
+        Check.Equal(1, answer.ExitCode, "stale refused");
+        Check.Contains("case changed", answer.Error);
+        Check.Equal(source.Replace("return quantity + price", "return quantity * price", StringComparison.Ordinal), await ReadAsync(kit, FileName, cancellationToken).ConfigureAwait(false), "nothing saved");
+    }
+
+    [Test]
+    private static async Task Bare_id_refused(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f40-id-Bare_id_refused");
+        string source = await CopySampleAsync(kit, FileName, cancellationToken).ConfigureAwait(false);
+        string id = await FullIdAsync(kit, FileName, "total_cents-1", cancellationToken).ConfigureAwait(false);
+        var answer = await kit.AgniAsync(cancellationToken, "contracts", FileName, "--answer", "total_cents-1=yes").ConfigureAwait(false);
+        Check.Equal(1, answer.ExitCode, "full id required");
+    }
+
+    [Test]
+    private static async Task No_without_baseline(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f40-id-No_without_baseline");
+        string source = await CopySampleAsync(kit, FileName, cancellationToken).ConfigureAwait(false);
+        string id = await FullIdAsync(kit, FileName, "total_cents-1", cancellationToken).ConfigureAwait(false);
+        var answer = await kit.AgniAsync(cancellationToken, "contracts", FileName, "--answer", id + "=no").ConfigureAwait(false);
+        Check.Contains("not remembered until the file is approved", answer.Output);
+        Check.True(!File.Exists(Path.Combine(kit.Folder, "examples-weak.baseline.json")), "no baseline created");
+    }
+
+    [Test]
+    private static async Task No_remembered(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f40-id-No_remembered");
+        string source = await CopySampleAsync(kit, FileName, cancellationToken).ConfigureAwait(false);
+        string id = await FullIdAsync(kit, FileName, "total_cents-1", cancellationToken).ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "contracts", FileName, "--approve").ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "contracts", FileName, "--answer", id + "=no").ConfigureAwait(false);
+        var shown = await kit.AgniAsync(cancellationToken, "contracts", FileName, "--examples").ConfigureAwait(false);
+        Check.Contains("1 flagged, 2 waiting", shown.Output);
+        Check.Contains("FLAGGED", shown.Output);
+    }
+
+    [Test]
+    private static async Task Approve_preserves_no(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f40-id-Approve_preserves_no");
+        string source = await CopySampleAsync(kit, FileName, cancellationToken).ConfigureAwait(false);
+        string id = await FullIdAsync(kit, FileName, "total_cents-1", cancellationToken).ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "contracts", FileName, "--approve").ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "contracts", FileName, "--answer", id + "=no").ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "contracts", FileName, "--approve").ConfigureAwait(false);
+        var shown = await kit.AgniAsync(cancellationToken, "contracts", FileName, "--examples").ConfigureAwait(false);
+        Check.Contains("1 flagged, 2 waiting", shown.Output);
+        Check.Contains("FLAGGED", shown.Output);
+    }
+
+    [Test]
+    private static async Task Changed_result_asked_again(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f40-id-Changed_result_asked_again");
+        string source = await CopySampleAsync(kit, FileName, cancellationToken).ConfigureAwait(false);
+        string id = await FullIdAsync(kit, FileName, "total_cents-1", cancellationToken).ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "contracts", FileName, "--approve").ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "contracts", FileName, "--answer", id + "=no").ConfigureAwait(false);
+        await kit.WriteAsync(FileName, source.Replace("return quantity + price", "return quantity * price", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+        var shown = await kit.AgniAsync(cancellationToken, "contracts", FileName, "--examples").ConfigureAwait(false);
+        Check.Contains("0 flagged, 3 waiting", shown.Output);
+    }
+
+    [Test]
+    private static async Task Repeated_no_not_duplicated(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f40-id-Repeated_no_not_duplicated");
+        string source = await CopySampleAsync(kit, FileName, cancellationToken).ConfigureAwait(false);
+        string id = await FullIdAsync(kit, FileName, "total_cents-1", cancellationToken).ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "contracts", FileName, "--approve").ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "contracts", FileName, "--answer", id + "=no").ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "contracts", FileName, "--answer", id + "=no").ConfigureAwait(false);
+        var shown = await kit.AgniAsync(cancellationToken, "contracts", FileName, "--examples").ConfigureAwait(false);
+        Check.Contains("1 flagged, 2 waiting", shown.Output);
+        Check.Contains("FLAGGED", shown.Output);
+    }
+
+}

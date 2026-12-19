@@ -738,7 +738,7 @@ same program gives the same bytes on Windows, macOS and Linux.
 | `agni fmt --check file.agni` | changes nothing; fails when the file is not in the standard layout |
 | `agni build file.agni` | writes the program into a `bin` folder next to the file |
 | `agni contracts file.agni` | the contract sheet: every function's first line and promises, each with a plain reading, and every `foreign` binding; no code inside the functions |
-| `agni contracts file.agni --examples` | up to 3 example cases per function with an `ensures` line, each with an id such as `total-1`, for a person to confirm (see below) |
+| `agni contracts file.agni --examples` | up to 3 example cases per function with an `ensures` line, each with an id such as `total-1-a3f9`, for a person to confirm (see below) |
 
 - Give exactly one `.agni` file (a folder, even one named `x.agni`, is refused). Programs cannot read extra words after the file name yet, so
   `agni run greet.agni Ana` is refused.
@@ -806,7 +806,7 @@ above it, such as `// Works out the total price in cents.` Without it the file i
 (`AGNI3080`); a blank line between the comment and the function does not count.
 
 `agni contracts file.agni --examples` asks a person about concrete cases: `total-1  quantity = 3,
-price = 250 gives 750: correct?`. The person answers with `--answer total-1=yes,total-2=no`. A
+price = 250 gives 750: correct?`. The person answers with `--answer total-1-a3f9=yes,total-2-b421=no`. A
 yes is saved at the end of the file as an ordinary test named `<function> approved example <n>`,
 so `agni test` repeats it. A no is flagged with the case shown: the promise allows a result the
 person says is wrong. An approved example that no longer holds is reported as `FAILING`, and
@@ -960,3 +960,11 @@ grammar seem to differ, the grammar and `agni check` decide.
 AI agents never pass `--by` and never approve. Only people approve.
 
 Range rules must not overflow or divide by zero. Put guards first in an and chain, such as value != 0 and 10 / value > 1, or bound value before multiplication.
+
+Sets print as `Set([1, 2])`, with distinct items in first-added order.
+
+List items can supply context for sibling empty lists and None, as in `[[], [9]]` and `[None, Some(1)]`.
+
+Agents never pass `--clear`; only people clear re-review flags after re-reading the promises.
+
+Example IDs use `name-N-hhhh`; copy the full ID from --examples, including its four lowercase hexadecimal fingerprint characters.

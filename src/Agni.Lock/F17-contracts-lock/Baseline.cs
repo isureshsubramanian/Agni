@@ -18,6 +18,8 @@ public sealed record Baseline(
     IReadOnlyList<string> Foreign,
     int AssumptionCount)
 {
+    public JsonElement? RejectedExamples { get; init; }
+
     public int ProofHoles { get; init; }
 
     public IReadOnlyList<string> Important { get; init; } = [];
@@ -90,9 +92,29 @@ public sealed record Baseline(
 
             (IReadOnlyList<string> important, IReadOnlyList<ReReviewFlag> flags) = Importance.Read(root, problems);
             var approvals = NamedApprovals.Read(root, problems);
+            if (root.TryGetProperty("rejectedExamples", out JsonElement rejections) && rejections.ValueKind != JsonValueKind.Null)
+            {
+                if (rejections.ValueKind != JsonValueKind.Array)
+                {
+                    problems.Add("rejectedExamples must be a list");
+                }
+                else
+                {
+                    foreach (JsonElement rejection in rejections.EnumerateArray())
+                    {
+                        if (StringOf(rejection, "function") is not { Length: > 0 }
+                            || StringOf(rejection, "reading") is not { Length: > 0 }
+                            || StringOf(rejection, "fingerprint") is not { Length: 4 } fingerprint
+                            || !fingerprint.All(static c => char.IsAsciiHexDigitLower(c)))
+                        {
+                            problems.Add("a rejected example needs function, reading and a four digit lowercase fingerprint");
+                        }
+                    }
+                }
+            }
             return problems.Count > 0
                 ? (null, problems)
-                : (new Baseline(functions, foreign, count) { ProofHoles = holes, Important = important, Flags = flags, Approvals = approvals }, problems);
+                : (new Baseline(functions, foreign, count) { ProofHoles = holes, Important = important, Flags = flags, Approvals = approvals, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
         }
     }
 

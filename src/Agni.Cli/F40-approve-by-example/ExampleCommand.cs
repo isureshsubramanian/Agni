@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Agni.Core;
+using Agni.Lock;
+using System.Text.Json.Nodes;
 using Agni.Diagnostics;
 using Agni.Emit;
 using Agni.Fallbacks;
@@ -68,6 +70,12 @@ internal static class ExampleCommand
         string[] unknown = [.. answers.Keys.Where(id => !known.ContainsKey(id)).Order(StringComparer.Ordinal)];
         if (unknown.Length > 0)
         {
+            if (unknown.Any(id => known.Keys.Any(k => id == k[..k.LastIndexOf('-')] || (id.LastIndexOf('-') > 0 && id[..id.LastIndexOf('-')] == k[..k.LastIndexOf('-')]))))
+            {
+                await error.WriteLineAsync("The example case changed. Run --examples again before answering.".AsMemory(), cancellationToken).ConfigureAwait(false);
+                return ExitCodes.Failures;
+            }
+
             string offered = known.Count == 0 ? "This file offers no examples." : "The examples offered are " + string.Join(", ", known.Keys) + ".";
             string problem = $"--answer names {Ids(unknown)} that this file does not offer. {offered} Run 'agni contracts {source.Path} --examples' to see them.";
             return await AgniCommandLine.ReportUsageAsync([problem], input.Json, output, error, cancellationToken).ConfigureAwait(false);
@@ -163,18 +171,37 @@ internal static class ExampleCommand
         var reports = new Dictionary<string, CaseReport>(StringComparer.Ordinal);
         var taken = new HashSet<string>(program.Tests.Select(static t => t.Name), StringComparer.Ordinal);
         string text = source.Text;
+        string baselinePath = Baseline.PathFor(source.Path);
+        JsonNode? baseline = null;
+        if (File.Exists(baselinePath))
+        {
+            string stored = await File.ReadAllTextAsync(baselinePath, cancellationToken).ConfigureAwait(false);
+            if (Baseline.Read(stored).Baseline is not null)
+            {
+                baseline = JsonNode.Parse(stored);
+            }
+        }
+
+        JsonArray rejected = baseline?["rejectedExamples"] as JsonArray ?? new JsonArray();
+        bool changed = false;
         foreach (ExampleCase example in functions.SelectMany(static f => f.Cases))
         {
             bool approved = text.Contains(" {\n" + example.TestBody + "}", StringComparison.Ordinal);
             if (!answers.TryGetValue(example.Id, out bool yes))
             {
-                reports[example.Id] = new CaseReport(example, approved ? CaseState.Approved : CaseState.Asked, string.Empty);
+                reports[example.Id] = new CaseReport(example, rejected.Any(r => r?["function"]?.GetValue<string>() == example.Function && r?["reading"]?.GetValue<string>() == example.Reading) ? CaseState.Flagged : approved ? CaseState.Approved : CaseState.Asked, string.Empty);
                 continue;
             }
 
             if (!yes)
             {
-                reports[example.Id] = new CaseReport(example, CaseState.Flagged, string.Empty);
+                if (!rejected.Any(r => r?["function"]?.GetValue<string>() == example.Function && r?["reading"]?.GetValue<string>() == example.Reading))
+                {
+                    rejected.Add(new JsonObject { ["function"] = example.Function, ["reading"] = example.Reading, ["inputs"] = JsonSerializer.SerializeToNode(example.Inputs.Select(static i => new { name = i.Name, text = i.Text })), ["result"] = example.Result, ["fingerprint"] = example.Id[^4..] });
+                    changed = true;
+                }
+
+                reports[example.Id] = new CaseReport(example, CaseState.Flagged, baseline is null ? "\n      This no is not remembered until the file is approved." : string.Empty);
                 continue;
             }
 
@@ -202,6 +229,12 @@ internal static class ExampleCommand
         {
             byte[] mark = source.HasByteOrderMark ? [0xEF, 0xBB, 0xBF] : [];
             await File.WriteAllBytesAsync(source.Path, [.. mark, .. Utf8NoMark.GetBytes(text)], cancellationToken).ConfigureAwait(false);
+        }
+
+        if (changed && baseline is not null)
+        {
+            baseline["rejectedExamples"] = rejected.DeepClone();
+            await File.WriteAllTextAsync(baselinePath, baseline.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n", cancellationToken).ConfigureAwait(false);
         }
 
         return reports;
@@ -263,7 +296,7 @@ internal static class ExampleCommand
                     CaseState.Asked => ": correct?",
                     CaseState.Approved => " (approved, saved as a test)",
                     CaseState.Saved => $"\n{Indent}saved as the test \"{report.Detail}\" at the end of {path}; 'agni test' repeats it",
-                    CaseState.Flagged => "\n" + Indent + FlagMessage(function, example).Replace("\n", "\n" + Indent, StringComparison.Ordinal),
+                    CaseState.Flagged => "\n" + Indent + FlagMessage(function, example).Replace("\n", "\n" + Indent, StringComparison.Ordinal) + report.Detail,
                     _ => "\n" + Indent + "not saved: " + report.Detail,
                 });
                 text.Append('\n');
@@ -410,7 +443,7 @@ internal static class ExampleCommand
 
             if (report.State == CaseState.Flagged)
             {
-                w.WriteString("message", FlagMessage(function, example).Replace('\n', ' '));
+                w.WriteString("message", FlagMessage(function, example).Replace('\n', ' ') + report.Detail);
             }
 
             if (report.State == CaseState.NotSaved)

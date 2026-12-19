@@ -10,6 +10,16 @@ namespace Agni.Tests.Examples;
 
 internal static class ExamplesKit
 {
+    public static async Task<string> FullIdAsync(CliKit kit, string file, string prefix, CancellationToken cancellationToken)
+    {
+        ProcessResult listed = await kit.AgniAsync(cancellationToken, "contracts", file, "--examples", "--json").ConfigureAwait(false);
+        using var document = System.Text.Json.JsonDocument.Parse(listed.Output);
+        return document.RootElement.GetProperty("functions").EnumerateArray()
+            .SelectMany(static f => f.GetProperty("cases").EnumerateArray())
+            .Select(static c => c.GetProperty("id").GetString()!)
+            .Single(id => id.StartsWith(prefix + "-", StringComparison.Ordinal));
+    }
+
     public static readonly string Note = new('/', 2);
 
     public static string Intent(string sentence) => Note + " " + sentence + "\n";

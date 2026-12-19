@@ -20,7 +20,7 @@ internal static class ExampleCliTests
         Check.Equal(0, result.ExitCode, "listed: " + result.Error);
         Check.Contains("Examples for examples-shop.agni (seed 1). Answer with --answer id=yes or id=no, separated by commas.\n", result.Output);
         Check.Contains("total_cents  (requires quantity >= 0 and quantity <= 100; requires price >= 0 and price <= 10000; ensures result == quantity * price)\n", result.Output);
-        Check.Contains("  ASK         total_cents-1  quantity = ", result.Output);
+        Check.Contains(("  ASK         " + (await FullIdAsync(kit, Shop, "total_cents-1", cancellationToken).ConfigureAwait(false)) + "  quantity = "), result.Output);
         Check.Contains(": correct?\n", result.Output);
         Check.Contains("Result: 12 examples, 0 approved, 0 flagged, 12 waiting for an answer; 0 approved examples failing", result.Output);
         Check.Equal(before, await ReadAsync(kit, Shop, cancellationToken).ConfigureAwait(false), "listing changes nothing");
@@ -31,9 +31,9 @@ internal static class ExampleCliTests
     {
         using CliKit kit = CliKit.Open("f40-yes");
         string before = await CopySampleAsync(kit, Shop, cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", Shop, "--answer", "total_cents-2=yes,step_right-1=yes").ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", Shop, "--answer", ((await FullIdAsync(kit, Shop, "total_cents-2", cancellationToken).ConfigureAwait(false)) + "=yes," + (await FullIdAsync(kit, Shop, "step_right-1", cancellationToken).ConfigureAwait(false)) + "=yes")).ConfigureAwait(false);
         Check.Equal(0, result.ExitCode, "answers that agree: " + result.Error + result.Output);
-        Check.Contains("  SAVED       total_cents-2  quantity = ", result.Output);
+        Check.Contains(("  SAVED       " + (await FullIdAsync(kit, Shop, "total_cents-2", cancellationToken).ConfigureAwait(false)) + "  quantity = "), result.Output);
         Check.Contains("      saved as the test \"total_cents approved example 1\" at the end of examples-shop.agni; 'agni test' repeats it\n", result.Output);
         Check.Contains("saved as the test \"step_right approved example 1\"", result.Output);
         string after = await ReadAsync(kit, Shop, cancellationToken).ConfigureAwait(false);
@@ -52,13 +52,13 @@ internal static class ExampleCliTests
     {
         using CliKit kit = CliKit.Open("f40-twice");
         await CopySampleAsync(kit, Shop, cancellationToken).ConfigureAwait(false);
-        await kit.AgniAsync(cancellationToken, "contracts", Shop, "--answer", "half-3=yes").ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "contracts", Shop, "--answer", ((await FullIdAsync(kit, Shop, "half-3", cancellationToken).ConfigureAwait(false)) + "=yes")).ConfigureAwait(false);
         string once = await ReadAsync(kit, Shop, cancellationToken).ConfigureAwait(false);
-        ProcessResult again = await kit.AgniAsync(cancellationToken, "contracts", Shop, "--answer", "half-3=yes").ConfigureAwait(false);
+        ProcessResult again = await kit.AgniAsync(cancellationToken, "contracts", Shop, "--answer", ((await FullIdAsync(kit, Shop, "half-3", cancellationToken).ConfigureAwait(false)) + "=yes")).ConfigureAwait(false);
         Check.Equal(0, again.ExitCode, "still agrees");
         Check.Equal(once, await ReadAsync(kit, Shop, cancellationToken).ConfigureAwait(false), "not saved twice");
         ProcessResult listed = await kit.AgniAsync(cancellationToken, "contracts", Shop, "--examples").ConfigureAwait(false);
-        Check.Contains("  APPROVED    half-3  n = ", listed.Output);
+        Check.Contains(("  APPROVED    " + (await FullIdAsync(kit, Shop, "half-3", cancellationToken).ConfigureAwait(false)) + "  n = "), listed.Output);
         Check.Contains(" (approved, saved as a test)\n", listed.Output);
         Check.Contains("Result: 12 examples, 1 approved, 0 flagged, 11 waiting for an answer;", listed.Output);
     }
@@ -69,12 +69,12 @@ internal static class ExampleCliTests
         using CliKit kit = CliKit.Open("f40-no");
         string before = await CopySampleAsync(kit, Weak, cancellationToken).ConfigureAwait(false);
         ProcessResult listed = await kit.AgniAsync(cancellationToken, "contracts", Weak, "--examples").ConfigureAwait(false);
-        Check.Contains("  ASK         total_cents-1  quantity = 2, price = 3 gives 5: correct?\n", listed.Output);
+        Check.Contains(("  ASK         " + (await FullIdAsync(kit, Weak, "total_cents-1", cancellationToken).ConfigureAwait(false)) + "  quantity = 2, price = 3 gives 5: correct?\n"), listed.Output);
 
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", Weak, "--answer", "total_cents-1=no").ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", Weak, "--answer", ((await FullIdAsync(kit, Weak, "total_cents-1", cancellationToken).ConfigureAwait(false)) + "=no")).ConfigureAwait(false);
         Check.Equal(1, result.ExitCode, "a disagreeing answer fails the command");
         Check.Contains(
-            "  FLAGGED     total_cents-1  quantity = 2, price = 3 gives 5\n"
+            ("  FLAGGED     " + (await FullIdAsync(kit, Weak, "total_cents-1", cancellationToken).ConfigureAwait(false)) + "  quantity = 2, price = 3 gives 5\n")
             + "      You answered no, but the code gives 5 and its promise 'ensures result >= 0' allows it, so your answer and the promise disagree.\n"
             + "      Either the promise is too weak to rule out this result (then correct the promise so it does, and the code with it), or the answer is mistaken.\n",
             result.Output);
@@ -87,11 +87,11 @@ internal static class ExampleCliTests
     {
         using CliKit kit = CliKit.Open("f40-mixed");
         await CopySampleAsync(kit, Shop, cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", Shop, "--answer", "greet-1=no, half-1=yes").ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", Shop, "--answer", ((await FullIdAsync(kit, Shop, "greet-1", cancellationToken).ConfigureAwait(false)) + "=no, " + (await FullIdAsync(kit, Shop, "half-1", cancellationToken).ConfigureAwait(false)) + "=yes")).ConfigureAwait(false);
         Check.Equal(1, result.ExitCode, "one answer disagrees");
-        Check.Contains("  FLAGGED     greet-1  name = \"\" gives \"hi \"\n", result.Output);
+        Check.Contains(("  FLAGGED     " + (await FullIdAsync(kit, Shop, "greet-1", cancellationToken).ConfigureAwait(false)) + "  name = \"\" gives \"hi \"\n"), result.Output);
         Check.Contains("its promise 'ensures result != \"\"' allows it", result.Output);
-        Check.Contains("  SAVED       half-1  n = ", result.Output);
+        Check.Contains(("  SAVED       " + (await FullIdAsync(kit, Shop, "half-1", cancellationToken).ConfigureAwait(false)) + "  n = "), result.Output);
         Check.Contains("test \"half approved example 1\"", await ReadAsync(kit, Shop, cancellationToken).ConfigureAwait(false));
     }
 
@@ -100,11 +100,11 @@ internal static class ExampleCliTests
     {
         using CliKit kit = CliKit.Open("f40-change-mind");
         await CopySampleAsync(kit, Shop, cancellationToken).ConfigureAwait(false);
-        await kit.AgniAsync(cancellationToken, "contracts", Shop, "--answer", "total_cents-3=yes").ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "contracts", Shop, "--answer", ((await FullIdAsync(kit, Shop, "total_cents-3", cancellationToken).ConfigureAwait(false)) + "=yes")).ConfigureAwait(false);
         string saved = await ReadAsync(kit, Shop, cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", Shop, "--answer", "total_cents-3=no").ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", Shop, "--answer", ((await FullIdAsync(kit, Shop, "total_cents-3", cancellationToken).ConfigureAwait(false)) + "=no")).ConfigureAwait(false);
         Check.Equal(1, result.ExitCode, "flagged");
-        Check.Contains("  FLAGGED     total_cents-3", result.Output);
+        Check.Contains(("  FLAGGED     " + (await FullIdAsync(kit, Shop, "total_cents-3", cancellationToken).ConfigureAwait(false))), result.Output);
         Check.Contains("its promise 'ensures result == quantity * price' allows it", result.Output);
         Check.Equal(saved, await ReadAsync(kit, Shop, cancellationToken).ConfigureAwait(false), "only a person removes an approved example");
     }
@@ -114,7 +114,7 @@ internal static class ExampleCliTests
     {
         using CliKit kit = CliKit.Open("f40-locked");
         await CopySampleAsync(kit, Weak, cancellationToken).ConfigureAwait(false);
-        await kit.AgniAsync(cancellationToken, "contracts", Weak, "--answer", "total_cents-1=yes").ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "contracts", Weak, "--answer", ((await FullIdAsync(kit, Weak, "total_cents-1", cancellationToken).ConfigureAwait(false)) + "=yes")).ConfigureAwait(false);
         string approved = await ReadAsync(kit, Weak, cancellationToken).ConfigureAwait(false);
         Check.Contains("    assert total_cents(2, 3) == 5\n", approved);
 
@@ -124,7 +124,7 @@ internal static class ExampleCliTests
         Check.Contains("FAILING     the approved example \"total_cents approved example 1\" (examples-weak.agni:10) no longer holds\n", result.Output);
         Check.Contains("      Agni stopped the program: assert failed in total_cents(2, 3) == 5 at examples-weak.agni:11:5\n", result.Output);
         Check.Contains("      A person approved this result. Put the code back so it gives the approved result, or ask a person to review the change.\n", result.Output);
-        Check.Contains("  ASK         total_cents-1  quantity = 2, price = 3 gives 6: correct?\n", result.Output);
+        Check.Contains(("  ASK         " + (await FullIdAsync(kit, Weak, "total_cents-1", cancellationToken).ConfigureAwait(false)) + "  quantity = 2, price = 3 gives 6: correct?\n"), result.Output);
         Check.Contains("; 1 approved example failing", result.Output);
 
         ProcessResult tests = await kit.AgniAsync(cancellationToken, "test", Weak).ConfigureAwait(false);
@@ -137,7 +137,7 @@ internal static class ExampleCliTests
     {
         using CliKit kit = CliKit.Open("f40-locked-json");
         await CopySampleAsync(kit, Weak, cancellationToken).ConfigureAwait(false);
-        await kit.AgniAsync(cancellationToken, "contracts", Weak, "--answer", "total_cents-2=yes").ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "contracts", Weak, "--answer", ((await FullIdAsync(kit, Weak, "total_cents-2", cancellationToken).ConfigureAwait(false)) + "=yes")).ConfigureAwait(false);
         string approved = await ReadAsync(kit, Weak, cancellationToken).ConfigureAwait(false);
         await kit.WriteAsync(Weak, approved.Replace("return quantity + price", "return quantity + price + 1", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", Weak, "--examples", "--json").ConfigureAwait(false);
@@ -156,7 +156,7 @@ internal static class ExampleCliTests
     {
         using CliKit kit = CliKit.Open("f40-json");
         await CopySampleAsync(kit, Weak, cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", Weak, "--answer", "total_cents-1=no,total_cents-2=yes", "--json").ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", Weak, "--answer", ((await FullIdAsync(kit, Weak, "total_cents-1", cancellationToken).ConfigureAwait(false)) + "=no," + (await FullIdAsync(kit, Weak, "total_cents-2", cancellationToken).ConfigureAwait(false)) + "=yes"), "--json").ConfigureAwait(false);
         Check.Equal(1, result.ExitCode, "one flagged");
         Check.Equal(string.Empty, result.Error, "nothing on standard error");
         using JsonDocument doc = JsonDocument.Parse(result.Output);
@@ -165,7 +165,7 @@ internal static class ExampleCliTests
         Check.True(root.GetProperty("examples").GetBoolean(), "examples");
         Check.Equal(1L, root.GetProperty("seed").GetInt64(), "seed");
         JsonElement cases = root.GetProperty("functions")[0].GetProperty("cases");
-        Check.Equal("total_cents-1", cases[0].GetProperty("id").GetString(), "id");
+        Check.Equal(((await FullIdAsync(kit, Weak, "total_cents-1", cancellationToken).ConfigureAwait(false))), cases[0].GetProperty("id").GetString(), "id");
         Check.Equal("flagged", cases[0].GetProperty("state").GetString(), "the no");
         Check.Equal("5", cases[0].GetProperty("result").GetString(), "result");
         Check.Equal("quantity", cases[0].GetProperty("inputs")[0].GetProperty("name").GetString(), "input name");
@@ -180,9 +180,9 @@ internal static class ExampleCliTests
     {
         using CliKit kit = CliKit.Open("f40-unknown");
         string before = await CopySampleAsync(kit, Weak, cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", Weak, "--answer", "total_cents-1=yes,total_cents-9=yes").ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", Weak, "--answer", ((await FullIdAsync(kit, Weak, "total_cents-1", cancellationToken).ConfigureAwait(false)) + "=yes,total_cents-9=yes")).ConfigureAwait(false);
         Check.Equal(2, result.ExitCode, "usage error");
-        Check.Contains("--answer names the example total_cents-9 that this file does not offer. The examples offered are total_cents-1, total_cents-2, total_cents-3.", result.Error);
+        Check.Contains(("--answer names the example total_cents-9 that this file does not offer. The examples offered are " + (await FullIdAsync(kit, Weak, "total_cents-1", cancellationToken).ConfigureAwait(false)) + ", " + (await FullIdAsync(kit, Weak, "total_cents-2", cancellationToken).ConfigureAwait(false)) + ", " + (await FullIdAsync(kit, Weak, "total_cents-3", cancellationToken).ConfigureAwait(false)) + "."), result.Error);
         Check.Equal(before, await ReadAsync(kit, Weak, cancellationToken).ConfigureAwait(false), "nothing saved when one answer is wrong");
     }
 
@@ -219,7 +219,7 @@ internal static class ExampleCliTests
         await CopySampleAsync(kit, "examples-none.agni", cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", "examples-none.agni", "--examples").ConfigureAwait(false);
         Check.Equal(0, result.ExitCode, "nothing to answer is not a failure");
-        Check.Contains("  ASK         names-2  n = 0 gives []: correct?\n", result.Output);
+        Check.Contains(("  ASK         " + (await FullIdAsync(kit, "examples-none.agni", "names-2", cancellationToken).ConfigureAwait(false)) + "  n = 0 gives []: correct?\n"), result.Output);
         Check.Contains("NO EXAMPLES bump: it changes a value it is given", result.Output);
         Check.Contains("Result: 3 examples, 0 approved, 0 flagged, 3 waiting for an answer; 0 approved examples failing", result.Output);
     }

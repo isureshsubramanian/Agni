@@ -285,11 +285,11 @@ internal static class CheckerRejectTests
     private static async Task Later_feature_constructs_give_exactly_one_diagnostic(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        BodyRejectedWith("let xs: Set<Int> = Set([1, 2, 3])\nlet y = xs\nprint(\"{y}\")", DiagnosticCodes.NotYetSupported);
         BodyRejectedWith("let p = Point(x: 1)\nprint(p)", DiagnosticCodes.NotYetSupported);
         BodyRejectedWith("let n = 3\nlet m = n.length", DiagnosticCodes.NotYetSupported);
         RejectedWith("fn f(xs: Map<Int, Int>) -> Int {\n    var t = 0\n    for x in xs {\n        t += x\n    }\n    return t\n}\n", DiagnosticCodes.NotYetSupported);
         Accepted(CheckText("fn f(xs: List<Int>) -> Int {\n    return match xs {\n        _ => 1\n    }\n}\n"));
+        Accepted(CheckText("fn main() {\n    let xs: Set<Int> = Set([1, 2, 3])\n    let y = xs\n    print(\"{y}\")\n}\n"));
     }
 
     [Test]

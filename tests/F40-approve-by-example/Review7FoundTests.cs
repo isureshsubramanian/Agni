@@ -29,9 +29,9 @@ internal static class Review7FoundTests
     {
         using CliKit kit = CliKit.Open("f40-r7range");
         await kit.WriteAsync("twice.agni", Twice, cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", "twice.agni", "--answer", "twice-1=yes").ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", "twice.agni", "--answer", ((await FullIdAsync(kit, "twice.agni", "twice-1", cancellationToken).ConfigureAwait(false)) + "=yes")).ConfigureAwait(false);
         Check.Equal(0, result.ExitCode, "the answer is saved: " + result.Output + result.Error);
-        Check.Contains("  SAVED       twice-1  q = ", result.Output);
+        Check.Contains(("  SAVED       " + (await FullIdAsync(kit, "twice.agni", "twice-1", cancellationToken).ConfigureAwait(false)) + "  q = "), result.Output);
     }
 
     [Test]

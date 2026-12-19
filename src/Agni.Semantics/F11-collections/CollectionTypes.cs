@@ -220,7 +220,7 @@ public static class CollectionTypes
 
     private static AgniType? Find(AgniType type, bool printing, HashSet<AgniType> seen)
     {
-        if (type.Kind is TypeKind.TypeParameter or TypeKind.Function || (printing && type.Kind == TypeKind.Set))
+        if (type.Kind is TypeKind.TypeParameter or TypeKind.Function)
         {
             return type;
         }

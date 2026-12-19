@@ -168,7 +168,8 @@ internal static class FeedbackCliTests
             "Waiting for re-review in feedback-bank.baseline.json: 1 promise\n"
             + "  withdraw: ensures result >= 0\n"
             + "      after: " + EnsuresStop + "\n"
-            + "A person reviews each promise, then clears the flags by approving with 'agni contracts feedback-bank.agni --approve'.\n",
+            + "      clear: agni contracts feedback-bank.agni --clear withdraw\n"
+            + "A person reviews each promise, then clears the flags with 'agni contracts feedback-bank.agni --clear <function>'.\n",
             audit.Output,
             "the audit list");
         ProcessResult json = await kit.AgniAsync(cancellationToken, "audit", Bank, "--json").ConfigureAwait(false);
@@ -210,7 +211,7 @@ internal static class FeedbackCliTests
         using CliKit kit = await ApprovedBankAsync("f43-clear", cancellationToken).ConfigureAwait(false);
         await kit.AgniAsync(cancellationToken, "run", Bank).ConfigureAwait(false);
         Check.Equal(1, (await FlagsAsync(kit, cancellationToken).ConfigureAwait(false)).Length, "flagged");
-        ProcessResult approve = await kit.AgniAsync(cancellationToken, "contracts", Bank, "--approve").ConfigureAwait(false);
+        ProcessResult approve = await kit.AgniAsync(cancellationToken, "contracts", Bank, "--clear", "withdraw").ConfigureAwait(false);
         Check.Equal(0, approve.ExitCode, "approved");
         Check.Contains("  cleared re-review flag of withdraw: ensures result >= 0 (after: " + EnsuresStop + ")\n", approve.Output);
         Check.Equal(0, (await FlagsAsync(kit, cancellationToken).ConfigureAwait(false)).Length, "the approval cleared it");
@@ -226,9 +227,9 @@ internal static class FeedbackCliTests
         ProcessResult help = await kit.AgniAsync(cancellationToken, "audit", "--help").ConfigureAwait(false);
         Check.Equal(0, help.ExitCode, "help");
         Check.Contains("Status: works on one .agni file; the rest arrives with feature F33.", help.Output);
-        Check.Contains("Never clear a flag yourself: only a person does, by approving.", help.Output);
+        Check.Contains("Never clear a flag yourself: only a person does, with --clear.", help.Output);
         ProcessResult run = await kit.AgniAsync(cancellationToken, "run", "--help").ConfigureAwait(false);
-        Check.Contains("that promise is flagged for re-review in it until a person approves again.", run.Output);
+        Check.Contains("that promise is flagged for re-review in it until a person clears it with --clear <function>.", run.Output);
     }
     [Test]
     private static async Task Important_flags_require_two_fresh_names(CancellationToken cancellationToken)
@@ -245,9 +246,10 @@ internal static class FeedbackCliTests
 
         Check.Equal(0, (await kit.AgniAsync(cancellationToken, "check", Bank).ConfigureAwait(false)).ExitCode, "two names accepted");
         await kit.AgniAsync(cancellationToken, "run", Bank).ConfigureAwait(false);
-        await kit.AgniAsync(cancellationToken, "contracts", Bank, "--approve", "--by", "Asha").ConfigureAwait(false);
-        Check.Equal(1, (await FlagsAsync(kit, cancellationToken).ConfigureAwait(false)).Length, "first name keeps flag");
-        await kit.AgniAsync(cancellationToken, "contracts", Bank, "--approve", "--by", "Ben").ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "contracts", Bank, "--clear", "withdraw", "--by", "Asha").ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "contracts", Bank, "--clear", "withdraw", "--by", " Asha ").ConfigureAwait(false);
+        Check.Equal(1, (await FlagsAsync(kit, cancellationToken).ConfigureAwait(false)).Length, "repeated first name keeps flag");
+        await kit.AgniAsync(cancellationToken, "contracts", Bank, "--clear", "withdraw", "--by", "Ben").ConfigureAwait(false);
         Check.Equal(0, (await FlagsAsync(kit, cancellationToken).ConfigureAwait(false)).Length, "second name clears flag");
         string source = await File.ReadAllTextAsync(Path.Combine(kit.Folder, Bank), cancellationToken).ConfigureAwait(false);
         await kit.WriteAsync(Bank, source.Replace("ensures result >= 0", "ensures result >= 1", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);

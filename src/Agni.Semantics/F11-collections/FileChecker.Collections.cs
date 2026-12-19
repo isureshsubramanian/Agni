@@ -64,7 +64,7 @@ internal sealed partial class FileChecker
 
         AgniType? element = expected?.Element;
         bool broken = false;
-        foreach (SyntaxNode item in items)
+        foreach (SyntaxNode item in element is null ? items.OrderBy(NeedsCollectionContext).ToArray() : items)
         {
             AgniType type = CheckValue(item, element);
             if (type.IsError)
@@ -86,6 +86,23 @@ internal sealed partial class FileChecker
         }
 
         return element is null || broken ? AgniType.Error : CollectionTypes.ListOf(element);
+    }
+
+    private bool NeedsCollectionContext(SyntaxNode expression)
+    {
+        SyntaxNode value = TreeReader.Unwrap(expression);
+        if (string.Equals(TextOf(value), "None", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (value.Kind == SyntaxKind.ListExpression)
+        {
+            SyntaxNode[] items = [.. TreeReader.Expressions(value)];
+            return items.Length == 0 || items.All(NeedsCollectionContext);
+        }
+
+        return false;
     }
 
     private AgniType CheckMapLiteral(SyntaxNode map, AgniType? expected)

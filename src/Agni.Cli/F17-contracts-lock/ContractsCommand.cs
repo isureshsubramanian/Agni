@@ -21,10 +21,11 @@ internal static class ContractsCommand
         + "name.baseline.json next to the file and lists what changed since the old baseline; it is the person's approval, so an AI "
         + "agent never runs it, and the reviewed commit stays the real approval. While that file exists, agni check, build "
         + "and run refuse a changed, new or removed promise, a new .NET binding, more taken on trust, or a lower verdict until a "
-        + "person approves the new sheet.";
+        + "person approves the new sheet. Open re-review flags refuse --approve. After re-reading, a person uses --clear <function>; "
+        + "important functions need --by <name> from two different people. Agents never pass --clear.";
 
     public static async Task<int> RunAsync(
-        SingleFileCommands.SourceInput source, bool json, bool approve, string? by, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        SingleFileCommands.SourceInput source, bool json, bool approve, string? clear, string? by, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(source);
         (CheckedFile checkedFile, ContractSheet? sheet) = await SheetAsync(source, cancellationToken).ConfigureAwait(false);
@@ -47,6 +48,11 @@ internal static class ContractsCommand
             return ExitCodes.Failures;
         }
 
+        if (clear is not null)
+        {
+            return await ClearAsync(source, sheet, clear, approve, json, by, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
         if (approve)
         {
             return await ApproveAsync(source, sheet, diagnostics, json, by, output, error, cancellationToken).ConfigureAwait(false);
@@ -60,6 +66,84 @@ internal static class ContractsCommand
 
         await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync(SheetOutput.Text(sheet).AsMemory(), cancellationToken).ConfigureAwait(false);
+        return ExitCodes.Success;
+    }
+
+    private static async Task<int> RefuseAsync(
+        SingleFileCommands.SourceInput source, string code, string message, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        var diagnostic = new Diagnostic(code, Severity.Error, message,
+            new SourceLocation(new SourceFile(source.Path, source.Text), new TextSpan(0, 0)));
+        if (json)
+        {
+            await SingleFileCommands.WriteJsonAsync(output, "contracts", source.Path, "errors", ExitCodes.Failures, [diagnostic], [], _ => { }, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await SingleFileCommands.WriteDiagnosticsAsync(error, [diagnostic], [], cancellationToken).ConfigureAwait(false);
+        }
+
+        return ExitCodes.Failures;
+    }
+
+    private static async Task<int> ClearAsync(
+        SingleFileCommands.SourceInput source, ContractSheet sheet, string function, bool approve, bool json, string? by,
+        TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        string path = Baseline.PathFor(source.Path);
+        string text = File.Exists(path) ? await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false) : "{}";
+        (Baseline? baseline, _) = Baseline.Read(text);
+        string? problem = approve ? "Clearing and approving are separate. Use --clear without --approve."
+            : !sheet.Functions.Any(f => f.Name == function) ? $"Unknown function {function}."
+            : baseline is null ? "No usable baseline; restore the reviewed baseline before clearing."
+            : !baseline.Flags.Any(f => f.Function == function) ? $"Function {function} has no re-review flags." : null;
+        if (problem is not null)
+        {
+            return await RefuseAsync(source, "AGNI3103", problem, json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        bool important = baseline!.Important.Contains(function, StringComparer.Ordinal);
+        if ((by is not null && !NamedApprovals.Valid(by)) || (important && by is null))
+        {
+            return await RefuseAsync(source, "AGNI3102", "Use --clear <function> --by <name>; the name must be nonempty, at most 100 characters, and contain no control characters.", json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        var root = System.Text.Json.Nodes.JsonNode.Parse(text)!;
+        var names = baseline.Approvals.GetValueOrDefault(function)?.ToList() ?? [];
+        if (important && by is not null && !names.Contains(by.Trim(), StringComparer.Ordinal))
+        {
+            names.Add(by.Trim());
+        }
+
+        if (important)
+        {
+            root["approvals"] ??= new System.Text.Json.Nodes.JsonObject();
+            root["approvals"]![function] = JsonSerializer.SerializeToNode(names);
+        }
+
+        bool cleared = !important || names.Count >= 2;
+        var removed = baseline.Flags.Where(f => cleared && f.Function == function).ToArray();
+        root["reReview"] = JsonSerializer.SerializeToNode(baseline.Flags.Except(removed).Select(f => new { function = f.Function, promise = f.Promise, stop = f.Stop }));
+        await File.WriteAllTextAsync(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n", cancellationToken).ConfigureAwait(false);
+        string[] changes = [.. Importance.Cleared(baseline with { Flags = removed })];
+        if (json)
+        {
+            await SingleFileCommands.WriteJsonAsync(output, "contracts", source.Path, cleared ? "cleared" : "waiting", ExitCodes.Success, [], [], w =>
+            {
+                w.WriteStartArray("changes");
+                foreach (string change in changes)
+                {
+                    w.WriteStringValue(change);
+                }
+
+                w.WriteEndArray();
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await output.WriteLineAsync((cleared ? string.Join("\n", changes.Select(c => "  " + c)) : $"Recorded {by?.Trim()} for {function}; waiting for a second different name.").AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
         return ExitCodes.Success;
     }
 
@@ -85,6 +169,11 @@ internal static class ContractsCommand
             }
         }
 
+        if (old?.Flags.Count > 0)
+        {
+            return await RefuseAsync(source, "AGNI3103", "Open re-review flags: " + string.Join(", ", old.Flags.Select(f => f.Function).Distinct(StringComparer.Ordinal)) + ". Use --clear <function> after re-reading each.", json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
         if ((by is not null && !NamedApprovals.Valid(by)) || (old?.Important.Count > 0 && by is null))
         {
             var diagnostic = new Diagnostic("AGNI3102", Severity.Error,
@@ -104,10 +193,11 @@ internal static class ContractsCommand
 
         ContractSheet approved = ApprovalLock.Accept(sheet, old);
         var approvals = NamedApprovals.Accept(approved, old, by?.Trim());
-        var flags = (old?.Flags ?? []).Where(f => approvals.TryGetValue(f.Function, out var names) && names.Count < 2).ToArray();
-        IReadOnlyList<string> changes = [.. BaselineChanges.Describe(approved, old), .. Importance.Cleared(old is null ? null : old with { Flags = [.. old.Flags.Except(flags)] })];
+        IReadOnlyList<ReReviewFlag> flags = [];
+        IReadOnlyList<string> changes = BaselineChanges.Describe(approved, old);
         string text = Json(source.Path, approved, diagnostics, old?.Important ?? []).TrimEnd('\n', '\r') + "\n";
         var root = System.Text.Json.Nodes.JsonNode.Parse(text)!;
+        root["rejectedExamples"] = JsonSerializer.SerializeToNode(old?.RejectedExamples);
         root["approvals"] = JsonSerializer.SerializeToNode(approvals);
         root["reReview"] = JsonSerializer.SerializeToNode(flags.Select(f => new { function = f.Function, promise = f.Promise, stop = f.Stop }));
         text = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";

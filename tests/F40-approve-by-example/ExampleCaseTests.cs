@@ -21,7 +21,8 @@ internal static class ExampleCaseTests
         for (int i = 0; i < total.Cases.Count; i++)
         {
             ExampleCase example = total.Cases[i];
-            Check.Equal("total_cents-" + (i + 1), example.Id, "stable id");
+            Check.Equal("total_cents-" + (i + 1), example.Id[..^5], "stable sequence");
+            Check.True(example.Id[^4..].All(static c => char.IsAsciiHexDigitLower(c)), "four lowercase hex digits");
             long quantity = long.Parse(example.Inputs[0].Text, System.Globalization.CultureInfo.InvariantCulture);
             long price = long.Parse(example.Inputs[1].Text, System.Globalization.CultureInfo.InvariantCulture);
             Check.True(quantity is >= 0 and <= 100 && price is >= 0 and <= 10000, "meets the requires lines: " + example.Reading);

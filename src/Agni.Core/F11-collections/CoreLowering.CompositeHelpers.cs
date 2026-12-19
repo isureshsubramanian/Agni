@@ -13,7 +13,7 @@ public static partial class CoreLowering
     internal static CoreExpression ItemText(CoreType type, CoreExpression value, TextSpan at) => type.Kind switch
     {
         CoreTypeKind.Text => new CorePrimitive(CoreOperation.QuoteText, [value], CoreType.Text, at),
-        CoreTypeKind.Record or CoreTypeKind.Choice or CoreTypeKind.List or CoreTypeKind.Map =>
+        CoreTypeKind.Record or CoreTypeKind.Choice or CoreTypeKind.List or CoreTypeKind.Map or CoreTypeKind.Set =>
             new CoreCall(CoreDataNames.TextFunction(type.Name), [value], CoreType.Text, at),
         _ => new CorePrimitive(CoreOperation.TextOf, [value], CoreType.Text, at),
     };
@@ -117,9 +117,10 @@ public static partial class CoreLowering
         var count = new CoreLocal(2, "count", CoreType.IntType, CoreLocalKind.Var, at);
         var text = new CoreLocal(3, "text", CoreType.Text, CoreLocalKind.Var, at);
         bool isMap = type.Kind == CoreTypeKind.Map;
-        CoreType walked = isMap ? CoreType.ListOf(type.Arguments[0]) : type;
+        bool isSet = type.Kind == CoreTypeKind.Set;
+        CoreType walked = isMap || isSet ? CoreType.ListOf(type.Arguments[0]) : type;
         var items = new CoreLocal(4, "items", walked, CoreLocalKind.Var, at);
-        CoreExpression source = isMap ? new CoreRead(items, at) : new CoreRead(value, at);
+        CoreExpression source = isMap || isSet ? new CoreRead(items, at) : new CoreRead(value, at);
         var current = new CorePrimitive(CoreOperation.ListGet, [source, new CoreRead(index, at)], walked.Arguments[0], at);
         var pieces = new List<CoreExpression> { new CoreRead(text, at), ItemText(walked.Arguments[0], current, at) };
         if (isMap)
@@ -151,11 +152,16 @@ public static partial class CoreLowering
             body.Add(new CoreSet(items, new CorePrimitive(CoreOperation.MapKeys, [new CoreRead(value, at)], walked, at), at));
         }
 
-        body.Add(new CoreSet(text, new CoreConstant(CoreType.Text, "[", at), at));
+        if (isSet)
+        {
+            body.Add(new CoreSet(items, new CorePrimitive(CoreOperation.SetItems, [new CoreRead(value, at)], walked, at), at));
+        }
+
+        body.Add(new CoreSet(text, new CoreConstant(CoreType.Text, isSet ? "Set([" : "[", at), at));
         body.Add(new CoreSet(index, Int(0, at), at));
         body.Add(new CoreSet(count, new CorePrimitive(CoreOperation.ListLength, [source], CoreType.IntType, at), at));
         body.Add(Walk(index, count, [separator, add], at));
-        body.Add(new CoreJump(CoreJumpKind.Return, null, new CorePrimitive(CoreOperation.Concat, [new CoreRead(text, at), new CoreConstant(CoreType.Text, "]", at)], CoreType.Text, at), at));
+        body.Add(new CoreJump(CoreJumpKind.Return, null, new CorePrimitive(CoreOperation.Concat, [new CoreRead(text, at), new CoreConstant(CoreType.Text, isSet ? "])" : "]", at)], CoreType.Text, at), at));
         return new CoreFunction(CoreDataNames.TextFunction(type.Name), CoreFunctionKind.Function, false, [value], CoreType.Text, [value, index, count, text, items], body, at, at);
     }
 

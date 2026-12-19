@@ -95,7 +95,7 @@ public sealed class AgniType
 
     public bool IsNumber => Kind is TypeKind.IntType or TypeKind.FloatType;
 
-    public bool CanBeInsertedInText => Kind is TypeKind.IntType or TypeKind.FloatType or TypeKind.Bool or TypeKind.Text or TypeKind.Byte
+    public bool CanBeInsertedInText => Kind is TypeKind.Set or TypeKind.IntType or TypeKind.FloatType or TypeKind.Bool or TypeKind.Text or TypeKind.Byte
         or TypeKind.Record or TypeKind.Choice or TypeKind.Option or TypeKind.Result or TypeKind.Range or TypeKind.List or TypeKind.Map;
 
     public AgniType Plain => Base ?? this;

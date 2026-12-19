@@ -8,8 +8,8 @@ internal static class AuditCommand
 {
     public const string Detail =
         "Lists the promises waiting for re-review: when a broken promise stopped a program run with 'agni run', the promise is flagged in "
-        + "name.baseline.json, and the flag stays until a person approves again with 'agni contracts name.agni --approve'. It gives 0 when "
-        + "nothing waits and 1 when a promise waits or the baseline cannot be used. Never clear a flag yourself: only a person does, by approving.";
+        + "name.baseline.json, and the flag stays until a person clears it with 'agni contracts name.agni --clear <function>'. It gives 0 when "
+        + "nothing waits and 1 when a promise waits or the baseline cannot be used. Never clear a flag yourself: only a person does, with --clear.";
 
     public static async Task<int> RunAsync(string sourcePath, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
@@ -41,9 +41,10 @@ internal static class AuditCommand
         {
             text.Append(CultureInfo.InvariantCulture, $"  {flag.Function}: {flag.Promise}\n");
             text.Append(CultureInfo.InvariantCulture, $"      after: {flag.Stop}\n");
+            text.Append(CultureInfo.InvariantCulture, $"      clear: agni contracts {sourcePath} --clear {flag.Function}{(baseline.Important.Contains(flag.Function, StringComparer.Ordinal) ? " --by <name> (two different names)" : string.Empty)}\n");
         }
 
-        text.Append(CultureInfo.InvariantCulture, $"A person reviews each promise, then clears the flags by approving with 'agni contracts {sourcePath} --approve'.");
+        text.Append(CultureInfo.InvariantCulture, $"A person reviews each promise, then clears the flags with 'agni contracts {sourcePath} --clear <function>'.");
         return await WriteAsync(sourcePath, path, "waiting", ExitCodes.Failures, baseline.Flags, [], text.ToString(), json, output, error, cancellationToken, baseline)
             .ConfigureAwait(false);
     }

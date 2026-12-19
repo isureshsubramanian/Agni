@@ -915,6 +915,11 @@ public static class DiagnosticCodes
         "Important function with only one approval",
         "Important functions need two different names recorded with --approve --by <name>. Names are a record; the reviewed commit remains the real approval.");
 
+    public static readonly DiagnosticCodeInfo OpenReReviewFlags = new(
+        "AGNI3103",
+        "Open re-review flags",
+        "Use --clear <function> after re-reading each flagged function before approving.");
+
     public static readonly DiagnosticCodeInfo ApprovalNameRequired = new(
         "AGNI3102",
         "Approval name required",
@@ -1067,6 +1072,7 @@ public static class DiagnosticCodes
         ImportantNeedsTwoApprovals,
         ImportantFunctionUnknown,
         ApprovalNameRequired,
+        OpenReReviewFlags,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

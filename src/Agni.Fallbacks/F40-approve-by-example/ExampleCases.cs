@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using Agni.Core;
 using Agni.Runtime;
@@ -137,7 +138,9 @@ public static class ExampleCases
             }
 
             GeneratedInput[] shown = [.. function.Parameters.Select((p, i) => new GeneratedInput(ShownName(function, p), inputs[i].Text))];
-            string id = function.Name + "-" + (cases.Count + 1).ToString(CultureInfo.InvariantCulture);
+            string fingerprint = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+                function.Name + "\n" + string.Join(", ", shown.Select(static i => i.Name + " = " + i.Text)) + "\n" + result)))[..4];
+            string id = function.Name + "-" + (cases.Count + 1).ToString(CultureInfo.InvariantCulture) + "-" + fingerprint;
             cases.Add(new ExampleCase(id, function.Name, shown, setup, call, result));
         }
 

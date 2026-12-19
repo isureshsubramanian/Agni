@@ -44,6 +44,7 @@ public static class CommandCatalog
             [new("--bounded", "<n>", "check by trying all cases up to size n")], "[path]"),
         new("contracts", "list the promises of the code", "F17",
             [
+                new("--clear", "<function>", "clear one function after a person re-reads its flagged promises"),
                 new("--by", "name", "record the approving person"),
                 new("--approve", null, "write the baseline and list what changed (a person's approval)"),
                 new("--examples", null, "show example cases to confirm, each with an id"),
