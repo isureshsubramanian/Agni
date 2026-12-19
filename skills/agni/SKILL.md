@@ -702,8 +702,11 @@ fn total_cents(quantity: Quantity, unit_cents: Int) -> Int {
 Agni stopped the program: a value does not fit Quantity where value >= 1 and value <= 1000 at main.agni:9:23
 ```
 
-- **Where data comes from outside** (a `foreign` call), use the checked conversion
-  `Quantity.from(n)`. It gives a `Result<Quantity, Text>`: `Ok(n)` when `n` keeps the rule, and
+- **Where a value might not fit**, use the checked conversion `Quantity.from(n)`: for data from
+  outside (a `foreign` call), and also for any ordinary `Int` you compute or receive (a parameter,
+  a sum, user input) that must become a `Quantity` and may be out of range. A plain `Int` given
+  straight to a `Quantity` stops the program when it does not fit; `from` lets the program handle
+  it. `Quantity.from(n)` gives a `Result<Quantity, Text>`: `Ok(n)` when `n` keeps the rule, and
   `Err("the value does not fit Quantity where value >= 1 and value <= 1000")` when it does not.
   Handle it like any failure, with `match` or `?`. Giving a `foreign` call's value straight to a
   `Quantity` is refused (`AGNI3000`), and so is a `foreign` line that gives back a range type
@@ -946,6 +949,34 @@ and never edit or delete an approved example; make the code give the approved re
 | `AGNI3143` | `decreases` on a `for` loop | remove it; a `for` loop always finishes |
 | `AGNI3144` | the value a `for` loop takes, used in its `invariant` | loop over `0..xs.length` and use `xs[0..i]` |
 
+## What `agni verify` cannot prove yet
+
+Each item below was seen with the tool. None of them breaks the program: an unproved promise or
+overflow check is still checked every time the program runs.
+
+- **`a * b` of two unknown values** stays `not sure`, with "needs non-linear arithmetic, which
+  comes with F24", even when both have `requires` bounds
+  (`requires a >= 0 and a <= 1000`). The run-time check stays, so a real overflow still stops the
+  program (`whole-number overflow in 5000000000 * 5000000000`). Multiplying by a written number
+  (`n * 2`, `1000 * n`) is fine. Keep the inputs small enough that the product fits and accept
+  `not sure` for that line.
+- **A sum in a function that calls itself, or in a loop,** needs an upper bound to be Proved. For
+  `n + sum_to(n - 1)` write `requires n >= 0 and n <= 1000`, `ensures result <= 1000 * n` and
+  `decreases n` (see `sum_to.agni`); without the upper-bound `ensures` the `+` is `not sure`. In a
+  loop, say what stays true with `invariant`; a loop without one leaves its `+` and the promises
+  that depend on it `not sure`.
+- **A `requires` shows `not sure`** with "it is called from a promise, a test block or through a
+  function value, and those calls are not checked against it yet" when a `test` block or a promise
+  calls the function. Its calls from other functions are still checked. The `requires` is still
+  checked when the program runs. A function with a `requires` cannot be used as a value yet
+  (`apply(double, 5)` is refused with `AGNI1108`).
+- **Maps** are not followed: a promise about a map, or about items of a list that are not whole
+  numbers, is `not sure` ("which the prover does not follow yet"). Write the promise on a whole
+  number you compute from it.
+- **`Float` and `Text`**: a promise or overflow check that depends on a `Float` or a `Text` is
+  `not sure` ("decimals or text, which the prover handles from F25"). `.length` and other `.`
+  fields on a value inside a promise are refused (`AGNI1108`).
+
 ## Not available yet
 
 These are designed and will come, but the compiler refuses them today. Do not write them:
@@ -1011,6 +1042,7 @@ tests pass `agni test`, and all are in the standard layout.
 | `waiting.agni` | `async fn`, `await`, an `async` .NET binding, and a failure passed on across an `await` |
 | `promises.agni` | `requires`, `ensures`, `result`, `old(...)`, and a broken promise stopping the program |
 | `largest.agni` | a `while` loop with `invariant` and `decreases`, `forall` and `exists` in promises, proved by `agni verify` |
+| `sum_to.agni` | a function that calls itself with `decreases`; an upper-bound `ensures` makes every promise and overflow check Proved |
 | `quantities.agni` | a range type, its rule checked inside the program, and `Quantity.from` turning outside text into a `Result` |
 | `shopping.agni` | lists, maps, sets, `[i]`, `[a..b]`, `.push`, `.set`, `.get`, `.contains`, `for` over a list, `==` and printing a list, a generic function that takes a function value |
 

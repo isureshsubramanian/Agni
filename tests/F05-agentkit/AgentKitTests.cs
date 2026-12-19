@@ -90,6 +90,10 @@ internal static class AgentKitTests
     private static Task Example_largest_keeps_its_loop_promises(CancellationToken cancellationToken) =>
         KitFiles.RunMatchesRecordingAsync("largest", cancellationToken);
 
+    [Test]
+    private static Task Example_sum_to_runs_a_function_that_calls_itself(CancellationToken cancellationToken) =>
+        KitFiles.RunMatchesRecordingAsync("sum_to", cancellationToken);
+
     [Test(Smoke = true)]
     private static async Task Every_example_is_checked_by_a_run_test_and_has_a_recording(CancellationToken cancellationToken)
     {
@@ -97,7 +101,7 @@ internal static class AgentKitTests
         string[] covered =
         [
             "bits", "collatz", "exit_code", "factorial", "fizz_buzz", "gcd", "grades", "greeting", "hello",
-            "ignore_result", "largest", "lookup", "maths", "ownership", "primes", "promises", "quantities", "shopping", "stopped", "temperature", "waiting",
+            "ignore_result", "largest", "lookup", "maths", "ownership", "primes", "promises", "quantities", "shopping", "stopped", "sum_to", "temperature", "waiting",
         ];
         Check.SameItems(covered, KitFiles.Examples().Select(e => e.Name), "examples with a run test");
         foreach (Example example in KitFiles.Examples())
