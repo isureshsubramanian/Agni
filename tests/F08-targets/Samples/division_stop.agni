@@ -1,0 +1,10 @@
+// An Int division by zero stops the program; a Float one does not.
+fn divide(a: Int, b: Int) -> Int {
+    return a / b
+}
+
+fn main() {
+    print("float: {1.5 / 0.0}")
+    print("ten over two: {divide(10, 2)}")
+    print("ten over zero: {divide(10, 0)}")
+}

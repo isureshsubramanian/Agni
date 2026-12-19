@@ -1,0 +1,9 @@
+// Text, escapes and Unicode must print the same on every version.
+fn main() {
+    let name = "Zoë"
+    print("hello {name}")
+    print("tab\there and quote \" done")
+    print("accents: café naïve")
+    print("symbols: ✓ → ∑")
+    print("empty: [{""}]")
+}

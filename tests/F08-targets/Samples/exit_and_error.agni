@@ -1,0 +1,17 @@
+// An exit code from main and a loop with several kinds of values.
+fn tally(limit: Int) -> Int {
+    var total = 0
+    for n in 1..limit {
+        if n % 3 == 0 or n % 5 == 0 {
+            total = total + n
+        }
+    }
+    return total
+}
+
+fn main() -> Int {
+    let total = tally(1000)
+    print("multiples of 3 or 5 below 1000: {total}")
+    print("average: {total.to_float() / 1000.0}")
+    return 7
+}

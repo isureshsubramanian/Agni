@@ -1,0 +1,13 @@
+// Float printing must not change between .NET versions.
+fn main() {
+    print("third: {1.0 / 3.0}")
+    print("two thirds: {2.0 / 3.0}")
+    print("sum: {0.1 + 0.2}")
+    print("small: {0.000001} {1.0e-10}")
+    print("large: {123456789012345.0} {1.0e21} {1.7976931348623157e308}")
+    print("negative: {-0.5} {-1.0e-7}")
+    print("whole: {100.0} {-3.0}")
+    print("infinity: {1.0 / 0.0} {-1.0 / 0.0}")
+    print("rounding: {(0.5).round()} {(1.5).round()} {(2.5).round()} {(-0.5).round()}")
+    print("big whole: {9223372036854775807} {-9223372036854775807}")
+}
