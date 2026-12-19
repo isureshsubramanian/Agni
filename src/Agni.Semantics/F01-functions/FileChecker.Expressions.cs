@@ -174,7 +174,7 @@ internal sealed partial class FileChecker
             case TokenKind.Tilde when type == AgniType.IntType:
                 return type;
             case TokenKind.Minus or TokenKind.Tilde when type == AgniType.Byte:
-                ReportNotYetSupported(op.Span, "Arithmetic on Byte values is");
+                ReportByteArithmetic(op);
                 return AgniType.Error;
             default:
                 string needs = op.Kind switch
@@ -302,7 +302,10 @@ internal sealed partial class FileChecker
 
         if (leftType == rightType && leftType == AgniType.Text)
         {
-            ReportNotYetSupported(op.Span, "Putting texts in order with '<', '<=', '>' or '>=' is");
+            Report(
+                DiagnosticCodes.OperatorNotForType,
+                op.Span,
+                $"'{TextOf(op)}' does not put texts in order, because the order of texts depends on language and country. Use the function 'compare_text', which orders texts in one fixed way.");
             return;
         }
 
@@ -326,7 +329,7 @@ internal sealed partial class FileChecker
 
         if (leftType == AgniType.Byte || rightType == AgniType.Byte)
         {
-            ReportNotYetSupported(op.Span, "Bit operators on Byte values are");
+            ReportByteArithmetic(op);
             return AgniType.Error;
         }
 
@@ -361,7 +364,7 @@ internal sealed partial class FileChecker
 
         if (leftType == AgniType.Byte || rightType == AgniType.Byte)
         {
-            ReportNotYetSupported(op.Span, "Arithmetic on Byte values is");
+            ReportByteArithmetic(op);
             return AgniType.Error;
         }
 
@@ -374,6 +377,12 @@ internal sealed partial class FileChecker
             $"'{symbol}' works on two Ints or two Floats; here the left is {leftType} and the right is {rightType}.{hint}");
         return AgniType.Error;
     }
+
+    private void ReportByteArithmetic(SyntaxToken op) =>
+        Report(
+            DiagnosticCodes.OperatorNotForType,
+            op.Span,
+            $"'{TextOf(op)}' does not work on Byte values; there is no arithmetic on bytes. Turn a Byte into an Int with '.to_int()' first.");
 
     private static string ArithmeticSymbol(TokenKind kind) => kind switch
     {
@@ -678,7 +687,9 @@ internal sealed partial class FileChecker
     private (AgniType? Type, SyntaxNode? Value) CheckValueBlock(SyntaxNode block)
     {
         Scope outer = _scope;
+        SyntaxNode? outerBlock = _currentBlock;
         _scope = new Scope(ScopeKind.Block, outer);
+        _currentBlock = block;
         SyntaxNode[] statements = [.. TreeReader.Statements(block)];
         for (int i = 0; i < statements.Length - 1; i++)
         {
@@ -705,6 +716,7 @@ internal sealed partial class FileChecker
         }
 
         _scope = outer;
+        _currentBlock = outerBlock;
         return result;
     }
 }

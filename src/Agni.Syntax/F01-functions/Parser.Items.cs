@@ -22,11 +22,13 @@ public sealed partial class Parser
             else if (Kind == TokenKind.UseKeyword)
             {
                 children.Add(ParseUseLine(seenItem));
+                ReportSecondDeclarationOnLine();
             }
             else if (IsItemStart())
             {
                 children.Add(ParseItem());
                 seenItem = true;
+                ReportSecondDeclarationOnLine();
             }
             else
             {
@@ -38,6 +40,26 @@ public sealed partial class Parser
 
         children.Add(new SyntaxToken(Current));
         return new SyntaxNode(SyntaxKind.File, children);
+    }
+
+    private void ReportSecondDeclarationOnLine()
+    {
+        if (Kind is TokenKind.NewLine or TokenKind.EndOfFile || !IsItemStart())
+        {
+            return;
+        }
+
+        var between = TextSpan.FromBounds(Math.Min(_lastRealEnd, Current.Span.Start), Current.Span.Start);
+        if (_file.Text.AsSpan(between.Start, between.Length).IndexOfAny('\n', '\r') >= 0)
+        {
+            return;
+        }
+
+        Report(
+            DiagnosticCodes.OneDeclarationPerLine,
+            Current.Span,
+            $"{DescribeCurrent()} starts a second declaration on the same line; each declaration starts on a line of its own.",
+            fix: new SuggestedFix("Start it on a new line", [new TextEdit(new SourceLocation(_file, between), "\n")], isMachineSafe: true));
     }
 
     private bool IsItemStart() => Kind switch
@@ -302,7 +324,7 @@ public sealed partial class Parser
         Func<SyntaxElement> parseElement,
         Func<TokenKind, bool> canStartElement)
     {
-        if (Kind == close || (close == TokenKind.Greater && Kind == TokenKind.GreaterGreater))
+        if (AtClose(close))
         {
             return;
         }
@@ -322,12 +344,16 @@ public sealed partial class Parser
             if (Kind == TokenKind.Comma)
             {
                 into.Add(Take());
+                if (AtClose(close))
+                {
+                    return;
+                }
+
                 into.Add(parseElement());
                 continue;
             }
 
-            if (Kind == close
-                || (close == TokenKind.Greater && Kind == TokenKind.GreaterGreater)
+            if (AtClose(close)
                 || Kind is TokenKind.NewLine or TokenKind.EndOfFile or TokenKind.OpenBrace or TokenKind.CloseBrace)
             {
                 return;
@@ -356,6 +382,9 @@ public sealed partial class Parser
             into.Add(node);
         }
     }
+
+    private bool AtClose(TokenKind close) =>
+        Kind == close || (close == TokenKind.Greater && Kind == TokenKind.GreaterGreater);
 
     private string DescribeCurrentOf(List<SyntaxElement> skipped) =>
         skipped.Count == 0 ? DescribeCurrent() : $"'{_file.Text.Substring(skipped[0].Span.Start, skipped[0].Span.Length)}'";

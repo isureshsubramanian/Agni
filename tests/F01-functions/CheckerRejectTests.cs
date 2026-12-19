@@ -143,7 +143,8 @@ internal static class CheckerRejectTests
         Diagnostic d = RejectedWith("fn double(n: Int) -> Int {\n    return n * 2\n}\nfn main() {\n    double(4)\n}\n", DiagnosticCodes.UnusedResult);
         Check.Equal("double(4)", Underlined(d));
         Check.Contains("The result of 'double' (Int) is not used", d.Message);
-        Check.Equal(0, d.Fixes.Count, "no 'let _ =' fix until the owner decides it");
+        Check.Equal("let _ = ", d.Fixes.Single().Edits.Single().Replacement, "the fix writes 'let _ = ' in front");
+        Check.True(d.Fixes.Single().IsMachineSafe, "ignoring the result on purpose is a safe fix");
     }
 
     [Test]
@@ -304,7 +305,7 @@ internal static class CheckerRejectTests
     {
         await Task.Yield();
         DiagnosticCodeInfo[] mine = [.. DiagnosticCodes.All.Where(c => string.CompareOrdinal(c.Code, "AGNI2001") >= 0 && string.CompareOrdinal(c.Code, "AGNI2099") <= 0)];
-        Check.Equal(16, mine.Length, "checker codes");
+        Check.Equal(21, mine.Length, "checker codes");
         Check.Equal(0, DiagnosticCodes.Check(DiagnosticCodes.All).Count, "registry is well formed");
     }
 }

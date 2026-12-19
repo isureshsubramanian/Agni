@@ -32,7 +32,7 @@ internal static class LexerTextTests
     private static async Task Unknown_escape_is_reported_and_kept(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        foreach (string escape in (string[])["\\q", "\\r", "\\0", "\\}"])
+        foreach (string escape in (string[])["\\q", "\\r", "\\0"])
         {
             LexedFile lexed = Lex($"\"a{escape}b\"");
             Diagnostic diagnostic = OnlyDiagnostic(lexed, DiagnosticCodes.UnknownEscape);

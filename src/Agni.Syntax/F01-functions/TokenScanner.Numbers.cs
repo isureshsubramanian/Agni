@@ -235,6 +235,18 @@ internal sealed partial class TokenScanner
             return;
         }
 
+        if (shape.Radix == 10 && !shape.IsFloat && HasLeadingZero(shape))
+        {
+            _marks |= TokenMarks.Malformed;
+            string trimmed = WithoutLeadingZeros(shape);
+            Report(
+                DiagnosticCodes.LeadingZero,
+                span,
+                $"A whole number does not start with 0; write {trimmed}.",
+                Fix($"Write {trimmed}", span, trimmed, machineSafe: true));
+            return;
+        }
+
         if (shape.TooBig)
         {
             _marks |= TokenMarks.Malformed;
@@ -247,6 +259,20 @@ internal sealed partial class TokenScanner
                 Report(DiagnosticCodes.WholeNumberTooBig, span, "This whole number does not fit in 64 bits; the largest Int is 9223372036854775807.", null);
             }
         }
+    }
+
+    private bool HasLeadingZero(NumberShape shape) =>
+        _text[shape.Start] == '0' && shape.End - shape.Start > 1;
+
+    private string WithoutLeadingZeros(NumberShape shape)
+    {
+        int first = shape.Start;
+        while (first < shape.End && _text[first] is '0' or '_')
+        {
+            first++;
+        }
+
+        return first == shape.End ? "0" : _text[first..shape.End];
     }
 
     private string CanonicalNumber(NumberShape shape)

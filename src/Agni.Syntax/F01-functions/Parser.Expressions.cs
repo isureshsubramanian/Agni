@@ -230,6 +230,13 @@ public sealed partial class Parser
             case TokenKind.ForallKeyword:
             case TokenKind.ExistsKeyword:
                 return ParseQuantifier();
+            case TokenKind.Underscore:
+                SyntaxToken underscore = Take();
+                Report(
+                    DiagnosticCodes.ExpectedExpression,
+                    underscore.Span,
+                    "'_' is not a value and cannot be read; it only ignores a result on purpose, as in 'let _ = save(file)'.");
+                return new SyntaxNode(SyntaxKind.SkippedTokens, [underscore]);
             case TokenKind.Unknown:
                 var unknown = new List<SyntaxElement>();
                 while (Kind == TokenKind.Unknown)

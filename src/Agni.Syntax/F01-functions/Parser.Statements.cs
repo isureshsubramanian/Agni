@@ -157,7 +157,7 @@ public sealed partial class Parser
         }
         else
         {
-            children.Add(ExpectName());
+            children.Add(ExpectNameOrUnderscore());
         }
 
         FinishBinding(children);
@@ -166,10 +166,12 @@ public sealed partial class Parser
 
     private SyntaxNode ParseVar()
     {
-        var children = new List<SyntaxElement> { Take(), ExpectName() };
+        var children = new List<SyntaxElement> { Take(), ExpectNameOrUnderscore() };
         FinishBinding(children);
         return new SyntaxNode(SyntaxKind.VarStatement, children);
     }
+
+    private SyntaxToken ExpectNameOrUnderscore() => Kind == TokenKind.Underscore ? Take() : ExpectName();
 
     private void FinishBinding(List<SyntaxElement> children)
     {
@@ -192,7 +194,7 @@ public sealed partial class Parser
 
     private SyntaxNode ParseFor()
     {
-        var children = new List<SyntaxElement> { Take(), ExpectName(), Expect(TokenKind.InKeyword), ParseExpression() };
+        var children = new List<SyntaxElement> { Take(), ExpectNameOrUnderscore(), Expect(TokenKind.InKeyword), ParseExpression() };
         ParseLoopPromises(children);
         children.Add(ParseBlock());
         return new SyntaxNode(SyntaxKind.ForStatement, children);

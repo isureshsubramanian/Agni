@@ -5,6 +5,8 @@ namespace Agni.Semantics;
 
 internal sealed partial class FileChecker
 {
+    private const string MainName = "main";
+
     private static readonly string[] LaterFeatureTypes = ["List", "Map", "Set", "Result", "Seq"];
 
     private readonly SyntaxTree _tree;
@@ -16,6 +18,7 @@ internal sealed partial class FileChecker
     private readonly List<TestSymbol> _tests = [];
     private readonly Scope _fileScope = new(ScopeKind.File, null);
     private readonly HashSet<string> _unsupportedTypeNames = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TestSymbol> _testsByTitle = new(StringComparer.Ordinal);
 
     private Scope _scope;
     private BodyContext? _body;
@@ -112,31 +115,43 @@ internal sealed partial class FileChecker
         }
 
         var parameters = new List<ParameterSymbol>();
-        if (node.ChildNode(SyntaxKind.ParameterList) is { } parameterList)
+        SyntaxNode? parameterList = node.ChildNode(SyntaxKind.ParameterList);
+        if (parameterList is not null)
         {
             foreach (SyntaxNode parameter in parameterList.ChildNodes().Where(n => n.Kind == SyntaxKind.Parameter))
             {
-                parameters.Add(DeclareParameterSymbol(parameter));
+                parameters.Add(DeclareParameterSymbol(parameter, node));
             }
         }
 
         AgniType returnType = AgniType.Nothing;
-        if (node.ChildNode(SyntaxKind.ReturnType) is { } returnTypeNode && returnTypeNode.ChildNode(SyntaxKind.TypeReference) is { } typeReference)
+        SyntaxNode? returnTypeNode = node.ChildNode(SyntaxKind.ReturnType);
+        if (returnTypeNode?.ChildNode(SyntaxKind.TypeReference) is { } typeReference)
         {
             returnType = ResolveType(typeReference);
+            if (returnType == AgniType.Nothing)
+            {
+                ReportNothingWritten(returnTypeNode, parameterList);
+            }
         }
 
+        bool isPublic = TreeReader.Has(node, TokenKind.PubKeyword);
         string name = nameToken is null || nameToken.IsMissing ? string.Empty : TextOf(nameToken);
         if (nameToken is not null)
         {
-            CheckNameStyle(nameToken, "a function");
+            CheckNameStyle(nameToken, "a function", _tree.Root, 0, safeToRename: !isPublic);
+        }
+
+        if (string.Equals(name, MainName, StringComparison.Ordinal))
+        {
+            CheckMainShape(parameters, parameterList, returnType, returnTypeNode);
         }
 
         var function = new FunctionSymbol(
             name,
             parameters,
             returnType,
-            TreeReader.Has(node, TokenKind.PubKeyword),
+            isPublic,
             node,
             nameToken?.Span ?? node.Span);
         _symbols[node] = function;
@@ -146,7 +161,9 @@ internal sealed partial class FileChecker
             {
                 string message = earlier.IsBuiltIn
                     ? $"'{name}' is the name of a built-in function; choose another name."
-                    : $"A function named '{name}' is already declared in this file; Agni has no overloading, so rename one of them.";
+                    : string.Equals(name, MainName, StringComparison.Ordinal)
+                        ? "A program has exactly one 'main', where it starts; this file already declares one. Rename or remove one of them."
+                        : $"A function named '{name}' is already declared in this file; Agni has no overloading, so rename one of them.";
                 Report(
                     DiagnosticCodes.FunctionDeclaredTwice,
                     nameToken!.Span,
@@ -166,7 +183,41 @@ internal sealed partial class FileChecker
         }
     }
 
-    private ParameterSymbol DeclareParameterSymbol(SyntaxNode parameter)
+    private void ReportNothingWritten(SyntaxNode returnTypeNode, SyntaxNode? parameterList)
+    {
+        int start = parameterList is { LastToken.IsMissing: false } ? parameterList.Span.End : returnTypeNode.Span.Start;
+        var removal = TextSpan.FromBounds(start, returnTypeNode.Span.End);
+        Report(
+            DiagnosticCodes.NothingReturnWritten,
+            returnTypeNode.Span,
+            "A function that gives nothing back has no '-> Type'; '-> Nothing' is not written.",
+            fixes: [new SuggestedFix("Remove '-> Nothing'", [new TextEdit(Location(removal), string.Empty)], isMachineSafe: true)]);
+    }
+
+    private void CheckMainShape(
+        List<ParameterSymbol> parameters,
+        SyntaxNode? parameterList,
+        AgniType returnType,
+        SyntaxNode? returnTypeNode)
+    {
+        if (parameters.Count > 0 && parameterList is not null)
+        {
+            Report(
+                DiagnosticCodes.MainShape,
+                parameterList.Span,
+                "'main' takes no parameters. It is written 'fn main()' or 'fn main() -> Int'.");
+        }
+
+        if (returnTypeNode is not null && returnType.Kind is not (TypeKind.IntType or TypeKind.Nothing or TypeKind.Error))
+        {
+            Report(
+                DiagnosticCodes.MainShape,
+                returnTypeNode.Span,
+                $"'main' gives back nothing or an Int, which becomes the exit code; it cannot give back {returnType}.");
+        }
+    }
+
+    private ParameterSymbol DeclareParameterSymbol(SyntaxNode parameter, SyntaxNode function)
     {
         SyntaxToken? nameToken = TreeReader.NameToken(parameter);
         ParameterMarker marker = TreeReader.FirstTokenOf(parameter, TokenKind.MutKeyword, TokenKind.OwnedKeyword)?.Kind switch
@@ -179,7 +230,7 @@ internal sealed partial class FileChecker
         string name = nameToken is null || nameToken.IsMissing ? string.Empty : TextOf(nameToken);
         if (nameToken is not null)
         {
-            CheckNameStyle(nameToken, "a parameter");
+            CheckNameStyle(nameToken, "a parameter", function, function.Span.Start, safeToRename: true);
         }
 
         var symbol = new ParameterSymbol(name, type, marker, parameter, nameToken?.Span ?? parameter.Span);
@@ -199,13 +250,24 @@ internal sealed partial class FileChecker
             }
             else
             {
-                ReportNotYetSupported(titleNode.Span, "Inserting values into a test's name is");
+                Report(
+                    DiagnosticCodes.TestNameNotFixed,
+                    titleNode.Span,
+                    "A test's name is fixed text, so the test can always be found by its name; it cannot insert values with '{ }'.");
             }
         }
 
         var test = new TestSymbol(title, node, titleNode?.Span ?? node.Span);
         _symbols[node] = test;
         _tests.Add(test);
+        if (titleNode is { Kind: SyntaxKind.LiteralExpression } && !_testsByTitle.TryAdd(title, test))
+        {
+            Report(
+                DiagnosticCodes.TestNameUsedTwice,
+                titleNode.Span,
+                $"Another test in this file is already named \"{title}\"; every test needs its own name.",
+                [Related(_testsByTitle[title].NameSpan, "the first test with this name is here")]);
+        }
         if (TreeReader.Block(node) is { } body)
         {
             bodies.Add((body, new BodyContext("test", AgniType.Nothing, IsTest: true, node, null), []));
@@ -241,6 +303,18 @@ internal sealed partial class FileChecker
         if (_unsupportedTypeNames.Contains(name))
         {
             return AgniType.Error;
+        }
+
+        string? capitalised = AgniType.Named.Select(t => t.Name).Concat(LaterFeatureTypes)
+            .FirstOrDefault(known => string.Equals(known, name, StringComparison.OrdinalIgnoreCase));
+        if (capitalised is not null)
+        {
+            Report(
+                DiagnosticCodes.UnknownType,
+                nameToken.Span,
+                $"Type names start with a capital letter; write '{capitalised}'.",
+                fixes: [new SuggestedFix($"Write '{capitalised}'", [new TextEdit(Location(nameToken.Span), capitalised)], isMachineSafe: true)]);
+            return AgniType.FromName(capitalised) ?? AgniType.Error;
         }
 
         IReadOnlyList<string> closest = NameDistance.Closest(name, AgniType.Named.Select(t => t.Name).Concat(LaterFeatureTypes));

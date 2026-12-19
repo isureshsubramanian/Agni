@@ -351,6 +351,7 @@ internal sealed partial class TokenScanner
             'n' => '\n',
             't' => '\t',
             '{' => '{',
+            '}' => '}',
             _ => null,
         };
 
@@ -373,7 +374,7 @@ internal sealed partial class TokenScanner
         Report(
             DiagnosticCodes.UnknownEscape,
             TextSpan.FromBounds(start, _pos),
-            $"'{_text.AsSpan(start, _pos - start)}' is not an escape. The escapes are \\\" \\\\ \\n \\t \\{{ and \\u{{...}}.",
+            $"'{_text.AsSpan(start, _pos - start)}' is not an escape. The escapes are \\\" \\\\ \\n \\t \\{{ \\}} and \\u{{...}}.",
             Fix("Keep the backslash itself", new TextSpan(start, 1), "\\\\", machineSafe: false));
     }
 

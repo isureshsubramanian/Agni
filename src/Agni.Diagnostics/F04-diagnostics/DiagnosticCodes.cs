@@ -33,7 +33,7 @@ public static class DiagnosticCodes
         "AGNI1004",
         "Unknown escape in text",
         "Inside a text, a backslash starts an escape. The escapes are \\\" for a double quote, \\\\ for a backslash, "
-        + "\\n for a new line, \\t for a tab, \\{ for an opening brace and \\u{...} for any character by its number. "
+        + "\\n for a new line, \\t for a tab, \\{ for an opening brace, \\} for a closing brace and \\u{...} for any character by its number. "
         + "Use one of these, or write \\\\ to keep the backslash itself.");
 
     public static readonly DiagnosticCodeInfo BadCharacterEscape = new(
@@ -73,6 +73,13 @@ public static class DiagnosticCodes
         "An underscore in a number only groups digits, so it must stand between two digits, as in 1_000_000. "
         + "Remove underscores at the start or end, next to a point or prefix, or doubled.");
 
+    public static readonly DiagnosticCodeInfo LeadingZero = new(
+        "AGNI1011",
+        "Whole number starts with zero",
+        "A whole number may not start with 0 when more digits follow, as in 007, because in some languages "
+        + "that spelling means a different number. Remove the leading zeros: write 7. The number 0 itself, "
+        + "decimals such as 0.5, and 0x and 0b numbers are fine.");
+
     public static readonly DiagnosticCodeInfo UnexpectedToken = new(
         "AGNI1101",
         "Unexpected word or symbol",
@@ -95,7 +102,8 @@ public static class DiagnosticCodes
         "AGNI1104",
         "A value is missing",
         "The parser expected a value here, such as a number, a name, a call or a text in quotes, "
-        + "but found something else or the end of the line.");
+        + "but found something else or the end of the line. A lone '_' is not a value either: it only ignores a "
+        + "result on purpose, as in 'let _ = save(file)'.");
 
     public static readonly DiagnosticCodeInfo ExpectedStatement = new(
         "AGNI1105",
@@ -160,6 +168,12 @@ public static class DiagnosticCodes
         "'pub' makes a declaration visible to other files. It does not apply to this kind of declaration. "
         + "Remove 'pub'.");
 
+    public static readonly DiagnosticCodeInfo OneDeclarationPerLine = new(
+        "AGNI1116",
+        "One declaration per line",
+        "Each declaration, such as 'fn' or 'test', and each 'use' line starts on a line of its own. Here a second "
+        + "one starts on the same line as the one before it. Start it on a new line.");
+
     public static readonly DiagnosticCodeInfo UnknownName = new(
         "AGNI2001",
         "Unknown name",
@@ -171,14 +185,14 @@ public static class DiagnosticCodes
         "AGNI2002",
         "Unknown type",
         "This type name is not known. The built-in types are Int, Float, Bool, Text, Byte and Nothing. Type "
-        + "names start with a capital letter. Check the spelling.");
+        + "names start with a capital letter, so 'int' is an error whose fix writes 'Int'. Check the spelling.");
 
     public static readonly DiagnosticCodeInfo FunctionDeclaredTwice = new(
         "AGNI2003",
         "Function declared twice",
         "Two functions in a file may not share a name, and a function may not take the name of a built-in "
-        + "such as print. Agni has no overloading, so every call names exactly one function. Rename one of "
-        + "them.");
+        + "such as print. Agni has no overloading, so every call names exactly one function. This also means a "
+        + "file has at most one 'main'. Rename one of them.");
 
     public static readonly DiagnosticCodeInfo NameAlreadyUsed = new(
         "AGNI2004",
@@ -205,8 +219,10 @@ public static class DiagnosticCodes
         "AGNI2007",
         "Operator does not apply to this type",
         "This operator does not work on values of this type. '+ - * / %' work on two Ints or two Floats; "
-        + "'and', 'or' and 'not' work on Bools; '< <= > >=' compare numbers. Text is joined by inserting "
-        + "values, as in \"{a}{b}\", not with '+'.");
+        + "'and', 'or' and 'not' work on Bools; '< <= > >=' compare two numbers or two Bytes. Text is joined by "
+        + "inserting values, as in \"{a}{b}\", not with '+', and texts are not put in order with '<' or '>', "
+        + "because the order of texts depends on language and country: the function compare_text orders them in "
+        + "one fixed way. Bytes can be compared but have no arithmetic; turn one into an Int with '.to_int()'.");
 
     public static readonly DiagnosticCodeInfo CannotChange = new(
         "AGNI2008",
@@ -238,7 +254,8 @@ public static class DiagnosticCodes
         "Unused result",
         "This line computes a value and then throws it away. A call whose function gives back a value must "
         + "use that value, for example by storing it with 'let' or passing it on. Only calls that give back "
-        + "Nothing stand alone.");
+        + "Nothing stand alone. To ignore a result on purpose, write 'let _ = ' in front, as in "
+        + "'let _ = save(file)'; the fix does this.");
 
     public static readonly DiagnosticCodeInfo IfWithoutElseHasNoValue = new(
         "AGNI2013",
@@ -262,7 +279,41 @@ public static class DiagnosticCodes
         "AGNI2016",
         "Name written in the wrong style",
         "Functions, parameters and values are named lower_case_with_underscores, and only types start with a "
-        + "capital letter, so a reader can tell them apart at a glance. Rename it, for example 'Total' to 'total'.");
+        + "capital letter, so a reader can tell them apart at a glance. This is an error. Rename it, for example "
+        + "'Total' to 'total' or 'CountItems' to 'count_items'; when the new spelling is clear, the fix renames "
+        + "every use as well.");
+
+    public static readonly DiagnosticCodeInfo MainShape = new(
+        "AGNI2017",
+        "Wrong shape for 'main'",
+        "A program starts at 'main', which is written 'fn main()' or 'fn main() -> Int'; the Int becomes the "
+        + "program's exit code. 'main' takes no parameters and gives back nothing or an Int.");
+
+    public static readonly DiagnosticCodeInfo NothingReturnWritten = new(
+        "AGNI2018",
+        "'-> Nothing' is not written",
+        "A function that gives nothing back simply has no '-> Type'. Writing '-> Nothing' is a second way to say "
+        + "the same thing, so it is not allowed; the fix removes it. 'Nothing' is still used inside other types, "
+        + "as in Result<Nothing, E>.");
+
+    public static readonly DiagnosticCodeInfo TestNameNotFixed = new(
+        "AGNI2019",
+        "Test name must be fixed text",
+        "A test's name is plain fixed text in double quotes, so a test can always be found by its name. It cannot "
+        + "insert values with '{ }'. Write the name out in full.");
+
+    public static readonly DiagnosticCodeInfo TestNameUsedTwice = new(
+        "AGNI2020",
+        "Two tests with the same name",
+        "Every test in a file needs its own name, so that a test can be found and reported by its name. Rename "
+        + "one of the tests.");
+
+    public static readonly DiagnosticCodeInfo UnderscoreNotAName = new(
+        "AGNI2021",
+        "'_' is not a name",
+        "A lone '_' means 'I do not need this value'. It is used in 'let _ = save(file)' to ignore a result on "
+        + "purpose. It never names a value, so it cannot be a 'var' variable or a loop value, and it cannot be "
+        + "read.");
 
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
@@ -277,6 +328,7 @@ public static class DiagnosticCodes
         DecimalNumberTooBig,
         MalformedNumber,
         MisplacedUnderscore,
+        LeadingZero,
         UnexpectedToken,
         MissingToken,
         MissingClosingBracket,
@@ -292,6 +344,7 @@ public static class DiagnosticCodes
         UseLineAfterDeclaration,
         CannotAssign,
         PubNotAllowed,
+        OneDeclarationPerLine,
         UnknownName,
         UnknownType,
         FunctionDeclaredTwice,
@@ -308,6 +361,11 @@ public static class DiagnosticCodes
         OutsideLoop,
         ArgumentNameMismatch,
         NameStyle,
+        MainShape,
+        NothingReturnWritten,
+        TestNameNotFixed,
+        TestNameUsedTwice,
+        UnderscoreNotAName,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

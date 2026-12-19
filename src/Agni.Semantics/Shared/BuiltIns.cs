@@ -19,7 +19,9 @@ public static class BuiltIns
 
     public static IReadOnlyList<FunctionSymbol> Functions { get; } = [Print];
 
-    public static IReadOnlyList<FunctionSymbol> Methods { get; } = [ToFloat, Round];
+    public static FunctionSymbol ToInt { get; } = Method("to_int", AgniType.Byte, AgniType.IntType);
+
+    public static IReadOnlyList<FunctionSymbol> Methods { get; } = [ToFloat, Round, ToInt];
 
     public static FunctionSymbol? FindMethod(string name, AgniType receiver)
     {

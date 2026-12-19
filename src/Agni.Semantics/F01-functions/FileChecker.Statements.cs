@@ -6,6 +6,7 @@ namespace Agni.Semantics;
 internal sealed partial class FileChecker
 {
     private SyntaxNode? _finalStatementOfValueFunction;
+    private SyntaxNode? _currentBlock;
 
     private void CheckBody(SyntaxNode body, BodyContext context, IReadOnlyList<ParameterSymbol> parameters)
     {
@@ -167,13 +168,16 @@ internal sealed partial class FileChecker
     private void CheckStatements(SyntaxNode block)
     {
         Scope outer = _scope;
+        SyntaxNode? outerBlock = _currentBlock;
         _scope = new Scope(ScopeKind.Block, outer);
+        _currentBlock = block;
         foreach (SyntaxNode statement in TreeReader.Statements(block))
         {
             CheckStatement(statement);
         }
 
         _scope = outer;
+        _currentBlock = outerBlock;
     }
 
     private void CheckStatement(SyntaxNode statement)
@@ -248,7 +252,11 @@ internal sealed partial class FileChecker
         string message = inner.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(inner, out Symbol? called)
             ? $"The result of '{called.Name}' ({type}) is not used. Store it with 'let', pass it on, or call a function that gives back Nothing."
             : $"This line computes a value ({type}) and then throws it away.";
-        Report(DiagnosticCodes.UnusedResult, expression.Span, message);
+        Report(
+            DiagnosticCodes.UnusedResult,
+            expression.Span,
+            $"{message} To ignore it on purpose, write 'let _ = ' in front.",
+            fixes: [new SuggestedFix("Ignore the result on purpose: write 'let _ = ' in front", [new TextEdit(Location(new TextSpan(statement.Span.Start, 0)), "let _ = ")], isMachineSafe: true)]);
     }
 
     private void CheckBinding(SyntaxNode statement, SymbolKind kind)
@@ -270,12 +278,22 @@ internal sealed partial class FileChecker
             ExpectType(declared, valueType, value, $"'{(nameToken is null ? "this value" : TextOf(nameToken))}' is declared as {declared}");
         }
 
+        if (kind != SymbolKind.LetValue && TreeReader.FirstTokenOf(statement, TokenKind.Underscore) is { } underscore)
+        {
+            ReportUnderscoreDeclared(underscore, "a 'var' variable", TreeReader.FirstTokenOf(statement, TokenKind.VarKeyword));
+        }
+
         if (nameToken is null || nameToken.IsMissing)
         {
             return;
         }
 
-        CheckNameStyle(nameToken, kind == SymbolKind.LetValue ? "a 'let' value" : "a 'var' variable");
+        CheckNameStyle(
+            nameToken,
+            kind == SymbolKind.LetValue ? "a 'let' value" : "a 'var' variable",
+            _currentBlock ?? statement,
+            statement.Span.Start,
+            safeToRename: true);
 
         var symbol = new LocalSymbol(TextOf(nameToken), kind, declared ?? valueType, statement, nameToken.Span);
         _symbols[statement] = symbol;
@@ -462,7 +480,12 @@ internal sealed partial class FileChecker
 
         if (nameToken is { IsMissing: false })
         {
-            CheckNameStyle(nameToken, "a loop value");
+            CheckNameStyle(nameToken, "a loop value", statement, statement.Span.Start, safeToRename: true);
+        }
+
+        if (TreeReader.FirstTokenOf(statement, TokenKind.Underscore) is { } underscore)
+        {
+            ReportUnderscoreDeclared(underscore, "a loop value", null);
         }
 
         LocalSymbol? loopValue = nameToken is { IsMissing: false }
@@ -530,16 +553,64 @@ internal sealed partial class FileChecker
         }
     }
 
-    private void CheckNameStyle(SyntaxToken nameToken, string what)
+    private void CheckNameStyle(SyntaxToken nameToken, string what, SyntaxNode region, int from, bool safeToRename)
     {
         if (nameToken.IsMissing || nameToken.Kind != TokenKind.TypeName)
         {
             return;
         }
 
+        string name = TextOf(nameToken);
+        string? renamed = NameSpelling.LowerCaseWithUnderscores(name);
+        string message = $"'{name}' is {what} but starts with a capital letter. Capitalised names are kept for types; functions and values are written lower_case_with_underscores.";
+        SuggestedFix[]? fixes = null;
+        if (renamed is not null)
+        {
+            message += $" Write '{renamed}'.";
+            var edits = new List<TextEdit>();
+            foreach (SyntaxToken token in region.DescendantTokens())
+            {
+                if (!token.IsMissing && token.Kind == TokenKind.TypeName && token.Span.Start >= from
+                    && string.Equals(TextOf(token), name, StringComparison.Ordinal))
+                {
+                    edits.Add(new TextEdit(Location(token.Span), renamed));
+                }
+            }
+
+            bool free = !NameIsInUse(renamed) && !_unsupportedTypeNames.Contains(name);
+            fixes = [new SuggestedFix($"Rename '{name}' to '{renamed}'", edits, isMachineSafe: safeToRename && free)];
+        }
+
+        Report(DiagnosticCodes.NameStyle, nameToken.Span, message, fixes: fixes);
+    }
+
+    private bool NameIsInUse(string name)
+    {
+        if (_fileScope.Lookup(name) is not null)
+        {
+            return true;
+        }
+
+        foreach (SyntaxToken token in _tree.Root.DescendantTokens())
+        {
+            if (!token.IsMissing && token.Kind == TokenKind.Name && string.Equals(TextOf(token), name, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void ReportUnderscoreDeclared(SyntaxToken nameToken, string what, SyntaxToken? varKeyword)
+    {
+        SuggestedFix[]? fixes = varKeyword is { IsMissing: false }
+            ? [new SuggestedFix("Write 'let _ = ' to ignore the value", [new TextEdit(Location(varKeyword.Span), "let")], isMachineSafe: true)]
+            : null;
         Report(
-            DiagnosticCodes.NameStyle,
+            DiagnosticCodes.UnderscoreNotAName,
             nameToken.Span,
-            $"'{TextOf(nameToken)}' is {what} but starts with a capital letter. Capitalised names are kept for types; functions and values are written lower_case_with_underscores.");
+            $"'_' cannot be {what}. '_' is not a name: it only ignores a result on purpose, as in 'let _ = save(file)'.",
+            fixes: fixes);
     }
 }
