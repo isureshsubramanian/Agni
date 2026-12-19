@@ -1,0 +1,39 @@
+using Agni.Diagnostics;
+using RuntimeLocation = Agni.Runtime.SourceLocation;
+
+namespace Agni.Core;
+
+public enum CoreFunctionKind
+{
+    Function,
+
+    Test,
+}
+
+public sealed record CoreFunction(
+    string Name,
+    CoreFunctionKind Kind,
+    bool IsPublic,
+    IReadOnlyList<CoreLocal> Parameters,
+    CoreType ReturnType,
+    IReadOnlyList<CoreLocal> Locals,
+    IReadOnlyList<CoreStatement> Body,
+    TextSpan Span,
+    TextSpan NameSpan);
+
+public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> Functions, IReadOnlyList<CoreFunction> Tests)
+{
+    public CoreFunction? Main => Functions.FirstOrDefault(f => string.Equals(f.Name, "main", StringComparison.Ordinal));
+
+    public CoreFunction? FindFunction(string name) =>
+        Functions.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.Ordinal));
+
+    public CoreFunction? FindTest(string name) =>
+        Tests.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.Ordinal));
+
+    public RuntimeLocation Locate(TextSpan span)
+    {
+        LinePosition position = Source.GetPosition(Math.Min(span.Start, Source.Text.Length));
+        return new RuntimeLocation(Source.Path, position.Line, position.Column);
+    }
+}

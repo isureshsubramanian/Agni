@@ -1,0 +1,50 @@
+using Agni.Diagnostics;
+using Agni.Semantics;
+using Agni.Syntax;
+
+namespace Agni.Core;
+
+public static class CoreLowering
+{
+    public static CoreProgram Lower(CheckedFile file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        if (file.HasErrors)
+        {
+            Diagnostic first = file.AllDiagnostics.First(d => d.Severity == Severity.Error);
+            throw new ArgumentException(
+                $"The file {file.Tree.File.Path} has errors and cannot be turned into the core form. The first is {first.Code}: {first.Message}",
+                nameof(file));
+        }
+
+        var functions = new List<CoreFunction>();
+        var tests = new List<CoreFunction>();
+        foreach (SyntaxNode item in file.Tree.Root.ChildNodes())
+        {
+            switch (item.Kind)
+            {
+                case SyntaxKind.FunctionDeclaration when file.SymbolOf(item) is FunctionSymbol function:
+                    functions.Add(new FunctionLowerer(file).LowerFunction(item, function));
+                    break;
+                case SyntaxKind.TestDeclaration when file.SymbolOf(item) is TestSymbol test:
+                    tests.Add(new FunctionLowerer(file).LowerTest(item, test));
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        return new CoreProgram(file.Tree.File, functions, tests);
+    }
+
+    internal static CoreType TypeOf(AgniType type) => type.Kind switch
+    {
+        TypeKind.Nothing => CoreType.Nothing,
+        TypeKind.IntType => CoreType.IntType,
+        TypeKind.FloatType => CoreType.FloatType,
+        TypeKind.Bool => CoreType.Bool,
+        TypeKind.Text => CoreType.Text,
+        TypeKind.Byte => CoreType.Byte,
+        _ => throw new ArgumentException($"The type {type} has no core form.", nameof(type)),
+    };
+}

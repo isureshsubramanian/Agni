@@ -1,0 +1,466 @@
+using System.Reflection.Metadata;
+using Agni.Core;
+using Agni.Diagnostics;
+using RuntimeLocation = Agni.Runtime.SourceLocation;
+
+namespace Agni.Emit;
+
+internal sealed class CodeGenBody
+{
+    private readonly CodeGenContext _context;
+    private readonly CoreFunction _function;
+    private readonly MethodWriter _method;
+    private readonly Dictionary<int, LocalSlot> _slots = [];
+    private readonly Dictionary<int, (CodeLabel Break, CodeLabel Continue)> _loops = [];
+    private bool _reachable = true;
+
+    public CodeGenBody(CodeGenContext context, CoreFunction function, MethodWriter method)
+    {
+        _context = context;
+        _function = function;
+        _method = method;
+    }
+
+    public void Write()
+    {
+        foreach (CoreLocal local in _function.Locals.Skip(_function.Parameters.Count))
+        {
+            string? name = local.Kind == CoreLocalKind.Temporary ? null : local.Name;
+            _slots[local.Index] = _method.DeclareLocal(CodeGenerator.ClrTypeOf(local.Type), name);
+        }
+
+        WriteStatements(_function.Body);
+        if (_reachable)
+        {
+            if (_function.ReturnType.Kind == CoreTypeKind.Nothing)
+            {
+                _method.Return();
+            }
+            else
+            {
+                _method.Emit(ILOpCode.Ldnull);
+                _method.Emit(ILOpCode.Throw);
+            }
+
+            _reachable = false;
+        }
+    }
+
+    private void WriteStatements(IReadOnlyList<CoreStatement> statements)
+    {
+        foreach (CoreStatement statement in statements)
+        {
+            if (!_reachable)
+            {
+                return;
+            }
+
+            WriteStatement(statement);
+        }
+    }
+
+    private void WriteStatement(CoreStatement statement)
+    {
+        switch (statement)
+        {
+            case CoreSet set:
+                MarkLine(set.Span);
+                WriteExpression(set.Value);
+                Store(set.Local);
+                break;
+            case CoreDo effect:
+                MarkLine(effect.Span);
+                WriteExpression(effect.Value);
+                if (effect.Value.Type.Kind != CoreTypeKind.Nothing)
+                {
+                    _method.Emit(ILOpCode.Pop);
+                }
+
+                break;
+            case CoreIf branch:
+                WriteIf(branch);
+                break;
+            case CoreLoop loop:
+                WriteLoop(loop);
+                break;
+            case CoreJump jump:
+                WriteJump(jump);
+                break;
+            case CoreCheck check:
+                WriteCheck(check);
+                break;
+            default:
+                throw new InvalidOperationException("The code generator does not know the core statement " + statement.GetType().Name + ".");
+        }
+    }
+
+    private void WriteIf(CoreIf branch)
+    {
+        CodeLabel otherwise = _method.DefineLabel();
+        CodeLabel end = _method.DefineLabel();
+        MarkLine(branch.Condition.Span);
+        WriteExpression(branch.Condition);
+        _method.Branch(ILOpCode.Brfalse, otherwise);
+        WriteStatements(branch.Then);
+        bool thenReachesEnd = _reachable;
+        if (_reachable)
+        {
+            _method.Branch(ILOpCode.Br, end);
+        }
+
+        Place(otherwise);
+        WriteStatements(branch.Else);
+        bool reachesEnd = thenReachesEnd || _reachable;
+        if (_reachable)
+        {
+            _method.Branch(ILOpCode.Br, end);
+        }
+
+        _method.MarkLabel(end);
+        _reachable = reachesEnd;
+        if (!reachesEnd)
+        {
+            _method.Emit(ILOpCode.Ldnull);
+            _method.Emit(ILOpCode.Throw);
+        }
+    }
+
+    private void WriteLoop(CoreLoop loop)
+    {
+        CodeLabel top = _method.DefineLabel();
+        CodeLabel next = _method.DefineLabel();
+        CodeLabel end = _method.DefineLabel();
+        _loops[loop.Id] = (end, next);
+        Place(top);
+        WriteStatements(loop.Before);
+        if (_reachable)
+        {
+            MarkLine(loop.Condition.Span);
+            WriteExpression(loop.Condition);
+            _method.Branch(ILOpCode.Brfalse, end);
+            WriteStatements(loop.Body);
+        }
+
+        Place(next);
+        WriteStatements(loop.Next);
+        if (_reachable)
+        {
+            _method.Branch(ILOpCode.Br, top);
+        }
+
+        Place(end);
+    }
+
+    private void WriteJump(CoreJump jump)
+    {
+        MarkLine(jump.Span);
+        switch (jump.Kind)
+        {
+            case CoreJumpKind.Return:
+                if (jump.Value is not null)
+                {
+                    WriteExpression(jump.Value);
+                }
+
+                _method.Return();
+                break;
+            case CoreJumpKind.Break:
+                _method.Branch(ILOpCode.Br, _loops[jump.Loop!.Value].Break);
+                break;
+            default:
+                _method.Branch(ILOpCode.Br, _loops[jump.Loop!.Value].Continue);
+                break;
+        }
+
+        _reachable = false;
+    }
+
+    private void WriteCheck(CoreCheck check)
+    {
+        MarkLine(check.Span);
+        CodeLabel holds = _method.DefineLabel();
+        WriteExpression(check.Condition);
+        _method.Branch(ILOpCode.Brtrue, holds);
+        _method.LoadText(CodeGenSupport.StopPrefix + "assert failed in " + check.Description + " at " + Locate(check.Span) + "\n");
+        _method.Call(_context.Support.Stop);
+        Place(holds);
+    }
+
+    private void Place(CodeLabel label)
+    {
+        _method.MarkLabel(label);
+        _reachable = true;
+    }
+
+    private void Store(CoreLocal local)
+    {
+        if (local.Index < _function.Parameters.Count)
+        {
+            _method.StoreArgument(local.Index);
+        }
+        else
+        {
+            _method.StoreLocal(_slots[local.Index]);
+        }
+    }
+
+    private void Load(CoreLocal local)
+    {
+        if (local.Index < _function.Parameters.Count)
+        {
+            _method.LoadArgument(local.Index);
+        }
+        else
+        {
+            _method.LoadLocal(_slots[local.Index]);
+        }
+    }
+
+    private void WriteExpression(CoreExpression expression)
+    {
+        switch (expression)
+        {
+            case CoreConstant constant:
+                WriteConstant(constant);
+                break;
+            case CoreRead read:
+                Load(read.Local);
+                break;
+            case CoreCall call:
+                foreach (CoreExpression argument in call.Arguments)
+                {
+                    WriteExpression(argument);
+                }
+
+                _method.Call(_context.Methods[call.Function]);
+                break;
+            case CoreChoose choose:
+            {
+                CodeLabel otherwise = _method.DefineLabel();
+                CodeLabel end = _method.DefineLabel();
+                WriteExpression(choose.Condition);
+                _method.Branch(ILOpCode.Brfalse, otherwise);
+                WriteExpression(choose.WhenTrue);
+                _method.Branch(ILOpCode.Br, end);
+                _method.MarkLabel(otherwise);
+                WriteExpression(choose.WhenFalse);
+                _method.MarkLabel(end);
+                break;
+            }
+
+            case CorePrimitive primitive:
+                WritePrimitive(primitive);
+                break;
+            default:
+                throw new InvalidOperationException("The code generator does not know the core expression " + expression.GetType().Name + ".");
+        }
+    }
+
+    private void WriteConstant(CoreConstant constant)
+    {
+        switch (constant.Value)
+        {
+            case long whole:
+                _method.LoadInt(whole);
+                break;
+            case double real:
+                _method.LoadFloat(real);
+                break;
+            case bool truth:
+                _method.LoadBool(truth);
+                break;
+            case string text:
+                _method.LoadText(text);
+                break;
+            case byte small:
+                _method.LoadInt32(small);
+                break;
+            default:
+                throw new InvalidOperationException("The code generator does not know the constant " + constant.Value + ".");
+        }
+    }
+
+    private void WritePrimitive(CorePrimitive primitive)
+    {
+        foreach (CoreExpression argument in primitive.Arguments)
+        {
+            WriteExpression(argument);
+        }
+
+        CodeGenLibrary library = _context.Library;
+        CoreTypeKind operand = primitive.Arguments.Count > 0 ? primitive.Arguments[0].Type.Kind : CoreTypeKind.Nothing;
+        switch (primitive.Operation)
+        {
+            case CoreOperation.AddInt:
+                CallChecked(library.Add, primitive.Span);
+                break;
+            case CoreOperation.SubtractInt:
+                CallChecked(library.Subtract, primitive.Span);
+                break;
+            case CoreOperation.MultiplyInt:
+                CallChecked(library.Multiply, primitive.Span);
+                break;
+            case CoreOperation.DivideInt:
+                CallChecked(library.Divide, primitive.Span);
+                break;
+            case CoreOperation.RemainderInt:
+                CallChecked(library.Remainder, primitive.Span);
+                break;
+            case CoreOperation.NegateInt:
+                CallChecked(library.Negate, primitive.Span);
+                break;
+            case CoreOperation.BitAnd:
+                _method.Emit(ILOpCode.And);
+                break;
+            case CoreOperation.BitOr:
+                _method.Emit(ILOpCode.Or);
+                break;
+            case CoreOperation.BitXor:
+                _method.Emit(ILOpCode.Xor);
+                break;
+            case CoreOperation.BitNot:
+                _method.Emit(ILOpCode.Not);
+                break;
+            case CoreOperation.ShiftLeft:
+            case CoreOperation.ShiftRight:
+                _method.LoadInt(63);
+                _method.Emit(ILOpCode.And);
+                _method.Emit(ILOpCode.Conv_i4);
+                _method.Emit(primitive.Operation == CoreOperation.ShiftLeft ? ILOpCode.Shl : ILOpCode.Shr);
+                break;
+            case CoreOperation.AddFloat:
+                _method.Emit(ILOpCode.Add);
+                break;
+            case CoreOperation.SubtractFloat:
+                _method.Emit(ILOpCode.Sub);
+                break;
+            case CoreOperation.MultiplyFloat:
+                _method.Emit(ILOpCode.Mul);
+                break;
+            case CoreOperation.DivideFloat:
+                _method.Emit(ILOpCode.Div);
+                break;
+            case CoreOperation.RemainderFloat:
+                _method.Emit(ILOpCode.Rem);
+                break;
+            case CoreOperation.NegateFloat:
+                _method.Emit(ILOpCode.Neg);
+                break;
+            case CoreOperation.Equal:
+                WriteEquality(operand);
+                break;
+            case CoreOperation.NotEqual:
+                WriteEquality(operand);
+                Invert();
+                break;
+            case CoreOperation.Less:
+                _method.Emit(operand == CoreTypeKind.Byte ? ILOpCode.Clt_un : ILOpCode.Clt);
+                break;
+            case CoreOperation.Greater:
+                _method.Emit(operand == CoreTypeKind.Byte ? ILOpCode.Cgt_un : ILOpCode.Cgt);
+                break;
+            case CoreOperation.LessEqual:
+                _method.Emit(operand == CoreTypeKind.IntType ? ILOpCode.Cgt : ILOpCode.Cgt_un);
+                Invert();
+                break;
+            case CoreOperation.GreaterEqual:
+                _method.Emit(operand == CoreTypeKind.IntType ? ILOpCode.Clt : ILOpCode.Clt_un);
+                Invert();
+                break;
+            case CoreOperation.Not:
+                Invert();
+                break;
+            case CoreOperation.IntToFloat:
+                _method.Emit(ILOpCode.Conv_r8);
+                break;
+            case CoreOperation.ByteToInt:
+                _method.Emit(ILOpCode.Conv_i8);
+                break;
+            case CoreOperation.RoundToInt:
+                _method.LoadText(Locate(primitive.Span).ToString());
+                _method.Call(_context.Support.RoundFloat);
+                break;
+            case CoreOperation.TextOf:
+                WriteTextOf(operand);
+                break;
+            case CoreOperation.Concat:
+                for (int i = 1; i < primitive.Arguments.Count; i++)
+                {
+                    _method.Call(library.Concat);
+                }
+
+                break;
+            case CoreOperation.Print:
+                _method.Call(library.WriteLine);
+                break;
+            default:
+                throw new InvalidOperationException("The code generator does not know the operation " + primitive.Operation + ".");
+        }
+    }
+
+    private void WriteTextOf(CoreTypeKind operand)
+    {
+        switch (operand)
+        {
+            case CoreTypeKind.IntType:
+                _method.Call(_context.Support.IntText);
+                break;
+            case CoreTypeKind.Byte:
+                _method.Emit(ILOpCode.Conv_i8);
+                _method.Call(_context.Support.IntText);
+                break;
+            case CoreTypeKind.FloatType:
+                _method.Call(_context.Support.FloatText);
+                break;
+            case CoreTypeKind.Bool:
+                _method.Call(_context.Support.BoolText);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void WriteEquality(CoreTypeKind operand)
+    {
+        if (operand == CoreTypeKind.Text)
+        {
+            _method.Call(_context.Library.TextEquals);
+        }
+        else
+        {
+            _method.Emit(ILOpCode.Ceq);
+        }
+    }
+
+    private void Invert()
+    {
+        _method.LoadInt32(0);
+        _method.Emit(ILOpCode.Ceq);
+    }
+
+    private void CallChecked(MethodTarget operation, TextSpan span)
+    {
+        RuntimeLocation location = Locate(span);
+        _method.LoadText(location.File);
+        _method.LoadInt32(location.Line);
+        _method.LoadInt32(location.Column);
+        _method.NewObject(_context.Library.NewSourceLocation);
+        _method.Call(operation);
+    }
+
+    private RuntimeLocation Locate(TextSpan span) => _context.Program.Locate(span);
+
+    private void MarkLine(TextSpan span)
+    {
+        SourceFile source = _context.Program.Source;
+        int startOffset = Math.Min(span.Start, source.Text.Length);
+        int endOffset = Math.Min(Math.Max(span.End, startOffset), source.Text.Length);
+        LinePosition start = source.GetPosition(startOffset);
+        LinePosition end = source.GetPosition(endOffset);
+        int startColumn = Math.Min(start.Column, SourceSpan.MaxColumn - 1);
+        int endColumn = end.Line == start.Line ? Math.Max(end.Column, startColumn + 1) : Math.Max(end.Column, 1);
+        _method.MarkSequencePoint(
+            _context.Document,
+            new SourceSpan(start.Line, startColumn, Math.Max(end.Line, start.Line), Math.Min(endColumn, SourceSpan.MaxColumn)));
+    }
+}

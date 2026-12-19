@@ -1,0 +1,113 @@
+namespace Agni.Core;
+
+public enum CoreRunOutcome
+{
+    Finished,
+
+    Stopped,
+
+    OutOfSteps,
+
+    TooDeep,
+}
+
+public sealed record CoreRunResult(CoreRunOutcome Outcome, int? ExitCode, string? StopMessage, object? Value, long Steps);
+
+public sealed record CoreRunLimits
+{
+    public static CoreRunLimits Default { get; } = new();
+
+    public long StepBudget { get; init; } = 10_000_000;
+
+    public int MaxCallDepth { get; init; } = 10_000;
+}
+
+public static class CoreInterpreter
+{
+    private const int StackBytes = 256 * 1024 * 1024;
+
+    public static Task<CoreRunResult> RunMainAsync(
+        CoreProgram program,
+        TextWriter output,
+        CoreRunLimits? limits,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        CoreFunction main = program.Main ?? throw new ArgumentException("The program has no 'main' function.", nameof(program));
+        return RunAsync(program, main, [], output, limits, isMain: true, cancellationToken);
+    }
+
+    public static Task<CoreRunResult> RunTestAsync(
+        CoreProgram program,
+        string testName,
+        TextWriter output,
+        CoreRunLimits? limits,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        CoreFunction test = program.FindTest(testName) ?? throw new ArgumentException($"There is no test named '{testName}'.", nameof(testName));
+        return RunAsync(program, test, [], output, limits, isMain: false, cancellationToken);
+    }
+
+    public static Task<CoreRunResult> CallAsync(
+        CoreProgram program,
+        string functionName,
+        IReadOnlyList<object> arguments,
+        TextWriter output,
+        CoreRunLimits? limits,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(arguments);
+        CoreFunction function = program.FindFunction(functionName)
+            ?? throw new ArgumentException($"There is no function named '{functionName}'.", nameof(functionName));
+        if (arguments.Count != function.Parameters.Count)
+        {
+            throw new ArgumentException(
+                $"'{functionName}' takes {function.Parameters.Count} arguments, but {arguments.Count} were given.",
+                nameof(arguments));
+        }
+
+        return RunAsync(program, function, [.. arguments], output, limits, isMain: false, cancellationToken);
+    }
+
+    private static async Task<CoreRunResult> RunAsync(
+        CoreProgram program,
+        CoreFunction function,
+        object?[] arguments,
+        TextWriter output,
+        CoreRunLimits? limits,
+        bool isMain,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        cancellationToken.ThrowIfCancellationRequested();
+        var machine = new CoreMachine(program, output, limits ?? CoreRunLimits.Default, cancellationToken);
+        var done = new TaskCompletionSource<CoreRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(
+            () =>
+            {
+                try
+                {
+                    done.SetResult(machine.Run(function, arguments, isMain));
+                }
+                catch (OperationCanceledException canceled)
+                {
+                    done.SetCanceled(canceled.CancellationToken);
+                }
+                catch (Exception failure) when (failure is not OutOfMemoryException)
+                {
+                    done.SetException(failure);
+                }
+            },
+            StackBytes)
+        {
+            IsBackground = true,
+            Name = "Agni reference interpreter",
+        };
+        thread.Start();
+        CoreRunResult result = await done.Task.ConfigureAwait(false);
+        await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+        return result;
+    }
+}

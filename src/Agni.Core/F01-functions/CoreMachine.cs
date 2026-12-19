@@ -1,0 +1,391 @@
+using System.Text;
+using Agni.Diagnostics;
+using Agni.Runtime;
+
+namespace Agni.Core;
+
+internal sealed class CoreMachine
+{
+    private const double SmallestInt = -9_223_372_036_854_775_808.0;
+    private const double PastLargestInt = 9_223_372_036_854_775_808.0;
+
+    private readonly CoreProgram _program;
+    private readonly TextWriter _output;
+    private readonly CoreRunLimits _limits;
+    private readonly CancellationToken _cancellationToken;
+    private readonly Dictionary<string, CoreFunction> _functions;
+    private long _steps;
+    private int _depth;
+
+    public CoreMachine(CoreProgram program, TextWriter output, CoreRunLimits limits, CancellationToken cancellationToken)
+    {
+        _program = program;
+        _output = output;
+        _limits = limits;
+        _cancellationToken = cancellationToken;
+        _functions = program.Functions.ToDictionary(f => f.Name, StringComparer.Ordinal);
+    }
+
+    public CoreRunResult Run(CoreFunction function, object?[] arguments, bool isMain)
+    {
+        try
+        {
+            object? value = Invoke(function, arguments);
+            int exitCode = isMain && value is long code ? unchecked((int)code) : 0;
+            return new CoreRunResult(CoreRunOutcome.Finished, exitCode, null, value, _steps);
+        }
+        catch (StopSignal stop)
+        {
+            return new CoreRunResult(CoreRunOutcome.Stopped, ProgramStop.ExitCode, stop.Message, null, _steps);
+        }
+        catch (LimitSignal limit)
+        {
+            return new CoreRunResult(limit.Outcome, null, limit.Message, null, _steps);
+        }
+    }
+
+    private object? Invoke(CoreFunction function, object?[] arguments)
+    {
+        _cancellationToken.ThrowIfCancellationRequested();
+        if (_depth >= _limits.MaxCallDepth)
+        {
+            throw new LimitSignal(
+                CoreRunOutcome.TooDeep,
+                $"The reference interpreter stopped: calls nested more than {_limits.MaxCallDepth} deep, in '{function.Name}'.");
+        }
+
+        _depth++;
+        var frame = new Frame(new object?[function.Locals.Count]);
+        Array.Copy(arguments, frame.Locals, arguments.Length);
+        Execute(function.Body, frame);
+        _depth--;
+        return frame.Result;
+    }
+
+    private void Step()
+    {
+        _steps++;
+        if (_steps > _limits.StepBudget)
+        {
+            throw new LimitSignal(
+                CoreRunOutcome.OutOfSteps,
+                $"The reference interpreter stopped: the budget of {_limits.StepBudget} steps is used up.");
+        }
+    }
+
+    private Flow Execute(IReadOnlyList<CoreStatement> statements, Frame frame)
+    {
+        foreach (CoreStatement statement in statements)
+        {
+            Flow flow = Execute(statement, frame);
+            if (flow.Kind != FlowKind.Normal)
+            {
+                return flow;
+            }
+        }
+
+        return Flow.Normal;
+    }
+
+    private Flow Execute(CoreStatement statement, Frame frame)
+    {
+        Step();
+        switch (statement)
+        {
+            case CoreSet set:
+                frame.Locals[set.Local.Index] = Evaluate(set.Value, frame);
+                return Flow.Normal;
+            case CoreDo run:
+                Evaluate(run.Value, frame);
+                return Flow.Normal;
+            case CoreIf choice:
+                return Execute((bool)Evaluate(choice.Condition, frame)! ? choice.Then : choice.Else, frame);
+            case CoreLoop loop:
+                return ExecuteLoop(loop, frame);
+            case CoreJump jump:
+                if (jump.Kind == CoreJumpKind.Return)
+                {
+                    frame.Result = jump.Value is null ? null : Evaluate(jump.Value, frame);
+                    return Flow.Return;
+                }
+
+                return new Flow(jump.Kind == CoreJumpKind.Break ? FlowKind.Break : FlowKind.Continue, jump.Loop ?? -1);
+            case CoreCheck check:
+                if (!(bool)Evaluate(check.Condition, frame)!)
+                {
+                    throw Stop("assert failed", check.Span, check.Description);
+                }
+
+                return Flow.Normal;
+            default:
+                throw new NotSupportedException($"Unknown core statement {statement.GetType().Name}.");
+        }
+    }
+
+    private Flow ExecuteLoop(CoreLoop loop, Frame frame)
+    {
+        while (true)
+        {
+            _cancellationToken.ThrowIfCancellationRequested();
+            Step();
+            Flow before = Execute(loop.Before, frame);
+            if (before.Kind != FlowKind.Normal)
+            {
+                return before;
+            }
+
+            if (!(bool)Evaluate(loop.Condition, frame)!)
+            {
+                return Flow.Normal;
+            }
+
+            Flow body = Execute(loop.Body, frame);
+            if (body.Kind == FlowKind.Return || (body.Kind != FlowKind.Normal && body.Loop != loop.Id))
+            {
+                return body;
+            }
+
+            if (body.Kind == FlowKind.Break)
+            {
+                return Flow.Normal;
+            }
+
+            Flow next = Execute(loop.Next, frame);
+            if (next.Kind != FlowKind.Normal)
+            {
+                return next;
+            }
+        }
+    }
+
+    private object? Evaluate(CoreExpression expression, Frame frame)
+    {
+        switch (expression)
+        {
+            case CoreConstant constant:
+                return constant.Value;
+            case CoreRead read:
+                return frame.Locals[read.Local.Index];
+            case CoreChoose choose:
+                return (bool)Evaluate(choose.Condition, frame)! ? Evaluate(choose.WhenTrue, frame) : Evaluate(choose.WhenFalse, frame);
+            case CoreCall call:
+                CoreFunction function = _functions.TryGetValue(call.Function, out CoreFunction? found)
+                    ? found
+                    : throw new InvalidOperationException($"The program has no function named '{call.Function}'.");
+                return Invoke(function, EvaluateAll(call.Arguments, frame));
+            case CorePrimitive primitive:
+                return Apply(primitive, EvaluateAll(primitive.Arguments, frame));
+            default:
+                throw new NotSupportedException($"Unknown core expression {expression.GetType().Name}.");
+        }
+    }
+
+    private object?[] EvaluateAll(IReadOnlyList<CoreExpression> expressions, Frame frame)
+    {
+        var values = new object?[expressions.Count];
+        for (int i = 0; i < values.Length; i++)
+        {
+            values[i] = Evaluate(expressions[i], frame);
+        }
+
+        return values;
+    }
+
+    private object? Apply(CorePrimitive primitive, object?[] a)
+    {
+        TextSpan at = primitive.Span;
+        switch (primitive.Operation)
+        {
+            case CoreOperation.AddInt:
+                return AddInt((long)a[0]!, (long)a[1]!, at);
+            case CoreOperation.SubtractInt:
+                return SubtractInt((long)a[0]!, (long)a[1]!, at);
+            case CoreOperation.MultiplyInt:
+                return MultiplyInt((long)a[0]!, (long)a[1]!, at);
+            case CoreOperation.DivideInt:
+                return DivideInt((long)a[0]!, (long)a[1]!, "/", at);
+            case CoreOperation.RemainderInt:
+                return DivideInt((long)a[0]!, (long)a[1]!, "%", at);
+            case CoreOperation.NegateInt:
+                long value = (long)a[0]!;
+                return value == long.MinValue
+                    ? throw Stop(StopKind.Overflow, at, "-(" + CoreText.OfInt(value) + ")")
+                    : -value;
+            case CoreOperation.BitAnd:
+                return (long)a[0]! & (long)a[1]!;
+            case CoreOperation.BitOr:
+                return (long)a[0]! | (long)a[1]!;
+            case CoreOperation.BitXor:
+                return (long)a[0]! ^ (long)a[1]!;
+            case CoreOperation.BitNot:
+                return ~(long)a[0]!;
+            case CoreOperation.ShiftLeft:
+                return (long)a[0]! << (int)((long)a[1]! & 63);
+            case CoreOperation.ShiftRight:
+                return (long)a[0]! >> (int)((long)a[1]! & 63);
+            case CoreOperation.AddFloat:
+                return (double)a[0]! + (double)a[1]!;
+            case CoreOperation.SubtractFloat:
+                return (double)a[0]! - (double)a[1]!;
+            case CoreOperation.MultiplyFloat:
+                return (double)a[0]! * (double)a[1]!;
+            case CoreOperation.DivideFloat:
+                return (double)a[0]! / (double)a[1]!;
+            case CoreOperation.RemainderFloat:
+                return (double)a[0]! % (double)a[1]!;
+            case CoreOperation.NegateFloat:
+                return -(double)a[0]!;
+            case CoreOperation.Equal:
+                return AreEqual(a[0]!, a[1]!);
+            case CoreOperation.NotEqual:
+                return !AreEqual(a[0]!, a[1]!);
+            case CoreOperation.Less:
+            case CoreOperation.LessEqual:
+            case CoreOperation.Greater:
+            case CoreOperation.GreaterEqual:
+                return Compare(primitive.Operation, a[0]!, a[1]!);
+            case CoreOperation.Not:
+                return !(bool)a[0]!;
+            case CoreOperation.IntToFloat:
+                return (double)(long)a[0]!;
+            case CoreOperation.RoundToInt:
+                return RoundToInt((double)a[0]!, at);
+            case CoreOperation.ByteToInt:
+                return (long)(byte)a[0]!;
+            case CoreOperation.TextOf:
+                return CoreText.Of(a[0]!, primitive.Arguments[0].Type);
+            case CoreOperation.Concat:
+                var text = new StringBuilder();
+                foreach (object? piece in a)
+                {
+                    text.Append((string)piece!);
+                }
+
+                return text.ToString();
+            case CoreOperation.Print:
+                _output.WriteLine((string)a[0]!);
+                return null;
+            default:
+                throw new NotSupportedException($"Unknown core operation {primitive.Operation}.");
+        }
+    }
+
+    private long AddInt(long left, long right, TextSpan at)
+    {
+        long sum = unchecked(left + right);
+        return ((left ^ sum) & (right ^ sum)) < 0 ? throw Overflow(left, "+", right, at) : sum;
+    }
+
+    private long SubtractInt(long left, long right, TextSpan at)
+    {
+        long difference = unchecked(left - right);
+        return ((left ^ right) & (left ^ difference)) < 0 ? throw Overflow(left, "-", right, at) : difference;
+    }
+
+    private long MultiplyInt(long left, long right, TextSpan at)
+    {
+        long high = Math.BigMul(left, right, out long low);
+        return high != (low >> 63) ? throw Overflow(left, "*", right, at) : low;
+    }
+
+    private long DivideInt(long left, long right, string op, TextSpan at)
+    {
+        if (right == 0)
+        {
+            throw Stop(StopKind.DivisionByZero, at, Expression(left, op, right));
+        }
+
+        if (right == -1 && left == long.MinValue)
+        {
+            throw Overflow(left, op, right, at);
+        }
+
+        return op == "/" ? left / right : left % right;
+    }
+
+    private long RoundToInt(double value, TextSpan at)
+    {
+        double rounded = Math.Round(value, MidpointRounding.AwayFromZero);
+        if (double.IsNaN(rounded) || rounded < SmallestInt || rounded >= PastLargestInt)
+        {
+            throw Stop("decimal does not fit in a whole number", at, "(" + CoreText.OfFloat(value) + ").round()");
+        }
+
+        return (long)rounded;
+    }
+
+    private static bool AreEqual(object left, object right) => (left, right) switch
+    {
+        (long l, long r) => l == r,
+        (double l, double r) => l == r,
+        (bool l, bool r) => l == r,
+        (byte l, byte r) => l == r,
+        (string l, string r) => string.Equals(l, r, StringComparison.Ordinal),
+        _ => throw new InvalidOperationException($"Cannot compare {left.GetType().Name} with {right.GetType().Name}."),
+    };
+
+    private static bool Compare(CoreOperation operation, object left, object right)
+    {
+        (bool less, bool equal) = (left, right) switch
+        {
+            (long l, long r) => (l < r, l == r),
+            (double l, double r) => (l < r, l == r),
+            (byte l, byte r) => (l < r, l == r),
+            _ => throw new InvalidOperationException($"Cannot order {left.GetType().Name} and {right.GetType().Name}."),
+        };
+        bool greater = left switch
+        {
+            double l => l > (double)right,
+            _ => !less && !equal,
+        };
+        return operation switch
+        {
+            CoreOperation.Less => less,
+            CoreOperation.LessEqual => less || equal,
+            CoreOperation.Greater => greater,
+            _ => greater || equal,
+        };
+    }
+
+    private static string Expression(long left, string op, long right) =>
+        CoreText.OfInt(left) + " " + op + " " + CoreText.OfInt(right);
+
+    private StopSignal Overflow(long left, string op, long right, TextSpan at) =>
+        Stop(StopKind.Overflow, at, Expression(left, op, right));
+
+    private StopSignal Stop(StopKind kind, TextSpan at, string details) =>
+        new(ProgramStop.Format(kind, _program.Locate(at), details));
+
+    private StopSignal Stop(string phrase, TextSpan at, string details) =>
+        new(ProgramStop.Prefix + phrase + " in " + details + " at "
+            + _program.Locate(at).ToString() + "\n");
+
+    private enum FlowKind
+    {
+        Normal,
+        Break,
+        Continue,
+        Return,
+    }
+
+    private readonly record struct Flow(FlowKind Kind, int Loop)
+    {
+        public static Flow Normal => new(FlowKind.Normal, -1);
+
+        public static Flow Return => new(FlowKind.Return, -1);
+    }
+
+    private sealed class Frame(object?[] locals)
+    {
+        public object?[] Locals { get; } = locals;
+
+        public object? Result { get; set; }
+    }
+
+    private sealed class StopSignal(string message) : Exception(message);
+
+    private sealed class LimitSignal(CoreRunOutcome outcome, string message) : Exception(message)
+    {
+        public CoreRunOutcome Outcome { get; } = outcome;
+    }
+}

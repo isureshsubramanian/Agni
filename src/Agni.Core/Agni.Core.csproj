@@ -6,5 +6,6 @@
     <ProjectReference Include="../Agni.Diagnostics/Agni.Diagnostics.csproj" />
     <ProjectReference Include="../Agni.Syntax/Agni.Syntax.csproj" />
     <ProjectReference Include="../Agni.Semantics/Agni.Semantics.csproj" />
+    <ProjectReference Include="../Agni.Runtime/Agni.Runtime.csproj" />
   </ItemGroup>
 </Project>
