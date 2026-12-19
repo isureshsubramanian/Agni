@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace Agni.Runtime;
 
-public static class AgniText
+public static partial class AgniText
 {
     public const int SmallestPlainExponent = -4;
 

@@ -33,7 +33,7 @@ fn r9(w: Int, h: Int) -> Int
     requires w >= 1 and w <= 3037000500 and h >= 1 and h <= 3037000500
 { return w * h }
 
-// R11: true only for whole numbers; not sure, never Proved.
+// R11: true only for whole numbers; Proved by agni verify through a remainder split, not sure in agni check.
 lemma r11(x: Int) ensures (x * x * x - x) % 3 == 0 { }
 
 // R14: Motzkin's polynomial is never negative but is no sum of squares; not sure, solver-no-proof.

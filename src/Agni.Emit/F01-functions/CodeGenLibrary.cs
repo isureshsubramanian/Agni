@@ -25,6 +25,12 @@ internal sealed class CodeGenLibrary
         TextEquals = Method(text, "Equals", text, text);
         IntText = Method(agniText, "OfInt", whole);
         CompareText = Method(agniText, "Compare", text, text);
+        TextLength = Method(agniText, "Length", text);
+        TextPart = Method(agniText, "Part", text, whole, whole, text, SourceLocation);
+        TextAt = Method(agniText, "At", text, whole, text, SourceLocation);
+        TextContains = Method(agniText, "Contains", text, text);
+        TextStartsWith = Method(agniText, "StartsWith", text, text);
+        TextEndsWith = Method(agniText, "EndsWith", text, text);
         ByteText = Method(agniText, "OfByte", ClrType.AgniByte);
         BoolText = Method(agniText, "OfBool", truth);
         FloatText = Method(agniText, "OfFloat", real);
@@ -78,6 +84,18 @@ internal sealed class CodeGenLibrary
     public MethodTarget IntText { get; }
 
     public MethodTarget CompareText { get; }
+
+    public MethodTarget TextLength { get; }
+
+    public MethodTarget TextPart { get; }
+
+    public MethodTarget TextAt { get; }
+
+    public MethodTarget TextContains { get; }
+
+    public MethodTarget TextStartsWith { get; }
+
+    public MethodTarget TextEndsWith { get; }
 
     public MethodTarget ByteText { get; }
 

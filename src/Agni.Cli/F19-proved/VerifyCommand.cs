@@ -311,7 +311,7 @@ internal static class VerifyCommand
         }
 
         CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
-        VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: true, runs, progress, cancellationToken).ConfigureAwait(false);
+        VerificationReport report = await Counterexamples.VerifyWithIntegerCutsAsync(program, runs, progress, cancellationToken).ConfigureAwait(false);
         return (checkedFile, program, report);
     }
 

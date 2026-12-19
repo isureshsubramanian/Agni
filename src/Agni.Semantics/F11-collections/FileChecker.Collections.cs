@@ -334,11 +334,20 @@ internal sealed partial class FileChecker
             {
                 ExpectType(AgniType.IntType, indexType, index, "A list index is an Int");
             }
+            else if (TextMethods.IsText(targetType))
+            {
+                ExpectType(AgniType.IntType, indexType, index, "A position in a text is an Int");
+            }
         }
 
         if (targetType.IsError || ReportUnhandledOperand(target, targetType, "Reading an item with '[ ]'"))
         {
             return AgniType.Error;
+        }
+
+        if (TextMethods.IsText(targetType))
+        {
+            return AgniType.Text;
         }
 
         if (targetType.Kind == TypeKind.Map)

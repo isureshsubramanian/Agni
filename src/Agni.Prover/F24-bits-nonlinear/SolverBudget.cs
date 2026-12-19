@@ -74,6 +74,8 @@ public sealed class SolverAccount(SolverBudget budget)
 
     public Action? Starting { get; set; }
 
+    public bool IntegerCuts { get; init; }
+
     public bool Spent => Used >= Budget.FileWork;
 
     public void Charge(long units) => Used += Math.Max(0, units);

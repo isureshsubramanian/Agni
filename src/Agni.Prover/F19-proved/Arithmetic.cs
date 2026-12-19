@@ -1,8 +1,68 @@
 using System.Globalization;
 using System.Numerics;
 using System.Text;
+using Agni.Algebra;
 
 namespace Agni.Prover;
+
+internal sealed partial class Refuter
+{
+    private int? RefuteInteger(Branch branch)
+    {
+        if (Account is not { IntegerCuts: true } account)
+        {
+            return null;
+        }
+
+        var atoms = new Dictionary<string, Term>(StringComparer.Ordinal);
+        var facts = new List<(LinearForm Form, bool Equality, int Step)>();
+        foreach ((int step, Formula fact) in branch.Literals)
+        {
+            if (LinearForm.Literal(fact, atoms, products) is { } literal)
+            {
+                facts.Add((literal.Form, literal.Equality, step));
+            }
+        }
+
+        Term[] variables = [.. facts.SelectMany(static fact => fact.Form.Coefficients.Keys)
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(key => atoms[key])];
+        if (variables.Length == 0 || variables.Length > account.Budget.LpMaxColumns)
+        {
+            return null;
+        }
+
+        if (account.Spent)
+        {
+            AlgebraReason = SolverReason.OutOfSteps;
+            return null;
+        }
+
+        IntegerSearchResult result = IntegerCuts.Search(facts, variables, account, writer.CancellationToken);
+        AlgebraSteps += result.Work;
+        ChargeSolver(result.Work);
+        if (result.Tree is { } tree)
+        {
+            int mark = writer.Steps;
+            try
+            {
+                return IntegerCuts.Emit(writer, tree, variables, [.. facts.Select(static fact => fact.Step)]);
+            }
+            catch (OutOfBudget)
+            {
+                writer.Truncate(mark);
+                AlgebraReason = SolverReason.OutOfSteps;
+                throw;
+            }
+        }
+
+        if (result.Status == LpStatus.OutOfSteps)
+        {
+            AlgebraReason = SolverReason.OutOfSteps;
+        }
+
+        return null;
+    }
+}
 
 internal sealed class LinearForm
 {

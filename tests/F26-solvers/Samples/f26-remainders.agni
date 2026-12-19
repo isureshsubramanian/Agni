@@ -1,6 +1,7 @@
 // Remainders. Proved today: W04, W12, W16, W17 (division facts and rounding), B3, B4, W13FN (cases over 2,001 values).
-// Not sure until F26-2 (remainder split for a fixed divisor): W01 (F26's example), W02, W03, W13, W19, W20.
-// False, never Proved: F21, F22, F24 (not sure as lemmas); B2, F22FN (Broken as functions).
+// Proved by F26-2 (remainder split for a fixed divisor): W01 (F26's example), W02, W03, W13, W19, W20, and W21 to W25
+// (a linear split, two and three unknowns, divisor 12, and a quotient).
+// False, never Proved: F21, F22, F24, F26, F27 (not sure as lemmas); B2, F22FN (Broken as functions).
 
 lemma w01_cube_minus_x_mod3(x: Int)
     ensures (x*x*x - x) % 3 == 0
@@ -48,6 +49,36 @@ lemma w19_odd_square(x: Int)
 lemma w20_parity_eq(x: Int, y: Int)
     requires x * x == 4 * y + 2
     ensures x == 12345
+{ }
+
+lemma w21_multiple_of_four_is_even(a: Int)
+    requires a % 4 == 0
+    ensures a % 2 == 0
+{ }
+
+lemma w22_two_squares_mod4(a: Int, b: Int)
+    ensures (a*a + b*b) % 4 != 3
+{ }
+
+lemma w23_divisor_twelve(x: Int)
+    ensures (x*x*x*x - x*x) % 12 == 0
+{ }
+
+lemma w24_even_square_quotient(x: Int)
+    requires x % 2 == 0
+    ensures (x * x) / 4 * 4 == x * x
+{ }
+
+lemma w25_three_squares_mod8(a: Int, b: Int, c: Int)
+    ensures (a*a + b*b + c*c) % 8 != 7
+{ }
+
+lemma f26_false_cube_mod4(x: Int)
+    ensures (x*x*x - x) % 4 == 0
+{ }
+
+lemma f27_false_two_squares(a: Int, b: Int)
+    ensures (a*a + b*b) % 4 != 2
 { }
 
 lemma f21_false_mod(x: Int)

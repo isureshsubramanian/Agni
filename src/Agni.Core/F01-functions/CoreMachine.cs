@@ -315,6 +315,9 @@ internal sealed partial class CoreMachine
                 return DataText.Quote((string)a[0]!);
             case CoreOperation.CompareText:
                 return AgniText.Compare((string)a[0]!, (string)a[1]!);
+            case CoreOperation.TextLength or CoreOperation.TextPart or CoreOperation.TextAt
+                or CoreOperation.TextContains or CoreOperation.TextStartsWith or CoreOperation.TextEndsWith:
+                return ApplyText(primitive, a);
             default:
                 return ApplyCollection(primitive, a);
         }

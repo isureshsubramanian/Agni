@@ -26,6 +26,8 @@ public enum StopKind
 
     UnwrappedFailure = 11,
 
+    TextIndexOutOfRange = 12,
+
     RequiresBroken = 20,
 
     EnsuresBroken = 21,

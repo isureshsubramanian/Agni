@@ -1020,6 +1020,15 @@ internal sealed partial class FileChecker
             }
         }
 
+        if (TextMethods.IsName(name))
+        {
+            known ??= CheckValue(receiver);
+            if (TextMethods.IsText(known))
+            {
+                return CheckTextCall(call, callee, receiver, nameToken, arguments);
+            }
+        }
+
         if (!BuiltIns.IsMethodName(name) && IsMemberFunctionName(name))
         {
             return CheckMemberCall(call, nameToken, arguments, known ?? CheckValue(receiver));

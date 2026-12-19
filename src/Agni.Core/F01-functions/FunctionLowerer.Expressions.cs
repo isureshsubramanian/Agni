@@ -263,6 +263,11 @@ internal sealed partial class FunctionLowerer
             return LowerCollectionCall(call, function, into);
         }
 
+        if (TextMethods.All.Contains(function))
+        {
+            return LowerTextCall(call, function, into);
+        }
+
         if (function == BuiltIns.Unwrap)
         {
             return LowerUnwrap(call, new FieldAccessSyntax(syntax.Callee), into);

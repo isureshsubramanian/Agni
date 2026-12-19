@@ -77,6 +77,13 @@ public enum CoreOperation
     ListSameItems,
     HashItem,
     CombineItemHashes,
+
+    TextLength,
+    TextPart,
+    TextAt,
+    TextContains,
+    TextStartsWith,
+    TextEndsWith,
 }
 
 public static class CoreOperations
@@ -84,7 +91,8 @@ public static class CoreOperations
     public static bool CanStop(CoreOperation operation) => operation is
         CoreOperation.AddInt or CoreOperation.SubtractInt or CoreOperation.MultiplyInt
         or CoreOperation.DivideInt or CoreOperation.RemainderInt or CoreOperation.NegateInt
-        or CoreOperation.RoundToInt or CoreOperation.ListGet or CoreOperation.ListSlice or CoreOperation.ListSet or CoreOperation.CallValue;
+        or CoreOperation.RoundToInt or CoreOperation.ListGet or CoreOperation.ListSlice or CoreOperation.ListSet or CoreOperation.CallValue
+        or CoreOperation.TextPart or CoreOperation.TextAt;
 
     public static bool HasEffect(CoreOperation operation) => operation is CoreOperation.Print or CoreOperation.CallValue or CoreOperation.FirstVisit;
 
@@ -93,9 +101,10 @@ public static class CoreOperations
         CoreOperation.NegateInt or CoreOperation.BitNot or CoreOperation.NegateFloat or CoreOperation.Not
             or CoreOperation.IntToFloat or CoreOperation.RoundToInt or CoreOperation.ByteToInt or CoreOperation.TextOf or CoreOperation.Print
             or CoreOperation.QuoteText or CoreOperation.ListLength or CoreOperation.MapLength or CoreOperation.MapKeys
-            or CoreOperation.SetMake or CoreOperation.SetLength or CoreOperation.SetItems or CoreOperation.HashItem => 1,
+            or CoreOperation.SetMake or CoreOperation.SetLength or CoreOperation.SetItems or CoreOperation.HashItem or CoreOperation.TextLength => 1,
         CoreOperation.Concat or CoreOperation.ListMake or CoreOperation.MapMake or CoreOperation.CaptureMake or CoreOperation.CallValue => -1,
-        CoreOperation.ListSlice or CoreOperation.MapSet or CoreOperation.ListSet => 3,
+        CoreOperation.ListSlice or CoreOperation.MapSet or CoreOperation.ListSet or CoreOperation.TextAt => 3,
+        CoreOperation.TextPart => 4,
         CoreOperation.ListSameItems => 4,
         _ => 2,
     };

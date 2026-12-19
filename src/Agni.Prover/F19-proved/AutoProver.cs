@@ -421,7 +421,7 @@ internal sealed partial class Refuter
 
         if (branch.Choices.Count == 0)
         {
-            if ((NonLinear(branch) ?? LevelTwo(branch)) is int proved)
+            if ((NonLinear(branch) ?? RefuteInteger(branch) ?? Residues(branch) ?? LevelTwo(branch)) is int proved)
             {
                 closed = proved;
                 return true;

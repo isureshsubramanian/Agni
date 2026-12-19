@@ -12,11 +12,15 @@ internal sealed partial class Refuter
 
     private const long LevelOneWork = 50_000;
 
+    private const long RoundingWork = 20_000;
+
     private static readonly BigInteger HugeNumber = BigInteger.One << 62;
 
     private readonly bool trial;
 
     private bool levelOneOff;
+
+    private bool dividing;
 
     private Refuter(CertificateWriter writer, Refuter parent)
         : this(writer, parent.taken)
@@ -31,9 +35,8 @@ internal sealed partial class Refuter
     {
         if (trial)
         {
-            return PairProducts(branch);
+            return Divided(branch) ?? PairProducts(branch);
         }
-
         if (levelOneOff || !Worth(branch))
         {
             return null;
@@ -42,7 +45,7 @@ internal sealed partial class Refuter
         CertificateWriter fork = writer.Fork(Math.Clamp(writer.Remaining / LevelOneShare, 0, LevelOneWork));
         try
         {
-            var inner = new Refuter(fork, this);
+            var inner = new Refuter(fork, this) { dividing = Algebra is not null };
             List<(int Step, Formula Fact)> start = inner.DivisionFacts(branch);
             if (inner.Refute(branch.Copy(), start) is int found)
             {
@@ -176,6 +179,147 @@ internal sealed partial class Refuter
         }
 
         writer.Truncate(mark);
+        return null;
+    }
+
+    private int? Divided(Branch branch)
+    {
+        if (!dividing)
+        {
+            return null;
+        }
+
+        CertificateWriter fork = writer.Fork(Math.Clamp(writer.Remaining / 2, 0, RoundingWork));
+        try
+        {
+            var inner = new Refuter(fork, this);
+            if (inner.Rounding(branch) is int found)
+            {
+                writer.Adopt(fork);
+                return found;
+            }
+        }
+        catch (OutOfBudget)
+        {
+        }
+
+        writer.Spend(Math.Min(fork.Work - writer.Work, Math.Max(writer.Remaining - 1, 0)));
+        return null;
+    }
+
+    private int? Rounding(Branch branch)
+    {
+        var monomials = new Dictionary<string, Term>(StringComparer.Ordinal);
+        foreach (Rounded candidate in Divisibility.Candidates(branch.Literals, monomials))
+        {
+            int mark = writer.Steps;
+            try
+            {
+                if (Round(branch, candidate, monomials) is int done)
+                {
+                    return done;
+                }
+            }
+            catch (OutOfBudget) when (writer.Remaining > 0)
+            {
+            }
+
+            writer.Truncate(mark);
+        }
+
+        return null;
+    }
+
+    private int? Round(Branch branch, Rounded candidate, Dictionary<string, Term> monomials)
+    {
+        var extra = new List<(int Step, Formula Fact)>();
+        foreach ((int step, Term factor) in candidate.Uses)
+        {
+            if (branch.Literals.Find(l => l.Step == step) is not { Fact: { } equality } || PolyForm.Literal(equality, monomials) is not { Equality: true } literal || PolyForm.Of(factor, monomials) is not { } multiplier || PolyForm.Times(literal.Form, multiplier, monomials) is not { } product)
+            {
+                return null;
+            }
+
+            foreach ((Term f, LinearForm form) in new[] { (factor, product), (Term.Exact(TermKind.Subtract, Term.Number(BigInteger.Zero), factor), product.Scaled(BigInteger.MinusOne)) })
+            {
+                Formula fact = Formula.AtMost(PolyForm.ToTerm(PolyForm.Normalised(form), monomials), Term.Number(BigInteger.Zero));
+                extra.Add((writer.Add("plin", CertificateWriter.Ref(step) + " " + f.Text, fact), fact));
+            }
+        }
+
+        (int Step, Term Term)? scale = null;
+        if (!candidate.Divisor.IsNumber && (scale = Positive(branch, candidate.Divisor, monomials)) is null)
+        {
+            return null;
+        }
+
+        Term quotient = PolyForm.ToTerm(candidate.Quotient, monomials);
+        var known = new List<(int Step, Formula Fact)>(extra);
+        foreach (Formula side in new[] { Formula.AtMost(Term.Number(BigInteger.One), quotient), Formula.AtMost(quotient, Term.Number(BigInteger.MinusOne)) })
+        {
+            int assumed = writer.Add("assume", string.Empty, side);
+            var inside = new List<(int Step, Formula Fact)> { (assumed, side) };
+            Scaled(scale, assumed, side, monomials, inside);
+            if (new Elimination(writer, polynomial: true).Refute(branch.Literals.Concat(extra).Concat(inside)) is not int contradiction)
+            {
+                return null;
+            }
+
+            Formula denied = Formula.Not(side);
+            int closed = writer.Add("close", CertificateWriter.Ref(assumed) + " " + CertificateWriter.Ref(contradiction), denied);
+            known.Add((closed, denied));
+            Scaled(scale, closed, denied, monomials, known);
+        }
+
+        return new Elimination(writer, polynomial: true).Refute(branch.Literals.Concat(known));
+    }
+
+    private void Scaled((int Step, Term Term)? scale, int step, Formula fact, Dictionary<string, Term> monomials, List<(int Step, Formula Fact)> into)
+    {
+        if (scale is not { } positive || PolyForm.Literal(fact, monomials) is not { } literal)
+        {
+            return;
+        }
+
+        Term x = PolyForm.ToTerm(PolyForm.Normalised(literal.Form).Scaled(BigInteger.MinusOne), monomials);
+        Formula ready = Formula.AtMost(Term.Number(BigInteger.Zero), x);
+        int readyStep = writer.Add("plin", CertificateWriter.Ref(step) + " 1", ready);
+        Formula product = Formula.AtMost(Term.Number(BigInteger.Zero), Term.Exact(TermKind.Multiply, positive.Term, x));
+        into.Add((readyStep, ready));
+        into.Add((writer.Add("mul", CertificateWriter.Ref(positive.Step) + " " + CertificateWriter.Ref(readyStep), product), product));
+    }
+
+    private (int Step, Term Term)? Positive(Branch branch, Term divisor, Dictionary<string, Term> monomials)
+    {
+        if (PolyForm.Of(divisor, monomials) is not { } form)
+        {
+            return null;
+        }
+
+        Term zero = Term.Number(BigInteger.Zero);
+        foreach ((int step, Formula fact) in branch.Literals)
+        {
+            if (PolyForm.Literal(fact, monomials) is not { Equality: false } literal)
+            {
+                continue;
+            }
+
+            foreach ((BigInteger sign, Term s) in new[] { (BigInteger.MinusOne, divisor), (BigInteger.One, Term.Exact(TermKind.Subtract, zero, divisor)) })
+            {
+                LinearForm wanted = form.Scaled(sign);
+                wanted.Constant += BigInteger.One;
+                if (!string.Equals(wanted.Key(), literal.Form.Key(), StringComparison.Ordinal) || wanted.Constant != literal.Form.Constant)
+                {
+                    continue;
+                }
+
+                Formula positive = Formula.Below(zero, s);
+                return string.Equals(positive.Text, fact.Text, StringComparison.Ordinal)
+                    ? (step, s)
+                    : (writer.Add("plin", CertificateWriter.Ref(step) + " 1", positive), s);
+            }
+        }
+
         return null;
     }
 

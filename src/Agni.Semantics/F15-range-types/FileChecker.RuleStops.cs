@@ -103,6 +103,8 @@ internal sealed partial class FileChecker
         {
             (string Reason, string Instead)? found = node.Kind switch
             {
+                SyntaxKind.IndexExpression when TreeReader.FirstExpression(node) is { } indexed && _types.TryGetValue(indexed, out AgniType? indexedType) && TextMethods.IsText(indexedType)
+                    => ("go past the end of a text when reading a character or a part, and stop the program", "use starts_with, ends_with or contains, which never stop"),
                 SyntaxKind.IndexExpression => ("go past the end of a list or miss a key when indexing or slicing, and stop the program", "read the item with .get(i), which gives an absent value instead of stopping"),
                 SyntaxKind.QuantifierExpression => ("run for a very long time in a forall or exists, which a rule cannot use", "write the rule without forall or exists"),
                 SyntaxKind.CallExpression when _symbols.TryGetValue(node, out Symbol? symbol) && ReferenceEquals(symbol, BuiltIns.Round)

@@ -34,6 +34,11 @@ internal sealed partial class FunctionLowerer
     private CorePrimitive LowerIndex(SyntaxNode expression, List<CoreStatement> into)
     {
         SyntaxNode[] parts = [.. expression.ChildNodes().Where(n => SyntaxFacts.IsExpression(n.Kind))];
+        if (TextMethods.IsText(_file.TypeOf(parts[0])))
+        {
+            return LowerTextIndex(expression, parts[0], parts[1], into);
+        }
+
         SyntaxNode range = Unwrap(parts[1]);
         TextSpan at = expression.ChildToken(TokenKind.OpenBracket)?.Span ?? expression.Span;
         CoreType type = CoreLowering.TypeOf(_file.TypeOf(expression));
@@ -56,6 +61,7 @@ internal sealed partial class FunctionLowerer
         {
             CoreTypeKind.Map => CoreOperation.MapLength,
             CoreTypeKind.Set => CoreOperation.SetLength,
+            CoreTypeKind.Text => CoreOperation.TextLength,
             _ => CoreOperation.ListLength,
         };
         return new CorePrimitive(operation, [target], CoreType.IntType, access.Name.Span);

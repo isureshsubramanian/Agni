@@ -38,6 +38,20 @@ public static class Counterexamples
         return await ReplayAsync(program, report, runMain, runs, cancellationToken).ConfigureAwait(false);
     }
 
+    public static async Task<VerificationReport> VerifyWithIntegerCutsAsync(
+        CoreProgram program, ReplayRuns runs, Action<ProofProgress>? progress, CancellationToken cancellationToken)
+    {
+        VerificationReport replayed = await VerifyAsync(program, runMain: true, runs, progress, null, cancellationToken).ConfigureAwait(false);
+        if (replayed.Results.All(static result => result.Proved || result.Counterexample is not null))
+        {
+            return replayed;
+        }
+
+        VerificationReport solved = await Diagnostics.DeepWork.RunAsync(
+            () => Verifier.VerifyAfterReplay(program, replayed, SolverBudget.Default, progress, cancellationToken), cancellationToken).ConfigureAwait(false);
+        return await ReplayAsync(program, solved, runMain: true, runs, cancellationToken).ConfigureAwait(false);
+    }
+
     public static Task<VerificationReport> ReplayAsync(CoreProgram program, VerificationReport report, bool runMain, CancellationToken cancellationToken) =>
         ReplayAsync(program, report, runMain, new ReplayRuns(), cancellationToken);
 
@@ -116,7 +130,7 @@ internal sealed partial class Replay
 
     public async Task<ObligationResult> JudgeAsync(ObligationResult result, int position, CancellationToken cancellationToken)
     {
-        if (result.Obligation.Kind == ObligationKind.InnerCheck)
+        if (result.Counterexample is not null || result.Obligation.Kind == ObligationKind.InnerCheck)
         {
             return result;
         }

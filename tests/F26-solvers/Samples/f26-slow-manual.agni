@@ -1,4 +1,4 @@
-// M1: F26's example split by hand without bounds on r. The last step is not sure until F26-2/F26-3 (split on r = x % 3).
+// M1: F26's example split by hand without bounds on r. The last step is proved by F26-2's remainder split on r = x % 3.
 
 lemma m1_cube_minus_x_mod3(x: Int)
     ensures (x*x*x - x) % 3 == 0

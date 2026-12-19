@@ -127,6 +127,7 @@ internal static class PositivstellensatzTests
             ("cauchy", "ensures (a * c + b * d) * (a * c + b * d) <= (a * a + b * b) * (c * c + d * d)", true),
             ("circle", "ensures x + y >= 5 and x + y <= 7", false),
             ("mix", "ensures result >= 0", true),
+            ("r11", "ensures (x * x * x - x) % 3 == 0", true),
         ];
         foreach ((string function, string promise, bool needsSolver) in proved)
         {
@@ -140,7 +141,6 @@ internal static class PositivstellensatzTests
         (string Function, string Promise, string Code)[] notSure =
         [
             ("r5", "ensures x * x > 0", "solver-no-proof"),
-            ("r11", "ensures (x * x * x - x) % 3 == 0", "solver-no-proof"),
             ("r14", "ensures x * x * x * x * y * y + x * x * y * y * y * y + 1 >= 3 * x * x * y * y", "solver-no-proof"),
             ("r15", "ensures (a + b) * (a + b) == a * a + b * b", "solver-no-proof"),
             ("r18", "ensures x >= 0", "solver-out-of-steps"),

@@ -231,6 +231,9 @@ internal sealed partial class Walker
                 return NothingSym.Value;
             case CoreOperation.CompareText:
                 return CompareTexts(values, path);
+            case CoreOperation.TextLength or CoreOperation.TextPart or CoreOperation.TextAt
+                or CoreOperation.TextContains or CoreOperation.TextStartsWith or CoreOperation.TextEndsWith:
+                return TextLibrary(primitive, values, path, promise);
             case CoreOperation.CallValue:
                 return Limited(Limits.FunctionValue, primitive.Type, "value", path);
             case CoreOperation.AddFloat or CoreOperation.SubtractFloat or CoreOperation.MultiplyFloat or CoreOperation.DivideFloat

@@ -86,7 +86,7 @@ internal sealed record ProofEffort(int StepBudget, long WorkBudget, long FileWor
 
     public SolverAccount? Account { get; init; }
 
-    public ProofEffort ForFile() => this with { Account = Solver is null ? null : new SolverAccount(Solver) };
+    public ProofEffort ForFile() => this with { Account = Solver is null ? null : new SolverAccount(Solver) { IntegerCuts = true } };
 
     public static ProofEffort Build { get; } = new(Verifier.BuildStepBudget, Verifier.BuildWorkBudget, Verifier.BuildFileWorkBudget, ForBuild: true);
 }
@@ -129,6 +129,19 @@ public static class Verifier
         return ProveAll(program, RangeHints.Generate(program, effort, null, cancellationToken), effort, cancellationToken, retry: true);
     }
 
+    public static VerificationReport VerifyAfterReplay(
+        CoreProgram program, VerificationReport replayed, SolverBudget solver,
+        Action<ProofProgress>? progress, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(replayed);
+        ArgumentNullException.ThrowIfNull(solver);
+        program = Obligations.ProofSteps.View(program);
+        var effort = ProofEffort.Full with { Account = new SolverAccount(solver) { IntegerCuts = true } };
+        return ProveAll(program, RangeHints.Generate(program, effort, null, cancellationToken), effort, cancellationToken,
+            progress, retry: true, replayed);
+    }
+
     public static VerificationReport VerifyForBuild(CoreProgram program, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
@@ -139,12 +152,13 @@ public static class Verifier
     public static VerificationReport ProveAll(CoreProgram program, ObligationSet set, int stepBudget, CancellationToken cancellationToken) =>
         ProveAll(program, set, (ProofEffort.Full with { StepBudget = stepBudget }).ForFile(), cancellationToken);
 
-    internal static VerificationReport ProveAll(CoreProgram program, ObligationSet set, ProofEffort effort, CancellationToken cancellationToken, Action<ProofProgress>? progress = null, bool retry = false)
+    internal static VerificationReport ProveAll(CoreProgram program, ObligationSet set, ProofEffort effort, CancellationToken cancellationToken, Action<ProofProgress>? progress = null, bool retry = false, VerificationReport? replayed = null)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(set);
         program = Obligations.ProofSteps.View(program);
         var cache = new Dictionary<string, ObligationResult>(StringComparer.Ordinal);
+        var broken = replayed?.Results.Where(static result => result.Counterexample is not null).ToLookup(static result => Site(result.Obligation));
         long work = 0;
         List<ObligationResult> results = Run(set.Obligations, progress);
         HashSet<string> retried = new(StringComparer.Ordinal);
@@ -171,7 +185,14 @@ public static class Verifier
             foreach (Obligation obligation in obligations)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                string key = obligation.Limitation + "\n" + obligation.Goal.Text + "\n" + string.Join("\n", obligation.Assumptions.Select(static a => a.Text));
+                string key = ProofKey(obligation);
+                if (broken?[Site(obligation)].FirstOrDefault(result => string.Equals(ProofKey(result.Obligation), key, StringComparison.Ordinal)) is { } replayedBreak)
+                {
+                    found.Add(replayedBreak with { Obligation = obligation });
+                    report?.Invoke(new ProofProgress(found.Count, obligations.Count));
+                    continue;
+                }
+
                 if (!cache.TryGetValue(key, out ObligationResult? known))
                 {
                     if (Skipped(obligation, effort) is { } reason)
@@ -203,6 +224,12 @@ public static class Verifier
 
             return found;
         }
+
+        static string ProofKey(Obligation obligation) =>
+            obligation.Limitation + "\n" + obligation.Goal.Text + "\n" + string.Join("\n", obligation.Assumptions.Select(static a => a.Text));
+
+        static (string, ObligationKind, TextSpan, string?) Site(Obligation obligation) =>
+            (obligation.Function, obligation.Kind, obligation.Span, obligation.Test);
     }
 
     public static VerificationReport Rebuild(CoreProgram program, VerificationReport report, IReadOnlyList<ObligationResult> results)
@@ -239,7 +266,7 @@ public static class Verifier
     {
         ArgumentNullException.ThrowIfNull(obligation);
         int stepBudget = effort.StepBudget;
-        SolverAccount? solver = effort.Account ?? (effort.Solver is { } budget ? new SolverAccount(budget) : null);
+        SolverAccount? solver = effort.Account ?? (effort.Solver is { } budget ? new SolverAccount(budget) { IntegerCuts = true } : null);
         long earlier = 0;
         if (solver is not null && obligation.Inputs.Count > 0 && SolverMayRun(obligation))
         {

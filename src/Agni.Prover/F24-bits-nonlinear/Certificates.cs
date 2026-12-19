@@ -484,7 +484,7 @@ internal sealed partial class Refuter
 
         if (SolverSpent)
         {
-            AlgebraReason = SolverReason.FileBudgetUsed;
+            RecordLevelTwoReason(SolverReason.FileBudgetUsed);
             return null;
         }
 
@@ -494,7 +494,7 @@ internal sealed partial class Refuter
         ChargeSolver(outcome.Steps);
         if (outcome.Found is not { } found)
         {
-            AlgebraReason = SolverReason.Fixed(outcome.Reason);
+            RecordLevelTwoReason(SolverReason.Fixed(outcome.Reason));
             return null;
         }
 
@@ -512,5 +512,13 @@ internal sealed partial class Refuter
         }
 
         return step;
+    }
+
+    private void RecordLevelTwoReason(string reason)
+    {
+        if (Account is not { IntegerCuts: true } || !string.Equals(AlgebraReason, SolverReason.OutOfSteps, StringComparison.Ordinal))
+        {
+            AlgebraReason = reason;
+        }
     }
 }

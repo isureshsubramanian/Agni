@@ -617,6 +617,11 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        if (TextMethods.IsText(targetType))
+        {
+            return CheckTextField(nameToken);
+        }
+
         if (targetType.Kind != TypeKind.Record)
         {
             ReportNotYetSupported(expression.Span, "Reading a field or property with '.' is");

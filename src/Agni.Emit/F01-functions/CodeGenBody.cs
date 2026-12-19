@@ -481,6 +481,24 @@ internal sealed partial class CodeGenBody
             case CoreOperation.CompareText:
                 _method.Call(library.CompareText);
                 break;
+            case CoreOperation.TextLength:
+                _method.Call(library.TextLength);
+                break;
+            case CoreOperation.TextPart:
+                CallChecked(library.TextPart, primitive.Span);
+                break;
+            case CoreOperation.TextAt:
+                CallChecked(library.TextAt, primitive.Span);
+                break;
+            case CoreOperation.TextContains:
+                _method.Call(library.TextContains);
+                break;
+            case CoreOperation.TextStartsWith:
+                _method.Call(library.TextStartsWith);
+                break;
+            case CoreOperation.TextEndsWith:
+                _method.Call(library.TextEndsWith);
+                break;
             default:
                 throw new InvalidOperationException("The code generator does not know the operation " + primitive.Operation + ".");
         }

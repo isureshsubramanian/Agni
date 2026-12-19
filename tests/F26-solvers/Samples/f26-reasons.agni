@@ -1,4 +1,5 @@
 // One not-sure row per reason seen in F26 today, for 'agni verify --json'. F26-7 and F26-8 change these reasons and codes.
+// W01 and W19 are Proved since F26-2 (remainder split).
 
 lemma f1_square_wrong(a: Int, b: Int)
     ensures (a + b) * (a + b) == a*a + b*b
@@ -13,9 +14,9 @@ lemma w19_odd_square(x: Int)
     ensures (x * x) % 8 == 1
 { }
 
-lemma w05_divides_transitive(a: Int, b: Int, c: Int)
-    requires b > 0 and c > 0 and a % b == 0 and b % c == 0
-    ensures a % c == 0
+lemma f26_false_divisor_at_most(a: Int, b: Int)
+    requires b > 0 and a % b == 0
+    ensures b <= a
 { }
 
 lemma c1_pugh(x: Int, y: Int)
