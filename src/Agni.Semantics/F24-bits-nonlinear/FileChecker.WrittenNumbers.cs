@@ -11,7 +11,24 @@ internal sealed partial class FileChecker
 
     private const string SmallestInt = "-9223372036854775808";
 
-    private void CheckWrittenNumbers() => CheckWrittenNumbers(_tree.Root, false);
+    private Dictionary<SyntaxNode, long?>? _writtenPlain;
+
+    private Dictionary<SyntaxNode, long?>? _writtenMaths;
+
+    private void CheckWrittenNumbers()
+    {
+        _writtenPlain = new Dictionary<SyntaxNode, long?>(ReferenceEqualityComparer.Instance);
+        _writtenMaths = new Dictionary<SyntaxNode, long?>(ReferenceEqualityComparer.Instance);
+        try
+        {
+            CheckWrittenNumbers(_tree.Root, false);
+        }
+        finally
+        {
+            _writtenPlain = null;
+            _writtenMaths = null;
+        }
+    }
 
     private void CheckWrittenNumbers(SyntaxNode node, bool maths)
     {
@@ -69,7 +86,6 @@ internal sealed partial class FileChecker
         }
 
         TokenKind op = binary.Operator.Kind;
-        string written = Formatter.OneLine(_tree, binary.Node);
         if (IsWrittenZeroDivision(binary))
         {
             SyntaxNode divisor = TreeReader.Unwrap(binary.Right);
@@ -79,7 +95,7 @@ internal sealed partial class FileChecker
             Report(
                 DiagnosticCodes.WrittenDivisionByZero,
                 binary.Node.Span,
-                $"'{written}' {by}, so this line would always stop the program. Divide by a number other than 0.");
+                $"'{Formatter.OneLine(_tree, binary.Node)}' {by}, so this line would always stop the program. Divide by a number other than 0.");
             return;
         }
 
@@ -100,7 +116,7 @@ internal sealed partial class FileChecker
             TokenKind.Star => (BigInteger)left * right,
             _ => (BigInteger)left / right,
         };
-        ReportWrittenOverflow(binary.Node, written, exact);
+        ReportWrittenOverflow(binary.Node, Formatter.OneLine(_tree, binary.Node), exact);
     }
 
     private void ReportWrittenNegation(UnarySyntax unary, bool maths)
@@ -163,6 +179,24 @@ internal sealed partial class FileChecker
         _types.TryGetValue(node, out AgniType? type) && type.Plain == AgniType.IntType;
 
     private long? WrittenNumber(SyntaxNode expression, bool maths = false)
+    {
+        Dictionary<SyntaxNode, long?>? known = maths ? _writtenMaths : _writtenPlain;
+        if (known is null)
+        {
+            return WorkOutWrittenNumber(expression, maths);
+        }
+
+        if (known.TryGetValue(expression, out long? found))
+        {
+            return found;
+        }
+
+        long? value = WorkOutWrittenNumber(expression, maths);
+        known[expression] = value;
+        return value;
+    }
+
+    private long? WorkOutWrittenNumber(SyntaxNode expression, bool maths)
     {
         SyntaxNode node = TreeReader.Unwrap(expression);
         if (_types.TryGetValue(node, out AgniType? type) && type.Plain != AgniType.IntType)
