@@ -130,7 +130,10 @@ internal static class BitProofTests
             + "fn r12(x: Int) -> Int\n    ensures result == x % 256\n{\n    return x & 0xFF\n}\n\n"
             + "fn r13a(x: Int) -> Int\n    ensures result >= 0 and result <= 255\n{\n    return 0xFF & x\n}\n\n"
             + "fn r13b(x: Int) -> Int\n    ensures result >= 0 and result <= 255\n{\n    return x & 0xFF\n}\n\n"
-            + "fn r8one(n: Int) -> Int\n    requires n >= -1 and n <= 3\n{\n    return 1 << n\n}\n",
+            + "fn r8one(n: Int) -> Int\n    requires n >= -1 and n <= 3\n{\n    return 1 << n\n}\n\n"
+            + "fn r14(x: Int, y: Int) -> Int\n    requires x >= 0 and x <= 255 and y >= 0 and y <= 255\n    ensures result != 3\n{\n    return (x * x + y * y * y) % 11\n}\n\n"
+            + "fn r15(x: Int) -> Int\n    requires x >= -300 and x <= 300\n    ensures result != 4\n{\n    return x * x % 7\n}\n\n"
+            + "fn r16(x: Int, y: Int) -> Int\n    requires x >= 0 and x <= 255 and y >= 0 and y <= 255\n    ensures (result ^ 0x0F) != 0x0C\n{\n    return (x * y) & 0xFF\n}\n",
             cancellationToken).ConfigureAwait(false);
         foreach ((string function, string promise, string inputs) in (ValueTuple<string, string, string>[])
         [
@@ -140,6 +143,9 @@ internal static class BitProofTests
             ("r4", "ensures result <= a + b", "a = -1, b = -1"),
             ("r10code", "ensures (result >> 1) == x", "x = 4611686018427387904"),
             ("r12", "ensures result == x % 256", "x = -1"),
+            ("r14", "ensures result != 3", "x = 5, y = 0"),
+            ("r15", "ensures result != 4", "x = 2"),
+            ("r16", "ensures (result ^ 0x0F) != 0x0C", "x = 3, y = 1"),
         ])
         {
             CounterexampleKit.IsBroken(report, function, promise, inputs);

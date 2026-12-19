@@ -306,7 +306,7 @@ internal static class CheckerRejectTests
     {
         await Task.Yield();
         DiagnosticCodeInfo[] mine = [.. DiagnosticCodes.All.Where(c => string.CompareOrdinal(c.Code, "AGNI2001") >= 0 && string.CompareOrdinal(c.Code, "AGNI2099") <= 0)];
-        Check.Equal(25, mine.Length, "checker codes");
+        Check.Equal(27, mine.Length, "checker codes");
         Check.Equal(0, DiagnosticCodes.Check(DiagnosticCodes.All).Count, "registry is well formed");
     }
 }

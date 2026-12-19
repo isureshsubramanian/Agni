@@ -80,7 +80,7 @@ internal sealed partial class FileChecker
         CheckPromiseEffects();
         CheckIntentLines();
         CheckProofCode();
-        CheckWrittenShiftCounts();
+        CheckWrittenNumbers();
 
         RenameBySymbol();
         AddLabelRenames();

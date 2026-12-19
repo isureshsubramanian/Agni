@@ -249,7 +249,7 @@ internal sealed partial class Refuter
 
     private bool spent;
 
-    public IReadOnlyList<IReadOnlyList<Formula>> Open => open;
+    public IReadOnlyList<IReadOnlyList<Formula>> Open => [.. open, .. pinned];
 
     public int? Refute(Branch branch, IEnumerable<(int Step, Formula Fact)> start)
     {
@@ -420,11 +420,7 @@ internal sealed partial class Refuter
                 return true;
             }
 
-            if (open.Count < MostOpenCases)
-            {
-                open.Add([.. branch.Literals.Select(static l => l.Fact)]);
-            }
-
+            AddOpen(branch);
             return false;
         }
 

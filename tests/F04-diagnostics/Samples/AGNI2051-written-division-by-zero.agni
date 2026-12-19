@@ -1,0 +1,8 @@
+fn share_each(total: Int) -> Int {
+    let people = 100 / (10 - 10)
+    return total / people
+}
+
+fn main() {
+    print("{share_each(50)}")
+}

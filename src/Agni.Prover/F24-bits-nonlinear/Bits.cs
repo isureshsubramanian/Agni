@@ -40,6 +40,12 @@ internal sealed partial class Refuter
 
     private bool? casesApply;
 
+    private const int MostCaseFinds = 4;
+
+    private readonly List<Dictionary<string, BigInteger>> caseFinds = [];
+
+    private readonly List<IReadOnlyList<Formula>> pinned = [];
+
     public (int Step, Formula Goal)? Target { get; set; }
 
     private bool BitFacts(Branch branch, Queue<(int Step, Formula Fact)> queue)
@@ -322,7 +328,7 @@ internal sealed partial class Refuter
         if (!casesTried.TryGetValue(key, out bool holds))
         {
             writer.Spend(found.Combinations);
-            holds = HoldsEverywhere(goal, found.Ranges, found.Combinations);
+            holds = HoldsEverywhere(goal, found.Ranges, found.Combinations, caseFinds);
             casesTried.Add(key, holds);
         }
 
@@ -385,8 +391,49 @@ internal sealed partial class Refuter
         return product > MostCases ? MostCases + 1 : (long)product;
     }
 
-    private static bool HoldsEverywhere(Formula goal, List<(Term Name, BigInteger Low, BigInteger High)> ranges, long combinations)
+    private void AddOpen(Branch branch)
     {
+        List<Formula> literals = [.. branch.Literals.Select(static l => l.Fact)];
+        foreach (Dictionary<string, BigInteger> find in caseFinds)
+        {
+            if (pinned.Count < MostOpenCases)
+            {
+                pinned.Add([.. literals, .. find.OrderBy(static v => v.Key, StringComparer.Ordinal).Select(static v => Formula.Equal(Term.Name(v.Key), Term.Number(v.Value)))]);
+            }
+        }
+
+        if (open.Count < MostOpenCases)
+        {
+            open.Add(literals);
+        }
+    }
+
+    private static BigInteger NearZero(BigInteger low, BigInteger high, long index)
+    {
+        if (low.Sign > 0)
+        {
+            return low + index;
+        }
+
+        if (high.Sign < 0)
+        {
+            return high - index;
+        }
+
+        BigInteger both = BigInteger.Min(-low, high);
+        if (index <= both * 2)
+        {
+            BigInteger step = (index + 1) / 2;
+            return index % 2 == 1 ? step : -step;
+        }
+
+        BigInteger beyond = both + index - (both * 2);
+        return high > -low ? beyond : -beyond;
+    }
+
+    private static bool HoldsEverywhere(Formula goal, List<(Term Name, BigInteger Low, BigInteger High)> ranges, long combinations, List<Dictionary<string, BigInteger>> finds)
+    {
+        bool holds = true;
         var values = new Dictionary<string, BigInteger>(StringComparer.Ordinal);
         for (long n = 0; n < combinations; n++)
         {
@@ -394,17 +441,24 @@ internal sealed partial class Refuter
             foreach ((Term x, BigInteger low, BigInteger high) in ranges)
             {
                 long count = (long)(high - low + 1);
-                values[x.Head] = low + (rest % count);
+                values[x.Head] = NearZero(low, high, rest % count);
                 rest /= count;
             }
 
-            if (KnownBits.Truth(goal, values) is not true)
+            switch (KnownBits.Truth(goal, values))
             {
-                return false;
+                case true:
+                    continue;
+                case false when finds.Count < MostCaseFinds:
+                    holds = false;
+                    finds.Add(new Dictionary<string, BigInteger>(values, StringComparer.Ordinal));
+                    continue;
+                default:
+                    return false;
             }
         }
 
-        return true;
+        return holds;
     }
 
     private bool Request(Branch branch, Queue<(int Step, Formula Fact)> queue, string rule, string arguments, Formula fact)

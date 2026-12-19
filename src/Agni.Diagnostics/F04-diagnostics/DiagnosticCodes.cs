@@ -394,6 +394,21 @@ public static class DiagnosticCodes
         + "branch leaves. So the lines after it in the same block can never run. Delete them, or move them above the "
         + "line that leaves; the fix deletes them.");
 
+    public static readonly DiagnosticCodeInfo WrittenNumbersOverflow = new(
+        "AGNI2050",
+        "Written numbers overflow",
+        "An Int holds whole numbers from -9223372036854775808 to 9223372036854775807. This sum, difference, product, "
+        + "division or minus sign uses only written numbers, and its answer is outside that range, so the line would "
+        + "always stop the program when it runs. It is refused before it runs, as Rust, Go and C# do. Change the numbers "
+        + "so the answer fits. To test what happens on overflow, hold one of the numbers in a 'let' or a parameter.");
+
+    public static readonly DiagnosticCodeInfo WrittenDivisionByZero = new(
+        "AGNI2051",
+        "Division by zero in written numbers",
+        "This '/' or '%' uses only written numbers and divides by 0, so the line would always stop the program when it "
+        + "runs. It is refused before it runs, as Rust, Go and C# do. Divide by a number other than 0. To test what "
+        + "happens on a division by zero, hold the divisor in a 'let' or a parameter.");
+
     public static readonly DiagnosticCodeInfo UnknownField = new(
         "AGNI2100",
         "Unknown field",
@@ -1157,6 +1172,8 @@ public static class DiagnosticCodes
         NothingToIgnore,
         NothingIsNotAValueType,
         LineNeverRuns,
+        WrittenNumbersOverflow,
+        WrittenDivisionByZero,
         UnknownField,
         MissingCase,
         TypeDeclaredTwice,
