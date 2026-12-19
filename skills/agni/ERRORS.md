@@ -151,10 +151,10 @@ These are designed and will come, but the compiler refuses them today. Do not wr
   a type parameter
 - `owned` in front of a field or of a `mut` parameter, `interface`, a `type` line without `where`
 - .NET objects (methods on them, properties, creating them)
-- async limits listed under "Waiting: `async` and `await`" in `SKILL.md`
+- async limits listed under [Waiting: `async` and `await`](LANGUAGE.md#waiting-async-and-await) in `LANGUAGE.md`
 - `requires` on `main`, `decreases` on a `for` loop, `forall` / `exists` over a map, `value` outside a type's rule, promises on
   `foreign` lines; and `refines`
-- `keeper`, `parallel`, `with`, `yield`; the function value limits listed under "Function values" in `SKILL.md`
+- `keeper`, `parallel`, `with`, `yield`; the function value limits listed under [Function values](LANGUAGE.md#function-values) in `LANGUAGE.md`
 - text functions other than `compare_text`, reading input (files only through `foreign`)
 
 ## Habits to drop

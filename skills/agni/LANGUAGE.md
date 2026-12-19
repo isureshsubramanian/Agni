@@ -1,0 +1,402 @@
+# Agni language details
+
+This file goes with `SKILL.md`: read that first. It holds the language beyond the basics:
+calling .NET with `foreign`, `async` and `await`, absent values and failures, records and
+choices, lists, maps and sets, function values, `mut`, `owned` and `frozen`, the built-in
+functions and the list of examples. Promises and proofs are in [PROOFS.md](PROOFS.md); mistakes
+and stops are in [ERRORS.md](ERRORS.md).
+
+## Calling .NET: `foreign`
+
+A `foreign` block binds stand-alone (static) .NET methods. Name the .NET type in quotes, then
+write one `fn` line per method, with the .NET spelling of the name (capitals included) and Agni
+types. Call it by that bare name, like any function. The compiler compares each line with the
+real method and says what is wrong.
+
+```agni
+foreign "System.Math" {
+    fn Max(a: Int, b: Int) -> Int
+    fn Sqrt(x: Float) -> Float
+}
+
+fn main() {
+    print("{Max(3, 9)} {Sqrt(16.0)}")      // 9 4.0
+}
+```
+
+- Parameter names in a `fn` line are yours to choose. When .NET has several methods of that
+  name, the Agni types you write pick one: `Int` matches a 64-bit or smaller whole number,
+  `Float` a `double`, `Text` a `string`.
+- Int may stand for the smaller .NET whole numbers; a number too big for .NET stops the program.
+- A method whose result .NET says may be null (most methods that give back text, such as
+  `System.IO.Path.GetFileName` or `GetExtension`) is bound with `Text?` (`AGNI2204`), so the
+  absent case must be handled where it is called.
+- Write `-> Result<T, ForeignError>` to receive a .NET failure as a value: `Err(problem)` when
+  the method fails, `Ok(x)` when it works (`Result<Nothing, ForeignError>` and `Ok()` for a method
+  that gives nothing back). Inserted into text, `problem` reads `a .NET method failed in
+  System.IO.File.ReadAllText (System.IO.FileNotFoundException)`. Without `Result`, a failing .NET
+  method stops the program. `Result<Text?, ForeignError>` gives both.
+- Methods and properties of .NET objects, creating .NET objects, and `pub` on a block are not
+  available yet; `Math.Abs(-4)` is refused.
+
+## Waiting: `async` and `await`
+
+A function that may pause while it waits for something slow (a .NET method that finishes later,
+such as a timer) is written `async fn`. Every call of it is written with `await` in front, so a
+reader sees each place where the program can pause. An `async fn` or a test can use `await`. A calling function is
+`async` too, up to `async fn main()`.
+
+```agni
+foreign "System.Threading.Tasks.Task" {
+    async fn Delay(milliseconds: Int) -> Result<Nothing, ForeignError>
+}
+
+async fn slow_double(n: Int) -> Result<Int, ForeignError> {
+    await Delay(10)?                     // wait 10 ms; a .NET failure is passed on
+    return Ok(n * 2)
+}
+
+async fn main() {
+    let answer = await slow_double(21)   // Ok(42)
+    print("{answer}")
+}
+```
+
+- `await` goes right in front of the call: `await load(path)`. A `?` after it applies to the
+  waited value: `let text = await read(path)?` passes a failure on, exactly as without `await`.
+- A call of an `async fn` without `await` is refused (`AGNI2700`), and so is `await` in a
+  function that is not `async` (`AGNI2701`) and `await` in front of anything that does not wait
+  (`AGNI2702`). Each `await` waits until its call is done before the next line runs; waiting for
+  several things at once is for `parallel` blocks, which are not available yet.
+- A record's own function may be `async fn`; call it with `await basket.total()`.
+- A .NET method that gives back a `Task` or `ValueTask` is bound with `async fn`, and one that
+  answers at once without it (`AGNI2703`). Its failure arrives at the `await`, as a `Result` or as
+  a stop, the same as for a method that answers at once.
+- `async fn main()` gives back nothing; `async fn main() -> Int` gives back the exit code. A test
+  may wait: `assert await load() == 5`.
+- An `async fn` cannot have a `mut` parameter, and there is no `async mut fn` (`AGNI2704`).
+- A .NET method whose last parameter is an optional `CancellationToken` is bound without it;
+  Agni passes "no cancelling": `async fn ReadAllTextAsync(path: Text) -> Result<Text, ForeignError>`
+  in `foreign "System.IO.File"`.
+
+## Absent values and failures: `T?` and `Result`
+
+Agni has no `null` and no exceptions. A value that may be missing has type `T?`: it is `Some(x)`
+or `None`. Something that can fail gives back `Result<T, E>`: `Ok(x)` or `Err(e)`. Neither can be
+used as a plain value; handle it first:
+
+- `match` on it: `Some(x) => ...`, `None => ...`, `Ok(x) => ...`, `Err(e) => ...`.
+- `?` after it passes `None` or `Err(e)` straight back to the caller. It is allowed only in a
+  function that gives back the same kind: `?` on a `T?` inside a function that gives back a `U?`,
+  `?` on a `Result<T, E>` inside one that gives back a `Result<U, E>` with the same `E`. It never
+  turns one into the other, and `main` and tests cannot use it.
+- `.unwrap()` takes the value out of a `T?` and stops the program if it is absent. On a
+  `Result` it takes the success value and, on a failure, stops with
+  `Agni stopped the program: unwrapped a failure: <the failure> at file:line:col` (exit 70).
+- `?` may stand on its own line when the success is not needed: `check(n)?`.
+
+```agni
+fn find(name: Text) -> Int? {
+    if name == "tea" {
+        return Some(250)
+    }
+    return None
+}
+
+fn twice(name: Text) -> Int? {
+    let cents = find(name)?
+    return Some(cents * 2)
+}
+
+fn save(ok: Bool) -> Result<Nothing, Text> {
+    if ok {
+        return Ok()
+    }
+    return Err("disk full")
+}
+
+fn main() {
+    print("{twice("tea")} {twice("milk")}")      // Some(500) None
+    match save(false) {
+        Ok() => print("saved")
+        Err(reason) => print("not saved: {reason}")
+    }
+    let _ = save(true)
+}
+```
+
+- A `Result` must not be left unused (`AGNI2402`); write `let _ = ` in front to ignore it on purpose.
+- Write `Some(5)`, never a bare `5`, where an `Int?` is wanted; `return 5` from an `Int?` function
+  is refused with a safe fix to `return Some(5)`.
+- `parse(7).unwrap()` gives the `Int` of a `Result<Int, Text>`, or stops the program.
+- `None`, `Ok` and `Err` need a known type: `let x = None` is refused (`AGNI2405`); write
+  `let x: Int? = None`. `Some(5)` alone is fine.
+- `Result` always has two types, and `Nothing` only as the first: `Result<Nothing, Text>`, whose
+  success is written `Ok()` and matched with `Ok()`.
+- `==` and text insertion work on both: `"{find("tea")}"` gives `Some(250)`.
+
+## Records, choices and `match`
+
+A `record` bundles named fields. Make one by giving every field by name, in the declared order;
+read a field with `.`. A record is a value: `var b = a` makes a copy, `==` compares every field,
+and only a field of a `var` can change. Functions written inside the record read its fields by
+their bare names and are called with `.`. Inside the record, another of its functions is called
+by its bare name, as in `tax()`, so no function outside the record may have the same name.
+
+```agni
+record Line {
+    name: Text
+    cents: Int
+
+    fn total(count: Int) -> Int {
+        return cents * count
+    }
+}
+
+fn main() {
+    var line = Line(name: "tea", cents: 250)
+    line.cents += 10
+    print("{line} {line.total(2)}")      // Line(name: "tea", cents: 260) 520
+}
+```
+
+A `choice` is exactly one of its cases. A case is made by its bare name, and its fields are read
+only through `match`. A `match` must handle every case, or end with `else =>`; each arm is on a
+line of its own, with no comma after it.
+
+```agni
+choice Shape { Circle(radius: Float), Square(side: Float) }
+
+fn area(s: Shape) -> Float {
+    return match s {
+        Circle(r) => 3.0 * r * r
+        Square(side) => side * side
+    }
+}
+```
+
+- Patterns: `_`, a name, a whole number, a text without `{}`, `true`, `false`, or a case whose
+  fields are patterns too, as in `Square(_)`. Decimals cannot be patterns.
+- Fields and cases are separated by a line break or one comma. Many cases fit on one line;
+  fields always go one per line.
+- Make a case with fields by naming them, as in `Number(number: 0)`; a case without fields is its
+  bare name, `Plus`. Patterns nest: `Some(Warm(by)) => ...`, `Err(_) => ...`.
+- `return` may be an arm: `Number(n) => return n`. A `match` whose arms all return may end a
+  function that gives back a value, with no `return` after it.
+
+```agni
+choice Token {
+    Number(number: Int)
+    Plus
+}
+
+fn value_of(t: Token) -> Int {
+    match t {
+        Number(n) => return n
+        Plus => return -1
+    }
+}
+
+fn main() {
+    print("{value_of(Number(number: 4))} {value_of(Plus)}")      // 4 -1
+}
+```
+- A record cannot hold itself in a field, directly or through other records: no value of it
+  could ever be made.
+- Records or choices with type parameters are not available yet.
+
+## Lists, maps and generic functions
+
+```agni
+fn first<T>(values: List<T>) -> T? {      // T is any type; each call fills it in
+    if values.length == 0 {
+        return None
+    }
+    return Some(values[0])
+}
+
+fn main() {
+    var prices = [250, 120]                 // a List<Int>
+    mut prices.push(90)                     // changing a list says 'mut', like a mut fn
+    let cheap = prices[1..3]                // items 1 and 2: a new list
+    var stock: Map<Text, Int> = [:]         // an empty map needs its type written
+    mut stock.set("tea", 3)
+    print("{prices[0]} {cheap.length} {stock.contains("tea")} {stock.get("tea")} {first(prices)}")
+}
+```
+
+- `List<Item>` holds items of one type, in order: `[1, 2, 3]`, or `[]` where the type is written
+  (`var names: List<Text> = []`). `xs[i]` reads an item (the first is `xs[0]`); `xs[a..b]` is a
+  new list of the items from `a` up to, not including, `b`. `xs.length` is the number of items
+  (no brackets). `mut xs.push(item)` adds an item at the end; `xs.contains(item)` is a Bool.
+- `Map<Key, Value>` finds a value by its key: `["tea": 4, "cake": 5]`, or `[:]` where the type is
+  written. `m.get(key)` gives a `Value?` (`None` when the key is missing); `mut m.set(key, value)`
+  adds or replaces; `m.contains(key)` and `m.length`. Keys are Int, Text, Byte or Bool.
+- List items supply context for sibling empty lists and None: `[[], [9]]`, `[None, Some(1)]`.
+- A list or map written over several lines puts one item per line, with a comma after each,
+  the last included.
+- **Lists and maps are values.** `let saved = basket` is a copy: later changes to `basket` never
+  show in `saved`, and a function never changes a list you pass it, unless the parameter is `mut`.
+  Agni shares one list between the two until one of them changes it; that change then copies it
+  once, and `agni check` shows a note (`AGNI2903`) on that line. To avoid the copy, change the list
+  before sharing it. Naming a list in a promise (`invariant`, `requires`, `ensures`, `decreases`,
+  `assert`, `old(...)`, `calc` or a lemma call) only reads it and never shares it, so
+  `invariant forall d in late: d < today` causes no copy and no note on a later `mut late.push(...)`.
+  Passing it from a promise to a function of yours with a type parameter, or to a .NET function,
+  still shares it.
+- A written number becomes a Byte inside a `List<Byte>` or a `Map<..., Byte>`.
+- A **generic function** names its type parameters in `< >` after its name: `fn first<T>(values: List<T>) -> T?`.
+  A call never writes the types: `first(prices)` learns `T` from its arguments, so every type
+  parameter must appear in a parameter's type. A value of type `T` can be stored, passed on, put in
+  lists and given back, but not compared, printed or used with operators yet.
+- Reading past the end stops the program: `list index out of range in a list of 3 items with
+  index 10`; a slice outside the list stops the same way, `with range 1..5`.
+- `xs.get(i)` gives an `Item?`: `Some(item)`, or `None` when `i` is outside the list; it never
+  stops. `mut xs.set(i, item)` replaces one item and stops like `xs[i]` when `i` is outside.
+- `for item in xs { ... }` goes through a list in order. The loop works on the list as it was when
+  the loop started, even if the body changes `xs`.
+- Loop over a map with `for (key, count) in m`, in first-added key order. One name alone is refused.
+- `==` and `!=` compare lists item by item, maps key by key (in any order) and sets item by item
+  (in any order); nested lists, maps and records holding them work too. Printing shows
+  `[1, 2, 3]`, `["tea", "cake"]`, `["tea": 4]`, `[]` and `[:]`; text items are in quotes, as in a
+  record. A map prints its keys in the order they were first added.
+- A **set** holds each item once: `let s = Set(xs)` makes a `Set<Item>` from a list. It has
+  `s.contains(item)` and `s.length`, and `for item in s` goes through it in the order the items
+  first appeared in the list. Items are Int, Text, Byte or Bool. Sets print as `Set([1, 2])`.
+  Change a set with `mut s.add(x)` and `mut s.remove(x)`. Adding an existing item or removing
+  a missing one changes nothing.
+
+## Function values
+
+```agni
+fn apply<T>(values: List<T>, change: fn(T) -> T) -> List<T> {
+    var made: List<T> = []
+    for v in values {
+        mut made.push(change(v))
+    }
+    return made
+}
+
+fn double(x: Int) -> Int {
+    return x * 2
+}
+
+fn main() {
+    let step = 10
+    print("{apply([1, 2], double)}")                           // a named function, by its name
+    print("{apply([1, 2], fn(x: Int) -> Int { x + step })}")   // an inline function
+}
+```
+
+- `fn(Int) -> Int` is the type of a function value; `fn(Text)` gives back nothing. A named
+  function is passed by its bare name; an inline function is `fn(x: Int) -> Int { x * 2 }`, and
+  the last line of its block is the value it gives back. A function value is called like any
+  function, `f(3)`, without argument names.
+- An inline function may read `let` values and parameters around it. It may not read or change
+  a `var`, a `mut` parameter or an `owned` parameter of the function around it (`AGNI2905`):
+  copy the value into a `let` first.
+- A generic function passed by name takes its types from where it goes: `apply(xs, same)` works,
+  `let f = same` does not (`AGNI2906`); write `let f: fn(Int) -> Int = same`.
+- Not yet: `mut` or `owned` parameters in a function value, passing a function that has `requires`
+  or is `async`, `print`, or bound with `foreign`; `==` or printing a function value; calling one
+  inside a promise; `make()(3)` (keep it in a `let` first).
+
+## Changing data: `mut`, `owned`, `frozen`
+
+Values are frozen by default: a parameter or a `let` never changes, and passing a value on never lets
+the other function change yours. To change or hand over a value, the function says so and the
+call says so too.
+
+```agni
+record Order {
+    total: Int
+
+    mut fn add_tip(cents: Int) {      // a record's own function that changes its fields
+        total += cents
+    }
+}
+
+fn add_line(mut order: Order, cents: Int) {   // changes the caller's order in place
+    order.total += cents
+}
+
+fn archive(owned order: Order) {              // takes the order over; it may change it
+    print("{order.total}")
+}
+
+fn main() {
+    var order = Order(total: 0)
+    add_line(mut order, 250)                  // 'mut' at the call too
+    mut order.add_tip(50)                     // a mut fn is called with 'mut' in front
+    let shared = frozen order                 // no more changes to 'order' after this line
+    archive(owned order)                      // 'order' cannot be used after this line
+}
+```
+
+- `mut` needs a value that can change: a `var`, a `mut` or `owned` parameter, or a field of one
+  (`add_line(mut cart.order, 5)`, `mut cart.order.add_tip(5)`).
+- One call never changes the same value twice: `merge(mut a, mut a)` is refused, and so is a change
+  inside another change of the same value (`f(mut p.a, g(mut p.a))`, `x += g(mut x)`,
+  `p.a = g(mut p)`, `x = g(mut x)`, `f(mut x, take(owned x))`); make the calls on separate lines.
+- `frozen r.c` freezes only that field: changing `r.c`, a field inside it, or the whole `r` is refused.
+- `frozen` that does nothing (on a `let`, a parameter without `mut`/`owned`, a `for` value, a
+  written value like `frozen 5`, `frozen -5` or `frozen None`, twice) is refused.
+- After `archive(owned order)`, using `order` is refused; giving a `var` a new value makes it usable again.
+- `mut fn` exists only inside a record and gives back nothing.
+- Inside a `mut fn`, another `mut fn` of the same record is called with `mut` in front: `mut add(n)`
+  (a bare `add(n)` is refused with a fix). A function that is not a `mut fn` cannot call it.
+- A `mut` parameter is changed through calls with `mut` too: `mut s.add(n)` where `s` is `mut s: Sum`.
+- `frozen x` ends every change to `x` for good, including giving it a new value (`AGNI2606`).
+  For a fresh value, declare a new `var`.
+
+## Built-in functions
+
+| Name | What it does |
+|---|---|
+| `print(text)` | writes one line, ending in `\n` on every system; gives nothing back |
+| `n.to_float()` | Int to Float |
+| `x.round()` | Float to the nearest Int, halves away from zero |
+| `b.to_int()` | Byte to Int |
+| `compare_text(a, b)` | -1 when `a` comes first, 0 when equal, 1 when `b` comes first; by character code on every machine, so `"Zebra"` comes before `"apple"` |
+| `is_sorted(xs)` | true when a list of Int, Byte, Float or Text is in order, smallest first (see "Named properties" in `PROOFS.md`) |
+| `same_items(a, b)` | true when two lists hold the same items (by `==`) the same number of times |
+
+Lists, maps and sets have their own: `xs.length`, `xs[i]`, `xs[a..b]`, `mut xs.push(item)`,
+`xs.contains(item)`, `xs.get(i)`, `mut xs.set(i, item)`, `m.get(key)`, `mut m.set(key, value)`,
+`m.contains(key)`, `m.length`, `Set(xs)`, `s.contains(item)`, `s.length`, `mut s.add(item)`, `mut s.remove(item)` (see
+"Lists, maps and generic functions"). Apart from these, `compare_text` and the two named properties there is nothing else of Agni's own today: no other text
+functions, no input. Files and more are reached only through `foreign`.
+
+## Examples
+
+Every program in `examples/` is checked: it compiles, runs and prints exactly its `.out` file
+(and exits with its `.exit` code and writes its `.err` text, where those files exist). Those with
+tests pass `agni test`, and all are in the standard layout.
+
+| File | Shows |
+|---|---|
+| `hello.agni` | the smallest program |
+| `greeting.agni` | text, inserted values, escapes, named arguments, an `if` that gives a value |
+| `fizz_buzz.agni` | `for` over a range, `if` / `else if` / `else` |
+| `factorial.agni` | a function that calls itself, and the same with `while` |
+| `gcd.agni` | `while` with `var` values |
+| `primes.agni` | `Bool` results, `break`, `continue` |
+| `temperature.agni` | `Float`, `.to_float()`, `.round()`, how decimals print |
+| `bits.agni` | hex and binary numbers, bit operators |
+| `grades.agni` | an `if` over several lines that gives a value |
+| `collatz.agni` | a loop that calls a function with its own loop, `for _ in` |
+| `ignore_result.agni` | using a result, and `let _ = ` |
+| `exit_code.agni` | `fn main() -> Int` and the exit code |
+| `maths.agni` | a `foreign` block that binds `System.Math` methods, and calling them |
+| `lookup.agni` | `T?`, `Result`, `match` on them, passing a failure on with `?`, `.unwrap()` |
+| `stopped.agni` | a failed `assert` stopping a program with exit code 70 |
+| `ownership.agni` | `mut` and `owned` parameters, a `mut fn`, `frozen`, and the markers at the call |
+| `waiting.agni` | `async fn`, `await`, an `async` .NET binding, and a failure passed on across an `await` |
+| `promises.agni` | `requires`, `ensures`, `result`, `old(...)`, and a broken promise stopping the program |
+| `largest.agni` | a `while` loop with `invariant` and `decreases`, `forall` and `exists` in promises, proved by `agni verify` |
+| `doubling.agni` | a lemma proved by induction, a lemma call and a `calc` step making "the fast version equals the slow one" Proved |
+| `sum_to.agni` | a function that calls itself with `decreases`; an upper-bound `ensures` makes every promise and arithmetic check Proved |
+| `sum_list.agni` | adding up a list: item bounds in `requires forall`, `invariant sum <= 100000 * i`, every `+` Proved; a record `mut fn` with `old(...)` called through a `mut` parameter |
+| `quantities.agni` | a range type, its rule checked inside the program, `Quantity.from` turning outside text into a `Result`, and `quantity * unit_cents` proved to fit because both sides have known limits |
+| `shopping.agni` | lists, maps, sets, `[i]`, `[a..b]`, `.push`, `.set`, `.get`, `.contains`, `for` over a list, `==` and printing a list, a generic function that takes a function value |
+

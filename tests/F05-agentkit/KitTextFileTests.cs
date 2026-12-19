@@ -7,7 +7,7 @@ namespace Agni.Tests.AgentKit;
 internal static class KitTextFileTests
 {
     [Test(Smoke = true)]
-    private static async Task The_three_kit_files_exist_and_each_is_under_the_line_limit(CancellationToken cancellationToken)
+    private static async Task The_four_kit_files_exist_and_each_is_under_the_line_limit(CancellationToken cancellationToken)
     {
         foreach (string path in KitFiles.TextPaths)
         {
@@ -18,13 +18,15 @@ internal static class KitTextFileTests
     }
 
     [Test(Smoke = true)]
-    private static async Task The_skill_file_keeps_its_front_matter_and_links_to_proofs_and_errors(CancellationToken cancellationToken)
+    private static async Task The_skill_file_keeps_its_front_matter_and_links_to_the_other_kit_files(CancellationToken cancellationToken)
     {
         string skill = await KitFiles.ReadTextAsync(KitFiles.SkillPath, cancellationToken).ConfigureAwait(false);
         Check.True(skill.StartsWith("---\nname: agni\n", StringComparison.Ordinal), "SKILL.md starts with its front matter");
         Check.Contains("## Where to read more", skill);
-        Check.Contains("](PROOFS.md#", skill);
-        Check.Contains("](ERRORS.md#", skill);
+        foreach (string other in KitFiles.TextPaths.Skip(1))
+        {
+            Check.Contains("](" + Path.GetFileName(other) + "#", skill);
+        }
     }
 
     [Test(Smoke = true)]

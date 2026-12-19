@@ -107,6 +107,11 @@ fn largest(values: List<Int>) -> Int
   weak invariant is proved or removed. A loop that changes a value and has no
   invariant leaves the promises that depend on it not sure; a `while` loop or a function that calls
   itself without `decreases` leaves every `ensures` not sure.
+- When the prover's case for a promise that relies on an unproved loop invariant is run, and the
+  run stops at that invariant, the invariant is shown Broken with the inputs: "fails at the start
+  when run with n = 0" (false when the loop is first reached) or "is not kept when run with n = 1"
+  (false after a time round the loop). Fix the invariant first. The promise keeps its "relies on"
+  line until the invariant is fixed.
 
 ### Lemmas, `calc` and proof holes
 
@@ -147,10 +152,17 @@ fn fast_double(n: Int) -> Int
 - Proof code is pure maths. A lemma's `Int` inputs and the results of calls inside a lemma or
   `calc` have no 64-bit limits, so a lemma never makes `x + 1` look safe from overflow. An input
   of a range type (`q: Pos`) must keep its rule at each lemma call, as a `requires` must.
+- Each lemma call must show that its inputs fit their types: range-typed arguments keep their
+  rule, Byte arguments are 0 to 255, and the Byte and range-typed fields of record arguments fit.
 - Proof code trusts only Proved promises: it uses another function's `ensures` only when they and
   every check inside that function are Proved (not `Broken`, `not sure` or only checked as the
   program runs). A function opened up in proof code tells its body only for inputs that pass its
   `assert`s and checks, and a call inside a lemma must meet the callee's `requires`.
+- Proof code (lemmas, `calc`, proof asserts) may use a function's `ensures` only when that
+  `ensures` and every check inside the function are Proved: each `assert`, each `unwrap`, each
+  `return` into a range type such as `Pos`, and the `requires` of each call it makes. One check
+  that is only made as the program runs is enough to block it. To fix this, add a `requires` that
+  makes the check provable.
 - `calc { a == b <= c }` proves each step on its own, then gives the fact from the first to the
   last term (`a <= c`). Use `==` with `<` and `<=`, or `==` with `>` and `>=`, not both
   (`AGNI3183`); a term may start a new line. Terms are whole numbers.
@@ -362,6 +374,12 @@ These notes go with the commands table in `SKILL.md`.
   parameter or result, or a record field inside one) points at the checked method, so .NET calls
   through it are checked too. `agni check` counts promises on its
   `Promises:` line and the contract sheet shows the breaking inputs under the promise.
+- When Agni code calls a function value that can come from C# (its type appears in a `pub`
+  signature, at any depth), the value it gives back is checked against every range rule it holds
+  before Agni uses it. A broken rule stops at the call: `a value does not fit Qty where value > 0`.
+  Function values whose type never reaches C# are not checked.
+- Entry checks accept values that hold themselves (for example, a list that contains its own
+  record). Each object is checked once.
 - Loops without written invariants: the prover tries simple range facts by itself (such as
   `0 <= i` or `i <= n` for a counter) and uses one only after the kernel checked that it holds when
   the loop starts and stays true each time round. `--bounded n` gives `Bounded` with the bound
@@ -512,9 +530,24 @@ lower verdict (`AGNI3043`), a new `foreign` binding (`AGNI3044`), more taken on 
 one `AGNI3042`. A baseline written before type facts existed has no `"typeFacts"`: it counts as
 approving no type rules, so every type rule on the sheet is reported as new (`AGNI3041`) until a
 person approves the sheet once; `--approve` lists them as added. Spacing and the code inside a
-function do not count. Never write, edit or delete a baseline file: put the approved promise
+function do not count, except helpers that promises and type rules call (below). Never write, edit or delete a baseline file: put the approved promise
 back, or stop and ask a person to approve the new sheet. `agni contracts name.agni --approve`
 writes the baseline and lists what changed; it is the person's approval, so never run it. Only people approve. A new `foreign` binding is reported as `AGNI3044` alone.
+
+Helpers and places are approved too:
+
+- A promise or type rule that calls one of your functions (for example `requires positive(n)` or
+  `type Small = Int where positive(value)`) is approved together with that function's code, and
+  with the code of every function it calls in turn. Editing the helper therefore needs a person's
+  approval again: `AGNI3040` ("calls positive, which changed"). Spacing, comments and digit
+  separators (`1_000`) do not count as changes.
+- Each type rule is also approved for the places it applies to, such as
+  `f: parameter n > optional value` or `Box.items > list item`. Removing a range type from a
+  parameter, result or field is `AGNI3042`, even when the type is still used elsewhere. Using an
+  approved range type in a new place is `AGNI3041`.
+- Reordering `requires` or `ensures` lines is `AGNI3040`, because they are checked in the order
+  written.
+- After any of these, a person runs `agni contracts --approve`.
 
 Changing one function can lower the verdict of another. If `pay` calls `account.withdraw(fee)`
 and its `requires fee > 0` becomes `requires fee >= 0`, the call can now pass `0`, so the
