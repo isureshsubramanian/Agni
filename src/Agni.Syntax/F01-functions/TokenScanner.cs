@@ -21,10 +21,18 @@ internal sealed partial class TokenScanner
     private string? _decodedText;
 
     public TokenScanner(SourceFile file)
+        : this(file, 0)
+    {
+    }
+
+    private TokenScanner(SourceFile file, int fixDepth)
     {
         _file = file;
         _text = file.Text;
+        _fixDepth = fixDepth;
     }
+
+    private readonly int _fixDepth;
 
     public IReadOnlyList<Diagnostic> Diagnostics => _diagnostics;
 

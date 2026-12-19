@@ -23,6 +23,7 @@ public sealed partial class Parser
     private readonly StatementEnds.Feeder? _feeder;
     private int _statementIndent;
     private bool _blockEndsAtElse;
+    private int _secondStatementLineStart = -1;
 
     private Parser(SourceFile file, IReadOnlyList<Token> tokens, bool linesFromLexer)
     {
@@ -162,7 +163,12 @@ public sealed partial class Parser
             ResumeLinesAfterMissingClose();
         }
 
-        if (IsClosing(kind))
+        if (Kind == TokenKind.Unknown || Current.IsMalformed)
+        {
+            _lastErrorTokenIndex = _position;
+            _statementBroken = true;
+        }
+        else if (IsClosing(kind))
         {
             string text = TokenFacts.FixedText(kind)!;
             IReadOnlyList<RelatedLocation>? related = opening is null || opening.IsMissing
@@ -312,11 +318,85 @@ public sealed partial class Parser
             return true;
         });
 
-    private void ReportNotYetSupported(SyntaxToken keyword, string what) =>
-        Report(
-            DiagnosticCodes.NotYetSupported,
-            keyword.Span,
-            $"{what} not yet supported in this version of the compiler; the text is kept as it is.");
+    private void ReportNotYetSupported(SyntaxToken keyword, string what)
+    {
+        if (_statementBroken)
+        {
+            return;
+        }
+
+        _diagnostics.Add(new Diagnostic(
+            DiagnosticCodes.NotYetSupported.Code,
+            Severity.Error,
+            $"{what} not yet supported in this version of the compiler; the text is kept as it is.",
+            new SourceLocation(_file, keyword.Span),
+            null,
+            null));
+    }
+
+    private bool KindLaterOnLine(Func<TokenKind, bool> wanted)
+    {
+        if (NextTokenOnNewLine())
+        {
+            return false;
+        }
+
+        int depth = 0;
+        for (int i = _position; ; i++)
+        {
+            TokenKind kind = TokenAt(i).Kind;
+            if (kind is TokenKind.NewLine or TokenKind.EndOfFile
+                || (i > _position && LineBreakBetween(TokenAt(i - 1).Span.End, TokenAt(i).Span.Start)))
+            {
+                return false;
+            }
+
+            if (depth == 0 && wanted(kind))
+            {
+                return true;
+            }
+
+            if (kind == TokenKind.OpenBrace || (depth == 0 && IsClosing(kind)))
+            {
+                return false;
+            }
+
+            if (IsOpening(kind))
+            {
+                depth++;
+            }
+            else if (IsClosing(kind))
+            {
+                depth--;
+            }
+        }
+    }
+
+    private bool LineBreakBetween(int from, int to) =>
+        to > from && _file.Text.AsSpan(from, to - from).IndexOfAny('\n', '\r') >= 0;
+
+    private SyntaxNode SkipUntil(Func<TokenKind, bool> wanted, DiagnosticCodeInfo code, string message)
+    {
+        int firstIndex = _position;
+        var skipped = new List<SyntaxElement>();
+        while (!wanted(Kind) && Kind is not (TokenKind.NewLine or TokenKind.EndOfFile))
+        {
+            if (IsOpening(Kind))
+            {
+                skipped.AddRange(TakeBalanced(stopAfterClosing: Kind switch
+                {
+                    TokenKind.OpenParen => TokenKind.CloseParen,
+                    TokenKind.OpenBracket => TokenKind.CloseBracket,
+                    _ => TokenKind.CloseBrace,
+                }));
+                continue;
+            }
+
+            skipped.Add(Take());
+        }
+
+        return Skip(skipped, code, message, firstIndex)!;
+    }
 
     private string TextOf(Token token) => _file.Text.Substring(token.Span.Start, token.Span.Length);
 
@@ -437,6 +517,15 @@ public sealed partial class Parser
         _inCondition = true;
         SyntaxElement condition = ParseExpression();
         _inCondition = outer;
+        if (Kind is not (TokenKind.OpenBrace or TokenKind.NewLine or TokenKind.EndOfFile) && KindLaterOnLine(kind => kind == TokenKind.OpenBrace))
+        {
+            SyntaxNode skipped = SkipUntil(
+                kind => kind == TokenKind.OpenBrace,
+                DiagnosticCodes.UnexpectedToken,
+                $"Unexpected {DescribeCurrent()} after the condition; the block in '{{ }}' comes next.");
+            return new SyntaxNode(SyntaxKind.SkippedTokens, [condition, .. skipped.Children]);
+        }
+
         return condition;
     }
 

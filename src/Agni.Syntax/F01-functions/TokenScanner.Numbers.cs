@@ -221,7 +221,7 @@ internal sealed partial class TokenScanner
                     DiagnosticCodes.MalformedNumber,
                     span,
                     $"Agni writes this number as {canonical}: a small x or b after 0, a decimal point before the exponent, and a small e with no plus sign.",
-                    Fix($"Write {canonical}", span, canonical, machineSafe: true));
+                    Fix($"Write {canonical}", span, canonical, machineSafe: !shape.TooBig && LexesAsOneCleanNumber(canonical)));
             }
             else
             {
@@ -229,7 +229,7 @@ internal sealed partial class TokenScanner
                     DiagnosticCodes.MisplacedUnderscore,
                     span,
                     "An underscore in a number must stand between two digits.",
-                    Fix($"Write {canonical}", span, canonical, machineSafe: true));
+                    Fix($"Write {canonical}", span, canonical, machineSafe: !shape.TooBig && LexesAsOneCleanNumber(canonical)));
             }
 
             return;
@@ -243,7 +243,7 @@ internal sealed partial class TokenScanner
                 DiagnosticCodes.LeadingZero,
                 span,
                 $"A number does not start with 0 before its other digits; write {trimmed}.",
-                Fix($"Write {trimmed}", span, trimmed, machineSafe: true));
+                Fix($"Write {trimmed}", span, trimmed, machineSafe: !shape.TooBig && LexesAsOneCleanNumber(trimmed)));
             return;
         }
 
@@ -259,6 +259,20 @@ internal sealed partial class TokenScanner
                 Report(DiagnosticCodes.WholeNumberTooBig, span, "This whole number does not fit in 64 bits; the largest Int is 9223372036854775807.", null);
             }
         }
+    }
+
+    private bool LexesAsOneCleanNumber(string number)
+    {
+        if (_fixDepth >= 3)
+        {
+            return false;
+        }
+
+        var scanner = new TokenScanner(new SourceFile(_file.Path, number), _fixDepth + 1);
+        List<Token> tokens = scanner.Scan();
+        return scanner.Diagnostics.Count == 0
+            && tokens.Count(t => t.Kind != TokenKind.EndOfFile) == 1
+            && tokens[0].Span.Length == number.Length;
     }
 
     private int WholePartEnd(NumberShape shape)

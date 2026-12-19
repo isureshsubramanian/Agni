@@ -161,9 +161,19 @@ internal sealed partial class FileChecker
 
     private void ReportUnknownName(SyntaxToken token, bool wantFunction)
     {
+        if (!wantFunction && _body is { HeaderBroken: true })
+        {
+            return;
+        }
+
         string name = TextOf(token);
         IEnumerable<Symbol> visible = _scope.VisibleSymbols().Where(s => (s is FunctionSymbol) == wantFunction);
         IReadOnlyList<string> closest = NameDistance.Closest(name, visible.Select(s => s.Name));
+        if (wantFunction && closest.Any(c => _scope.Lookup(c) is FunctionSymbol f && _brokenBindings.Contains(f)))
+        {
+            return;
+        }
+
         string message = wantFunction ? $"There is no function named '{name}'." : $"The name '{name}' is not known here.";
         SuggestedFix? fix = null;
         if (closest.Count == 1)
@@ -529,8 +539,14 @@ internal sealed partial class FileChecker
         Symbol? symbol = _scope.Lookup(name);
         if (symbol is null)
         {
+            int reported = _diagnostics.Count;
             ReportUnknownName(token, wantFunction: true);
-            CheckArgumentsQuietly(arguments);
+            AgniType[] types = [.. arguments.Select(a => TreeReader.FirstExpression(a) is { } value ? CheckValue(value) : AgniType.Error)];
+            if (reported < _diagnostics.Count)
+            {
+                KeepSuggestionSafeOnlyIfCallChecks(reported, arguments, types);
+            }
+
             return AgniType.Error;
         }
 
@@ -555,6 +571,45 @@ internal sealed partial class FileChecker
 
         CheckArguments(call, function, arguments, argumentList);
         return function.ReturnType;
+    }
+
+    private void KeepSuggestionSafeOnlyIfCallChecks(int index, SyntaxNode[] arguments, AgniType[] types)
+    {
+        Diagnostic old = _diagnostics[index];
+        if (old.Fixes.Count == 0 || !old.Fixes.Any(f => f.IsMachineSafe))
+        {
+            return;
+        }
+
+        string suggested = old.Fixes[0].Edits[0].Replacement;
+        bool checks = _scope.Lookup(suggested) is FunctionSymbol function
+            && !_brokenBindings.Contains(function)
+            && function.Parameters.Count == arguments.Length
+            && Enumerable.Range(0, arguments.Length).All(i => ArgumentFits(arguments[i], types[i], function.Parameters[i]));
+        if (checks)
+        {
+            return;
+        }
+
+        _diagnostics[index] = new Diagnostic(
+            old.Code,
+            old.Severity,
+            old.Message,
+            old.Location,
+            old.Related,
+            [.. old.Fixes.Select(f => new SuggestedFix(f.Title, f.Edits, false))]);
+    }
+
+    private bool ArgumentFits(SyntaxNode argument, AgniType type, ParameterSymbol parameter)
+    {
+        if (type.IsError || parameter.Type.IsError || type != parameter.Type)
+        {
+            return false;
+        }
+
+        SyntaxToken? label = argument.ChildTokens().FirstOrDefault(t => t.Kind is TokenKind.Name or TokenKind.TypeName);
+        return label is null || label.IsMissing || argument.ChildToken(TokenKind.Colon) is null
+            || string.Equals(TextOf(label), parameter.Name, StringComparison.Ordinal);
     }
 
     private static string Describe(Symbol symbol) => symbol.Kind switch
@@ -613,7 +668,7 @@ internal sealed partial class FileChecker
     private void CheckArgumentLabel(SyntaxNode argument, ParameterSymbol parameter, FunctionSymbol function)
     {
         SyntaxToken? label = argument.ChildTokens().FirstOrDefault(t => t.Kind is TokenKind.Name or TokenKind.TypeName);
-        if (label is null || label.IsMissing || argument.ChildToken(TokenKind.Colon) is null)
+        if (label is null || label.IsMissing || argument.ChildToken(TokenKind.Colon) is null || parameter.Name.Length == 0)
         {
             return;
         }

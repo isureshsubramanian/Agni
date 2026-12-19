@@ -66,6 +66,7 @@ internal sealed partial class FileChecker
             CheckBody(body, context, parameters);
         }
 
+        RenameBySymbol();
         AddLabelRenames();
         return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Bindings = _bindings, DataTypes = [.. _dataTypes.Values] };
     }
@@ -164,6 +165,12 @@ internal sealed partial class FileChecker
             node,
             nameToken?.Span ?? node.Span);
         _symbols[node] = function;
+        bool headerBroken = IsHeaderBroken(node, parameterList, returnTypeNode);
+        if (headerBroken)
+        {
+            _brokenBindings.Add(function);
+        }
+
         if (name.Length > 0)
         {
             if (_fileScope.Lookup(name) is FunctionSymbol earlier)
@@ -188,9 +195,15 @@ internal sealed partial class FileChecker
 
         if (TreeReader.Block(node) is { } body)
         {
-            bodies.Add((body, new BodyContext(function.Name, returnType, IsTest: false, node, nameToken), parameters));
+            bodies.Add((body, new BodyContext(function.Name, headerBroken ? AgniType.Error : returnType, IsTest: false, node, nameToken) { HeaderBroken = headerBroken }, parameters));
         }
     }
+
+    private bool IsHeaderBroken(SyntaxNode node, SyntaxNode? parameterList, SyntaxNode? returnTypeNode) =>
+        parameterList is null
+        || _broken.Contains(parameterList)
+        || (returnTypeNode is not null && _broken.Contains(returnTypeNode))
+        || node.Children.Any(c => c is SyntaxNode { Kind: SyntaxKind.SkippedTokens } or SyntaxToken { IsMissing: true });
 
     private void ReportNothingWritten(SyntaxNode returnTypeNode, SyntaxNode? parameterList)
     {
@@ -400,5 +413,7 @@ internal sealed partial class FileChecker
         public int LoopDepth { get; set; }
 
         public DataTypeSymbol? Owner { get; init; }
+
+        public bool HeaderBroken { get; init; }
     }
 }

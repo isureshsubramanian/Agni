@@ -231,10 +231,26 @@ public sealed partial class Parser
         }
 
         children.Add(Expect(TokenKind.FnKeyword));
+        if (Kind is not (TokenKind.Name or TokenKind.TypeName or TokenKind.NewLine) && NameBeforeOpenParenLaterOnLine())
+        {
+            children.Add(SkipUntil(
+                kind => kind is TokenKind.Name or TokenKind.TypeName && PeekKind(1) == TokenKind.OpenParen,
+                DiagnosticCodes.UnexpectedToken,
+                $"Unexpected {DescribeCurrent()} in the function header; the function's name comes right after 'fn'."));
+        }
+
         children.Add(ExpectName());
         if (Kind == TokenKind.Less)
         {
             children.Add(ParseGenericParameters());
+        }
+
+        if (Kind != TokenKind.OpenParen && Kind != TokenKind.NewLine && KindLaterOnLine(kind => kind == TokenKind.OpenParen))
+        {
+            children.Add(SkipUntil(
+                kind => kind == TokenKind.OpenParen,
+                DiagnosticCodes.UnexpectedToken,
+                $"Unexpected {DescribeCurrent()} in the function header; the parameters in brackets come right after the function's name."));
         }
 
         children.Add(ParseParameters());
@@ -321,6 +337,46 @@ public sealed partial class Parser
                 "'_' cannot name a parameter. A parameter that is never used should be removed; otherwise give it a name that says what it holds.");
             children.Add(new SyntaxNode(SyntaxKind.SkippedTokens, [underscore]));
             children.Add(SyntaxToken.Missing(TokenKind.Name, underscore.Span.End));
+        }
+        else if (Kind is TokenKind.VarKeyword or TokenKind.LetKeyword && PeekKind(1) is TokenKind.Name && PeekKind(2) == TokenKind.Colon)
+        {
+            SyntaxToken word = Take();
+            string text = TextOf(word.Token);
+            int end = Current.Span.Start;
+            Report(
+                DiagnosticCodes.UnexpectedToken,
+                word.Span,
+                $"A parameter is written 'name: Type', without '{text}'; a parameter cannot be changed inside its function.",
+                fix: new SuggestedFix($"Remove '{text}'", [new TextEdit(new SourceLocation(_file, TextSpan.FromBounds(word.Span.Start, end)), string.Empty)], false));
+            children.Add(new SyntaxNode(SyntaxKind.SkippedTokens, [word]));
+            children.Add(Take());
+        }
+        else if (Kind is TokenKind.Name or TokenKind.TypeName && PeekKind(1) is TokenKind.Name or TokenKind.TypeName && PeekKind(2) == TokenKind.Colon)
+        {
+            int firstIndex = _position;
+            string stray = DescribeCurrent();
+            children.Add(Skip([Take()], DiagnosticCodes.UnexpectedToken, $"Unexpected {stray} before a parameter; a parameter is written 'name: Type'.", firstIndex)!);
+            children.Add(Take());
+        }
+        else if (Kind == TokenKind.TypeName && PeekKind(1) == TokenKind.Name && PeekKind(2) is TokenKind.Comma or TokenKind.CloseParen)
+        {
+            SyntaxToken typeName = Take();
+            SyntaxToken name = Take();
+            string typeText = TextOf(typeName.Token);
+            string nameText = TextOf(name.Token);
+            Report(
+                DiagnosticCodes.MissingToken,
+                TextSpan.FromBounds(typeName.Span.Start, name.Span.End),
+                $"A parameter is written name first, then its type, as in '{nameText}: {typeText}'.",
+                fix: new SuggestedFix(
+                    $"Write '{nameText}: {typeText}'",
+                    [new TextEdit(new SourceLocation(_file, TextSpan.FromBounds(typeName.Span.Start, name.Span.End)), $"{nameText}: {typeText}")],
+                    false));
+            children.Add(new SyntaxNode(SyntaxKind.SkippedTokens, [typeName]));
+            children.Add(name);
+            children.Add(SyntaxToken.Missing(TokenKind.Colon, name.Span.End));
+            children.Add(new SyntaxNode(SyntaxKind.TypeReference, [SyntaxToken.Missing(TokenKind.TypeName, name.Span.End)]));
+            return new SyntaxNode(SyntaxKind.Parameter, children);
         }
         else if (!TryTakeReservedWordAsName(children, "a parameter", TokenKind.Colon))
         {
@@ -459,7 +515,7 @@ public sealed partial class Parser
             }
 
             int firstIndex = _position;
-            List<SyntaxElement> skipped = TakeBalanced(stopAtComma: true);
+            List<SyntaxElement> skipped = TakeStrayInList(close, canStartElement);
             SyntaxNode? node = Skip(skipped, DiagnosticCodes.UnexpectedToken, $"Unexpected {DescribeCurrentOf(skipped)} in this list.", firstIndex);
             if (node is null)
             {
@@ -468,6 +524,51 @@ public sealed partial class Parser
 
             into.Add(node);
         }
+    }
+
+    private bool NameBeforeOpenParenLaterOnLine()
+    {
+        if (NextTokenOnNewLine())
+        {
+            return false;
+        }
+
+        for (int i = _position; ; i++)
+        {
+            Token token = TokenAt(i);
+            Token next = TokenAt(i + 1);
+            if (token.Kind is TokenKind.NewLine or TokenKind.EndOfFile or TokenKind.OpenBrace or TokenKind.OpenParen
+                || next.Kind is TokenKind.EndOfFile
+                || LineBreakBetween(token.Span.End, next.Span.Start))
+            {
+                return false;
+            }
+
+            if (token.Kind is TokenKind.Name or TokenKind.TypeName && next.Kind == TokenKind.OpenParen)
+            {
+                return true;
+            }
+        }
+    }
+
+    private List<SyntaxElement> TakeStrayInList(TokenKind close, Func<TokenKind, bool> canStartElement)
+    {
+        var taken = new List<SyntaxElement>();
+        while (Kind is not (TokenKind.Comma or TokenKind.NewLine or TokenKind.EndOfFile or TokenKind.OpenBrace)
+            && !IsClosing(Kind)
+            && !AtClose(close)
+            && (taken.Count == 0 || (!canStartElement(Kind) && !(Kind == TokenKind.Arrow && close == TokenKind.CloseParen))))
+        {
+            if (IsOpening(Kind))
+            {
+                taken.AddRange(TakeBalanced(stopAfterClosing: Kind == TokenKind.OpenParen ? TokenKind.CloseParen : TokenKind.CloseBracket));
+                continue;
+            }
+
+            taken.Add(Take());
+        }
+
+        return taken;
     }
 
     private bool ClosesLaterOnLine(TokenKind close)

@@ -116,6 +116,15 @@ public sealed partial class Parser
                 return;
             }
 
+            int lineStart = LineStartOf(Current.Span.Start);
+            if (lineStart == _secondStatementLineStart)
+            {
+                _statementBroken = true;
+                into.Add(SkipRestOfLine(DiagnosticCodes.ExpectedEndOfLine, string.Empty));
+                return;
+            }
+
+            _secondStatementLineStart = lineStart;
             Report(
                 DiagnosticCodes.ExpectedEndOfLine,
                 Current.Span,
@@ -125,6 +134,17 @@ public sealed partial class Parser
         }
 
         into.Add(SkipRestOfLine(DiagnosticCodes.UnexpectedToken, $"Unexpected {DescribeCurrent()} after the end of the statement."));
+    }
+
+    private int LineStartOf(int offset)
+    {
+        int lineStart = offset;
+        while (lineStart > 0 && _file.Text[lineStart - 1] is not ('\n' or '\r'))
+        {
+            lineStart--;
+        }
+
+        return lineStart;
     }
 
     private SuggestedFix? StartOnNewLineFix()

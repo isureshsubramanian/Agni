@@ -89,8 +89,10 @@ public sealed partial class Parser
                 continue;
             }
 
+            int chainReport = -1;
             if (chained && level is CompareLevel or RangeLevel)
             {
+                chainReport = _statementBroken ? -1 : _diagnostics.Count;
                 Report(
                     level == CompareLevel ? DiagnosticCodes.ComparisonsDoNotChain : DiagnosticCodes.RangesDoNotChain,
                     op.Span,
@@ -112,7 +114,13 @@ public sealed partial class Parser
                 return new SyntaxNode(SyntaxKind.BinaryExpression, children);
             }
 
-            children.Add(ParseBinary(level + 1));
+            SyntaxElement right = ParseBinary(level + 1);
+            children.Add(right);
+            if (chainReport >= 0 && chainReport < _diagnostics.Count && (IsBrokenElement(right) || LevelHere() == level))
+            {
+                MakeFixesCheckFirst(chainReport);
+            }
+
             left = new SyntaxNode(SyntaxKind.BinaryExpression, children);
             chained = true;
         }
@@ -191,6 +199,27 @@ public sealed partial class Parser
         return new SyntaxNode(SyntaxKind.SkippedTokens, skipped);
     }
 
+    private static bool IsBrokenElement(SyntaxElement element) =>
+        element switch
+        {
+            SyntaxToken token => token.IsMissing || token.Kind == TokenKind.Unknown || token.Token.IsMalformed,
+            SyntaxNode node => node.DescendantNodesAndSelf().Any(n => n.Kind == SyntaxKind.SkippedTokens)
+                || node.DescendantTokens().Any(t => t.IsMissing || t.Kind == TokenKind.Unknown || t.Token.IsMalformed),
+            _ => true,
+        };
+
+    private void MakeFixesCheckFirst(int index)
+    {
+        Diagnostic old = _diagnostics[index];
+        _diagnostics[index] = new Diagnostic(
+            old.Code,
+            old.Severity,
+            old.Message,
+            old.Location,
+            old.Related,
+            [.. old.Fixes.Select(f => new SuggestedFix(f.Title, f.Edits, false))]);
+    }
+
     private SuggestedFix? SplitComparisonFix(SyntaxElement left, SyntaxToken op)
     {
         if (left is not SyntaxNode { Kind: SyntaxKind.BinaryExpression } previous || previous.Children.Count != 3)
@@ -208,7 +237,8 @@ public sealed partial class Parser
         bool simple = ReferenceEquals(middle.FirstToken, middle.LastToken)
             && middle.FirstToken.Kind is TokenKind.Name or TokenKind.IntegerLiteral or TokenKind.FloatLiteral;
         bool ordering = IsOrdering(previous.Children[1].FirstToken.Kind) && IsOrdering(op.Kind);
-        var edit = new TextEdit(new SourceLocation(_file, new TextSpan(op.Span.Start, 0)), $"and {middleText} ");
+        string before = op.Span.Start > 0 && _file.Text[op.Span.Start - 1] is not (' ' or '\t') ? " " : string.Empty;
+        var edit = new TextEdit(new SourceLocation(_file, new TextSpan(op.Span.Start, 0)), $"{before}and {middleText} ");
         return new SuggestedFix($"Insert 'and {middleText}'", [edit], simple && ordering);
     }
 

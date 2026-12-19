@@ -9,6 +9,7 @@ internal sealed partial class FileChecker
 
     private SyntaxNode? _finalStatementOfValueFunction;
     private SyntaxNode? _currentBlock;
+    private readonly List<(int Index, SyntaxToken NameToken)> _styleRenames = [];
 
     private void CheckBody(SyntaxNode body, BodyContext context, IReadOnlyList<ParameterSymbol> parameters)
     {
@@ -33,7 +34,7 @@ internal sealed partial class FileChecker
             CheckStatements(body);
         }
 
-        if (needsReturn && !EndsWithReturn(body))
+        if (needsReturn && !HasSyntaxErrors(body) && !EndsWithReturn(body))
         {
             ReportMissingReturn(body, context);
         }
@@ -42,6 +43,11 @@ internal sealed partial class FileChecker
         _body = null;
         _finalStatementOfValueFunction = null;
     }
+
+    private bool HasSyntaxErrors(SyntaxNode body) =>
+        _tree.Diagnostics.Any(d => d.Severity == Severity.Error
+            && d.Location.Span.Start >= body.Span.Start
+            && d.Location.Span.Start <= body.Span.End);
 
     private void ReportMissingReturn(SyntaxNode body, BodyContext context)
     {
@@ -761,9 +767,52 @@ internal sealed partial class FileChecker
         }
 
         Report(DiagnosticCodes.NameStyle, nameToken.Span, message, fixes: fixes);
+        if (renamed is not null)
+        {
+            _styleRenames.Add((_diagnostics.Count - 1, nameToken));
+        }
+
         if (parameter is not null && renamed is not null)
         {
             _parameterRenames.Add(new ParameterRename(_diagnostics.Count - 1, parameter, renamed));
+        }
+    }
+
+    private void RenameBySymbol()
+    {
+        if (_styleRenames.Count == 0)
+        {
+            return;
+        }
+
+        var referencesByToken = new Dictionary<TextSpan, Symbol>();
+        foreach ((SyntaxNode node, Symbol symbol) in _symbols)
+        {
+            if (node.Kind == SyntaxKind.NameExpression && node.ChildTokens().FirstOrDefault() is { IsMissing: false } token)
+            {
+                referencesByToken[token.Span] = symbol;
+            }
+        }
+
+        foreach ((int index, SyntaxToken nameToken) in _styleRenames)
+        {
+            Symbol? declared = _symbols.Values.FirstOrDefault(s => s.Declaration is not null && s.NameSpan == nameToken.Span);
+            Diagnostic old = _diagnostics[index];
+            if (declared is null || old.Fixes.Count == 0)
+            {
+                continue;
+            }
+
+            SuggestedFix fix = old.Fixes[0];
+            TextEdit[] edits = [.. fix.Edits.Where(e => e.Location.Span == nameToken.Span
+                || (referencesByToken.TryGetValue(e.Location.Span, out Symbol? used) && ReferenceEquals(used, declared)))];
+            _diagnostics[index] = new Diagnostic(
+                old.Code,
+                old.Severity,
+                old.Message,
+                old.Location,
+                old.Related,
+                [new SuggestedFix(fix.Title, edits, fix.IsMachineSafe)]);
         }
     }
 

@@ -14,7 +14,21 @@ public sealed partial class Parser
         }
 
         children.Add(Take());
+        if (Kind is not (TokenKind.TextLiteral or TokenKind.TextStart) && KindLaterOnLine(kind => kind is TokenKind.TextLiteral or TokenKind.TextStart))
+        {
+            ReportForeignNeedsTypeName();
+            children.Add(SkipUntil(kind => kind is TokenKind.TextLiteral or TokenKind.TextStart, DiagnosticCodes.UnexpectedToken, string.Empty));
+        }
+
         children.Add(ParseForeignTypeName());
+        if (Kind != TokenKind.OpenBrace && Kind != TokenKind.NewLine && KindLaterOnLine(kind => kind == TokenKind.OpenBrace))
+        {
+            children.Add(SkipUntil(
+                kind => kind == TokenKind.OpenBrace,
+                DiagnosticCodes.UnexpectedToken,
+                $"Unexpected {DescribeCurrent()} after the .NET type's name; the bindings in '{{ }}' come next."));
+        }
+
         if (Kind != TokenKind.OpenBrace)
         {
             children.Add(Missing(TokenKind.OpenBrace, null));
@@ -43,12 +57,18 @@ public sealed partial class Parser
             return text;
         }
 
+        int position = ReportForeignNeedsTypeName();
+        return SyntaxToken.Missing(TokenKind.TextLiteral, position);
+    }
+
+    private int ReportForeignNeedsTypeName()
+    {
         int position = MissingPosition();
         Report(
             DiagnosticCodes.ForeignNeedsTypeName,
             new TextSpan(position, 0),
             $"'foreign' is followed by the full name of a .NET type in double quotes, as in foreign \"System.Math\"; found {DescribeCurrent()}.");
-        return SyntaxToken.Missing(TokenKind.TextLiteral, position);
+        return position;
     }
 
     private SyntaxNode ParseForeignBody()

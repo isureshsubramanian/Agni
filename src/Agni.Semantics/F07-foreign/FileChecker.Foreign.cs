@@ -18,7 +18,8 @@ internal sealed partial class FileChecker
     private void DeclareForeign(SyntaxNode node)
     {
         var syntax = new ForeignSyntax(node);
-        string? typeName = syntax.TypeNameText;
+        bool headerBroken = node.Children.Any(c => c is SyntaxNode { Kind: SyntaxKind.SkippedTokens } or SyntaxToken { IsMissing: true });
+        string? typeName = headerBroken ? null : syntax.TypeNameText;
         TypeLocation? location = null;
         if (typeName is not null && syntax.TypeName is { } typeNode)
         {

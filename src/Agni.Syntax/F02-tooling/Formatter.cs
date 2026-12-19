@@ -43,11 +43,17 @@ public static class Formatter
         List<Diagnostic> errors = [.. tree.Diagnostics.Where(d => d.Severity == Severity.Error && d.Code != DiagnosticCodes.NotYetSupported.Code)];
         if (errors.Count == 0)
         {
-            return null;
+            return HasSkippedOrMissingTokens(tree.Root)
+                ? "The file has text the parser had to skip or fill in, so it was left as it is: formatting it could move text that is being fixed."
+                : null;
         }
 
         Diagnostic first = errors[0];
         string count = errors.Count == 1 ? "1 syntax error" : $"{errors.Count} syntax errors";
         return $"The file has {count} (first: {first.Code} at line {first.Location.Start.Line}: {first.Message}), so it was left as it is: formatting broken code could move text that is being fixed.";
     }
+
+    private static bool HasSkippedOrMissingTokens(SyntaxNode root) =>
+        root.DescendantNodesAndSelf().Any(n => n.Kind == SyntaxKind.SkippedTokens)
+        || root.DescendantTokens().Any(t => t.IsMissing);
 }
