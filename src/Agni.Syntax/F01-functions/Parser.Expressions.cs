@@ -73,7 +73,8 @@ public sealed partial class Parser
                     op.Span,
                     level == CompareLevel
                         ? "Comparisons do not chain; write 'a < b and b < c' instead of 'a < b < c'."
-                        : "A range has exactly two ends; 'a..b..c' is not allowed.");
+                        : "A range has exactly two ends; 'a..b..c' is not allowed.",
+                    fix: level == CompareLevel ? SplitComparisonFix(left, op) : null);
             }
 
             var children = new List<SyntaxElement> { left, op };
@@ -89,6 +90,30 @@ public sealed partial class Parser
 
         return left;
     }
+
+    private SuggestedFix? SplitComparisonFix(SyntaxElement left, SyntaxToken op)
+    {
+        if (left is not SyntaxNode { Kind: SyntaxKind.BinaryExpression } previous || previous.Children.Count != 3)
+        {
+            return null;
+        }
+
+        SyntaxElement middle = previous.Children[2];
+        if (middle.FirstToken.IsMissing || middle.LastToken.IsMissing)
+        {
+            return null;
+        }
+
+        string middleText = _file.Text.Substring(middle.Span.Start, middle.Span.Length);
+        bool simple = ReferenceEquals(middle.FirstToken, middle.LastToken)
+            && middle.FirstToken.Kind is TokenKind.Name or TokenKind.IntegerLiteral or TokenKind.FloatLiteral;
+        bool ordering = IsOrdering(previous.Children[1].FirstToken.Kind) && IsOrdering(op.Kind);
+        var edit = new TextEdit(new SourceLocation(_file, new TextSpan(op.Span.Start, 0)), $"and {middleText} ");
+        return new SuggestedFix($"Insert 'and {middleText}'", [edit], simple && ordering);
+    }
+
+    private static bool IsOrdering(TokenKind kind) =>
+        kind is TokenKind.Less or TokenKind.LessEqual or TokenKind.Greater or TokenKind.GreaterEqual;
 
     private SyntaxElement ParseNot()
     {

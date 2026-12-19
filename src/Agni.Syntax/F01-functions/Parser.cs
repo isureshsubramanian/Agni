@@ -15,6 +15,8 @@ public sealed partial class Parser
     private bool _reportedTooDeep;
     private int _lastRealEnd;
     private int _lastErrorTokenIndex = -1;
+    private int _useInsertAt;
+    private bool _movedUseLine;
 
     private Parser(SourceFile file, IReadOnlyList<Token> tokens)
     {
@@ -130,10 +132,21 @@ public sealed partial class Parser
         }
         else
         {
-            Report(DiagnosticCodes.MissingToken, at, message);
+            string? fixedText = TokenFacts.FixedText(kind);
+            SuggestedFix? addFix = fixedText is null ? null : AddTokenFix(fixedText, position);
+            Report(DiagnosticCodes.MissingToken, at, message, fix: addFix);
         }
 
         return missing;
+    }
+
+    private SuggestedFix AddTokenFix(string text, int position)
+    {
+        bool tight = text is ":" or "," or "." or ")" or "]";
+        bool word = char.IsAsciiLetter(text[0]);
+        bool spaceAfter = word && position < _file.Text.Length && _file.Text[position] is not (' ' or '\t' or '\r' or '\n');
+        string replacement = (tight ? string.Empty : " ") + text + (spaceAfter ? " " : string.Empty);
+        return new SuggestedFix($"Add '{text}'", [new TextEdit(new SourceLocation(_file, new TextSpan(position, 0)), replacement)], false);
     }
 
     private SyntaxToken TakeFirstHalfOfShift()
@@ -237,7 +250,19 @@ public sealed partial class Parser
         if (!lexerAlreadyReported && firstIndex != _lastErrorTokenIndex)
         {
             var span = TextSpan.FromBounds(skipped[0].Span.Start, Math.Max(skipped[0].Span.Start, skipped[^1].Span.End));
-            Report(code, span, message);
+            SuggestedFix? deleteFix = null;
+            if (ReferenceEquals(code, DiagnosticCodes.UnexpectedToken) && span.Length > 0)
+            {
+                int from = span.Start;
+                while (from > 0 && _file.Text[from - 1] is ' ' or '\t')
+                {
+                    from--;
+                }
+
+                deleteFix = new SuggestedFix("Delete it", [new TextEdit(new SourceLocation(_file, TextSpan.FromBounds(from, span.End)), string.Empty)], false);
+            }
+
+            Report(code, span, message, fix: deleteFix);
         }
 
         return new SyntaxNode(SyntaxKind.SkippedTokens, skipped);

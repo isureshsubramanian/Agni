@@ -1,0 +1,8 @@
+foreign "System.Math" {
+    fn Max(a: Int, b: Int) -> Int
+    fn Max(a: Float, b: Float) -> Float
+}
+
+fn main() {
+    print("{Max(3, 9)}")
+}

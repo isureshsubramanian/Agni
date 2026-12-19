@@ -22,6 +22,11 @@ public sealed partial class Parser
             else if (Kind == TokenKind.UseKeyword)
             {
                 children.Add(ParseUseLine(seenItem));
+                if (!seenItem)
+                {
+                    _useInsertAt = AfterLine(_lastRealEnd);
+                }
+
                 ReportSecondDeclarationOnLine();
             }
             else if (IsItemStart())
@@ -72,12 +77,61 @@ public sealed partial class Parser
         _ => false,
     };
 
+    private int AfterLine(int offset)
+    {
+        int newLine = _file.Text.IndexOf('\n', offset);
+        return newLine < 0 ? _file.Text.Length : newLine + 1;
+    }
+
+    private SuggestedFix? MoveUseLineFix(SyntaxToken use)
+    {
+        bool simpleLine = Kind == TokenKind.Name
+            && (PeekKind(1) is TokenKind.NewLine or TokenKind.EndOfFile
+                || (TextOf(Current) == "package" && PeekKind(1) is TokenKind.TextLiteral && PeekKind(2) is TokenKind.NewLine or TokenKind.EndOfFile));
+        string text = _file.Text;
+        int lineStart = use.Span.Start;
+        while (lineStart > 0 && text[lineStart - 1] is ' ' or '\t')
+        {
+            lineStart--;
+        }
+
+        if (!simpleLine || (lineStart > 0 && text[lineStart - 1] != '\n'))
+        {
+            return null;
+        }
+
+        int contentEnd = text.IndexOf('\n', use.Span.Start);
+        contentEnd = contentEnd < 0 ? text.Length : contentEnd;
+        int textEnd = contentEnd;
+        while (textEnd > use.Span.Start && text[textEnd - 1] is ' ' or '\t' or '\r')
+        {
+            textEnd--;
+        }
+
+        string line = text[use.Span.Start..textEnd];
+        TextSpan removed = contentEnd < text.Length
+            ? TextSpan.FromBounds(lineStart, contentEnd + 1)
+            : TextSpan.FromBounds(lineStart > 0 ? lineStart - 1 : 0, text.Length);
+        var edits = new List<TextEdit>
+        {
+            new(new SourceLocation(_file, new TextSpan(_useInsertAt, 0)), line + "\n"),
+            new(new SourceLocation(_file, removed), string.Empty),
+        };
+        bool first = !_movedUseLine;
+        _movedUseLine = true;
+        return new SuggestedFix("Move the 'use' line to the top of the file", edits, first);
+    }
+
     private SyntaxNode ParseUseLine(bool seenItem)
     {
         SyntaxToken use = Take();
         if (seenItem)
         {
-            Report(DiagnosticCodes.UseLineAfterDeclaration, use.Span, "'use' lines come before the first declaration of a file.");
+            Report(
+                DiagnosticCodes.UseLineAfterDeclaration,
+                use.Span,
+                "'use' lines come before the first declaration of a file.",
+                fix: MoveUseLineFix(use));
         }
 
         var children = new List<SyntaxElement> { use };

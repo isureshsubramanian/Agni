@@ -10,7 +10,7 @@ namespace Agni.Tests.Diagnostics;
 
 internal static class SamplesKit
 {
-    public static readonly string[] NotProducibleYet = ["AGNI0001"];
+    public static readonly string[] NotProducibleYet = ["AGNI0001", "AGNI2207"];
 
     public static readonly IReadOnlyDictionary<string, (int Line, int Column, string? Text)> DocumentedPositions = new Dictionary<string, (int Line, int Column, string? Text)>(StringComparer.Ordinal)
     {
@@ -64,6 +64,16 @@ internal static class SamplesKit
         ["AGNI2021"] = (2, 9, "_"),
         ["AGNI2022"] = (2, 13, "print(\"a\")"),
         ["AGNI2023"] = (2, 5, "let _ ="),
+        ["AGNI1170"] = (1, 9, "\"System.{Math}\""),
+        ["AGNI1171"] = (2, 5, "let limit = 10"),
+        ["AGNI1172"] = (2, 35, "{ return a }"),
+        ["AGNI2200"] = (1, 9, "\"System.Mth\""),
+        ["AGNI2201"] = (2, 8, "max"),
+        ["AGNI2202"] = (2, 11, "(a: Text, b: Text)"),
+        ["AGNI2203"] = (2, 31, "Text"),
+        ["AGNI2204"] = (2, 35, "Text"),
+        ["AGNI2205"] = (2, 48, "Text"),
+        ["AGNI2206"] = (3, 8, "Max"),
     };
 
     public static string Folder => Path.Combine(Repo.Root, "tests", "F04-diagnostics", "Samples");

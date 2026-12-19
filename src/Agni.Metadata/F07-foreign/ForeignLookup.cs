@@ -42,7 +42,7 @@ public static class ForeignLookup
             : " Did you mean " + string.Join(" or ", similar.Take(5).Select(static k => k.FullName)) + "?";
         return new TypeLookupResult(
             null,
-            $"No public type named '{key.FullName}' was found in the .NET reference libraries in '{references.Folder}'.{hint}");
+            $"No public type named '{key.FullName}' was found in the .NET reference libraries.{hint}");
     }
 
     public static MemberLookupResult FindMembers(ReferenceSet references, string typeName, string memberName)

@@ -1,0 +1,7 @@
+foreign "System.{Math}" {
+    fn Max(a: Int, b: Int) -> Int
+}
+
+fn main() {
+    print("hi")
+}

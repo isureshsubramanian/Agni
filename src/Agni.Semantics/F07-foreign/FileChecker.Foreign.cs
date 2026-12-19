@@ -251,7 +251,7 @@ internal sealed partial class FileChecker
                 DiagnosticCodes.ForeignFailureType,
                 arguments[1].Span,
                 $"A binding fails with 'ForeignError', the failure value a .NET error becomes; write 'Result<{_tree.TextOf(arguments[0])}, ForeignError>'.",
-                fixes: [new SuggestedFix("Use 'ForeignError'", [new TextEdit(Location(arguments[1].Span), ForeignErrorName)], isMachineSafe: true)]);
+                fixes: [new SuggestedFix("Use 'ForeignError'", [new TextEdit(Location(arguments[1].Span), ForeignErrorName)], isMachineSafe: false)]);
         }
 
         BindingReturn inner = ResolveValueType(arguments[0]);

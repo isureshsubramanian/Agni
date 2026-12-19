@@ -1,0 +1,7 @@
+foreign "System.Mth" {
+    fn Max(a: Int, b: Int) -> Int
+}
+
+fn main() {
+    print("{Max(3, 9)}")
+}

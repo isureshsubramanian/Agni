@@ -72,11 +72,43 @@ public sealed partial class Parser
             Report(
                 DiagnosticCodes.ExpectedEndOfLine,
                 Current.Span,
-                $"A statement ends at the end of its line; {DescribeCurrent()} starts a second statement on the same line.");
+                $"A statement ends at the end of its line; {DescribeCurrent()} starts a second statement on the same line.",
+                fix: StartOnNewLineFix());
             return;
         }
 
         into.Add(SkipRestOfLine(DiagnosticCodes.UnexpectedToken, $"Unexpected {DescribeCurrent()} after the end of the statement."));
+    }
+
+    private SuggestedFix? StartOnNewLineFix()
+    {
+        string text = _file.Text;
+        int from = Math.Min(_lastRealEnd, Current.Span.Start);
+        int to = Current.Span.Start;
+        for (int i = from; i < to; i++)
+        {
+            if (text[i] is not (' ' or '\t'))
+            {
+                return null;
+            }
+        }
+
+        int lineStart = from;
+        while (lineStart > 0 && text[lineStart - 1] != '\n')
+        {
+            lineStart--;
+        }
+
+        int indentEnd = lineStart;
+        while (indentEnd < text.Length && text[indentEnd] is ' ' or '\t')
+        {
+            indentEnd++;
+        }
+
+        bool certain = Kind is TokenKind.LetKeyword or TokenKind.VarKeyword or TokenKind.ReturnKeyword or TokenKind.BreakKeyword
+            or TokenKind.ContinueKeyword or TokenKind.AssertKeyword or TokenKind.WhileKeyword or TokenKind.ForKeyword or TokenKind.IfKeyword;
+        string replacement = "\n" + text[lineStart..indentEnd];
+        return new SuggestedFix("Start it on a new line", [new TextEdit(new SourceLocation(_file, TextSpan.FromBounds(from, to)), replacement)], certain);
     }
 
     private static bool IsStatementKeyword(TokenKind kind) =>
