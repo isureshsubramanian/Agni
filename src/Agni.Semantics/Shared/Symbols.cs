@@ -122,6 +122,8 @@ public sealed class FunctionSymbol : Symbol
     public ForeignBinding? Foreign { get; init; }
 
     public bool ChangesOwner { get; init; }
+
+    public bool IsAsync { get; init; }
 }
 
 public sealed class TestSymbol : Symbol

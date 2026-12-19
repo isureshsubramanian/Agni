@@ -93,6 +93,7 @@ internal sealed partial class FileChecker
         string name = nameToken is null || nameToken.IsMissing ? string.Empty : TextOf(nameToken);
         bool headerBroken = _broken.Contains(header);
         bool usable = ReportBindingShape(header) && !headerBroken;
+        bool isAsync = TreeReader.Has(header, TokenKind.AsyncKeyword);
 
         var parameters = new List<ParameterSymbol>();
         SyntaxNode? parameterList = header.ChildNode(SyntaxKind.ParameterList);
@@ -111,18 +112,20 @@ internal sealed partial class FileChecker
         bool compared = false;
         IReadOnlyList<bool>? narrowedParameters = null;
         bool narrowedReturn = false;
+        ForeignWait wait = ForeignWait.Task;
         if (usable && location is not null && typeName is not null && name.Length > 0)
         {
-            ComparedMethod? matched = CompareWithDotnet(typeName, nameToken!, header, parameters, declared, parameterList, returnTypeNode);
+            ComparedMethod? matched = CompareWithDotnet(typeName, nameToken!, header, parameters, declared, parameterList, returnTypeNode, isAsync);
             libraryName = matched?.Library;
             compared = matched is not null;
             narrowedParameters = matched?.NarrowedParameters;
             narrowedReturn = matched?.NarrowedReturn ?? false;
+            wait = matched?.Wait ?? ForeignWait.Task;
         }
 
         if (name.Length > 0 && (typeName is null || headerBroken))
         {
-            var unusable = new FunctionSymbol(name, parameters, AgniType.Error, isPublic: false, header, nameToken!.Span);
+            var unusable = new FunctionSymbol(name, parameters, AgniType.Error, isPublic: false, header, nameToken!.Span) { IsAsync = isAsync };
             _symbols[header] = unusable;
             _brokenBindings.Add(unusable);
             _fileScope.TryDeclare(unusable);
@@ -144,7 +147,10 @@ internal sealed partial class FileChecker
             compared,
             header.Span,
             narrowedParameters,
-            narrowedReturn);
+            narrowedReturn)
+        {
+            Wait = isAsync ? wait : ForeignWait.None,
+        };
         var function = new FunctionSymbol(
             name,
             parameters,
@@ -154,6 +160,7 @@ internal sealed partial class FileChecker
             nameToken!.Span)
         {
             Foreign = binding,
+            IsAsync = isAsync,
         };
         _symbols[header] = function;
         if (_fileScope.Lookup(name) is FunctionSymbol earlier)
@@ -176,12 +183,6 @@ internal sealed partial class FileChecker
     private bool ReportBindingShape(SyntaxNode header)
     {
         bool usable = true;
-        if (TreeReader.FirstTokenOf(header, TokenKind.AsyncKeyword) is { } asyncKeyword)
-        {
-            ReportNotYetSupported(asyncKeyword.Span, "An 'async' binding (it arrives with F13, async) is");
-            usable = false;
-        }
-
         if (TreeReader.FirstTokenOf(header, TokenKind.MutKeyword) is { } mutKeyword)
         {
             ReportNotYetSupported(mutKeyword.Span, "'mut fn' in a 'foreign' block is");
@@ -328,7 +329,8 @@ internal sealed partial class FileChecker
         List<ParameterSymbol> parameters,
         BindingReturn declared,
         SyntaxNode? parameterList,
-        SyntaxNode? returnTypeNode)
+        SyntaxNode? returnTypeNode,
+        bool isAsync)
     {
         string name = TextOf(nameToken);
         MemberLookupResult found = ForeignLookup.FindMembers(References!, typeName, name);
@@ -345,15 +347,22 @@ internal sealed partial class FileChecker
             return null;
         }
 
-        (ForeignMember? exact, ParameterFit[] exactFits) = ChooseOverload(statics, parameters, declared, matchResult: true);
+        (ForeignMember? exact, ParameterFit[] exactFits) = ChooseOverload(statics, parameters, declared, matchResult: true, isAsync);
         if (exact is null)
         {
-            (exact, exactFits) = ChooseOverload(statics, parameters, declared, matchResult: false);
+            (exact, exactFits) = ChooseOverload(statics, parameters, declared, matchResult: false, isAsync);
         }
 
         if (exact is null)
         {
             ReportNoMatchingOverload(typeName, nameToken, header, parameters, statics, parameterList, returnTypeNode);
+            return null;
+        }
+
+        ForeignWait wait = ForeignWaits.Of(exact.ReturnType);
+        if ((wait != ForeignWait.None) != isAsync)
+        {
+            ReportAsyncMismatch(header, exact, wait, nameToken);
             return null;
         }
 
@@ -365,21 +374,24 @@ internal sealed partial class FileChecker
         return new ComparedMethod(
             exact.DeclaringType.Assembly,
             [.. exactFits.Select(f => f == ParameterFit.Narrowed)],
-            ForeignTypes.Of(exact.ReturnType).Narrowed);
+            ForeignTypes.Of(ForeignWaits.Result(exact.ReturnType)).Narrowed,
+            wait);
     }
 
     private static (ForeignMember? Member, ParameterFit[] Fits) ChooseOverload(
         ForeignMember[] statics,
         List<ParameterSymbol> parameters,
         BindingReturn declared,
-        bool matchResult)
+        bool matchResult,
+        bool isAsync)
     {
         ForeignMember? chosen = null;
         ParameterFit[] chosenFits = [];
         int fewestNarrowed = int.MaxValue;
         foreach (ForeignMember candidate in statics.Where(m => m.Parameters.Length == parameters.Count))
         {
-            if (matchResult && ForeignTypes.Of(candidate.ReturnType).Type != declared.Type)
+            if (matchResult && ((ForeignWaits.Of(candidate.ReturnType) != ForeignWait.None) != isAsync
+                || ForeignTypes.Of(ForeignWaits.Result(candidate.ReturnType)).Type != declared.Type))
             {
                 continue;
             }
@@ -475,7 +487,7 @@ internal sealed partial class FileChecker
         string message = $"'{typeName}' has no static method {written}: no '{name}' takes parameters of these types in this order.";
         if (bindable.Length > 0)
         {
-            message += " Bindings that match a real method: " + string.Join("; ", bindable.Select(m => "'fn " + SuggestedHeader(m, null) + "'").Distinct(StringComparer.Ordinal)) + ".";
+            message += " Bindings that match a real method: " + string.Join("; ", bindable.Select(m => "'" + FnWords(m) + SuggestedHeader(m, null) + "'").Distinct(StringComparer.Ordinal)) + ".";
         }
 
         if (others.Length > 0)
@@ -489,7 +501,7 @@ internal sealed partial class FileChecker
         ForeignMember[] sameCount = [.. bindable.Where(m => m.Parameters.Length == parameters.Count)];
         ForeignMember? suggestion = sameCount.Length == 1 ? sameCount[0] : bindable.Length == 1 ? bindable[0] : null;
         SuggestedFix? fix = null;
-        if (suggestion is not null && parameterList is not null)
+        if (suggestion is not null && parameterList is not null && (ForeignWaits.Of(suggestion.ReturnType) != ForeignWait.None) == TreeReader.Has(header, TokenKind.AsyncKeyword))
         {
             int end = returnTypeNode?.Span.End ?? parameterList.Span.End;
             var span = TextSpan.FromBounds(nameToken.Span.Start, end);
@@ -515,7 +527,7 @@ internal sealed partial class FileChecker
             AgniType type = ForeignTypes.FromPrimitive(((PrimitiveType)p.Type).Code)!;
             return parameterName + ": " + type.Name;
         });
-        return member.Name + "(" + string.Join(", ", parameters) + ")" + ReturnText(ForeignTypes.Of(member.ReturnType));
+        return member.Name + "(" + string.Join(", ", parameters) + ")" + ReturnText(ForeignTypes.Of(ForeignWaits.Result(member.ReturnType)));
     }
 
     private static string ReturnText(ForeignValueType value) =>
@@ -523,7 +535,8 @@ internal sealed partial class FileChecker
 
     private bool CheckReturn(ForeignMember member, BindingReturn declared, SyntaxToken nameToken, SyntaxNode? parameterList, SyntaxNode? returnTypeNode)
     {
-        ForeignValueType actual = ForeignTypes.Of(member.ReturnType);
+        ForeignType returned = ForeignWaits.Result(member.ReturnType);
+        ForeignValueType actual = ForeignTypes.Of(returned);
         string method = $"{member.DeclaringType.FullNameWithoutArity}.{member.Name}";
         if (actual.Type is null)
         {
@@ -539,7 +552,7 @@ internal sealed partial class FileChecker
             return false;
         }
 
-        if (member.ReturnType is GenericInstanceType { IsNullableValueType: true })
+        if (returned is GenericInstanceType { IsNullableValueType: true })
         {
             ReportNotYetSupported(
                 (declared.TypeNode ?? returnTypeNode ?? (SyntaxElement?)parameterList ?? nameToken).Span,
@@ -549,7 +562,7 @@ internal sealed partial class FileChecker
 
         if (actual.MayBeAbsent && declared.Form is ForeignReturnForm.Plain or ForeignReturnForm.Result && declared.TypeNode is { } typeNode)
         {
-            string reason = member.ReturnType.Nullability == Nullability.MayBeNull
+            string reason = returned.Nullability == Nullability.MayBeNull
                 ? ".NET marks this result as one that may be null"
                 : ".NET does not promise that this result is never null";
             Report(
@@ -606,7 +619,7 @@ internal sealed partial class FileChecker
         _ => BuiltInTypes.ResultOf(BuiltInTypes.OptionOf(declared.Type), BuiltInTypes.ForeignError),
     };
 
-    private sealed record ComparedMethod(string Library, IReadOnlyList<bool> NarrowedParameters, bool NarrowedReturn);
+    private sealed record ComparedMethod(string Library, IReadOnlyList<bool> NarrowedParameters, bool NarrowedReturn, ForeignWait Wait);
 
     private sealed record BindingReturn(AgniType Type, ForeignReturnForm Form, SyntaxNode? TypeNode);
 }

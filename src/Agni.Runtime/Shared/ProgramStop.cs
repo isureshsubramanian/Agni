@@ -25,9 +25,10 @@ public static class ProgramStop
             StopKind.ForeignFailed => "a .NET method failed",
             StopKind.ForeignGaveAbsent => "a .NET method gave back no value",
             StopKind.ForeignNumberTooBig => "number too big for .NET",
+            StopKind.UnwrappedFailure => "unwrapped a failure",
             _ => "unknown failure",
         };
-        string middle = string.IsNullOrEmpty(details) ? string.Empty : " in " + details;
+        string middle = string.IsNullOrEmpty(details) ? string.Empty : (kind == StopKind.UnwrappedFailure ? ": " : " in ") + details;
         return Prefix + phrase + middle + " at " + location + "\n";
     }
 

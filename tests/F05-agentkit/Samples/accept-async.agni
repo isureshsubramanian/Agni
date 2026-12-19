@@ -1,0 +1,16 @@
+// async fn, await in front of a call, and a ? after the waited value.
+async fn half(n: Int) -> Result<Int, Text> {
+    if n % 2 == 1 {
+        return Err("odd")
+    }
+    return Ok(n / 2)
+}
+
+async fn quarter(n: Int) -> Result<Int, Text> {
+    let h = await half(n)?
+    return await half(h)
+}
+
+async fn main() {
+    print("{await quarter(8)}")
+}

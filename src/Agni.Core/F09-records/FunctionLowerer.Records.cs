@@ -32,7 +32,10 @@ internal sealed partial class FunctionLowerer
             [.. _locals],
             statements,
             node.Span,
-            function.NameSpan);
+            function.NameSpan)
+        {
+            IsAsync = function.IsAsync,
+        };
     }
 
     private CoreExpression ReadName(SyntaxNode expression) => _file.SymbolOf(expression) switch
@@ -85,7 +88,7 @@ internal sealed partial class FunctionLowerer
         else
         {
             CoreLocal receiver = _receiver ?? throw Unexpected(call, "calls a record's function by its bare name outside the record");
-            parts.Add(new Lowered([], new CoreRead(receiver, syntax.Callee.Span)));
+            parts.Add(new Lowered([], member.Function.ChangesOwner ? new CoreRef(receiver, syntax.Callee.Span) : new CoreRead(receiver, syntax.Callee.Span)));
         }
 
         int index = 0;
@@ -222,7 +225,7 @@ internal sealed partial class FunctionLowerer
             changed = new CorePrimitive(Arithmetic(op, type, statement), values, type, op.Span);
         }
 
-        Rebuild(place, changed, statement.Span, into);
+        Rebuild(place, IsStable(changed) ? changed : Hold(changed, statement.Span, into), statement.Span, into);
     }
 
     private CoreExpression ReadPlace(SyntaxNode node)

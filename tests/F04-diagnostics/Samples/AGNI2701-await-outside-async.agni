@@ -1,0 +1,8 @@
+async fn load() -> Int {
+    return 5
+}
+
+fn main() {
+    let n = await load()
+    print("{n}")
+}

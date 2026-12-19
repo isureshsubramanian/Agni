@@ -12,7 +12,7 @@ internal static class ForeignInvoker
 {
     private static readonly ConcurrentDictionary<string, MethodInfo> Found = new(StringComparer.Ordinal);
 
-    public static ForeignOutcome Invoke(CoreForeignCall call, object?[] arguments, CoreProgram program, TextWriter output)
+    public static ForeignOutcome Invoke(CoreForeignCall call, object?[] arguments, CoreProgram program, TextWriter output, CancellationToken cancellationToken)
     {
         CoreForeignTarget target = call.Target;
         MethodInfo method = Found.GetOrAdd(target.Key + " in " + target.LibraryName, _ => Resolve(target));
@@ -45,6 +45,14 @@ internal static class ForeignInvoker
         try
         {
             value = method.Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, passed, CultureInfo.InvariantCulture);
+            if (target.Wait != CoreWait.None)
+            {
+                value = ForeignWaiting.Wait(value, target.Wait, cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception error) when (target.CatchesFailure)
         {
@@ -120,7 +128,8 @@ internal static class ForeignInvoker
 
         Type[] parameters = [.. target.ParameterTypes.Select((p, i) => target.IsNarrowed(i) ? typeof(int) : ClrTypeOf(p))];
         MethodInfo? method = type.GetMethod(target.MemberName, BindingFlags.Public | BindingFlags.Static, parameters);
-        if (method is null || method.ReturnType != (target.NarrowedReturn ? typeof(int) : ClrTypeOf(target.ReturnType)))
+        Type answer = target.NarrowedReturn ? typeof(int) : ClrTypeOf(target.ReturnType);
+        if (method is null || method.ReturnType != ForeignWaiting.Returned(answer, target.Wait))
         {
             throw new InvalidOperationException(
                 $"The reference interpreter cannot find the .NET method {target.Key} in the .NET it runs on. Build and run the program instead.");

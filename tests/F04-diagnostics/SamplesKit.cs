@@ -100,6 +100,7 @@ internal static class SamplesKit
         ["AGNI2404"] = (2, 22, "?"),
         ["AGNI2405"] = (2, 17, "None"),
         ["AGNI2406"] = (1, 25, "Result<Int>"),
+        ["AGNI2407"] = (1, 28, "??"),
         ["AGNI2600"] = (7, 10, "count"),
         ["AGNI2601"] = (7, 10, "word"),
         ["AGNI2602"] = (7, 10, "mut"),
@@ -108,6 +109,11 @@ internal static class SamplesKit
         ["AGNI2605"] = (9, 21, "n"),
         ["AGNI2606"] = (4, 5, "count"),
         ["AGNI2607"] = (1, 1, "mut"),
+        ["AGNI2608"] = (3, 18, "frozen"),
+        ["AGNI2700"] = (6, 13, "load()"),
+        ["AGNI2701"] = (6, 13, "await"),
+        ["AGNI2702"] = (6, 13, "await"),
+        ["AGNI2703"] = (2, 8, "Delay"),
     };
 
     public static string Folder => Path.Combine(Repo.Root, "tests", "F04-diagnostics", "Samples");

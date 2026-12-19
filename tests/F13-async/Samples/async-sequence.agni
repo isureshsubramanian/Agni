@@ -1,0 +1,50 @@
+// Awaits in sequence: each line waits for the one before it.
+
+async fn step(name: Text, n: Int) -> Int {
+    print("step {name}")
+    return n * 2
+}
+
+async fn ready(flag: Bool) -> Bool {
+    print("asked {flag}")
+    return flag
+}
+
+async fn shout(word: Text) {
+    print("{word}!")
+}
+
+fn label(n: Int) -> Text {
+    print("label {n}")
+    return "n{n}"
+}
+
+async fn main() {
+    let a = await step("a", 1)
+    let b = await step("b", a)
+    print("a {a} b {b}")
+    await shout("hello")
+    let total = 1 + await step("c", b) * 3
+    print("total {total}")
+    print("{label(1)} {await step("d", 2)}")
+    if await ready(true) and await ready(false) {
+        print("never")
+    }
+
+    if await ready(false) and await ready(true) {
+        print("never")
+    }
+
+    var count = 0
+    while await step("loop", count) < 6 {
+        count += 1
+    }
+
+    print("count {count}")
+    for i in 0..2 {
+        await shout("lap {i}")
+    }
+
+    let kind = if await ready(true) { await step("yes", 5) } else { 0 }
+    print("kind {kind}")
+}

@@ -48,7 +48,7 @@ public static class CodeGenTests
         foreach (CoreFunction function in program.Functions)
         {
             NamedParameter[] parameters = [.. function.Parameters.Select(static p => new NamedParameter(p.Name, CodeGenBody.ParameterType(p)))];
-            methods.Add(function.Name, type.DefineMethod(function.Name, CodeGenerator.ClrTypeOf(function.ReturnType), parameters));
+            methods.Add(function.Name, AsyncCode.DefineFunction(type, catalog, function, parameters));
         }
 
         var tests = new List<MethodWriter>();
@@ -63,7 +63,7 @@ public static class CodeGenTests
             return Outcome.Failed<ProgramWriter>(string.Join(" ", wrappers.Problems));
         }
 
-        var context = new CodeGenContext(program, document, library.Value, methods) { ForeignWrappers = wrappers.Value, Data = data };
+        var context = new CodeGenContext(program, document, library.Value, methods) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog };
         foreach (CoreFunction function in program.Functions)
         {
             new CodeGenBody(context, function, methods[function.Name]).Write();

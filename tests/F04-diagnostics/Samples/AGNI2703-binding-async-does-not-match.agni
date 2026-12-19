@@ -1,0 +1,7 @@
+foreign "System.Threading.Tasks.Task" {
+    fn Delay(milliseconds: Int)
+}
+
+fn main() {
+    Delay(5)
+}

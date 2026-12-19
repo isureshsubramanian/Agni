@@ -45,6 +45,17 @@ internal static class AbsentRunTests
             cancellationToken);
 
     [Test]
+    private static Task Unwrapping_a_failure_stops_the_program_and_prints_the_failure(CancellationToken cancellationToken) =>
+        BehaviourKit.SameAsInterpreterAsync(
+            "f10unwrapfail",
+            "fn parse(text: Text) -> Result<Int, Text> {\n    if text == \"1\" {\n        return Ok(1)\n    }\n    return Err(\"not a number: {text}\")\n}\n\n"
+            + "fn main() {\n    print(\"{parse(\"1\").unwrap()}\")\n    let n = parse(\"x\").unwrap()\n    print(\"never {n}\")\n}\n",
+            "1\n",
+            ProgramStop.ExitCode,
+            "Agni stopped the program: unwrapped a failure: not a number: x at f10unwrapfail.agni:10:24",
+            cancellationToken);
+
+    [Test]
     private static Task Absent_values_pass_through_arguments_fields_and_branches(CancellationToken cancellationToken) =>
         AbsentKit.RunsAsync(
             "hints",

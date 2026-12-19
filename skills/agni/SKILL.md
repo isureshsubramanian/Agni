@@ -51,8 +51,11 @@ agni test double.agni     runs the test "doubles"
   to `z`, digits and `_`. Types start with a capital letter: `Int`, `Float`, `Bool`, `Text`,
   `Byte`. A name in the wrong style is an error. An underscore stands between two letters or
   digits: `count_`, `a__b` and `_x` are errors (the fix gives `count`, `a_b`, `x`). A lone `_`
-  only ignores a result. `true`, `false`, `result`, `old` and `value` are built-in names and
-  cannot name a value (`AGNI1102`).
+  only ignores a result.
+- **Never name anything `true`, `false`, `result`, `old` or `value`.** They are built-in names
+  and cannot name a variable, parameter, field or case (`AGNI1102`), and the later uses of that
+  name add no further errors, so fix the declaration. Pick another name: `outcome`, `amount`,
+  `answer`, `found`.
 - Inside one function a name means one thing: you cannot declare the same name twice, not even
   in an inner block. Use a new name.
 - Braces are always written: `if ready { ... }`. No parentheses are needed around a condition.
@@ -74,7 +77,10 @@ layout from the start, so `agni fmt --check` passes:
   a value: `let y = if a { 1 } else { 2 }`.
 - Long lines are never wrapped for you. If you break a line after an operator, indent the next
   line 4 more.
-- Items written one per line get a comma after the last item; items on one line do not.
+- Items written one per line get a comma after the last item; items on one line do not. This
+  covers lists and call arguments only. Record fields and choice cases have no commas: one per
+  line. `agni fmt` always spreads a record's fields one per line; a short choice may stay on one
+  line (`choice Tiny { A(n: Int), B }`), and one per line is the standard layout for longer ones.
 - Comments are kept as written.
 
 ## Values and types
@@ -211,7 +217,7 @@ fn greet(name: Text) {
 
 ### main
 
-A program starts at `main`, which has one of these two shapes:
+A program starts at `main`, which has one of these three shapes:
 
 ```agni
 fn main() {
@@ -222,6 +228,13 @@ fn main() {
 ```agni
 fn main() -> Int {
     return 3                     // the program's exit code, 0 to 255
+}
+```
+
+```agni
+async fn main() {
+    let text = await load()      // see "Waiting: async and await"
+    print(text)
 }
 ```
 
@@ -262,6 +275,43 @@ fn main() {
 - Methods and properties of .NET objects, creating .NET objects, and `pub` on a block are not
   available yet; `Math.Abs(-4)` is refused.
 
+## Waiting: `async` and `await`
+
+A function that may pause while it waits for something slow (a .NET method that finishes later,
+such as a timer) is written `async fn`. Every call of it is written with `await` in front, so a
+reader sees each place where the program can pause. Only an `async fn` can use `await`, so the
+caller is `async` too, up to `async fn main()`.
+
+```agni
+foreign "System.Threading.Tasks.Task" {
+    async fn Delay(milliseconds: Int) -> Result<Nothing, ForeignError>
+}
+
+async fn slow_double(n: Int) -> Result<Int, ForeignError> {
+    await Delay(10)?                     // wait 10 ms; a .NET failure is passed on
+    return Ok(n * 2)
+}
+
+async fn main() {
+    let answer = await slow_double(21)   // Ok(42)
+    print("{answer}")
+}
+```
+
+- `await` goes right in front of the call: `await load(path)`. A `?` after it applies to the
+  waited value: `let text = await read(path)?` passes a failure on, exactly as without `await`.
+- A call of an `async fn` without `await` is refused (`AGNI2700`), and so is `await` in a
+  function that is not `async` (`AGNI2701`) and `await` in front of anything that does not wait
+  (`AGNI2702`). Each `await` waits until its call is done before the next line runs; waiting for
+  several things at once is for `parallel` blocks, which are not available yet.
+- A record's own function may be `async fn`; call it with `await basket.total()`.
+- A .NET method that gives back a `Task` or `ValueTask` is bound with `async fn`, and one that
+  answers at once without it (`AGNI2703`). Its failure arrives at the `await`, as a `Result` or as
+  a stop, the same as for a method that answers at once.
+- `async fn main()` gives back nothing. A test cannot wait yet, and an `async fn` cannot have a
+  `mut` parameter or be a `mut fn` yet. .NET methods that also take a `CancellationToken`
+  (such as `System.IO.File.ReadAllTextAsync`) cannot be bound yet.
+
 ## Absent values and failures: `T?` and `Result`
 
 Agni has no `null` and no exceptions. A value that may be missing has type `T?`: it is `Some(x)`
@@ -273,7 +323,10 @@ used as a plain value; handle it first:
   function that gives back the same kind: `?` on a `T?` inside a function that gives back a `U?`,
   `?` on a `Result<T, E>` inside one that gives back a `Result<U, E>` with the same `E`. It never
   turns one into the other, and `main` and tests cannot use it.
-- `.unwrap()` takes the value out of a `T?`, and stops the program if it is absent.
+- `.unwrap()` takes the value out of a `T?` and stops the program if it is absent. On a
+  `Result` it takes the success value and, on a failure, stops with
+  `Agni stopped the program: unwrapped a failure: <the failure> at file:line:col` (exit 70).
+- `?` may stand on its own line when the success is not needed: `check(n)?`.
 
 ```agni
 fn find(name: Text) -> Int? {
@@ -307,7 +360,8 @@ fn main() {
 
 - A `Result` must not be left unused (`AGNI2402`); write `let _ = ` in front to ignore it on purpose.
 - Write `Some(5)`, never a bare `5`, where an `Int?` is wanted; `return 5` from an `Int?` function
-  is refused with a fix.
+  is refused with a safe fix to `return Some(5)`.
+- `parse(7).unwrap()` gives the `Int` of a `Result<Int, Text>`, or stops the program.
 - `None`, `Ok` and `Err` need a known type: `let x = None` is refused (`AGNI2405`); write
   `let x: Int? = None`. `Some(5)` alone is fine.
 - `Result` always has two types, and `Nothing` only as the first: `Result<Nothing, Text>`, whose
@@ -358,6 +412,28 @@ fn area(s: Shape) -> Float {
   fields are patterns too, as in `Square(_)`. Decimals cannot be patterns.
 - Fields and cases are separated by a line break or one comma. Many cases fit on one line;
   fields always go one per line.
+- Make a case with fields by naming them, as in `Number(number: 0)`; a case without fields is its
+  bare name, `Plus`. Patterns nest: `Some(Warm(by)) => ...`, `Err(_) => ...`.
+- `return` may be an arm: `Number(n) => return n`. A `match` whose arms all return may end a
+  function that gives back a value, with no `return` after it.
+
+```agni
+choice Token {
+    Number(number: Int)
+    Plus
+}
+
+fn value_of(t: Token) -> Int {
+    match t {
+        Number(n) => return n
+        Plus => return -1
+    }
+}
+
+fn main() {
+    print("{value_of(Number(number: 4))} {value_of(Plus)}")      // 4 -1
+}
+```
 - A record cannot hold itself in a field, directly or through other records: no value of it
   could ever be made.
 - Records or choices with type parameters are not available yet.
@@ -396,9 +472,18 @@ fn main() {
 
 - `mut` needs a value that can change: a `var`, a `mut` or `owned` parameter, or a field of one
   (`add_line(mut cart.order, 5)`, `mut cart.order.add_tip(5)`).
-- One call never changes the same value twice: `merge(mut a, mut a)` is refused.
+- One call never changes the same value twice: `merge(mut a, mut a)` is refused, and so is a change
+  inside another change of the same value (`f(mut p.a, g(mut p.a))`, `x += g(mut x)`,
+  `p.a = g(mut p)`); make the calls on separate lines.
+- `frozen r.c` freezes only that field: changing `r.c`, a field inside it, or the whole `r` is refused.
+- `frozen` that does nothing (on a `let`, on a written value like `frozen 5`, twice) is refused.
 - After `archive(owned order)`, using `order` is refused; giving a `var` a new value makes it usable again.
 - `mut fn` exists only inside a record and gives back nothing.
+- Inside a `mut fn`, another `mut fn` of the same record is called with `mut` in front: `mut add(n)`
+  (a bare `add(n)` is refused with a fix). A function that is not a `mut fn` cannot call it.
+- A `mut` parameter is changed through calls with `mut` too: `mut s.add(n)` where `s` is `mut s: Sum`.
+- `frozen x` ends every change to `x` for good, including giving it a new value (`AGNI2606`).
+  For a fresh value, declare a new `var`.
 
 ## Built-in functions
 
@@ -514,7 +599,7 @@ same program gives the same bytes on Windows, macOS and Linux.
 | `AGNI2111` | a record that holds itself in a field | remove the field |
 | `AGNI1109` | brackets, blocks or patterns nested inside each other more than about 100 levels (long sums and `else if` chains are fine) | move the inner part into a `let` or a helper function |
 | `AGNI1104` | `x++`, `x--`, `&&`, `\|\|` | `x += 1`, `x -= 1`, `and`, `or` |
-| `AGNI1102` | `result`, `value`, `old`, `true` or `false` used as a name | choose another name |
+| `AGNI1102` | `result`, `value`, `old`, `true` or `false` used as a name | choose another name, such as `outcome` or `amount` |
 | `AGNI2300` | a number written for a Byte is outside 0 to 255 | write a number from 0 to 255 |
 | `AGNI2400` | a value that may be absent (`T?`) used as a plain value | `match`, `?` or `.unwrap()` |
 | `AGNI2401` | a value that may be a failure (`Result`) used as a plain value | `match`, or `?` |
@@ -523,24 +608,32 @@ same program gives the same bytes on Windows, macOS and Linux.
 | `AGNI2404` | `?` on a value that is never absent and cannot fail | remove the `?` |
 | `AGNI2405` | `None`, `Ok` or `Err` where its type is not known | write the type: `let x: Int? = None` |
 | `AGNI2406` | `Result` without two types, or with a `Nothing` failure | `Result<Int, Text>` |
+| `AGNI2407` | a type absent twice, `Int??` | one `?`, or a choice saying why it is missing |
 | `AGNI2600` | `mut` missing at a call that changes a value | write `mut` in front of the value, or of the `mut fn` call |
 | `AGNI2601` | `owned` missing at a call that takes a value over | write `owned` in front of the value |
 | `AGNI2602` | `mut` or `owned` where the function does not ask for it | remove it, or write the one it asks for |
 | `AGNI2603` | `mut` in front of a value worked out on the spot | store it in a `var` first |
 | `AGNI2604` | a value used after it was handed over with `owned` | use it before, or pass it without `owned` |
-| `AGNI2605` | one call changes the same value twice | pass it once |
+| `AGNI2605` | one call changes the same value twice, or changes it inside another change | pass it once; separate lines |
 | `AGNI2606` | a value changed after `frozen` | change it before `frozen` |
 | `AGNI2607` | `mut fn` outside a record | mark the parameter `mut` instead |
+| `AGNI2608` | `frozen` with no effect | remove `frozen` |
+| `AGNI2700` | a call of an `async fn` without `await` | write `await` in front of the call |
+| `AGNI2701` | `await` in a function that is not `async` | write `async fn` |
+| `AGNI2702` | `await` in front of something that does not wait | remove `await` |
+| `AGNI2703` | a .NET binding whose `async` does not match the method | add or remove `async` |
 
 ## Not available yet
 
 These are designed and will come, but the compiler refuses them today. Do not write them:
 
-- `.unwrap()` on a `Result`; `T?` parameters in a `foreign` line; a `mut fn` that gives back a value
+- `T?` parameters in a `foreign` line; a `mut fn` that gives back a value
 - lists `[1, 2]`, maps, sets, `list[i]`, slices, `.length`, `.push`, `.get`, `.set`, `.contains`
 - `owned` in front of a field or of a `mut` parameter, generics `<T>`, `interface`,
   `type ... where`
-- `use` and modules (and so `pub`), .NET objects (methods on them, properties, creating them), `async`/`await`
+- `use` and modules (and so `pub`), .NET objects (methods on them, properties, creating them)
+- `await` inside a test, a `mut` parameter on an `async fn`, `async mut fn`, and binding .NET
+  methods that take a `CancellationToken`
 - promises: `requires`, `ensures`, `invariant`, `decreases`, `forall`, `exists`, `old`,
   `result`, `value`; and `lemma`, `calc`, `refines`
 - `keeper`, `parallel`, `with`, `yield`, functions passed as values
@@ -591,6 +684,7 @@ tests pass `agni test`, and all are in the standard layout.
 | `lookup.agni` | `T?`, `Result`, `match` on them, passing a failure on with `?`, `.unwrap()` |
 | `stopped.agni` | a failed `assert` stopping a program with exit code 70 |
 | `ownership.agni` | `mut` and `owned` parameters, a `mut fn`, `frozen`, and the markers at the call |
+| `waiting.agni` | `async fn`, `await`, an `async` .NET binding, and a failure passed on across an `await` |
 
 `grammar.ebnf` is the exact grammar of what the compiler accepts today. When this file and the
 grammar seem to differ, the grammar and `agni check` decide.

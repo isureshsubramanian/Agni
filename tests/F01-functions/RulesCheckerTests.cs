@@ -154,7 +154,7 @@ internal static class RulesCheckerTests
         Accepted(CheckText("fn main() {\n}\n"));
         Accepted(CheckText("fn main() -> Int {\n    return 0\n}\n"));
         Accepted(CheckText("fn helper() {\n}\n"));
-        Only(CheckText("async fn main() {\n}\n"), DiagnosticCodes.NotYetSupported);
+        Accepted(CheckText("async fn main() {\n}\n"));
     }
 
     [Test]

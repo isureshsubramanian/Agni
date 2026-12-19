@@ -267,11 +267,6 @@ internal sealed partial class FileChecker
     private void DeclareMember(DataTypeSymbol owner, SyntaxNode node, List<(SyntaxNode, BodyContext, IReadOnlyList<ParameterSymbol>)> bodies)
     {
         SyntaxToken? nameToken = TreeReader.NameToken(node);
-        if (TreeReader.FirstTokenOf(node, TokenKind.AsyncKeyword) is { } asyncKeyword)
-        {
-            ReportNotYetSupported(asyncKeyword.Span, "'async' functions are");
-        }
-
         if (node.ChildNode(SyntaxKind.GenericParameterList) is { } generics)
         {
             ReportNotYetSupported(generics.Span, "Generic functions are");
@@ -310,9 +305,11 @@ internal sealed partial class FileChecker
             ReportMutFunctionGivingValue(returnTypeNode, returnType);
         }
 
+        bool isAsync = CheckAsyncHeader(node, parameters, changesOwner);
         var function = new FunctionSymbol(name, parameters, returnType, TreeReader.Has(node, TokenKind.PubKeyword), node, nameToken?.Span ?? node.Span)
         {
             ChangesOwner = changesOwner,
+            IsAsync = isAsync,
         };
         _symbols[node] = function;
         if (name.Length > 0)
@@ -342,7 +339,7 @@ internal sealed partial class FileChecker
 
         if (TreeReader.Block(node) is { } body)
         {
-            bodies.Add((body, new BodyContext(name, returnType, IsTest: false, node, nameToken) { Owner = owner }, parameters));
+            bodies.Add((body, new BodyContext(name, returnType, IsTest: false, node, nameToken) { Owner = owner, IsAsync = isAsync }, parameters));
         }
     }
 
@@ -628,6 +625,10 @@ internal sealed partial class FileChecker
                 message += $" Did you mean '{closest[0]}'?";
                 fix = new SuggestedFix($"Use '{closest[0]}'", [new TextEdit(Location(nameToken.Span), closest[0])], isMachineSafe: NameDistance.Between(name, closest[0]) <= 1);
             }
+            else if (record.Fields.Count == 0)
+            {
+                message += $" '{record.Name}' has no fields that can be read.";
+            }
             else
             {
                 message += $" Its fields are {FieldList(record)}.";
@@ -720,6 +721,7 @@ internal sealed partial class FileChecker
         }
 
         CheckMutMemberCall(call, member.Function);
+        CheckAwaitedCall(call, member.Function);
 
         CheckArguments(call, member.Function, arguments, argumentList);
         return member.Function.ReturnType;

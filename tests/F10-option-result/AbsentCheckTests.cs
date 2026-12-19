@@ -173,10 +173,22 @@ internal static class AbsentCheckTests
     }
 
     [Test]
-    private static async Task Unwrap_on_a_result_is_not_yet_supported(CancellationToken cancellationToken)
+    private static async Task Unwrap_on_a_result_is_allowed(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        _ = RejectedWith(Parse + "fn main() {\n    print(\"{parse(\"1\").unwrap()}\")\n}\n", DiagnosticCodes.NotYetSupported);
+        Accepted(CheckText(Parse + "fn main() {\n    print(\"{parse(\"1\").unwrap()}\")\n}\n"));
+    }
+
+    [Test]
+    private static async Task A_plain_return_in_an_absent_function_gets_a_safe_some_fix(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        CheckedFile file = CheckText("fn pick() -> Int? {\n    return 5\n}\n\nfn main() {\n    print(\"{pick()}\")\n}\n");
+        Diagnostic error = Only(file, DiagnosticCodes.TypeMismatch);
+        Check.True(error.Fixes.Single().IsMachineSafe, "wrapping in Some is safe");
+        string fixedText = ApplySafeFixes(file);
+        Check.Contains("return Some(5)", fixedText);
+        Accepted(CheckText(fixedText));
     }
 
     [Test]

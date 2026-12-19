@@ -19,7 +19,10 @@ public sealed record CoreFunction(
     IReadOnlyList<CoreLocal> Locals,
     IReadOnlyList<CoreStatement> Body,
     TextSpan Span,
-    TextSpan NameSpan);
+    TextSpan NameSpan)
+{
+    public bool IsAsync { get; init; }
+}
 
 public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> Functions, IReadOnlyList<CoreFunction> Tests)
 {

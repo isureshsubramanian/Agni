@@ -1,0 +1,80 @@
+using System.Reflection.Metadata;
+using Agni.Core;
+
+namespace Agni.Emit;
+
+internal static class AsyncCode
+{
+    private const string TaskName = "System.Threading.Tasks.Task";
+    private const string ValueTaskName = "System.Threading.Tasks.ValueTask";
+    private const string HelpersName = "System.Runtime.CompilerServices.AsyncHelpers";
+
+    public static MethodWriter DefineFunction(ClassWriter type, ReferenceCatalog catalog, CoreFunction function, NamedParameter[] parameters) =>
+        function.IsAsync
+            ? type.DefineAsyncMethod(function.Name, TaskOf(catalog, CodeGenerator.ClrTypeOf(function.ReturnType)), parameters)
+            : type.DefineMethod(function.Name, CodeGenerator.ClrTypeOf(function.ReturnType), parameters);
+
+    public static ClrType TaskOf(ReferenceCatalog catalog, ClrType result) => WaitTypeOf(catalog, CoreWait.Task, result);
+
+    public static ClrType WaitTypeOf(ReferenceCatalog catalog, CoreWait wait, ClrType result)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(result);
+        string name = wait == CoreWait.ValueTask ? ValueTaskName : TaskName;
+        Outcome<ClrType> type = result.IsVoid ? catalog.FindType(name) : catalog.FindGenericType(name, [result]);
+        return type.Succeeded ? type.Value : throw new InvalidOperationException(string.Join(" ", type.Problems));
+    }
+
+    public static void WriteWait(MethodWriter method, ReferenceCatalog catalog, CoreWait wait, ClrType result)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        ClrType started = WaitTypeOf(catalog, wait, result);
+        if (wait == CoreWait.ValueTask)
+        {
+            LocalSlot slot = method.DeclareLocal(started, null);
+            method.StoreLocal(slot);
+            method.LoadLocalAddress(slot);
+            method.Call(Find(catalog, started, "AsTask", []));
+            started = TaskOf(catalog, result);
+        }
+
+        ClrType task = TaskOf(catalog, ClrType.Void);
+        if (result.IsVoid)
+        {
+            method.Call(Find(catalog, Helpers(catalog), "Await", [task]));
+            return;
+        }
+
+        method.Emit(ILOpCode.Dup);
+        method.Call(Find(catalog, Helpers(catalog), "Await", [task]));
+        method.Call(Find(catalog, started, "get_Result", []));
+    }
+
+    public static void WriteEntry(ClassWriter type, ReferenceCatalog catalog, CodeGenLibrary library, MethodWriter main, ProgramWriter writer)
+    {
+        Outcome<ClrType> program = catalog.FindType("Agni.Runtime.AsyncProgram");
+        if (!program.Succeeded)
+        {
+            throw new InvalidOperationException(string.Join(" ", program.Problems));
+        }
+
+        MethodWriter entry = type.DefineMethod("Main", ClrType.Void, []);
+        entry.Call(library.UseUtf8);
+        entry.Call(main);
+        entry.Call(Find(catalog, program.Value, "Wait", [TaskOf(catalog, ClrType.Void)]));
+        entry.Return();
+        writer.SetEntryPoint(entry);
+    }
+
+    private static ClrType Helpers(ReferenceCatalog catalog)
+    {
+        Outcome<ClrType> helpers = catalog.FindType(HelpersName);
+        return helpers.Succeeded ? helpers.Value : throw new InvalidOperationException(string.Join(" ", helpers.Problems));
+    }
+
+    private static MethodTarget Find(ReferenceCatalog catalog, ClrType owner, string name, IReadOnlyList<ClrType> parameters)
+    {
+        Outcome<MethodTarget> method = catalog.FindMethod(owner, name, parameters);
+        return method.Succeeded ? method.Value : throw new InvalidOperationException(string.Join(" ", method.Problems));
+    }
+}

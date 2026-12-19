@@ -78,7 +78,7 @@ public static class ForeignTypes
             && member.IsStatic
             && member.GenericParameters.IsEmpty
             && member.Parameters.All(p => p.Passing == ParameterPassing.Value && p.Type is PrimitiveType { Code: not PrimitiveTypeCode.Void } t && FromPrimitive(t.Code) is not null)
-            && Of(member.ReturnType).HasAgniType;
+            && Of(ForeignWaits.Result(member.ReturnType)).HasAgniType;
     }
 }
 

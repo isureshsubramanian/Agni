@@ -23,4 +23,6 @@ public enum StopKind
     ForeignGaveAbsent = 9,
 
     ForeignNumberTooBig = 10,
+
+    UnwrappedFailure = 11,
 }

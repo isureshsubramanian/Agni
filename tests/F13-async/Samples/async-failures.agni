@@ -1,0 +1,64 @@
+// Failures and absent values travel across an await with '?'.
+
+choice Problem {
+    Missing(name: Text)
+    TooBig(cents: Int)
+}
+
+async fn price(name: Text) -> Result<Int, Problem> {
+    if name == "tea" {
+        return Ok(250)
+    }
+
+    if name == "cake" {
+        return Ok(900)
+    }
+
+    return Err(Missing(name: name))
+}
+
+async fn checked(name: Text) -> Result<Int, Problem> {
+    let cents = await price(name)?
+    if cents > 500 {
+        return Err(TooBig(cents: cents))
+    }
+
+    return Ok(cents)
+}
+
+async fn pair(first: Text, second: Text) -> Result<Int, Problem> {
+    let a = await checked(first)?
+    print("first ok: {a}")
+    let b = await checked(second)?
+    return Ok(a + b)
+}
+
+async fn find(name: Text) -> Int? {
+    if name == "tea" {
+        return Some(3)
+    }
+
+    return None
+}
+
+async fn twice(name: Text) -> Int? {
+    let n = await find(name)?
+    return Some(n * 2)
+}
+
+fn describe(answer: Result<Int, Problem>) -> Text {
+    return match answer {
+        Ok(cents) => "total {cents}"
+        Err(Missing(name)) => "no price for {name}"
+        Err(TooBig(cents)) => "too big: {cents}"
+    }
+}
+
+async fn main() {
+    print(describe(await pair("tea", "tea")))
+    print(describe(await pair("tea", "milk")))
+    print(describe(await pair("cake", "tea")))
+    print("{await twice("tea")} {await twice("milk")}")
+    let answer = await price("bread")
+    print("{answer}")
+}

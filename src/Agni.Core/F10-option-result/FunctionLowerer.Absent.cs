@@ -41,6 +41,22 @@ internal sealed partial class FunctionLowerer
         return new CoreGetField(held, BuiltInTypes.Some, 0, TypeOf(call), call.Span);
     }
 
+    private CoreExpression LowerUnwrapResult(SyntaxNode call, FieldAccessSyntax access, List<CoreStatement> into)
+    {
+        AgniType type = _file.TypeOf(access.Target);
+        CoreRead held = Hold(LowerValue(access.Target, into), access.Target.Span, into);
+        TextSpan at = access.Name.Span;
+        var failure = new CoreGetField(held, BuiltInTypes.Err, 0, CoreLowering.TypeOf(type.Failure!), at);
+        into.Add(new CoreIf(
+            new CoreIsCase(held, BuiltInTypes.Ok, at),
+            [],
+            [new CoreCheck(CoreCheckKind.Failed, AsText(failure, at), string.Empty, at)],
+            at));
+        return type.Element!.Kind == TypeKind.Nothing
+            ? CallAlreadyDone
+            : new CoreGetField(held, BuiltInTypes.Ok, 0, TypeOf(call), call.Span);
+    }
+
     private CoreRead Hold(CoreExpression value, TextSpan span, List<CoreStatement> into)
     {
         if (value is CoreRead { Local.IsChangeable: false } stable)

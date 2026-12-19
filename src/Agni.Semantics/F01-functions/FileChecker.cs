@@ -110,11 +110,6 @@ internal sealed partial class FileChecker
     private void DeclareFunction(SyntaxNode node, List<(SyntaxNode, BodyContext, IReadOnlyList<ParameterSymbol>)> bodies)
     {
         SyntaxToken? nameToken = TreeReader.NameToken(node);
-        if (TreeReader.FirstTokenOf(node, TokenKind.AsyncKeyword) is { } asyncKeyword)
-        {
-            ReportNotYetSupported(asyncKeyword.Span, "'async' functions are");
-        }
-
         if (TreeReader.FirstTokenOf(node, TokenKind.MutKeyword) is { } mutKeyword)
         {
             ReportMutFunctionOutsideRecord(mutKeyword);
@@ -153,9 +148,11 @@ internal sealed partial class FileChecker
             CheckNameStyle(nameToken, "a function", _tree.Root, 0, safeToRename: !isPublic);
         }
 
+        bool isAsync = CheckAsyncHeader(node, parameters, changesOwner: false);
         if (string.Equals(name, MainName, StringComparison.Ordinal))
         {
             CheckMainShape(parameters, parameterList, returnType, returnTypeNode);
+            CheckAsyncMainShape(isAsync, returnType, returnTypeNode);
         }
 
         var function = new FunctionSymbol(
@@ -164,7 +161,10 @@ internal sealed partial class FileChecker
             returnType,
             isPublic,
             node,
-            nameToken?.Span ?? node.Span);
+            nameToken?.Span ?? node.Span)
+        {
+            IsAsync = isAsync,
+        };
         _symbols[node] = function;
         bool headerBroken = IsHeaderBroken(node, parameterList, returnTypeNode);
         if (headerBroken)
@@ -196,7 +196,7 @@ internal sealed partial class FileChecker
 
         if (TreeReader.Block(node) is { } body)
         {
-            bodies.Add((body, new BodyContext(function.Name, headerBroken ? AgniType.Error : returnType, IsTest: false, node, nameToken) { HeaderBroken = headerBroken }, parameters));
+            bodies.Add((body, new BodyContext(function.Name, headerBroken ? AgniType.Error : returnType, IsTest: false, node, nameToken) { HeaderBroken = headerBroken, IsAsync = isAsync }, parameters));
         }
     }
 
@@ -423,5 +423,7 @@ internal sealed partial class FileChecker
         public DataTypeSymbol? Owner { get; init; }
 
         public bool HeaderBroken { get; init; }
+
+        public bool IsAsync { get; init; }
     }
 }

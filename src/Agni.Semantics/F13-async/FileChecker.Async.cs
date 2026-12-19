@@ -1,0 +1,190 @@
+using Agni.Diagnostics;
+using Agni.Metadata.Foreign;
+using Agni.Syntax;
+
+namespace Agni.Semantics;
+
+internal sealed partial class FileChecker
+{
+    private readonly HashSet<SyntaxNode> _awaitedCalls = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<SyntaxNode> _asyncFixOffered = new(ReferenceEqualityComparer.Instance);
+
+    private static SyntaxNode WithoutAwait(SyntaxNode expression) =>
+        expression.Kind == SyntaxKind.UnaryExpression && expression.ChildTokens().FirstOrDefault()?.Kind == TokenKind.AwaitKeyword
+            && TreeReader.FirstExpression(expression) is { } awaited
+            ? TreeReader.Unwrap(awaited)
+            : expression;
+
+    private bool CheckAsyncHeader(SyntaxNode node, IReadOnlyList<ParameterSymbol> parameters, bool changesOwner)
+    {
+        if (TreeReader.FirstTokenOf(node, TokenKind.AsyncKeyword) is not { } asyncKeyword)
+        {
+            return false;
+        }
+
+        if (changesOwner)
+        {
+            ReportNotYetSupported(asyncKeyword.Span, "An 'async mut fn', a record function that both waits and changes the record, is");
+            return true;
+        }
+
+        foreach (ParameterSymbol parameter in parameters)
+        {
+            if (parameter.Marker == ParameterMarker.Mut && parameter.Declaration is { } declaration
+                && TreeReader.FirstTokenOf(declaration, TokenKind.MutKeyword) is { } mutKeyword)
+            {
+                ReportNotYetSupported(mutKeyword.Span, "A 'mut' parameter on an 'async' function is");
+                break;
+            }
+        }
+
+        return true;
+    }
+
+    private void CheckAsyncMainShape(bool isAsync, AgniType returnType, SyntaxNode? returnTypeNode)
+    {
+        if (!isAsync || returnTypeNode is null || _broken.Contains(returnTypeNode) || returnType.Kind != TypeKind.IntType)
+        {
+            return;
+        }
+
+        Report(
+            DiagnosticCodes.MainShape,
+            returnTypeNode.Span,
+            "'main' is written 'fn main()', 'fn main() -> Int' or 'async fn main()'; an 'async fn main()' gives back nothing.");
+    }
+
+    private AgniType CheckAwait(SyntaxNode expression, SyntaxToken op, SyntaxNode operand)
+    {
+        SyntaxNode target = TreeReader.Unwrap(operand);
+        if (target.Kind == SyntaxKind.CallExpression)
+        {
+            _awaitedCalls.Add(target);
+        }
+
+        int reported = _diagnostics.Count;
+        AgniType type = CheckValueOrNothing(operand);
+        if (type.IsError && _diagnostics.Count > reported)
+        {
+            return AgniType.Error;
+        }
+
+        if (target.Kind != SyntaxKind.CallExpression || !_symbols.TryGetValue(target, out Symbol? called) || called is not FunctionSymbol { IsAsync: true })
+        {
+            if (type.IsError)
+            {
+                return AgniType.Error;
+            }
+
+            string what = target.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(target, out Symbol? plain)
+                ? $"'{plain.Name}' is not 'async': it gives back its answer at once, so there is nothing to wait for."
+                : "'await' waits only for a call of an 'async' function; this value is ready at once.";
+            var removal = TextSpan.FromBounds(op.Span.Start, operand.Span.Start);
+            Report(
+                DiagnosticCodes.NothingToAwait,
+                op.Span,
+                what + " Remove 'await'.",
+                fixes: [new SuggestedFix("Remove 'await'", [new TextEdit(Location(removal), string.Empty)], isMachineSafe: true)]);
+            return type;
+        }
+
+        if (_body is { IsTest: true })
+        {
+            ReportNotYetSupported(op.Span, "Waiting with 'await' inside a test is");
+            return type;
+        }
+
+        if (_body is { IsAsync: false } context)
+        {
+            SuggestedFix? fix = MakeAsyncEdit(context) is { } edit
+                ? new SuggestedFix($"Mark '{context.Name}' as 'async'", [edit], isMachineSafe: false)
+                : null;
+            Report(
+                DiagnosticCodes.AwaitOutsideAsync,
+                op.Span,
+                $"'await' can only be used inside an 'async' function, and '{context.Name}' is not 'async'. Write 'async fn {context.Name}'; its callers then need 'await' too.",
+                fixes: fix is null ? null : [fix]);
+        }
+
+        return type;
+    }
+
+    private bool CheckAwaitedCall(SyntaxNode call, FunctionSymbol function)
+    {
+        if (!function.IsAsync || _awaitedCalls.Contains(call))
+        {
+            return true;
+        }
+
+        if (_body is { IsTest: true })
+        {
+            ReportNotYetSupported(call.Span, $"Calling the 'async' function '{function.Name}' inside a test is");
+            return false;
+        }
+
+        var insert = new TextEdit(Location(new TextSpan(call.Span.Start, 0)), "await ");
+        string kind = function.Foreign is null ? "an 'async' function" : "an 'async' binding to .NET";
+        SuggestedFix fix;
+        string message;
+        if (_body is { IsAsync: false } context)
+        {
+            TextEdit? makeAsync = MakeAsyncEdit(context);
+            fix = new SuggestedFix(
+                makeAsync is null ? "Write 'await' in front of the call" : $"Write 'await' and mark '{context.Name}' as 'async'",
+                makeAsync is null ? [insert] : [makeAsync, insert],
+                isMachineSafe: false);
+            message = $"'{function.Name}' is {kind}, so its call is written 'await {function.Name}(...)'. Only an 'async' function can wait, so '{context.Name}' must become 'async fn {context.Name}' too.";
+        }
+        else
+        {
+            fix = new SuggestedFix("Write 'await' in front of the call", [insert], isMachineSafe: true);
+            message = $"'{function.Name}' is {kind}: it may pause while it waits, so its call says so: 'await {function.Name}(...)'.";
+        }
+
+        Report(DiagnosticCodes.AwaitMissing, call.Span, message, [Related(function.NameSpan, "the 'async' function is declared here")], [fix]);
+        return true;
+    }
+
+    private TextEdit? MakeAsyncEdit(BodyContext context)
+    {
+        if (context.IsTest || !_asyncFixOffered.Add(context.Declaration))
+        {
+            return null;
+        }
+
+        SyntaxToken? first = TreeReader.FirstTokenOf(context.Declaration, TokenKind.MutKeyword, TokenKind.FnKeyword);
+        return first is null || first.IsMissing || first.Kind == TokenKind.MutKeyword
+            ? null
+            : new TextEdit(Location(new TextSpan(first.Span.Start, 0)), "async ");
+    }
+
+    private static string FnWords(ForeignMember member) =>
+        ForeignWaits.Of(member.ReturnType) == ForeignWait.None ? "fn " : "async fn ";
+
+    private void ReportAsyncMismatch(SyntaxNode header, ForeignMember member, ForeignWait wait, SyntaxToken nameToken)
+    {
+        string method = $"{member.DeclaringType.FullNameWithoutArity}.{member.Name}";
+        string name = TextOf(nameToken);
+        if (wait != ForeignWait.None)
+        {
+            SyntaxToken? fn = TreeReader.FirstTokenOf(header, TokenKind.FnKeyword);
+            Report(
+                DiagnosticCodes.ForeignAsyncMismatch,
+                nameToken.Span,
+                $"'{method}' gives back {member.ReturnType.Describe()}: it finishes later, so the binding is written 'async fn {name}', and each call is written 'await {name}(...)'.",
+                fixes: fn is null || fn.IsMissing
+                    ? null
+                    : [new SuggestedFix("Write 'async fn'", [new TextEdit(Location(new TextSpan(fn.Span.Start, 0)), "async ")], isMachineSafe: false)]);
+            return;
+        }
+
+        SyntaxToken asyncKeyword = TreeReader.FirstTokenOf(header, TokenKind.AsyncKeyword)!;
+        SyntaxToken? next = header.ChildTokens().SkipWhile(t => t != asyncKeyword).Skip(1).FirstOrDefault();
+        TextSpan removal = next is null ? asyncKeyword.Span : TextSpan.FromBounds(asyncKeyword.Span.Start, next.Span.Start);
+        Report(
+            DiagnosticCodes.ForeignAsyncMismatch,
+            asyncKeyword.Span,
+            $"'{method}' gives back its answer at once ({member.ReturnType.Describe()}), so there is nothing to wait for: the binding is written 'fn {name}', without 'async'.",
+            fixes: [new SuggestedFix("Remove 'async'", [new TextEdit(Location(removal), string.Empty)], isMachineSafe: false)]);
+    }
+}

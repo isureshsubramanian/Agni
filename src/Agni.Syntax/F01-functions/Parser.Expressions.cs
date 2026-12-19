@@ -356,6 +356,8 @@ public sealed partial class Parser
                 return new SyntaxNode(SyntaxKind.LiteralExpression, [Take()]);
             case TokenKind.TextStart:
                 return ParseText();
+            case TokenKind.ResultKeyword or TokenKind.ValueKeyword when _reservedDeclared.Contains(TextOf(Current)):
+                return new SyntaxNode(SyntaxKind.SkippedTokens, [Take()]);
             case TokenKind.Name:
             case TokenKind.TypeName:
             case TokenKind.ResultKeyword:

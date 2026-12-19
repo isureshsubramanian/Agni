@@ -1,0 +1,33 @@
+// An async fn may pause while it waits; every call of it is written with await.
+// A .NET method that finishes later (it gives back a Task) is bound with async fn too.
+foreign "System.Threading.Tasks.Task" {
+    async fn Delay(milliseconds: Int) -> Result<Nothing, ForeignError>
+}
+
+async fn fetch_price(name: Text) -> Result<Int, Text> {
+    match await Delay(10) {
+        Ok() => print("looked up {name}")
+        Err(problem) => return Err("could not wait: {problem}")
+    }
+    if name == "tea" {
+        return Ok(250)
+    }
+    return Err("no price for {name}")
+}
+
+async fn total(first: Text, second: Text) -> Result<Int, Text> {
+    let a = await fetch_price(first)?
+    let b = await fetch_price(second)?
+    return Ok(a + b)
+}
+
+async fn main() {
+    match await total("tea", "tea") {
+        Ok(cents) => print("total {cents}")
+        Err(why) => print(why)
+    }
+    match await total("tea", "milk") {
+        Ok(cents) => print("total {cents}")
+        Err(why) => print(why)
+    }
+}

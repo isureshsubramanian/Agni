@@ -151,6 +151,11 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        foreach (SyntaxNode argument in arguments)
+        {
+            RejectFieldMarker(new ArgumentSyntax(argument));
+        }
+
         return name == BuiltInTypes.Some
             ? CheckSome(call, callee, arguments, argumentList, expected)
             : CheckOkOrErr(call, callee, name, arguments, argumentList, expected);
@@ -354,14 +359,7 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
-        if (type.Kind == TypeKind.Result)
-        {
-            ReportNotYetSupported(nameToken.Span, "'.unwrap()' on a Result (the message it stops the program with is not decided yet) is");
-            CheckArgumentsQuietly(arguments);
-            return AgniType.Error;
-        }
-
-        if (type.Kind != TypeKind.Option)
+        if (type.Kind != TypeKind.Option && type.Kind != TypeKind.Result)
         {
             if (type.Kind == TypeKind.Record && type.Data?.FindMember("unwrap") is not null)
             {

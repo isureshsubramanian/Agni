@@ -1,0 +1,21 @@
+// A .NET method that finishes later is bound with 'async fn' and waited for with 'await'.
+
+foreign "System.Threading.Tasks.Task" {
+    async fn Delay(milliseconds: Int) -> Result<Nothing, ForeignError>
+}
+
+async fn pause(milliseconds: Int) -> Result<Nothing, ForeignError> {
+    await Delay(milliseconds)?
+    print("waited {milliseconds} ms")
+    return Ok()
+}
+
+async fn main() {
+    let first = await pause(20)
+    print("{first}")
+    let second = await pause(-5)
+    match second {
+        Ok() => print("never")
+        Err(why) => print("could not wait: {why}")
+    }
+}

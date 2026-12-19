@@ -295,6 +295,11 @@ public sealed partial class Parser
             ? $"'{text}' is one of Agni's built-in names (true, false, result, old, value), so it cannot name {what}. Choose another name that says what it holds."
             : $"'{text}' is a reserved word in Agni, so it cannot name {what}. Choose another name.";
         Report(DiagnosticCodes.MissingToken, new TextSpan(position, 0), message);
+        if (TokenFacts.IsBuiltInName(word.Kind))
+        {
+            _reservedDeclared.Add(text);
+        }
+
         children.Add(new SyntaxNode(SyntaxKind.SkippedTokens, [word]));
         children.Add(SyntaxToken.Missing(TokenKind.Name, word.Span.End));
         return true;
@@ -341,7 +346,7 @@ public sealed partial class Parser
         if (Kind is TokenKind.Equal or TokenKind.PlusEqual or TokenKind.MinusEqual or TokenKind.StarEqual
             or TokenKind.SlashEqual or TokenKind.PercentEqual)
         {
-            if (!IsPlace(target))
+            if (!IsPlace(target) && target is not SyntaxNode { Kind: SyntaxKind.SkippedTokens })
             {
                 Report(
                     DiagnosticCodes.CannotAssign,

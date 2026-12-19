@@ -285,7 +285,7 @@ internal sealed partial class FileChecker
             return;
         }
 
-        SyntaxNode inner = TreeReader.Unwrap(expression);
+        SyntaxNode inner = WithoutAwait(TreeReader.Unwrap(expression));
         string message = inner.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(inner, out Symbol? called)
             ? $"The result of '{called.Name}' ({type}) is not used. Store it with 'let', pass it on, or call a function that gives back Nothing."
             : $"This line computes a value ({type}) and then throws it away.";

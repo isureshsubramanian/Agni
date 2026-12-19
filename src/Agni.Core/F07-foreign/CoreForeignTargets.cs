@@ -65,6 +65,9 @@ public static class CoreForeignTargets
             case CoreCall call:
                 All(call.Arguments, found, seen);
                 break;
+            case CoreAwait awaited:
+                Expression(awaited.Call, found, seen);
+                break;
             case CorePrimitive primitive:
                 All(primitive.Arguments, found, seen);
                 break;

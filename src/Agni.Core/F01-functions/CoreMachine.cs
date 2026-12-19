@@ -114,6 +114,11 @@ internal sealed partial class CoreMachine
 
                 return new Flow(jump.Kind == CoreJumpKind.Break ? FlowKind.Break : FlowKind.Continue, jump.Loop ?? -1);
             case CoreCheck check:
+                if (check.Kind == CoreCheckKind.Failed)
+                {
+                    throw Stop(StopKind.UnwrappedFailure, check.Span, (string)Evaluate(check.Condition, frame)!);
+                }
+
                 if (!(bool)Evaluate(check.Condition, frame)!)
                 {
                     throw check.Kind == CoreCheckKind.Present
@@ -182,8 +187,10 @@ internal sealed partial class CoreMachine
                 return Invoke(function, EvaluateAll(call.Arguments, frame));
             case CorePrimitive primitive:
                 return Apply(primitive, EvaluateAll(primitive.Arguments, frame));
+            case CoreAwait awaited:
+                return Evaluate(awaited.Call, frame);
             case CoreForeignCall foreign:
-                ForeignOutcome outcome = ForeignInvoker.Invoke(foreign, EvaluateAll(foreign.Arguments, frame), _program, _output);
+                ForeignOutcome outcome = ForeignInvoker.Invoke(foreign, EvaluateAll(foreign.Arguments, frame), _program, _output, _cancellationToken);
                 return outcome.StopMessage is null ? outcome.Value : throw new StopSignal(outcome.StopMessage);
             case CoreConstruct or CoreIsCase or CoreGetField:
                 return EvaluateData(expression, frame);

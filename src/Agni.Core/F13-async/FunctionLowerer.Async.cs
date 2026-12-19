@@ -1,0 +1,26 @@
+using Agni.Syntax;
+
+namespace Agni.Core;
+
+internal sealed partial class FunctionLowerer
+{
+    private CoreExpression LowerAwait(SyntaxNode expression, SyntaxNode operand, List<CoreStatement> into)
+    {
+        CoreExpression call = Compute(operand, into);
+        if (call is not (CoreCall or CoreForeignCall))
+        {
+            throw Unexpected(expression, "waits for something that is not a call of an async function");
+        }
+
+        var awaited = new CoreAwait(call, expression.Span);
+        if (call.Type == CoreType.Nothing)
+        {
+            into.Add(new CoreDo(awaited, expression.Span));
+            return CallAlreadyDone;
+        }
+
+        CoreLocal result = Temporary(call.Type, expression.Span);
+        into.Add(Set(result, awaited, expression.Span));
+        return new CoreRead(result, expression.Span);
+    }
+}

@@ -75,6 +75,10 @@ public static class CheckedProgram
         }
     }
 
+    [DoesNotReturn]
+    public static void Failed(string failure, SourceLocation location) =>
+        ProgramStop.Stop(StopKind.UnwrappedFailure, location, failure);
+
     public static int ExitCode(long value, string function, SourceLocation location)
     {
         if (!IsExitCode(value))

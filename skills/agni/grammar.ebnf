@@ -3,7 +3,7 @@
    Agni today has functions, tests, foreign bindings to stand-alone .NET methods, the types Int, Float, Bool, Text and Byte,
    let / var, if / else, while, for over a range, assert and print, and (from Milestone 2) records, choices and match,
    and changing data safely with mut, owned and frozen, and absent values and failures as values:
-   T?, Some / None, Result<T, E>, Ok / Err, ? and .unwrap().
+   T?, Some / None, Result<T, E>, Ok / Err, ? and .unwrap(), and waiting with async and await.
    Everything else in the language is designed but not built yet; see the list at the end.
 
    How to read this file
@@ -59,7 +59,11 @@
      a mut argument, and the value before the dot of a mut call, is a var, a mut or owned parameter, or a
      field of one; a mut call ("mut" postfix) calls a record's mut fn, and a mut fn is always called that way;
      one call never changes the same value twice; a value handed over with owned is not used again, unless a
-     var is first given a new value; a value made frozen with frozen is not changed again.
+     var is first given a new value; a value made frozen with frozen is not changed again;
+     every call of an async fn or an async binding has await right in front of it, await is written
+     only there and only inside an async fn (not in a test), an async fn has no mut parameter and is
+     not a mut fn, async fn main() gives back nothing, and a binding is async exactly when its .NET
+     method gives back a Task or a ValueTask.
      The layout (spaces, blank lines, indentation) is fixed by "agni fmt", not by this grammar. *)
 
 
@@ -133,7 +137,7 @@ GOES_ON_BEFORE = "else" | "{" | "." | "requires" | "ensures" | "invariant" | "de
 file          = { item NL } ;
 item          = function | test | foreign | record | choice ;
 
-function      = [ "pub" ] "fn" NAME "(" [ parameters ] ")" [ "->" type ] block ;
+function      = [ "pub" ] [ "async" ] "fn" NAME "(" [ parameters ] ")" [ "->" type ] block ;
 parameters    = parameter { "," parameter } [ "," ] ;
 parameter     = [ "mut" | "owned" ] NAME ":" type ;
 type          = ( "Result" "<" type "," type ">" | TYPENAME ) [ "?" ] ;
@@ -144,7 +148,7 @@ test          = "test" TEXT block ;
    Each line names one method with its .NET spelling (capitals included) and its Agni types; it
    is then called by that bare name. The checker compares the line with the real .NET method. *)
 foreign       = "foreign" TEXT "{" [ binding { NL binding } [ NL ] ] "}" ;
-binding       = "fn" TYPENAME "(" [ parameters ] ")" [ "->" type ] ;
+binding       = [ "async" ] "fn" TYPENAME "(" [ parameters ] ")" [ "->" type ] ;
 
 (* record Line { name: Text  cents: Int } bundles named fields; its own functions read the fields
    by their bare names. choice Shape { Circle(radius: Float), Square(side: Float) } is exactly one of
@@ -190,8 +194,13 @@ bit_and       = shift { "&" shift } ;
 shift         = sum { ( "<<" | ">>" ) sum } ;
 sum           = product { ( "+" | "-" ) product } ;
 product       = unary { ( "*" | "/" | "%" ) unary } ;
-unary         = ( "-" | "~" | "frozen" ) unary | postfix ;
-postfix       = primary { "." NAME [ "(" [ arguments ] ")" ] | "?" } ;
+unary         = ( "-" | "~" | "frozen" ) unary | awaited | postfix ;
+postfix       = primary { access | "?" } ;
+access        = "." NAME [ "(" [ arguments ] ")" ] ;
+
+(* await waits for the call right after it; a ? after the call applies to the waited value:
+   await read(path)? is (await read(path))? . *)
+awaited       = "await" primary { access } { "?" { access } } ;
 primary       = INT | FLOAT | TEXT | "true" | "false" | call | NAME | TYPENAME | "(" expr ")" | if | match ;
 
 call          = ( NAME | TYPENAME ) "(" [ arguments ] ")" ;
@@ -213,6 +222,6 @@ pattern       = "_" | NAME | [ "-" ] INT | TEXT | "true" | "false"
      .unwrap() on a Result, ? on a parameter of a foreign line, a mut fn that gives back a value, generic records or choices,
      lists [1, 2], maps ["a": 1], List, Map, Set, indexing a[i], slices a[1..3],
      owned in front of a field or a mut parameter, generics <T>, interface, type ... where,
-     use and modules, methods and properties of .NET objects, creating .NET objects, async / await, requires / ensures / invariant / decreases,
+     use and modules, methods and properties of .NET objects, creating .NET objects, await in a test, requires / ensures / invariant / decreases,
      forall / exists, old, result, value, lemma, calc, refines, keeper, parallel, with, yield,
      functions as values. *)

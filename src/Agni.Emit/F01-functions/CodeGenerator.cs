@@ -30,9 +30,10 @@ public static class CodeGenerator
         {
             problems.Add("The program has no 'fn main()', so there is nowhere for it to start.");
         }
-        else if (main.Parameters.Count != 0 || main.ReturnType.Kind is not (CoreTypeKind.Nothing or CoreTypeKind.IntType))
+        else if (main.Parameters.Count != 0 || main.ReturnType.Kind is not (CoreTypeKind.Nothing or CoreTypeKind.IntType)
+            || (main.IsAsync && main.ReturnType.Kind != CoreTypeKind.Nothing))
         {
-            problems.Add("'main' must be written 'fn main()' or 'fn main() -> Int' (D-130).");
+            problems.Add("'main' must be written 'fn main()', 'fn main() -> Int' or 'async fn main()' (D-130).");
         }
 
         return problems;
@@ -62,7 +63,7 @@ public static class CodeGenerator
         foreach (CoreFunction function in program.Functions)
         {
             NamedParameter[] parameters = [.. function.Parameters.Select(static p => new NamedParameter(p.Name, CodeGenBody.ParameterType(p)))];
-            methods.Add(function.Name, type.DefineMethod(function.Name, ClrTypeOf(function.ReturnType), parameters));
+            methods.Add(function.Name, AsyncCode.DefineFunction(type, catalog, function, parameters));
         }
 
         Outcome<IReadOnlyDictionary<string, MethodWriter>> wrappers = ForeignWrappers.Define(program, catalog, library.Value, type, data);
@@ -71,14 +72,18 @@ public static class CodeGenerator
             return Outcome.Failed<ProgramWriter>(string.Join(" ", wrappers.Problems));
         }
 
-        var context = new CodeGenContext(program, document, library.Value, methods) { ForeignWrappers = wrappers.Value, Data = data };
+        var context = new CodeGenContext(program, document, library.Value, methods) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog };
         foreach (CoreFunction function in program.Functions)
         {
             new CodeGenBody(context, function, methods[function.Name]).Write();
         }
 
         CoreFunction main = program.Main!;
-        if (main.ReturnType.Kind == CoreTypeKind.IntType)
+        if (main.IsAsync)
+        {
+            AsyncCode.WriteEntry(type, catalog, library.Value, methods[main.Name], writer);
+        }
+        else if (main.ReturnType.Kind == CoreTypeKind.IntType)
         {
             MethodWriter entry = type.DefineMethod("Main", ClrType.ExitCode, []);
             Agni.Runtime.SourceLocation at = program.Locate(main.NameSpan);
@@ -126,4 +131,6 @@ internal sealed record CodeGenContext(
     public IReadOnlyDictionary<string, MethodWriter> ForeignWrappers { get; init; } = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
 
     public IReadOnlyDictionary<string, DataTypeWriter> Data { get; init; } = new Dictionary<string, DataTypeWriter>(StringComparer.Ordinal);
+
+    public ReferenceCatalog? Catalog { get; init; }
 }

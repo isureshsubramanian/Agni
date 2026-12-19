@@ -25,6 +25,8 @@ public sealed record ForeignBinding(
     IReadOnlyList<bool>? NarrowedParameters = null,
     bool NarrowedReturn = false)
 {
+    public ForeignWait Wait { get; init; }
+
     public bool NeedsAbsentValues => ReturnForm is ForeignReturnForm.MayBeAbsent or ForeignReturnForm.ResultMayBeAbsent;
 
     public bool NeedsFailureValues => ReturnForm is ForeignReturnForm.Result or ForeignReturnForm.ResultMayBeAbsent;
@@ -46,6 +48,7 @@ public sealed record ForeignBinding(
         && string.Equals(LibraryName, other.LibraryName, StringComparison.Ordinal)
         && IsComparedWithDotnet == other.IsComparedWithDotnet
         && NarrowedReturn == other.NarrowedReturn
+        && Wait == other.Wait
         && Span == other.Span;
 
     public override int GetHashCode() => HashCode.Combine(Describe(), ReturnType.Name, ReturnForm, Span);

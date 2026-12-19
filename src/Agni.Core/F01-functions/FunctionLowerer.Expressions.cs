@@ -66,6 +66,13 @@ internal sealed partial class FunctionLowerer
         _ => throw new NotSupportedException($"The literal {token.Kind} at {token.Span} has no core form."),
     };
 
+    private static CoreExpression AsText(CoreExpression value, TextSpan span) =>
+        value.Type == CoreType.Text
+            ? value
+            : value.Type.IsData
+                ? new CoreCall(TextHelperName(value.Type), [value], CoreType.Text, span)
+                : new CorePrimitive(CoreOperation.TextOf, [value], CoreType.Text, span);
+
     private CoreExpression LowerText(SyntaxNode text, List<CoreStatement> into)
     {
         var parts = new List<Lowered>();
@@ -82,12 +89,7 @@ internal sealed partial class FunctionLowerer
             {
                 SyntaxNode inserted = Expression(hole);
                 Lowered part = LowerPart(inserted);
-                CoreExpression asText = part.Value.Type == CoreType.Text
-                    ? part.Value
-                    : part.Value.Type.IsData
-                        ? new CoreCall(TextHelperName(part.Value.Type), [part.Value], CoreType.Text, inserted.Span)
-                        : new CorePrimitive(CoreOperation.TextOf, [part.Value], CoreType.Text, inserted.Span);
-                parts.Add(new Lowered(part.Prelude, asText));
+                parts.Add(new Lowered(part.Prelude, AsText(part.Value, inserted.Span)));
             }
         }
 
@@ -107,6 +109,11 @@ internal sealed partial class FunctionLowerer
         if (op.Kind == TokenKind.FrozenKeyword)
         {
             return Compute(unary.Operand, into);
+        }
+
+        if (op.Kind == TokenKind.AwaitKeyword)
+        {
+            return LowerAwait(expression, unary.Operand, into);
         }
 
         if (_file.TypeOf(expression) == AgniType.Byte)
@@ -221,6 +228,11 @@ internal sealed partial class FunctionLowerer
         }
 
         FunctionSymbol function = _file.SymbolOf(call) as FunctionSymbol ?? throw Unexpected(call, "calls no known function");
+        if (function == BuiltIns.Unwrap && _file.TypeOf(new FieldAccessSyntax(syntax.Callee).Target).Kind == TypeKind.Result)
+        {
+            return LowerUnwrapResult(call, new FieldAccessSyntax(syntax.Callee), into);
+        }
+
         if (function == BuiltIns.Unwrap)
         {
             return LowerUnwrap(call, new FieldAccessSyntax(syntax.Callee), into);

@@ -581,6 +581,13 @@ public static class DiagnosticCodes
         "'Result' is written with two types: what a success gives and what a failure gives, as in 'Result<Int, Text>'. "
         + "A success that gives nothing back is written 'Result<Nothing, E>'. The failure type cannot be Nothing.");
 
+    public static readonly DiagnosticCodeInfo AbsentTwice = new(
+        "AGNI2407",
+        "A value cannot be absent twice",
+        "'T?' is a value that may be absent. It cannot itself be absent a second time, so 'Int??' is not a type; "
+        + "'??' is only the proof hole. When a missing value needs a reason, such as 'not looked up' and 'looked up, "
+        + "nothing stored', write a choice whose cases say why it is missing.");
+
     public static readonly DiagnosticCodeInfo MutMissingAtCall = new(
         "AGNI2600",
         "'mut' missing at the call",
@@ -636,6 +643,40 @@ public static class DiagnosticCodes
         "'mut fn' declares a record's own function that changes the record's fields. A function outside a record has "
         + "no record of its own to change; to change a value it is given, mark that parameter 'mut' instead, as in "
         + "'fn add_line(mut order: Order, line: Line)'.");
+
+    public static readonly DiagnosticCodeInfo FrozenWithoutEffect = new(
+        "AGNI2608",
+        "'frozen' has no effect here",
+        "'frozen' gives up the right to change a value that could otherwise change. On a 'let' value, on a value "
+        + "written on the spot such as 'frozen 5', or on a value that is already frozen, there is nothing to give up, "
+        + "so the word does nothing. Remove it.");
+
+    public static readonly DiagnosticCodeInfo AwaitMissing = new(
+        "AGNI2700",
+        "'await' missing at the call",
+        "An 'async' function, or an 'async' binding to .NET, may pause while it waits for a file or the network. "
+        + "Its call says so with 'await' in front, so a reader sees every place where the program can pause: "
+        + "'let text = await read_text(path)'. Only an 'async' function can wait, so the function that makes the call "
+        + "is 'async' too. Write 'await' in front of the call.");
+
+    public static readonly DiagnosticCodeInfo AwaitOutsideAsync = new(
+        "AGNI2701",
+        "'await' in a function that is not async",
+        "'await' pauses the function until the call it waits for is done, and only a function marked 'async' can pause. "
+        + "Mark the function 'async', as in 'async fn load()' or 'async fn main()'; every call of it then needs 'await' in turn.");
+
+    public static readonly DiagnosticCodeInfo NothingToAwait = new(
+        "AGNI2702",
+        "'await' on something that does not wait",
+        "'await' is written only in front of a call of an 'async' function or of an 'async' binding to .NET. "
+        + "Other calls and values are ready at once, so there is nothing to wait for. Remove 'await'.");
+
+    public static readonly DiagnosticCodeInfo ForeignAsyncMismatch = new(
+        "AGNI2703",
+        "'async' does not match the .NET method",
+        "A .NET method that gives back a Task or a ValueTask finishes later, so its binding is written 'async fn', and "
+        + "the call needs 'await'. A .NET method that gives back its answer at once is bound without 'async'. Add or "
+        + "remove 'async' so the binding matches the method.");
 
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
@@ -727,6 +768,7 @@ public static class DiagnosticCodes
         NothingToPassOn,
         CaseTypeNotKnown,
         ResultTypeShape,
+        AbsentTwice,
         MutMissingAtCall,
         OwnedMissingAtCall,
         MarkerDoesNotMatch,
@@ -735,6 +777,11 @@ public static class DiagnosticCodes
         TwoChangesAtOnce,
         ChangedAfterFrozen,
         MutFunctionOutsideRecord,
+        FrozenWithoutEffect,
+        AwaitMissing,
+        AwaitOutsideAsync,
+        NothingToAwait,
+        ForeignAsyncMismatch,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

@@ -17,7 +17,7 @@ internal sealed partial class FileChecker
             return type;
         }
 
-        SyntaxNode inner = TreeReader.Unwrap(expression);
+        SyntaxNode inner = WithoutAwait(TreeReader.Unwrap(expression));
         string message = inner.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(inner, out Symbol? called)
             ? $"'{called.Name}' gives nothing back, so there is no result to use here. Call it on a line of its own."
             : inner.Kind == SyntaxKind.IfExpression
@@ -207,13 +207,14 @@ internal sealed partial class FileChecker
 
         if (op.Kind == TokenKind.FrozenKeyword)
         {
-            return CheckValue(operand);
+            AgniType frozen = CheckValue(operand);
+            ReportFrozenWithoutEffect(op, operand, frozen);
+            return frozen;
         }
 
         if (op.Kind == TokenKind.AwaitKeyword)
         {
-            ReportNotYetSupported(op.Span, $"'{TextOf(op)}' is");
-            return AgniType.Error;
+            return CheckAwait(expression, op, operand);
         }
 
         AgniType type = CheckValue(operand);
@@ -576,6 +577,12 @@ internal sealed partial class FileChecker
             return CheckConstruction(call, callee, maker, arguments, argumentList);
         }
 
+        if (token.Kind != TokenKind.Name && _scope.Lookup(TextOf(token)) is null && _clashedTypeNames.Contains(TextOf(token)))
+        {
+            CheckArgumentsQuietly(arguments);
+            return AgniType.Error;
+        }
+
         if (token.Kind != TokenKind.Name && _scope.Lookup(TextOf(token)) is null)
         {
             ReportNotYetSupported(call.Span, $"Making a value with '{TextOf(token)}(...)' (records, choices, Some, Ok and Err) is");
@@ -618,11 +625,10 @@ internal sealed partial class FileChecker
 
         if (function.ChangesOwner)
         {
-            ReportNotYetSupported(token.Span, $"Calling the record's own 'mut fn' '{name}' by its bare name, from inside the record, is");
-            CheckArgumentsQuietly(arguments);
-            return AgniType.Error;
+            CheckOwnMutCall(call, function);
         }
 
+        CheckAwaitedCall(call, function);
         CheckArguments(call, function, arguments, argumentList);
         return function.ReturnType;
     }

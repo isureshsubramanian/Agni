@@ -214,6 +214,7 @@ public sealed partial class Parser
 
     private SyntaxNode ParseFunction(SyntaxToken? pub)
     {
+        _reservedDeclared.Clear();
         var children = new List<SyntaxElement>();
         if (pub is not null)
         {
@@ -468,7 +469,22 @@ public sealed partial class Parser
 
         if (Kind == TokenKind.Question)
         {
-            children.Add(Take());
+            SyntaxToken question = Take();
+            children.Add(question);
+            if (Kind == TokenKind.Question)
+            {
+                var extra = new List<SyntaxElement>();
+                while (Kind == TokenKind.Question)
+                {
+                    extra.Add(Take());
+                }
+
+                Report(
+                    DiagnosticCodes.AbsentTwice,
+                    TextSpan.FromBounds(question.Span.Start, ((SyntaxToken)extra[^1]).Span.End),
+                    "A value that may be absent cannot itself be absent a second time, so a type cannot end in '??'. Write one '?', or, when a missing value needs a reason, write a choice whose cases say why it is missing.");
+                children.Add(new SyntaxNode(SyntaxKind.SkippedTokens, extra));
+            }
         }
 
         return new SyntaxNode(SyntaxKind.TypeReference, children);

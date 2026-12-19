@@ -16,6 +16,8 @@ public enum CoreCheckKind
     Assert,
 
     Present,
+
+    Failed,
 }
 
 public abstract record CoreStatement(TextSpan Span);

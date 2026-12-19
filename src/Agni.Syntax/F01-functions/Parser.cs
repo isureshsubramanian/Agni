@@ -11,6 +11,8 @@ public sealed partial class Parser
     private readonly List<Token> _tokens;
     private readonly List<Diagnostic> _diagnostics = [];
     private int _position;
+
+    private readonly HashSet<string> _reservedDeclared = new(StringComparer.Ordinal);
     private int _depth;
     private bool _reportedTooDeep;
     private bool _arrowSkippedInParameters;

@@ -33,6 +33,33 @@ internal sealed partial class FileChecker
         ReportNotYetSupported(returnTypeNode.Span, "A 'mut fn' that also gives back a value is");
     }
 
+    private void ReportFrozenWithoutEffect(SyntaxToken frozen, SyntaxNode operand, AgniType type)
+    {
+        if (type.IsError)
+        {
+            return;
+        }
+
+        SyntaxNode inner = TreeReader.Unwrap(operand);
+        string? why = inner.Kind switch
+        {
+            SyntaxKind.LiteralExpression or SyntaxKind.TextExpression => $"'{TextOf(inner)}' is written here, so nothing else holds it or could change it.",
+            SyntaxKind.UnaryExpression when inner.ChildTokens().FirstOrDefault() is { Kind: TokenKind.FrozenKeyword } => "the value is already 'frozen'.",
+            _ when PlaceSymbol(inner) is { Kind: SymbolKind.LetValue } value => $"'{value.Name}' is a 'let' value, which can never change anyway.",
+            _ => null,
+        };
+        if (why is null)
+        {
+            return;
+        }
+
+        Report(
+            DiagnosticCodes.FrozenWithoutEffect,
+            frozen.Span,
+            $"'frozen' has no effect here: {why} Remove 'frozen'.",
+            fixes: [new SuggestedFix("Remove 'frozen'", [new TextEdit(Location(RemovalOf(frozen)), string.Empty)], isMachineSafe: true)]);
+    }
+
     private TextSpan RemovalOf(SyntaxToken token)
     {
         int end = token.Span.End;
@@ -61,8 +88,9 @@ internal sealed partial class FileChecker
 
         SyntaxNode inner = TreeReader.Unwrap(expression);
         bool isMethodCall = inner.Kind == SyntaxKind.CallExpression && inner.ChildNodes().FirstOrDefault() is { Kind: SyntaxKind.FieldAccessExpression };
+        bool isOwnCall = inner.Kind == SyntaxKind.CallExpression && inner.ChildNodes().FirstOrDefault() is { Kind: SyntaxKind.NameExpression };
         SyntaxNode? outerMarked = _markedMutCall;
-        _markedMutCall = isMethodCall ? inner : null;
+        _markedMutCall = isMethodCall || isOwnCall ? inner : null;
         AgniType type = CheckExpression(expression);
         _markedMutCall = outerMarked;
         if (type.IsError)
@@ -70,7 +98,7 @@ internal sealed partial class FileChecker
             return;
         }
 
-        if (isMethodCall && _symbols.TryGetValue(inner, out Symbol? called) && called is FunctionSymbol { ChangesOwner: true })
+        if ((isMethodCall || isOwnCall) && _symbols.TryGetValue(inner, out Symbol? called) && called is FunctionSymbol { ChangesOwner: true })
         {
             return;
         }
@@ -86,6 +114,39 @@ internal sealed partial class FileChecker
             mutKeyword.Span,
             message,
             fixes: [new SuggestedFix("Remove 'mut'", [new TextEdit(Location(RemovalOf(mutKeyword)), string.Empty)], isMachineSafe: !hasMarkedParameters && type.Kind == TypeKind.Nothing)]);
+    }
+
+    private bool InMutFunction => _body?.Owner is not null && TreeReader.Has(_body.Declaration, TokenKind.MutKeyword);
+
+    private void CheckOwnMutCall(SyntaxNode call, FunctionSymbol function)
+    {
+        string name = function.Name;
+        if (!InMutFunction)
+        {
+            Report(
+                DiagnosticCodes.CannotChange,
+                call.Span,
+                $"'{name}' is a 'mut fn' and changes the record, so only another 'mut fn' of the record can call it. Make this function a 'mut fn' too.",
+                [Related(function.NameSpan, "the 'mut fn' is declared here")]);
+            return;
+        }
+
+        if (ReferenceEquals(call, _markedMutCall))
+        {
+            return;
+        }
+
+        SuggestedFix[]? fixes = ReferenceEquals(call, _statementCall)
+            ? [new SuggestedFix("Write 'mut' in front of the call", [new TextEdit(Location(new TextSpan(call.Span.Start, 0)), "mut ")], isMachineSafe: true)]
+            : null;
+        Report(
+            DiagnosticCodes.MutMissingAtCall,
+            call.Span,
+            fixes is null
+                ? $"'{name}' is a 'mut fn': it changes the record. A call that changes a value is written on a line of its own with 'mut' in front: 'mut {TextOf(call)}'."
+                : $"'{name}' is a 'mut fn': it changes the record, so the call says so: 'mut {TextOf(call)}'.",
+            [Related(function.NameSpan, "the 'mut fn' is declared here")],
+            fixes);
     }
 
     private void CheckMutMemberCall(SyntaxNode call, FunctionSymbol function)
@@ -241,6 +302,12 @@ internal sealed partial class FileChecker
 
     private void CheckChangeablePlace(SyntaxNode value, string why)
     {
+        if (TreeReader.Unwrap(value).Kind == SyntaxKind.TryExpression
+            && _diagnostics.Exists(d => d.Severity == Severity.Error && d.Location.Span.Start >= value.Span.Start && d.Location.Span.End <= value.Span.End))
+        {
+            return;
+        }
+
         if (PlaceRoot(value) is not { } root || !_symbols.TryGetValue(root, out Symbol? symbol))
         {
             Report(

@@ -178,6 +178,12 @@ internal sealed partial class CodeGenBody
     {
         MarkLine(check.Span);
         WriteExpression(check.Condition);
+        if (check.Kind == CoreCheckKind.Failed)
+        {
+            CallChecked(_context.Library.Failed, check.Span);
+            return;
+        }
+
         if (check.Kind == CoreCheckKind.Present)
         {
             CallChecked(_context.Library.Present, check.Span);
@@ -270,6 +276,14 @@ internal sealed partial class CodeGenBody
                 break;
             case CoreConstruct or CoreIsCase or CoreGetField:
                 WriteData(expression);
+                break;
+            case CoreAwait awaited:
+                WriteExpression(awaited.Call);
+                AsyncCode.WriteWait(
+                    _method,
+                    _context.Catalog ?? throw new InvalidOperationException("The code generator needs the reference libraries to wait."),
+                    CoreWait.Task,
+                    CodeGenerator.ClrTypeOf(awaited.Type));
                 break;
             default:
                 throw new InvalidOperationException("The code generator does not know the core expression " + expression.GetType().Name + ".");

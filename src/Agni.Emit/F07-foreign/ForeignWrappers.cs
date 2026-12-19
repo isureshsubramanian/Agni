@@ -39,7 +39,7 @@ internal static class ForeignWrappers
                 string.Join(" ", failed.Problems.Concat(notAbsent.Problems).Concat(toInt32.Problems).Concat(errorKind.Problems)));
         }
 
-        var helpers = new Helpers(exception.Value, library, failed.Value, notAbsent.Value, toInt32.Value, errorKind.Value, data);
+        var helpers = new Helpers(exception.Value, library, failed.Value, notAbsent.Value, toInt32.Value, errorKind.Value, data) { Catalog = catalog };
 
         var problems = new List<string>();
         for (int i = 0; i < targets.Count; i++)
@@ -84,7 +84,8 @@ internal static class ForeignWrappers
             return method;
         }
 
-        ClrType wanted = target.NarrowedReturn ? Int32 : CodeGenerator.ClrTypeOf(target.ReturnType);
+        ClrType answer = target.NarrowedReturn ? Int32 : CodeGenerator.ClrTypeOf(target.ReturnType);
+        ClrType wanted = target.Wait == CoreWait.None ? answer : AsyncCode.WaitTypeOf(catalog, target.Wait, answer);
         if (!method.Value.IsStatic || !method.Value.ReturnType.Equals(wanted))
         {
             return Outcome.Failed<MethodTarget>(
@@ -109,7 +110,9 @@ internal static class ForeignWrappers
         parameters.Add(new NamedParameter("file", ClrType.AgniText));
         parameters.Add(new NamedParameter("line", ClrType.AgniInt));
         parameters.Add(new NamedParameter("column", ClrType.AgniInt));
-        MethodWriter writer = type.DefineMethod(name, givesBack, parameters);
+        MethodWriter writer = target.Wait == CoreWait.None
+            ? type.DefineMethod(name, givesBack, parameters)
+            : type.DefineAsyncMethod(name, AsyncCode.TaskOf(helpers.Catalog!, givesBack), parameters);
         LocalSlot? raw = rawType.IsVoid ? null : writer.DeclareLocal(rawType, null);
         LocalSlot? result = target.CatchesFailure ? writer.DeclareLocal(givesBack, null) : null;
         var converted = new LocalSlot?[at];
@@ -148,6 +151,11 @@ internal static class ForeignWrappers
         }
 
         writer.Call(method);
+        if (target.Wait != CoreWait.None)
+        {
+            AsyncCode.WriteWait(writer, helpers.Catalog!, target.Wait, target.NarrowedReturn ? Int32 : rawType);
+        }
+
         if (raw is not null)
         {
             if (target.NarrowedReturn)
@@ -234,6 +242,8 @@ internal static class ForeignWrappers
         MethodTarget ErrorKind,
         IReadOnlyDictionary<string, DataTypeWriter> Data)
     {
+        public ReferenceCatalog? Catalog { get; init; }
+
         public DataCaseWriter Case(CoreType type, string caseName) =>
             Data.TryGetValue(type.Name, out DataTypeWriter? data)
                 ? data.Case(caseName)

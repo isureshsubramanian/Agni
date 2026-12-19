@@ -79,6 +79,14 @@ internal static class CascadeTests
         Check.Equal(DiagnosticCodes.MissingClosingBracket.Code, ErrorCodes(file));
     }
 
+    [Test]
+    private static async Task A_reserved_name_on_a_declaration_gives_one_error_however_often_it_is_used(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        CheckedFile file = CheckText("fn work(n: Int) -> Result<Nothing, Text> {\n    var result: Result<Nothing, Text> = Ok()\n    if n > 1 {\n        result = Err(\"big\")\n    }\n    return result\n}\n");
+        Check.Equal("AGNI1102", ErrorCodes(file));
+    }
+
     [Test(Smoke = true)]
     private static async Task Two_independent_mistakes_still_give_two_errors(CancellationToken cancellationToken)
     {

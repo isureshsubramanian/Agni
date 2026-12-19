@@ -39,7 +39,10 @@ internal sealed partial class FunctionLowerer
             [.. _locals],
             statements,
             node.Span,
-            function.NameSpan);
+            function.NameSpan)
+        {
+            IsAsync = function.IsAsync,
+        };
     }
 
     public CoreFunction LowerTest(SyntaxNode node, TestSymbol test)
