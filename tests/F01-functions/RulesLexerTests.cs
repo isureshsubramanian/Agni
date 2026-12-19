@@ -23,6 +23,20 @@ internal static class RulesLexerTests
     }
 
     [Test]
+    private static async Task D136_decimals_with_leading_zeros_are_an_error_with_a_safe_fix(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        foreach ((string written, string meant) in (ValueTuple<string, string>[])[("007.5", "7.5"), ("00.5", "0.5"), ("01.0e3", "1.0e3"), ("0_0.25", "0.25")])
+        {
+            LexedFile lexed = Lex(written);
+            Diagnostic diagnostic = OnlyDiagnostic(lexed, DiagnosticCodes.LeadingZero);
+            Check.True(diagnostic.Fixes.Single().IsMachineSafe, $"removing the zeros of {written} is safe");
+            Check.Equal(meant, ApplySafeFixes(lexed), $"fixed {written}");
+            Check.Equal(TokenKind.FloatLiteral, Real(lexed)[0].Kind, "still a decimal");
+        }
+    }
+
+    [Test]
     private static async Task D116_zero_decimals_and_prefixed_numbers_stay_valid(CancellationToken cancellationToken)
     {
         await Task.Yield();

@@ -75,10 +75,10 @@ public static class DiagnosticCodes
 
     public static readonly DiagnosticCodeInfo LeadingZero = new(
         "AGNI1011",
-        "Whole number starts with zero",
-        "A whole number may not start with 0 when more digits follow, as in 007, because in some languages "
-        + "that spelling means a different number. Remove the leading zeros: write 7. The number 0 itself, "
-        + "decimals such as 0.5, and 0x and 0b numbers are fine.");
+        "Number starts with zero",
+        "A number may not start with 0 when more digits follow before its point, as in 007 or 007.5, because in "
+        + "some languages that spelling means a different number. Remove the leading zeros: write 7 or 7.5. "
+        + "The number 0 itself, decimals such as 0.5, and 0x and 0b numbers are fine.");
 
     public static readonly DiagnosticCodeInfo UnexpectedToken = new(
         "AGNI1101",

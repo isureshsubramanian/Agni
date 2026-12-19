@@ -280,7 +280,7 @@ internal sealed partial class FileChecker
 
         if (kind != SymbolKind.LetValue && TreeReader.FirstTokenOf(statement, TokenKind.Underscore) is { } underscore)
         {
-            ReportUnderscoreDeclared(underscore, "a 'var' variable", TreeReader.FirstTokenOf(statement, TokenKind.VarKeyword));
+            ReportUnderscoreAsVariable(underscore, TreeReader.FirstTokenOf(statement, TokenKind.VarKeyword));
         }
 
         if (nameToken is null || nameToken.IsMissing)
@@ -483,11 +483,6 @@ internal sealed partial class FileChecker
             CheckNameStyle(nameToken, "a loop value", statement, statement.Span.Start, safeToRename: true);
         }
 
-        if (TreeReader.FirstTokenOf(statement, TokenKind.Underscore) is { } underscore)
-        {
-            ReportUnderscoreDeclared(underscore, "a loop value", null);
-        }
-
         LocalSymbol? loopValue = nameToken is { IsMissing: false }
             ? new LocalSymbol(TextOf(nameToken), SymbolKind.LoopValue, itemType, statement, nameToken.Span)
             : null;
@@ -602,7 +597,7 @@ internal sealed partial class FileChecker
         return false;
     }
 
-    private void ReportUnderscoreDeclared(SyntaxToken nameToken, string what, SyntaxToken? varKeyword)
+    private void ReportUnderscoreAsVariable(SyntaxToken nameToken, SyntaxToken? varKeyword)
     {
         SuggestedFix[]? fixes = varKeyword is { IsMissing: false }
             ? [new SuggestedFix("Write 'let _ = ' to ignore the value", [new TextEdit(Location(varKeyword.Span), "let")], isMachineSafe: true)]
@@ -610,7 +605,7 @@ internal sealed partial class FileChecker
         Report(
             DiagnosticCodes.UnderscoreNotAName,
             nameToken.Span,
-            $"'_' cannot be {what}. '_' is not a name: it only ignores a result on purpose, as in 'let _ = save(file)'.",
+            "'_' cannot be a 'var' variable. '_' is not a name: it only ignores a result on purpose, as in 'let _ = save(file)'.",
             fixes: fixes);
     }
 }

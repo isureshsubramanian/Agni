@@ -235,14 +235,14 @@ internal sealed partial class TokenScanner
             return;
         }
 
-        if (shape.Radix == 10 && !shape.IsFloat && HasLeadingZero(shape))
+        if (shape.Radix == 10 && HasLeadingZero(shape))
         {
             _marks |= TokenMarks.Malformed;
             string trimmed = WithoutLeadingZeros(shape);
             Report(
                 DiagnosticCodes.LeadingZero,
                 span,
-                $"A whole number does not start with 0; write {trimmed}.",
+                $"A number does not start with 0 before its other digits; write {trimmed}.",
                 Fix($"Write {trimmed}", span, trimmed, machineSafe: true));
             return;
         }
@@ -261,18 +261,31 @@ internal sealed partial class TokenScanner
         }
     }
 
+    private int WholePartEnd(NumberShape shape)
+    {
+        int end = shape.Start;
+        while (end < shape.End && end != shape.ExponentAt && _text[end] != '.')
+        {
+            end++;
+        }
+
+        return end;
+    }
+
     private bool HasLeadingZero(NumberShape shape) =>
-        _text[shape.Start] == '0' && shape.End - shape.Start > 1;
+        _text[shape.Start] == '0' && WholePartEnd(shape) - shape.Start > 1;
 
     private string WithoutLeadingZeros(NumberShape shape)
     {
+        int wholeEnd = WholePartEnd(shape);
         int first = shape.Start;
-        while (first < shape.End && _text[first] is '0' or '_')
+        while (first < wholeEnd && _text[first] is '0' or '_')
         {
             first++;
         }
 
-        return first == shape.End ? "0" : _text[first..shape.End];
+        string whole = first == wholeEnd ? "0" : _text[first..wholeEnd];
+        return whole + _text[wholeEnd..shape.End];
     }
 
     private string CanonicalNumber(NumberShape shape)

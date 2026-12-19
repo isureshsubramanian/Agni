@@ -99,11 +99,18 @@ internal static class RulesCheckerTests
         Check.Equal("_", Underlined(read));
         BodyRejectedWith("let _ = 1\nlet y = _ + 1", DiagnosticCodes.ExpectedExpression);
         BodyRejectedWith("_(1)", DiagnosticCodes.ExpectedStatement);
-        BodyRejectedWith("for _ in 0..3 {\n}", DiagnosticCodes.UnderscoreNotAName);
         CheckedFile file = CheckBody("var _ = 1");
         Diagnostic d = Only(file, DiagnosticCodes.UnderscoreNotAName);
         Check.True(d.Fixes.Single().IsMachineSafe, "'var' becomes 'let'");
         Accepted(CheckText(ApplySafeFixes(file)));
+    }
+
+    [Test]
+    private static async Task D137_underscore_is_allowed_as_a_loop_value(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Accepted(CheckBody("for _ in 0..3 {\n    print(\"hi\")\n}"));
+        BodyRejectedWith("for _ in 0..3 {\n    print(\"{_}\")\n}", DiagnosticCodes.ExpectedExpression);
     }
 
     [Test(Smoke = true)]
