@@ -33,7 +33,7 @@ public sealed class CheckedFile
 
     public IReadOnlyList<DataTypeSymbol> DataTypes { get; internal set; } = [];
 
-    public SyntaxTree Tree { get; }
+    public SyntaxTree Tree { get; internal set; }
 
     public IReadOnlyList<FunctionSymbol> Functions { get; }
 
@@ -74,7 +74,7 @@ public sealed class CheckedFile
         return TypeArguments.TryGetValue(call, out IReadOnlyList<AgniType>? found) ? found : [];
     }
 
-    public IReadOnlyList<Diagnostic> Diagnostics { get; }
+    public IReadOnlyList<Diagnostic> Diagnostics { get; internal set; }
 
     public bool HasErrors =>
         Diagnostics.Any(d => d.Severity == Severity.Error) || Tree.Diagnostics.Any(d => d.Severity == Severity.Error);

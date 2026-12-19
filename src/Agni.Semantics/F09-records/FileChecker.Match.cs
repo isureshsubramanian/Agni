@@ -7,6 +7,7 @@ namespace Agni.Semantics;
 internal sealed partial class FileChecker
 {
     private const int MissingCaseLimit = 12;
+    private readonly HashSet<SyntaxNode> _exhaustiveMatches = new(ReferenceEqualityComparer.Instance);
 
     private AgniType CheckMatchValue(SyntaxNode match, AgniType? expected) => CheckMatch(match, asValue: true, finalLine: false, expected);
 
@@ -50,7 +51,7 @@ internal sealed partial class FileChecker
         return false;
     }
 
-    private static bool MatchAlwaysReturns(SyntaxNode match)
+    private bool MatchAlwaysReturns(SyntaxNode match)
     {
         bool any = false;
         foreach (SyntaxNode arm in MatchArms(match))
@@ -424,6 +425,7 @@ internal sealed partial class FileChecker
 
         if (missing.Count == 0)
         {
+            _exhaustiveMatches.Add(match);
             return;
         }
 

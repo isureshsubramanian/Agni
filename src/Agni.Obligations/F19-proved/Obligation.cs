@@ -78,13 +78,13 @@ public static class Limits
 
     public const string ShiftAmount = Bits + "; here a shift is by an amount that is not known";
 
-    public const string PromiseShiftCount = "a shift count inside the promise may be outside 0 to 63 when it is checked as the program runs (D-260, D-265)";
+    public const string PromiseShiftCount = "a shift count inside the promise may be outside 0 to 63 when it is checked as the program runs";
 
-    public const string ShiftCount = "that the shift count is always 0 to 63 is not proved, so the shift keeps its run-time check (D-265)";
+    public const string ShiftCount = "that the shift count is always 0 to 63 is not proved, so the shift keeps its run-time check";
 
-    public const string NoBitsLost = "a '<<' in the promise may lose bits when it is checked as the program runs (D-352)";
+    public const string NoBitsLost = "a '<<' in the promise may lose bits when it is checked as the program runs";
 
-    public const string InvariantNoBitsLost = "a '<<' in the invariant may lose bits when it is checked as the program runs (D-385)";
+    public const string InvariantNoBitsLost = "a '<<' in the invariant may lose bits when it is checked as the program runs";
 
     public const string SolverBudget = "the algebra solver ran out of steps";
 
@@ -92,7 +92,7 @@ public static class Limits
 
     public const string DecimalsAndText = "it depends on decimals or text, which Agni cannot prove yet";
 
-    public const string FunctionValue = "it depends on what a call through a function value returns, and the prover cannot see which function will be passed, so it knows nothing about the result (such a call may also not finish, D-273)";
+    public const string FunctionValue = "it depends on what a call through a function value returns, and the prover cannot see which function will be passed, so it knows nothing about the result (such a call may also not finish)";
 
     public const string SetChanged = "it depends on a set changed by '.add' or '.remove', which the prover does not follow yet";
 
@@ -110,7 +110,7 @@ public static class Limits
 
     public const string Division = "it divides by a value that is not a fixed number, which the prover cannot follow yet";
 
-    public const string Foreign = "it depends on a .NET call, and no promise of .NET is trusted (D-25)";
+    public const string Foreign = "it depends on a .NET call, and no promise of .NET is trusted";
 
     public const string Loop = "it depends on a value changed inside a loop that has no invariant line; say what stays true with 'invariant'";
 
@@ -126,7 +126,7 @@ public static class Limits
 
     public const string MayNotFinishCalls = "the promise holds whenever the function finishes, but that it always finishes is not proved: it calls itself and has no decreases line";
 
-    public const string MayNotFinishOthers = "the promise holds whenever the function finishes, but that it always finishes is not proved: it calls itself through another function, and every function in that circle needs a decreases line that gets smaller at each call around the circle (D-262)";
+    public const string MayNotFinishOthers = "the promise holds whenever the function finishes, but that it always finishes is not proved: it calls itself through another function, and every function in that circle needs a decreases line that gets smaller at each call around the circle";
 
     public const string Finishing = "the promise holds whenever the function finishes, but that it always finishes is not proved: ";
 
@@ -136,19 +136,19 @@ public static class Limits
 
     public const string NoCaller = "nothing in this file calls the function, so no call was checked against it";
 
-    public const string PromiseArithmetic = "the promise's own arithmetic may overflow or divide by zero when it is checked as the program runs (D-260)";
+    public const string PromiseArithmetic = "the promise's own arithmetic may overflow or divide by zero when it is checked as the program runs";
 
-    public const string InvariantArithmetic = "the invariant's own arithmetic may overflow or divide by zero when it is checked as the program runs (D-266)";
+    public const string InvariantArithmetic = "the invariant's own arithmetic may overflow or divide by zero when it is checked as the program runs";
 
-    public const string PromiseLookup = "a list lookup or slice inside the promise's 'forall' or 'exists' may be out of range when it is checked as the program runs (D-272)";
+    public const string PromiseLookup = "a list lookup or slice inside the promise's 'forall' or 'exists' may be out of range when it is checked as the program runs";
 
-    public const string InvariantLookup = "a list lookup or slice inside the invariant's 'forall' or 'exists' may be out of range when it is checked as the program runs (D-272)";
+    public const string InvariantLookup = "a list lookup or slice inside the invariant's 'forall' or 'exists' may be out of range when it is checked as the program runs";
 
-    public const string MayNotFinishValue = "the promise holds whenever the function finishes, but that it always finishes is not proved: it calls a function value, which may not finish (D-273)";
+    public const string MayNotFinishValue = "the promise holds whenever the function finishes, but that it always finishes is not proved: it calls a function value, which may not finish";
 
     public const string SelfInlined = "a promise there refers to itself through the functions it calls, which the prover does not follow";
 
-    public const string DivisorMayBeZero = "that the divisor is never 0 is not proved, so the division keeps its run-time check (D-258)";
+    public const string DivisorMayBeZero = "that the divisor is never 0 is not proved, so the division keeps its run-time check";
 
     public const string DivisionOverflow = "that it never divides the smallest whole number by -1 is not proved, so the division keeps its run-time check";
 

@@ -192,7 +192,6 @@ internal static class TestCommand
             {
                 w.WriteBoolean("ok", false);
                 w.WriteString("status", "not-available");
-                w.WriteString("feature", input.Command!.Feature);
                 w.WriteString("message", message);
                 w.WriteNumber("exitCode", ExitCodes.NotBuiltYet);
             });

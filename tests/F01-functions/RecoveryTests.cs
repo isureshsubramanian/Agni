@@ -79,6 +79,9 @@ internal static class RecoveryTests
         Diagnostic missing = file.AllDiagnostics.First();
         Check.Equal(2, missing.Location.Start.Line);
         Check.True(missing.Fixes[0].IsMachineSafe, "the ')' goes at the end of its line");
+        string repaired = ApplyParserFixes(file);
+        Check.Equal("fn f() {\n    print(\"a\")\n    print(\"b\")\n}\n" + LaterFunction, repaired);
+        Check.Equal("AGNI2005", ErrorCodes(CheckText(repaired)));
         Accepted(CheckText(ApplyParserFixes(CheckText("fn main() {\n    print(\"a\"\n    print(\"b\")\n}\n"))));
     }
 

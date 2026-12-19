@@ -20,7 +20,7 @@ internal static class InvariantArithmeticTests
         LoopVerdict count = Loop(report, "count", "invariant i + 1 > 0 and i <= top");
         Check.True(!count.Proved, "i + 1 may overflow while the invariant is checked");
         Check.Equal(LoopFailure.None, count.Failure, "the invariant itself is not wrong; its arithmetic is unsafe");
-        Check.Contains("D-266", count.Reason);
+        Check.Contains("the invariant's own arithmetic may overflow or divide by zero", count.Reason);
         IsProved(report, "count", "ensures result == top");
         LoopProved(report, "small", "invariant i + 1 > 0 and i <= top");
         IsProved(report, "small", "ensures result == top");

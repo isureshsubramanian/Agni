@@ -502,13 +502,23 @@ internal sealed partial class FileChecker
             return made.Owner.Type;
         }
 
+        if (arguments.Length != fields.Count)
+        {
+            string message = arguments.Length < fields.Count
+                ? $"'{made.Name}' also needs {JoinNames(fields.Skip(arguments.Length).Select(f => $"'{f.Name}'"))}; every field is given, by name, in the order {FieldList(made)}."
+                : $"'{made.Name}' has {fields.Count} field{(fields.Count == 1 ? string.Empty : "s")} ({FieldList(made)}), but this gives {arguments.Length} values.";
+            Report(DiagnosticCodes.FieldsNotGiven, (argumentList ?? call).Span, message, RelatedTo(made, $"'{made.Name}' is declared here"));
+            CheckArgumentsQuietly(arguments);
+            return made.Owner.Type;
+        }
+
         bool orderReported = false;
         for (int i = 0; i < arguments.Length; i++)
         {
             var argument = new ArgumentSyntax(arguments[i]);
             SyntaxNode? value = TreeReader.FirstExpression(arguments[i]);
-            AgniType type = value is null ? AgniType.Error : CheckValue(value, i < fields.Count ? fields[i].Type : null);
-            if (i >= fields.Count || value is null)
+            AgniType type = value is null ? AgniType.Error : CheckValue(value, fields[i].Type);
+            if (value is null)
             {
                 continue;
             }
@@ -518,14 +528,6 @@ internal sealed partial class FileChecker
             orderReported |= CheckFieldLabel(made, field, argument.Label, value, orderReported);
             FieldSymbol named = argument.Label is { IsMissing: false } label && made.FindField(TextOf(label)) is { } labelled ? labelled : field;
             ExpectType(named.Type, type, value, $"Field '{named.Name}' of '{made.Name}' is {named.Type}");
-        }
-
-        if (arguments.Length != fields.Count)
-        {
-            string message = arguments.Length < fields.Count
-                ? $"'{made.Name}' also needs {JoinNames(fields.Skip(arguments.Length).Select(f => $"'{f.Name}'"))}; every field is given, by name, in the order {FieldList(made)}."
-                : $"'{made.Name}' has {fields.Count} field{(fields.Count == 1 ? string.Empty : "s")} ({FieldList(made)}), but this gives {arguments.Length} values.";
-            Report(DiagnosticCodes.FieldsNotGiven, (argumentList ?? call).Span, message, RelatedTo(made, $"'{made.Name}' is declared here"));
         }
 
         return made.Owner.Type;
@@ -546,6 +548,7 @@ internal sealed partial class FileChecker
         string written = TextOf(label);
         if (string.Equals(written, field.Name, StringComparison.Ordinal))
         {
+            NoteMatchingLabel(field, label);
             return false;
         }
 
@@ -570,6 +573,12 @@ internal sealed partial class FileChecker
             label.Span,
             $"'{made.Name}' has no field named '{written}'. Its fields are {FieldList(made)}; the field in this place is '{field.Name}'.",
             fixes: [new SuggestedFix($"Use '{guess}'", [new TextEdit(Location(label.Span), guess)], isMachineSafe: string.Equals(guess, field.Name, StringComparison.Ordinal) && NameDistance.Between(written, guess) <= 1)]);
+        if (NameDistance.Between(written, field.Name) == 1
+            && made.Fields.Count(f => NameDistance.Between(written, f.Name) == 1) == 1)
+        {
+            NoteWrongLabel(field, label);
+        }
+
         return false;
     }
 

@@ -5,6 +5,11 @@ namespace Agni.Cli;
 public static class LayoutDifference
 {
     public static string First(string path, string text, string formatted, bool byteOrderMark)
+        => Find(path, text, formatted, byteOrderMark).Text;
+
+    internal sealed record Difference(string File, int? Line, string? FileHas, string? LayoutWants, string Text);
+
+    internal static Difference Find(string path, string text, string formatted, bool byteOrderMark)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(text);
@@ -21,29 +26,30 @@ public static class LayoutDifference
                 continue;
             }
 
-            string where = path + ":" + (i + 1).ToString(CultureInfo.InvariantCulture) + ": ";
+            string where = Location(path, i + 1);
             if (mine is not null && wanted is not null && string.Equals(mine.TrimEnd('\r'), wanted.TrimEnd('\r'), StringComparison.Ordinal))
             {
-                return where + "this line ends differently from the others; the standard layout uses one kind of line ending.";
+                return new(path, i + 1, mine, wanted, where + "this line ends differently from the others; the standard layout uses one kind of line ending.");
             }
 
-            if (mine is not null && wanted is not null && string.Equals(mine.Trim(), wanted.Trim(), StringComparison.Ordinal))
-            {
-                return where + "the spaces at the start or end of this line differ from the standard layout:\n  file has:     " + Shown(mine) + "\n  layout wants: " + Shown(wanted);
-            }
-
-            return where + "first line that differs from the standard layout:\n  file has:     " + Shown(mine) + "\n  layout wants: " + Shown(wanted);
+            string summary = mine is not null && wanted is not null && string.Equals(mine.Trim(), wanted.Trim(), StringComparison.Ordinal)
+                ? "the spaces at the start or end of this line differ from the standard layout:"
+                : "first line that differs from the standard layout:";
+            return new(path, i + 1, mine, wanted, where + summary + "\n  file has:     " + Shown(mine) + "\n  layout wants: " + Shown(wanted));
         }
 
         if (!text.EndsWith('\n') && formatted.EndsWith('\n'))
         {
-            return path + ":" + have.Length.ToString(CultureInfo.InvariantCulture) + ": the last line needs a line break at its end.";
+            return new(path, have.Length, have[^1], want[^1] + "\n", Location(path, have.Length) + "the last line needs a line break at its end.");
         }
 
         return byteOrderMark
-            ? path + ":1: the file starts with a byte order mark, which the standard layout leaves out."
-            : path + ": the file differs from the standard layout only in invisible characters.";
+            ? new(path, 1, "\uFEFF" + have[0], want[0], Location(path, 1) + "the file starts with a byte order mark, which the standard layout leaves out.")
+            : new(path, null, null, null, path + ": the file differs from the standard layout only in invisible characters.");
     }
+
+    private static string Location(string path, int line) =>
+        path + ":" + line.ToString(CultureInfo.InvariantCulture) + ": ";
 
     private static string[] Lines(string text)
     {

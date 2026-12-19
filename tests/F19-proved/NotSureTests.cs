@@ -86,11 +86,11 @@ internal static class NotSureTests
     }
 
     [Test]
-    private static async Task Bit_operations_wait_for_F24(CancellationToken cancellationToken)
+    private static async Task A_simple_bit_mask_promise_is_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
         VerificationReport report = Verify("fn low(x: Int) -> Int\n    ensures result >= 0\n{\n    return x & 255\n}\n", cancellationToken);
-        NotSure(report, "low", "ensures result >= 0", "bit operations");
+        Check.True(Promise(report, "low", "ensures result >= 0").Proved, "x & 255 is never negative");
     }
 
     [Test]
@@ -119,7 +119,7 @@ internal static class NotSureTests
         VerificationReport report = Verify(
             "foreign \"System.Math\" {\n    fn Abs(number: Int) -> Int\n}\n\nfn size(x: Int) -> Int\n    requires x > -100 and x < 100\n    ensures result >= 0\n{\n    return Abs(x)\n}\n",
             cancellationToken);
-        NotSure(report, "size", "ensures result >= 0", "D-25");
+        NotSure(report, "size", "ensures result >= 0", "no promise of .NET is trusted");
     }
 
     [Test]

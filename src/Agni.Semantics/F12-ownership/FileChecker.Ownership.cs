@@ -207,16 +207,18 @@ internal sealed partial class FileChecker
             fixes);
     }
 
+    private static ParameterMarker PassingMode(SyntaxToken? marker) => marker?.Kind switch
+    {
+        TokenKind.MutKeyword => ParameterMarker.Mut,
+        TokenKind.OwnedKeyword => ParameterMarker.Owned,
+        _ => ParameterMarker.None,
+    };
+
     private void CheckArgumentMarker(SyntaxNode argumentNode, SyntaxNode value, AgniType type, ParameterSymbol parameter, FunctionSymbol function)
     {
         var argument = new ArgumentSyntax(argumentNode);
         SyntaxToken? marker = argument.Marker is { IsMissing: false } written ? written : null;
-        ParameterMarker given = marker?.Kind switch
-        {
-            TokenKind.MutKeyword => ParameterMarker.Mut,
-            TokenKind.OwnedKeyword => ParameterMarker.Owned,
-            _ => ParameterMarker.None,
-        };
+        ParameterMarker given = PassingMode(marker);
         if (given == parameter.Marker)
         {
             if (given == ParameterMarker.Mut && !type.IsError)

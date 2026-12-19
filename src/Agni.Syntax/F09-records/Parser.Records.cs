@@ -281,7 +281,7 @@ public sealed partial class Parser
 
         SyntaxToken open = Expect(TokenKind.OpenBrace);
         var children = new List<SyntaxElement> { open };
-        if (open.IsMissing)
+        if (open.IsMissing && !LooksLikeMatchArm())
         {
             LeaveNesting();
             return new SyntaxNode(SyntaxKind.MatchBody, children);
@@ -318,6 +318,36 @@ public sealed partial class Parser
         return new SyntaxNode(SyntaxKind.MatchBody, children);
     }
 
+    private bool LooksLikeMatchArm()
+    {
+        int start = Kind == TokenKind.NewLine ? 1 : 0;
+        Token first = TokenAt(_position + start);
+        if (!IsPatternStart(first.Kind) && first.Kind != TokenKind.ElseKeyword)
+        {
+            return false;
+        }
+
+        int line = _file.GetLine(first.Span.Start);
+        for (int i = start + 1; ; i++)
+        {
+            Token token = TokenAt(_position + i);
+            if (_file.GetLine(token.Span.Start) != line)
+            {
+                return false;
+            }
+
+            if (token.Kind == TokenKind.FatArrow)
+            {
+                return true;
+            }
+
+            if (!IsPatternStart(token.Kind) && token.Kind is not (TokenKind.OpenParen or TokenKind.CloseParen or TokenKind.Comma))
+            {
+                return false;
+            }
+        }
+    }
+
     private void EndArm(List<SyntaxElement> children)
     {
         if (AtEndOfStatement)
@@ -352,7 +382,15 @@ public sealed partial class Parser
         }
         else
         {
-            children.Add(ParsePattern());
+            SyntaxNode pattern = ParsePattern();
+            if (Kind == TokenKind.CloseParen && PeekKind(1) == TokenKind.FatArrow)
+            {
+                Report(DiagnosticCodes.MissingToken, pattern.Span, "This pattern has a closing ')' but no opening '('. Add '(' before the first field pattern.");
+                pattern = new SyntaxNode(SyntaxKind.SkippedTokens, [pattern, Take()]);
+                ResumeLinesAfterMissingClose();
+            }
+
+            children.Add(pattern);
         }
 
         children.Add(Expect(TokenKind.FatArrow));
@@ -368,7 +406,7 @@ public sealed partial class Parser
         }
         else
         {
-            children.Add(ParseStatement());
+            children.Add(ParseStatement(children));
         }
 
         return new SyntaxNode(SyntaxKind.MatchArm, children);

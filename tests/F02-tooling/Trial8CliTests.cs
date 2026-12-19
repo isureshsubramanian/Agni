@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Agni.Cli;
 using Agni.TestRunner;
 
@@ -26,14 +27,22 @@ internal static class Trial8CliTests
     }
 
     [Test]
-    private static async Task Fmt_check_json_is_unchanged_by_the_first_line(CancellationToken cancellationToken)
+    private static async Task Fmt_check_json_carries_the_first_difference(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("fmt-check-first-line-json");
         await kit.WriteAsync("types.agni", TwoTypes, cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "fmt", "--check", "types.agni", "--json").ConfigureAwait(false);
         Check.Equal(1, result.ExitCode, "exit code");
-        Check.Contains("\"needs-formatting\"", result.Output);
-        Check.DoesNotContain("layout wants", result.Output);
+        using JsonDocument document = JsonDocument.Parse(result.Output);
+        JsonElement root = document.RootElement;
+        Check.Equal("needs-formatting", root.GetProperty("status").GetString(), "status");
+        Check.Equal("types.agni", root.GetProperty("file").GetString(), "existing file field");
+        Check.True(!root.GetProperty("changed").GetBoolean(), "check leaves the file alone");
+        JsonElement difference = root.GetProperty("firstDifference");
+        Check.Equal("types.agni", difference.GetProperty("file").GetString(), "difference file");
+        Check.Equal(2, difference.GetProperty("line").GetInt32(), "difference line");
+        Check.Equal("type Day = Int where value >= 0 and value <= 100000", difference.GetProperty("fileHas").GetString(), "actual line");
+        Check.Equal(string.Empty, difference.GetProperty("layoutWants").GetString(), "expected line");
     }
 
     [Test]

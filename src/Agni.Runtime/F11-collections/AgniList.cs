@@ -80,6 +80,12 @@ public sealed class AgniList<T> : ISharedValue
         return target;
     }
 
+    public bool SameItems(AgniList<T> other, Func<T, long> hash, Func<T, T, bool> equal)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return ItemCounts.Same(new ArraySegment<T>(_items, 0, _count), new ArraySegment<T>(other._items, 0, other._count), hash, equal);
+    }
+
     public AgniList<T> Share()
     {
         _shared = true;

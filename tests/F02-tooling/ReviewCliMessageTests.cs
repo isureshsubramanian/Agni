@@ -28,6 +28,7 @@ internal static class ReviewCliMessageTests
         Check.Equal(0, result.ExitCode, "exit code");
         using JsonDocument doc = JsonDocument.Parse(result.Output);
         Check.Equal(1, doc.RootElement.GetProperty("formatVersion").GetInt32(), "formatVersion");
+        Check.True(!doc.RootElement.TryGetProperty("firstDifference", out _), "unchanged file has no difference");
     }
 
     [Test]

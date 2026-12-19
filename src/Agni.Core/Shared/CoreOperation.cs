@@ -74,6 +74,9 @@ public enum CoreOperation
     CompareText,
 
     FirstVisit,
+    ListSameItems,
+    HashItem,
+    CombineItemHashes,
 }
 
 public static class CoreOperations
@@ -90,9 +93,10 @@ public static class CoreOperations
         CoreOperation.NegateInt or CoreOperation.BitNot or CoreOperation.NegateFloat or CoreOperation.Not
             or CoreOperation.IntToFloat or CoreOperation.RoundToInt or CoreOperation.ByteToInt or CoreOperation.TextOf or CoreOperation.Print
             or CoreOperation.QuoteText or CoreOperation.ListLength or CoreOperation.MapLength or CoreOperation.MapKeys
-            or CoreOperation.SetMake or CoreOperation.SetLength or CoreOperation.SetItems => 1,
+            or CoreOperation.SetMake or CoreOperation.SetLength or CoreOperation.SetItems or CoreOperation.HashItem => 1,
         CoreOperation.Concat or CoreOperation.ListMake or CoreOperation.MapMake or CoreOperation.CaptureMake or CoreOperation.CallValue => -1,
         CoreOperation.ListSlice or CoreOperation.MapSet or CoreOperation.ListSet => 3,
+        CoreOperation.ListSameItems => 4,
         _ => 2,
     };
 

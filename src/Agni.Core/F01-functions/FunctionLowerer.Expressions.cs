@@ -63,7 +63,7 @@ internal sealed partial class FunctionLowerer
             case SyntaxKind.TryExpression:
                 return LowerTry(expression, into) ?? throw Unexpected(expression, "passes on a failure but its success gives nothing, so it has no value");
             default:
-                throw Unexpected(expression, "is not part of the F01 core form");
+                throw Unexpected(expression, "is not part of the core form");
         }
     }
 

@@ -33,7 +33,7 @@ public sealed partial class Parser
                     ReportSecondDeclarationOnLine();
                 });
             }
-            else if (IsItemStart())
+            else if (IsItemStart() || RecoverTypeDeclarationKeyword())
             {
                 OwnStatement(() => AtStatementStart(() =>
                 {
@@ -53,6 +53,29 @@ public sealed partial class Parser
         children.Add(new SyntaxToken(Current));
         return new SyntaxNode(SyntaxKind.File, children);
     }
+
+    private bool RecoverTypeDeclarationKeyword()
+    {
+        if (Kind != TokenKind.Name || PeekKind(1) != TokenKind.TypeName
+            || PeekKind(2) != TokenKind.OpenBrace && !(PeekKind(2) == TokenKind.NewLine && PeekKind(3) == TokenKind.OpenBrace)
+            || CloseWord(TextOf(Current), BracedTypeWords) is not { } word)
+        {
+            return false;
+        }
+
+        ReportKeywordTypo(DiagnosticCodes.ExpectedItem, word);
+        return true;
+    }
+
+    private void ReportKeywordTypo(DiagnosticCodeInfo code, string word)
+    {
+        Token token = Current;
+        Report(code, token.Span, $"Agni does not know '{TextOf(token)}' here. Did you mean '{word}'?",
+            fix: new SuggestedFix($"Write '{word}'", [new TextEdit(new SourceLocation(_file, token.Span), word)], false));
+        _tokens[_position] = new Token(TokenFacts.WordKind(word), token.Span, token.FullSpan, token.Marks);
+    }
+
+    private static readonly string[] BracedTypeWords = ["choice", "record"];
 
     private static readonly string[] DeclarationWords = ["fn", "test", "record", "choice", "type", "pub", "async", "foreign", "use"];
 

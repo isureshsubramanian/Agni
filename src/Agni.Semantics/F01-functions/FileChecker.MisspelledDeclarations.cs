@@ -6,6 +6,33 @@ namespace Agni.Semantics;
 internal sealed partial class FileChecker
 {
     private readonly List<UnknownUse> _unknownUses = [];
+    private readonly List<UnknownUse> _wrongLabels = [];
+    private readonly List<UnknownUse> _unknownLabelCandidates = [];
+
+    private void NoteMatchingLabel(Symbol declared, SyntaxToken label)
+    {
+        if (declared.Declaration is not { } declaration)
+        {
+            return;
+        }
+
+        if (!_matchingLabels.TryGetValue(declaration, out List<SyntaxToken>? labels))
+        {
+            labels = [];
+            _matchingLabels[declaration] = labels;
+        }
+
+        labels.Add(label);
+    }
+
+    private void NoteWrongLabel(Symbol declared, SyntaxToken label)
+    {
+        string name = TextOf(label);
+        if (declared.Declaration is not null && NameDistance.Between(declared.Name, name) == 1)
+        {
+            _wrongLabels.Add(new UnknownUse(_diagnostics.Count - 1, name, declared));
+        }
+    }
     private readonly List<(int Index, string Name, SyntaxNode? Body, bool HasFix)> _unknownNames = [];
 
     private void NoteUnknownName(string name, bool function, bool hasFix) =>
@@ -15,6 +42,10 @@ internal sealed partial class FileChecker
     {
         var dropped = new HashSet<int>();
         var added = new Dictionary<int, Diagnostic>();
+        var labels = _wrongLabels.Select(u => (u.Name, u.Meant)).ToHashSet();
+        _unknownUses.AddRange(_unknownLabelCandidates.Where(u => labels.Contains((u.Name, u.Meant)) && !_unknownUses.Contains(u)));
+        var corroborated = _unknownUses.Select(u => (u.Name, u.Meant)).ToHashSet();
+        _unknownUses.AddRange(_wrongLabels.Where(u => corroborated.Contains((u.Name, u.Meant))));
         foreach (IGrouping<string, UnknownUse> uses in _unknownUses.GroupBy(u => u.Name, StringComparer.Ordinal))
         {
             UnknownUse[] all = [.. uses];
@@ -28,7 +59,7 @@ internal sealed partial class FileChecker
             }
 
             Diagnostic[] errors = [.. all.Select(u => _diagnostics[u.Index])];
-            bool safe = errors.All(e => e.Fixes.Any(f => f.IsMachineSafe));
+            bool safe = all.Any(_wrongLabels.Contains) || errors.All(e => e.Fixes.Any(f => f.IsMachineSafe));
             string what = declared is FunctionSymbol ? "calls" : "places";
             string message = $"'{declared.Name}' is never used, but {all.Length} {what} use '{uses.Key}'. Did you mean to name it '{uses.Key}'?";
             added.Add(all.Min(u => u.Index), new Diagnostic(
@@ -88,7 +119,8 @@ internal sealed partial class FileChecker
     {
         if (declared.Declaration is null || declared.NameSpan.IsEmpty
             || declared is FunctionSymbol { IsBuiltIn: true } or FunctionSymbol { IsPublic: true }
-            || declared.Kind is SymbolKind.Field
+            || (declared.Kind == SymbolKind.Field && (_matchingLabels.ContainsKey(declared.Declaration)
+                || !_wrongLabels.Any(u => ReferenceEquals(u.Meant, declared))))
             || string.Equals(declared.Name, MainName, StringComparison.Ordinal))
         {
             return false;

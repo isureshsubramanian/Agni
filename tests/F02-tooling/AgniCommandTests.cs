@@ -91,7 +91,7 @@ internal static class AgniCommandTests
     }
 
     [Test(Smoke = true)]
-    private static async Task Every_command_says_it_is_not_built_and_names_its_feature(CancellationToken cancellationToken)
+    private static async Task Every_unavailable_command_explains_its_status_without_a_feature_number(CancellationToken cancellationToken)
     {
         var expected = new Dictionary<string, string>
         {
@@ -130,7 +130,7 @@ internal static class AgniCommandTests
         Check.Equal("build", root.GetProperty("command").GetString(), "command");
         Check.True(!root.GetProperty("ok").GetBoolean(), "ok is false");
         Check.Equal("not-available", root.GetProperty("status").GetString(), "status");
-        Check.Equal("F02", root.GetProperty("feature").GetString(), "feature");
+        Check.True(!root.TryGetProperty("feature", out _), "feature omitted");
         Check.Equal(3, root.GetProperty("exitCode").GetInt32(), "exitCode");
         Check.Contains("not built yet", root.GetProperty("message").GetString()!);
     }
@@ -143,7 +143,7 @@ internal static class AgniCommandTests
         Check.Equal(codeA, codeB, "exit codes");
         Check.Equal(a, b, "same JSON");
         using JsonDocument doc = JsonDocument.Parse(a);
-        Check.Equal("F19", doc.RootElement.GetProperty("feature").GetString(), "feature");
+        Check.True(!doc.RootElement.TryGetProperty("feature", out _), "feature omitted");
     }
 
     [Test]
@@ -322,7 +322,7 @@ internal static class AgniCommandTests
         ProcessResult notBuilt = await Agni.RunAsync(cancellationToken, "test", "--json").ConfigureAwait(false);
         Check.Equal(3, notBuilt.ExitCode, "not built exit code");
         using JsonDocument doc = JsonDocument.Parse(notBuilt.Output);
-        Check.Equal("F03", doc.RootElement.GetProperty("feature").GetString(), "feature");
+        Check.True(!doc.RootElement.TryGetProperty("feature", out _), "feature omitted");
         ProcessResult usage = await Agni.RunAsync(cancellationToken, "biuld").ConfigureAwait(false);
         Check.Equal(2, usage.ExitCode, "usage exit code");
         Check.Contains("Did you mean 'build'?", usage.Error);

@@ -5,7 +5,7 @@ namespace Agni.Semantics;
 
 internal sealed partial class FileChecker
 {
-    private static bool StatementAlwaysLeaves(SyntaxNode statement)
+    private bool StatementAlwaysLeaves(SyntaxNode statement)
     {
         switch (statement.Kind)
         {
@@ -22,12 +22,15 @@ internal sealed partial class FileChecker
         }
     }
 
-    private static bool MatchAlwaysLeaves(SyntaxNode match)
+    private bool MatchAlwaysLeaves(SyntaxNode match)
     {
-        bool any = false;
+        if (!_exhaustiveMatches.Contains(match))
+        {
+            return false;
+        }
+
         foreach (SyntaxNode arm in MatchArms(match))
         {
-            any = true;
             SyntaxNode? body = ArmBody(arm);
             bool leaves = body is not null
                 && (body.Kind == SyntaxKind.Block ? BlockAlwaysLeaves(body) : StatementAlwaysLeaves(body));
@@ -37,15 +40,15 @@ internal sealed partial class FileChecker
             }
         }
 
-        return any;
+        return true;
     }
 
-    private static SyntaxNode? FirstLeavingStatement(SyntaxNode block) =>
+    private SyntaxNode? FirstLeavingStatement(SyntaxNode block) =>
         TreeReader.Statements(block).FirstOrDefault(StatementAlwaysLeaves);
 
     private void ReportLinesThatNeverRun(SyntaxNode block)
     {
-        if (block.Kind != SyntaxKind.Block || _broken.Contains(block) || block.ChildTokens().Any(t => t.IsMissing))
+        if (block.Kind != SyntaxKind.Block || _broken.Contains(block) || block.ChildTokens().Any(t => t.IsMissing) || HasSyntaxErrors(block))
         {
             return;
         }

@@ -12,6 +12,18 @@ internal sealed partial class CoreMachine
         TextSpan at = primitive.Span;
         switch (primitive.Operation)
         {
+            case CoreOperation.HashItem:
+                return ItemCounts.HashItem(a[0]);
+            case CoreOperation.CombineItemHashes:
+                return ItemCounts.CombineItemHashes((long)a[0]!, (long)a[1]!);
+            case CoreOperation.ListSameItems:
+                var hash = (CoreClosure)a[2]!;
+                var equal = (CoreClosure)a[3]!;
+                return ItemCounts.Same(
+                    (ImmutableList<object?>)a[0]!,
+                    (ImmutableList<object?>)a[1]!,
+                    value => (long)Invoke(hash.Function, [value])!,
+                    (left, right) => (bool)Invoke(equal.Function, [left, right])!);
             case CoreOperation.ListMake:
                 return ImmutableList.CreateRange(a);
             case CoreOperation.ListLength:

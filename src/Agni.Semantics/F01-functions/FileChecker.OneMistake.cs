@@ -128,7 +128,7 @@ internal sealed partial class FileChecker
         return true;
     }
 
-    private (int First, int Second)? SwappedArguments(FunctionSymbol function, SyntaxNode[] arguments, AgniType[] types, SyntaxNode at)
+    private (int First, int Second)? SwappedArguments(FunctionSymbol function, SyntaxNode[] arguments, AgniType[] types)
     {
         if (arguments.Length != function.Parameters.Count || arguments.Length < 2)
         {
@@ -153,11 +153,13 @@ internal sealed partial class FileChecker
         int b = wrong[1];
         ParameterSymbol first = function.Parameters[a];
         ParameterSymbol second = function.Parameters[b];
+        var argumentA = new ArgumentSyntax(arguments[a]);
+        var argumentB = new ArgumentSyntax(arguments[b]);
         if (types[a].IsError || types[b].IsError || first.Type.IsError || second.Type.IsError
             || first.Type.Kind == TypeKind.Range || second.Type.Kind == TypeKind.Range
             || types[a] != second.Type || types[b] != first.Type || first.Type == second.Type
-            || first.Marker != ParameterMarker.None || second.Marker != ParameterMarker.None
-            || new ArgumentSyntax(arguments[a]).Marker is not null || new ArgumentSyntax(arguments[b]).Marker is not null
+            || !LabelFits(argumentA.Label, first) || !LabelFits(argumentB.Label, second)
+            || PassingMode(argumentA.Marker) != second.Marker || PassingMode(argumentB.Marker) != first.Marker
             || TreeReader.FirstExpression(arguments[a]) is not { } valueA || TreeReader.FirstExpression(arguments[b]) is not { } valueB)
         {
             return null;
@@ -165,7 +167,11 @@ internal sealed partial class FileChecker
 
         string nameA = first.Name.Length > 0 ? $"'{first.Name}'" : $"argument {a + 1}";
         string nameB = second.Name.Length > 0 ? $"'{second.Name}'" : $"argument {b + 1}";
-        bool plain = !valueA.DescendantNodesAndSelf().Concat(valueB.DescendantNodesAndSelf()).Any(n => n.Kind is SyntaxKind.CallExpression or SyntaxKind.FunctionExpression);
+        bool safeToReorder = arguments[a..(b + 1)].All(argument =>
+            TreeReader.FirstExpression(argument) is { } value
+            && TreeReader.Unwrap(value).Kind is SyntaxKind.LiteralExpression or SyntaxKind.NameExpression);
+        TextSpan moveA = TextSpan.FromBounds(argumentA.Marker?.Span.Start ?? valueA.Span.Start, valueA.Span.End);
+        TextSpan moveB = TextSpan.FromBounds(argumentB.Marker?.Span.Start ?? valueB.Span.Start, valueB.Span.End);
         Report(
             DiagnosticCodes.TypeMismatch,
             TextSpan.FromBounds(arguments[a].Span.Start, arguments[b].Span.End),
@@ -173,8 +179,8 @@ internal sealed partial class FileChecker
             function.IsBuiltIn || function.Declaration is null ? null : [Related(function.NameSpan, "the function is declared here")],
             [new SuggestedFix(
                 "Swap the two values",
-                [new TextEdit(Location(valueA.Span), TextOf(valueB)), new TextEdit(Location(valueB.Span), TextOf(valueA))],
-                isMachineSafe: plain)]);
+                [new TextEdit(Location(moveA), _file.Text[moveB.Start..moveB.End]), new TextEdit(Location(moveB), _file.Text[moveA.Start..moveA.End])],
+                isMachineSafe: safeToReorder)]);
         return (a, b);
     }
 

@@ -32,7 +32,7 @@ public static class CodeGenerator
         }
         else if (main.Parameters.Count != 0 || main.ReturnType.Kind is not (CoreTypeKind.Nothing or CoreTypeKind.IntType))
         {
-            problems.Add("'main' must be written 'fn main()' or 'fn main() -> Int', with or without 'async' (D-130, D-233).");
+            problems.Add("'main' must be written 'fn main()' or 'fn main() -> Int', with or without 'async'.");
         }
 
         return problems;

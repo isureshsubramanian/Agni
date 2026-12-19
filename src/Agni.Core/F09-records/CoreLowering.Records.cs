@@ -38,7 +38,7 @@ public static partial class CoreLowering
         }
 
         functions.AddRange(ContainsHelpers(file));
-        functions.AddRange(PropertyHelpers(file));
+        functions.AddRange(PropertyHelpers(file, byName));
         functions.AddRange(CompositeHelpers(file, byName));
         functions.AddRange(lifted.Functions);
 

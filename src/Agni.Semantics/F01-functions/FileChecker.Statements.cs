@@ -30,7 +30,7 @@ internal sealed partial class FileChecker
         bool needsReturn = !context.IsTest && context.ReturnType.Kind is not (TypeKind.Nothing or TypeKind.Error);
         _finalStatementOfValueFunction = null;
         if (needsReturn && body.Kind == SyntaxKind.Block && TreeReader.LastStatement(body) is { Kind: SyntaxKind.ExpressionStatement } last
-            && TreeReader.FirstExpression(last) is { Kind: not SyntaxKind.IfExpression })
+            && TreeReader.FirstExpression(last) is not null)
         {
             _finalStatementOfValueFunction = last;
         }
@@ -88,6 +88,8 @@ internal sealed partial class FileChecker
         if (_finalStatementOfValueFunction is { } last && TreeReader.FirstExpression(last) is { } value
             && TypeOfRecorded(value) == context.ReturnType)
         {
+            related.Add(Related(at, "the function's return type is declared here"));
+            at = value.Span;
             fixes.Add(new SuggestedFix(
                 "Add 'return' in front of the last line",
                 [new TextEdit(Location(new TextSpan(last.Span.Start, 0)), "return ")],
@@ -105,7 +107,7 @@ internal sealed partial class FileChecker
     private AgniType TypeOfRecorded(SyntaxNode expression) =>
         _types.TryGetValue(expression, out AgniType? type) ? type : AgniType.Error;
 
-    private static bool EndsWithReturn(SyntaxNode? block)
+    private bool EndsWithReturn(SyntaxNode? block)
     {
         if (block is null || block.Kind != SyntaxKind.Block)
         {
@@ -139,7 +141,7 @@ internal sealed partial class FileChecker
         }
     }
 
-    private static bool IfAlwaysReturns(SyntaxNode ifExpression)
+    private bool IfAlwaysReturns(SyntaxNode ifExpression)
     {
         if (ifExpression.ChildNode(SyntaxKind.ElseClause) is null)
         {
@@ -157,10 +159,10 @@ internal sealed partial class FileChecker
         return true;
     }
 
-    private static bool IfAlwaysLeaves(SyntaxNode ifExpression) =>
+    private bool IfAlwaysLeaves(SyntaxNode ifExpression) =>
         ifExpression.ChildNode(SyntaxKind.ElseClause) is not null && BranchBlocks(ifExpression).All(BlockAlwaysLeaves);
 
-    private static bool BlockAlwaysLeaves(SyntaxNode block)
+    private bool BlockAlwaysLeaves(SyntaxNode block)
     {
         return block.Kind == SyntaxKind.Block && FirstLeavingStatement(block) is not null;
     }
@@ -300,6 +302,11 @@ internal sealed partial class FileChecker
         if (expression.Kind == SyntaxKind.IfExpression)
         {
             CheckIfStatement(expression);
+            if (statement == _finalStatementOfValueFunction && expression.ChildNode(SyntaxKind.ElseClause) is not null)
+            {
+                NoteReturnValueIf(expression);
+            }
+
             return;
         }
 
@@ -355,6 +362,36 @@ internal sealed partial class FileChecker
 
         fixes.Add(new SuggestedFix("Ignore the result on purpose: write 'let _ = ' in front", [new TextEdit(Location(new TextSpan(statement.Span.Start, 0)), "let _ = ")], isMachineSafe: false));
         Report(DiagnosticCodes.UnusedResult, expression.Span, message, fixes: fixes);
+    }
+
+    private readonly HashSet<Diagnostic> _returnedBranchValues = new(ReferenceEqualityComparer.Instance);
+
+    private void NoteReturnValueIf(SyntaxNode expression)
+    {
+        var unused = new List<Diagnostic>();
+        foreach (SyntaxNode block in BranchBlocks(expression))
+        {
+            if (EndsWithReturn(block))
+            {
+                continue;
+            }
+
+            SyntaxNode? tail = TreeReader.LastStatement(block);
+            if (tail is not { Kind: SyntaxKind.ExpressionStatement }
+                || TreeReader.FirstExpression(tail) is not { } value || !CanBeReturned(TypeOfRecorded(value))
+                || _diagnostics.LastOrDefault(d => d.Code == DiagnosticCodes.UnusedResult.Code && d.Location.Span == value.Span) is not { } error)
+            {
+                return;
+            }
+
+            unused.Add(error);
+        }
+
+        if (unused.Count > 0)
+        {
+            _returnedBranchValues.UnionWith(unused);
+            _types[expression] = _body!.ReturnType;
+        }
     }
 
     private SyntaxToken? ComparisonMeantAsAssignment(SyntaxNode inner)
@@ -422,7 +459,10 @@ internal sealed partial class FileChecker
 
         AgniType valueType = value is null ? AgniType.Error
             : broken ? CheckBrokenValue(value)
-            : ignored || nothingDeclared ? CheckValueOrNothing(value) : CheckValue(value, declared);
+            : ignored || nothingDeclared ? CheckValueOrNothing(value)
+            : value.Kind == SyntaxKind.ListExpression && declared?.Kind == TypeKind.List && typeReference is not null
+                ? Record(value, IsBroken(value) ? AgniType.Error : CheckListLiteral(value, declared, typeReference))
+                : CheckValue(value, declared);
         if (broken)
         {
             declared = AgniType.Error;

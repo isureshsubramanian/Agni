@@ -385,9 +385,12 @@ internal static class SingleFileCommands
         bool inLayout = result.IsFormatted && !source.HasByteOrderMark && string.Equals(result.Text, source.Text, StringComparison.Ordinal);
         int code = inLayout ? ExitCodes.Success : ExitCodes.Failures;
         string status = !result.IsFormatted ? "not-formatted" : inLayout ? "unchanged" : "needs-formatting";
+        LayoutDifference.Difference? difference = status == "needs-formatting"
+            ? LayoutDifference.Find(source.Path, source.Text, result.Text, source.HasByteOrderMark)
+            : null;
         if (json)
         {
-            await WriteFormatJsonAsync(output, source.Path, status, false, code, result.IsFormatted ? null : result.Reason, result.Diagnostics, cancellationToken).ConfigureAwait(false);
+            await WriteFormatJsonAsync(output, source.Path, status, false, code, result.IsFormatted ? null : result.Reason, result.Diagnostics, cancellationToken, difference).ConfigureAwait(false);
             return code;
         }
 
@@ -397,9 +400,9 @@ internal static class SingleFileCommands
                 ? $"{source.Path} is already in the standard layout."
                 : $"{source.Path} is not in the standard layout. Run 'agni fmt {source.Path}' to rewrite it.";
         await (inLayout ? output : error).WriteLineAsync(message.AsMemory(), cancellationToken).ConfigureAwait(false);
-        if (result.IsFormatted && !inLayout)
+        if (difference is not null)
         {
-            await error.WriteLineAsync(LayoutDifference.First(source.Path, source.Text, result.Text, source.HasByteOrderMark).AsMemory(), cancellationToken).ConfigureAwait(false);
+            await error.WriteLineAsync(difference.Text.AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
         return code;
@@ -525,7 +528,8 @@ internal static class SingleFileCommands
         int exitCode,
         string? reason,
         IReadOnlyList<Diagnostic> diagnostics,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        LayoutDifference.Difference? difference = null)
     {
         string json = AgniCommandLine.Json("fmt", w =>
         {
@@ -542,6 +546,24 @@ internal static class SingleFileCommands
             }
 
             w.WriteEndArray();
+            if (difference is not null)
+            {
+                w.WriteStartObject("firstDifference");
+                w.WriteString("file", difference.File);
+                if (difference.Line is int line)
+                {
+                    w.WriteNumber("line", line);
+                }
+                else
+                {
+                    w.WriteNull("line");
+                }
+
+                w.WriteString("fileHas", difference.FileHas);
+                w.WriteString("layoutWants", difference.LayoutWants);
+                w.WriteEndObject();
+            }
+
             if (reason is not null)
             {
                 w.WriteString("reason", reason);

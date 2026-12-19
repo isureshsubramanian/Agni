@@ -85,7 +85,7 @@ internal static class ProvedArithmeticTests
         IsProved(report, "half", "ensures result * 2 <= n or n < 0");
         IsProved(report, "half", "ensures n <= result * 2 + 1 or n < 0");
         IsProved(report, "half", "ensures result * 2 >= n or n > 0");
-        NotSure(report, "half", "ensures result * 2 - 1 <= n or n > 0", "D-260");
+        NotSure(report, "half", "ensures result * 2 - 1 <= n or n > 0", "the promise's own arithmetic may overflow or divide by zero");
         AllOverflowsProved(report, "half");
     }
 
@@ -121,6 +121,6 @@ internal static class ProvedArithmeticTests
         VerificationReport report = Verify(
             "fn big(x: Int) -> Int\n    requires x >= 9_000_000_000_000_000_000\n    ensures result + 9_000_000_000_000_000_000 > 9_223_372_036_854_775_807\n{\n    return x\n}\n",
             cancellationToken);
-        NotSure(report, "big", "ensures result + 9_000_000_000_000_000_000 > 9_223_372_036_854_775_807", "D-260");
+        NotSure(report, "big", "ensures result + 9_000_000_000_000_000_000 > 9_223_372_036_854_775_807", "the promise's own arithmetic may overflow or divide by zero");
     }
 }

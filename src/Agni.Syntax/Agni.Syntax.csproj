@@ -3,6 +3,7 @@
     <RootNamespace>Agni.Syntax</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Agni.Semantics" />
     <ProjectReference Include="../Agni.Diagnostics/Agni.Diagnostics.csproj" />
   </ItemGroup>
 </Project>

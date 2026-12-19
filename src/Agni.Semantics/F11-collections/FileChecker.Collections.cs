@@ -5,7 +5,7 @@ namespace Agni.Semantics;
 
 internal sealed partial class FileChecker
 {
-    private AgniType CheckListLiteral(SyntaxNode list, AgniType? expected)
+    private AgniType CheckListLiteral(SyntaxNode list, AgniType? expected, SyntaxNode? annotation = null)
     {
         SyntaxNode[] items = [.. TreeReader.Expressions(list)];
         if (expected is { IsError: true })
@@ -73,6 +73,7 @@ internal sealed partial class FileChecker
         bool inferred = element is null;
         var later = new List<(SyntaxNode Item, AgniType Type)>();
         bool broken = false;
+        int firstError = _diagnostics.Count;
         foreach (SyntaxNode item in element is null ? items.OrderBy(NeedsCollectionContext).ToArray() : items)
         {
             AgniType? hint = inferred ? JoinHint(element ?? soft) : element;
@@ -111,6 +112,17 @@ internal sealed partial class FileChecker
             {
                 broken |= !WidensTo(element, type) && !ExpectType(element, type, item, $"This list holds {element} items");
             }
+        }
+
+        if (broken && annotation is not null && items.Length > 1 && _diagnostics.Count == firstError + items.Length
+            && _diagnostics.Skip(firstError).All(d => d.Code == DiagnosticCodes.TypeMismatch.Code)
+            && TypeOfRecorded(items[0]) is { IsError: false } actual && items.All(item => TypeOfRecorded(item) == actual))
+        {
+            _diagnostics.RemoveRange(firstError, items.Length);
+            TextSpan at = annotation.ChildNode(SyntaxKind.TypeArgumentList)?.ChildNode(SyntaxKind.TypeReference)?.Span ?? annotation.Span;
+            Report(DiagnosticCodes.TypeMismatch, at,
+                $"This list is declared to hold {element} items, but all its items are {actual}.",
+                [Related(items[0].Span, $"this item is {actual}"), Related(items[1].Span, $"this item is also {actual}")]);
         }
 
         return element is null || broken ? AgniType.Error : CollectionTypes.ListOf(element);

@@ -88,7 +88,6 @@ public static class AgniCommandLine
             {
                 w.WriteBoolean("ok", false);
                 w.WriteString("status", "not-available");
-                w.WriteString("feature", command.Feature);
                 w.WriteString("message", message);
                 w.WriteNumber("exitCode", ExitCodes.NotBuiltYet);
             });

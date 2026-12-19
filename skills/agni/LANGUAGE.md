@@ -266,6 +266,8 @@ fn main() {
   Change a set with `mut s.add(x)` and `mut s.remove(x)`. Adding an existing item or removing
   a missing one changes nothing.
 
+When a promise uses `old(items)` and the function changes `items`, Agni keeps the original list with one copy and gives no `AGNI2903` copy note.
+
 ## Function values
 
 ```agni

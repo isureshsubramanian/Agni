@@ -19,7 +19,7 @@ internal static class Review8MoreTests
             "fn top(x: Int) -> Int\n    ensures result + 1 > x\n{\n    return x\n}\n\n"
             + "fn safe(x: Int) -> Int\n    requires x < 100\n    ensures result + 1 > x\n{\n    return x\n}\n",
             cancellationToken);
-        NotSure(report, "top", "ensures result + 1 > x", "D-260");
+        NotSure(report, "top", "ensures result + 1 > x", "the promise's own arithmetic may overflow or divide by zero");
         IsProved(report, "safe", "ensures result + 1 > x");
     }
 
@@ -31,7 +31,7 @@ internal static class Review8MoreTests
             "fn ratio(n: Int, d: Int) -> Int\n    ensures result == 0 or n / d != 0\n{\n    return 1\n}\n\n"
             + "fn exact(n: Int, d: Int) -> Int\n    requires d > 0\n    ensures result == n / d\n{\n    return n / d\n}\n",
             cancellationToken);
-        NotSure(report, "ratio", "ensures result == 0 or n / d != 0", "D-260");
+        NotSure(report, "ratio", "ensures result == 0 or n / d != 0", "the promise's own arithmetic may overflow or divide by zero");
         IsProved(report, "exact", "ensures result == n / d");
     }
 
@@ -43,7 +43,7 @@ internal static class Review8MoreTests
             "fn g(x: Int) -> Int\n    requires x + 1 > 0\n{\n    return x\n}\n\n"
             + "fn f(a: Int) -> Int\n    requires a >= 0\n{\n    return g(a)\n}\n",
             cancellationToken);
-        NotSure(report, "g", "requires x + 1 > 0", "D-260");
+        NotSure(report, "g", "requires x + 1 > 0", "the promise's own arithmetic may overflow or divide by zero");
     }
 
     [Test]

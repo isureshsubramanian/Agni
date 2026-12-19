@@ -80,6 +80,10 @@ internal static class TypeFactsTests
     {
         await Task.Yield();
         string text = SheetOutput.Text(CheckedSheet(Types + LineValue + Discount));
+        Check.Contains(": 2 functions, 3 type rules, 0 .NET bindings.\n", text);
+        Check.Contains(": 1 function, 2 type rules, 0 .NET bindings.\n", SheetOutput.Text(CheckedSheet(Types + LineValue)));
+        Check.Contains(": 1 function, 1 type rule, 0 .NET bindings.\n", SheetOutput.Text(CheckedSheet(Types + Discount)));
+        Check.Contains(": 1 function, 0 type rules, 0 .NET bindings.\n", SheetOutput.Text(CheckedSheet(Halving)));
         Check.Contains("\nType facts:\n   Percent is from 0 to 100\n     Applies to: discount: parameter rate\n   Item: quantity is from 0 to 1,000,000\n   Item: price is from 0 to 100,000,000\n\nTaken on trust: 0 ", text);
         string helpers = SheetOutput.Text(CheckedSheet("fn positive(n: Int) -> Bool {\n    return n > 0\n}\n\ntype Pos = Int where positive(value)\n\n"
             + "fn half(n: Pos, more: List<Pos>) -> Int\n    requires positive(n)\n{\n    return n / 2\n}\n"));

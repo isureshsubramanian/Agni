@@ -48,7 +48,37 @@ internal static class ClosingFixCheck
         return [.. result.Where(d => !followOns.Contains(d))];
     }
 
-    private static IEnumerable<TextEdit> Candidates(SourceFile file, Diagnostic diagnostic, TextEdit original)
+    internal static IEnumerable<TextEdit> ContextualCandidates(SourceFile file, Diagnostic diagnostic, TextEdit edit)
+    {
+        yield return edit;
+        TextSpan span = diagnostic.Location.Span;
+        if (diagnostic.Code == DiagnosticCodes.TextNotClosed.Code)
+        {
+            for (int i = span.Start + 1; i < span.End; i++)
+            {
+                if (file.Text[i] is ',' or ')' or ']' or '}')
+                {
+                    yield return new TextEdit(new SourceLocation(file, new TextSpan(i, 0)), edit.Replacement);
+                }
+            }
+        }
+        else if (edit.Replacement == ")" && diagnostic.Related.Count > 0)
+        {
+            int open = diagnostic.Related[0].Location.Span.End;
+            if (file.GetLine(open) != file.GetLine(span.Start))
+            {
+                yield break;
+            }
+
+            var original = new TextEdit(new SourceLocation(file, span), edit.Replacement);
+            foreach (TextEdit candidate in Candidates(file, diagnostic, original, includePostfix: true))
+            {
+                yield return candidate;
+            }
+        }
+    }
+
+    private static IEnumerable<TextEdit> Candidates(SourceFile file, Diagnostic diagnostic, TextEdit original, bool includePostfix = false)
     {
         yield return original;
         string text = file.Text;
@@ -71,7 +101,7 @@ internal static class ClosingFixCheck
         if (diagnostic.Related.Count > 0 && original.Location.Span.IsEmpty)
         {
             int opened = diagnostic.Related[0].Location.Span.Start;
-            foreach (int before in OperatorsAfter(text, opened + 1, at))
+            foreach (int before in OperatorsAfter(text, opened + 1, at, includePostfix))
             {
                 yield return new TextEdit(new SourceLocation(file, new TextSpan(before, 0)), original.Replacement);
             }
@@ -89,7 +119,7 @@ internal static class ClosingFixCheck
         }
     }
 
-    private static IEnumerable<int> OperatorsAfter(string text, int from, int to)
+    private static IEnumerable<int> OperatorsAfter(string text, int from, int to, bool includePostfix)
     {
         int depth = 0;
         bool inText = false;
@@ -114,7 +144,7 @@ internal static class ClosingFixCheck
             {
                 depth--;
             }
-            else if (depth == 0 && IsComparisonAt(text, i))
+            else if (depth == 0 && (IsComparisonAt(text, i) || includePostfix && IsPostfixOrSeparator(text, i, to)))
             {
                 int end = i;
                 while (end > from && text[end - 1] is ' ' or '\t')
@@ -123,10 +153,16 @@ internal static class ClosingFixCheck
                 }
 
                 yield return end;
-                i++;
+                if (c is '=' or '!')
+                {
+                    i++;
+                }
             }
         }
     }
+
+    private static bool IsPostfixOrSeparator(string text, int i, int end) =>
+        text[i] is '?' or ',' || (text[i] == '.' && i + 1 < end && char.IsAsciiLetter(text[i + 1]));
 
     private static bool IsComparisonAt(string text, int i) =>
         text[i] is '<' or '>' || (text[i] is '=' or '!' && i + 1 < text.Length && text[i + 1] == '=')

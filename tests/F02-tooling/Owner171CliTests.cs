@@ -68,6 +68,14 @@ internal static class Owner171CliTests
         Check.Equal(1, result.ExitCode, "exit code");
         byte[] after = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
         Check.True(marked.AsSpan().SequenceEqual(after), "mark kept: --check changes nothing");
+
+        ProcessResult json = await kit.AgniAsync(cancellationToken, "fmt", "marked.agni", "--check", "--json").ConfigureAwait(false);
+        Check.Equal(1, json.ExitCode, "JSON exit code");
+        using JsonDocument document = JsonDocument.Parse(json.Output);
+        JsonElement difference = document.RootElement.GetProperty("firstDifference");
+        Check.Equal(1, difference.GetProperty("line").GetInt32(), "BOM line");
+        Check.Equal("\uFEFFfn main() {", difference.GetProperty("fileHas").GetString(), "line with BOM");
+        Check.Equal("fn main() {", difference.GetProperty("layoutWants").GetString(), "line without BOM");
     }
 
     [Test]
@@ -76,15 +84,17 @@ internal static class Owner171CliTests
         using CliKit kit = CliKit.Open("fmt-check-json");
         await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
         await kit.WriteAsync("tidy.agni", "fn   main( ){\nprint(\"x\")\n}\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("last.agni", "fn main() {\n    print(\"x\")\n}", cancellationToken).ConfigureAwait(false);
         await kit.CopySampleAsync("cli-broken.agni", cancellationToken).ConfigureAwait(false);
 
-        (string File, int Code, string Status)[] cases =
+        (string File, int Code, string Status, int? Line, string? FileHas, string? LayoutWants)[] cases =
         [
-            ("cli-hello.agni", 0, "unchanged"),
-            ("tidy.agni", 1, "needs-formatting"),
-            ("cli-broken.agni", 1, "not-formatted"),
+            ("cli-hello.agni", 0, "unchanged", null, null, null),
+            ("tidy.agni", 1, "needs-formatting", 1, "fn   main( ){", "fn main() {"),
+            ("last.agni", 1, "needs-formatting", 3, "}", "}\n"),
+            ("cli-broken.agni", 1, "not-formatted", null, null, null),
         ];
-        foreach ((string file, int code, string status) in cases)
+        foreach ((string file, int code, string status, int? line, string? fileHas, string? layoutWants) in cases)
         {
             ProcessResult result = await kit.AgniAsync(cancellationToken, "fmt", file, "--check", "--json").ConfigureAwait(false);
             Check.Equal(code, result.ExitCode, file + " exit code");
@@ -96,6 +106,14 @@ internal static class Owner171CliTests
             Check.Equal(code == 0, root.GetProperty("ok").GetBoolean(), file + " ok");
             Check.True(!root.GetProperty("changed").GetBoolean(), file + " changed nothing");
             Check.Equal(code, root.GetProperty("exitCode").GetInt32(), file + " exitCode");
+            Check.Equal(line.HasValue, root.TryGetProperty("firstDifference", out JsonElement difference), file + " difference presence");
+            if (line is int expectedLine)
+            {
+                Check.Equal(file, difference.GetProperty("file").GetString(), file + " difference file");
+                Check.Equal(expectedLine, difference.GetProperty("line").GetInt32(), file + " difference line");
+                Check.Equal(fileHas, difference.GetProperty("fileHas").GetString(), file + " existing line");
+                Check.Equal(layoutWants, difference.GetProperty("layoutWants").GetString(), file + " expected line");
+            }
         }
 
         Check.Equal("fn   main( ){\nprint(\"x\")\n}\n", await File.ReadAllTextAsync(Path.Combine(kit.Folder, "tidy.agni"), cancellationToken).ConfigureAwait(false), "tidy.agni untouched");

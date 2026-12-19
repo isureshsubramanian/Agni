@@ -300,7 +300,6 @@ internal static class GeneratedTestCommand
             {
                 w.WriteBoolean("ok", false);
                 w.WriteString("status", "not-available");
-                w.WriteString("feature", "F16");
                 w.WriteString("message", message);
                 w.WriteNumber("exitCode", ExitCodes.NotBuiltYet);
             });

@@ -64,7 +64,7 @@ internal sealed partial class FunctionLowerer
                 LowerEffect(Expression(statement), statement.Span, into);
                 break;
             default:
-                throw Unexpected(statement, "is not part of the F01 core form");
+                throw Unexpected(statement, "is not part of the core form");
         }
     }
 

@@ -16,7 +16,7 @@ public sealed record RunnerOptions(
         Agni test runner
 
           (no options)            run every test
-          --feature <id>          run one feature's group, for example F14 or F14-promises (may be repeated)
+          --feature <id>          run one feature's group by id or folder name (may be repeated)
           --changed               run only the groups that the uncommitted changes can affect
           --smoke                 run only the tests marked as smoke tests
           --json                  write the report as JSON
@@ -43,7 +43,7 @@ public sealed record RunnerOptions(
                 case "--feature":
                     if (i + 1 >= args.Count || args[i + 1].StartsWith("--", StringComparison.Ordinal))
                     {
-                        problems.Add("--feature needs a feature id, for example --feature F14.");
+                        problems.Add("--feature needs a feature id or folder name.");
                     }
                     else
                     {

@@ -103,7 +103,7 @@ public sealed partial class Parser
 
             OwnStatement(() => AtStatementStart(() =>
             {
-                children.Add(ParseStatement());
+                children.Add(ParseStatement(children));
                 EndStatement(children);
                 return true;
             }));
@@ -317,8 +317,15 @@ public sealed partial class Parser
             or TokenKind.MutKeyword or TokenKind.YieldKeyword or TokenKind.WithKeyword or TokenKind.CalcKeyword
         || IsExpressionStart(kind);
 
-    private SyntaxNode ParseStatement()
+    private SyntaxNode ParseStatement(List<SyntaxElement> siblings)
     {
+        if (Kind == TokenKind.ElseKeyword && PeekKind(1) is TokenKind.LetKeyword or TokenKind.VarKeyword
+            && _file.GetLine(Current.Span.End) == _file.GetLine(TokenAt(_position + 1).Span.Start))
+        {
+            Report(DiagnosticCodes.ExpectedStatement, Current.Span, "'else' belongs after an 'if' block. Remove it before this binding.");
+            siblings.Add(new SyntaxNode(SyntaxKind.SkippedTokens, [Take()]));
+        }
+
         switch (Kind)
         {
             case TokenKind.LetKeyword:
@@ -520,8 +527,28 @@ public sealed partial class Parser
         }
     }
 
-    private SyntaxNode ParseLoopPromise() =>
-        OwnStatement(() => new SyntaxNode(SyntaxKind.LoopPromise, [Take(), ParseExpression()]));
+    private SyntaxNode ParseLoopPromise() => OwnStatement(() =>
+    {
+        SyntaxToken keyword = Take();
+        if (keyword.Kind == TokenKind.InvariantKeyword && Kind == TokenKind.Name
+            && PeekKind(1) is TokenKind.Name or TokenKind.TypeName && PeekKind(2) == TokenKind.InKeyword
+            && CloseWord(TextOf(Current), QuantifierWords) is { } quantifier
+            && KindLaterOnLine(kind => kind == TokenKind.Colon))
+        {
+            ReportKeywordTypo(DiagnosticCodes.UnexpectedToken, quantifier);
+        }
+
+        SyntaxElement condition = ParseExpression();
+        if (keyword.Kind == TokenKind.InvariantKeyword && Kind == TokenKind.Equal && !NextTokenOnNewLine())
+        {
+            ReportEqualMeantAsComparison("An invariant is a condition");
+            condition = new SyntaxNode(SyntaxKind.SkippedTokens, [condition, Take(), ParseExpression()]);
+        }
+
+        return new SyntaxNode(SyntaxKind.LoopPromise, [keyword, condition]);
+    });
+
+    private static readonly string[] QuantifierWords = ["exists", "forall"];
 
     private SyntaxNode ParseExpressionOrAssignment()
     {

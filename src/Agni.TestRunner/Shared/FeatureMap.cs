@@ -80,7 +80,7 @@ public sealed class FeatureMap
 
             if (kernelGroup.Length > 0 && !GroupId.IsValid(kernelGroup))
             {
-                problems.Add($"\"kernelGroup\" is '{kernelGroup}', which is not a feature group name such as F18-kernel.");
+                problems.Add($"\"kernelGroup\" is '{kernelGroup}', which is not a feature group name.");
             }
 
             return problems.Count > 0
@@ -255,7 +255,7 @@ public sealed class FeatureMap
             }
             else
             {
-                problems.Add($"\"{label}\" holds '{item}', which is not a feature group name such as F14-promises.");
+                problems.Add($"\"{label}\" holds '{item}', which is not a feature group name.");
             }
         }
 

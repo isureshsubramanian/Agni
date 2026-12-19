@@ -11,6 +11,7 @@ public static class SheetOutput
         ArgumentNullException.ThrowIfNull(sheet);
         var text = new StringBuilder();
         text.Append(CultureInfo.InvariantCulture, $"Contract sheet for {sheet.Path}: {Count(sheet.Functions.Count, "function")}, ");
+        text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.TypeFacts.Count, "type rule")}, ");
         text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.Foreign.Count, ".NET binding")}.\n");
         int number = 0;
         foreach (SheetFunction function in sheet.Functions)

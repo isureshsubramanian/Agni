@@ -731,7 +731,7 @@ public static class DiagnosticCodes
     public static readonly DiagnosticCodeInfo PromiseOnBinding = new(
         "AGNI2806",
         "A binding to .NET has no promises",
-        "Agni trusts no promise across the boundary to .NET (D-25), so a 'foreign' line cannot carry 'requires', "
+        "Agni trusts no promise across the boundary to .NET, so a 'foreign' line cannot carry 'requires', "
         + "'ensures' or 'decreases'. Write an Agni function that calls the binding and put the promises on that function.");
 
     public static readonly DiagnosticCodeInfo CollectionTypeNotKnown = new(

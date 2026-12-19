@@ -37,7 +37,7 @@ public static class CoreNamedProperties
 
 public static partial class CoreLowering
 {
-    private static List<CoreFunction> PropertyHelpers(CheckedFile file)
+    private static List<CoreFunction> PropertyHelpers(CheckedFile file, IReadOnlyDictionary<string, CoreDataType> types)
     {
         var used = new SortedDictionary<string, CoreFunction>(StringComparer.Ordinal);
         foreach (SyntaxNode call in file.Tree.Root.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.CallExpression))
@@ -53,7 +53,7 @@ public static partial class CoreLowering
             string name = CoreNamedProperties.FunctionName(function.Name, item);
             if (!used.ContainsKey(name))
             {
-                used.Add(name, string.Equals(function.Name, NamedProperties.IsSortedName, StringComparison.Ordinal) ? IsSortedHelper(name, item) : SameItemsHelper(name, item));
+                used.Add(name, string.Equals(function.Name, NamedProperties.IsSortedName, StringComparison.Ordinal) ? IsSortedHelper(name, item) : SameItemsHelper(name, item, types, used));
             }
         }
 
@@ -86,69 +86,34 @@ public static partial class CoreLowering
         return new CoreFunction(name, CoreFunctionKind.Function, false, [values], CoreType.Bool, [values, index, count], body, at, at);
     }
 
-    private static CoreFunction SameItemsHelper(string name, CoreType item)
+    private static CoreFunction SameItemsHelper(
+        string name, CoreType item, IReadOnlyDictionary<string, CoreDataType> types, SortedDictionary<string, CoreFunction> helpers)
     {
         TextSpan at = default;
-        CoreType listType = CoreType.ListOf(item);
-        var first = new CoreLocal(0, "first", listType, CoreLocalKind.Parameter, at);
-        var second = new CoreLocal(1, "second", listType, CoreLocalKind.Parameter, at);
-        var index = new CoreLocal(2, "index", CoreType.IntType, CoreLocalKind.Var, at);
-        var count = new CoreLocal(3, "count", CoreType.IntType, CoreLocalKind.Var, at);
-        var inner = new CoreLocal(4, "inner", CoreType.IntType, CoreLocalKind.Var, at);
-        var inFirst = new CoreLocal(5, "in_first", CoreType.IntType, CoreLocalKind.Var, at);
-        var inSecond = new CoreLocal(6, "in_second", CoreType.IntType, CoreLocalKind.Var, at);
-        var wanted = new CoreLocal(7, "wanted", item, CoreLocalKind.Var, at);
-        CoreStatement CountIn(CoreLocal list, CoreLocal tally) => new CoreIf(
-            Same(item, Item(list, item, new CoreRead(inner, at), at), new CoreRead(wanted, at), at),
-            [new CoreSet(tally, new CorePrimitive(CoreOperation.AddInt, [new CoreRead(tally, at), Int(1, at)], CoreType.IntType, at), at)],
-            [],
-            at);
-        IEnumerable<CoreStatement> Pass(CoreLocal source)
+        CoreType list = CoreType.ListOf(item);
+        var first = new CoreLocal(0, "first", list, CoreLocalKind.Parameter, at);
+        var second = new CoreLocal(1, "second", list, CoreLocalKind.Parameter, at);
+        string equal = item.IsData || item.IsComposite ? CoreDataNames.EqualsFunction(item.Name) : CoreNamedProperties.Prefix + "item_equal$" + item.Name;
+        if (!item.IsData && !item.IsComposite)
         {
-            List<CoreStatement> each =
-            [
-                new CoreSet(wanted, Item(source, item, new CoreRead(index, at), at), at),
-                new CoreSet(inFirst, Int(0, at), at),
-                new CoreSet(inSecond, Int(0, at), at),
-                new CoreSet(inner, Int(0, at), at),
-                Walk(inner, count, [CountIn(first, inFirst), CountIn(second, inSecond)], at),
-                new CoreIf(
-                    new CorePrimitive(CoreOperation.NotEqual, [new CoreRead(inFirst, at), new CoreRead(inSecond, at)], CoreType.Bool, at),
-                    [ReturnBool(false, at)],
-                    [],
-                    at),
-            ];
-            yield return new CoreSet(index, Int(0, at), at);
-            yield return Walk(index, count, each, at);
+            var left = new CoreLocal(0, "left", item, CoreLocalKind.Parameter, at);
+            var right = new CoreLocal(1, "right", item, CoreLocalKind.Parameter, at);
+            helpers.Add(equal, new CoreFunction(equal, CoreFunctionKind.Function, false, [left, right], CoreType.Bool, [left, right],
+                [Return(Same(item, new CoreRead(left, at), new CoreRead(right, at), at), at)], at, at));
         }
 
-        List<CoreStatement> body =
-        [
-            new CoreIf(
-                new CorePrimitive(
-                    CoreOperation.NotEqual,
-                    [new CorePrimitive(CoreOperation.ListLength, [new CoreRead(first, at)], CoreType.IntType, at), new CorePrimitive(CoreOperation.ListLength, [new CoreRead(second, at)], CoreType.IntType, at)],
-                    CoreType.Bool,
-                    at),
-                [ReturnBool(false, at)],
-                [],
-                at),
-            new CoreSet(count, new CorePrimitive(CoreOperation.ListLength, [new CoreRead(first, at)], CoreType.IntType, at), at),
-            .. Pass(first),
-            .. Pass(second),
-            ReturnBool(true, at),
-        ];
-        return new CoreFunction(
-            name,
-            CoreFunctionKind.Function,
-            false,
-            [first, second],
-            CoreType.Bool,
-            [first, second, index, count, inner, inFirst, inSecond, wanted],
-            body,
-            at,
-            at);
+        string hash = new ItemHashHelpers(types, helpers).Make(item);
+        var count = new CorePrimitive(CoreOperation.ListSameItems,
+            [
+                new CoreRead(first, at),
+                new CoreRead(second, at),
+                new CoreFunctionValue(hash, null, CoreType.FunctionOf([item], CoreType.IntType), at),
+                new CoreFunctionValue(equal, null, CoreType.FunctionOf([item, item], CoreType.Bool), at),
+            ], CoreType.Bool, at);
+        return new CoreFunction(name, CoreFunctionKind.Function, false, [first, second], CoreType.Bool, [first, second], [Return(count, at)], at, at);
     }
+
+    private static CoreJump Return(CoreExpression value, TextSpan at) => new(CoreJumpKind.Return, null, value, at);
 
     private static CorePrimitive Item(CoreLocal list, CoreType item, CoreExpression index, TextSpan at) =>
         new(CoreOperation.ListGet, [new CoreRead(list, at), index], item, at);

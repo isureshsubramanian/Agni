@@ -225,6 +225,12 @@ internal sealed partial class FileChecker
         if (!wantFunction && _body is { } body)
         {
             _unknownValues.Add(new UnknownValue(body.Declaration, name, _diagnostics[^1]));
+            Symbol[] candidates = [.. visible.Where(s => s.Kind is SymbolKind.Field or SymbolKind.Parameter
+                && NameDistance.Between(name, s.Name) == 1)];
+            if (candidates.Length == 1)
+            {
+                _unknownLabelCandidates.Add(new UnknownUse(_diagnostics.Count - 1, name, candidates[0]));
+            }
         }
 
         if (closest.Count == 1 && _scope.Lookup(closest[0]) is { } meant)
@@ -706,7 +712,7 @@ internal sealed partial class FileChecker
         {
             int reported = _diagnostics.Count;
             ReportUnknownName(token, wantFunction: true);
-            AgniType[] types = [.. arguments.Select(a => TreeReader.FirstExpression(a) is { } value ? CheckValue(value) : AgniType.Error)];
+            AgniType[] types = [.. arguments.Select(a => TreeReader.FirstExpression(a) is { } value ? CheckValue(value, AgniType.Error) : AgniType.Error)];
             if (reported < _diagnostics.Count)
             {
                 KeepSuggestionSafeOnlyIfCallChecks(reported, arguments, types);
@@ -796,15 +802,16 @@ internal sealed partial class FileChecker
 
     private bool ArgumentFits(SyntaxNode argument, AgniType type, ParameterSymbol parameter)
     {
-        if (type.IsError || parameter.Type.IsError || type != parameter.Type)
+        if (type.IsError || parameter.Type.IsError || type != parameter.Type || PassingMode(new ArgumentSyntax(argument).Marker) != parameter.Marker)
         {
             return false;
         }
 
-        SyntaxToken? label = argument.ChildTokens().FirstOrDefault(t => t.Kind is TokenKind.Name or TokenKind.TypeName);
-        return label is null || label.IsMissing || argument.ChildToken(TokenKind.Colon) is null
-            || string.Equals(TextOf(label), parameter.Name, StringComparison.Ordinal);
+        return LabelFits(new ArgumentSyntax(argument).Label, parameter);
     }
+
+    private bool LabelFits(SyntaxToken? label, ParameterSymbol parameter) =>
+        label is null || label.IsMissing || string.Equals(TextOf(label), parameter.Name, StringComparison.Ordinal);
 
     private static string Describe(Symbol symbol) => symbol.Kind switch
     {
@@ -842,11 +849,8 @@ internal sealed partial class FileChecker
                 $"'{function.Name}' takes {wants} ({string.Join(", ", function.Parameters.Select(p => $"{p.Name}: {p.Type}"))}), but this call gives {arguments.Length}.",
                 function.IsBuiltIn ? null : [Related(function.NameSpan, "the function is declared here")]);
             NoteWrongArgumentCount(function, call, arguments.Length);
-            if (function.IsGeneric)
-            {
-                CheckArgumentsQuietly(arguments);
-                return;
-            }
+            CheckArgumentsQuietly(arguments);
+            return;
         }
 
         if (LabelledOutOfOrder(function, arguments) is { } order)
@@ -875,7 +879,7 @@ internal sealed partial class FileChecker
             types[i] = value is null ? AgniType.Error : CheckValue(value, i < function.Parameters.Count ? function.Parameters[i].Type : null);
         }
 
-        (int First, int Second)? swapped = SwappedArguments(function, arguments, types, argumentList ?? call);
+        (int First, int Second)? swapped = SwappedArguments(function, arguments, types);
         for (int i = 0; i < arguments.Length; i++)
         {
             SyntaxNode argument = arguments[i];
@@ -887,11 +891,12 @@ internal sealed partial class FileChecker
             }
 
             ParameterSymbol parameter = function.Parameters[i];
-            CheckArgumentLabel(argument, parameter, function);
             if (swapped is { } pair && (pair.First == i || pair.Second == i))
             {
                 continue;
             }
+
+            CheckArgumentLabel(argument, parameter, function);
 
             if (ReportMutRangeArgument(argument, type, parameter, function, value))
             {
@@ -972,16 +977,7 @@ internal sealed partial class FileChecker
 
         if (string.Equals(TextOf(label), parameter.Name, StringComparison.Ordinal))
         {
-            if (parameter.Declaration is { } declaration)
-            {
-                if (!_matchingLabels.TryGetValue(declaration, out List<SyntaxToken>? labels))
-                {
-                    labels = [];
-                    _matchingLabels[declaration] = labels;
-                }
-
-                labels.Add(label);
-            }
+            NoteMatchingLabel(parameter, label);
 
             return;
         }
@@ -991,6 +987,7 @@ internal sealed partial class FileChecker
             label.Span,
             $"This argument is labelled '{TextOf(label)}', but the parameter of '{function.Name}' in this position is '{parameter.Name}'.",
             fixes: [new SuggestedFix($"Use the label '{parameter.Name}'", [new TextEdit(Location(label.Span), parameter.Name)], isMachineSafe: true)]);
+        NoteWrongLabel(parameter, label);
     }
 
     private AgniType CheckMethodCall(SyntaxNode call, SyntaxNode callee, SyntaxNode[] arguments)

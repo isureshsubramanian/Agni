@@ -1,3 +1,6 @@
+using System.Reflection;
+using System.Text.RegularExpressions;
+using Agni.Obligations;
 using System.Text.Json;
 using Agni.Diagnostics;
 using Agni.TestRunner;
@@ -6,6 +9,27 @@ namespace Agni.Tests.Diagnostics;
 
 internal static class DiagnosticTests
 {
+    [Test]
+    private static async Task Catalog_and_verify_reasons_use_no_design_or_feature_numbers(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        var numbers = new Regex(@"\b(?:D-\d+|F\d+)\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        foreach (DiagnosticCodeInfo entry in DiagnosticCodes.All)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Check.True(!numbers.IsMatch(entry.Title) && !numbers.IsMatch(entry.Explanation), entry.Code);
+        }
+
+        foreach (FieldInfo field in typeof(Limits).GetFields(BindingFlags.Public | BindingFlags.Static))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (field.GetValue(null) is string reason)
+            {
+                Check.True(!numbers.IsMatch(reason), field.Name + ": " + reason);
+            }
+        }
+    }
+
     private const string TestCode = "AGNI9001";
 
     private static readonly SourceFile Main = new("main.agni", "let x = foo(1)\nlet y = 2\n");

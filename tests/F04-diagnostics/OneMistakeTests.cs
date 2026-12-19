@@ -148,13 +148,19 @@ internal static class OneMistakeTests
     }
 
     [Test]
-    private static async Task Swapping_arguments_that_call_functions_is_only_suggested(CancellationToken cancellationToken)
+    private static async Task Swapping_arguments_that_need_evaluation_is_only_suggested(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        CheckedFile file = CheckText("fn five() -> Int {\n    return 5\n}\n\nfn label(name: Text, count: Int) -> Text {\n    return \"{name} {count}\"\n}\n\nfn main() {\n    print(label(five(), \"tea\"))\n}\n");
-        Diagnostic d = Only(file, DiagnosticCodes.TypeMismatch);
-        Check.Equal("five()", d.Fixes.Single().Edits[1].Replacement);
-        NoMachineSafeFix(file);
+        const string declarations = "fn five() -> Int {\n    return 5\n}\n\nfn label(name: Text, count: Int) -> Text {\n    return \"{name} {count}\"\n}\n\n";
+        (string Setup, string Value)[] cases = [("", "five()"), ("    let xs = [5]\n", "xs[0]")];
+        foreach ((string setup, string value) in cases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            CheckedFile file = CheckText(declarations + $"fn main() {{\n{setup}    print(label({value}, \"tea\"))\n}}\n");
+            Diagnostic d = Only(file, DiagnosticCodes.TypeMismatch);
+            Check.Equal(value, d.Fixes.Single().Edits[1].Replacement);
+            NoMachineSafeFix(file);
+        }
     }
 
     [Test]

@@ -25,7 +25,7 @@ public static class TestDiscovery
 
                 string? group = GroupId.FromPath(marker.SourceFile);
                 string? problem = group is null
-                    ? "The test's source file is not inside a feature folder such as tests/F14-promises/."
+                    ? "The test's source file is not inside a feature folder under the tests directory."
                     : SignatureProblem(method);
                 if (problem is null && marker.Smoke && marker.FullGate)
                 {

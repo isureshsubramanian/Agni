@@ -98,9 +98,18 @@ internal static class Review17FixTests
     private static async Task A_missing_bracket_with_two_possible_places_is_only_suggested(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        CheckedFile file = CheckText("fn gcd(a: Int, b: Int) -> Int {\n    return a + b\n}\n\nfn main() {\n    assert gcd(0, 9 == 9\n}\n");
-        Check.Equal("AGNI1103", Codes(file), "one error");
-        NoMachineSafeFix(file);
+        string[] cases =
+        [
+            "fn gcd(a: Int, b: Int) -> Int {\n    return a + b\n}\n\nfn main() {\n    assert gcd(0, 9 == 9\n}\n",
+            "fn same(a: Bool, b: Bool) -> Bool {\n    return a == b\n}\n\nfn main() {\n    assert same(false, true == true\n}\n",
+        ];
+        foreach (string text in cases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            CheckedFile file = CheckText(text);
+            Check.Equal("AGNI1103", Codes(file), "one error");
+            NoMachineSafeFix(file);
+        }
     }
 
     [Test]

@@ -90,6 +90,14 @@ internal sealed class ForeignReach
             case CoreCall call:
                 calls.Add(call.Function);
                 return call.Arguments.Any(a => Expression(a, calls));
+            case CorePrimitive
+            {
+                Operation: CoreOperation.ListSameItems,
+                Arguments: [var first, var second, CoreFunctionValue { Captures: null } hash, CoreFunctionValue { Captures: null } equal],
+            }:
+                calls.Add(hash.Function);
+                calls.Add(equal.Function);
+                return Expression(first, calls) | Expression(second, calls);
             case CorePrimitive primitive:
                 return primitive.Arguments.Any(a => Expression(a, calls));
             case CoreChoose choose:
