@@ -1,0 +1,159 @@
+using Agni.Diagnostics;
+
+namespace Agni.Syntax;
+
+public sealed partial class Parser
+{
+    private SyntaxNode ParseForeign(SyntaxToken? pub)
+    {
+        var children = new List<SyntaxElement>();
+        if (pub is not null)
+        {
+            children.Add(pub);
+            ReportNotYetSupported(pub, "Sharing a 'foreign' block with other files ('pub') is");
+        }
+
+        children.Add(Take());
+        children.Add(ParseForeignTypeName());
+        if (Kind != TokenKind.OpenBrace)
+        {
+            children.Add(Missing(TokenKind.OpenBrace, null));
+            children.AddRange(TakeBalanced());
+            return new SyntaxNode(SyntaxKind.ForeignDeclaration, children);
+        }
+
+        children.Add(ParseForeignBody());
+        return new SyntaxNode(SyntaxKind.ForeignDeclaration, children);
+    }
+
+    private SyntaxElement ParseForeignTypeName()
+    {
+        if (Kind == TokenKind.TextLiteral)
+        {
+            return ParseText();
+        }
+
+        if (Kind == TokenKind.TextStart)
+        {
+            SyntaxNode text = ParseText();
+            Report(
+                DiagnosticCodes.ForeignNeedsTypeName,
+                text.Span,
+                "The .NET type's name after 'foreign' is plain text; it cannot insert values with '{ }'.");
+            return text;
+        }
+
+        int position = MissingPosition();
+        Report(
+            DiagnosticCodes.ForeignNeedsTypeName,
+            new TextSpan(position, 0),
+            $"'foreign' is followed by the full name of a .NET type in double quotes, as in foreign \"System.Math\"; found {DescribeCurrent()}.");
+        return SyntaxToken.Missing(TokenKind.TextLiteral, position);
+    }
+
+    private SyntaxNode ParseForeignBody()
+    {
+        SyntaxToken open = Take();
+        var children = new List<SyntaxElement> { open };
+        while (true)
+        {
+            if (Kind == TokenKind.CloseBrace)
+            {
+                children.Add(Take());
+                break;
+            }
+
+            if (Kind == TokenKind.NewLine)
+            {
+                children.Add(Take());
+                continue;
+            }
+
+            if (Kind is TokenKind.FnKeyword or TokenKind.AsyncKeyword
+                || (Kind is TokenKind.PubKeyword or TokenKind.MutKeyword && PeekKind(1) is TokenKind.FnKeyword or TokenKind.AsyncKeyword))
+            {
+                children.Add(ParseBindingHeader());
+                ReportSecondDeclarationOnLine();
+                if (!AtEndOfStatement && !IsItemStart())
+                {
+                    children.Add(SkipRestOfLine(
+                        DiagnosticCodes.ForeignOnlyFunctionLines,
+                        $"A binding ends at the end of its line; found {DescribeCurrent()}."));
+                }
+
+                continue;
+            }
+
+            if (Kind == TokenKind.EndOfFile || (IsItemStart() && Kind != TokenKind.UseKeyword))
+            {
+                children.Add(Missing(TokenKind.CloseBrace, open));
+                break;
+            }
+
+            children.Add(SkipRestOfLine(
+                DiagnosticCodes.ForeignOnlyFunctionLines,
+                $"Only 'fn' lines that bind a .NET method stand inside a 'foreign' block; found {DescribeCurrent()}."));
+        }
+
+        return new SyntaxNode(SyntaxKind.Block, children);
+    }
+
+    private SyntaxNode ParseBindingHeader()
+    {
+        var children = new List<SyntaxElement>();
+        if (Kind == TokenKind.PubKeyword)
+        {
+            SyntaxToken pub = Take();
+            ReportNotYetSupported(pub, "Sharing a binding with other files ('pub') is");
+            children.Add(pub);
+        }
+
+        if (Kind == TokenKind.AsyncKeyword)
+        {
+            children.Add(Take());
+        }
+
+        if (Kind == TokenKind.MutKeyword)
+        {
+            children.Add(Take());
+        }
+
+        children.Add(Expect(TokenKind.FnKeyword));
+        children.Add(ExpectName());
+        if (Kind == TokenKind.Less)
+        {
+            children.Add(ParseGenericParameters());
+        }
+
+        children.Add(ParseParameters());
+        if (Kind == TokenKind.Arrow)
+        {
+            children.Add(new SyntaxNode(SyntaxKind.ReturnType, [Take(), ParseType()]));
+        }
+
+        while (Kind is TokenKind.RequiresKeyword or TokenKind.EnsuresKeyword or TokenKind.DecreasesKeyword)
+        {
+            children.Add(ParsePromise("Promises ('requires', 'ensures', 'decreases') on a binding are"));
+        }
+
+        if (Kind == TokenKind.OpenBrace || (Kind == TokenKind.NewLine && PeekKind(1) == TokenKind.OpenBrace))
+        {
+            int removeFrom = _lastRealEnd;
+            if (Kind == TokenKind.NewLine)
+            {
+                children.Add(Take());
+            }
+
+            SyntaxNode block = ParseBlock();
+            children.Add(block);
+            var removal = TextSpan.FromBounds(removeFrom, Math.Max(removeFrom, block.Span.End));
+            Report(
+                DiagnosticCodes.ForeignFunctionHasBody,
+                block.Span,
+                "A binding inside a 'foreign' block describes a .NET method that already exists, so it has no block of its own.",
+                fix: new SuggestedFix("Remove the block", [new TextEdit(new SourceLocation(_file, removal), string.Empty)], isMachineSafe: true));
+        }
+
+        return new SyntaxNode(SyntaxKind.FunctionDeclaration, children);
+    }
+}

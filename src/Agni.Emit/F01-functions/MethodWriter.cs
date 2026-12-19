@@ -87,6 +87,7 @@ public sealed class MethodWriter
     private readonly List<Instruction> _instructions = [];
     private readonly List<LocalSlot> _locals = [];
     private readonly List<CodeLabel> _labels = [];
+    private readonly List<CatchRegion> _catchRegions = [];
     private int _depth;
     private bool _unreachable;
 
@@ -116,6 +117,8 @@ public sealed class MethodWriter
     internal IReadOnlyList<Instruction> Instructions => _instructions;
 
     internal SourceDocument? Document { get; private set; }
+
+    internal IReadOnlyList<CatchRegion> CatchRegions => _catchRegions;
 
     internal bool ReturnsValueOnStack =>
         IsRuntimeAsync ? ReturnType.Kind == ClrTypeKind.GenericInstance : !ReturnType.IsVoid;
@@ -272,11 +275,16 @@ public sealed class MethodWriter
     public void Branch(ILOpCode operation, CodeLabel target)
     {
         CheckOwned(target);
-        int pops = operation == ILOpCode.Br ? 0
+        int pops = operation is ILOpCode.Br or ILOpCode.Leave ? 0
             : ConditionalOneOperand.Contains(operation) ? 1
             : ConditionalTwoOperands.Contains(operation) ? 2
             : throw new ArgumentException("The operation " + operation + " is not a supported jump.", nameof(operation));
         Track(pops, 0);
+        if (operation == ILOpCode.Leave && _depth != 0)
+        {
+            throw new InvalidOperationException("A 'leave' holds " + _depth + " values on the stack; store them first.");
+        }
+
         if (target.Depth is int expected && expected != _depth)
         {
             throw new InvalidOperationException("A jump holds " + _depth + " values on the stack but its label expects " + expected + ".");
@@ -284,10 +292,16 @@ public sealed class MethodWriter
 
         target.Depth = _depth;
         _instructions.Add(new BranchInstruction(operation, target));
-        if (operation == ILOpCode.Br)
+        if (operation is ILOpCode.Br or ILOpCode.Leave)
         {
             _unreachable = true;
         }
+    }
+
+    internal void AddCatchRegion(CatchRegion region)
+    {
+        ArgumentNullException.ThrowIfNull(region);
+        _catchRegions.Add(region);
     }
 
     public void Call(MethodWriter target)

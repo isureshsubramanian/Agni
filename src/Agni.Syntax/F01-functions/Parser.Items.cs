@@ -116,7 +116,7 @@ public sealed partial class Parser
             case TokenKind.KeeperKeyword:
                 return ParseNotYetSupportedLine("Keepers are", pub);
             case TokenKind.ForeignKeyword:
-                return ParseNotYetSupportedLine("'foreign' blocks are", pub);
+                return ParseForeign(pub);
             case TokenKind.LemmaKeyword:
                 return ParseNotYetSupportedLine("Lemmas are", pub);
             case TokenKind.RefinesKeyword:

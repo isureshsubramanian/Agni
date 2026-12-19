@@ -17,4 +17,8 @@ public enum StopKind
     ShiftOutOfRange = 6,
 
     ExitCodeOutOfRange = 7,
+
+    ForeignFailed = 8,
+
+    ForeignGaveAbsent = 9,
 }

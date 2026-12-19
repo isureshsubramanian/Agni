@@ -53,7 +53,7 @@ public static class AgniCompiler
         ArgumentException.ThrowIfNullOrWhiteSpace(runtimeLibraryPath);
 
         SyntaxTree tree = Parser.Parse(new SourceFile(fileName, sourceText));
-        CheckedFile checkedFile = Checker.Check(tree);
+        CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
         Diagnostic[] diagnostics = [.. checkedFile.AllDiagnostics];
         if (checkedFile.HasErrors)
         {

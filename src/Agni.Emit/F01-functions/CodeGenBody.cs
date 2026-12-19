@@ -248,6 +248,14 @@ internal sealed class CodeGenBody
             case CorePrimitive primitive:
                 WritePrimitive(primitive);
                 break;
+            case CoreForeignCall foreign:
+                foreach (CoreExpression argument in foreign.Arguments)
+                {
+                    WriteExpression(argument);
+                }
+
+                ForeignWrappers.WriteCall(_method, _context, foreign);
+                break;
             default:
                 throw new InvalidOperationException("The code generator does not know the core expression " + expression.GetType().Name + ".");
         }

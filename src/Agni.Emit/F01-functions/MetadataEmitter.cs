@@ -253,6 +253,12 @@ internal sealed class MetadataEmitter
             }
         }
 
+        foreach (CatchRegion region in method.CatchRegions)
+        {
+            encoder.ControlFlowBuilder!.AddCatchRegion(
+                LabelFor(region.TryStart), LabelFor(region.TryEnd), LabelFor(region.HandlerStart), LabelFor(region.HandlerEnd), TypeHandle(region.CatchType));
+        }
+
         return points;
     }
 

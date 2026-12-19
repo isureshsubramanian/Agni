@@ -215,6 +215,11 @@ internal sealed partial class FunctionLowerer
             throw Unexpected(call, $"calls the built-in '{function.Name}', which has no core form");
         }
 
+        if (function.Foreign is { } binding)
+        {
+            return ForeignLowering.Lower(binding, arguments, call.Span);
+        }
+
         return new CoreCall(function.Name, arguments, type, call.Span);
     }
 

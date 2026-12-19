@@ -1,0 +1,21 @@
+// Whole and decimal numbers through System.Math.
+// Agni's Int is System.Int64 and Float is System.Double.
+foreign "System.Math" {
+    fn Max(a: Int, b: Int) -> Int
+    fn Min(a: Int, b: Int) -> Int
+    fn Abs(n: Int) -> Int
+    fn Sqrt(x: Float) -> Float
+    fn Pow(x: Float, y: Float) -> Float
+    fn Floor(x: Float) -> Float
+}
+
+fn largest_of_three(a: Int, b: Int, c: Int) -> Int {
+    return Max(a, Max(b, c))
+}
+
+fn main() {
+    // A binding is called like any other function.
+    print("{Max(3, 9)} {Min(3, 9)} {Abs(-12)}")
+    print("{1 + Max(2, 3)} {largest_of_three(4, 11, 7)}")
+    print("{Sqrt(16.0)} {Pow(2.0, 10.0)} {Floor(2.7)}")
+}

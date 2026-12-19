@@ -56,7 +56,13 @@ public static class CodeGenTests
             tests.Add(type.DefineMethod("$test" + SelectorFor(i), ClrType.Void, []));
         }
 
-        var context = new CodeGenContext(program, document, library.Value, methods);
+        Outcome<IReadOnlyDictionary<string, MethodWriter>> wrappers = ForeignWrappers.Define(program, catalog, library.Value, type);
+        if (!wrappers.Succeeded)
+        {
+            return Outcome.Failed<ProgramWriter>(string.Join(" ", wrappers.Problems));
+        }
+
+        var context = new CodeGenContext(program, document, library.Value, methods) { ForeignWrappers = wrappers.Value };
         foreach (CoreFunction function in program.Functions)
         {
             new CodeGenBody(context, function, methods[function.Name]).Write();

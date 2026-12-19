@@ -112,6 +112,8 @@ public sealed class FunctionSymbol : Symbol
     public bool IsBuiltIn { get; }
 
     public FunctionSignature Signature { get; }
+
+    public ForeignBinding? Foreign { get; init; }
 }
 
 public sealed class TestSymbol : Symbol

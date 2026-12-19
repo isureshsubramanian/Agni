@@ -174,6 +174,26 @@ public static class DiagnosticCodes
         "Each declaration, such as 'fn' or 'test', and each 'use' line starts on a line of its own. Here a second "
         + "one starts on the same line as the one before it. Start it on a new line.");
 
+    public static readonly DiagnosticCodeInfo ForeignNeedsTypeName = new(
+        "AGNI1170",
+        "'foreign' needs the .NET type's name",
+        "A 'foreign' block names the .NET type whose methods it binds, written out in full in double quotes, as in "
+        + "foreign \"System.Math\" { fn Max(a: Int, b: Int) -> Int }. The name is plain text: it cannot insert values "
+        + "with { }. Write the full name of the type, with its namespace.");
+
+    public static readonly DiagnosticCodeInfo ForeignOnlyFunctionLines = new(
+        "AGNI1171",
+        "Only 'fn' lines inside 'foreign'",
+        "Inside a 'foreign' block each line is one binding: 'fn', the .NET method's exact name, its parameters with "
+        + "Agni types, and '-> Type' when it gives something back. Nothing else may stand inside the block. Move other "
+        + "code out of the block.");
+
+    public static readonly DiagnosticCodeInfo ForeignFunctionHasBody = new(
+        "AGNI1172",
+        "A binding has no body",
+        "A 'fn' line inside a 'foreign' block only describes a .NET method that already exists, so it has no { } "
+        + "block of its own. The fix removes the block.");
+
     public static readonly DiagnosticCodeInfo UnknownName = new(
         "AGNI2001",
         "Unknown name",
@@ -330,6 +350,60 @@ public static class DiagnosticCodes
         + "result, so there is nothing to throw away, and writing 'let _ = ' in front suggests it was thought to "
         + "give one. Call such a function on a line of its own; the fix removes 'let _ = '.");
 
+    public static readonly DiagnosticCodeInfo ForeignTypeNotFound = new(
+        "AGNI2200",
+        ".NET type not found",
+        "The name after 'foreign' must be a public type of the .NET reference libraries that the program is built "
+        + "against, written in full with its namespace and with the same capital letters, as in \"System.IO.File\". "
+        + "When a type with a similar name exists, the message names it.");
+
+    public static readonly DiagnosticCodeInfo ForeignMemberNotFound = new(
+        "AGNI2201",
+        ".NET method not found",
+        "The name after 'fn' inside a 'foreign' block must be the exact name of a public method of the .NET type, "
+        + "with the same capital letters, as in 'ReadAllText'. When a name differs only in capital letters, the "
+        + "message names it.");
+
+    public static readonly DiagnosticCodeInfo ForeignNoMatchingOverload = new(
+        "AGNI2202",
+        "No .NET method with these parameters",
+        "A binding must match one real .NET method exactly. The .NET type has methods of this name, but none takes "
+        + "parameters of these types in this order. Agni's Int is System.Int64, Float is System.Double, Bool is "
+        + "System.Boolean, Text is System.String and Byte is System.Byte. The message lists the methods Agni can "
+        + "bind; when exactly one fits the number of parameters, the fix rewrites the line to match it.");
+
+    public static readonly DiagnosticCodeInfo ForeignReturnTypeWrong = new(
+        "AGNI2203",
+        "Wrong type given back",
+        "The .NET method exists with these parameters, but it gives back a different type from the one written "
+        + "after '->', or gives back nothing. Write the Agni type that matches what the method gives back; when it "
+        + "gives back nothing, leave out '->' and the type.");
+
+    public static readonly DiagnosticCodeInfo ForeignResultMayBeAbsent = new(
+        "AGNI2204",
+        ".NET may give back no value",
+        "A .NET method that gives back text, or another object, may give back no value at all (null) unless .NET "
+        + "promises otherwise. Agni treats every such result as 'may be absent', so the binding must say so with '?', "
+        + "as in '-> Text?'. Absent values arrive with F10.");
+
+    public static readonly DiagnosticCodeInfo ForeignFailureType = new(
+        "AGNI2205",
+        "A binding fails with ForeignError",
+        "When a binding gives back 'Result', its failure type is always 'ForeignError', the failure value an error "
+        + "thrown by .NET becomes, as in '-> Result<Text, ForeignError>'.");
+
+    public static readonly DiagnosticCodeInfo ForeignBindingNamedTwice = new(
+        "AGNI2206",
+        "Binding name already used",
+        "Every call in Agni names exactly one function, so a file cannot have two bindings, or a binding and a "
+        + "function, with the same name. Keep one of them.");
+
+    public static readonly DiagnosticCodeInfo ForeignNotCompared = new(
+        "AGNI2207",
+        "Binding not compared with .NET",
+        "This command checked the binding's spelling and types but did not open the .NET reference libraries, so it "
+        + "could not compare the binding with the real method. 'agni build' and 'agni run' compare every binding.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -360,6 +434,9 @@ public static class DiagnosticCodes
         CannotAssign,
         PubNotAllowed,
         OneDeclarationPerLine,
+        ForeignNeedsTypeName,
+        ForeignOnlyFunctionLines,
+        ForeignFunctionHasBody,
         UnknownName,
         UnknownType,
         FunctionDeclaredTwice,
@@ -383,6 +460,14 @@ public static class DiagnosticCodes
         UnderscoreNotAName,
         NoValueToUse,
         NothingToIgnore,
+        ForeignTypeNotFound,
+        ForeignMemberNotFound,
+        ForeignNoMatchingOverload,
+        ForeignReturnTypeWrong,
+        ForeignResultMayBeAbsent,
+        ForeignFailureType,
+        ForeignBindingNamedTwice,
+        ForeignNotCompared,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

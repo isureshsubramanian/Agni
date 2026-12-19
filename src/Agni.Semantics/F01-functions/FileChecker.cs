@@ -48,6 +48,9 @@ internal sealed partial class FileChecker
                 case SyntaxKind.TestDeclaration:
                     DeclareTest(item, bodies);
                     break;
+                case SyntaxKind.ForeignDeclaration:
+                    DeclareForeign(item);
+                    break;
                 default:
                     break;
             }
@@ -58,7 +61,7 @@ internal sealed partial class FileChecker
             CheckBody(body, context, parameters);
         }
 
-        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics);
+        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Bindings = _bindings };
     }
 
     private void CollectUnsupportedTypeNames()

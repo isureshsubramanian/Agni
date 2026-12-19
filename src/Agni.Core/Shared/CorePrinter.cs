@@ -162,6 +162,16 @@ public static class CorePrinter
 
                 text.Append(')');
                 break;
+            case CoreForeignCall foreign:
+                text.Append("(foreign ").Append(foreign.Target.FullMemberName);
+                foreach (CoreExpression argument in foreign.Arguments)
+                {
+                    text.Append(' ');
+                    Expression(text, argument);
+                }
+
+                text.Append(')');
+                break;
             case CoreChoose choose:
                 text.Append("(choose ");
                 Expression(text, choose.Condition);

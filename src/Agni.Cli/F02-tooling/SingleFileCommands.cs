@@ -135,7 +135,7 @@ internal static class SingleFileCommands
     private static async Task<int> CheckAsync(SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         SyntaxTree tree = Parser.Parse(new SourceFile(source.Path, source.Text));
-        CheckedFile checkedFile = Checker.Check(tree);
+        CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, TargetProfiles.Default, CompileRoot(), cancellationToken).ConfigureAwait(false);
         Diagnostic[] diagnostics = [.. checkedFile.AllDiagnostics];
         IReadOnlyList<string> problems = checkedFile.HasErrors || checkedFile.Main is null ? [] : CodeGenerator.CheckProgram(CoreLowering.Lower(checkedFile));
         bool failed = HasErrors(diagnostics, problems);

@@ -39,6 +39,8 @@ public sealed class CheckedFile
 
     public FunctionSymbol? Main { get; }
 
+    public IReadOnlyList<ForeignBinding> Bindings { get; init; } = [];
+
     public IReadOnlyList<Diagnostic> Diagnostics { get; }
 
     public bool HasErrors =>

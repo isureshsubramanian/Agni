@@ -177,6 +177,9 @@ internal sealed class CoreMachine
                 return Invoke(function, EvaluateAll(call.Arguments, frame));
             case CorePrimitive primitive:
                 return Apply(primitive, EvaluateAll(primitive.Arguments, frame));
+            case CoreForeignCall foreign:
+                ForeignOutcome outcome = ForeignInvoker.Invoke(foreign, EvaluateAll(foreign.Arguments, frame), _program);
+                return outcome.StopMessage is null ? outcome.Value : throw new StopSignal(outcome.StopMessage);
             default:
                 throw new NotSupportedException($"Unknown core expression {expression.GetType().Name}.");
         }

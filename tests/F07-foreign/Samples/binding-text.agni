@@ -1,0 +1,14 @@
+// Static methods of System.String. Agni's Text is System.String.
+foreign "System.String" {
+    fn Concat(first: Text, second: Text) -> Text
+    fn IsNullOrEmpty(text: Text) -> Bool
+    fn IsNullOrWhiteSpace(text: Text) -> Bool
+    fn Equals(a: Text, b: Text) -> Bool
+}
+
+fn main() {
+    print(Concat("tea", "pot"))
+    print("{IsNullOrEmpty("")} {IsNullOrEmpty("x")}")
+    // Only spaces count as blank.
+    print("{IsNullOrWhiteSpace("   ")} {Equals("a", "a")} {Equals("a", "A")}")
+}

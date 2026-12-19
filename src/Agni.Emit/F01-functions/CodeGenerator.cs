@@ -54,7 +54,13 @@ public static class CodeGenerator
             methods.Add(function.Name, type.DefineMethod(function.Name, ClrTypeOf(function.ReturnType), parameters));
         }
 
-        var context = new CodeGenContext(program, document, library.Value, methods);
+        Outcome<IReadOnlyDictionary<string, MethodWriter>> wrappers = ForeignWrappers.Define(program, catalog, library.Value, type);
+        if (!wrappers.Succeeded)
+        {
+            return Outcome.Failed<ProgramWriter>(string.Join(" ", wrappers.Problems));
+        }
+
+        var context = new CodeGenContext(program, document, library.Value, methods) { ForeignWrappers = wrappers.Value };
         foreach (CoreFunction function in program.Functions)
         {
             new CodeGenBody(context, function, methods[function.Name]).Write();
@@ -98,4 +104,7 @@ internal sealed record CodeGenContext(
     CoreProgram Program,
     SourceDocument Document,
     CodeGenLibrary Library,
-    IReadOnlyDictionary<string, MethodWriter> Methods);
+    IReadOnlyDictionary<string, MethodWriter> Methods)
+{
+    public IReadOnlyDictionary<string, MethodWriter> ForeignWrappers { get; init; } = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
+}

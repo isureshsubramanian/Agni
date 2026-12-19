@@ -22,6 +22,8 @@ public static class ProgramStop
             StopKind.AssertFailed => "assert failed",
             StopKind.ShiftOutOfRange => "shift count out of range",
             StopKind.ExitCodeOutOfRange => "exit code out of range",
+            StopKind.ForeignFailed => "a .NET method failed",
+            StopKind.ForeignGaveAbsent => "a .NET method gave back no value",
             _ => "unknown failure",
         };
         string middle = string.IsNullOrEmpty(details) ? string.Empty : " in " + details;
