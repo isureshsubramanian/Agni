@@ -1,0 +1,9 @@
+// A foreign block binds stand-alone .NET methods; they are called by their .NET names.
+foreign "System.Math" {
+    fn Max(a: Int, b: Int) -> Int
+    fn Sqrt(x: Float) -> Float
+}
+
+fn main() {
+    print("{Max(3, 9)} {Sqrt(16.0)}")
+}

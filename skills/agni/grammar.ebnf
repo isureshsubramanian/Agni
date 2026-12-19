@@ -1,6 +1,6 @@
 (* The Agni grammar: exactly what the compiler accepts today (Milestone 1).
 
-   Agni today has functions, tests, the types Int, Float, Bool, Text and Byte,
+   Agni today has functions, tests, foreign bindings to stand-alone .NET methods, the types Int, Float, Bool, Text and Byte,
    let / var, if / else, while, for over a range, assert and print.
    Everything else in the language is designed but not built yet; see the list at the end.
 
@@ -116,7 +116,7 @@ GOES_ON_BEFORE = "else" | "{" | "." | "requires" | "ensures" | "invariant" | "de
 (* ---------- The program: tokens ---------- *)
 
 file          = { item NL } ;
-item          = function | test ;
+item          = function | test | foreign ;
 
 function      = [ "pub" ] "fn" NAME "(" [ parameters ] ")" [ "->" type ] block ;
 parameters    = parameter { "," parameter } [ "," ] ;
@@ -124,6 +124,12 @@ parameter     = NAME ":" type ;
 type          = "Int" | "Float" | "Bool" | "Text" | "Byte" ;
 
 test          = "test" TEXT block ;
+
+(* foreign "System.Math" { fn Max(a: Int, b: Int) -> Int } binds stand-alone (static) .NET methods.
+   Each line names one method with its .NET spelling (capitals included) and its Agni types; it
+   is then called by that bare name. The checker compares the line with the real .NET method. *)
+foreign       = "foreign" TEXT "{" [ binding { NL binding } [ NL ] ] "}" ;
+binding       = "fn" TYPENAME "(" [ parameters ] ")" [ "->" type ] ;
 
 block         = "{" [ statement { NL statement } [ NL ] ] "}" ;
 
@@ -157,7 +163,7 @@ unary         = ( "-" | "~" ) unary | postfix ;
 postfix       = primary { "." NAME "(" ")" } ;
 primary       = INT | FLOAT | TEXT | "true" | "false" | call | NAME | "(" expr ")" | if ;
 
-call          = NAME "(" [ arguments ] ")" ;
+call          = ( NAME | TYPENAME ) "(" [ arguments ] ")" ;
 arguments     = argument { "," argument } [ "," ] ;
 argument      = [ NAME ":" ] expr ;
 
@@ -170,6 +176,6 @@ if            = "if" expr block { "else" "if" expr block } [ "else" block ] ;
      record, choice, match, Some / None, Ok / Err, T?, Result, Nothing in Result, ?
      lists [1, 2], maps ["a": 1], List, Map, Set, indexing a[i], slices a[1..3], fields a.b,
      mut / owned parameters and mut calls, generics <T>, interface, type ... where,
-     use and modules, foreign, async / await, requires / ensures / invariant / decreases,
+     use and modules, methods and properties of .NET objects, creating .NET objects, async / await, requires / ensures / invariant / decreases,
      forall / exists, old, result, value, lemma, calc, refines, keeper, parallel, with, yield,
      frozen, functions as values. *)

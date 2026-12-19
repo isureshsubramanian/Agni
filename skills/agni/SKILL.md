@@ -51,7 +51,8 @@ agni test double.agni     runs the test "doubles"
   to `z`, digits and `_`. Types start with a capital letter: `Int`, `Float`, `Bool`, `Text`,
   `Byte`. A name in the wrong style is an error. An underscore stands between two letters or
   digits: `count_`, `a__b` and `_x` are errors (the fix gives `count`, `a_b`, `x`). A lone `_`
-  only ignores a result.
+  only ignores a result. `true`, `false`, `result`, `old` and `value` are built-in names and
+  cannot name a value (`AGNI1102`).
 - Inside one function a name means one thing: you cannot declare the same name twice, not even
   in an inner block. Use a new name.
 - Braces are always written: `if ready { ... }`. No parentheses are needed around a condition.
@@ -121,8 +122,8 @@ layout from the start, so `agni fmt --check` passes:
 
 | Operators | Works on |
 |---|---|
+| `.to_float()` `.round()` `.to_int()` | the conversions above; they bind tighter than `-x`, so `-b.to_int()` is `-(b.to_int())` |
 | `-x` `~x` | negate (Int, Float); flip all bits (Int) |
-| `.to_float()` `.round()` `.to_int()` | the conversions above |
 | `*` `/` `%` | two Ints or two Floats |
 | `+` `-` | two Ints or two Floats |
 | `<<` `>>` | Int; the shift count must be 0 to 63 |
@@ -222,7 +223,32 @@ fn main() -> Int {
 ```
 
 A program has exactly one `main`. A file with no `main` is a library: `agni check` checks it and
-`agni test` runs its tests, but `agni run` and `agni build` need a `main` today.
+`agni test` runs its tests, but `agni run` and `agni build` refuse it with a plain message. A
+program file cannot be named like a .NET library, such as `System.agni`.
+
+### Calling .NET: `foreign`
+
+A `foreign` block binds stand-alone (static) .NET methods. Name the .NET type in quotes, then
+write one `fn` line per method, with the .NET spelling of the name (capitals included) and Agni
+types. Call it by that bare name, like any function. The compiler compares each line with the
+real method and says what is wrong.
+
+```agni
+foreign "System.Math" {
+    fn Max(a: Int, b: Int) -> Int
+    fn Sqrt(x: Float) -> Float
+}
+
+fn main() {
+    print("{Max(3, 9)} {Sqrt(16.0)}")      // 9 4.0
+}
+```
+
+- Int may stand for the smaller .NET whole numbers; a number too big for .NET stops the program.
+- Failure values do not exist yet, so when a .NET method fails (for example
+  `System.IO.File.ReadAllText` on a missing file) or gives back nothing, the program stops.
+- Methods and properties of .NET objects, creating .NET objects, and `pub` on a block are not
+  available yet; `Math.Abs(-4)` is refused.
 
 ## Built-in functions
 
@@ -233,7 +259,8 @@ A program has exactly one `main`. A file with no `main` is a library: `agni chec
 | `x.round()` | Float to the nearest Int, halves away from zero |
 | `b.to_int()` | Byte to Int |
 
-There is nothing else today: no `.length`, no text functions, no input, no files.
+There is nothing else of Agni's own today: no `.length`, no text functions, no input. Files and
+more are reached only through `foreign`.
 
 ## Tests
 
@@ -261,7 +288,8 @@ Agni stopped the program: assert failed in n % 2 == 0 at stopped.agni:3:5
 
 The reasons are: `whole-number overflow`, `division by zero` (Int only), `shift count out of
 range`, `decimal does not fit in a whole number` (from `.round()`), `assert failed` and
-`exit code out of range` (from `fn main() -> Int`). A Float divided by zero does not stop:
+`exit code out of range` (from `fn main() -> Int`), and for `foreign` calls `a .NET method
+failed`, `a .NET method gave back no value` and `number too big for .NET`. A Float divided by zero does not stop:
 `1.0 / 0.0` is `Infinity`.
 
 To refuse bad input while the program runs, use `assert`. The stop message shows the condition
@@ -275,12 +303,12 @@ as written, so write a clear one: `assert whole > 0`.
 | `agni run file.agni` | compiles and runs `main` |
 | `agni test file.agni` | runs every test |
 | `agni test file.agni part` | runs the tests whose name contains `part` (capital letters count) |
-| `agni test file.agni --time-limit 30s` | changes the time limit for the whole run (`30s`, `5m`; default 10 minutes) |
+| `agni test file.agni --time-limit 30s` | changes the time limit for the whole run (`30s`, `5m`, `1h`; 1 second to 24 hours; default 10 minutes) |
 | `agni fmt file.agni` | rewrites the file in the standard layout |
 | `agni fmt --check file.agni` | changes nothing; fails when the file is not in the standard layout |
 | `agni build file.agni` | writes the program into a `bin` folder next to the file |
 
-- Give exactly one `.agni` file. Programs cannot read extra words after the file name yet, so
+- Give exactly one `.agni` file (a folder, even one named `x.agni`, is refused). Programs cannot read extra words after the file name yet, so
   `agni run greet.agni Ana` is refused.
 - Exit codes of `agni`: `0` success; `1` the file has mistakes, a test failed, or a layout check
   failed; `2` the command was used wrongly; `3` this command is not built yet; `130` stopped with
@@ -293,7 +321,7 @@ as written, so write a clear one: `assert whole > 0`.
   - `check`: `checked` or `errors`
   - `run`: `ran` (the program's printed lines are in `"output"` and `"error"`), or `not-built`
     when the file has mistakes and nothing ran
-  - `test`: `passed`, `failed`, `timed-out`, or `not-built`
+  - `test`: `passed`, `failed`, `timed-out`, `no-tests`, `no-match` (the name filter matched nothing), or `not-built`
   - `fmt`: `formatted`, `unchanged` or `not-formatted`; with `--check`: `unchanged`,
     `needs-formatting` or `not-formatted`
   - a command that is not built yet: `not-available`
@@ -324,6 +352,9 @@ as written, so write a clear one: `assert whole > 0`.
 | `AGNI2018` | `-> Nothing` written | remove it |
 | `AGNI2022` | using the result of something that gives nothing | call it on its own line |
 | `AGNI2023` | `let _ = ` in front of something that gives nothing | remove `let _ = ` |
+| `AGNI1109` | too many operators in a row, `-`/`not` in a row, or `else if` branches (about 100 levels) | split the sum or chain into named `let` parts |
+| `AGNI1104` | `x++`, `x--`, `&&`, `\|\|` | `x += 1`, `x -= 1`, `and`, `or` |
+| `AGNI1102` | `result`, `value`, `old`, `true` or `false` used as a name | choose another name |
 | `AGNI2300` | a number written for a Byte is outside 0 to 255 | write a number from 0 to 255 |
 
 ## Not available yet
@@ -334,11 +365,11 @@ These are designed and will come, but the compiler refuses them today. Do not wr
 - lists `[1, 2]`, maps, sets, `list[i]`, slices, `.length`, `.push`, `.get`, `.set`, `.contains`
 - reading fields with `.`, `mut` and `owned` parameters and calls, generics `<T>`, `interface`,
   `type ... where`
-- `use` and modules (and so `pub`), `foreign` calls into .NET, `async`/`await`
+- `use` and modules (and so `pub`), .NET objects (methods on them, properties, creating them), `async`/`await`
 - promises: `requires`, `ensures`, `invariant`, `decreases`, `forall`, `exists`, `old`,
   `result`, `value`; and `lemma`, `calc`, `refines`
 - `keeper`, `parallel`, `with`, `yield`, `frozen`, functions passed as values
-- text functions such as `compare_text`, reading input, files
+- text functions such as `compare_text`, reading input (files only through `foreign`)
 
 ## Habits to drop
 
