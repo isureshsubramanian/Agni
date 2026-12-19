@@ -8,7 +8,7 @@ internal static class RangeInputs
     {
         for (int i = 0; i < values.Length; i++)
         {
-            if (!await ValueMeetsAsync(program, values[i], function.Parameters[i].RangeType, limits, cancellationToken).ConfigureAwait(false))
+            if (!await ValueMeetsAsync(program, values[i], function.Parameters[i].RangeShape ?? (function.Parameters[i].RangeType is { } name ? new CoreRangeShape(name, []) : null), limits, cancellationToken).ConfigureAwait(false))
             {
                 return false;
             }
@@ -17,8 +17,9 @@ internal static class RangeInputs
         return true;
     }
 
-    private static async Task<bool> ValueMeetsAsync(CoreProgram program, object? value, string? rangeName, CoreRunLimits limits, CancellationToken cancellationToken)
+    private static async Task<bool> ValueMeetsAsync(CoreProgram program, object? value, CoreRangeShape? shape, CoreRunLimits limits, CancellationToken cancellationToken)
     {
+        string? rangeName = shape?.Range;
         while (rangeName is not null)
         {
             CoreRangeType range = program.RangeTypes.First(r => string.Equals(r.Name, rangeName, StringComparison.Ordinal));
@@ -35,7 +36,7 @@ internal static class RangeInputs
         {
             for (int i = 0; i < data.Fields.Count; i++)
             {
-                if (!await ValueMeetsAsync(program, data.Fields[i], made.Fields[i].RangeType, limits, cancellationToken).ConfigureAwait(false))
+                if (!await ValueMeetsAsync(program, data.Fields[i], ValueMaker.ShapeOf(made.Fields[i]), limits, cancellationToken).ConfigureAwait(false))
                 {
                     return false;
                 }
@@ -45,7 +46,7 @@ internal static class RangeInputs
         {
             foreach (object? item in items)
             {
-                if (!await ValueMeetsAsync(program, item, null, limits, cancellationToken).ConfigureAwait(false))
+                if (!await ValueMeetsAsync(program, item, shape?.Argument(0), limits, cancellationToken).ConfigureAwait(false))
                 {
                     return false;
                 }
@@ -56,8 +57,8 @@ internal static class RangeInputs
         {
             foreach (KeyValuePair<object, object?> entry in entries)
             {
-                if (!await ValueMeetsAsync(program, entry.Key, null, limits, cancellationToken).ConfigureAwait(false)
-                    || !await ValueMeetsAsync(program, entry.Value, null, limits, cancellationToken).ConfigureAwait(false))
+                if (!await ValueMeetsAsync(program, entry.Key, shape?.Argument(0), limits, cancellationToken).ConfigureAwait(false)
+                    || !await ValueMeetsAsync(program, entry.Value, shape?.Argument(1), limits, cancellationToken).ConfigureAwait(false))
                 {
                     return false;
                 }

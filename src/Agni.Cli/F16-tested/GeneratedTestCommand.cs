@@ -121,10 +121,11 @@ internal static class GeneratedTestCommand
         var taken = new HashSet<string>(program.Tests.Select(static t => t.Name), StringComparer.Ordinal);
         string text = source.Text.ReplaceLineEndings("\n");
         string original = text;
+        HashSet<string> existing = await SavedTestBodies.OfAsync(source.Path, text, cancellationToken).ConfigureAwait(false);
         foreach (GeneratedFunctionReport function in report.Functions.Where(static f => f.Outcome == GeneratedOutcome.Broken))
         {
             string body = SavedTest.Body(function);
-            if (text.Contains(" {\n" + body + "}", StringComparison.Ordinal))
+            if (existing.Contains(SavedTestBodies.Block(body)))
             {
                 saved[function.Name] = new Saving(SaveKind.AlreadySaved, string.Empty, string.Empty);
                 continue;
@@ -156,14 +157,13 @@ internal static class GeneratedTestCommand
 
             text = candidate;
             taken.Add(name);
+            existing.Add(SavedTestBodies.Block(body));
             saved[function.Name] = new Saving(SaveKind.Saved, name, string.Empty);
         }
 
         if (!string.Equals(text, original, StringComparison.Ordinal))
         {
-            string written = UsesWindowsLineEndings(source.Text)
-                ? text.ReplaceLineEndings("\r\n")
-                : source.Text.TrimEnd(' ', '\t', '\r', '\n') + text[original.TrimEnd(' ', '\t', '\r', '\n').Length..];
+            string written = SavedTestBodies.Written(source.Text, original, text);
             byte[] mark = source.HasByteOrderMark ? [0xEF, 0xBB, 0xBF] : [];
             byte[] bytes = [.. mark, .. Utf8NoMark.GetBytes(written)];
             await File.WriteAllBytesAsync(source.Path, bytes, cancellationToken).ConfigureAwait(false);

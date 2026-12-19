@@ -8,6 +8,35 @@ internal sealed partial class FileChecker
 {
     private readonly HashSet<SyntaxNode> _awaitedCalls = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<SyntaxNode> _asyncFixOffered = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<SyntaxNode> _awaitChainCalls = new(ReferenceEqualityComparer.Instance);
+    private readonly List<(SyntaxNode Call, FunctionSymbol Function)> _awaitChainAsync = [];
+
+    private static List<SyntaxNode> ReceiverCalls(SyntaxNode target)
+    {
+        var calls = new List<SyntaxNode>();
+        SyntaxNode current = target;
+        while (true)
+        {
+            SyntaxNode? next = current.Kind switch
+            {
+                SyntaxKind.CallExpression => current.ChildNodes().FirstOrDefault() is { Kind: SyntaxKind.FieldAccessExpression } access
+                    ? TreeReader.FirstExpression(access)
+                    : null,
+                SyntaxKind.FieldAccessExpression or SyntaxKind.IndexExpression => TreeReader.FirstExpression(current),
+                _ => null,
+            };
+            if (next is null)
+            {
+                return calls;
+            }
+
+            current = TreeReader.Unwrap(next);
+            if (current.Kind == SyntaxKind.CallExpression)
+            {
+                calls.Add(current);
+            }
+        }
+    }
 
     private static SyntaxNode WithoutAwait(SyntaxNode expression) =>
         expression.Kind == SyntaxKind.UnaryExpression && expression.ChildTokens().FirstOrDefault()?.Kind == TokenKind.AwaitKeyword
@@ -55,8 +84,34 @@ internal sealed partial class FileChecker
             _awaitedCalls.Add(target);
         }
 
+        List<SyntaxNode> receiverCalls = ReceiverCalls(target);
+        int chainStart = _awaitChainAsync.Count;
+        foreach (SyntaxNode call in receiverCalls)
+        {
+            _awaitChainCalls.Add(call);
+        }
+
         int reported = _diagnostics.Count;
         AgniType type = CheckValueOrNothing(operand);
+        foreach (SyntaxNode call in receiverCalls)
+        {
+            _awaitChainCalls.Remove(call);
+        }
+
+        List<(SyntaxNode Call, FunctionSymbol Function)> chainAsync = _awaitChainAsync.GetRange(chainStart, _awaitChainAsync.Count - chainStart);
+        _awaitChainAsync.RemoveRange(chainStart, chainAsync.Count);
+        bool outerIsAsync = target.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(target, out Symbol? outer) && outer is FunctionSymbol { IsAsync: true };
+        if (chainAsync.Count > 0 && !outerIsAsync)
+        {
+            ReportMisplacedAwait(op, operand, chainAsync[0].Call, chainAsync[0].Function);
+            return type.IsError ? AgniType.Error : type;
+        }
+
+        foreach ((SyntaxNode call, FunctionSymbol function) in chainAsync)
+        {
+            CheckAwaitedCall(call, function);
+        }
+
         if (type.IsError && _diagnostics.Count > reported)
         {
             return AgniType.Error;
@@ -104,8 +159,14 @@ internal sealed partial class FileChecker
 
     private bool CheckAwaitedCall(SyntaxNode call, FunctionSymbol function)
     {
-        if (!function.IsAsync || _awaitedCalls.Contains(call) || AwaitWrittenAfter(call))
+        if (!function.IsAsync || function.AsyncHeaderRejected || _awaitedCalls.Contains(call) || AwaitWrittenAfter(call))
         {
+            return true;
+        }
+
+        if (_awaitChainCalls.Contains(call))
+        {
+            _awaitChainAsync.Add((call, function));
             return true;
         }
 
@@ -130,6 +191,23 @@ internal sealed partial class FileChecker
 
         Report(DiagnosticCodes.AwaitMissing, call.Span, message, [Related(function.NameSpan, "the 'async' function is declared here")], [fix]);
         return true;
+    }
+
+    private void ReportMisplacedAwait(SyntaxToken op, SyntaxNode operand, SyntaxNode call, FunctionSymbol function)
+    {
+        string callText = _file.Text.Substring(call.Span.Start, call.Span.Length);
+        string rest = _file.Text.Substring(call.Span.End, operand.Span.End - call.Span.End);
+        var edits = new TextEdit[]
+        {
+            new(Location(new TextSpan(op.Span.Start, 0)), "("),
+            new(Location(new TextSpan(call.Span.End, 0)), ")"),
+        };
+        Report(
+            DiagnosticCodes.NothingToAwait,
+            op.Span,
+            $"'await' waits for the whole expression after it, and its last step '{rest.TrimStart('.')}' is not 'async'. To wait for '{function.Name}' first and then use its answer, write '(await {callText}){rest}'.",
+            [Related(function.NameSpan, "the 'async' function is declared here")],
+            [new SuggestedFix($"Wait for '{function.Name}' first", edits, isMachineSafe: true)]);
     }
 
     private bool AwaitWrittenAfter(SyntaxNode call)

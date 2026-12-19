@@ -44,6 +44,24 @@ public static partial class CoreLowering
         return WithData(file, functions, tests, lifted) with { RangeTypes = [.. file.RangeTypes.Select(FunctionLowerer.DescribeRange)] };
     }
 
+    internal static CoreRangeShape? RangeShapeOf(AgniType type)
+    {
+        string? range = type.Kind == TypeKind.Range ? type.Name : null;
+        AgniType plain = type;
+        while (plain.Kind == TypeKind.Range && plain.Base is { } inner)
+        {
+            plain = inner;
+        }
+
+        CoreRangeShape?[] arguments = plain.Kind switch
+        {
+            TypeKind.List or TypeKind.Set => [RangeShapeOf(plain.Element!)],
+            TypeKind.Map => [RangeShapeOf(plain.Key!), RangeShapeOf(plain.Element!)],
+            _ => [],
+        };
+        return range is null && arguments.All(static a => a is null) ? null : new CoreRangeShape(range, arguments);
+    }
+
     internal static CoreType TypeOf(AgniType type) => type.Kind switch
     {
         TypeKind.Nothing => CoreType.Nothing,

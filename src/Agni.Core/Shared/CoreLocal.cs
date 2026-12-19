@@ -23,6 +23,8 @@ public sealed record CoreLocal(int Index, string Name, CoreType Type, CoreLocalK
 {
     public string? RangeType { get; init; }
 
+    public CoreRangeShape? RangeShape { get; init; }
+
     public bool IsChangeable => Kind is CoreLocalKind.Var or CoreLocalKind.Temporary or CoreLocalKind.OwnedParameter or CoreLocalKind.MutParameter;
 
     public override string ToString() => Name;

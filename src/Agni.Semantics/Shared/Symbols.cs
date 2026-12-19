@@ -125,6 +125,8 @@ public sealed class FunctionSymbol : Symbol
 
     public bool IsAsync { get; init; }
 
+    public bool AsyncHeaderRejected { get; init; }
+
     public IReadOnlyList<AgniType> TypeParameters { get; init; } = [];
 
     public bool IsGeneric => TypeParameters.Count > 0;

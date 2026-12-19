@@ -72,7 +72,20 @@ internal static class ExampleCommand
         {
             if (unknown.Any(id => known.Keys.Any(k => id == k[..k.LastIndexOf('-')] || (id.LastIndexOf('-') > 0 && id[..id.LastIndexOf('-')] == k[..k.LastIndexOf('-')]))))
             {
-                await error.WriteLineAsync("The example case changed. Run --examples again before answering.".AsMemory(), cancellationToken).ConfigureAwait(false);
+                const string Changed = "The example case changed. Run --examples again before answering.";
+                if (input.Json)
+                {
+                    await SingleFileCommands.WriteJsonAsync(output, "contracts", source.Path, "errors", ExitCodes.Failures, diagnostics, [Changed], static w =>
+                    {
+                        w.WriteBoolean("examples", true);
+                        w.WriteString("message", Changed);
+                    }, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await error.WriteLineAsync(Changed.AsMemory(), cancellationToken).ConfigureAwait(false);
+                }
+
                 return ExitCodes.Failures;
             }
 
@@ -170,7 +183,9 @@ internal static class ExampleCommand
     {
         var reports = new Dictionary<string, CaseReport>(StringComparer.Ordinal);
         var taken = new HashSet<string>(program.Tests.Select(static t => t.Name), StringComparer.Ordinal);
-        string text = source.Text;
+        string text = source.Text.ReplaceLineEndings("\n");
+        string original = text;
+        HashSet<string> existing = await SavedTestBodies.OfAsync(source.Path, text, cancellationToken).ConfigureAwait(false);
         string baselinePath = Baseline.PathFor(source.Path);
         JsonNode? baseline = null;
         if (File.Exists(baselinePath))
@@ -186,7 +201,7 @@ internal static class ExampleCommand
         bool changed = false;
         foreach (ExampleCase example in functions.SelectMany(static f => f.Cases))
         {
-            bool approved = text.Contains(" {\n" + example.TestBody + "}", StringComparison.Ordinal);
+            bool approved = existing.Contains(SavedTestBodies.Block(example.TestBody));
             if (!answers.TryGetValue(example.Id, out bool yes))
             {
                 reports[example.Id] = new CaseReport(example, rejected.Any(r => r?["function"]?.GetValue<string>() == example.Function && r?["reading"]?.GetValue<string>() == example.Reading) ? CaseState.Flagged : approved ? CaseState.Approved : CaseState.Asked, string.Empty);
@@ -222,13 +237,15 @@ internal static class ExampleCommand
 
             text = candidate;
             taken.Add(name);
+            existing.Add(SavedTestBodies.Block(example.TestBody));
             reports[example.Id] = new CaseReport(example, CaseState.Saved, name);
         }
 
-        if (!string.Equals(text, source.Text, StringComparison.Ordinal))
+        if (!string.Equals(text, original, StringComparison.Ordinal))
         {
             byte[] mark = source.HasByteOrderMark ? [0xEF, 0xBB, 0xBF] : [];
-            await File.WriteAllBytesAsync(source.Path, [.. mark, .. Utf8NoMark.GetBytes(text)], cancellationToken).ConfigureAwait(false);
+            string written = SavedTestBodies.Written(source.Text, original, text);
+            await File.WriteAllBytesAsync(source.Path, [.. mark, .. Utf8NoMark.GetBytes(written)], cancellationToken).ConfigureAwait(false);
         }
 
         if (changed && baseline is not null)

@@ -35,7 +35,7 @@ public static class PlainReading
                 case SyntaxKind.ParenthesizedExpression:
                     SyntaxNode inner = node.ChildNodes().First();
                     string read = Read(inner, inArithmetic);
-                    return inArithmetic && inner.Kind == SyntaxKind.BinaryExpression ? "(" + read + ")" : read;
+                    return inArithmetic && (inner.Kind == SyntaxKind.BinaryExpression || IsNot(inner)) ? "(" + read + ")" : read;
                 case SyntaxKind.BinaryExpression:
                     return Binary(new BinarySyntax(node), inArithmetic);
                 case SyntaxKind.UnaryExpression:
@@ -106,7 +106,7 @@ public static class PlainReading
                         : Part(binary.Left, op) + " or " + Part(binary.Right, op);
                 case TokenKind.EqualEqual:
                     return IsCondition(binary.Right)
-                        ? Read(binary.Left, true) + " is true exactly when " + Read(binary.Right, false)
+                        ? Read(binary.Left, true) + " is true exactly when " + Scoped(binary.Right)
                         : Read(binary.Left, true) + " is " + Read(binary.Right, true);
                 case TokenKind.BangEqual:
                     return Read(binary.Left, true) + " is not " + Read(binary.Right, true);
@@ -137,7 +137,15 @@ public static class PlainReading
         {
             SyntaxNode inner = Strip(child);
             string read = Read(inner, inArithmetic: false);
-            bool group = IsNot(inner) || IsImplication(inner) || (LogicalOperator(inner) is { } op && op != parent && !IsRange(inner));
+            bool group = IsNot(inner) || IsImplication(inner) || IsEquivalence(inner) || (LogicalOperator(inner) is { } op && op != parent && !IsRange(inner));
+            return group ? "(" + read + ")" : read;
+        }
+
+        private string Scoped(SyntaxNode operand)
+        {
+            SyntaxNode inner = Strip(operand);
+            string read = Read(inner, inArithmetic: false);
+            bool group = (LogicalOperator(inner) is not null && !IsRange(inner)) || IsEquivalence(inner);
             return group ? "(" + read + ")" : read;
         }
 

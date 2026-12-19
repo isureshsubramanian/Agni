@@ -319,6 +319,7 @@ internal sealed partial class FileChecker
         {
             ChangesOwner = changesOwner,
             IsAsync = isAsync,
+            AsyncHeaderRejected = isAsync && changesOwner,
         };
         _symbols[node] = function;
         if (name.Length > 0)
@@ -348,7 +349,7 @@ internal sealed partial class FileChecker
 
         if (TreeReader.Block(node) is { } body)
         {
-            bodies.Add((body, new BodyContext(name, returnType, IsTest: false, node, nameToken) { Owner = owner, IsAsync = isAsync, TypeParameters = typeParameters }, parameters));
+            bodies.Add((body, new BodyContext(name, changesOwner && returnType.Kind is not TypeKind.Nothing ? AgniType.Error : returnType, IsTest: false, node, nameToken) { Owner = owner, IsAsync = isAsync, TypeParameters = typeParameters }, parameters));
         }
     }
 

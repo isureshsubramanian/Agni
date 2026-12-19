@@ -81,10 +81,16 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
     public Generated Make(CoreType type, int size) => Make(type, size, 0);
 
-    public Generated Make(CoreType type, int size, string? rangeName) => MakeRange(type, size, 0, rangeName);
+    public Generated Make(CoreType type, int size, string? rangeName) => MakeRange(type, size, 0, rangeName is null ? null : new CoreRangeShape(rangeName, []));
 
-    private Generated MakeRange(CoreType type, int size, int depth, string? rangeName)
+    public Generated Make(CoreType type, int size, CoreRangeShape? shape) => MakeRange(type, size, 0, shape);
+
+    internal static CoreRangeShape? ShapeOf(CoreField field) =>
+        field.RangeShape ?? (field.RangeType is null ? null : new CoreRangeShape(field.RangeType, []));
+
+    private Generated MakeRange(CoreType type, int size, int depth, CoreRangeShape? shape)
     {
+        string? rangeName = shape?.Range;
         if (rangeName is not null)
         {
             size = Math.Max(size, 12);
@@ -107,12 +113,12 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
                     double number => OfFloat(number),
                     string text => OfText(text),
                     byte number => OfByte(number),
-                    _ => Make(type, size, depth),
+                    _ => Make(type, size, depth, shape),
                 };
             }
         }
 
-        return Make(type, size, depth);
+        return Make(type, size, depth, shape);
     }
 
     private static IEnumerable<CoreConstant> Constants(CoreExpression expression) => expression switch
@@ -123,7 +129,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
         _ => [],
     };
 
-    private Generated Make(CoreType type, int size, int depth)
+    private Generated Make(CoreType type, int size, int depth, CoreRangeShape? shape = null)
     {
         if (depth > DeepestAtAll)
         {
@@ -137,8 +143,8 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
             CoreTypeKind.Bool => Bool(),
             CoreTypeKind.Byte => Byte(),
             CoreTypeKind.Text => Text(size),
-            CoreTypeKind.List => List(type, size, depth),
-            CoreTypeKind.Map => Map(type, size, depth),
+            CoreTypeKind.List => List(type, size, depth, shape),
+            CoreTypeKind.Map => Map(type, size, depth, shape),
             CoreTypeKind.Record or CoreTypeKind.Choice => Data(type, size, depth),
             _ => throw new CannotGenerateException("the type " + type.Name + " is not generated yet"),
         };
@@ -213,13 +219,13 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
     private int Count(int size, int most, int depth) =>
         depth >= DeepestPlain || random.OneIn(5) ? 0 : random.Below(Math.Min(size, most) + 1);
 
-    private Generated List(CoreType type, int size, int depth)
+    private Generated List(CoreType type, int size, int depth, CoreRangeShape? shape)
     {
         int count = Count(size, 8, depth);
         var items = new List<Generated>(count);
         for (int i = 0; i < count; i++)
         {
-            items.Add(Make(type.Arguments[0], size, depth + 1));
+            items.Add(MakeRange(type.Arguments[0], size, depth + 1, shape?.Argument(0)));
         }
 
         return OfList(type, items);
@@ -232,14 +238,14 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
             Parts = items,
         };
 
-    private Generated Map(CoreType type, int size, int depth)
+    private Generated Map(CoreType type, int size, int depth, CoreRangeShape? shape)
     {
         int count = Count(size, 6, depth);
         var parts = new List<Generated>();
         for (int i = 0; i < count; i++)
         {
-            parts.Add(Make(type.Arguments[0], size, depth + 1));
-            parts.Add(Make(type.Arguments[1], size, depth + 1));
+            parts.Add(MakeRange(type.Arguments[0], size, depth + 1, shape?.Argument(0)));
+            parts.Add(MakeRange(type.Arguments[1], size, depth + 1, shape?.Argument(1)));
         }
 
         return OfMap(type, parts);
@@ -299,7 +305,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
         }
 
         CoreCase made = cases[random.Below(cases.Count)];
-        Generated[] fields = [.. made.Fields.Select(f => MakeRange(f.Type, size, depth + 1, f.RangeType))];
+        Generated[] fields = [.. made.Fields.Select(f => MakeRange(f.Type, size, depth + 1, ShapeOf(f)))];
         return OfData(type, data, made, fields);
     }
 

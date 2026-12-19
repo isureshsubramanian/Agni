@@ -152,7 +152,7 @@ public static class GeneratedTests
             Generated[] inputs;
             try
             {
-                inputs = [.. function.Parameters.Select(p => maker.Make(p.Type, size, p.RangeType))];
+                inputs = [.. function.Parameters.Select(p => maker.Make(p.Type, size, p.RangeShape ?? (p.RangeType is { } name ? new CoreRangeShape(name, []) : null)))];
             }
             catch (CannotGenerateException cannot)
             {

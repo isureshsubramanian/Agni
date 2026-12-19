@@ -92,6 +92,7 @@ internal sealed partial class FunctionLowerer
         var local = new CoreLocal(_locals.Count, symbol.Name, CoreLowering.TypeOf(symbol.Type), kind, symbol.NameSpan)
         {
             RangeType = symbol.Type.Kind == TypeKind.Range ? symbol.Type.Name : null,
+            RangeShape = CoreLowering.RangeShapeOf(symbol.Type),
         };
         _locals.Add(local);
         _bySymbol[symbol] = local;
