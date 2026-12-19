@@ -1,0 +1,37 @@
+{
+  "command": "contracts",
+  "ok": true,
+  "status": "listed",
+  "file": "AGNI3043-verdict-lowered.agni",
+  "exitCode": 0,
+  "sheetVersion": 1,
+  "functions": [
+    {
+      "name": "double",
+      "intent": [
+        "// Doubles a small number."
+      ],
+      "header": "fn double(n: Int) -> Int",
+      "promises": [
+        {
+          "kind": "requires",
+          "text": "requires n >= 0 and n <= 1000",
+          "verdict": "Guarded",
+          "reading": "n is from 0 to 1,000"
+        },
+        {
+          "kind": "ensures",
+          "text": "ensures result == n * 2",
+          "verdict": "Tested",
+          "reading": "the result is n times 2"
+        }
+      ],
+      "reading": "Needs: n is from 0 to 1,000. Guarantees: the result is n times 2."
+    }
+  ],
+  "foreign": [],
+  "assumptionCount": 0,
+  "formatVersion": 1,
+  "diagnostics": [],
+  "problems": []
+}

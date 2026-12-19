@@ -1,0 +1,159 @@
+using System.Text.Json;
+using Agni.SpecQuality;
+
+namespace Agni.Lock;
+
+public sealed record BaselinePromise(string Kind, string Text, Verdict Verdict);
+
+public sealed record BaselineFunction(string Name, IReadOnlyList<BaselinePromise> Promises);
+
+public sealed record Baseline(
+    IReadOnlyList<BaselineFunction> Functions,
+    IReadOnlyList<string> Foreign,
+    int AssumptionCount)
+{
+    public const string Extension = ".baseline.json";
+
+    public static string PathFor(string sourcePath)
+    {
+        ArgumentNullException.ThrowIfNull(sourcePath);
+        return Path.ChangeExtension(sourcePath, null) + Extension;
+    }
+
+    public static (Baseline? Baseline, IReadOnlyList<string> Problems) Read(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var problems = new List<string>();
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = 16 });
+        }
+        catch (JsonException exception)
+        {
+            problems.Add("it is not valid JSON (" + exception.Message + ")");
+            return (null, problems);
+        }
+
+        using (document)
+        {
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                problems.Add("it is not a JSON object");
+                return (null, problems);
+            }
+
+            if (!root.TryGetProperty("sheetVersion", out JsonElement version) || version.ValueKind != JsonValueKind.Number
+                || !version.TryGetInt32(out int number) || number != ContractSheet.SheetVersion)
+            {
+                problems.Add("its \"sheetVersion\" is not 1");
+            }
+
+            List<BaselineFunction> functions = ReadFunctions(root, problems);
+            List<string> foreign = ReadForeign(root, problems);
+            int count = -1;
+            if (!root.TryGetProperty("assumptionCount", out JsonElement assumptions) || assumptions.ValueKind != JsonValueKind.Number
+                || !assumptions.TryGetInt32(out count) || count < 0)
+            {
+                problems.Add("its \"assumptionCount\" is not a whole number of 0 or more");
+            }
+            else if (count != foreign.Count)
+            {
+                problems.Add($"its \"assumptionCount\" is {count}, but it lists {foreign.Count} .NET binding{(foreign.Count == 1 ? string.Empty : "s")} taken on trust");
+            }
+
+            return problems.Count > 0 ? (null, problems) : (new Baseline(functions, foreign, count), problems);
+        }
+    }
+
+    private static List<BaselineFunction> ReadFunctions(JsonElement root, List<string> problems)
+    {
+        var functions = new List<BaselineFunction>();
+        if (!root.TryGetProperty("functions", out JsonElement list) || list.ValueKind != JsonValueKind.Array)
+        {
+            problems.Add("it has no \"functions\" list");
+            return functions;
+        }
+
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (JsonElement item in list.EnumerateArray())
+        {
+            string? name = StringOf(item, "name");
+            if (name is null || name.Length == 0)
+            {
+                problems.Add("a function in \"functions\" has no \"name\"");
+                continue;
+            }
+
+            if (!names.Add(name))
+            {
+                problems.Add($"the function {name} is listed twice");
+            }
+
+            var promises = new List<BaselinePromise>();
+            if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("promises", out JsonElement promiseList)
+                || promiseList.ValueKind != JsonValueKind.Array)
+            {
+                problems.Add($"the function {name} has no \"promises\" list");
+                continue;
+            }
+
+            foreach (JsonElement promise in promiseList.EnumerateArray())
+            {
+                string? kind = StringOf(promise, "kind");
+                string? text = StringOf(promise, "text");
+                string? verdictText = StringOf(promise, "verdict");
+                if (kind is not ("requires" or "ensures") || text is null || !text.StartsWith(kind + " ", StringComparison.Ordinal))
+                {
+                    problems.Add($"a promise of {name} has no \"kind\" (requires or ensures) and a \"text\" that starts with it");
+                    continue;
+                }
+
+                if (!Verdicts.TryParse(verdictText, out Verdict verdict))
+                {
+                    problems.Add($"the promise '{text}' of {name} has no \"verdict\" (Proved, Bounded, Tested or Guarded)");
+                    continue;
+                }
+
+                promises.Add(new BaselinePromise(kind, text, verdict));
+            }
+
+            functions.Add(new BaselineFunction(name, promises));
+        }
+
+        return functions;
+    }
+
+    private static List<string> ReadForeign(JsonElement root, List<string> problems)
+    {
+        var foreign = new List<string>();
+        if (!root.TryGetProperty("foreign", out JsonElement list) || list.ValueKind != JsonValueKind.Array)
+        {
+            problems.Add("it has no \"foreign\" list");
+            return foreign;
+        }
+
+        foreach (JsonElement item in list.EnumerateArray())
+        {
+            string? type = StringOf(item, "type");
+            string? header = StringOf(item, "header");
+            if (type is null || header is null)
+            {
+                problems.Add("a .NET binding in \"foreign\" has no \"type\" and \"header\"");
+                continue;
+            }
+
+            foreign.Add(ForeignKey(type, header));
+        }
+
+        return foreign;
+    }
+
+    public static string ForeignKey(string type, string header) => "foreign \"" + type + "\" " + header;
+
+    private static string? StringOf(JsonElement item, string property) =>
+        item.ValueKind == JsonValueKind.Object && item.TryGetProperty(property, out JsonElement value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+}

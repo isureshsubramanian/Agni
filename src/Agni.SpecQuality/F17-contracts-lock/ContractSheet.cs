@@ -1,0 +1,62 @@
+using Agni.Diagnostics;
+
+namespace Agni.SpecQuality;
+
+public enum Verdict
+{
+    Guarded = 0,
+
+    Tested = 1,
+
+    Bounded = 2,
+
+    Proved = 3,
+}
+
+public static class Verdicts
+{
+    public static string Name(Verdict verdict) => verdict switch
+    {
+        Verdict.Proved => "Proved",
+        Verdict.Bounded => "Bounded",
+        Verdict.Tested => "Tested",
+        _ => "Guarded",
+    };
+
+    public static bool TryParse(string? text, out Verdict verdict)
+    {
+        foreach (Verdict candidate in Enum.GetValues<Verdict>())
+        {
+            if (string.Equals(Name(candidate), text, StringComparison.Ordinal))
+            {
+                verdict = candidate;
+                return true;
+            }
+        }
+
+        verdict = Verdict.Guarded;
+        return false;
+    }
+}
+
+public sealed record SheetPromise(string Kind, string Text, Verdict Verdict, string Reading, TextSpan Span);
+
+public sealed record SheetFunction(
+    string Name,
+    string Header,
+    IReadOnlyList<string> Intent,
+    IReadOnlyList<SheetPromise> Promises,
+    string Reading,
+    TextSpan NameSpan);
+
+public sealed record SheetForeign(string TypeName, string Name, string Header, string Reading, TextSpan Span);
+
+public sealed record ContractSheet(
+    string Path,
+    IReadOnlyList<SheetFunction> Functions,
+    IReadOnlyList<SheetForeign> Foreign)
+{
+    public const int SheetVersion = 1;
+
+    public int AssumptionCount => Foreign.Count;
+}

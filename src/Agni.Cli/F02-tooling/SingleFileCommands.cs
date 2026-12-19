@@ -17,7 +17,7 @@ internal static class SingleFileCommands
 
     public const string CheckOption = "--check";
 
-    public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt" or "test";
+    public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt" or "test" or "contracts";
 
     public static string? Detail(string name) => name switch
     {
@@ -26,6 +26,7 @@ internal static class SingleFileCommands
         "run" => "Builds into a temporary folder and runs the program. Nothing may follow the file name, because Agni programs cannot read extra words yet. The exit code is the program's own: 0, the number main gives back, or 70 when Agni stopped the program. Ctrl+C gives 130.",
         "fmt" => "Rewrites the file in the one standard layout. A file with syntax errors is left as it is. With --check nothing is changed: it gives 0 when the file is already in the standard layout and 1 when it is not.",
         "test" => TestCommand.Detail,
+        "contracts" => ContractsCommand.Detail,
         _ => null,
     };
 
@@ -109,6 +110,7 @@ internal static class SingleFileCommands
             "build" => await BuildAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             "run" => await RunAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             "test" => await TestCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
+            "contracts" => await ContractsCommand.RunAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             _ when input.Options.ContainsKey(CheckOption) => await FormatCheckAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             _ => await FormatAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
         };
@@ -147,6 +149,11 @@ internal static class SingleFileCommands
         IReadOnlyList<string> problems = checkedFile.HasErrors || checkedFile.Main is null
             ? []
             : await DeepWork.RunAsync(() => CodeGenerator.CheckProgram(CoreLowering.Lower(checkedFile)), cancellationToken).ConfigureAwait(false);
+        if (!HasErrors(diagnostics, problems))
+        {
+            diagnostics = [.. diagnostics, .. await ContractsCommand.LockAsync(source, cancellationToken).ConfigureAwait(false)];
+        }
+
         bool failed = HasErrors(diagnostics, problems);
         int code = failed ? ExitCodes.Failures : ExitCodes.Success;
         if (json)
@@ -164,6 +171,11 @@ internal static class SingleFileCommands
     private static async Task<int> BuildAsync(SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         string folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(source.Path)) ?? ".", "bin");
+        if (await RefuseLockedAsync("build", source, json, output, error, cancellationToken).ConfigureAwait(false) is int locked)
+        {
+            return locked;
+        }
+
         CompileResult result = await CompileAsync(source, folder, cancellationToken).ConfigureAwait(false);
         if (!result.Succeeded)
         {
@@ -199,6 +211,11 @@ internal static class SingleFileCommands
         TextWriter error,
         CancellationToken cancellationToken)
     {
+        if (await RefuseLockedAsync("run", source, json, output, error, cancellationToken).ConfigureAwait(false) is int locked)
+        {
+            return locked;
+        }
+
         string folder = Path.Combine(Path.GetTempPath(), "agni-run", Guid.NewGuid().ToString("N"));
         try
         {
@@ -230,6 +247,29 @@ internal static class SingleFileCommands
         {
             TryDelete(folder);
         }
+    }
+
+    private static async Task<int?> RefuseLockedAsync(
+        string command, SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<Diagnostic> refused = await ContractsCommand.LockAsync(source, cancellationToken).ConfigureAwait(false);
+        if (refused.Count == 0)
+        {
+            return null;
+        }
+
+        if (json)
+        {
+            await WriteJsonAsync(output, command, source.Path, command == "run" ? "not-built" : "errors", ExitCodes.Failures, refused, [], _ => { }, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        else
+        {
+            await WriteDiagnosticsAsync(error, refused, [], cancellationToken).ConfigureAwait(false);
+            await error.WriteLineAsync(Summary(source.Path, refused, []).AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        return ExitCodes.Failures;
     }
 
     private static async Task<int> FormatAsync(SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)

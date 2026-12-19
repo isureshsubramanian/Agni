@@ -1,0 +1,13 @@
+// Two .NET methods, taken on trust, and one function of its own.
+foreign "System.Math" {
+    fn Max(a: Int, b: Int) -> Int
+    fn Abs(n: Int) -> Int
+}
+
+// The larger of two numbers, never negative.
+fn larger_size(a: Int, b: Int) -> Int
+    requires a >= -1000 and a <= 1000
+    ensures result >= 0
+{
+    return Abs(Max(a, b))
+}

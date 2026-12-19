@@ -1,0 +1,31 @@
+{
+  "command": "contracts",
+  "ok": true,
+  "status": "listed",
+  "file": "AGNI3041-promise-not-approved.agni",
+  "exitCode": 0,
+  "sheetVersion": 1,
+  "functions": [
+    {
+      "name": "per_box",
+      "intent": [
+        "// Gives back how many items fit in a box."
+      ],
+      "header": "fn per_box(items: Int, boxes: Int) -> Int",
+      "promises": [
+        {
+          "kind": "requires",
+          "text": "requires boxes > 0",
+          "verdict": "Guarded",
+          "reading": "boxes is more than 0"
+        }
+      ],
+      "reading": "Needs: boxes is more than 0. Guarantees: nothing."
+    }
+  ],
+  "foreign": [],
+  "assumptionCount": 0,
+  "formatVersion": 1,
+  "diagnostics": [],
+  "problems": []
+}

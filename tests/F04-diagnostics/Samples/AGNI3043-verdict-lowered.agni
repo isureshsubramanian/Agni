@@ -1,0 +1,7 @@
+// Doubles a small number.
+fn double(n: Int) -> Int
+    requires n >= 0 and n <= 1000
+    ensures result == n * 2
+{
+    return n * 2
+}

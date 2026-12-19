@@ -735,6 +735,62 @@ public static class DiagnosticCodes
         + "whole collection. This line changes a list or map that was shared before, so it copies it. To avoid the copy, "
         + "change the collection before sharing it, or hand it over with 'owned'.");
 
+    public static readonly DiagnosticCodeInfo PromiseChangedSinceApproval = new(
+        "AGNI3040",
+        "Promise changed since it was approved",
+        "A person approved the promises of this file, and the approved sheet is kept in the baseline file next to it "
+        + "(name.baseline.json). This promise no longer reads as approved. A changed 'requires' can ask more of every "
+        + "caller, and a changed 'ensures' can guarantee less, so no tool or AI agent may change a promise on its own. "
+        + "Put the approved promise back, or ask a person to review the new one and approve it by saving the new sheet "
+        + "('agni contracts name.agni --json', written to name.baseline.json) in a reviewed commit.");
+
+    public static readonly DiagnosticCodeInfo PromiseNotApproved = new(
+        "AGNI3041",
+        "New promise not yet approved",
+        "This file has a baseline of approved promises (name.baseline.json), and this promise is not in it. Every "
+        + "promise is approved by a person before it counts. Ask a person to review it and approve it by saving the "
+        + "new sheet ('agni contracts name.agni --json', written to name.baseline.json) in a reviewed commit.");
+
+    public static readonly DiagnosticCodeInfo PromiseRemovedSinceApproval = new(
+        "AGNI3042",
+        "Approved promise removed",
+        "A promise that a person approved is no longer in the file. Removing an 'ensures' guarantees less to every "
+        + "caller, so it needs the same approval as any change. Put the promise back, or ask a person to approve its "
+        + "removal by saving the new sheet ('agni contracts name.agni --json', written to name.baseline.json) in a "
+        + "reviewed commit.");
+
+    public static readonly DiagnosticCodeInfo VerdictLowered = new(
+        "AGNI3043",
+        "Verdict lower than approved",
+        "Each promise ends with a verdict: Proved (true for every input), Bounded (true up to a stated size), Tested "
+        + "(no failure found in generated inputs) or Guarded (checked every time the program runs). The baseline "
+        + "records the verdict a person approved, and this promise now has a lower one. Only a person may accept a "
+        + "lower verdict. Make the promise reach its approved verdict again, or ask a person to approve the lower one.");
+
+    public static readonly DiagnosticCodeInfo ForeignNotApproved = new(
+        "AGNI3044",
+        ".NET binding not yet approved",
+        "A 'foreign' binding calls .NET code that Agni takes on trust: nothing it does is checked or proved. Each "
+        + "binding is approved by a person, and this one is not in the baseline (name.baseline.json). Ask a person to "
+        + "review it and approve it by saving the new sheet ('agni contracts name.agni --json', written to "
+        + "name.baseline.json) in a reviewed commit, or remove the binding.");
+
+    public static readonly DiagnosticCodeInfo AssumptionCountRaised = new(
+        "AGNI3045",
+        "More taken on trust than approved",
+        "The assumption count is how many things a file takes on trust instead of checking them; today each .NET "
+        + "binding counts as one. The baseline (name.baseline.json) records the count a person approved, and the file "
+        + "now takes more on trust. Remove what was added, or ask a person to approve the higher count by saving the "
+        + "new sheet in a reviewed commit.");
+
+    public static readonly DiagnosticCodeInfo BaselineUnreadable = new(
+        "AGNI3046",
+        "Baseline file cannot be used",
+        "The baseline file next to this file (name.baseline.json) records the promises a person approved. It could "
+        + "not be read, or what it says does not fit together, so nothing can be compared with it and the file is "
+        + "refused. Ask a person to restore the baseline from the last reviewed commit, or to save a new one with "
+        + "'agni contracts name.agni --json' in a reviewed commit.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -847,6 +903,13 @@ public static class DiagnosticCodes
         TypeArgumentsShape,
         TypeParameterNotKnown,
         CollectionCopied,
+        PromiseChangedSinceApproval,
+        PromiseNotApproved,
+        PromiseRemovedSinceApproval,
+        VerdictLowered,
+        ForeignNotApproved,
+        AssumptionCountRaised,
+        BaselineUnreadable,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

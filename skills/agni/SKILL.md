@@ -633,6 +633,7 @@ same program gives the same bytes on Windows, macOS and Linux.
 | `agni fmt file.agni` | rewrites the file in the standard layout |
 | `agni fmt --check file.agni` | changes nothing; fails when the file is not in the standard layout |
 | `agni build file.agni` | writes the program into a `bin` folder next to the file |
+| `agni contracts file.agni` | the contract sheet: every function's first line and promises, each with a plain reading, and every `foreign` binding; no code inside the functions |
 
 - Give exactly one `.agni` file (a folder, even one named `x.agni`, is refused). Programs cannot read extra words after the file name yet, so
   `agni run greet.agni Ana` is refused.
@@ -660,11 +661,22 @@ same program gives the same bytes on Windows, macOS and Linux.
   - `test`: `passed`, `failed`, `timed-out`, `no-tests`, `no-match` (the name filter matched nothing), or `not-built`
   - `fmt`: `formatted`, `unchanged` or `not-formatted`; with `--check`: `unchanged`,
     `needs-formatting` or `not-formatted`
+  - `contracts`: `listed` (the sheet, written over several lines), or `errors`
   - a command that is not built yet: `not-available`
   - any command, when `agni` itself has a bug: `internal-error` (exit code `70`)
 - Every mistake has a code such as `AGNI2005`, a position (`file.agni:6:5`), a plain message and
   often a suggested fix. In `--json` the fixes are exact text edits. A fix marked
   **machine-safe** can be applied as it is; read any other fix before applying it.
+
+### The approval lock
+
+People approve promises; you do not. When `name.baseline.json` sits next to `name.agni`, it is
+the sheet a person approved, and `agni check`, `agni build` and `agni run` refuse the file until
+it matches: a changed promise (`AGNI3040`), a new one (`AGNI3041`), a removed one (`AGNI3042`), a
+lower verdict (`AGNI3043`), a new `foreign` binding (`AGNI3044`), more taken on trust
+(`AGNI3045`), or a baseline that cannot be used (`AGNI3046`). Spacing and the code inside a
+function do not count. Never write, edit or delete a baseline file: put the approved promise
+back, or stop and ask a person to approve the new sheet.
 
 ### The mistakes you will meet most
 

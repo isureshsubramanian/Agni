@@ -122,6 +122,13 @@ internal static class SamplesKit
         ["AGNI2901"] = (2, 17, "Map<Text>"),
         ["AGNI2902"] = (6, 17, "make"),
         ["AGNI2903"] = (4, 9, "orders.push(3)"),
+        ["AGNI3040"] = (4, 5, "ensures result >= -1"),
+        ["AGNI3041"] = (4, 5, "requires items >= 0"),
+        ["AGNI3042"] = (2, 4, "with_tip"),
+        ["AGNI3043"] = (4, 5, "ensures result == n * 2"),
+        ["AGNI3044"] = (3, 5, "fn Min(a: Int, b: Int) -> Int"),
+        ["AGNI3045"] = (1, 1, ""),
+        ["AGNI3046"] = (1, 1, ""),
     };
 
     public static readonly string[] NoteCodes = ["AGNI2903"];
@@ -138,6 +145,13 @@ internal static class SamplesKit
     public static async Task<ProcessResult> AgniOnCopyAsync(CliKit kit, string sampleName, string text, CancellationToken cancellationToken, params string[] options)
     {
         await kit.WriteAsync(sampleName, text, cancellationToken).ConfigureAwait(false);
+        string baseline = Path.Combine(Folder, Path.ChangeExtension(sampleName, null) + ".baseline.json");
+        if (File.Exists(baseline))
+        {
+            string approved = await File.ReadAllTextAsync(baseline, cancellationToken).ConfigureAwait(false);
+            await kit.WriteAsync(Path.GetFileName(baseline), approved, cancellationToken).ConfigureAwait(false);
+        }
+
         return await kit.AgniAsync(cancellationToken, ["check", sampleName, .. options]).ConfigureAwait(false);
     }
 

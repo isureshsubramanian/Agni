@@ -1,0 +1,7 @@
+// Gives back how many items fit in a box.
+fn per_box(items: Int, boxes: Int) -> Int
+    requires boxes > 0
+    requires items >= 0
+{
+    return items / boxes
+}

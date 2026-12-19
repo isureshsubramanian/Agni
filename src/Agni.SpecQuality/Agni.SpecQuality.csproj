@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Agni.SpecQuality</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Agni.Diagnostics/Agni.Diagnostics.csproj" />
+    <ProjectReference Include="../Agni.Syntax/Agni.Syntax.csproj" />
+  </ItemGroup>
+</Project>
