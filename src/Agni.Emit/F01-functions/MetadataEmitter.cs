@@ -253,7 +253,7 @@ internal sealed partial class MetadataEmitter
 
                     break;
                 default:
-                    if (!EncodeDataInstruction(instruction, encoder))
+                    if (!EncodeDataInstruction(instruction, encoder) && !EncodeReferenceInstruction(instruction, encoder))
                     {
                         throw new InvalidOperationException("Unknown instruction " + instruction + ".");
                     }

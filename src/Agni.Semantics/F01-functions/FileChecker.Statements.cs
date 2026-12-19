@@ -39,6 +39,8 @@ internal sealed partial class FileChecker
             ReportMissingReturn(body, context);
         }
 
+        CheckOwnershipFlow(body);
+
         _scope = _fileScope;
         _body = null;
         _finalStatementOfValueFunction = null;
@@ -244,11 +246,7 @@ internal sealed partial class FileChecker
                 CheckFor(statement);
                 break;
             case SyntaxKind.MutCallStatement:
-                if (!_broken.Contains(statement))
-                {
-                    ReportNotYetSupported(statement.Span, "Calls that change a value, marked with 'mut', are");
-                }
-
+                CheckMutCallStatement(statement);
                 break;
             case SyntaxKind.ExpressionStatement:
                 CheckExpressionStatement(statement);
@@ -278,7 +276,10 @@ internal sealed partial class FileChecker
             return;
         }
 
+        SyntaxNode? outerStatementCall = _statementCall;
+        _statementCall = TreeReader.Unwrap(expression);
         AgniType type = CheckExpression(expression);
+        _statementCall = outerStatementCall;
         if (type.Kind is TypeKind.Nothing or TypeKind.Error || statement == _finalStatementOfValueFunction)
         {
             return;
@@ -443,7 +444,7 @@ internal sealed partial class FileChecker
 
         _symbols[place] = symbol;
         AgniType targetType = Record(place, symbol is FunctionSymbol ? AgniType.Error : symbol.Type);
-        if (!symbol.IsAssignable)
+        if (!IsChangeable(symbol))
         {
             ReportCannotChange(place, symbol);
             return;

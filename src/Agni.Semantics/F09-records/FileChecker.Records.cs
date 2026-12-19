@@ -270,11 +270,6 @@ internal sealed partial class FileChecker
             ReportNotYetSupported(asyncKeyword.Span, "'async' functions are");
         }
 
-        if (TreeReader.FirstTokenOf(node, TokenKind.MutKeyword) is { } mutKeyword)
-        {
-            ReportNotYetSupported(mutKeyword.Span, "'mut fn' (a function that changes its record) is");
-        }
-
         if (node.ChildNode(SyntaxKind.GenericParameterList) is { } generics)
         {
             ReportNotYetSupported(generics.Span, "Generic functions are");
@@ -307,7 +302,16 @@ internal sealed partial class FileChecker
             CheckNameStyle(nameToken, "a function", node, node.Span.Start, safeToRename: false);
         }
 
-        var function = new FunctionSymbol(name, parameters, returnType, TreeReader.Has(node, TokenKind.PubKeyword), node, nameToken?.Span ?? node.Span);
+        bool changesOwner = TreeReader.Has(node, TokenKind.MutKeyword);
+        if (changesOwner)
+        {
+            ReportMutFunctionGivingValue(returnTypeNode, returnType);
+        }
+
+        var function = new FunctionSymbol(name, parameters, returnType, TreeReader.Has(node, TokenKind.PubKeyword), node, nameToken?.Span ?? node.Span)
+        {
+            ChangesOwner = changesOwner,
+        };
         _symbols[node] = function;
         if (name.Length > 0)
         {
@@ -468,6 +472,7 @@ internal sealed partial class FileChecker
             }
 
             FieldSymbol field = fields[i];
+            RejectFieldMarker(argument);
             orderReported |= CheckFieldLabel(made, field, argument.Label, value, orderReported);
             FieldSymbol named = argument.Label is { IsMissing: false } label && made.FindField(TextOf(label)) is { } labelled ? labelled : field;
             ExpectType(named.Type, type, value, $"Field '{named.Name}' of '{made.Name}' is {named.Type}");
@@ -617,7 +622,7 @@ internal sealed partial class FileChecker
             return;
         }
 
-        if (!symbol.IsAssignable)
+        if (!IsChangeable(symbol))
         {
             ReportCannotChange(root, symbol);
             return;
@@ -671,6 +676,8 @@ internal sealed partial class FileChecker
         {
             _symbols[callee] = member.Function;
         }
+
+        CheckMutMemberCall(call, member.Function);
 
         CheckArguments(call, member.Function, arguments, argumentList);
         return member.Function.ReturnType;

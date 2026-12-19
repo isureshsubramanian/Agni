@@ -1,0 +1,525 @@
+using System.Globalization;
+using Agni.Diagnostics;
+using Agni.Syntax;
+
+namespace Agni.Semantics;
+
+internal sealed class OwnershipFlow
+{
+    private const int MaxLaps = 64;
+
+    private readonly IReadOnlyDictionary<SyntaxNode, Symbol> _symbols;
+    private readonly SourceFile _file;
+    private readonly Action<DiagnosticCodeInfo, TextSpan, string, IReadOnlyList<RelatedLocation>?> _report;
+    private readonly Stack<LoopExits> _loops = new();
+    private readonly HashSet<Symbol> _reportedMoved = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Symbol> _reportedFrozen = new(ReferenceEqualityComparer.Instance);
+    private int _silent;
+
+    public OwnershipFlow(
+        IReadOnlyDictionary<SyntaxNode, Symbol> symbols,
+        SourceFile file,
+        Action<DiagnosticCodeInfo, TextSpan, string, IReadOnlyList<RelatedLocation>?> report)
+    {
+        _symbols = symbols;
+        _file = file;
+        _report = report;
+    }
+
+    public void Run(SyntaxNode body) => Block(body, new FlowState());
+
+    private FlowState? Block(SyntaxNode block, FlowState? state)
+    {
+        if (block.Kind != SyntaxKind.Block)
+        {
+            return state;
+        }
+
+        foreach (SyntaxNode statement in block.ChildNodes())
+        {
+            if (state is null)
+            {
+                return null;
+            }
+
+            state = Statement(statement, state);
+        }
+
+        return state;
+    }
+
+    private FlowState? Statement(SyntaxNode statement, FlowState? state)
+    {
+        if (state is null)
+        {
+            return null;
+        }
+
+        switch (statement.Kind)
+        {
+            case SyntaxKind.LetStatement:
+            case SyntaxKind.VarStatement:
+                state = Value(TreeReader.FirstExpression(statement), state);
+                if (_symbols.TryGetValue(statement, out Symbol? declared))
+                {
+                    state?.Forget(declared);
+                }
+
+                return state;
+            case SyntaxKind.AssignmentStatement:
+                return Assignment(statement, state);
+            case SyntaxKind.ReturnStatement:
+                Value(TreeReader.FirstExpression(statement), state);
+                return null;
+            case SyntaxKind.BreakStatement:
+                if (_loops.Count > 0)
+                {
+                    _loops.Peek().Breaks.Add(state);
+                }
+
+                return null;
+            case SyntaxKind.ContinueStatement:
+                if (_loops.Count > 0)
+                {
+                    _loops.Peek().Continues.Add(state);
+                }
+
+                return null;
+            case SyntaxKind.WhileStatement:
+                return Loop(TreeReader.FirstExpression(statement), null, TreeReader.Block(statement), state);
+            case SyntaxKind.ForStatement:
+                state = Value(TreeReader.FirstExpression(statement), state);
+                Symbol? item = _symbols.TryGetValue(statement, out Symbol? loopValue) ? loopValue : null;
+                return Loop(null, item, TreeReader.Block(statement), state);
+            case SyntaxKind.AssertStatement:
+            case SyntaxKind.MutCallStatement:
+            case SyntaxKind.ExpressionStatement:
+                return Value(TreeReader.FirstExpression(statement), state);
+            default:
+                return state;
+        }
+    }
+
+    private FlowState? Assignment(SyntaxNode statement, FlowState state)
+    {
+        SyntaxNode? target = statement.ChildNodes().FirstOrDefault();
+        SyntaxToken? op = statement.ChildTokens().FirstOrDefault(t => t.Kind is TokenKind.Equal or TokenKind.PlusEqual
+            or TokenKind.MinusEqual or TokenKind.StarEqual or TokenKind.SlashEqual or TokenKind.PercentEqual);
+        SyntaxNode? value = statement.ChildNodes().Skip(1).FirstOrDefault(n => TreeReader.IsExpression(n.Kind));
+        if (target is null || op is null)
+        {
+            return Value(value, state);
+        }
+
+        SyntaxNode place = TreeReader.Unwrap(target);
+        if (place.Kind == SyntaxKind.NameExpression && LocalOf(place) is { } symbol)
+        {
+            if (op.Kind == TokenKind.Equal)
+            {
+                FlowState? after = Value(value, state);
+                if (after is not null)
+                {
+                    CheckChange(symbol, place.Span, after);
+                    after.Moved.Remove(symbol);
+                }
+
+                return after;
+            }
+
+            Use(place, state);
+            CheckChange(symbol, place.Span, state);
+            return Value(value, state);
+        }
+
+        FlowState? result = Value(value, state);
+        if (result is not null && place.Kind == SyntaxKind.FieldAccessExpression && PlaceOf(place) is { } changed)
+        {
+            Use(changed.RootNode, result);
+            CheckChange(changed.Root, changed.RootNode.Span, result);
+        }
+
+        return result;
+    }
+
+    private FlowState? Value(SyntaxNode? expression, FlowState? state)
+    {
+        if (expression is null || state is null)
+        {
+            return state;
+        }
+
+        switch (expression.Kind)
+        {
+            case SyntaxKind.NameExpression:
+                Use(expression, state);
+                return state;
+            case SyntaxKind.BinaryExpression when TreeReader.OperatorToken(expression) is { Kind: TokenKind.AndKeyword or TokenKind.OrKeyword }:
+            {
+                SyntaxNode[] sides = [.. TreeReader.Expressions(expression)];
+                FlowState? left = Value(sides.ElementAtOrDefault(0), state);
+                FlowState? right = Value(sides.ElementAtOrDefault(1), left?.Copy());
+                return FlowState.Join([left, right]);
+            }
+
+            case SyntaxKind.UnaryExpression:
+            {
+                FlowState? after = Value(TreeReader.FirstExpression(expression), state);
+                if (after is not null && expression.ChildTokens().FirstOrDefault() is { Kind: TokenKind.FrozenKeyword }
+                    && TreeReader.FirstExpression(expression) is { } operand
+                    && TreeReader.Unwrap(operand) is { Kind: SyntaxKind.NameExpression } name
+                    && LocalOf(name) is { } symbol)
+                {
+                    after.Frozen.TryAdd(symbol, expression.Span);
+                }
+
+                return after;
+            }
+
+            case SyntaxKind.CallExpression:
+                return Call(expression, state);
+            case SyntaxKind.IfExpression:
+                return If(expression, state);
+            case SyntaxKind.MatchExpression:
+                return Match(expression, state);
+            case SyntaxKind.TextExpression:
+                foreach (SyntaxNode hole in expression.ChildNodes().Where(n => n.Kind == SyntaxKind.TextHole))
+                {
+                    state = Value(TreeReader.FirstExpression(hole), state);
+                }
+
+                return state;
+            default:
+                foreach (SyntaxNode part in TreeReader.Expressions(expression))
+                {
+                    state = Value(part, state);
+                }
+
+                return state;
+        }
+    }
+
+    private FlowState? Call(SyntaxNode call, FlowState state)
+    {
+        SyntaxNode? callee = call.ChildNodes().FirstOrDefault();
+        FunctionSymbol? function = _symbols.TryGetValue(call, out Symbol? found) ? found as FunctionSymbol : null;
+        var changes = new List<Place>();
+        FlowState? current = state;
+        if (callee is { Kind: SyntaxKind.FieldAccessExpression })
+        {
+            SyntaxNode? receiver = TreeReader.FirstExpression(callee);
+            current = Value(receiver, current);
+            if (current is not null && receiver is not null && function is { ChangesOwner: true } && PlaceOf(receiver) is { } place)
+            {
+                CheckChange(place.Root, receiver.Span, current);
+                changes.Add(place);
+            }
+        }
+
+        SyntaxNode[] arguments = [.. call.ChildNode(SyntaxKind.ArgumentList)?.ChildNodes().Where(n => n.Kind == SyntaxKind.Argument) ?? []];
+        for (int i = 0; i < arguments.Length; i++)
+        {
+            var argument = new ArgumentSyntax(arguments[i]);
+            SyntaxNode value = argument.Value;
+            current = Value(value, current);
+            if (current is null)
+            {
+                return null;
+            }
+
+            ParameterMarker marker = MarkerOf(argument, function, i);
+            if (marker == ParameterMarker.Mut && PlaceOf(value) is { } changed)
+            {
+                CheckOverlap(changes, changed, value.Span);
+                CheckChange(changed.Root, value.Span, current);
+                changes.Add(changed);
+            }
+            else if (marker == ParameterMarker.Owned && TreeReader.Unwrap(value) is { Kind: SyntaxKind.NameExpression } name && LocalOf(name) is { } handed)
+            {
+                CheckOverlap(changes, new Place(handed, name, []), value.Span);
+                current.Moved.TryAdd(handed, arguments[i].Span);
+            }
+        }
+
+        return current;
+    }
+
+    private static ParameterMarker MarkerOf(ArgumentSyntax argument, FunctionSymbol? function, int index)
+    {
+        if (function is null || index >= function.Parameters.Count || argument.Marker is not { IsMissing: false } marker)
+        {
+            return ParameterMarker.None;
+        }
+
+        ParameterMarker written = marker.Kind == TokenKind.MutKeyword ? ParameterMarker.Mut : ParameterMarker.Owned;
+        return written == function.Parameters[index].Marker ? written : ParameterMarker.None;
+    }
+
+    private FlowState? If(SyntaxNode ifExpression, FlowState state)
+    {
+        var results = new List<FlowState?>();
+        FlowState? current = Value(TreeReader.FirstExpression(ifExpression), state);
+        if (ifExpression.ChildNode(SyntaxKind.Block) is { } thenBlock)
+        {
+            results.Add(Block(thenBlock, current?.Copy()));
+        }
+
+        bool hasElse = false;
+        foreach (SyntaxNode clause in ifExpression.ChildNodes().Where(n => n.Kind is SyntaxKind.ElseIfClause or SyntaxKind.ElseClause))
+        {
+            if (clause.Kind == SyntaxKind.ElseIfClause)
+            {
+                current = Value(TreeReader.FirstExpression(clause), current);
+            }
+            else
+            {
+                hasElse = true;
+            }
+
+            if (TreeReader.Block(clause) is { } block)
+            {
+                results.Add(Block(block, current?.Copy()));
+            }
+        }
+
+        if (!hasElse)
+        {
+            results.Add(current);
+        }
+
+        return FlowState.Join(results);
+    }
+
+    private FlowState? Match(SyntaxNode match, FlowState state)
+    {
+        FlowState? current = Value(TreeReader.FirstExpression(match), state);
+        SyntaxNode[] arms = [.. match.ChildNode(SyntaxKind.MatchBody)?.ChildNodes().Where(n => n.Kind == SyntaxKind.MatchArm) ?? []];
+        if (arms.Length == 0 || current is null)
+        {
+            return current;
+        }
+
+        var results = new List<FlowState?>();
+        foreach (SyntaxNode arm in arms)
+        {
+            FlowState lap = current.Copy();
+            if (arm.Children[0] is SyntaxNode pattern)
+            {
+                foreach (SyntaxNode bound in pattern.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.Pattern))
+                {
+                    if (_symbols.TryGetValue(bound, out Symbol? symbol))
+                    {
+                        lap.Forget(symbol);
+                    }
+                }
+            }
+
+            results.Add(arm.Children[^1] is SyntaxNode body
+                ? body.Kind == SyntaxKind.Block ? Block(body, lap) : Statement(body, lap)
+                : lap);
+        }
+
+        return FlowState.Join(results);
+    }
+
+    private FlowState? Loop(SyntaxNode? condition, Symbol? item, SyntaxNode? body, FlowState? state)
+    {
+        if (state is null)
+        {
+            return null;
+        }
+
+        FlowState head = state;
+        _silent++;
+        for (int lap = 0; lap < MaxLaps; lap++)
+        {
+            LapResult trial = Lap(condition, item, body, head.Copy());
+            FlowState next = FlowState.Join([head, trial.Back]) ?? head;
+            if (next.SameAs(head))
+            {
+                break;
+            }
+
+            head = next;
+        }
+
+        _silent--;
+        LapResult final = Lap(condition, item, body, head.Copy());
+        return FlowState.Join([final.Exit, .. final.Breaks]);
+    }
+
+    private LapResult Lap(SyntaxNode? condition, Symbol? item, SyntaxNode? body, FlowState head)
+    {
+        var exits = new LoopExits();
+        _loops.Push(exits);
+        FlowState? afterCondition = Value(condition, head);
+        FlowState? inside = afterCondition?.Copy();
+        if (item is not null)
+        {
+            inside?.Forget(item);
+        }
+
+        FlowState? end = body is null ? inside : Block(body, inside);
+        _loops.Pop();
+        return new LapResult(afterCondition, FlowState.Join([end, .. exits.Continues]), exits.Breaks);
+    }
+
+    private Symbol? LocalOf(SyntaxNode name) =>
+        _symbols.TryGetValue(name, out Symbol? symbol) && symbol is LocalSymbol or ParameterSymbol or FieldSymbol ? symbol : null;
+
+    private Place? PlaceOf(SyntaxNode value)
+    {
+        SyntaxNode node = TreeReader.Unwrap(value);
+        var path = new List<string>();
+        while (node.Kind == SyntaxKind.FieldAccessExpression)
+        {
+            if (!_symbols.TryGetValue(node, out Symbol? field) || field is not FieldSymbol || TreeReader.FirstExpression(node) is not { } target)
+            {
+                return null;
+            }
+
+            path.Insert(0, field.Name);
+            node = TreeReader.Unwrap(target);
+        }
+
+        return node.Kind == SyntaxKind.NameExpression && LocalOf(node) is { } root ? new Place(root, node, path) : null;
+    }
+
+    private void Use(SyntaxNode name, FlowState state)
+    {
+        if (LocalOf(name) is not { } symbol || !state.Moved.TryGetValue(symbol, out TextSpan handedOver) || _silent > 0 || !_reportedMoved.Add(symbol))
+        {
+            return;
+        }
+
+        _report(
+            DiagnosticCodes.UsedAfterHandedOver,
+            name.Span,
+            $"'{symbol.Name}' was handed over with 'owned' on line {LineOf(handedOver)}, so it can no longer be used here. Use it before that line, or pass it without 'owned' if the function does not need to keep it.",
+            [new RelatedLocation(new SourceLocation(_file, handedOver), "handed over here")]);
+    }
+
+    private void CheckChange(Symbol symbol, TextSpan at, FlowState state)
+    {
+        if (!state.Frozen.TryGetValue(symbol, out TextSpan frozenAt) || _silent > 0 || !_reportedFrozen.Add(symbol))
+        {
+            return;
+        }
+
+        _report(
+            DiagnosticCodes.ChangedAfterFrozen,
+            at,
+            $"'{symbol.Name}' was given up for change with 'frozen' on line {LineOf(frozenAt)}, so it can be read but no longer changed here. Make the change before that line, or change a copy held in a new 'var'.",
+            [new RelatedLocation(new SourceLocation(_file, frozenAt), "made frozen here")]);
+    }
+
+    private void CheckOverlap(List<Place> changes, Place place, TextSpan at)
+    {
+        if (_silent > 0)
+        {
+            return;
+        }
+
+        foreach (Place earlier in changes)
+        {
+            if (!ReferenceEquals(earlier.Root, place.Root) || !earlier.Overlaps(place))
+            {
+                continue;
+            }
+
+            string earlierText = string.Join('.', [earlier.Root.Name, .. earlier.Path]);
+            _report(
+                DiagnosticCodes.TwoChangesAtOnce,
+                at,
+                $"This call already changes '{earlierText}', so it cannot also change or take over '{string.Join('.', [place.Root.Name, .. place.Path])}': the two would overlap. Pass it once, or make two calls one after the other.",
+                [new RelatedLocation(new SourceLocation(_file, earlier.RootNode.Span), "the first change in this call")]);
+            return;
+        }
+    }
+
+    private string LineOf(TextSpan span) =>
+        _file.GetPosition(span.Start).Line.ToString(CultureInfo.InvariantCulture);
+
+    private sealed record LapResult(FlowState? Exit, FlowState? Back, List<FlowState?> Breaks);
+
+    private sealed class LoopExits
+    {
+        public List<FlowState?> Breaks { get; } = [];
+
+        public List<FlowState?> Continues { get; } = [];
+    }
+
+    private sealed record Place(Symbol Root, SyntaxNode RootNode, IReadOnlyList<string> Path)
+    {
+        public bool Overlaps(Place other)
+        {
+            int shared = Math.Min(Path.Count, other.Path.Count);
+            for (int i = 0; i < shared; i++)
+            {
+                if (!string.Equals(Path[i], other.Path[i], StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+
+    private sealed class FlowState
+    {
+        public Dictionary<Symbol, TextSpan> Moved { get; } = new(ReferenceEqualityComparer.Instance);
+
+        public Dictionary<Symbol, TextSpan> Frozen { get; } = new(ReferenceEqualityComparer.Instance);
+
+        public FlowState Copy()
+        {
+            var copy = new FlowState();
+            foreach (KeyValuePair<Symbol, TextSpan> pair in Moved)
+            {
+                copy.Moved.Add(pair.Key, pair.Value);
+            }
+
+            foreach (KeyValuePair<Symbol, TextSpan> pair in Frozen)
+            {
+                copy.Frozen.Add(pair.Key, pair.Value);
+            }
+
+            return copy;
+        }
+
+        public void Forget(Symbol symbol)
+        {
+            Moved.Remove(symbol);
+            Frozen.Remove(symbol);
+        }
+
+        public bool SameAs(FlowState other) =>
+            Moved.Count == other.Moved.Count && Frozen.Count == other.Frozen.Count
+            && Moved.Keys.All(other.Moved.ContainsKey) && Frozen.Keys.All(other.Frozen.ContainsKey);
+
+        public static FlowState? Join(IEnumerable<FlowState?> states)
+        {
+            FlowState? joined = null;
+            foreach (FlowState? state in states)
+            {
+                if (state is null)
+                {
+                    continue;
+                }
+
+                joined ??= new FlowState();
+                foreach (KeyValuePair<Symbol, TextSpan> pair in state.Moved)
+                {
+                    joined.Moved.TryAdd(pair.Key, pair.Value);
+                }
+
+                foreach (KeyValuePair<Symbol, TextSpan> pair in state.Frozen)
+                {
+                    joined.Frozen.TryAdd(pair.Key, pair.Value);
+                }
+            }
+
+            return joined;
+        }
+    }
+}

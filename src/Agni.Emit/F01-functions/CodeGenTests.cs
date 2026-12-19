@@ -47,7 +47,7 @@ public static class CodeGenTests
         var methods = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
         foreach (CoreFunction function in program.Functions)
         {
-            NamedParameter[] parameters = [.. function.Parameters.Select(static p => new NamedParameter(p.Name, CodeGenerator.ClrTypeOf(p.Type)))];
+            NamedParameter[] parameters = [.. function.Parameters.Select(static p => new NamedParameter(p.Name, CodeGenBody.ParameterType(p)))];
             methods.Add(function.Name, type.DefineMethod(function.Name, CodeGenerator.ClrTypeOf(function.ReturnType), parameters));
         }
 

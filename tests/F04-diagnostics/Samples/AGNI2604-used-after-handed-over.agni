@@ -1,0 +1,9 @@
+fn keep(owned word: Text) {
+    print(word)
+}
+
+fn main() {
+    let word = "tea"
+    keep(owned word)
+    print(word)
+}

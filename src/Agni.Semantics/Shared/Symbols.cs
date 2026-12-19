@@ -56,7 +56,7 @@ public abstract class Symbol
 
     public TextSpan NameSpan { get; }
 
-    public bool IsAssignable => Kind == SymbolKind.VarVariable;
+    public bool IsAssignable => Kind == SymbolKind.VarVariable || this is ParameterSymbol { Marker: not ParameterMarker.None };
 
     public override string ToString() => $"{Kind} {Name}: {Type}";
 }
@@ -120,6 +120,8 @@ public sealed class FunctionSymbol : Symbol
     public FunctionSignature Signature { get; }
 
     public ForeignBinding? Foreign { get; init; }
+
+    public bool ChangesOwner { get; init; }
 }
 
 public sealed class TestSymbol : Symbol

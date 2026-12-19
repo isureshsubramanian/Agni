@@ -1,0 +1,7 @@
+mut fn reset() {
+    print("reset")
+}
+
+fn main() {
+    reset()
+}

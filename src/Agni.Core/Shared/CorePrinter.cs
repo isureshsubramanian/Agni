@@ -24,7 +24,7 @@ public static partial class CorePrinter
         var text = new StringBuilder();
         string head = function.Kind == CoreFunctionKind.Test ? "test \"" + function.Name + "\"" : "fn " + function.Name;
         text.Append(head).Append('(')
-            .AppendJoin(", ", function.Parameters.Select(p => p.Name + ": " + p.Type))
+            .AppendJoin(", ", function.Parameters.Select(ParameterText))
             .Append(") -> ").Append(function.ReturnType).Append('\n');
         foreach (CoreLocal local in function.Locals.Skip(function.Parameters.Count))
         {
@@ -183,7 +183,7 @@ public static partial class CorePrinter
                 text.Append(')');
                 break;
             default:
-                if (!DataExpression(text, expression))
+                if (!DataExpression(text, expression) && !ReferenceExpression(text, expression))
                 {
                     throw new ArgumentException($"Unknown core expression {expression.GetType().Name}.", nameof(expression));
                 }

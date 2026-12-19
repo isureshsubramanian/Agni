@@ -116,7 +116,7 @@ internal sealed partial class FileChecker
 
         if (TreeReader.FirstTokenOf(node, TokenKind.MutKeyword) is { } mutKeyword)
         {
-            ReportNotYetSupported(mutKeyword.Span, "'mut fn' (a function that changes its record) is");
+            ReportMutFunctionOutsideRecord(mutKeyword);
         }
 
         if (node.ChildNode(SyntaxKind.GenericParameterList) is { } generics && !_broken.Contains(generics))

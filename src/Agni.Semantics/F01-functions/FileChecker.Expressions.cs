@@ -201,7 +201,12 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
-        if (op.Kind is TokenKind.AwaitKeyword or TokenKind.FrozenKeyword)
+        if (op.Kind == TokenKind.FrozenKeyword)
+        {
+            return CheckValue(operand);
+        }
+
+        if (op.Kind == TokenKind.AwaitKeyword)
         {
             ReportNotYetSupported(op.Span, $"'{TextOf(op)}' is");
             return AgniType.Error;
@@ -662,6 +667,7 @@ internal sealed partial class FileChecker
             ParameterSymbol parameter = function.Parameters[i];
             CheckArgumentLabel(argument, parameter, function);
             ExpectType(parameter.Type, type, value, $"Parameter '{parameter.Name}' of '{function.Name}' is {parameter.Type}");
+            CheckArgumentMarker(argument, value, type, parameter, function);
         }
     }
 

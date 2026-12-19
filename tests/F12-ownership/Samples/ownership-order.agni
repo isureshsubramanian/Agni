@@ -1,0 +1,37 @@
+// The F12 example: change an order in place, then hand it over.
+record Line {
+    name: Text
+    cents: Int
+}
+
+record Order {
+    lines: Int
+    total: Int
+    note: Text
+
+    mut fn add_tip(cents: Int) {
+        total += cents
+        note = "with tip"
+    }
+}
+
+fn add_line(mut order: Order, line: Line) {
+    order.lines += 1
+    order.total += line.cents
+}
+
+fn archive(owned order: Order) {
+    order.note = "archived"
+    print("{order}")
+}
+
+fn main() {
+    var order = Order(lines: 0, total: 0, note: "")
+    let copy = order
+    add_line(mut order, Line(name: "tea", cents: 250))
+    add_line(mut order, Line(name: "cake", cents: 400))
+    mut order.add_tip(50)
+    print("{copy}")
+    print("{order}")
+    archive(owned order)
+}

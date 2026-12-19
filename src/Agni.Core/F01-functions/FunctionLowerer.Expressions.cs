@@ -102,6 +102,11 @@ internal sealed partial class FunctionLowerer
     {
         var unary = new UnarySyntax(expression);
         SyntaxToken op = unary.Operator;
+        if (op.Kind == TokenKind.FrozenKeyword)
+        {
+            return Compute(unary.Operand, into);
+        }
+
         if (_file.TypeOf(expression) == AgniType.Byte)
         {
             return new CoreConstant(CoreType.Byte, (byte)0, expression.Span);
@@ -227,9 +232,11 @@ internal sealed partial class FunctionLowerer
         }
 
         var parts = new List<Lowered>();
+        var writeBacks = new List<WriteBack>();
+        int index = 0;
         foreach (ArgumentSyntax argument in syntax.Arguments)
         {
-            parts.Add(LowerPart(argument.Value));
+            parts.Add(LowerArgument(argument, function, index++, writeBacks));
         }
 
         List<CoreExpression> arguments = Combine(parts, into);
@@ -248,7 +255,7 @@ internal sealed partial class FunctionLowerer
             return ForeignLowering.Lower(binding, arguments, call.Span);
         }
 
-        return new CoreCall(function.Name, arguments, type, call.Span);
+        return FinishCall(new CoreCall(function.Name, arguments, type, call.Span), writeBacks, into);
     }
 
     private CoreExpression LowerIfValue(SyntaxNode ifExpression, List<CoreStatement> into)
@@ -362,7 +369,7 @@ internal sealed partial class FunctionLowerer
     }
 
     private static bool IsStable(CoreExpression expression) =>
-        expression is CoreConstant || expression is CoreRead { Local.IsChangeable: false };
+        expression is CoreConstant || expression is CoreRead { Local.IsChangeable: false } || expression is CoreRef;
 
     private sealed record Lowered(List<CoreStatement> Prelude, CoreExpression Value);
 

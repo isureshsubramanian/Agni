@@ -59,6 +59,7 @@ internal sealed partial class CoreMachine
         _depth++;
         var frame = new Frame(new object?[function.Locals.Count]);
         Array.Copy(arguments, frame.Locals, arguments.Length);
+        WrapReferences(function, frame.Locals);
         Execute(function.Body, frame);
         _depth--;
         return frame.Result;
@@ -95,7 +96,7 @@ internal sealed partial class CoreMachine
         switch (statement)
         {
             case CoreSet set:
-                frame.Locals[set.Local.Index] = Evaluate(set.Value, frame);
+                Store(frame, set.Local, Evaluate(set.Value, frame));
                 return Flow.Normal;
             case CoreDo run:
                 Evaluate(run.Value, frame);
@@ -167,7 +168,9 @@ internal sealed partial class CoreMachine
             case CoreConstant constant:
                 return constant.Value;
             case CoreRead read:
-                return frame.Locals[read.Local.Index];
+                return Load(frame, read.Local);
+            case CoreRef reference:
+                return Reference(frame, reference.Local);
             case CoreChoose choose:
                 return (bool)Evaluate(choose.Condition, frame)! ? Evaluate(choose.WhenTrue, frame) : Evaluate(choose.WhenFalse, frame);
             case CoreCall call:

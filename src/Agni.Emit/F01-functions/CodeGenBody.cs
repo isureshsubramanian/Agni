@@ -65,8 +65,7 @@ internal sealed partial class CodeGenBody
         {
             case CoreSet set:
                 MarkLine(set.Span);
-                WriteExpression(set.Value);
-                Store(set.Local);
+                WriteSet(set);
                 break;
             case CoreDo effect:
                 MarkLine(effect.Span);
@@ -206,6 +205,10 @@ internal sealed partial class CodeGenBody
         if (local.Index < _function.Parameters.Count)
         {
             _method.LoadArgument(local.Index);
+            if (local.Kind == CoreLocalKind.MutParameter)
+            {
+                _method.LoadIndirect(CodeGenerator.ClrTypeOf(local.Type));
+            }
         }
         else
         {
@@ -222,6 +225,9 @@ internal sealed partial class CodeGenBody
                 break;
             case CoreRead read:
                 Load(read.Local);
+                break;
+            case CoreRef reference:
+                WriteReference(reference);
                 break;
             case CoreCall call:
                 foreach (CoreExpression argument in call.Arguments)

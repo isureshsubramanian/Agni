@@ -55,6 +55,7 @@ internal sealed partial class FunctionLowerer
                 LowerFor(statement, into);
                 break;
             case SyntaxKind.ExpressionStatement:
+            case SyntaxKind.MutCallStatement:
                 LowerEffect(Expression(statement), statement.Span, into);
                 break;
             default:
@@ -86,6 +87,12 @@ internal sealed partial class FunctionLowerer
         if (place.Kind == SyntaxKind.FieldAccessExpression)
         {
             LowerFieldAssignment(statement, assignment, place, into);
+            return;
+        }
+
+        if (_file.SymbolOf(place) is FieldSymbol)
+        {
+            LowerOwnFieldAssignment(statement, assignment, place, into);
             return;
         }
 
@@ -198,7 +205,10 @@ internal sealed partial class FunctionLowerer
         }
 
         CoreExpression value = LowerValue(inner, into);
-        into.Add(new CoreDo(value, span));
+        if (!ReferenceEquals(value, CallAlreadyDone))
+        {
+            into.Add(new CoreDo(value, span));
+        }
     }
 
     private void LowerIfStatement(SyntaxNode ifExpression, List<CoreStatement> into)

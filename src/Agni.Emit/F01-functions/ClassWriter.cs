@@ -47,7 +47,7 @@ public sealed class ClassWriter
         {
             ArgumentNullException.ThrowIfNull(parameter);
             ProgramWriter.CheckName(parameter.Name, nameof(parameters));
-            if (!IsValueKind(parameter.Type))
+            if (!IsValueKind(parameter.Type) && !(parameter.Type.Kind == ClrTypeKind.ByReference && IsValueKind(parameter.Type.Element!)))
             {
                 throw new ArgumentException("The parameter " + parameter.Name + " has the type " + parameter.Type.Key
                     + "; parameters may only be Int, Bool, Float, Text or Byte.", nameof(parameters));

@@ -1,0 +1,9 @@
+fn bump(mut count: Int) {
+    count += 1
+}
+
+fn main() {
+    var count = 1
+    bump(count)
+    print("{count}")
+}

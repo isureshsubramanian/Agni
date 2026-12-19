@@ -512,6 +512,62 @@ public static class DiagnosticCodes
         + "but only when it is from 0 to 255. Write a number in that range. A number worked out by the program "
         + "is an Int and is never turned into a Byte by itself.");
 
+    public static readonly DiagnosticCodeInfo MutMissingAtCall = new(
+        "AGNI2600",
+        "'mut' missing at the call",
+        "A function that changes a value in place says so with 'mut', and the call says so too, so a reader sees every "
+        + "change where it happens: 'add_line(mut order, line)' for a 'mut' parameter, and 'mut order.add_line(line)' "
+        + "for a record's 'mut fn'. Write 'mut' in front of the value the call changes.");
+
+    public static readonly DiagnosticCodeInfo OwnedMissingAtCall = new(
+        "AGNI2601",
+        "'owned' missing at the call",
+        "A function that takes a value over says so with 'owned', and the call says so too, as in 'archive(owned order)'. "
+        + "After the call the value belongs to the function and can no longer be used here. Write 'owned' in front of "
+        + "the value the call takes over.");
+
+    public static readonly DiagnosticCodeInfo MarkerDoesNotMatch = new(
+        "AGNI2602",
+        "'mut' or 'owned' does not match the function",
+        "'mut' and 'owned' at a call repeat what the function says about that parameter: 'mut' where the parameter is "
+        + "'mut', 'owned' where it is 'owned', and nothing where it is neither. 'mut' in front of a line is only for "
+        + "calling a record's 'mut fn', as in 'mut order.add_line(line)'. Remove the word, or write the one the function "
+        + "asks for.");
+
+    public static readonly DiagnosticCodeInfo NotAChangeablePlace = new(
+        "AGNI2603",
+        "'mut' needs a variable",
+        "'mut' changes a value in place, so the caller must have a place that can change: a 'var' variable, a 'mut' or "
+        + "'owned' parameter, or a field of one of these. A value worked out on the spot, such as the result of a call, "
+        + "has no such place. Store it in a 'var' first and pass that.");
+
+    public static readonly DiagnosticCodeInfo UsedAfterHandedOver = new(
+        "AGNI2604",
+        "Used after it was handed over",
+        "A value passed with 'owned' now belongs to the function that took it, so the name can no longer be used after "
+        + "that line. The message names the line where it was handed over. Use the value before handing it over, or "
+        + "pass it without 'owned' if the function does not need to keep it.");
+
+    public static readonly DiagnosticCodeInfo TwoChangesAtOnce = new(
+        "AGNI2605",
+        "Two changes to one value at once",
+        "One call cannot be given the same value, or a value and a field of it, twice to change with 'mut' (or to change "
+        + "and to take over with 'owned'), because the two changes would overlap. Pass the value once, or make two calls "
+        + "one after the other.");
+
+    public static readonly DiagnosticCodeInfo ChangedAfterFrozen = new(
+        "AGNI2606",
+        "Changed after 'frozen'",
+        "'frozen order' gives up the right to change 'order', so it can be shared. After that line 'order' can still be "
+        + "read but no longer changed. Make every change before 'frozen', or change a copy held in a new 'var'.");
+
+    public static readonly DiagnosticCodeInfo MutFunctionOutsideRecord = new(
+        "AGNI2607",
+        "'mut fn' belongs inside a record",
+        "'mut fn' declares a record's own function that changes the record's fields. A function outside a record has "
+        + "no record of its own to change; to change a value it is given, mark that parameter 'mut' instead, as in "
+        + "'fn add_line(mut order: Order, line: Line)'.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -592,6 +648,14 @@ public static class DiagnosticCodes
         ForeignBindingNamedTwice,
         ForeignNotCompared,
         NumberDoesNotFitByte,
+        MutMissingAtCall,
+        OwnedMissingAtCall,
+        MarkerDoesNotMatch,
+        NotAChangeablePlace,
+        UsedAfterHandedOver,
+        TwoChangesAtOnce,
+        ChangedAfterFrozen,
+        MutFunctionOutsideRecord,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

@@ -24,7 +24,7 @@ internal sealed partial class FunctionLowerer
         var parameters = new List<CoreLocal>();
         foreach (ParameterSymbol parameter in function.Parameters)
         {
-            parameters.Add(Declare(parameter, CoreLocalKind.Parameter));
+            parameters.Add(Declare(parameter, KindOf(parameter)));
         }
 
         CoreType returnType = CoreLowering.TypeOf(function.ReturnType);

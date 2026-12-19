@@ -1,0 +1,10 @@
+fn swap(mut a: Int, mut b: Int) {
+    let first = a
+    a = b
+    b = first
+}
+
+fn main() {
+    var n = 1
+    swap(mut n, mut n)
+}

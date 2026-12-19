@@ -202,7 +202,7 @@ internal static class RecordsCheckTests
     private static async Task Unfinished_record_features_say_not_yet_supported(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        RejectedWith("record Counter {\n    count: Int\n\n    mut fn bump() {\n    }\n}\n", DiagnosticCodes.NotYetSupported);
         RejectedWith("record Box<T> {\n    item: T\n}\n", DiagnosticCodes.NotYetSupported);
+        Accepted(CheckText("record Counter {\n    count: Int\n\n    mut fn bump() {\n        count += 1\n    }\n}\n"));
     }
 }

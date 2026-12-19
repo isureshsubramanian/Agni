@@ -13,11 +13,15 @@ public enum CoreLocalKind
     LoopValue,
 
     Temporary,
+
+    OwnedParameter,
+
+    MutParameter,
 }
 
 public sealed record CoreLocal(int Index, string Name, CoreType Type, CoreLocalKind Kind, TextSpan Span)
 {
-    public bool IsChangeable => Kind is CoreLocalKind.Var or CoreLocalKind.Temporary;
+    public bool IsChangeable => Kind is CoreLocalKind.Var or CoreLocalKind.Temporary or CoreLocalKind.OwnedParameter or CoreLocalKind.MutParameter;
 
     public override string ToString() => Name;
 }

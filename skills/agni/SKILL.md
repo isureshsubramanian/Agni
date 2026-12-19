@@ -301,7 +301,45 @@ fn area(s: Shape) -> Float {
   fields are patterns too, as in `Square(_)`. Decimals cannot be patterns.
 - Fields and cases are separated by a line break or one comma. Many cases fit on one line;
   fields always go one per line.
-- `mut fn`, and records or choices with type parameters, are not available yet.
+- Records or choices with type parameters are not available yet.
+
+## Changing data: `mut`, `owned`, `frozen`
+
+Values are frozen by default: a parameter or a `let` never changes, and passing a value on never lets
+the other function change yours. To change or hand over a value, the function says so and the
+call says so too.
+
+```agni
+record Order {
+    total: Int
+
+    mut fn add_tip(cents: Int) {      // a record's own function that changes its fields
+        total += cents
+    }
+}
+
+fn add_line(mut order: Order, cents: Int) {   // changes the caller's order in place
+    order.total += cents
+}
+
+fn archive(owned order: Order) {              // takes the order over; it may change it
+    print("{order.total}")
+}
+
+fn main() {
+    var order = Order(total: 0)
+    add_line(mut order, 250)                  // 'mut' at the call too
+    mut order.add_tip(50)                     // a mut fn is called with 'mut' in front
+    let shared = frozen order                 // no more changes to 'order' after this line
+    archive(owned order)                      // 'order' cannot be used after this line
+}
+```
+
+- `mut` needs a value that can change: a `var`, a `mut` or `owned` parameter, or a field of one
+  (`add_line(mut cart.order, 5)`, `mut cart.order.add_tip(5)`).
+- One call never changes the same value twice: `merge(mut a, mut a)` is refused.
+- After `archive(owned order)`, using `order` is refused; giving a `var` a new value makes it usable again.
+- `mut fn` exists only inside a record and gives back nothing.
 
 ## Built-in functions
 
@@ -410,19 +448,27 @@ as written, so write a clear one: `assert whole > 0`.
 | `AGNI1104` | `x++`, `x--`, `&&`, `\|\|` | `x += 1`, `x -= 1`, `and`, `or` |
 | `AGNI1102` | `result`, `value`, `old`, `true` or `false` used as a name | choose another name |
 | `AGNI2300` | a number written for a Byte is outside 0 to 255 | write a number from 0 to 255 |
+| `AGNI2600` | `mut` missing at a call that changes a value | write `mut` in front of the value, or of the `mut fn` call |
+| `AGNI2601` | `owned` missing at a call that takes a value over | write `owned` in front of the value |
+| `AGNI2602` | `mut` or `owned` where the function does not ask for it | remove it, or write the one it asks for |
+| `AGNI2603` | `mut` in front of a value worked out on the spot | store it in a `var` first |
+| `AGNI2604` | a value used after it was handed over with `owned` | use it before, or pass it without `owned` |
+| `AGNI2605` | one call changes the same value twice | pass it once |
+| `AGNI2606` | a value changed after `frozen` | change it before `frozen` |
+| `AGNI2607` | `mut fn` outside a record | mark the parameter `mut` instead |
 
 ## Not available yet
 
 These are designed and will come, but the compiler refuses them today. Do not write them:
 
-- `Some`/`None`, `Ok`/`Err`, `T?`, `Result`, `?`, `.unwrap()`; `mut fn` in a record
+- `Some`/`None`, `Ok`/`Err`, `T?`, `Result`, `?`, `.unwrap()`; a `mut fn` that gives back a value
 - lists `[1, 2]`, maps, sets, `list[i]`, slices, `.length`, `.push`, `.get`, `.set`, `.contains`
-- `mut` and `owned` parameters and calls, generics `<T>`, `interface`,
+- `owned` in front of a field or of a `mut` parameter, generics `<T>`, `interface`,
   `type ... where`
 - `use` and modules (and so `pub`), .NET objects (methods on them, properties, creating them), `async`/`await`
 - promises: `requires`, `ensures`, `invariant`, `decreases`, `forall`, `exists`, `old`,
   `result`, `value`; and `lemma`, `calc`, `refines`
-- `keeper`, `parallel`, `with`, `yield`, `frozen`, functions passed as values
+- `keeper`, `parallel`, `with`, `yield`, functions passed as values
 - text functions such as `compare_text`, reading input (files only through `foreign`)
 
 ## Habits to drop
@@ -468,6 +514,7 @@ tests pass `agni test`, and all are in the standard layout.
 | `exit_code.agni` | `fn main() -> Int` and the exit code |
 | `maths.agni` | a `foreign` block that binds `System.Math` methods, and calling them |
 | `stopped.agni` | a failed `assert` stopping a program with exit code 70 |
+| `ownership.agni` | `mut` and `owned` parameters, a `mut fn`, `frozen`, and the markers at the call |
 
 `grammar.ebnf` is the exact grammar of what the compiler accepts today. When this file and the
 grammar seem to differ, the grammar and `agni check` decide.

@@ -1,0 +1,37 @@
+// Changing data safely: mut changes a value in place, owned hands it over,
+// and frozen gives up the right to change it. Each is written at the call too.
+record Order {
+    lines: Int
+    total: Int
+
+    mut fn add_tip(cents: Int) {
+        total += cents
+    }
+}
+
+fn add_line(mut order: Order, cents: Int) {
+    order.lines += 1
+    order.total += cents
+}
+
+fn archive(owned order: Order) {
+    print("archived {order.lines} lines, {order.total} cents")
+}
+
+fn main() {
+    var order = Order(lines: 0, total: 0)
+    let before = order
+    add_line(mut order, 250)
+    add_line(mut order, 400)
+    mut order.add_tip(50)
+    let shared = frozen order
+    print("before {before.total}, now {shared.total}")
+    archive(owned order)
+}
+
+test "a mut parameter changes the caller's order" {
+    var order = Order(lines: 0, total: 0)
+    add_line(mut order, 5)
+    assert order.total == 5
+    assert order.lines == 1
+}

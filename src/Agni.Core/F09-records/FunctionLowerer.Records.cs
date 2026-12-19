@@ -12,13 +12,13 @@ internal sealed partial class FunctionLowerer
     {
         SyntaxNode node = member.Declaration;
         FunctionSymbol function = member.Function;
-        var receiver = new CoreLocal(_locals.Count, "$self", CoreLowering.TypeOf(member.Owner.Type), CoreLocalKind.Parameter, member.Owner.NameSpan);
+        var receiver = new CoreLocal(_locals.Count, "$self", CoreLowering.TypeOf(member.Owner.Type), function.ChangesOwner ? CoreLocalKind.MutParameter : CoreLocalKind.Parameter, member.Owner.NameSpan);
         _locals.Add(receiver);
         _receiver = receiver;
         var parameters = new List<CoreLocal> { receiver };
         foreach (ParameterSymbol parameter in function.Parameters)
         {
-            parameters.Add(Declare(parameter, CoreLocalKind.Parameter));
+            parameters.Add(Declare(parameter, KindOf(parameter)));
         }
 
         CoreType returnType = CoreLowering.TypeOf(function.ReturnType);
@@ -72,18 +72,20 @@ internal sealed partial class FunctionLowerer
             ? _file.DataTypes.SelectMany(d => d.Members).FirstOrDefault(m => ReferenceEquals(m.Function, function))
             : null;
 
-    private CoreCall LowerMemberCall(SyntaxNode call, MemberFunction member, List<CoreStatement> into)
+    private CoreExpression LowerMemberCall(SyntaxNode call, MemberFunction member, List<CoreStatement> into)
     {
         var syntax = new CallSyntax(call);
         var access = new FieldAccessSyntax(syntax.Callee);
-        var parts = new List<Lowered> { LowerPart(access.Target) };
+        var writeBacks = new List<WriteBack>();
+        var parts = new List<Lowered> { member.Function.ChangesOwner ? LowerChangedPlace(access.Target, writeBacks) : LowerPart(access.Target) };
+        int index = 0;
         foreach (ArgumentSyntax argument in syntax.Arguments)
         {
-            parts.Add(LowerPart(argument.Value));
+            parts.Add(LowerArgument(argument, member.Function, index++, writeBacks));
         }
 
         List<CoreExpression> values = Combine(parts, into);
-        return new CoreCall(member.QualifiedName, values, CoreLowering.TypeOf(member.Function.ReturnType), call.Span);
+        return FinishCall(new CoreCall(member.QualifiedName, values, CoreLowering.TypeOf(member.Function.ReturnType), call.Span), writeBacks, into);
     }
 
     private static CoreExpression DataEquality(List<CoreExpression> operands, bool negate, TextSpan span)
@@ -218,7 +220,7 @@ internal sealed partial class FunctionLowerer
         SyntaxNode place = Unwrap(node);
         if (place.Kind != SyntaxKind.FieldAccessExpression)
         {
-            return new CoreRead(LocalOf(place), place.Span);
+            return ReadName(place);
         }
 
         FieldSymbol field = _file.SymbolOf(place) as FieldSymbol ?? throw Unexpected(place, "reads no known field");
@@ -251,7 +253,7 @@ internal sealed partial class FunctionLowerer
         }
         else
         {
-            into.Add(Set(LocalOf(target), rebuilt, span));
+            StoreName(target, rebuilt, span, into);
         }
     }
 }

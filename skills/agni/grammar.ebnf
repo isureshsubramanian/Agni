@@ -1,7 +1,8 @@
 (* The Agni grammar: exactly what the compiler accepts today (Milestone 1).
 
    Agni today has functions, tests, foreign bindings to stand-alone .NET methods, the types Int, Float, Bool, Text and Byte,
-   let / var, if / else, while, for over a range, assert and print, and (from Milestone 2) records, choices and match.
+   let / var, if / else, while, for over a range, assert and print, and (from Milestone 2) records, choices and match,
+   and changing data safely with mut, owned and frozen.
    Everything else in the language is designed but not built yet; see the list at the end.
 
    How to read this file
@@ -48,7 +49,12 @@
      every case, and no arm is hidden by the arms above it; a pattern text has no {inserted values};
      a record or case value gives every field by name, in the declared order; a program has exactly one main, written
      fn main() or fn main() -> Int; a test name has no {inserted values} and is used once;
-     whole numbers fit in 64 bits; a \u{...} escape names a real character (at most 10FFFF).
+     whole numbers fit in 64 bits; a \u{...} escape names a real character (at most 10FFFF);
+     a call writes mut or owned in front of an argument exactly where the parameter says mut or owned;
+     a mut argument, and the value before the dot of a mut call, is a var, a mut or owned parameter, or a
+     field of one; a mut call ("mut" postfix) calls a record's mut fn, and a mut fn is always called that way;
+     one call never changes the same value twice; a value handed over with owned is not used again, unless a
+     var is first given a new value; a value made frozen with frozen is not changed again.
      The layout (spaces, blank lines, indentation) is fixed by "agni fmt", not by this grammar. *)
 
 
@@ -124,7 +130,7 @@ item          = function | test | foreign | record | choice ;
 
 function      = [ "pub" ] "fn" NAME "(" [ parameters ] ")" [ "->" type ] block ;
 parameters    = parameter { "," parameter } [ "," ] ;
-parameter     = NAME ":" type ;
+parameter     = [ "mut" | "owned" ] NAME ":" type ;
 type          = TYPENAME ;
 
 test          = "test" TEXT block ;
@@ -140,7 +146,11 @@ binding       = "fn" TYPENAME "(" [ parameters ] ")" [ "->" type ] ;
    its cases; a case is made and matched by its bare name. Members are separated by a line break or
    by one comma. *)
 record        = [ "pub" ] "record" TYPENAME "{" [ member { separator member } [ separator ] ] "}" ;
-member        = field | function ;
+member        = field | function | mut_function ;
+
+(* A record's mut fn changes the record's fields; it gives back nothing. It is called as
+   mut order.add_tip(50). *)
+mut_function  = [ "pub" ] "mut" "fn" NAME "(" [ parameters ] ")" block ;
 field         = NAME ":" type ;
 choice        = [ "pub" ] "choice" TYPENAME "{" [ case { separator case } [ separator ] ] "}" ;
 case          = TYPENAME [ "(" field { "," field } [ "," ] ")" ] ;
@@ -151,7 +161,7 @@ block         = "{" [ statement { NL statement } [ NL ] ] "}" ;
 (* An expr on a line of its own is a call such as print("hi"), an if, or the value that ends
    the block of an if that gives a value. *)
 statement     = let | var | assignment | return | "break" | "continue" | assert
-              | while | for | expr ;
+              | while | for | mut_call | expr ;
 let           = "let" ( NAME | "_" ) [ ":" type ] "=" expr ;
 var           = "var" NAME [ ":" type ] "=" expr ;
 assignment    = NAME { "." NAME } ( "=" | "+=" | "-=" | "*=" | "/=" | "%=" ) expr ;
@@ -159,6 +169,7 @@ return        = "return" [ expr ] ;
 assert        = "assert" expr ;
 while         = "while" expr block ;
 for           = "for" ( NAME | "_" ) "in" range block ;
+mut_call      = "mut" postfix ;
 range         = bit_or ".." bit_or ;
 
 (* Expressions, from the loosest to the tightest binding. Comparisons do not chain:
@@ -174,13 +185,13 @@ bit_and       = shift { "&" shift } ;
 shift         = sum { ( "<<" | ">>" ) sum } ;
 sum           = product { ( "+" | "-" ) product } ;
 product       = unary { ( "*" | "/" | "%" ) unary } ;
-unary         = ( "-" | "~" ) unary | postfix ;
+unary         = ( "-" | "~" | "frozen" ) unary | postfix ;
 postfix       = primary { "." NAME [ "(" [ arguments ] ")" ] } ;
 primary       = INT | FLOAT | TEXT | "true" | "false" | call | NAME | TYPENAME | "(" expr ")" | if | match ;
 
 call          = ( NAME | TYPENAME ) "(" [ arguments ] ")" ;
 arguments     = argument { "," argument } [ "," ] ;
-argument      = [ NAME ":" ] expr ;
+argument      = [ NAME ":" ] [ "mut" | "owned" ] expr ;
 
 if            = "if" expr block { "else" "if" expr block } [ "else" block ] ;
 
@@ -194,9 +205,9 @@ pattern       = "_" | NAME | [ "-" ] INT | TEXT | "true" | "false"
 (* ---------- Not available yet ----------
    The words below are reserved and designed, but the compiler refuses them today with
    error AGNI1108 ("not yet supported"). They are deliberately not part of the rules above.
-     Some / None, Ok / Err, T?, Result, Nothing in Result, ?, mut fn and generic records or choices,
+     Some / None, Ok / Err, T?, Result, Nothing in Result, ?, a mut fn that gives back a value, generic records or choices,
      lists [1, 2], maps ["a": 1], List, Map, Set, indexing a[i], slices a[1..3],
-     mut / owned parameters and mut calls, generics <T>, interface, type ... where,
+     owned in front of a field or a mut parameter, generics <T>, interface, type ... where,
      use and modules, methods and properties of .NET objects, creating .NET objects, async / await, requires / ensures / invariant / decreases,
      forall / exists, old, result, value, lemma, calc, refines, keeper, parallel, with, yield,
-     frozen, functions as values. *)
+     functions as values. *)
