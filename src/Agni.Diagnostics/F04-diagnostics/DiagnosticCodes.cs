@@ -678,6 +678,36 @@ public static class DiagnosticCodes
         + "the call needs 'await'. A .NET method that gives back its answer at once is bound without 'async'. Add or "
         + "remove 'async' so the binding matches the method.");
 
+    public static readonly DiagnosticCodeInfo PromiseHasSideEffect = new(
+        "AGNI2800",
+        "A promise uses something with a side effect",
+        "A promise ('requires' or 'ensures') is checked every time the function is called, so checking it must not "
+        + "change what the program does. It can only call functions that have no side effects: no 'print', no .NET "
+        + "call through 'foreign', and no function that does either of these, however deep. It cannot change or take "
+        + "over a value with 'mut' or 'owned' either. Work the value out without the side effect, or move that part "
+        + "into the function's body.");
+
+    public static readonly DiagnosticCodeInfo ResultOutsideEnsures = new(
+        "AGNI2801",
+        "'result' outside 'ensures'",
+        "'result' names the value a function gives back, so it exists only in an 'ensures' line of a function that "
+        + "gives back a value: 'ensures result >= 0'. It cannot be used in a 'requires' line (the function has not run "
+        + "yet), inside 'old(...)', in the function's body, or in a function that gives nothing back.");
+
+    public static readonly DiagnosticCodeInfo OldOutsideEnsures = new(
+        "AGNI2802",
+        "'old(...)' outside 'ensures'",
+        "'old(x)' is the value 'x' had when the function was called, so it can be compared with the value at the end: "
+        + "'ensures count == old(count) + 1'. It exists only in an 'ensures' line, and an 'old(...)' cannot hold "
+        + "another 'old(...)' or 'result'.");
+
+    public static readonly DiagnosticCodeInfo PromiseLeaves = new(
+        "AGNI2803",
+        "A promise cannot leave the function",
+        "A promise is a condition that is either true or false; it cannot make the function give back a value. "
+        + "'return' and '?' (which gives a failure or an absent value back to the caller) are not allowed inside "
+        + "'requires' or 'ensures'. Use 'match' to look inside a value that may be absent or a failure.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -782,6 +812,10 @@ public static class DiagnosticCodes
         AwaitOutsideAsync,
         NothingToAwait,
         ForeignAsyncMismatch,
+        PromiseHasSideEffect,
+        ResultOutsideEnsures,
+        OldOutsideEnsures,
+        PromiseLeaves,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

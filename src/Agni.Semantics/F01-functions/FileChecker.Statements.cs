@@ -21,6 +21,8 @@ internal sealed partial class FileChecker
             DeclareLocal(parameter);
         }
 
+        CheckPromises(context);
+
         bool needsReturn = !context.IsTest && context.ReturnType.Kind is not (TypeKind.Nothing or TypeKind.Error);
         _finalStatementOfValueFunction = null;
         if (needsReturn && body.Kind == SyntaxKind.Block && TreeReader.LastStatement(body) is { Kind: SyntaxKind.ExpressionStatement } last
@@ -216,7 +218,11 @@ internal sealed partial class FileChecker
                 CheckAssignment(statement);
                 break;
             case SyntaxKind.ReturnStatement:
-                CheckReturn(statement);
+                if (!ReportReturnInPromise(statement))
+                {
+                    CheckReturn(statement);
+                }
+
                 break;
             case SyntaxKind.BreakStatement:
             case SyntaxKind.ContinueStatement:

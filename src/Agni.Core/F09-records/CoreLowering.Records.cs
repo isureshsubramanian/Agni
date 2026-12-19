@@ -20,6 +20,7 @@ public static partial class CoreLowering
         foreach (MemberFunction member in file.DataTypes.SelectMany(d => d.Members))
         {
             functions.Add(new FunctionLowerer(file).LowerMember(member));
+            functions.AddRange(PromiseHelpers(file, member.Function, member.Owner, member.QualifiedName));
         }
 
         foreach (CoreDataType type in types)

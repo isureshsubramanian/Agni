@@ -39,6 +39,9 @@ internal sealed class CodeGenLibrary
         Assert = Method(checkedProgram, "Assert", truth, text, SourceLocation);
         Present = Method(checkedProgram, "Present", truth, SourceLocation);
         Failed = Method(checkedProgram, "Failed", text, SourceLocation);
+        ClrType promiseChecks = Type("Agni.Runtime.PromiseChecks");
+        Requires = Method(promiseChecks, "Requires", truth, text, text, SourceLocation);
+        Ensures = Method(promiseChecks, "Ensures", truth, text, text, SourceLocation);
         ExitCode = Method(checkedProgram, "ExitCode", whole, text, SourceLocation);
         Outcome<MethodTarget> constructor = _catalog.FindConstructor(SourceLocation, [text, int32, int32]);
         if (!constructor.Succeeded)
@@ -96,6 +99,10 @@ internal sealed class CodeGenLibrary
     public MethodTarget Present { get; }
 
     public MethodTarget Failed { get; }
+
+    public MethodTarget Requires { get; }
+
+    public MethodTarget Ensures { get; }
 
     public MethodTarget ExitCode { get; }
 

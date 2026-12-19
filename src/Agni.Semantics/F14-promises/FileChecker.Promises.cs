@@ -1,0 +1,271 @@
+using Agni.Diagnostics;
+using Agni.Syntax;
+
+namespace Agni.Semantics;
+
+internal sealed partial class FileChecker
+{
+    private PromiseContext? _promise;
+    private bool _insideOld;
+
+    private void CheckPromises(BodyContext context)
+    {
+        foreach (SyntaxNode node in context.Declaration.ChildNodes().Where(n => n.Kind == SyntaxKind.Promise))
+        {
+            var promise = new PromiseSyntax(node);
+            if (promise.Condition is not { } condition)
+            {
+                continue;
+            }
+
+            if (promise.IsRequires && context.Owner is null && string.Equals(context.Name, MainName, StringComparison.Ordinal))
+            {
+                ReportNotYetSupported(promise.Keyword.Span, "A 'requires' line on 'main', which no Agni code calls, is");
+                continue;
+            }
+
+            _promise = new PromiseContext(!promise.IsRequires, context.Name, context.ReturnType);
+            try
+            {
+                CheckCondition(condition, TextOf(promise.Keyword));
+            }
+            finally
+            {
+                _promise = null;
+                _insideOld = false;
+            }
+        }
+    }
+
+    private AgniType CheckResultName(SyntaxToken token)
+    {
+        if (_promise is { IsEnsures: true } promise && !_insideOld)
+        {
+            if (promise.ReturnType.Kind != TypeKind.Nothing)
+            {
+                return promise.ReturnType;
+            }
+
+            Report(
+                DiagnosticCodes.ResultOutsideEnsures,
+                token.Span,
+                $"'{promise.Function}' gives nothing back, so there is no 'result' to make a promise about.");
+            return AgniType.Error;
+        }
+
+        string message = _promise is null
+            ? "'result' is the value a function gives back, and exists only in an 'ensures' line. In the body, keep the value in a 'let' with its own name."
+            : _insideOld
+                ? "'old(...)' is the value at the call, before any result exists, so it cannot hold 'result'."
+                : "A 'requires' line is checked before the function runs, so there is no 'result' yet. Promises about the result go in an 'ensures' line.";
+        Report(DiagnosticCodes.ResultOutsideEnsures, token.Span, message);
+        return AgniType.Error;
+    }
+
+    private AgniType CheckOld(SyntaxNode expression, AgniType? expected)
+    {
+        SyntaxNode? inner = TreeReader.FirstExpression(expression);
+        if (inner is null)
+        {
+            return AgniType.Error;
+        }
+
+        SyntaxToken keyword = expression.ChildTokens().First();
+        if (_promise is not { IsEnsures: true } || _insideOld)
+        {
+            string message = _promise is null
+                ? "'old(...)' exists only in an 'ensures' line. In the body, keep the starting value in a 'let' before changing it."
+                : _insideOld
+                    ? "'old(...)' cannot hold another 'old(...)'; the inner value is already the value at the call."
+                    : "A 'requires' line is checked when the function is called, so every value there is already its value at the call. Write it without 'old'.";
+            Report(DiagnosticCodes.OldOutsideEnsures, keyword.Span, message);
+            bool outer = _insideOld;
+            _insideOld = true;
+            CheckValue(inner);
+            _insideOld = outer;
+            return AgniType.Error;
+        }
+
+        _insideOld = true;
+        try
+        {
+            return RequireValue(inner, CheckValueOrNothing(inner, expected));
+        }
+        finally
+        {
+            _insideOld = false;
+        }
+    }
+
+    private bool ReportReturnInPromise(SyntaxNode statement)
+    {
+        if (_promise is null)
+        {
+            return false;
+        }
+
+        Report(
+            DiagnosticCodes.PromiseLeaves,
+            statement.FirstToken.Span,
+            $"'return' cannot be used inside a promise; {(_promise.IsEnsures ? "an 'ensures'" : "a 'requires'")} line is a condition, true or false, and does not give the function's answer.");
+        return true;
+    }
+
+    private AgniType? CheckTryInPromise(SyntaxNode expression)
+    {
+        if (_promise is null)
+        {
+            return null;
+        }
+
+        SyntaxToken? mark = expression.ChildTokens().LastOrDefault(t => t.Kind == TokenKind.Question);
+        Report(
+            DiagnosticCodes.PromiseLeaves,
+            mark?.Span ?? expression.Span,
+            "'?' cannot be used inside a promise, because it would make the function give back the failure or the absent value. Use 'match' to look inside the value.");
+        if (TreeReader.FirstExpression(expression) is { } operand)
+        {
+            CheckValue(operand);
+        }
+
+        return AgniType.Error;
+    }
+
+    private void CheckPromiseEffects()
+    {
+        Dictionary<FunctionSymbol, string> effects = FindEffects();
+        foreach (SyntaxNode promise in _tree.Root.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.Promise))
+        {
+            var onTheirOwnLine = new HashSet<SyntaxNode>(ReferenceEqualityComparer.Instance);
+            foreach (SyntaxNode node in promise.DescendantNodesAndSelf())
+            {
+                if (node.Kind is SyntaxKind.ExpressionStatement && TreeReader.FirstExpression(node) is { } statementValue)
+                {
+                    onTheirOwnLine.Add(TreeReader.Unwrap(statementValue));
+                }
+
+                if (node.Kind is SyntaxKind.AssignmentStatement or SyntaxKind.MutCallStatement)
+                {
+                    ReportOutsideChange(node);
+                }
+
+                if (node.Kind == SyntaxKind.Argument && node.ChildTokens().FirstOrDefault(t => t.Kind is TokenKind.MutKeyword or TokenKind.OwnedKeyword && !t.IsMissing) is { } marker)
+                {
+                    string word = TextOf(marker);
+                    Report(
+                        DiagnosticCodes.PromiseHasSideEffect,
+                        marker.Span,
+                        $"'{word}' {(marker.Kind == TokenKind.MutKeyword ? "changes a value" : "takes a value over")}, which a promise cannot do: checking a promise must not change what the program does.");
+                    continue;
+                }
+
+                if (node.Kind != SyntaxKind.CallExpression || !_symbols.TryGetValue(node, out Symbol? symbol) || symbol is not FunctionSymbol function)
+                {
+                    continue;
+                }
+
+                if (_types.TryGetValue(node, out AgniType? type) && type.Kind == TypeKind.Nothing && !onTheirOwnLine.Contains(node))
+                {
+                    continue;
+                }
+
+                string? message = function == BuiltIns.Print
+                    ? "A promise cannot write output with 'print': checking a promise must not change what the program does."
+                    : function.Foreign is not null
+                        ? $"A promise cannot call the .NET method '{function.Name}' through 'foreign', because Agni cannot see whether it has side effects."
+                        : effects.TryGetValue(function, out string? reason)
+                            ? $"A promise can only call functions without side effects, and '{function.Name}' {reason}."
+                            : null;
+                if (message is null)
+                {
+                    continue;
+                }
+
+                SyntaxNode callee = node.ChildNodes().First();
+                TextSpan at = callee.Kind == SyntaxKind.FieldAccessExpression
+                    ? new FieldAccessSyntax(callee).Name.Span
+                    : callee.Span;
+                Report(DiagnosticCodes.PromiseHasSideEffect, at, message);
+            }
+        }
+    }
+
+    private void ReportOutsideChange(SyntaxNode statement)
+    {
+        SyntaxNode? place = TreeReader.FirstExpression(statement);
+        while (place is not null && place.Kind is SyntaxKind.FieldAccessExpression or SyntaxKind.CallExpression or SyntaxKind.ParenthesizedExpression)
+        {
+            place = place.Kind == SyntaxKind.FieldAccessExpression
+                ? new FieldAccessSyntax(place).Target
+                : place.ChildNodes().FirstOrDefault(n => TreeReader.IsExpression(n.Kind));
+        }
+
+        if (place is not { Kind: SyntaxKind.NameExpression } || !_symbols.TryGetValue(place, out Symbol? symbol)
+            || symbol is not (ParameterSymbol or FieldSymbol)
+            || _diagnostics.Exists(d => d.Location.Span.Start >= statement.Span.Start && d.Location.Span.End <= statement.Span.End))
+        {
+            return;
+        }
+
+        Report(
+            DiagnosticCodes.PromiseHasSideEffect,
+            place.Span,
+            $"A promise cannot change '{symbol.Name}', which belongs to the function: checking a promise must not change what the program does.");
+    }
+
+    private Dictionary<FunctionSymbol, string> FindEffects()
+    {
+        var calls = new Dictionary<FunctionSymbol, List<FunctionSymbol>>(ReferenceEqualityComparer.Instance);
+        IEnumerable<FunctionSymbol> declared = _functions.Concat(_dataTypes.Values.SelectMany(d => d.Members).Select(m => m.Function));
+        foreach (FunctionSymbol function in declared)
+        {
+            if (function.Declaration is null || TreeReader.Block(function.Declaration) is not { } body)
+            {
+                continue;
+            }
+
+            var called = new List<FunctionSymbol>();
+            foreach (SyntaxNode node in body.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.CallExpression))
+            {
+                if (_symbols.TryGetValue(node, out Symbol? symbol) && symbol is FunctionSymbol callee && !called.Contains(callee))
+                {
+                    called.Add(callee);
+                }
+            }
+
+            calls[function] = called;
+        }
+
+        var effects = new Dictionary<FunctionSymbol, string>(ReferenceEqualityComparer.Instance);
+        bool changed = true;
+        while (changed)
+        {
+            changed = false;
+            foreach ((FunctionSymbol function, List<FunctionSymbol> called) in calls)
+            {
+                if (effects.ContainsKey(function))
+                {
+                    continue;
+                }
+
+                foreach (FunctionSymbol callee in called)
+                {
+                    string? reason = callee == BuiltIns.Print ? "writes output with 'print'"
+                        : callee.Foreign is not null ? $"calls the .NET method '{callee.Name}' through 'foreign', which Agni cannot look into"
+                        : effects.TryGetValue(callee, out string? inner) ? $"calls '{callee.Name}', which {inner}"
+                        : null;
+                    if (reason is not null)
+                    {
+                        effects[function] = reason;
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return effects;
+    }
+
+    private sealed record PromiseContext(bool IsEnsures, string Function, AgniType ReturnType);
+}

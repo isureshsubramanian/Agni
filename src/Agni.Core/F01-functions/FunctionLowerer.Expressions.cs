@@ -46,6 +46,8 @@ internal sealed partial class FunctionLowerer
                 return LowerFieldRead(expression, into);
             case SyntaxKind.MatchExpression:
                 return LowerMatchValue(expression, into);
+            case SyntaxKind.OldExpression:
+                return ReadOld(expression);
             case SyntaxKind.TryExpression:
                 return LowerTry(expression, into) ?? throw Unexpected(expression, "passes on a failure but its success gives nothing, so it has no value");
             default:
@@ -275,6 +277,7 @@ internal sealed partial class FunctionLowerer
             return ForeignLowering.Lower(binding, arguments, call.Span);
         }
 
+        arguments = CheckRequires(function, function.Name, arguments, call.Span, into);
         return FinishCall(new CoreCall(function.Name, arguments, type, call.Span), writeBacks, into);
     }
 

@@ -83,7 +83,9 @@ internal sealed partial class FileChecker
                 ReportNotYetSupported(expression.Span, "Reading an element with '[ ]' is");
                 return AgniType.Error;
             case SyntaxKind.TryExpression:
-                return CheckTry(expression);
+                return CheckTryInPromise(expression) ?? CheckTry(expression);
+            case SyntaxKind.OldExpression:
+                return CheckOld(expression, expected);
             default:
                 return AgniType.Error;
         }
@@ -130,6 +132,7 @@ internal sealed partial class FileChecker
         switch (token.Kind)
         {
             case TokenKind.ResultKeyword:
+                return CheckResultName(token);
             case TokenKind.ValueKeyword:
                 ReportNotYetSupported(token.Span, $"'{name}', which belongs in promises and type rules, is");
                 return AgniType.Error;

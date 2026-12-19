@@ -1,0 +1,259 @@
+using System.Globalization;
+using Agni.Diagnostics;
+using Agni.Semantics;
+using Agni.Syntax;
+
+namespace Agni.Core;
+
+internal sealed partial class FunctionLowerer
+{
+    private readonly Dictionary<SyntaxNode, CoreLocal> _oldLocals = new(ReferenceEqualityComparer.Instance);
+    private readonly List<CoreLocal> _oldTemporaries = [];
+    private List<EnsuresLine> _ensuresLines = [];
+    private CoreLocal? _resultLocal;
+    private CoreLocal? _resultTemporary;
+    private string _promiser = string.Empty;
+
+    internal static IReadOnlyList<PromiseSyntax> PromisesOf(FunctionSymbol function) =>
+        function.Declaration is { Kind: SyntaxKind.FunctionDeclaration } declaration
+            ? [.. new FunctionSyntax(declaration).Promises.Where(p => p.Condition is not null)]
+            : [];
+
+    internal static string HelperName(string owner, bool ensures, int number) =>
+        owner + (ensures ? "$ensures$" : "$requires$") + number.ToString(CultureInfo.InvariantCulture);
+
+    internal static IReadOnlyList<CorePromise> Describe(CheckedFile file, FunctionSymbol function, string owner)
+    {
+        var promises = new List<CorePromise>();
+        int requires = 0;
+        int ensures = 0;
+        foreach (PromiseSyntax promise in PromisesOf(function))
+        {
+            int number = promise.IsRequires ? ++requires : ++ensures;
+            promises.Add(new CorePromise(
+                promise.IsRequires ? CorePromiseKind.Requires : CorePromiseKind.Ensures,
+                HelperName(owner, !promise.IsRequires, number),
+                PromiseText(file, promise),
+                promise.Node.Span));
+        }
+
+        return promises;
+    }
+
+    private static string PromiseText(CheckedFile file, PromiseSyntax promise) =>
+        file.Tree.TextOf(promise.Keyword) + " " + Formatter.OneLine(file.Tree, promise.Condition!);
+
+    private static IEnumerable<SyntaxNode> OldNodes(FunctionSymbol function) =>
+        PromisesOf(function)
+            .Where(p => !p.IsRequires)
+            .SelectMany(p => p.Condition!.DescendantNodesAndSelf())
+            .Where(n => n.Kind == SyntaxKind.OldExpression);
+
+    private List<CoreStatement> StartEnsures(FunctionSymbol function, string owner)
+    {
+        var prologue = new List<CoreStatement>();
+        _promiser = owner;
+        int number = 0;
+        foreach (PromiseSyntax promise in PromisesOf(function).Where(p => !p.IsRequires))
+        {
+            number++;
+            _ensuresLines.Add(new EnsuresLine(HelperName(owner, ensures: true, number), PromiseText(_file, promise)));
+        }
+
+        if (_ensuresLines.Count == 0)
+        {
+            return prologue;
+        }
+
+        foreach (SyntaxNode old in OldNodes(function))
+        {
+            CoreExpression value = LowerValue(Expression(old), prologue);
+            CoreLocal kept = Temporary(value.Type, old.Span);
+            prologue.Add(Set(kept, value, old.Span));
+            _oldTemporaries.Add(kept);
+        }
+
+        return prologue;
+    }
+
+    private List<CoreStatement> FinishEnsures(List<CoreStatement> prologue, List<CoreStatement> body, IReadOnlyList<CoreLocal> parameters, CoreType returnType)
+    {
+        if (_ensuresLines.Count == 0)
+        {
+            return body;
+        }
+
+        var statements = new List<CoreStatement>(prologue);
+        statements.AddRange(WithEnsures(body, parameters, returnType));
+        return statements;
+    }
+
+    private List<CoreStatement> WithEnsures(IReadOnlyList<CoreStatement> statements, IReadOnlyList<CoreLocal> parameters, CoreType returnType)
+    {
+        var changed = new List<CoreStatement>();
+        foreach (CoreStatement statement in statements)
+        {
+            switch (statement)
+            {
+                case CoreJump { Kind: CoreJumpKind.Return } jump:
+                    AddEnsuresChecks(jump, parameters, returnType, changed);
+                    break;
+                case CoreIf choice:
+                    changed.Add(choice with
+                    {
+                        Then = WithEnsures(choice.Then, parameters, returnType),
+                        Else = WithEnsures(choice.Else, parameters, returnType),
+                    });
+                    break;
+                case CoreLoop loop:
+                    changed.Add(loop with
+                    {
+                        Before = WithEnsures(loop.Before, parameters, returnType),
+                        Body = WithEnsures(loop.Body, parameters, returnType),
+                        Next = WithEnsures(loop.Next, parameters, returnType),
+                    });
+                    break;
+                default:
+                    changed.Add(statement);
+                    break;
+            }
+        }
+
+        return changed;
+    }
+
+    private void AddEnsuresChecks(CoreJump jump, IReadOnlyList<CoreLocal> parameters, CoreType returnType, List<CoreStatement> into)
+    {
+        TextSpan at = jump.Span;
+        CoreExpression? given = null;
+        if (jump.Value is not null)
+        {
+            _resultTemporary ??= Temporary(returnType, at);
+            into.Add(Set(_resultTemporary, jump.Value, at));
+            given = new CoreRead(_resultTemporary, at);
+        }
+
+        var arguments = new List<CoreExpression>();
+        arguments.AddRange(parameters.Select(p => new CoreRead(p, at)));
+        if (given is not null)
+        {
+            arguments.Add(given);
+        }
+
+        arguments.AddRange(_oldTemporaries.Select(o => new CoreRead(o, at)));
+        foreach (EnsuresLine line in _ensuresLines)
+        {
+            into.Add(new CoreCheck(CoreCheckKind.Ensures, new CoreCall(line.Helper, [.. arguments], CoreType.Bool, at), line.Text, at)
+            {
+                Promiser = _promiser,
+            });
+        }
+
+        into.Add(jump with { Value = given });
+    }
+
+    private List<CoreExpression> CheckRequires(FunctionSymbol function, string owner, List<CoreExpression> arguments, TextSpan span, List<CoreStatement> into)
+    {
+        PromiseSyntax[] requires = [.. PromisesOf(function).Where(p => p.IsRequires)];
+        if (requires.Length == 0)
+        {
+            return arguments;
+        }
+
+        var kept = new List<CoreExpression>();
+        var values = new List<CoreExpression>();
+        foreach (CoreExpression argument in arguments)
+        {
+            if (argument is CoreRef reference)
+            {
+                kept.Add(argument);
+                values.Add(new CoreRead(reference.Local, reference.Span));
+            }
+            else if (IsStable(argument))
+            {
+                kept.Add(argument);
+                values.Add(argument);
+            }
+            else
+            {
+                CoreLocal held = Temporary(argument.Type, argument.Span);
+                into.Add(Set(held, argument, argument.Span));
+                kept.Add(new CoreRead(held, argument.Span));
+                values.Add(new CoreRead(held, argument.Span));
+            }
+        }
+
+        for (int i = 0; i < requires.Length; i++)
+        {
+            into.Add(new CoreCheck(
+                CoreCheckKind.Requires,
+                new CoreCall(HelperName(owner, ensures: false, i + 1), [.. values], CoreType.Bool, span),
+                PromiseText(_file, requires[i]),
+                span)
+            {
+                Promiser = owner,
+            });
+        }
+
+        return kept;
+    }
+
+    public CoreFunction LowerPromiseHelper(FunctionSymbol function, DataTypeSymbol? owner, string name, PromiseSyntax promise)
+    {
+        var parameters = new List<CoreLocal>();
+        if (owner is not null)
+        {
+            var receiver = new CoreLocal(_locals.Count, "$self", CoreLowering.TypeOf(owner.Type), CoreLocalKind.Parameter, owner.NameSpan);
+            _locals.Add(receiver);
+            _receiver = receiver;
+            parameters.Add(receiver);
+        }
+
+        foreach (ParameterSymbol parameter in function.Parameters)
+        {
+            parameters.Add(Declare(parameter, CoreLocalKind.Parameter));
+        }
+
+        if (!promise.IsRequires)
+        {
+            if (function.ReturnType.Kind != TypeKind.Nothing)
+            {
+                _resultLocal = HelperParameter("$result", CoreLowering.TypeOf(function.ReturnType), promise.Keyword.Span);
+                parameters.Add(_resultLocal);
+            }
+
+            int number = 0;
+            foreach (SyntaxNode old in OldNodes(function))
+            {
+                number++;
+                CoreLocal local = HelperParameter("$old" + number.ToString(CultureInfo.InvariantCulture), TypeOf(old), old.Span);
+                _oldLocals[old] = local;
+                parameters.Add(local);
+            }
+        }
+
+        var body = new List<CoreStatement>();
+        CoreExpression kept = LowerValue(promise.Condition!, body);
+        body.Add(new CoreJump(CoreJumpKind.Return, null, kept, promise.Condition!.Span));
+        return new CoreFunction(name, CoreFunctionKind.Function, IsPublic: false, parameters, CoreType.Bool, [.. _locals], body, promise.Node.Span, promise.Keyword.Span);
+    }
+
+    private CoreLocal HelperParameter(string name, CoreType type, TextSpan span)
+    {
+        var local = new CoreLocal(_locals.Count, name, type, CoreLocalKind.Parameter, span);
+        _locals.Add(local);
+        return local;
+    }
+
+    private CoreRead? ReadPromiseName(SyntaxNode expression) =>
+        expression.ChildTokens().FirstOrDefault() is { Kind: TokenKind.ResultKeyword }
+            ? new CoreRead(_resultLocal ?? throw Unexpected(expression, "reads 'result' outside an ensures line"), expression.Span)
+            : null;
+
+    private CoreRead ReadOld(SyntaxNode expression) =>
+        _oldLocals.TryGetValue(expression, out CoreLocal? local)
+            ? new CoreRead(local, expression.Span)
+            : throw Unexpected(expression, "reads 'old(...)' outside an ensures line");
+
+    private sealed record EnsuresLine(string Helper, string Text);
+}

@@ -25,6 +25,7 @@ public static partial class CoreLowering
             {
                 case SyntaxKind.FunctionDeclaration when file.SymbolOf(item) is FunctionSymbol function:
                     functions.Add(new FunctionLowerer(file).LowerFunction(item, function));
+                    functions.AddRange(PromiseHelpers(file, function, null, function.Name));
                     break;
                 case SyntaxKind.TestDeclaration when file.SymbolOf(item) is TestSymbol test:
                     tests.Add(new FunctionLowerer(file).LowerTest(item, test));

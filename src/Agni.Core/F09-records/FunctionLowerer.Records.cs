@@ -22,7 +22,8 @@ internal sealed partial class FunctionLowerer
         }
 
         CoreType returnType = CoreLowering.TypeOf(function.ReturnType);
-        List<CoreStatement> statements = LowerBody(new FunctionSyntax(node).Body, returnType);
+        List<CoreStatement> prologue = StartEnsures(function, member.QualifiedName);
+        List<CoreStatement> statements = FinishEnsures(prologue, LowerBody(new FunctionSyntax(node).Body, returnType), parameters, returnType);
         return new CoreFunction(
             member.QualifiedName,
             CoreFunctionKind.Function,
@@ -35,10 +36,13 @@ internal sealed partial class FunctionLowerer
             function.NameSpan)
         {
             IsAsync = function.IsAsync,
+            Promises = Describe(_file, function, member.QualifiedName),
         };
     }
 
-    private CoreExpression ReadName(SyntaxNode expression) => _file.SymbolOf(expression) switch
+    private CoreExpression ReadName(SyntaxNode expression) => ReadPromiseName(expression) ?? ReadSymbol(expression);
+
+    private CoreExpression ReadSymbol(SyntaxNode expression) => _file.SymbolOf(expression) switch
     {
         CaseSymbol made => new CoreConstruct(CoreLowering.TypeOf(made.Owner.Type), made.Name, [], expression.Span),
         FieldSymbol field when _receiver is not null => new CoreGetField(
@@ -97,7 +101,7 @@ internal sealed partial class FunctionLowerer
             parts.Add(LowerArgument(argument, member.Function, index++, writeBacks));
         }
 
-        List<CoreExpression> values = Combine(parts, into);
+        List<CoreExpression> values = CheckRequires(member.Function, member.QualifiedName, Combine(parts, into), call.Span, into);
         return FinishCall(new CoreCall(member.QualifiedName, values, CoreLowering.TypeOf(member.Function.ReturnType), call.Span), writeBacks, into);
     }
 

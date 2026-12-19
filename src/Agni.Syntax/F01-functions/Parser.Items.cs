@@ -262,7 +262,9 @@ public sealed partial class Parser
 
         while (Kind is TokenKind.RequiresKeyword or TokenKind.EnsuresKeyword or TokenKind.DecreasesKeyword)
         {
-            children.Add(ParsePromise("Promises ('requires', 'ensures', 'decreases') are"));
+            children.Add(Kind == TokenKind.DecreasesKeyword
+                ? ParsePromise("'decreases' on a function is")
+                : ParseFunctionPromise());
         }
 
         if (Kind == TokenKind.NewLine && PeekKind(1) == TokenKind.OpenBrace)
@@ -273,6 +275,9 @@ public sealed partial class Parser
         children.Add(ParseBlock());
         return new SyntaxNode(SyntaxKind.FunctionDeclaration, children);
     }
+
+    private SyntaxNode ParseFunctionPromise() =>
+        OwnStatement(() => new SyntaxNode(SyntaxKind.Promise, [Take(), ParseExpression()]));
 
     private SyntaxNode ParsePromise(string what) =>
         OwnStatement(() =>

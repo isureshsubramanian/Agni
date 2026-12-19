@@ -25,4 +25,8 @@ public enum StopKind
     ForeignNumberTooBig = 10,
 
     UnwrappedFailure = 11,
+
+    RequiresBroken = 20,
+
+    EnsuresBroken = 21,
 }

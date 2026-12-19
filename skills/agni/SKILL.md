@@ -485,6 +485,47 @@ fn main() {
 - `frozen x` ends every change to `x` for good, including giving it a new value (`AGNI2606`).
   For a fresh value, declare a new `var`.
 
+## Promises: `requires` and `ensures`
+
+A promise says what a function needs from its caller (`requires`) and what it guarantees when
+it gives back (`ensures`). Promises sit between the function's first line and its `{`, one per
+line, each starting with one space after the word:
+
+```agni
+fn percent_of(part: Int, whole: Int) -> Int
+    requires whole > 0
+    requires part >= 0 and part <= whole
+    ensures result >= 0 and result <= 100
+{
+    return part * 100 / whole
+}
+```
+
+- A promise is a condition, a `Bool`. "If a then b" is written `not a or b`.
+- `result` is the value the function gives back. It exists only in `ensures`, and only in a
+  function with `-> Type` (`AGNI2801`).
+- `old(x)` is the value `x` had when the function was called. It is for things that change: a
+  `mut` parameter, or a field inside a record's `mut fn`:
+  `ensures balance == old(balance) - amount`. `old(...)` exists only in `ensures`, and holds no
+  other `old(...)` or `result` (`AGNI2802`). Every other name in `ensures` means its value at the
+  end.
+- A promise must not change anything: it can only call functions without side effects. No
+  `print`, no `foreign` call, no function that does either however deep, no `mut` or `owned`
+  argument, and no change to a parameter or field (`AGNI2800`). `return` and `?` are not allowed
+  in a promise (`AGNI2803`); use `match` to look inside a `T?` or `Result`.
+- A record's functions and `mut fn`s take promises too; they read the fields by name.
+- Promises are checked every time the program runs (the verdict "Guarded"). A broken `requires`
+  is the caller's fault and names the call; a broken `ensures` is the function's fault and names
+  the `return` (or the closing `}`):
+
+```
+Agni stopped the program: the caller broke the promise requires whole > 0 of percent_of at main.agni:9:11
+Agni stopped the program: percent_of broke its promise ensures result >= 0 and result <= 100 at main.agni:5:5
+```
+
+- Not yet: `requires` on `main`, `decreases`, loop `invariant`s, `forall` / `exists`, and
+  promises on `foreign` lines.
+
 ## Built-in functions
 
 | Name | What it does |
@@ -523,7 +564,8 @@ Agni stopped the program: assert failed in n % 2 == 0 at stopped.agni:3:5
 
 The reasons are: `whole-number overflow`, `division by zero` (Int only), `shift count out of
 range`, `decimal does not fit in a whole number` (from `.round()`), `assert failed` and
-`exit code out of range` (from `fn main() -> Int`), and for `foreign` calls `a .NET method
+`exit code out of range` (from `fn main() -> Int`), a broken promise (`the caller broke the
+promise ...` or `... broke its promise ...`, see Promises), and for `foreign` calls `a .NET method
 failed`, `a .NET method gave back no value` and `number too big for .NET`. A Float divided by zero does not stop:
 `1.0 / 0.0` is `Infinity`.
 
@@ -622,6 +664,10 @@ same program gives the same bytes on Windows, macOS and Linux.
 | `AGNI2701` | `await` in a function that is not `async` | write `async fn` |
 | `AGNI2702` | `await` in front of something that does not wait | remove `await` |
 | `AGNI2703` | a .NET binding whose `async` does not match the method | add or remove `async` |
+| `AGNI2800` | a promise calls something with a side effect, or changes a value | work it out without the side effect |
+| `AGNI2801` | `result` outside `ensures`, or in a function that gives nothing back | move it into an `ensures` line |
+| `AGNI2802` | `old(...)` outside `ensures`, or inside another `old(...)` | use it only in `ensures` |
+| `AGNI2803` | `return` or `?` inside a promise | use `match` |
 
 ## Not available yet
 
@@ -634,8 +680,8 @@ These are designed and will come, but the compiler refuses them today. Do not wr
 - `use` and modules (and so `pub`), .NET objects (methods on them, properties, creating them)
 - `await` inside a test, a `mut` parameter on an `async fn`, `async mut fn`, and binding .NET
   methods that take a `CancellationToken`
-- promises: `requires`, `ensures`, `invariant`, `decreases`, `forall`, `exists`, `old`,
-  `result`, `value`; and `lemma`, `calc`, `refines`
+- `requires` on `main`, `decreases`, `invariant`, `forall`, `exists`, `value`, promises on
+  `foreign` lines; and `lemma`, `calc`, `refines`
 - `keeper`, `parallel`, `with`, `yield`, functions passed as values
 - text functions such as `compare_text`, reading input (files only through `foreign`)
 
@@ -685,6 +731,7 @@ tests pass `agni test`, and all are in the standard layout.
 | `stopped.agni` | a failed `assert` stopping a program with exit code 70 |
 | `ownership.agni` | `mut` and `owned` parameters, a `mut fn`, `frozen`, and the markers at the call |
 | `waiting.agni` | `async fn`, `await`, an `async` .NET binding, and a failure passed on across an `await` |
+| `promises.agni` | `requires`, `ensures`, `result`, `old(...)`, and a broken promise stopping the program |
 
 `grammar.ebnf` is the exact grammar of what the compiler accepts today. When this file and the
 grammar seem to differ, the grammar and `agni check` decide.

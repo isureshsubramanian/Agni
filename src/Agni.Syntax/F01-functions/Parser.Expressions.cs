@@ -372,7 +372,7 @@ public sealed partial class Parser
             case TokenKind.IfKeyword:
                 return ParseIf();
             case TokenKind.OldKeyword:
-                return ParseNotYetSupportedGroup("'old(...)' is", TokenKind.CloseParen);
+                return ParseOld();
             case TokenKind.MatchKeyword:
                 return ParseMatch();
             case TokenKind.ParallelKeyword:
@@ -562,6 +562,19 @@ public sealed partial class Parser
         var children = new List<SyntaxElement> { keyword };
         children.AddRange(TakeBalanced(stopAtComma: true, stopAfterClosing: closing));
         return new SyntaxNode(SyntaxKind.NotYetSupported, children);
+    }
+
+    private SyntaxNode ParseOld()
+    {
+        SyntaxToken keyword = Take();
+        SyntaxToken open = Expect(TokenKind.OpenParen);
+        if (open.IsMissing)
+        {
+            return new SyntaxNode(SyntaxKind.OldExpression, [keyword, open]);
+        }
+
+        SyntaxElement inner = ParseExpression();
+        return new SyntaxNode(SyntaxKind.OldExpression, [keyword, open, inner, Expect(TokenKind.CloseParen, open)]);
     }
 
     private SyntaxNode ParseQuantifier()

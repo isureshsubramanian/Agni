@@ -146,6 +146,9 @@ internal sealed partial class FormatPlanner
             case SyntaxKind.IndexExpression:
                 AnnotateBrackets(node, TokenKind.OpenBracket, TokenKind.CloseBracket, ItemFlags.NoSpaceBefore);
                 break;
+            case SyntaxKind.OldExpression:
+                AnnotateBrackets(node, TokenKind.OpenParen, TokenKind.CloseParen, ItemFlags.NoSpaceBefore);
+                break;
             case SyntaxKind.TypeArgumentList:
             case SyntaxKind.GenericParameterList:
                 AnnotateBrackets(node, TokenKind.Less, TokenKind.Greater, ItemFlags.NoSpaceBefore | ItemFlags.NoSpaceAfter);

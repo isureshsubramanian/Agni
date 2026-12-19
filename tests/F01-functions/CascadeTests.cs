@@ -116,8 +116,8 @@ internal static class CascadeTests
     private static async Task Each_promise_line_reports_on_its_own(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        CheckedFile file = CheckText("fn clamp(n: Int, low: Int, high: Int) -> Int\n    requires low <= high\n    ensures low <= result\n{\n    return n\n}\n");
-        Check.Equal(DiagnosticCodes.NotYetSupported.Code + "," + DiagnosticCodes.NotYetSupported.Code, ErrorCodes(file));
+        CheckedFile file = CheckText("fn clamp(n: Int, low: Int, high: Int) -> Int\n    requires low <= result\n    ensures old(old(n)) <= result\n{\n    return n\n}\n");
+        Check.Equal(DiagnosticCodes.ResultOutsideEnsures.Code + "," + DiagnosticCodes.OldOutsideEnsures.Code, ErrorCodes(file));
     }
 
     [Test]

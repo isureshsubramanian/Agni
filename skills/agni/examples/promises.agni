@@ -1,0 +1,34 @@
+// Promises: 'requires' says what a caller must give, 'ensures' what the function gives back.
+// They are checked every time the program runs; a broken one stops the program with code 70.
+record Account {
+    balance: Int
+
+    mut fn withdraw(amount: Int)
+        requires amount > 0 and amount <= balance
+        ensures balance == old(balance) - amount
+    {
+        balance -= amount
+    }
+}
+
+fn percent_of(part: Int, whole: Int) -> Int
+    requires whole > 0
+    requires part >= 0 and part <= whole
+    ensures result >= 0 and result <= 100
+{
+    return part * 100 / whole
+}
+
+fn main() {
+    var account = Account(balance: 100)
+    mut account.withdraw(30)
+    print("balance {account.balance}")
+    print("{percent_of(1, 4)}%")
+    mut account.withdraw(500)
+    print("this line is never reached")
+}
+
+test "percent_of keeps its promise" {
+    assert percent_of(1, 4) == 25
+    assert percent_of(3, 3) == 100
+}

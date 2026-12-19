@@ -29,7 +29,8 @@ internal sealed partial class FunctionLowerer
 
         CoreType returnType = CoreLowering.TypeOf(function.ReturnType);
         SyntaxNode body = new FunctionSyntax(node).Body;
-        List<CoreStatement> statements = LowerBody(body, returnType);
+        List<CoreStatement> prologue = StartEnsures(function, function.Name);
+        List<CoreStatement> statements = FinishEnsures(prologue, LowerBody(body, returnType), parameters, returnType);
         return new CoreFunction(
             function.Name,
             CoreFunctionKind.Function,
@@ -42,6 +43,7 @@ internal sealed partial class FunctionLowerer
             function.NameSpan)
         {
             IsAsync = function.IsAsync,
+            Promises = Describe(_file, function, function.Name),
         };
     }
 

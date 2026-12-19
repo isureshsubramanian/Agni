@@ -190,6 +190,14 @@ internal sealed partial class CodeGenBody
             return;
         }
 
+        if (check.Kind is CoreCheckKind.Requires or CoreCheckKind.Ensures)
+        {
+            _method.LoadText(check.Promiser);
+            _method.LoadText(check.Description);
+            CallChecked(check.Kind == CoreCheckKind.Requires ? _context.Library.Requires : _context.Library.Ensures, check.Span);
+            return;
+        }
+
         _method.LoadText(check.Description);
         CallChecked(_context.Library.Assert, check.Span);
     }

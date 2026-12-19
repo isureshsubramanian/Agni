@@ -78,9 +78,22 @@ public readonly record struct FunctionSyntax
 
     public SyntaxNode? ReturnType => Node.ChildNode(SyntaxKind.ReturnType) is { } arrow ? SyntaxFacts.NodeAt(arrow, 1) : null;
 
-    public IEnumerable<SyntaxNode> Promises => Node.ChildNodes().Where(n => n.Kind == SyntaxKind.NotYetSupported);
+    public IEnumerable<PromiseSyntax> Promises => Node.ChildNodes().Where(n => n.Kind == SyntaxKind.Promise).Select(n => new PromiseSyntax(n));
 
     public SyntaxNode Body => SyntaxFacts.NodeAt(Node, -1);
+}
+
+public readonly record struct PromiseSyntax
+{
+    public PromiseSyntax(SyntaxNode node) => Node = SyntaxFacts.Expect(node, SyntaxKind.Promise);
+
+    public SyntaxNode Node { get; }
+
+    public SyntaxToken Keyword => (SyntaxToken)Node.Children[0];
+
+    public bool IsRequires => Keyword.Kind == TokenKind.RequiresKeyword;
+
+    public SyntaxNode? Condition => Node.ChildNodes().FirstOrDefault(n => SyntaxFacts.IsExpression(n.Kind));
 }
 
 public readonly record struct ParameterSyntax

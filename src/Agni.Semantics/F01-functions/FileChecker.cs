@@ -67,6 +67,8 @@ internal sealed partial class FileChecker
             CheckBody(body, context, parameters);
         }
 
+        CheckPromiseEffects();
+
         RenameBySymbol();
         AddLabelRenames();
         return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Bindings = _bindings, DataTypes = [.. _dataTypes.Values] };

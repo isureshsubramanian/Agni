@@ -12,6 +12,11 @@ public static class ProgramStop
 
     public static string Format(StopKind kind, SourceLocation location, string details)
     {
+        if (kind is StopKind.RequiresBroken or StopKind.EnsuresBroken)
+        {
+            return Prefix + details + " at " + location + "\n";
+        }
+
         string phrase = kind switch
         {
             StopKind.Overflow => "whole-number overflow",

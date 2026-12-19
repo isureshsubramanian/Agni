@@ -1,0 +1,13 @@
+fn find(name: Text) -> Int? {
+    return None
+}
+
+fn price(name: Text) -> Int
+    requires find(name)? > 0
+{
+    return 1
+}
+
+fn main() {
+    print("{price("tea")}")
+}

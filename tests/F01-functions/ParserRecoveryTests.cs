@@ -94,11 +94,11 @@ internal static class ParserRecoveryTests
     }
 
     [Test]
-    private static async Task Promises_are_not_yet_supported_and_the_body_still_parses(CancellationToken cancellationToken)
+    private static async Task Promises_parse_and_the_body_still_parses(CancellationToken cancellationToken)
     {
         await Task.Yield();
         SyntaxTree tree = Parse("fn clamp(n: Int, low: Int, high: Int) -> Int\n    requires low <= high\n    ensures low <= result\n{\n    return n\n}\n");
-        Check.Equal("AGNI1108,AGNI1108", Codes(tree));
+        Check.Equal(string.Empty, Codes(tree));
         FunctionSyntax function = new FileSyntax(tree.Root).Functions.Single();
         Check.Equal(2, function.Promises.Count());
         Check.Equal(SyntaxKind.ReturnStatement, new BlockSyntax(function.Body).Statements.Single().Kind);

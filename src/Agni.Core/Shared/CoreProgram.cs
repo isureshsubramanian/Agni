@@ -22,6 +22,8 @@ public sealed record CoreFunction(
     TextSpan NameSpan)
 {
     public bool IsAsync { get; init; }
+
+    public IReadOnlyList<CorePromise> Promises { get; init; } = [];
 }
 
 public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> Functions, IReadOnlyList<CoreFunction> Tests)

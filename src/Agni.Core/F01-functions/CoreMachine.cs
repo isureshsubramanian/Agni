@@ -121,9 +121,13 @@ internal sealed partial class CoreMachine
 
                 if (!(bool)Evaluate(check.Condition, frame)!)
                 {
-                    throw check.Kind == CoreCheckKind.Present
-                        ? Stop(StopKind.AbsentValue, check.Span, string.Empty)
-                        : Stop(StopKind.AssertFailed, check.Span, check.Description);
+                    throw check.Kind switch
+                    {
+                        CoreCheckKind.Present => Stop(StopKind.AbsentValue, check.Span, string.Empty),
+                        CoreCheckKind.Requires => Stop(StopKind.RequiresBroken, check.Span, PromiseChecks.RequiresDetails(check.Promiser, check.Description)),
+                        CoreCheckKind.Ensures => Stop(StopKind.EnsuresBroken, check.Span, PromiseChecks.EnsuresDetails(check.Promiser, check.Description)),
+                        _ => Stop(StopKind.AssertFailed, check.Span, check.Description),
+                    };
                 }
 
                 return Flow.Normal;

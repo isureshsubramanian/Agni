@@ -18,6 +18,10 @@ public enum CoreCheckKind
     Present,
 
     Failed,
+
+    Requires,
+
+    Ensures,
 }
 
 public abstract record CoreStatement(TextSpan Span);
@@ -42,4 +46,7 @@ public sealed record CoreLoop(
 
 public sealed record CoreJump(CoreJumpKind Kind, int? Loop, CoreExpression? Value, TextSpan Span) : CoreStatement(Span);
 
-public sealed record CoreCheck(CoreCheckKind Kind, CoreExpression Condition, string Description, TextSpan Span) : CoreStatement(Span);
+public sealed record CoreCheck(CoreCheckKind Kind, CoreExpression Condition, string Description, TextSpan Span) : CoreStatement(Span)
+{
+    public string Promiser { get; init; } = string.Empty;
+}

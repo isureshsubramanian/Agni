@@ -1,6 +1,6 @@
 fn f(x: Int) -> Int
     requires x > 0
-    ensures  result > 0
+    ensures result > 0
 {
     while x > 0
         invariant x >= 0
