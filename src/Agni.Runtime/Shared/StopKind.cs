@@ -32,5 +32,7 @@ public enum StopKind
 
     InvariantBroken = 22,
 
+    PromiseBitsLost = 23,
+
     RangeRuleBroken = 30,
 }

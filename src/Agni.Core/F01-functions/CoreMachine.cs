@@ -13,6 +13,7 @@ internal sealed partial class CoreMachine
     private readonly Dictionary<string, CoreFunction> _functions;
     private long _steps;
     private int _depth;
+    private string? _promiseOwner;
 
     public CoreMachine(CoreProgram program, TextWriter output, CoreRunLimits limits, CancellationToken cancellationToken)
     {
@@ -65,7 +66,10 @@ internal sealed partial class CoreMachine
             Execute(function.EntryChecks, frame);
         }
 
+        string? outerOwner = _promiseOwner;
+        _promiseOwner = PromiseOwner(function);
         Execute(function.Body, frame);
+        _promiseOwner = outerOwner;
         _depth--;
         return frame.Result;
     }
@@ -259,6 +263,8 @@ internal sealed partial class CoreMachine
                 return (long)a[0]! ^ (long)a[1]!;
             case CoreOperation.BitNot:
                 return ~(long)a[0]!;
+            case CoreOperation.ShiftLeft when _promiseOwner is { } owner:
+                return PromiseShift((long)a[0]!, (long)a[1]!, owner, at);
             case CoreOperation.ShiftLeft:
                 return Shift((long)a[0]!, "<<", (long)a[1]!, at);
             case CoreOperation.ShiftRight:
@@ -356,6 +362,19 @@ internal sealed partial class CoreMachine
         CheckedProgram.TryRound(value, out long rounded)
             ? rounded
             : throw Stop(StopKind.DecimalDoesNotFit, at, CheckedProgram.RoundDetails(value));
+
+    private string? PromiseOwner(CoreFunction function) =>
+        function.IsPromise && (function.Name.Contains("$requires$", StringComparison.Ordinal) || function.Name.Contains("$ensures$", StringComparison.Ordinal))
+            ? _program.ShownName(function.Name)
+            : null;
+
+    private long PromiseShift(long value, long count, string owner, TextSpan at)
+    {
+        long shifted = Shift(value, "<<", count, at);
+        return CheckedProgram.LosesBits(value, count)
+            ? throw Stop(StopKind.PromiseBitsLost, at, CheckedProgram.BitsLostDetails(owner))
+            : shifted;
+    }
 
     private long Shift(long value, string op, long count, TextSpan at)
     {

@@ -441,6 +441,7 @@ internal static class VerifyCommand
         {
             CoreOperation.DivideInt => " cannot overflow or divide by zero",
             CoreOperation.RemainderInt => " cannot divide by zero",
+            CoreOperation.ShiftLeft or CoreOperation.ShiftRight => " has a count from 0 to 63",
             _ => " cannot overflow",
         };
 

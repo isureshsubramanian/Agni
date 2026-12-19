@@ -209,7 +209,7 @@ internal sealed partial class Walker
 
             case CoreOperation.BitAnd or CoreOperation.BitOr or CoreOperation.BitXor or CoreOperation.BitNot
                 or CoreOperation.ShiftLeft or CoreOperation.ShiftRight:
-                return Limited(Limits.Bits, primitive.Type, "bits", path);
+                return Bits(primitive, values, path, promise);
             case CoreOperation.ListMake or CoreOperation.ListLength or CoreOperation.ListGet or CoreOperation.ListSlice or CoreOperation.ListPush
                 or CoreOperation.ListSet or CoreOperation.SetMake or CoreOperation.SetItems or CoreOperation.SetLength or CoreOperation.SetContains
                 or CoreOperation.MapMake or CoreOperation.MapLength or CoreOperation.MapGet or CoreOperation.MapSet or CoreOperation.MapContains:
@@ -266,6 +266,11 @@ internal sealed partial class Walker
             if (part.Kind == TermKind.Name && names.Limited.TryGetValue(part.Text, out string? limit))
             {
                 return limit;
+            }
+
+            if (BitLimit(part) is { } bits)
+            {
+                return bits;
             }
 
             if (!product && division && part.Kind is TermKind.Divide or TermKind.Remainder && !part.Args[1].IsNumber)

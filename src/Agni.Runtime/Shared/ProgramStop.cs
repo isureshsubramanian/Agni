@@ -12,7 +12,7 @@ public static class ProgramStop
 
     public static string Format(StopKind kind, SourceLocation location, string details)
     {
-        if (kind is StopKind.RequiresBroken or StopKind.EnsuresBroken or StopKind.InvariantBroken or StopKind.RangeRuleBroken)
+        if (kind is StopKind.RequiresBroken or StopKind.EnsuresBroken or StopKind.InvariantBroken or StopKind.RangeRuleBroken or StopKind.PromiseBitsLost)
         {
             return Prefix + details + " at " + location + "\n";
         }

@@ -37,6 +37,7 @@ internal sealed class CodeGenLibrary
         Round = Method(checkedProgram, "Round", real, SourceLocation);
         ShiftLeft = Method(checkedProgram, "ShiftLeft", whole, whole, SourceLocation);
         ShiftRight = Method(checkedProgram, "ShiftRight", whole, whole, SourceLocation);
+        PromiseShiftLeft = Method(checkedProgram, "PromiseShiftLeft", whole, whole, text, SourceLocation);
         Assert = Method(checkedProgram, "Assert", truth, text, SourceLocation);
         Present = Method(checkedProgram, "Present", truth, SourceLocation);
         Failed = Method(checkedProgram, "Failed", text, SourceLocation);
@@ -101,6 +102,8 @@ internal sealed class CodeGenLibrary
     public MethodTarget ShiftLeft { get; }
 
     public MethodTarget ShiftRight { get; }
+
+    public MethodTarget PromiseShiftLeft { get; }
 
     public MethodTarget Assert { get; }
 

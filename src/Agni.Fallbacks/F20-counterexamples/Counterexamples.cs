@@ -16,6 +16,8 @@ public static class Counterexamples
 
     public const string DivisionPhrase = "division by zero";
 
+    public const string ShiftPhrase = "shift count out of range";
+
     public const int MostListItems = 1_000;
 
     public const int MostFills = 8;
@@ -134,7 +136,7 @@ internal sealed partial class Replay
         }
 
         if (runMain && !result.Proved
-            && result.Obligation is { Test: null, Kind: ObligationKind.Overflow or ObligationKind.DivisorNotZero }
+            && result.Obligation is { Test: null, Kind: ObligationKind.Overflow or ObligationKind.DivisorNotZero or ObligationKind.ShiftCount }
             && program.FindFunction(result.Obligation.Function) is { Parameters.Count: 0 } alone)
         {
             (Counterexample? stopped, string why) = await FixedAsync(result.Obligation, alone, cancellationToken).ConfigureAwait(false);
@@ -403,6 +405,11 @@ internal sealed partial class Replay
         if (obligation.Kind == ObligationKind.DivisorNotZero)
         {
             return stop.EndsWith(at, StringComparison.Ordinal) && string.Equals(StopReason.Key(stop), Counterexamples.DivisionPhrase, StringComparison.Ordinal);
+        }
+
+        if (obligation.Kind == ObligationKind.ShiftCount)
+        {
+            return stop.EndsWith(at, StringComparison.Ordinal) && string.Equals(StopReason.Key(stop), Counterexamples.ShiftPhrase, StringComparison.Ordinal);
         }
 
         if (obligation.Check is not { } check)

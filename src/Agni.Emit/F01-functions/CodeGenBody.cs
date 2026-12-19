@@ -388,6 +388,10 @@ internal sealed partial class CodeGenBody
             case CoreOperation.BitNot:
                 _method.Emit(ILOpCode.Not);
                 break;
+            case CoreOperation.ShiftLeft when _function.IsPromise && (_function.Name.Contains("$requires$", StringComparison.Ordinal) || _function.Name.Contains("$ensures$", StringComparison.Ordinal)):
+                _method.LoadText(_context.Program.ShownName(_function.Name));
+                CallChecked(library.PromiseShiftLeft, primitive.Span);
+                break;
             case CoreOperation.ShiftLeft:
                 CallChecked(library.ShiftLeft, primitive.Span);
                 break;

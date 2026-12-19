@@ -16,6 +16,7 @@ public enum ObligationKind
     DivisorNotZero,
     ProofStep,
     InnerCheck,
+    ShiftCount,
 }
 
 public sealed record Obligation(
@@ -72,6 +73,20 @@ public static class Limits
     public const string TwoProducts = "it compares two products of values that are both unknown; known limits on both values bound each product on its own, but comparing two products needs non-linear arithmetic, which Agni cannot prove yet";
 
     public const string Bits = "it uses bit operations or shifts, which Agni cannot prove yet";
+
+    public const string BitMask = Bits + "; here a bit mask is not a run of ones (such as 0xFF, 0xF0 or ~0xFF)";
+
+    public const string ShiftAmount = Bits + "; here a shift is by an amount that is not known";
+
+    public const string PromiseShiftCount = "a shift count inside the promise may be outside 0 to 63 when it is checked as the program runs (D-260, D-265)";
+
+    public const string ShiftCount = "that the shift count is always 0 to 63 is not proved, so the shift keeps its run-time check (D-265)";
+
+    public const string NoBitsLost = "a '<<' in the promise may lose bits when it is checked as the program runs (D-352)";
+
+    public const string SolverBudget = "the algebra solver ran out of steps";
+
+    public const string NoSumOfSquares = "no sum-of-squares proof found; a lemma may help";
 
     public const string DecimalsAndText = "it depends on decimals or text, which Agni cannot prove yet";
 
@@ -151,6 +166,10 @@ public static class Limits
             : limit;
     }
 
-    public static bool IsValueLimit(string limit) => limit is NonLinear or TwoProducts or Bits or DecimalsAndText or FunctionValue or Collections or Division
+    public static string SolverUnknowns(int unknowns, int most) =>
+        "too many unknowns for the algebra solver: " + unknowns.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        + " (most " + most.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
+
+    public static bool IsValueLimit(string limit) => limit is NonLinear or TwoProducts or Bits or BitMask or ShiftAmount or DecimalsAndText or FunctionValue or Collections or Division
         or Foreign or TooLarge or SetChanged or ListLookup or Captured;
 }
