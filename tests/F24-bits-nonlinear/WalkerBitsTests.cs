@@ -59,7 +59,7 @@ internal static class WalkerBitsTests
             ("return x >> n", ["(and (<= 0 n_2) (<= n_2 63))"]),
             ("return x << 3", []),
             ("return x >> 63", []),
-            ("return x >> 70", ["(and (<= 0 70) (<= 70 63))"]),
+            ("let k = 60 + 10\n    return x >> k", ["(and (<= 0 70) (<= 70 63))"]),
             ("return (x & 3) + (x | 3) + (x ^ 3) + ~x", []),
         ])
         {
@@ -76,7 +76,7 @@ internal static class WalkerBitsTests
         OverflowVerdict open = Overflows(report, "any").Single();
         Check.True(!open.Proved, "a count with no limits is not proved");
         Check.Contains(Limits.ShiftCount, open.Reason);
-        Check.True(!report.ProvedSafe.Contains(proved.Operation), "the emitter keeps the count check until D-354 is built");
+        Check.True(report.ProvedSafe.Contains(proved.Operation), "a proved count reaches the emitter, which drops its check (D-354)");
     }
 
     [Test]
@@ -131,7 +131,73 @@ internal static class WalkerBitsTests
     }
 
     [Test]
-    private static async Task Promises_proved_before_F24_stay_proved_and_reasons_name_bits(CancellationToken cancellationToken)
+    private static async Task Left_shifts_in_invariants_type_rules_and_large_proof_shifts_read_as_maths(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        foreach ((string source, string function, string promise, string[] parts, bool proved) in (ValueTuple<string, string, string, string[], bool>[])
+        [
+            (
+                "fn f(n: Int) -> Int\n    requires n >= 0 and n <= 10\n{\n    var i = 0\n    while i < n\n        invariant i << 2 <= n * 4\n        decreases n - i\n    {\n        i += 1\n    }\n    return i\n}\n",
+                "f", "invariant i << 2 <= n * 4", ["(<= (* 4 ", "(<= -2305843009213693952 ", "| " + Limits.InvariantNoBitsLost], true
+            ),
+            (
+                "fn f(x: Int) -> Int {\n    var i = 0\n    while i < 3\n        invariant x << 1 == x + x\n        decreases 3 - i\n    {\n        i += 1\n    }\n    return i\n}\n",
+                "f", "invariant x << 1 == x + x", ["(= (* 2 x_", "| " + Limits.InvariantNoBitsLost], false
+            ),
+            (
+                "type Small = Int where value >= 0 and value <= 1000 and value << 2 < 4000\n\nfn g(s: Small) -> Int\n    ensures result * 4 < 4000\n{\n    return s\n}\n",
+                "g", "ensures result * 4 < 4000", ["(< (* 4 s_1) 4000)"], true
+            ),
+            (
+                "lemma big(x: Int)\n    ensures x << 70 == (x << 35) << 35\n{\n}\n",
+                "big", "ensures x << 70 == (x << 35) << 35", ["(= (* 1180591620717411303424 x_1) (* 34359738368 (* 34359738368 x_1)))"], true
+            ),
+            (
+                "lemma huge(x: Int)\n    ensures x << 4000 == x << 4000\n{\n}\n",
+                "huge", "ensures x << 4000 == x << 4000", [], false
+            ),
+        ])
+        {
+            ObligationSet set = Obligations(source);
+            string shown = Shown(set.Obligations.Where(o => o.Function == function))
+                + "\n" + string.Join("\n", set.Obligations.Where(o => o.Function == function).SelectMany(static o => o.Assumptions).Select(static a => a.Text));
+            foreach (string part in parts)
+            {
+                Check.Contains(part, shown);
+            }
+
+            VerificationReport report = Verify(source, cancellationToken);
+            bool isProved = promise.StartsWith("invariant", StringComparison.Ordinal)
+                ? report.Loops.Single(l => l.Function == function && l.Promise.Text == promise).Proved
+                : Promise(report, function, promise).Proved;
+            Check.Equal(proved, isProved, function + ": " + promise);
+        }
+
+        Agni.Diagnostics.Diagnostic[] errors = [.. CoreKit.Checked("type Wide = Int where value << 2 < 100\n", "f24.agni").AllDiagnostics];
+        Check.Equal(Agni.Diagnostics.DiagnosticCodes.RangeRuleMayStop.Code, errors.Single().Code, "an unguarded '<<' in a type rule may lose bits and stop the program");
+        Check.Contains("lose bits in a '<<' and stop the program", errors.Single().Message);
+        Check.Contains("value >= -2305843009213693952 and value <= 2305843009213693951", errors.Single().Message);
+        foreach ((string source, string[] codes) in (ValueTuple<string, string[]>[])
+        [
+            ("fn f(x: Int) -> Int {\n    return x << -1\n}\n", [Agni.Diagnostics.DiagnosticCodes.ShiftCountOutOfRange.Code]),
+            ("test \"t\" {\n    let x = 5 >> (64)\n}\n", [Agni.Diagnostics.DiagnosticCodes.ShiftCountOutOfRange.Code]),
+            ("fn f(x: Int) -> Int {\n    return x >> (60 + 10)\n}\n", [Agni.Diagnostics.DiagnosticCodes.ShiftCountOutOfRange.Code]),
+            ("fn f(x: Int) -> Int {\n    return x << 2 * 40\n}\n", [Agni.Diagnostics.DiagnosticCodes.ShiftCountOutOfRange.Code]),
+            ("fn f(x: Int) -> Int {\n    return x << (0 - 1)\n}\n", [Agni.Diagnostics.DiagnosticCodes.ShiftCountOutOfRange.Code]),
+            ("fn f(x: Int) -> Int {\n    return x >> -(1)\n}\n", [Agni.Diagnostics.DiagnosticCodes.ShiftCountOutOfRange.Code]),
+            ("fn f(x: Int) -> Int {\n    return x >> (1 << 7)\n}\n", [Agni.Diagnostics.DiagnosticCodes.ShiftCountOutOfRange.Code]),
+            ("fn f(x: Int) -> Int {\n    return (x << (60 + 3)) + (x >> (64 - 1))\n}\n", []),
+            ("fn f(x: Int) -> Int {\n    return x >> (9223372036854775807 + 1)\n}\n", []),
+            ("fn f(x: Int) -> Int\n    ensures result >> 70 == 0\n{\n    return x\n}\n", []),
+            ("fn f(x: Int) -> Int {\n    let k = 70\n    return x >> k\n}\n", []),
+        ])
+        {
+            Check.SameItems(codes, CoreKit.Checked(source, "f24.agni").AllDiagnostics.Where(static d => d.Severity == Agni.Diagnostics.Severity.Error).Select(static d => d.Code), source);
+        }
+    }
+
+    [Test]
+    private static async Task Promises_proved_before_F24_stay_proved_and_simple_bit_promises_now_prove(CancellationToken cancellationToken)
     {
         await Task.Yield();
         VerificationReport report = Verify(
@@ -144,12 +210,11 @@ internal static class WalkerBitsTests
         IsProved(report, "keep", "ensures result == x + 1");
         AllOverflowsProved(report, "keep");
         IsProved(report, "same", "ensures result == x & 0xFF");
-        NotSure(report, "low", "ensures result >= 0", "bit operations");
-        NotSure(report, "odd", "ensures result >= 0", Limits.BitMask);
+        IsProved(report, "low", "ensures result >= 0");
+        IsProved(report, "odd", "ensures result >= 0");
         IReadOnlyList<OverflowVerdict> main = Overflows(report, "main");
         Check.Equal(2, main.Count, "two additions in main");
-        Check.Contains(Limits.Bits, main[0].Reason);
-        Check.True(main[1].Proved, "a + 1 with a == 2 fits: " + main[1].Reason);
+        Check.True(main.All(static o => o.Proved), "(5 & a) + ~a and a + 1 with a == 2 fit: " + string.Join("; ", main.Select(static o => o.Reason)));
         EveryProofPassesTheKernel(report);
     }
 
@@ -164,6 +229,7 @@ internal static class WalkerBitsTests
             (Limits.ShiftAmount, "an amount that is not known"),
             (Limits.ShiftCount, "0 to 63"),
             (Limits.NoBitsLost, "'<<' in the promise may lose bits"),
+            (Limits.InvariantNoBitsLost, "'<<' in the invariant may lose bits"),
             (Limits.PromiseShiftCount, "outside 0 to 63"),
             (Limits.SolverBudget, "the algebra solver ran out of steps"),
             (Limits.SolverUnknowns(9, 6), "too many unknowns for the algebra solver: 9 (most 6)"),

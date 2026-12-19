@@ -245,6 +245,13 @@ fn insertion_sort(values: List<Int>) -> List<Int>
 - When the program runs, `same_items` compares counts (time grows with the square of the length).
 - Promise lines are checked one by one. A later `ensures` (or `requires`) line may use an earlier line only when that earlier line is Proved. If it needed an earlier line that is not Proved, Agni first tries it without that line. If it holds on its own, it is Proved; otherwise it reads "not sure: it relies on 'ensures …', which is not proved". Fix the earlier line first.
 - Loops inside `test` blocks get verdicts like loops in functions, listed as `test "name"`.
+- Inside a lemma, a record or choice input already keeps the range rules of its fields (to 4 levels), as a normal function input does; each lemma call must show them.
+- Proof code uses a function's promise only when its own inner checks and those of every function it calls, directly or through others, are Proved. A Result `.unwrap()` blocks this unless its error path is Proved unreachable.
+- Any run Agni makes (a prover case, `main()`, a test) that stops at an unproved loop invariant marks the invariant Broken with the inputs, also in test loops. Broken invariants appear in the summary ("1 loop invariant broken"), trigger the `agni check` hint, fail verify, and `--save` adds a failing test for them.
+- `<<` written in a promise, a loop invariant or a type rule is maths: `x << k` means x × 2^k. When the program runs, it stops if bits would be lost. A type rule must guard the value so no bits can be lost, as in `value >= 0 and value <= 1000 and value << 2 < 4000`.
+- In lemmas and calc, `x << k` with any fixed k ≥ 0 is x × 2^k.
+- A fact about a few whole numbers with small known limits (up to 65,536 combinations in all, at most 3 names) can be proved by trying every value, even without bit operations. Example: `requires x >= 0 and x <= 255` then `ensures x * x % 7 != 3` is Proved.
+- When a promise with `&`, `|`, `^`, `<<` or `>>` is false, verify looks for breaking inputs near the edges of 64 bits (for example x = 4611686018427387904 for `x << 1`) and shows them as Broken after a real run.
 
 ## Range types: `type ... where`
 
@@ -521,6 +528,7 @@ Type facts:
   and `"reading"` (the plain words). Every other field of the sheet is unchanged.
 - On a map `m.contains(k)` reads `m has the key k`; on a list or a set it reads `xs contains y`.
   Only the reading changes, never the promise text the lock compares.
+- The text sheet lists under each type fact "Applies to:" (places such as `f: parameter xs > list item`) and "Calls:" for helper functions a promise or rule uses.
 
 ## The approval lock
 

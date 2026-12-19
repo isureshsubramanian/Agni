@@ -31,6 +31,14 @@ internal static class OwnerDecision331Tests
         + "fn squares(n: Int) -> Int\n    requires n >= 0 and n <= 100\n{\n    var i = 0\n    var t = 0\n    while i < n\n"
         + "        invariant 0 <= i and i <= n\n        invariant t == i * i\n        decreases n - i\n    {\n        t += 2 * i + 1\n        i += 1\n    }\n    return needs_small(t)\n}\n";
 
+    private const string OtherCheck =
+        "fn after(n: Int) -> Int\n    requires n >= 0 and n <= 100\n{\n    var i = 0\n    var t = 0\n    while i < n\n"
+        + "        invariant 0 <= i and i <= n\n        invariant t <= 2\n        decreases n - i\n    {\n        i += 1\n        t += 1\n    }\n    return 100 / (n - 50)\n}\n";
+
+    private const string TestLoopBody =
+        "    var x = 0\n    var i = 0\n    while i < 20\n        invariant 0 <= i and i <= 20\n        invariant x <= 10\n        decreases 20 - i\n    {\n"
+        + "        x += 1\n        i += 1\n    }\n";
+
     private static string Relies(string invariant, string function) => "it relies on '" + invariant + "' in " + function + ", which is not proved";
 
     private static async Task<VerificationReport> ReplayAsLeaningAsync(CoreProgram program, CancellationToken cancellationToken)
@@ -67,12 +75,13 @@ internal static class OwnerDecision331Tests
     [Test]
     private static async Task A_retry_find_whose_run_stops_at_a_false_invariant_shows_the_invariant_broken(CancellationToken cancellationToken)
     {
-        (string Source, string Invariant, string Callee, string Requires, LoopFailure Failure, string Words)[] rows =
+        (string Source, string Invariant, string? Callee, string Requires, LoopFailure Failure, string Words)[] rows =
         [
             (FalseInvariant, "invariant t == 3", "needs_three", "requires x == 3", LoopFailure.Start, "fails at the start when run with "),
             (NotKept, "invariant t == 0", "needs_zero", "requires x == 0", LoopFailure.Kept, "is not kept when run with "),
+            (OtherCheck, "invariant t <= 2", null, string.Empty, LoopFailure.Kept, "is not kept when run with "),
         ];
-        foreach ((string source, string text, string callee, string requires, LoopFailure failure, string words) in rows)
+        foreach ((string source, string text, string? callee, string requires, LoopFailure failure, string words) in rows)
         {
             CoreProgram program = CoreKit.Lower(source, "f21.agni");
             VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: false, cancellationToken).ConfigureAwait(false);
@@ -81,12 +90,41 @@ internal static class OwnerDecision331Tests
             Check.Equal(failure, invariant.Failure, "which part of '" + text + "' fails");
             Check.Equal(words + invariant.Counterexample!.Shown, invariant.Reason, "the loop wording with the inputs");
             Check.Contains("broke its promise " + text, invariant.Counterexample.Stop);
-            PromiseVerdict verdict = Promise(report, callee, requires);
-            Check.True(!verdict.IsBroken && !verdict.Proved, "the run stops at the invariant first, so the call is not reported as broken");
-            Check.Equal(Relies(text, "after"), verdict.Reason, "the promise keeps the relies line");
+            if (callee is not null)
+            {
+                PromiseVerdict verdict = Promise(report, callee, requires);
+                Check.True(!verdict.IsBroken && !verdict.Proved, "the run stops at the invariant first, so the call is not reported as broken");
+                Check.Equal(Relies(text, "after"), verdict.Reason, "the promise keeps the relies line");
+            }
+            else
+            {
+                Check.True(report.Overflows.All(static o => !o.IsBroken), "the run that found the invariant broken stopped before the division, so the division is not Broken");
+            }
+
             long n = long.Parse(invariant.Counterexample.Inputs.Single().Text, System.Globalization.CultureInfo.InvariantCulture);
             CoreRunResult run = await CoreInterpreter.CallAsync(program, "after", [n], TextWriter.Null, null, cancellationToken).ConfigureAwait(false);
             Check.Contains("broke its promise " + text, run.StopMessage ?? string.Empty);
+        }
+    }
+
+    [Test]
+    private static async Task A_test_run_that_stops_at_a_false_invariant_in_a_test_loop_shows_it_broken(CancellationToken cancellationToken)
+    {
+        (string Source, string Why)[] rows =
+        [
+            ("fn need(n: Int) -> Int\n    requires n <= 10\n{\n    return n\n}\n\ntest \"loop in a test\" {\n" + TestLoopBody + "    assert need(x) == x\n}\n",
+                "the test is run to check the call need(x)"),
+            ("test \"loop in a test\" {\n" + TestLoopBody + "    assert x == 20\n}\n", "the test is run because its loop has an unproved invariant"),
+        ];
+        foreach ((string source, string why) in rows)
+        {
+            VerificationReport report = await Counterexamples.VerifyAsync(CoreKit.Lower(source, "f21.agni"), runMain: false, cancellationToken).ConfigureAwait(false);
+            LoopVerdict invariant = Loop(report, "test \"loop in a test\"", "invariant x <= 10");
+            Check.True(invariant.IsBroken && !invariant.Proved, why + ", and it stops at 'invariant x <= 10': " + invariant.Reason);
+            Check.Equal(LoopFailure.Kept, invariant.Failure, "x <= 10 holds at the start and fails after ten rounds");
+            Check.Equal("is not kept when test \"loop in a test\" is run", invariant.Reason, "the loop wording names the test");
+            Check.Equal("loop in a test", invariant.Counterexample!.Test, "the test is the case");
+            Check.Contains("broke its promise invariant x <= 10", invariant.Counterexample.Stop);
         }
     }
 

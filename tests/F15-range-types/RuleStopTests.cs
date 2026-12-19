@@ -90,7 +90,7 @@ internal static class RuleStopTests
     {
         await Task.Yield();
         cancellationToken.ThrowIfCancellationRequested();
-        NoErrors("type Valid = Int where value >= 0 and value <= 63 and value << value == 0\n");
+        NoErrors("type Valid = Int where value >= 0 and value <= 31 and value << value == 0\n");
     }
     [Test]
     private static async Task RightShift(CancellationToken cancellationToken)

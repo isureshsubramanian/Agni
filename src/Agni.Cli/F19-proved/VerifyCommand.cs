@@ -93,8 +93,9 @@ internal static class VerifyCommand
         if (input.Options.ContainsKey("--compiled") || input.Options.ContainsKey("--save"))
         {
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            List<ObligationResult> confirmed = await ConfirmResultsAsync(
-                source, program, [.. report.Results, .. run?.Report.Results ?? []], input.Options.ContainsKey("--save"), cancellationToken).ConfigureAwait(false);
+            (List<ObligationResult> confirmed, List<LoopVerdict> loops) = await ConfirmResultsAsync(
+                source, program, [.. report.Results, .. run?.Report.Results ?? []], report.Loops, input.Options.ContainsKey("--save"), cancellationToken).ConfigureAwait(false);
+            report = report with { Loops = loops };
             int plainCount = report.Results.Count;
             if (run is not null)
             {
@@ -158,12 +159,18 @@ internal static class VerifyCommand
     public static string NotConfirmedNote(string shown) =>
         "this could not be confirmed in compiled code or saved as a test, because a test cannot call " + shown + " by name; the run on the reference interpreter stopped as shown";
 
-    private static async Task<List<ObligationResult>> ConfirmResultsAsync(
-        SingleFileCommands.SourceInput source, CoreProgram program, IReadOnlyList<ObligationResult> found, bool save, CancellationToken cancellationToken)
+    private sealed class Saving(string text, HashSet<string> taken)
     {
-        string text = source.Text.ReplaceLineEndings("\n");
-        string original = text;
-        var taken = new HashSet<string>(program.Tests.Select(static test => test.Name), StringComparer.Ordinal);
+        public string Text { get; set; } = text;
+
+        public HashSet<string> Taken { get; } = taken;
+    }
+
+    private static async Task<(List<ObligationResult> Results, List<LoopVerdict> Loops)> ConfirmResultsAsync(
+        SingleFileCommands.SourceInput source, CoreProgram program, IReadOnlyList<ObligationResult> found, IReadOnlyList<LoopVerdict> loops, bool save, CancellationToken cancellationToken)
+    {
+        string original = source.Text.ReplaceLineEndings("\n");
+        var saving = new Saving(original, new HashSet<string>(program.Tests.Select(static test => test.Name), StringComparer.Ordinal));
         var results = new List<ObligationResult>();
         foreach (ObligationResult result in found)
         {
@@ -185,66 +192,100 @@ internal static class VerifyCommand
                 continue;
             }
 
-            string body = SavedTest.Body(function, [.. broken.Inputs.Select(static value => value.Text)]);
-            string first = broken.Function + " verify failing input";
-            string name = first;
-            for (int n = 2; taken.Contains(name); n++)
-            {
-                name = first + " " + n.ToString(CultureInfo.InvariantCulture);
-            }
-
-            string candidate = SavedTest.Append(text, name, body);
-            using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timer.CancelAfter(TestCommand.DefaultTimeLimit);
-            string? problem;
-            try
-            {
-                problem = await GeneratedTestCommand.RepeatsAsync(source.Path, candidate, name, StopReason.Key(broken.Stop), timer.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                problem = "compiled confirmation timed out";
-            }
-
+            string? problem = await ConfirmCaseAsync(source, function, broken, save, saving, cancellationToken).ConfigureAwait(false);
             results.Add(problem is null ? result : result with
             {
                 Counterexample = null,
                 Reason = "the compiled program did not fail the same way: " + problem,
             });
-            if (save && problem is null && !broken.FixedCall && !text.Contains(" {\n" + body + "}", StringComparison.Ordinal))
-            {
-                text = candidate;
-                taken.Add(name);
-            }
         }
 
-        if (!string.Equals(text, original, StringComparison.Ordinal))
+        var confirmedLoops = new List<LoopVerdict>(loops.Count);
+        foreach (LoopVerdict loop in loops)
+        {
+            if (loop.Counterexample is not { } broken)
+            {
+                confirmedLoops.Add(loop);
+                continue;
+            }
+
+            if (broken.Test is { } test)
+            {
+                string? failed = await RepeatsAsync(source, original, test, broken, cancellationToken).ConfigureAwait(false);
+                confirmedLoops.Add(failed is null ? loop : loop with
+                {
+                    Counterexample = null,
+                    Reason = "the compiled test \"" + test + "\" did not stop the same way when run as 'agni test' runs it, so it is not reported as broken",
+                });
+                continue;
+            }
+
+            if (program.FindFunction(broken.Function) is not { } function || function.Name.StartsWith(LiftedFunctions.Prefix, StringComparison.Ordinal))
+            {
+                confirmedLoops.Add(loop with { Counterexample = broken with { Note = NotConfirmedNote(program.ShownName(broken.Function)) } });
+                continue;
+            }
+
+            string? problem = await ConfirmCaseAsync(source, function, broken, save, saving, cancellationToken).ConfigureAwait(false);
+            confirmedLoops.Add(problem is null ? loop : loop with
+            {
+                Counterexample = null,
+                Reason = "the compiled program did not fail the same way: " + problem,
+            });
+        }
+
+        if (!string.Equals(saving.Text, original, StringComparison.Ordinal))
         {
             string written = GeneratedTestCommand.UsesWindowsLineEndings(source.Text)
-                ? text.ReplaceLineEndings("\r\n")
-                : source.Text.TrimEnd(' ', '\t', '\r', '\n') + text[original.TrimEnd(' ', '\t', '\r', '\n').Length..];
+                ? saving.Text.ReplaceLineEndings("\r\n")
+                : source.Text.TrimEnd(' ', '\t', '\r', '\n') + saving.Text[original.TrimEnd(' ', '\t', '\r', '\n').Length..];
             byte[] mark = source.HasByteOrderMark ? [0xEF, 0xBB, 0xBF] : [];
             await File.WriteAllBytesAsync(source.Path, [.. mark, .. new UTF8Encoding(false).GetBytes(written)], cancellationToken).ConfigureAwait(false);
         }
 
-        return results;
+        return (results, confirmedLoops);
+    }
+
+    private static async Task<string?> ConfirmCaseAsync(
+        SingleFileCommands.SourceInput source, CoreFunction function, Counterexample broken, bool save, Saving saving, CancellationToken cancellationToken)
+    {
+        string body = SavedTest.Body(function, [.. broken.Inputs.Select(static value => value.Text)]);
+        string first = broken.Function + " verify failing input";
+        string name = first;
+        for (int n = 2; saving.Taken.Contains(name); n++)
+        {
+            name = first + " " + n.ToString(CultureInfo.InvariantCulture);
+        }
+
+        string candidate = SavedTest.Append(saving.Text, name, body);
+        string? problem = await RepeatsAsync(source, candidate, name, broken, cancellationToken).ConfigureAwait(false);
+        if (save && problem is null && !broken.FixedCall && !saving.Text.Contains(" {\n" + body + "}", StringComparison.Ordinal))
+        {
+            saving.Text = candidate;
+            saving.Taken.Add(name);
+        }
+
+        return problem;
+    }
+
+    private static async Task<string?> RepeatsAsync(SingleFileCommands.SourceInput source, string text, string test, Counterexample broken, CancellationToken cancellationToken)
+    {
+        using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timer.CancelAfter(TestCommand.DefaultTimeLimit);
+        try
+        {
+            return await GeneratedTestCommand.RepeatsAsync(source.Path, text, test, StopReason.Key(broken.Stop), timer.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return "compiled confirmation timed out";
+        }
     }
 
     private static async Task<ObligationResult> ConfirmTestAsync(
         SingleFileCommands.SourceInput source, string text, ObligationResult result, string test, Counterexample failing, CancellationToken cancellationToken)
     {
-        using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timer.CancelAfter(TestCommand.DefaultTimeLimit);
-        string? problem;
-        try
-        {
-            problem = await GeneratedTestCommand.RepeatsAsync(source.Path, text, test, StopReason.Key(failing.Stop), timer.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            problem = "compiled confirmation timed out";
-        }
-
+        string? problem = await RepeatsAsync(source, text, test, failing, cancellationToken).ConfigureAwait(false);
         return problem is null ? result : result with
         {
             Counterexample = null,
@@ -297,10 +338,20 @@ internal static class VerifyCommand
         int overflowBroken = report.Overflows.Count(static o => o.IsBroken);
         int bounded = report.Promises.Count(static p => p.IsBounded);
         int overflowBounded = report.Overflows.Count(static o => o.IsBounded);
+        int loopBroken = report.Loops.Count(static l => l.IsBroken);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{proved} of {report.Promises.Count} {(report.Promises.Count == 1 ? "promise" : "promises")} proved{BoundedCount(bounded)}{BrokenCount(broken)}; {overflowProved} of {report.Overflows.Count} arithmetic {(report.Overflows.Count == 1 ? "check" : "checks")} proved{BoundedCount(overflowBounded)}{BrokenCount(overflowBroken)}{ProofOutput.Count(report)}.");
+            $"{proved} of {report.Promises.Count} {(report.Promises.Count == 1 ? "promise" : "promises")} proved{BoundedCount(bounded)}{BrokenCount(broken)}; {overflowProved} of {report.Overflows.Count} arithmetic {(report.Overflows.Count == 1 ? "check" : "checks")} proved{BoundedCount(overflowBounded)}{BrokenCount(overflowBroken)}{LoopBrokenCount(loopBroken)}{ProofOutput.Count(report)}.");
     }
+
+    public static bool AnyBroken(VerificationReport report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        return report.Promises.Any(static p => p.IsBroken) || report.Overflows.Any(static o => o.IsBroken) || report.Loops.Any(static l => l.IsBroken);
+    }
+
+    private static string LoopBrokenCount(int broken) =>
+        broken == 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"; {broken} loop {(broken == 1 ? "invariant" : "invariants")} broken");
 
     private static string BoundedCount(int bounded) =>
         bounded == 0 ? string.Empty : ", " + bounded.ToString(CultureInfo.InvariantCulture) + " bounded";

@@ -164,16 +164,32 @@ internal sealed class Elimination
 
     private readonly IReadOnlySet<string> products;
 
+    private readonly bool polynomial;
+
     public Elimination(CertificateWriter writer, IReadOnlySet<string> products)
     {
         this.writer = writer;
         this.products = products;
     }
 
+    public Elimination(CertificateWriter writer, bool polynomial)
+        : this(writer, new HashSet<string>(StringComparer.Ordinal))
+    {
+        this.polynomial = polynomial;
+    }
+
+    private string Rule => polynomial ? "plin" : "lin";
+
     public int? Refute(IEnumerable<(int Step, Formula Fact)> literals)
     {
         List<Constraint> current = Constraints(literals);
-        return Eliminate(current, null) is { } found && found.Find(static c => c.IsContradiction) is { } contradiction ? EmitFalse(contradiction) : null;
+        if (Eliminate(current, null) is { } found && found.Find(static c => c.IsContradiction) is { } contradiction)
+        {
+            return EmitFalse(contradiction);
+        }
+
+        exactFirst = OnlyScaled(current);
+        return exactFirst && Eliminate(current, null) is { } again && again.Find(static c => c.IsContradiction) is { } second ? EmitFalse(second) : null;
     }
 
     public (BigInteger? Low, BigInteger? High) Range(IEnumerable<(int Step, Formula Fact)> literals, Term term)
@@ -222,7 +238,7 @@ internal sealed class Elimination
         var current = new List<Constraint>();
         foreach ((int step, Formula fact) in literals)
         {
-            if (LinearForm.Literal(fact, atoms, products) is not { } literal)
+            if ((polynomial ? PolyForm.Literal(fact, atoms) : LinearForm.Literal(fact, atoms, products)) is not { } literal)
             {
                 continue;
             }
@@ -328,8 +344,41 @@ internal sealed class Elimination
         return [.. order.Select(k => best[k])];
     }
 
-    private static string? Choose(List<Constraint> constraints, string? keep)
+    private bool exactFirst;
+
+    private static bool OnlyScaled(List<Constraint> constraints)
     {
+        var unit = new HashSet<string>(StringComparer.Ordinal);
+        var scaled = new HashSet<string>(StringComparer.Ordinal);
+        foreach ((string atom, BigInteger coefficient) in constraints.SelectMany(static c => c.Form.Coefficients))
+        {
+            (BigInteger.Abs(coefficient).IsOne ? unit : scaled).Add(atom);
+        }
+
+        return scaled.Except(unit).Any();
+    }
+
+    private string? Choose(List<Constraint> constraints, string? keep) =>
+        exactFirst ? Choose(constraints, keep, exact: true) ?? Choose(constraints, keep, exact: false) : Choose(constraints, keep, exact: false);
+
+    private static string? Choose(List<Constraint> constraints, string? keep, bool exact)
+    {
+        var inexact = new HashSet<string>(StringComparer.Ordinal);
+        if (exact)
+        {
+            var above = new HashSet<string>(StringComparer.Ordinal);
+            var below = new HashSet<string>(StringComparer.Ordinal);
+            foreach ((string atom, BigInteger coefficient) in constraints.SelectMany(static c => c.Form.Coefficients))
+            {
+                if (!BigInteger.Abs(coefficient).IsOne)
+                {
+                    (coefficient.Sign > 0 ? above : below).Add(atom);
+                }
+            }
+
+            inexact.UnionWith(above.Intersect(below));
+        }
+
         var positive = new Dictionary<string, long>(StringComparer.Ordinal);
         var negative = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (Constraint constraint in constraints)
@@ -346,7 +395,7 @@ internal sealed class Elimination
         long cost = long.MaxValue;
         foreach (string atom in positive.Keys.Order(StringComparer.Ordinal))
         {
-            if (string.Equals(atom, keep, StringComparison.Ordinal))
+            if (string.Equals(atom, keep, StringComparison.Ordinal) || inexact.Contains(atom))
             {
                 continue;
             }
@@ -425,7 +474,7 @@ internal sealed class Elimination
         if (constraint.Emitted == 0)
         {
             string citations = Citations(constraint.Parts!);
-            constraint.Emitted = writer.Add("lin", citations, AsFormula(constraint.Form));
+            constraint.Emitted = writer.Add(Rule, citations, AsFormula(constraint.Form));
         }
 
         return constraint.Emitted;
@@ -436,7 +485,7 @@ internal sealed class Elimination
         string citations = constraint.Parts is null
             ? CertificateWriter.Ref(constraint.Step) + " " + constraint.Factor.ToString(CultureInfo.InvariantCulture)
             : Citations(constraint.Parts);
-        return writer.Add("lin", citations, Formula.False);
+        return writer.Add(Rule, citations, Formula.False);
     }
 
     private Formula AsFormula(LinearForm form)

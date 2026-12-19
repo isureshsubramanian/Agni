@@ -4,7 +4,12 @@ using Agni.Runtime;
 
 namespace Agni.Fallbacks;
 
-internal sealed record InvariantStop(CoreFunction Function, object[] Values, CounterexampleInput[] Inputs, string Stop);
+internal sealed record InvariantStop(CoreFunction? Function, object[] Values, CounterexampleInput[] Inputs, string Stop)
+{
+    public string? Test { get; init; }
+
+    public string? Called { get; init; }
+}
 
 internal sealed partial class Replay
 {
@@ -14,6 +19,14 @@ internal sealed partial class Replay
 
     public async Task<IReadOnlyList<LoopVerdict>> BreakInvariantsAsync(IReadOnlyList<LoopVerdict> loops, CancellationToken cancellationToken)
     {
+        foreach (LoopVerdict loop in loops)
+        {
+            if (loop.Promise.IsInvariant && !loop.Proved && !loop.IsBroken && TestName(loop.Function) is { } name && program.FindTest(name) is { } test)
+            {
+                _ = await RunTestAsync(test, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
         if (invariantStops.Count == 0)
         {
             return loops;
@@ -25,7 +38,7 @@ internal sealed partial class Replay
             cancellationToken.ThrowIfCancellationRequested();
             LoopVerdict loop = loops[i];
             if (!loop.Promise.IsInvariant || loop.Proved || loop.IsBroken
-                || program.FindFunction(loop.Function) is not { } owner
+                || (TestName(loop.Function) is { } testName ? program.FindTest(testName) : program.FindFunction(loop.Function)) is not { } owner
                 || FindCheck(owner.Body, loop.Promise) is not { } check)
             {
                 continue;
@@ -39,7 +52,9 @@ internal sealed partial class Replay
             }
 
             LoopFailure failure = await WhenAsync(owner, check, found, cancellationToken).ConfigureAwait(false);
-            string with = string.Equals(found.Function.Name, loop.Function, StringComparison.Ordinal)
+            string with = found.Test is { } test ? "when " + LoopVerdicts.TestCaller(test) + " is run"
+                : found.Called is { } called ? "when " + called + " is run"
+                : string.Equals(found.Function!.Name, loop.Function, StringComparison.Ordinal)
                 ? "when run with " + string.Join(", ", found.Inputs.Select(static n => n.Name + " = " + n.Text))
                 : "when " + program.ShownName(found.Function.Name) + " is run with " + string.Join(", ", found.Inputs.Select(static n => n.Name + " = " + n.Text));
             string reason = (failure == LoopFailure.Kept ? "is not kept " : "fails at the start ") + with;
@@ -48,12 +63,17 @@ internal sealed partial class Replay
             {
                 Failure = failure,
                 Reason = reason,
-                Counterexample = new Counterexample(found.Function.Name, found.Inputs, found.Stop),
+                Counterexample = found.Test is { } ran ? new Counterexample(loop.Function, [], found.Stop) { Test = ran }
+                    : found.Called is { } fixedCall ? new Counterexample(found.Function!.Name, [], found.Stop) { FixedCall = true, Called = fixedCall }
+                    : new Counterexample(found.Function!.Name, found.Inputs, found.Stop),
             };
         }
 
         return changed is null ? loops : changed;
     }
+
+    private static string? TestName(string caller) =>
+        caller.StartsWith("test \"", StringComparison.Ordinal) && caller.EndsWith('"') && caller.Length > 7 ? caller[6..^1] : null;
 
     private string StopOf(CoreCheck check, string description) =>
         ProgramStop.Format(StopKind.InvariantBroken, program.Locate(check.Span), PromiseChecks.InvariantDetails(check.Promiser, description)).Trim();
@@ -65,9 +85,12 @@ internal sealed partial class Replay
         CoreProgram copy = program with
         {
             Functions = [.. program.Functions.Select(f => ReferenceEquals(f, owner) ? marked : f)],
+            Tests = [.. program.Tests.Select(t => ReferenceEquals(t, owner) ? marked : t)],
         };
         var limits = new CoreRunLimits { StepBudget = Counterexamples.StepBudget };
-        CoreRunResult run = await CoreInterpreter.CallAsync(copy, found.Function.Name, found.Values, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+        CoreRunResult run = found.Test is { } test
+            ? await CoreInterpreter.RunTestAsync(copy, test, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false)
+            : await CoreInterpreter.CallAsync(copy, found.Function!.Name, found.Values, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
         string stop = (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
         return run.Outcome == CoreRunOutcome.Stopped && string.Equals(stop, StopOf(check, kept.Description), StringComparison.Ordinal)
             ? LoopFailure.Kept

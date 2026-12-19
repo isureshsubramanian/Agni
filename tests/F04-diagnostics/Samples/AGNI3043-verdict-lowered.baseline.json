@@ -15,9 +15,9 @@
       "promises": [
         {
           "kind": "requires",
-          "text": "requires n >= 0 and n <= 1000",
+          "text": "requires n >= 0 and n < 99999",
           "verdict": "Guarded",
-          "reading": "n is from 0 to 1,000"
+          "reading": "n is at least 0 and n is less than 99,999"
         },
         {
           "kind": "ensures",
@@ -26,7 +26,7 @@
           "reading": "the result is at least n"
         }
       ],
-      "reading": "Needs: n is from 0 to 1,000. Guarantees: the result is at least n."
+      "reading": "Needs: n is at least 0 and n is less than 99,999. Guarantees: the result is at least n."
     }
   ],
   "foreign": [],

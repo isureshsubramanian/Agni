@@ -59,12 +59,12 @@ public static class CheckedProgram
         return value >> (int)count;
     }
 
-    public static long PromiseShiftLeft(long value, long count, string function, SourceLocation location)
+    public static long PromiseShiftLeft(long value, long count, string place, SourceLocation location)
     {
         long shifted = ShiftLeft(value, count, location);
         if (LosesBits(value, count))
         {
-            ProgramStop.Stop(StopKind.PromiseBitsLost, location, BitsLostDetails(function));
+            ProgramStop.Stop(StopKind.PromiseBitsLost, location, BitsLostDetails(place));
         }
 
         return shifted;
@@ -72,7 +72,7 @@ public static class CheckedProgram
 
     public static bool LosesBits(long value, long count) => IsShiftCount(count) && (value << (int)count) >> (int)count != value;
 
-    public static string BitsLostDetails(string function) => "a '<<' in the promise of " + function + " lost bits";
+    public static string BitsLostDetails(string place) => "a '<<' in " + place + " lost bits";
 
     public static void Assert(bool condition, string description, SourceLocation location)
     {

@@ -164,6 +164,7 @@ internal static class SamplesKit
         ["AGNI3184"] = (5, 5, "??"),
         ["AGNI3185"] = (4, 5, "?"),
         ["AGNI3186"] = (6, 4, "main"),
+        ["AGNI3240"] = (2, 17, "64"),
         ["AGNI3380"] = (1, 1, ""),
         ["AGNI3381"] = (4, 5, "ensures result >= 0"),
         ["AGNI3382"] = (2, 4, "half"),

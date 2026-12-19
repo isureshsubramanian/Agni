@@ -80,7 +80,11 @@ internal static class TypeFactsTests
     {
         await Task.Yield();
         string text = SheetOutput.Text(CheckedSheet(Types + LineValue + Discount));
-        Check.Contains("\nType facts:\n   Percent is from 0 to 100\n   Item: quantity is from 0 to 1,000,000\n   Item: price is from 0 to 100,000,000\n\nTaken on trust: 0 ", text);
+        Check.Contains("\nType facts:\n   Percent is from 0 to 100\n     Applies to: discount: parameter rate\n   Item: quantity is from 0 to 1,000,000\n   Item: price is from 0 to 100,000,000\n\nTaken on trust: 0 ", text);
+        string helpers = SheetOutput.Text(CheckedSheet("fn positive(n: Int) -> Bool {\n    return n > 0\n}\n\ntype Pos = Int where positive(value)\n\n"
+            + "fn half(n: Pos, more: List<Pos>) -> Int\n    requires positive(n)\n{\n    return n / 2\n}\n"));
+        Check.Contains("       requires positive(n)\n         Calls: positive\n", helpers);
+        Check.Contains("   positive(value)\n     Applies to: half: parameter n; half: parameter more > list item\n     Calls: positive\n", helpers);
         Check.True(!SheetOutput.Text(CheckedSheet(Halving)).Contains("Type facts", StringComparison.Ordinal), "no section when there is nothing to say");
     }
 
@@ -238,7 +242,7 @@ internal static class TypeFactsTests
         await kit.WriteAsync("shop.agni", source, cancellationToken).ConfigureAwait(false);
         ProcessResult sheet = await kit.AgniAsync(cancellationToken, "contracts", "shop.agni").ConfigureAwait(false);
         Check.Equal(0, sheet.ExitCode, "listed");
-        Check.Contains("Type facts:\n   Percent is from 0 to 100\n   Item: quantity is from 0 to 1,000,000\n   Item: price is from 0 to 100,000,000\n", sheet.Output);
+        Check.Contains("Type facts:\n   Percent is from 0 to 100\n     Applies to: discount: parameter rate\n   Item: quantity is from 0 to 1,000,000\n   Item: price is from 0 to 100,000,000\n", sheet.Output);
         ProcessResult json = await kit.AgniAsync(cancellationToken, "contracts", "shop.agni", "--json").ConfigureAwait(false);
         await kit.WriteAsync("shop.baseline.json", json.Output, cancellationToken).ConfigureAwait(false);
         Check.Equal(0, (await kit.AgniAsync(cancellationToken, "check", "shop.agni").ConfigureAwait(false)).ExitCode, "the approved file passes");

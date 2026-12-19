@@ -343,6 +343,14 @@ internal sealed partial class CodeGenBody
             return;
         }
 
+        if (FixedShift(primitive) is { } fixedShift)
+        {
+            WriteExpression(primitive.Arguments[0]);
+            _method.LoadInt32(fixedShift.Count);
+            _method.Emit(fixedShift.Operation);
+            return;
+        }
+
         foreach (CoreExpression argument in primitive.Arguments)
         {
             WriteExpression(argument);
@@ -350,6 +358,11 @@ internal sealed partial class CodeGenBody
 
         if (_context.Program.ProvedSafe.Contains(primitive) && !_context.KeepsChecks(_function.Name) && ProvedOpCode(primitive.Operation) is { } plain)
         {
+            if (plain is ILOpCode.Shl or ILOpCode.Shr)
+            {
+                _method.Emit(ILOpCode.Conv_i4);
+            }
+
             _method.Emit(plain);
             return;
         }
@@ -388,8 +401,8 @@ internal sealed partial class CodeGenBody
             case CoreOperation.BitNot:
                 _method.Emit(ILOpCode.Not);
                 break;
-            case CoreOperation.ShiftLeft when _function.IsPromise && (_function.Name.Contains("$requires$", StringComparison.Ordinal) || _function.Name.Contains("$ensures$", StringComparison.Ordinal)):
-                _method.LoadText(_context.Program.ShownName(_function.Name));
+            case CoreOperation.ShiftLeft when MathsShiftPlaces.Has(_function.Name):
+                _method.LoadText(MathsShiftPlaces.Where(_context.Program, _function.Name));
                 CallChecked(library.PromiseShiftLeft, primitive.Span);
                 break;
             case CoreOperation.ShiftLeft:
@@ -512,6 +525,14 @@ internal sealed partial class CodeGenBody
         _method.Emit(ILOpCode.Ceq);
     }
 
+    private (ILOpCode Operation, int Count)? FixedShift(CorePrimitive primitive) =>
+        primitive.Operation is CoreOperation.ShiftLeft or CoreOperation.ShiftRight
+        && primitive.Arguments is [_, CoreConstant { Value: long count }]
+        && count is >= 0 and <= 63
+        && !(primitive.Operation == CoreOperation.ShiftLeft && MathsShiftPlaces.Has(_function.Name))
+            ? (primitive.Operation == CoreOperation.ShiftLeft ? ILOpCode.Shl : ILOpCode.Shr, (int)count)
+            : null;
+
     private static ILOpCode? ProvedOpCode(CoreOperation operation) => operation switch
     {
         CoreOperation.AddInt => ILOpCode.Add,
@@ -519,6 +540,8 @@ internal sealed partial class CodeGenBody
         CoreOperation.MultiplyInt => ILOpCode.Mul,
         CoreOperation.NegateInt => ILOpCode.Neg,
         CoreOperation.DivideInt => ILOpCode.Div,
+        CoreOperation.ShiftLeft => ILOpCode.Shl,
+        CoreOperation.ShiftRight => ILOpCode.Shr,
         _ => null,
     };
 

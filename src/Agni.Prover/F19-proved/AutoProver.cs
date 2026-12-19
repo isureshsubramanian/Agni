@@ -61,6 +61,7 @@ public static class AutoProver
             }
 
             var refuter = new Refuter(writer, Taken(goal, assumptions));
+            refuter.Target = (start[0].Step, goal);
             int? contradiction = refuter.Refute(new Branch(), start);
             if (contradiction is int found)
             {
@@ -413,6 +414,12 @@ internal sealed partial class Refuter
 
         if (branch.Choices.Count == 0)
         {
+            if (NonLinear(branch) is int proved)
+            {
+                closed = proved;
+                return true;
+            }
+
             if (open.Count < MostOpenCases)
             {
                 open.Add([.. branch.Literals.Select(static l => l.Fact)]);

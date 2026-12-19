@@ -16,12 +16,12 @@ internal static class LoopVerifyCliTests
         using CliKit kit = CliKit.Open("f21-verify");
         await kit.WriteAsync("count.agni", Counting, cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "count.agni").ConfigureAwait(false);
-        Check.Equal(0, result.ExitCode, "a loop promise that is not proved does not fail the command. " + result.Error);
+        Check.Equal(1, result.ExitCode, "the run of the prover's case n = 6 stops at invariant i <= 5, so it is Broken and fails the command (D-376). " + result.Error);
         Check.Contains("Proved    count  invariant 0 <= i and i <= n", result.Output);
-        Check.Contains("not sure  count  invariant i <= 5\n          is not kept: it may be false after one more time round the loop", result.Output);
+        Check.Contains("Broken    count  invariant i <= 5\n          is not kept when run with n = 6\n", result.Output);
         Check.Contains("Proved    count  decreases n - i", result.Output);
         Check.Contains("Proved    count  ensures result == n\n", result.Output);
-        Check.Contains("count.agni: 2 of 2 promises proved;", result.Output);
+        Check.Contains("count.agni: 2 of 2 promises proved; 1 of 1 arithmetic check proved; 1 loop invariant broken.", result.Output);
     }
 
     [Test]
@@ -30,7 +30,7 @@ internal static class LoopVerifyCliTests
         using CliKit kit = CliKit.Open("f21-verify-json");
         await kit.WriteAsync("count.agni", Counting, cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "count.agni", "--json").ConfigureAwait(false);
-        Check.Equal(0, result.ExitCode, "exit code");
+        Check.Equal(1, result.ExitCode, "exit code: invariant i <= 5 is Broken");
         using JsonDocument document = JsonDocument.Parse(result.Output);
         JsonElement loops = document.RootElement.GetProperty("loops");
         Check.Equal(3, loops.GetArrayLength(), "loop promises");
@@ -40,5 +40,32 @@ internal static class LoopVerifyCliTests
         Check.Equal("not-kept", broken.GetProperty("fails").GetString(), "which part failed");
         Check.Equal("decreases", loops[2].GetProperty("kind").GetString(), "kind of the last");
         Check.True(!loops[2].TryGetProperty("fails", out _), "a proved line names no failure");
+    }
+
+    [Test]
+    private static async Task Verify_save_writes_a_test_for_a_broken_invariant_like_other_broken_results(CancellationToken cancellationToken)
+    {
+        const string After =
+            "fn after(n: Int) -> Int\n    requires n >= 0 and n <= 100\n{\n    var i = 0\n    var t = 0\n    while i < n\n"
+            + "        invariant 0 <= i and i <= n\n        invariant t <= 2\n        decreases n - i\n    {\n        i += 1\n        t += 1\n    }\n    return 100 / (n - 50)\n}\n";
+        const string InTest =
+            "test \"loop in a test\" {\n    var x = 0\n    var i = 0\n    while i < 20\n        invariant 0 <= i and i <= 20\n        invariant x <= 10\n        decreases 20 - i\n    {\n"
+            + "        x += 1\n        i += 1\n    }\n    assert x == 20\n}\n";
+        (string File, string Source, string Line, string? Saved)[] rows =
+        [
+            ("after.agni", After, "Broken    after  invariant t <= 2\n          is not kept when run with n = 50\n", "test \"after verify failing input\" {\n    let _ = after(50)\n}\n"),
+            ("intest.agni", InTest, "Broken    test \"loop in a test\"  invariant x <= 10\n          is not kept when test \"loop in a test\" is run\n", null),
+        ];
+        using CliKit kit = CliKit.Open("d376-save-invariant");
+        foreach ((string file, string source, string line, string? saved) in rows)
+        {
+            await kit.WriteAsync(file, source, cancellationToken).ConfigureAwait(false);
+            ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", file, "--save").ConfigureAwait(false);
+            Check.Equal(1, result.ExitCode, "a Broken invariant fails verify. " + result.Error);
+            Check.Contains(line, result.Output);
+            Check.Contains("1 loop invariant broken", result.Output);
+            string after = await File.ReadAllTextAsync(Path.Combine(kit.Folder, file), cancellationToken).ConfigureAwait(false);
+            Check.Equal(source + (saved is null ? string.Empty : "\n" + saved), after, saved is null ? "the test is already in the file, so nothing is added" : "the failing case is saved as a test");
+        }
     }
 }

@@ -13,6 +13,8 @@ public sealed record Candidate(IReadOnlyDictionary<string, BigInteger> Numbers, 
         {
             case TermKind.Number:
                 return term.Value;
+            case TermKind.Apply when KnownBits.IsBitTerm(term) && Evaluate(term.Args[0]) is { } left && Evaluate(term.Args[1]) is { } right:
+                return KnownBits.Bit(term.Head, left, right);
             case TermKind.Name or TermKind.Apply:
                 return Numbers.TryGetValue(term.Text, out BigInteger found) ? found : null;
             default:
@@ -118,6 +120,20 @@ internal sealed class ModelSearch
 
     private readonly Dictionary<string, bool> truths = new(StringComparer.Ordinal);
 
+    private static readonly BigInteger[] BitValues =
+    [
+        BigInteger.MinusOne,
+        BigInteger.One,
+        new(-2),
+        new(2),
+        BigInteger.One << 62,
+        -(BigInteger.One << 62) - 1,
+        new(long.MaxValue),
+        new(long.MinValue),
+    ];
+
+    private readonly bool bits;
+
     private long spent;
 
     private int tries;
@@ -146,6 +162,7 @@ internal sealed class ModelSearch
         }
 
         rest.AddRange(names.Where(n => !this.inputs.Contains(n, StringComparer.Ordinal) && !rest.Contains(n, StringComparer.Ordinal)).Order(StringComparer.Ordinal));
+        bits = atoms.Values.Any(static a => Logic.SubTerms(a).Any(KnownBits.IsBitTerm));
         order = [.. this.inputs, .. rest, .. atoms.Values.Where(static a => a.Kind != TermKind.Name).Select(static a => a.Text).OrderBy(static t => t.Length).ThenBy(static t => t, StringComparer.Ordinal)];
     }
 
@@ -212,8 +229,20 @@ internal sealed class ModelSearch
             }
         }
 
-        foreach (BigInteger candidate in candidates)
+        int plain = candidates.Count;
+        if (bits)
         {
+            candidates.AddRange(BitValues.Where(v => !candidates.Contains(v) && (bounds.Low is not { } low || low <= v) && (bounds.High is not { } high || v <= high)));
+        }
+
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            BigInteger candidate = candidates[i];
+            if (i >= plain && tries >= ModelFinder.MostTries)
+            {
+                break;
+            }
+
             if (++tries > ModelFinder.MostTries)
             {
                 throw new SearchTooLong();
@@ -621,6 +650,8 @@ internal sealed class ModelSearch
                 return term.Value;
             case TermKind.Name:
                 return values.TryGetValue(term.Text, out BigInteger value) ? value : null;
+            case TermKind.Apply when KnownBits.IsBitTerm(term) && Exact(term.Args[0], values) is { } left && Exact(term.Args[1], values) is { } right:
+                return KnownBits.Bit(term.Head, left, right);
             case TermKind.Apply:
                 return values.TryGetValue(term.Text, out BigInteger held) ? held : null;
             default:

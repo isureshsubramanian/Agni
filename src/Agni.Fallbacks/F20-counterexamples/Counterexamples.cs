@@ -286,7 +286,7 @@ internal sealed partial class Replay
             return (new Counterexample(function.Name, inputs, stop), string.Empty);
         }
 
-        if (choice.Relying && run.Outcome == CoreRunOutcome.Stopped)
+        if (run.Outcome == CoreRunOutcome.Stopped)
         {
             invariantStops.Add(new InvariantStop(function, values, inputs, stop));
         }
@@ -308,28 +308,10 @@ internal sealed partial class Replay
             return (null, "its test could not be found to run it");
         }
 
-        if (test.IsAsync)
+        ((CoreRunOutcome Outcome, string Stop) done, string? notRun) = await RunTestAsync(test, cancellationToken).ConfigureAwait(false);
+        if (notRun is not null)
         {
-            return (null, "the test was not run, because running an async test to check it is not built yet");
-        }
-
-        if (reach.ReachesFromTest(test))
-        {
-            return (null, "the test was not run, because it calls .NET, directly or through another function, and such a call may change things outside the program");
-        }
-
-        if (!testRuns.TryGetValue(name, out (CoreRunOutcome Outcome, string Stop) done))
-        {
-            if (++runs > Counterexamples.MostReplays)
-            {
-                return (null, "the test was not run, because the limit of " + Counterexamples.MostReplays + " runs for this file was reached");
-            }
-
-            var limits = new CoreRunLimits { StepBudget = Counterexamples.StepBudget };
-            CoreRunResult run = await CoreInterpreter.RunTestAsync(program, name, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
-            shared.Made++;
-            done = (run.Outcome, (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim());
-            testRuns[name] = done;
+            return (null, notRun);
         }
 
         if (done.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, done.Stop))
@@ -345,6 +327,41 @@ internal sealed partial class Replay
             _ => "its calls nested too deep",
         };
         return (null, "the test was run and " + what + ", so it is not reported as broken");
+    }
+
+    private async Task<((CoreRunOutcome Outcome, string Stop) Done, string? NotRun)> RunTestAsync(CoreFunction test, CancellationToken cancellationToken)
+    {
+        if (test.IsAsync)
+        {
+            return (default, "the test was not run, because running an async test to check it is not built yet");
+        }
+
+        if (reach.ReachesFromTest(test))
+        {
+            return (default, "the test was not run, because it calls .NET, directly or through another function, and such a call may change things outside the program");
+        }
+
+        if (testRuns.TryGetValue(test.Name, out (CoreRunOutcome Outcome, string Stop) done))
+        {
+            return (done, null);
+        }
+
+        if (++runs > Counterexamples.MostReplays)
+        {
+            return (default, "the test was not run, because the limit of " + Counterexamples.MostReplays + " runs for this file was reached");
+        }
+
+        var limits = new CoreRunLimits { StepBudget = Counterexamples.StepBudget };
+        CoreRunResult run = await CoreInterpreter.RunTestAsync(program, test.Name, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+        shared.Made++;
+        done = (run.Outcome, (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim());
+        testRuns[test.Name] = done;
+        if (done.Outcome == CoreRunOutcome.Stopped)
+        {
+            invariantStops.Add(new InvariantStop(null, [], [], done.Stop) { Test = test.Name });
+        }
+
+        return (done, null);
     }
 
     private async Task<(Counterexample? Broken, string Note)> FixedAsync(Obligation obligation, CoreFunction function, CancellationToken cancellationToken)
@@ -377,6 +394,10 @@ internal sealed partial class Replay
             shared.Made++;
             done = (run.Outcome, (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim());
             fixedRuns[function.Name] = done;
+            if (done.Outcome == CoreRunOutcome.Stopped)
+            {
+                invariantStops.Add(new InvariantStop(function, [], [], done.Stop) { Called = called });
+            }
         }
 
         if (done.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, done.Stop))

@@ -39,13 +39,6 @@ internal sealed partial class Walker
             : data.IsChoice ? Formula.Both(when, Formula.Equal(tag, Term.Number(dataCase.Index)))
             : when;
 
-    private Sym LemmaInput(CoreLocal parameter, PathState path)
-    {
-        Sym value = Fresh(parameter.Type, parameter.Name, path, 0);
-        AssumeRange(parameter.RangeType, value, Formula.True, path);
-        return value;
-    }
-
     private void LemmaArguments(CoreCall call, CoreFunction lemma, List<Sym> values, PathState path)
     {
         const string Never = "; a lemma never runs, so each call must show that its inputs keep their rules";

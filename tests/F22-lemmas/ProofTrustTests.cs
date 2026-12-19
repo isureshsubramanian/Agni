@@ -77,6 +77,16 @@ internal static class ProofTrustTests
                 + "lemma pp(n: Int)\n    requires n > 0\n    ensures p(n) == n\n{\n}\n", "pp", "ensures p(n) == n", true),
             ("type Pos = Int where value > 0\n\nfn q(n: Int) -> Pos\n    ensures result == n\n{\n    return n\n}\n\n"
                 + "lemma qq(n: Int)\n    ensures q(n) == n\n{\n}\n", "qq", "ensures q(n) == n", false),
+            ("fn g(n: Int) -> Int\n    requires n > 5\n    ensures result == n\n{\n    assert n > 5\n    return n\n}\n\n"
+                + "fn h(n: Int) -> Int\n    requires n > 5\n    ensures result == n\n{\n    return g(n)\n}\n\n"
+                + "lemma deep(n: Int)\n    requires n > 5\n    ensures h(n) == n\n{\n}\n", "deep", "ensures h(n) == n", true),
+            ("fn g(n: Int) -> Int\n    ensures result == n\n{\n    assert n > 5\n    return n\n}\n\n"
+                + "fn h(n: Int) -> Int\n    ensures result == n\n{\n    return g(n)\n}\n\n"
+                + "lemma deep(n: Int)\n    ensures h(n) == n\n{\n}\n", "deep", "ensures h(n) == n", false),
+            ("fn u(n: Int) -> Int\n    requires n >= 0\n    ensures result == n\n{\n    var r: Result<Int, Text> = Ok(n)\n    if n < 0 {\n        r = Err(\"negative\")\n    }\n    return r.unwrap()\n}\n\n"
+                + "lemma uu(n: Int)\n    requires n >= 0\n    ensures u(n) == n\n{\n}\n", "uu", "ensures u(n) == n", true),
+            ("fn u(n: Int) -> Int\n    ensures result == n\n{\n    var r: Result<Int, Text> = Ok(n)\n    if n < 0 {\n        r = Err(\"negative\")\n    }\n    return r.unwrap()\n}\n\n"
+                + "lemma uu(n: Int)\n    ensures u(n) == n\n{\n}\n", "uu", "ensures u(n) == n", false),
         ];
         foreach ((string source, string lemma, string ensures, bool trusted) in rows)
         {
@@ -94,7 +104,8 @@ internal static class ProofTrustTests
     private static async Task A_lemma_call_checks_byte_inputs_and_the_rules_of_record_fields(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        const string Box = "type Pos = Int where value > 0\n\nrecord Box {\n    p: Pos\n    b: Byte\n}\n\nlemma l(box: Box, c: Byte)\n    ensures c <= 255\n{\n}\n\n";
+        const string Box = "type Pos = Int where value > 0\n\nrecord Box {\n    p: Pos\n    b: Byte\n}\n\nlemma l(box: Box, c: Byte)\n    ensures c <= 255\n{\n}\n\n"
+            + "record Wrap {\n    box: Box\n}\n\nlemma m(w: Wrap)\n    ensures w.box.p > 0 and w.box.b <= 255\n{\n}\n\n";
         (string Source, string Call, bool Proved, string Why)[] rows =
         [
             (Box + "fn t(x: Int, c: Byte, d: Byte) -> Int\n    requires x > 5 and x < 1000\n{\n    l(Box(p: x - 5, b: d), c)\n    return x\n}\n", "lemma call l(", true, string.Empty),
@@ -106,6 +117,7 @@ internal static class ProofTrustTests
             ProofStepVerdict step = Step(report, "t", call);
             Check.Equal(proved, step.Proved, step.Text + ": " + step.Reason);
             Check.Contains(why, step.Reason);
+            IsProved(report, "m", "ensures w.box.p > 0 and w.box.b <= 255");
             Check.True(report.Results.Any(static r => r.Obligation.Limitation is { } l && l.StartsWith("the value given for 'c' may not fit in a Byte", StringComparison.Ordinal) && r.Proved),
                 "the Byte input c is checked at the call and fits");
             Check.True(report.Results.Any(static r => r.Obligation.Limitation is { } l && l.StartsWith("field b of the value given for 'box' may not fit in a Byte", StringComparison.Ordinal) && r.Proved),

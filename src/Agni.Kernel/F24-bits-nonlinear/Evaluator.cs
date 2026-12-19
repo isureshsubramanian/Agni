@@ -43,8 +43,12 @@ internal static class Evaluator
             case Kind.And or Kind.Or or Kind.Implies:
             {
                 bool a = Truth(formula.A, values);
-                bool b = Truth(formula.B, values);
-                return formula.Kind == Kind.And ? a && b : formula.Kind == Kind.Or ? a || b : !a || b;
+                return formula.Kind switch
+                {
+                    Kind.And => a && Truth(formula.B, values),
+                    Kind.Or => a || Truth(formula.B, values),
+                    _ => !a || Truth(formula.B, values),
+                };
             }
 
             case Kind.Eq or Kind.Le or Kind.Lt:

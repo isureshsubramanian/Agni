@@ -159,7 +159,7 @@ internal sealed partial class Walker
             var arguments = new List<Sym>();
             foreach (CoreLocal parameter in function.Parameters)
             {
-                Sym value = function.IsLemma ? LemmaInput(parameter, path) : FreshReal(parameter.Type, parameter.RangeType, parameter.Name, path);
+                Sym value = FreshReal(parameter.Type, parameter.RangeType, parameter.Name, path);
                 path.Locals = path.Locals.SetItem(parameter.Index, value);
                 arguments.Add(value);
             }

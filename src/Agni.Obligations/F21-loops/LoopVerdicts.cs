@@ -163,7 +163,8 @@ public static class LoopVerdicts
 
     private static bool IsOwnCheck(ObligationResult result) =>
         string.Equals(result.Obligation.Limitation, Limits.InvariantArithmetic, StringComparison.Ordinal)
-        || string.Equals(result.Obligation.Limitation, Limits.InvariantLookup, StringComparison.Ordinal);
+        || string.Equals(result.Obligation.Limitation, Limits.InvariantLookup, StringComparison.Ordinal)
+        || string.Equals(result.Obligation.Limitation, Limits.InvariantNoBitsLost, StringComparison.Ordinal);
 
     private static LoopFailure FailureOf(ObligationKind kind) => kind switch
     {

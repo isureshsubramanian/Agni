@@ -1043,6 +1043,14 @@ public static class DiagnosticCodes
         + "without changing what the program does. A proof file may use ordinary files, never the other way round. "
         + "Move the lemma this file needs into it, or remove the 'use' line.");
 
+    public static readonly DiagnosticCodeInfo ShiftCountOutOfRange = new(
+        "AGNI3240",
+        "Shift amount outside 0 to 63",
+        "An Int has 64 bits, so '<<' and '>>' move them by 0 to 63 places. A shift by a written number outside that "
+        + "range would always stop the program when it runs, so it is refused before it runs. Use a number from 0 to "
+        + "63. To clear an Int, write 0; to keep only the sign of x, write 'x >> 63'. Inside a promise or a lemma, "
+        + "'x << k' is maths and k may be larger.");
+
     public static readonly DiagnosticCodeInfo EditTargetNotFound = new(
         "AGNI3380",
         "Nothing to edit by that name",
@@ -1243,6 +1251,7 @@ public static class DiagnosticCodes
         HoleSpelling,
         ProofFileContent,
         DependsOnProofFile,
+        ShiftCountOutOfRange,
         EditTargetNotFound,
         EditTargetAmbiguous,
         EditTextDoesNotFit,

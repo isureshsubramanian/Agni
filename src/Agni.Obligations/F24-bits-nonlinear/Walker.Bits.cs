@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using Agni.Core;
+using Agni.Kernel;
 using Agni.Prover;
 
 namespace Agni.Obligations;
@@ -117,6 +118,10 @@ internal sealed partial class Walker
             result = Term.Multiply(Term.Number(BigInteger.One << k), value);
             bitsGoal = Ranges.Within(value, -(BigInteger.One << (LastCount - k)), (BigInteger.One << (LastCount - k)) - 1);
         }
+        else if (maths && proving && count.IsNumber && count.Value > LastCount && Writable(count.Value) is { } power)
+        {
+            result = Term.Multiply(Term.Number(power), value);
+        }
         else if (maths && proving)
         {
             return ((IntSym)Limited(Limits.ShiftAmount, CoreType.IntType, "shift", path)).Term;
@@ -159,6 +164,17 @@ internal sealed partial class Walker
         return result;
     }
 
+    private static BigInteger? Writable(BigInteger count)
+    {
+        if (count > 4 * ProofKernel.MaxDigits)
+        {
+            return null;
+        }
+
+        BigInteger power = BigInteger.One << (int)count;
+        return power.ToString(System.Globalization.CultureInfo.InvariantCulture).Length <= ProofKernel.MaxDigits ? power : null;
+    }
+
     private static bool Fits(BigInteger value) => value >= long.MinValue && value <= long.MaxValue;
 
     private void ShiftSite(Formula countGoal, Formula? bitsGoal, PathState path)
@@ -169,7 +185,7 @@ internal sealed partial class Walker
         }
 
         Formula goal = Formula.Both(countGoal, bitsGoal ?? Formula.True);
-        string limit = bitsGoal is not null ? Limits.NoBitsLost : site.Check is null ? Limits.InvariantArithmetic : Limits.PromiseShiftCount;
+        string limit = bitsGoal is null ? site.Check is null ? Limits.InvariantArithmetic : Limits.PromiseShiftCount : site.Check is null ? Limits.InvariantNoBitsLost : Limits.NoBitsLost;
         Found.Add(new Obligation(function.Name, site.Kind, site.Helper, null, site.Span, goal, path.Facts, limit)
         {
             Check = site.Check,
@@ -198,7 +214,7 @@ internal sealed partial class Walker
         var found = new HashSet<CoreExpression>(ReferenceEqualityComparer.Instance);
         foreach (CoreFunction function in program.Functions.Concat(program.Lemmas).Concat(program.Tests))
         {
-            IEnumerable<CoreExpression> maths = function.IsLemma || IsPromiseLine(function.Name)
+            IEnumerable<CoreExpression> maths = function.IsLemma || MathsShiftPlaces.Has(function.Name)
                 ? CoreWalk.Expressions(function.Body)
                 : CoreWalk.Statements(function.Body).OfType<CoreProof>().SelectMany(static p => CoreWalk.Expressions([p]));
             found.UnionWith(maths.Where(static e => e is CorePrimitive { Operation: CoreOperation.ShiftLeft }));
@@ -206,7 +222,4 @@ internal sealed partial class Walker
 
         return found;
     }
-
-    private static bool IsPromiseLine(string name) =>
-        name.Contains("$requires$", StringComparison.Ordinal) || name.Contains("$ensures$", StringComparison.Ordinal);
 }

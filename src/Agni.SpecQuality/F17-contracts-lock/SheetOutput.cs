@@ -34,6 +34,8 @@ public static class SheetOutput
                 {
                     text.Append("         Broken: fails when run as ").Append(broken).Append('\n');
                 }
+
+                Calls(text, "         ", promise.Helpers);
             }
 
             text.Append("   Reading. ").Append(function.Reading).Append('\n');
@@ -53,6 +55,12 @@ public static class SheetOutput
             foreach (SheetTypeFact fact in sheet.TypeFacts)
             {
                 text.Append("   ").Append(fact.Reading).Append('\n');
+                if (fact.Uses.Count > 0)
+                {
+                    text.Append("     Applies to: ").Append(string.Join("; ", fact.Uses)).Append('\n');
+                }
+
+                Calls(text, "     ", fact.Helpers);
             }
         }
 
@@ -61,6 +69,14 @@ public static class SheetOutput
             ? "(one for each .NET binding)."
             : "(one for each .NET binding, proof hole and accepted lower verdict).");
         return text.ToString();
+    }
+
+    private static void Calls(StringBuilder text, string indent, IReadOnlyList<SheetHelper> helpers)
+    {
+        if (helpers.Count > 0)
+        {
+            text.Append(indent).Append("Calls: ").Append(string.Join(", ", helpers.Select(static h => h.Name))).Append('\n');
+        }
     }
 
     private static string Count(int count, string noun) =>

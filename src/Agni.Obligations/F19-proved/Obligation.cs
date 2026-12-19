@@ -84,6 +84,8 @@ public static class Limits
 
     public const string NoBitsLost = "a '<<' in the promise may lose bits when it is checked as the program runs (D-352)";
 
+    public const string InvariantNoBitsLost = "a '<<' in the invariant may lose bits when it is checked as the program runs (D-385)";
+
     public const string SolverBudget = "the algebra solver ran out of steps";
 
     public const string NoSumOfSquares = "no sum-of-squares proof found; a lemma may help";

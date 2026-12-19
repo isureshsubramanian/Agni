@@ -28,13 +28,15 @@ internal static class ProofCalls
         while (work.Count > 0)
         {
             string name = work.Pop();
-            if ((CoreWalk.IsPromiseHelper(name) || CoreDataNames.IsHelper(name)) && program.FindFunction(name) is { } helper)
+            if (program.FindFunction(name) is { } function)
             {
-                foreach (CoreCall call in CoreWalk.Expressions(helper.Body).OfType<CoreCall>())
+                IEnumerable<string> next = CoreWalk.Expressions(function.Body).OfType<CoreCall>().Select(static c => c.Function)
+                    .Concat(function.Promises.Select(static p => p.Helper));
+                foreach (string callee in next)
                 {
-                    if (called.Add(call.Function))
+                    if (called.Add(callee))
                     {
-                        work.Push(call.Function);
+                        work.Push(callee);
                     }
                 }
             }

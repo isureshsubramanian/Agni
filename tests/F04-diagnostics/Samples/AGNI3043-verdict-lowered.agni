@@ -1,6 +1,6 @@
 // Squares a small number.
 fn square(n: Int) -> Int
-    requires n >= 0 and n <= 1000
+    requires n >= 0 and n < 99999
     ensures result >= n
 {
     return n * n

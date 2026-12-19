@@ -32,7 +32,7 @@ internal sealed partial class FileChecker
             if (function.Declaration is not { } declaration) return $"{function.Name} has no body that can be checked";
             string? arithmetic = null;
             int arithmeticOffset = int.MaxValue;
-            CheckRuleStops(declaration, range, [], (operation, guard) =>
+            CheckRuleStops(declaration, range, [], (operation, guard, _) =>
             {
                 if (operation.Span.Start < arithmeticOffset)
                 {

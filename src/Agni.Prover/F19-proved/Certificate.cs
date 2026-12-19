@@ -41,6 +41,22 @@ internal sealed class CertificateWriter
 
     public CancellationToken CancellationToken { get; }
 
+    public CertificateWriter Fork(long allowance)
+    {
+        var fork = new CertificateWriter(stepBudget, work + allowance, CancellationToken) { work = work };
+        fork.lines.Clear();
+        fork.lines.AddRange(lines);
+        return fork;
+    }
+
+    public void Adopt(CertificateWriter fork)
+    {
+        ArgumentNullException.ThrowIfNull(fork);
+        lines.Clear();
+        lines.AddRange(fork.lines);
+        work = fork.work;
+    }
+
     public int Steps => lines.Count - 1;
 
     public long Work => work;

@@ -6,7 +6,7 @@ namespace Agni.Semantics;
 
 internal sealed partial class FileChecker
 {
-    private void CheckRuleStops(SyntaxNode node, RangeTypeSymbol range, List<SyntaxNode> guards, Action<SyntaxToken, string> stopped)
+    private void CheckRuleStops(SyntaxNode node, RangeTypeSymbol range, List<SyntaxNode> guards, Action<SyntaxToken, string, bool> stopped, bool maths = false)
     {
         node = TreeReader.Unwrap(node);
         if (RuleEvaluator.WrittenValue(node) is long)
@@ -17,14 +17,14 @@ internal sealed partial class FileChecker
         if (node.Kind == SyntaxKind.BinaryExpression)
         {
             var binary = new BinarySyntax(node);
-            CheckRuleStops(binary.Left, range, guards, stopped);
+            CheckRuleStops(binary.Left, range, guards, stopped, maths);
             List<SyntaxNode> rightGuards = [.. guards];
             if (binary.Operator.Kind == TokenKind.AndKeyword)
             {
                 AddRuleGuards(binary.Left, rightGuards);
             }
 
-            CheckRuleStops(binary.Right, range, rightGuards, stopped);
+            CheckRuleStops(binary.Right, range, rightGuards, stopped, maths);
             if (!_types.TryGetValue(node, out AgniType? type) || (type != AgniType.IntType && type != AgniType.Byte))
             {
                 return;
@@ -45,6 +45,12 @@ internal sealed partial class FileChecker
                     && (a.Low > long.MinValue || b.Low > -1 || b.High < -1 || RuleExcludes(binary.Left, long.MinValue, guards) || RuleExcludes(binary.Right, -1, guards)),
                 _ => true,
             };
+            if (safe && maths && binary.Operator.Kind == TokenKind.LessLess && LosesBits(a, b.High) is { } limit)
+            {
+                string left = Formatter.OneLine(_tree, binary.Left);
+                stopped(binary.Operator, $"{left} >= {-limit} and {left} <= {limit - 1}", true);
+            }
+
             if (!safe)
             {
                 string guard = binary.Operator.Kind is TokenKind.Slash or TokenKind.Percent
@@ -52,17 +58,17 @@ internal sealed partial class FileChecker
                     : binary.Operator.Kind is TokenKind.LessLess or TokenKind.GreaterGreater
                         ? $"{Formatter.OneLine(_tree, binary.Right)} >= 0 and {Formatter.OneLine(_tree, binary.Right)} <= 63"
                         : "value >= 0 and value <= 1";
-                stopped(binary.Operator, guard);
+                stopped(binary.Operator, guard, false);
             }
         }
         else if (node.Kind == SyntaxKind.UnaryExpression)
         {
             var unary = new UnarySyntax(node);
-            CheckRuleStops(unary.Operand, range, guards, stopped);
+            CheckRuleStops(unary.Operand, range, guards, stopped, maths);
             if (unary.Operator.Kind == TokenKind.Minus && _types.TryGetValue(node, out AgniType? type) && type == AgniType.IntType
                 && RuleBounds(unary.Operand, guards).Low == long.MinValue && !RuleExcludes(unary.Operand, long.MinValue, guards))
             {
-                stopped(unary.Operator, "value != -9223372036854775808");
+                stopped(unary.Operator, "value != -9223372036854775808", false);
             }
         }
         else if (node.Kind == SyntaxKind.IfExpression)
@@ -70,19 +76,19 @@ internal sealed partial class FileChecker
             var conditional = new IfSyntax(node);
             foreach (var (condition, body) in conditional.Branches)
             {
-                CheckRuleStops(condition, range, guards, stopped);
+                CheckRuleStops(condition, range, guards, stopped, maths);
                 List<SyntaxNode> branchGuards = [.. guards];
                 AddRuleGuards(condition, branchGuards);
-                CheckRuleStops(body, range, branchGuards, stopped);
+                CheckRuleStops(body, range, branchGuards, stopped, maths);
             }
 
-            if (conditional.ElseBody is { } otherwise) CheckRuleStops(otherwise, range, guards, stopped);
+            if (conditional.ElseBody is { } otherwise) CheckRuleStops(otherwise, range, guards, stopped, maths);
         }
         else
         {
             foreach (SyntaxNode child in node.ChildNodes())
             {
-                CheckRuleStops(child, range, guards, stopped);
+                CheckRuleStops(child, range, guards, stopped, maths);
             }
         }
     }
@@ -90,8 +96,8 @@ internal sealed partial class FileChecker
     private void CheckRuleStopsOnce(RangeTypeSymbol range)
     {
         var stops = new List<(TextSpan Span, string Reason, string? Instead, string? Guard)>();
-        CheckRuleStops(range.Rule, range, [], (operation, guard) =>
-            stops.Add((operation.Span, operation.Kind is TokenKind.LessLess or TokenKind.GreaterGreater ? "use a shift count outside 0 to 63 and stop the program" : "overflow or divide by zero and stop the program", null, guard)));
+        CheckRuleStops(range.Rule, range, [], (operation, guard, bitsLost) =>
+            stops.Add((operation.Span, bitsLost ? "lose bits in a '<<' and stop the program" : operation.Kind is TokenKind.LessLess or TokenKind.GreaterGreater ? "use a shift count outside 0 to 63 and stop the program" : "overflow or divide by zero and stop the program", null, guard)), maths: true);
         foreach (SyntaxNode node in range.Rule.DescendantNodesAndSelf())
         {
             (string Reason, string Instead)? found = node.Kind switch
@@ -131,6 +137,12 @@ internal sealed partial class FileChecker
             ? [new SuggestedFix("Add a guard before the rule", [new TextEdit(Location(range.Rule.Span), $"{guardText} and ({range.RuleText})")], isMachineSafe: false)]
             : null;
         Report(DiagnosticCodes.RangeRuleMayStop, stops[0].Span, message, fixes: fixes);
+    }
+
+    private static BigInteger? LosesBits((BigInteger Low, BigInteger High) value, BigInteger count)
+    {
+        BigInteger limit = BigInteger.One << (63 - (int)count);
+        return value.Low < -limit || value.High > limit - 1 ? limit : null;
     }
 
     private static void AddRuleGuards(SyntaxNode node, List<SyntaxNode> guards)

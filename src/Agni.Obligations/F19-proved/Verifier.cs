@@ -61,7 +61,8 @@ public sealed record VerificationReport(
             foreach (OverflowVerdict overflow in Overflows)
             {
                 if (overflow.Proved && overflow.Operation.Operation is CoreOperation.AddInt or CoreOperation.SubtractInt
-                    or CoreOperation.MultiplyInt or CoreOperation.NegateInt or CoreOperation.DivideInt)
+                    or CoreOperation.MultiplyInt or CoreOperation.NegateInt or CoreOperation.DivideInt
+                    or CoreOperation.ShiftLeft or CoreOperation.ShiftRight)
                 {
                     safe.Add(overflow.Operation);
                 }

@@ -208,13 +208,21 @@ internal static class SingleFileCommands
     private static async Task<(string Counts, bool Broken)?> ProofCountsAsync(CheckedFile checkedFile, CancellationToken cancellationToken)
     {
         CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
-        if (!program.Functions.Concat(program.Lemmas).Any(static f => f.Promises.Count > 0))
+        if (!program.Functions.Concat(program.Lemmas).Any(static f => f.Promises.Count > 0)
+            && !program.Functions.Any(static f => f.Name.Contains("$invariant$", StringComparison.Ordinal)))
         {
             return null;
         }
 
         VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: false, cancellationToken).ConfigureAwait(false);
-        return (VerifyCommand.Counts(report), report.Promises.Any(static p => p.IsBroken) || report.Overflows.Any(static o => o.IsBroken));
+        string counts = VerifyCommand.Counts(report);
+        const string NoPromises = "0 of 0 promises proved; ";
+        if (report.Promises.Count == 0 && counts.StartsWith(NoPromises, StringComparison.Ordinal))
+        {
+            counts = counts[NoPromises.Length..];
+        }
+
+        return (counts, VerifyCommand.AnyBroken(report));
     }
 
     private static async Task<int> BuildAsync(SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)

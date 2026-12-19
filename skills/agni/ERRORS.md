@@ -178,3 +178,5 @@ Agni does not have these at all. Use the right column.
 | `/* ... */` comments | `//` on each line |
 | `camelCase` or `PascalCase` function names | `snake_case` |
 
+- In code, a shift by a fixed amount outside 0 to 63 (`x >> 64`, `x << -1`, `x >> (60 + 10)`) is error AGNI3240. A shift by a fixed amount from 0 to 63 has no run-time check.
+- `agni check` also counts loop invariants in files without requires or ensures.

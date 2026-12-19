@@ -147,14 +147,14 @@ internal static class RuleCallTests
     {
         await Task.Yield();
         cancellationToken.ThrowIfCancellationRequested();
-        OnlyError("fn helper(n: Int) -> Bool { return n << -1 == 0 }\ntype Valid = Int where helper(value)\n", DiagnosticCodes.RangeRuleCallMayStop);
+        OnlyError("fn helper(n: Int) -> Bool {\n    let k = 0 - 1\n    return n << k == 0\n}\ntype Valid = Int where helper(value)\n", DiagnosticCodes.RangeRuleCallMayStop);
     }
     [Test]
     private static async Task TooLargeShift(CancellationToken cancellationToken)
     {
         await Task.Yield();
         cancellationToken.ThrowIfCancellationRequested();
-        OnlyError("fn helper(n: Int) -> Bool { return n >> 64 == 0 }\ntype Valid = Int where helper(value)\n", DiagnosticCodes.RangeRuleCallMayStop);
+        OnlyError("fn helper(n: Int) -> Bool {\n    let k = 60 + 4\n    return n >> k == 0\n}\ntype Valid = Int where helper(value)\n", DiagnosticCodes.RangeRuleCallMayStop);
     }
     [Test]
     private static async Task LateShiftGuard(CancellationToken cancellationToken)

@@ -375,6 +375,57 @@ public static class ProofSteps
 
         private string? ComputeTrusted(string name)
         {
+            if (OwnTrust(name) is { } own)
+            {
+                return own;
+            }
+
+            foreach (string inner in Reached(name))
+            {
+                if (OwnTrust(inner) is { } why)
+                {
+                    return "it calls " + program.ShownName(inner) + ", and proof code trusts a function only when the functions it calls are trusted too: " + why;
+                }
+            }
+
+            return null;
+        }
+
+        private List<string> Reached(string name)
+        {
+            var reached = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal) { name };
+            var work = new Stack<string>();
+            work.Push(name);
+            while (work.Count > 0)
+            {
+                if (facts.Find(work.Pop()) is not { } function)
+                {
+                    continue;
+                }
+
+                IEnumerable<string> called = CoreWalk.Expressions(function.Body).OfType<CoreCall>().Select(static c => c.Function)
+                    .Concat(function.Promises.Select(static p => p.Helper));
+                foreach (string next in called)
+                {
+                    if (!seen.Add(next) || facts.Find(next) is not { IsLemma: false } found)
+                    {
+                        continue;
+                    }
+
+                    work.Push(next);
+                    if (!CoreWalk.IsPromiseHelper(found.Name) && !CoreDataNames.IsHelper(found.Name))
+                    {
+                        reached.Add(found.Name);
+                    }
+                }
+            }
+
+            return reached;
+        }
+
+        private string? OwnTrust(string name)
+        {
             if (facts.Find(name) is not { } callee)
             {
                 return "it was not found";

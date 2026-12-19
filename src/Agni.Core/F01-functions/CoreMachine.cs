@@ -363,16 +363,14 @@ internal sealed partial class CoreMachine
             ? rounded
             : throw Stop(StopKind.DecimalDoesNotFit, at, CheckedProgram.RoundDetails(value));
 
-    private string? PromiseOwner(CoreFunction function) =>
-        function.IsPromise && (function.Name.Contains("$requires$", StringComparison.Ordinal) || function.Name.Contains("$ensures$", StringComparison.Ordinal))
-            ? _program.ShownName(function.Name)
-            : null;
+    private static string? PromiseOwner(CoreFunction function) =>
+        MathsShiftPlaces.Has(function.Name) ? function.Name : null;
 
     private long PromiseShift(long value, long count, string owner, TextSpan at)
     {
         long shifted = Shift(value, "<<", count, at);
         return CheckedProgram.LosesBits(value, count)
-            ? throw Stop(StopKind.PromiseBitsLost, at, CheckedProgram.BitsLostDetails(owner))
+            ? throw Stop(StopKind.PromiseBitsLost, at, CheckedProgram.BitsLostDetails(MathsShiftPlaces.Where(_program, owner)))
             : shifted;
     }
 
