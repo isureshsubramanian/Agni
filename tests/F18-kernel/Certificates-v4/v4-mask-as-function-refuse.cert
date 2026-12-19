@@ -1,0 +1,5 @@
+agni-certificate 1
+1 hyp 1 : p
+2 refl : (= (mask x) (mask x))
+3 goal : (not p)
+4 contra #1 #3 : false

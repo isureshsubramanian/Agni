@@ -1,0 +1,4 @@
+verdict: accepted
+step: 3
+goal: (= (bor (shl 255 8) 255) 65535)
+pending: eval

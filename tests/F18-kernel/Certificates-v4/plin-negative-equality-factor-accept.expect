@@ -1,0 +1,5 @@
+verdict: accepted
+step: 3
+goal: (<= (* x x) y)
+assumption: (= y (* x x))
+pending: plin

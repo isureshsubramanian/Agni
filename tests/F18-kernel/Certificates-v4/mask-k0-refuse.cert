@@ -1,0 +1,4 @@
+agni-certificate 1
+1 goal : (not (and (= x (+ (* 1 (shr x 0)) (band x 0))) (and (<= 0 (band x 0)) (and (<= (band x 0) 0) (= (band x -1) (- x (band x 0)))))))
+2 mask x 0 : (and (= x (+ (* 1 (shr x 0)) (band x 0))) (and (<= 0 (band x 0)) (and (<= (band x 0) 0) (= (band x -1) (- x (band x 0))))))
+3 contra #2 #1 : false

@@ -1,0 +1,4 @@
+agni-certificate 1
+1 goal : (not (= (% -7 2) -1))
+2 eval (% -7 2) : (= (% -7 2) -1)
+3 contra #2 #1 : false

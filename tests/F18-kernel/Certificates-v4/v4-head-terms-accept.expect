@@ -1,0 +1,4 @@
+verdict: accepted
+step: 3
+goal: (<= (band x 255) 255)
+assumption: (<= (band x 255) 255)

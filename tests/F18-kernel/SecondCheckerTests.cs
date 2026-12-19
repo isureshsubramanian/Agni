@@ -66,7 +66,7 @@ internal static class SecondCheckerTests
             {
                 foreach (string certificate in RandomCertificates.Mutants(problem.Certificate, seed, RandomCertificateTests.LargeMutantCount).Prepend(problem.Certificate))
                 {
-                    var test = new CertificateCase($"{pair.Family} seed {seed}", problem.Goal, problem.Assumptions, certificate, ProofKernel.DefaultStepBudget, false, 0);
+                    var test = new CertificateCase($"{pair.Family} seed {seed}", problem.Goal, problem.Assumptions, certificate, ProofKernel.DefaultStepBudget, false, 0, []);
                     KernelResult kernel = CertificateCases.Run(test);
                     (bool accepted, int step) = second(test);
                     Check.True(

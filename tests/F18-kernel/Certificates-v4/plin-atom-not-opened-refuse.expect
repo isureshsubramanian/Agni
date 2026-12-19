@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (<= (f (* x y)) (* x y))
+pending: plin

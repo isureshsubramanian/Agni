@@ -1,0 +1,4 @@
+verdict: accepted
+step: 3
+goal: (= (band b 9223372036854775806) (- (band b 9223372036854775807) (band b 1)))
+pending: field

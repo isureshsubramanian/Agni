@@ -1,0 +1,4 @@
+verdict: refused
+step: 7
+goal: (= (* (+ x 1) (+ x 1)) (+ (* x x) (* 2 x)))
+pending: plin

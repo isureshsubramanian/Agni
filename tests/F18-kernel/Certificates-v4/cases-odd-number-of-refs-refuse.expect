@@ -1,0 +1,8 @@
+verdict: refused
+step: 5
+goal: (<= 0 h)
+assumption: (<= 0 h)
+assumption: (<= h 255)
+assumption: (<= 0 l)
+assumption: (<= l 255)
+pending: cases

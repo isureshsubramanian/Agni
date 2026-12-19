@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (and (= (+ x y) (+ (bxor x y) (* 2 (band x y)))) (and (= (bor x y) (+ (bxor x y) (band x y))) (and (implies (<= 0 x) (and (<= 0 (band x y)) (<= (band x y) x))) (and (implies (<= 0 y) (and (<= 0 (band x y)) (<= (band x y) y))) (and (implies (and (<= 0 x) (<= 0 y)) (<= 0 (bxor x y))) (and (implies (and (< x 0) (< y 0)) (< (band x y) 0)) (and (implies (and (<= 0 x) (and (< x 256) (and (<= 0 y) (< y 256)))) (and (< (bor x y) 256) (< (bxor x y) 256))) (implies (and (= (band x 256) 0) (and (<= 0 y) (<= y 256))) (= (band x y) 0)))))))))
+pending: bits

@@ -1,0 +1,5 @@
+verdict: accepted
+step: 4
+goal: (and (= t (+ (* 2 (/ t 2)) (% t 2))) (and (implies (<= 0 t) (<= 0 (% t 2))) (and (implies (<= t 0) (<= (% t 2) 0)) (and (implies (< 0 2) (and (< (% t 2) 2) (< (- 0 2) (% t 2)))) (implies (< 2 0) (and (< 2 (% t 2)) (< (% t 2) (- 0 2))))))))
+assumption: (not (= 2 0))
+pending: divt

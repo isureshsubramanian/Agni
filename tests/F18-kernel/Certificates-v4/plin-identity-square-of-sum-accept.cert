@@ -1,0 +1,8 @@
+agni-certificate 1
+1 goal : (not (= (* (+ a b) (+ a b)) (+ (+ (* a a) (* 2 (* a b))) (* b b))))
+2 neq #1 : (or (< (* (+ a b) (+ a b)) (+ (+ (* a a) (* 2 (* a b))) (* b b))) (< (+ (+ (* a a) (* 2 (* a b))) (* b b)) (* (+ a b) (+ a b))))
+3 assume : (< (* (+ a b) (+ a b)) (+ (+ (* a a) (* 2 (* a b))) (* b b)))
+4 plin #3 1 : false
+5 close #3 #4 : (not (< (* (+ a b) (+ a b)) (+ (+ (* a a) (* 2 (* a b))) (* b b))))
+6 or-elim #2 #5 : (< (+ (+ (* a a) (* 2 (* a b))) (* b b)) (* (+ a b) (+ a b)))
+7 plin #6 1 : false

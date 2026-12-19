@@ -12,13 +12,16 @@ internal sealed record CertificateCase(
     string Certificate,
     int Budget,
     bool Accepted,
-    int Step);
+    int Step,
+    IReadOnlyList<string> Pending);
 
 internal static class CertificateCases
 {
     public static string Folder => Path.Combine(Repo.Root, "tests", "F18-kernel", "Certificates");
 
     public static string Version3Folder => Path.Combine(Repo.Root, "tests", "F18-kernel", "Certificates-v3");
+
+    public static string Version4Folder => Path.Combine(Repo.Root, "tests", "F18-kernel", "Certificates-v4");
 
     public static KernelResult Run(CertificateCase test) =>
         ProofKernel.Check(test.Goal, test.Assumptions, test.Certificate, test.Budget);
@@ -34,10 +37,44 @@ internal static class CertificateCases
 
     public static void Expect(CertificateCase test, KernelResult result)
     {
+        int waiting = WaitingStep(test);
+        if (waiting > 0 && (test.Accepted || test.Step >= waiting))
+        {
+            Check.True(
+                !result.IsAccepted && result.Step == waiting && result.Reason.Contains("is not a rule of the kernel", StringComparison.Ordinal),
+                $"{test.Name}: waits for a rule not yet built, so it should be refused at step {waiting} as an unknown rule, but the kernel said {result.Verdict} at step {result.Step}: {result.Reason}");
+            return;
+        }
+
         string verdict = test.Accepted ? "accepted" : "refused";
         Check.True(
             result.IsAccepted == test.Accepted && result.Step == test.Step,
             $"{test.Name}: expected {verdict} at step {test.Step} but the kernel said {result.Verdict} at step {result.Step}: {result.Reason}");
+    }
+
+    public static bool Unbuilt(string rule) =>
+        ProofKernel.Check("p", [], ProofKernel.Header + "\n1 " + rule + " : false\n").Reason.Contains($"'{rule}' is not a rule of the kernel", StringComparison.Ordinal);
+
+    public static int WaitingStep(CertificateCase test)
+    {
+        string[] unbuilt = [.. test.Pending.Where(Unbuilt)];
+        if (unbuilt.Length == 0)
+        {
+            return 0;
+        }
+
+        string[] lines = test.Certificate.Split('\n');
+        for (int i = 1; i < lines.Length; i++)
+        {
+            string[] words = lines[i].Split(' ');
+            if (words.Length > 1 && unbuilt.Contains(words[1], StringComparer.Ordinal))
+            {
+                return i;
+            }
+        }
+
+        Check.Fail($"{test.Name}: pending rules {string.Join(' ', unbuilt)} are not used by any step");
+        return 0;
     }
 
     public static Task<IReadOnlyList<CertificateCase>> LoadAllAsync(CancellationToken cancellationToken) =>
@@ -66,6 +103,7 @@ internal static class CertificateCases
         int? step = null;
         int budget = ProofKernel.DefaultStepBudget;
         var assumptions = new List<string>();
+        var pending = new List<string>();
         foreach (string line in expect.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             int colon = line.IndexOf(": ", StringComparison.Ordinal);
@@ -86,6 +124,9 @@ internal static class CertificateCases
                 case "assumption":
                     assumptions.Add(value);
                     break;
+                case "pending":
+                    pending.AddRange(value.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+                    break;
                 case "budget":
                     budget = int.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture);
                     break;
@@ -97,6 +138,6 @@ internal static class CertificateCases
 
         Check.True(verdict is "accepted" or "refused", $"{name}.expect: verdict must be accepted or refused");
         Check.True(goal is not null && step is not null, $"{name}.expect: goal and step are required");
-        return new CertificateCase(name, goal!, assumptions, certificate, budget, verdict == "accepted", step!.Value);
+        return new CertificateCase(name, goal!, assumptions, certificate, budget, verdict == "accepted", step!.Value, pending);
     }
 }

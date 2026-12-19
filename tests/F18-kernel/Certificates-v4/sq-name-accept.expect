@@ -1,0 +1,4 @@
+verdict: accepted
+step: 3
+goal: (<= 0 (* y y))
+pending: sq

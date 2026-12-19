@@ -1,0 +1,5 @@
+agni-certificate 1
+1 hyp 1 : (<= 0 x)
+2 mul #1 #1 : (<= 0 (* x x))
+3 goal : (not (<= 0 (* x x)))
+4 contra #2 #3 : false

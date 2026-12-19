@@ -1,0 +1,8 @@
+agni-certificate 1
+1 hyp 1 : (<= 0 h)
+2 hyp 2 : (<= h 255)
+3 hyp 3 : (<= 0 l)
+4 hyp 4 : (<= l 255)
+5 cases #1 #2 #3 #4 : (<= (+ h l) 509)
+6 goal : (not (<= (+ h l) 509))
+7 contra #5 #6 : false

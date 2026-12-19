@@ -17,6 +17,25 @@ internal static class KernelProductTests
     }
 
     [Test]
+    private static async Task Kernel_gives_the_expected_verdict_on_every_version_4_certificate(CancellationToken cancellationToken)
+    {
+        string folder = CertificateCases.Version4Folder;
+        string[] certificates = [.. Directory.EnumerateFiles(folder, "*.cert").Select(Path.GetFileNameWithoutExtension).Order(StringComparer.Ordinal)!];
+        string[] expectations = [.. Directory.EnumerateFiles(folder, "*.expect").Select(Path.GetFileNameWithoutExtension).Order(StringComparer.Ordinal)!];
+        Check.SameItems(certificates, expectations, "version 4 certificate files and expectation files");
+        string[] shared = [.. certificates.Where(n => File.Exists(Path.Combine(CertificateCases.Folder, n + ".cert")) || File.Exists(Path.Combine(CertificateCases.Version3Folder, n + ".cert")))!];
+        Check.SameItems([], shared, "names in both the version 4 set and an older set");
+        string[] newRules = ["plin", "mul", "sq", "divt", "bits", "mask", "field", "shift", "eval", "cases"];
+        IReadOnlyList<CertificateCase> all = await CertificateCases.LoadAllAsync(folder, cancellationToken).ConfigureAwait(false);
+        Check.True(all.Count >= 100, $"the version 4 set should hold at least 100 certificates; it holds {all.Count}");
+        foreach (CertificateCase test in all)
+        {
+            Check.True(test.Pending.All(r => newRules.Contains(r, StringComparer.Ordinal)), $"{test.Name}: pending names only rules new in version 4");
+            CertificateCases.Expect(test, CertificateCases.Run(test));
+        }
+    }
+
+    [Test]
     private static async Task Every_version_3_certificate_has_its_expectation_and_no_name_is_shared(CancellationToken cancellationToken)
     {
         await Task.Yield();

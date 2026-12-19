@@ -35,6 +35,14 @@ public static class ProofKernel
 
     public const long MulboundWork = 4;
 
+    public const int MaxDegree = 16;
+
+    public const int MaxMonomials = 2_000;
+
+    public const long PolyWorkLimit = 10_000_000;
+
+    public const int MaxCases = 65_536;
+
     public static KernelResult Check(string goal, IReadOnlyList<string> assumptions, string certificate) =>
         Check(goal, assumptions, certificate, DefaultStepBudget);
 

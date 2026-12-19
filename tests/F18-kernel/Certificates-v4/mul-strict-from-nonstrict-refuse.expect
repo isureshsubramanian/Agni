@@ -1,0 +1,6 @@
+verdict: refused
+step: 3
+goal: (< 0 (* a b))
+assumption: (<= 0 a)
+assumption: (<= 0 b)
+pending: mul

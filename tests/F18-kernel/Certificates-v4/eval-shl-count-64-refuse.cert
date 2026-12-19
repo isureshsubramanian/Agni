@@ -1,0 +1,4 @@
+agni-certificate 1
+1 goal : (not (= (shl 1 64) 0))
+2 eval (shl 1 64) : (= (shl 1 64) 0)
+3 contra #2 #1 : false

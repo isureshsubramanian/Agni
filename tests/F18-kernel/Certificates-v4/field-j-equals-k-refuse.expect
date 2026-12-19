@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (= (band b 0) (- (band b 255) (band b 255)))
+pending: field

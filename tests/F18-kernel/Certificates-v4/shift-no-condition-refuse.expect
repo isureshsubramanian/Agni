@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (= (shl x 8) (* 256 x))
+pending: shift

@@ -1,0 +1,4 @@
+verdict: accepted
+step: 3
+goal: (= (+ (bxor 5 3) (bor -256 255)) 5)
+pending: eval

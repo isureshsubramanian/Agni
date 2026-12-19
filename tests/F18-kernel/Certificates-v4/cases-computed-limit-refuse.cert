@@ -1,0 +1,6 @@
+agni-certificate 1
+1 hyp 1 : (<= (- 0 3) x)
+2 hyp 2 : (<= x 3)
+3 cases #1 #2 : (<= -3 x)
+4 goal : (not (<= -3 x))
+5 contra #3 #4 : false

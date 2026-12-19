@@ -1,0 +1,13 @@
+agni-certificate 1
+1 hyp 1 : (< 0 c)
+2 hyp 2 : (<= 0 t)
+3 goal : (not (<= (* (/ t c) c) t))
+4 assume : (= c 0)
+5 lin #4 1 #1 1 : false
+6 close #4 #5 : (not (= c 0))
+7 divt #6 t : (and (= t (+ (* c (/ t c)) (% t c))) (and (implies (<= 0 t) (<= 0 (% t c))) (and (implies (<= t 0) (<= (% t c) 0)) (and (implies (< 0 c) (and (< (% t c) c) (< (- 0 c) (% t c)))) (implies (< c 0) (and (< c (% t c)) (< (% t c) (- 0 c))))))))
+8 and-elim #7 : (= t (+ (* c (/ t c)) (% t c)))
+9 and-elim #7 : (and (implies (<= 0 t) (<= 0 (% t c))) (and (implies (<= t 0) (<= (% t c) 0)) (and (implies (< 0 c) (and (< (% t c) c) (< (- 0 c) (% t c)))) (implies (< c 0) (and (< c (% t c)) (< (% t c) (- 0 c)))))))
+10 and-elim #9 : (implies (<= 0 t) (<= 0 (% t c)))
+11 imp-elim #10 #2 : (<= 0 (% t c))
+12 plin #3 1 #8 -1 #11 1 : false

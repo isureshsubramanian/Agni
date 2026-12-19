@@ -1,0 +1,4 @@
+verdict: accepted
+step: 3
+goal: (= (/ -7 2) -3)
+pending: eval

@@ -1,0 +1,4 @@
+agni-certificate 1
+1 goal : (not (= (bor (shl 255 8) 255) 65534))
+2 eval (bor (shl 255 8) 255) : (= (bor (shl 255 8) 255) 65534)
+3 contra #2 #1 : false

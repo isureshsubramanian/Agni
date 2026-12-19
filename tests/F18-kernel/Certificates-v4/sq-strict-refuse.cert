@@ -1,0 +1,4 @@
+agni-certificate 1
+1 goal : (not (< 0 (* t t)))
+2 sq t : (< 0 (* t t))
+3 contra #2 #1 : false

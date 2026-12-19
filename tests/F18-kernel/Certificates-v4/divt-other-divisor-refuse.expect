@@ -1,0 +1,5 @@
+verdict: refused
+step: 3
+goal: (and (= t (+ (* d (/ t d)) (% t d))) (and (implies (<= 0 t) (<= 0 (% t d))) (and (implies (<= t 0) (<= (% t d) 0)) (and (implies (< 0 d) (and (< (% t d) d) (< (- 0 d) (% t d)))) (implies (< d 0) (and (< d (% t d)) (< (% t d) (- 0 d))))))))
+assumption: (not (= c 0))
+pending: divt

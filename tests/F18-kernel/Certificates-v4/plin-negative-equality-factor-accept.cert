@@ -1,0 +1,4 @@
+agni-certificate 1
+1 hyp 1 : (= y (* x x))
+2 goal : (not (<= (* x x) y))
+3 plin #2 1 #1 -1 : false

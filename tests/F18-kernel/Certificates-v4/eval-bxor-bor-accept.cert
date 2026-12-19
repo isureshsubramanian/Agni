@@ -1,0 +1,4 @@
+agni-certificate 1
+1 goal : (not (= (+ (bxor 5 3) (bor -256 255)) 5))
+2 eval (+ (bxor 5 3) (bor -256 255)) : (= (+ (bxor 5 3) (bor -256 255)) 5)
+3 contra #2 #1 : false

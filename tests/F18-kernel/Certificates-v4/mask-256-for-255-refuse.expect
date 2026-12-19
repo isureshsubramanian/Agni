@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (and (= x (+ (* 256 (shr x 8)) (band x 256))) (and (<= 0 (band x 256)) (and (<= (band x 256) 256) (= (band x -256) (- x (band x 256))))))
+pending: mask

@@ -1,0 +1,6 @@
+verdict: accepted
+step: 5
+goal: (and (<= 0 (band b 240)) (<= (shr (band b 240) 4) 15))
+assumption: (<= 0 b)
+assumption: (<= b 255)
+pending: cases

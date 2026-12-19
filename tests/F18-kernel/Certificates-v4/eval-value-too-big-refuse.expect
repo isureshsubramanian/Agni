@@ -1,0 +1,5 @@
+verdict: refused
+step: 2
+goal: p
+assumption: p
+pending: eval

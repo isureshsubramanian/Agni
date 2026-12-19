@@ -16,6 +16,8 @@ internal sealed class Reader
         "true", "false", "not", "and", "or", "implies", "forall", "exists",
         "hyp", "goal", "assume", "close", "contra", "notnot", "inst", "witness",
         "alpha", "refl", "subst", "neq", "lin", "agni", "div", "mulbound",
+        "plin", "mul", "sq", "divt", "bits", "mask", "field", "shift", "eval", "cases",
+        "band", "bor", "bxor", "shl", "shr",
     };
 
     private static readonly Node[] None = [];
@@ -195,6 +197,11 @@ internal sealed class Reader
             "*" => Make(Kind.Mul, head, [Term(depth + 1), Term(depth + 1)]),
             "/" => Make(Kind.Div, head, [Term(depth + 1), Term(depth + 1)]),
             "%" => Make(Kind.Rem, head, [Term(depth + 1), Term(depth + 1)]),
+            "band" => Make(Kind.Band, head, [Term(depth + 1), Term(depth + 1)]),
+            "bor" => Make(Kind.Bor, head, [Term(depth + 1), Term(depth + 1)]),
+            "bxor" => Make(Kind.Bxor, head, [Term(depth + 1), Term(depth + 1)]),
+            "shl" => Make(Kind.Shl, head, [Term(depth + 1), Term(depth + 1)]),
+            "shr" => Make(Kind.Shr, head, [Term(depth + 1), Term(depth + 1)]),
             _ => Application(Kind.App, head, depth, "T"),
         };
         Expect(Close, "')'");

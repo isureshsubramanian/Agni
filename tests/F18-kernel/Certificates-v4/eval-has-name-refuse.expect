@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (= (* x 0) 0)
+pending: eval

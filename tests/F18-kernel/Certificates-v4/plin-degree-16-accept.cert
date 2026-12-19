@@ -1,0 +1,3 @@
+agni-certificate 1
+1 goal : (not (<= (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x x))))))))))))))) (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x (* x x)))))))))))))))))
+2 plin #1 1 : false

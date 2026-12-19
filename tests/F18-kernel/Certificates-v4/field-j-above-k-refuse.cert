@@ -1,0 +1,4 @@
+agni-certificate 1
+1 goal : (not (= (band b -240) (- (band b 15) (band b 255))))
+2 field b 8 4 : (= (band b -240) (- (band b 15) (band b 255)))
+3 contra #2 #1 : false

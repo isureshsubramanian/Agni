@@ -1,0 +1,5 @@
+verdict: refused
+step: 3
+goal: (<= x 1)
+assumption: (= x 1)
+pending: plin

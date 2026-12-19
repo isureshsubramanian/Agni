@@ -1,0 +1,4 @@
+verdict: accepted
+step: 3
+goal: (= (band -8 -3) -8)
+pending: eval
