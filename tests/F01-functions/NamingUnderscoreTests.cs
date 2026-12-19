@@ -55,7 +55,7 @@ internal static class NamingUnderscoreTests
     private static async Task D196_the_fix_is_not_safe_when_it_cannot_be_trusted(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Diagnostic exported = RejectedWith("pub fn count_() -> Int {\n    return 1\n}\n", DiagnosticCodes.NameStyle);
+        Diagnostic exported = RejectedWith(IntentLine + "pub fn count_() -> Int {\n    return 1\n}\n", DiagnosticCodes.NameStyle);
         Check.True(!exported.Fixes.Single().IsMachineSafe, "a pub name is used by other files");
         CheckedFile taken = CheckBody("let count = 1\nlet count_ = 2\nprint(\"{count}{count_}\")");
         Diagnostic clash = taken.Diagnostics.Single(x => x.Code == DiagnosticCodes.NameStyle.Code);

@@ -8,6 +8,8 @@ namespace Agni.Tests.Functions;
 
 internal static class CheckerKit
 {
+    public static readonly string IntentLine = new string('/', 2) + " Gives back a number.\n";
+
     public static CheckedFile CheckText(string text)
     {
         SyntaxTree tree = Parser.Parse(new SourceFile("test.agni", text));

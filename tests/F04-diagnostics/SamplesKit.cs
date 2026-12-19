@@ -143,6 +143,7 @@ internal static class SamplesKit
         ["AGNI3043"] = (4, 5, "ensures result == n * 2"),
         ["AGNI3044"] = (3, 5, "fn Min(a: Int, b: Int) -> Int"),
         ["AGNI3046"] = (1, 1, ""),
+        ["AGNI3080"] = (6, 8, "tax_cents"),
     };
 
     public static readonly string[] NoteCodes = ["AGNI2903"];

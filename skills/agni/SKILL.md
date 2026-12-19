@@ -737,6 +737,7 @@ same program gives the same bytes on Windows, macOS and Linux.
 | `agni fmt --check file.agni` | changes nothing; fails when the file is not in the standard layout |
 | `agni build file.agni` | writes the program into a `bin` folder next to the file |
 | `agni contracts file.agni` | the contract sheet: every function's first line and promises, each with a plain reading, and every `foreign` binding; no code inside the functions |
+| `agni contracts file.agni --examples` | up to 3 example cases per function with an `ensures` line, each with an id such as `total-1`, for a person to confirm (see below) |
 
 - Give exactly one `.agni` file (a folder, even one named `x.agni`, is refused). Programs cannot read extra words after the file name yet, so
   `agni run greet.agni Ana` is refused.
@@ -764,7 +765,8 @@ same program gives the same bytes on Windows, macOS and Linux.
   - `test`: `passed`, `failed`, `timed-out`, `no-tests`, `no-match` (the name filter matched nothing), or `not-built`
   - `fmt`: `formatted`, `unchanged` or `not-formatted`; with `--check`: `unchanged`,
     `needs-formatting` or `not-formatted`
-  - `contracts`: `listed` (the sheet, written over several lines), or `errors`
+  - `contracts`: `listed` (the sheet, written over several lines), or `errors`; with `--examples`:
+    `examples`, `flagged` (an answer was no, or an approved example fails) or `errors`
   - a command that is not built yet: `not-available`
   - any command, when `agni` itself has a bug: `internal-error` (exit code `70`)
 - Every mistake has a code such as `AGNI2005`, a position (`file.agni:6:5`), a plain message and
@@ -782,6 +784,18 @@ function do not count. Never write, edit or delete a baseline file: put the appr
 back, or stop and ask a person to approve the new sheet. `agni contracts name.agni --approve`
 writes the baseline and lists what changed; it is the person's approval, so never run it unless
 the person asks you to. A new `foreign` binding is reported as `AGNI3044` alone.
+
+Every `pub fn` needs an intent line: one plain sentence in a `//` comment on the line directly
+above it, such as `// Works out the total price in cents.` Without it the file is refused
+(`AGNI3080`); a blank line between the comment and the function does not count.
+
+`agni contracts file.agni --examples` asks a person about concrete cases: `total-1  quantity = 3,
+price = 250 gives 750: correct?`. The person answers with `--answer total-1=yes,total-2=no`. A
+yes is saved at the end of the file as an ordinary test named `<function> approved example <n>`,
+so `agni test` repeats it. A no is flagged with the case shown: the promise allows a result the
+person says is wrong. An approved example that no longer holds is reported as `FAILING`, and
+`agni test` fails it. Answering is a person's job, like approving: never run `--answer` yourself,
+and never edit or delete an approved example; make the code give the approved result again.
 
 ### The mistakes you will meet most
 
@@ -866,7 +880,7 @@ These are designed and will come, but the compiler refuses them today. Do not wr
   and choices, writing the types at a call (`first<Int>(xs)`), `==`, `<` and printing on a value of
   a type parameter
 - `owned` in front of a field or of a `mut` parameter, `interface`, a `type` line without `where`
-- `use` and modules (and so `pub`), .NET objects (methods on them, properties, creating them)
+- `use` and modules (`pub fn` is accepted and needs an intent line, but no other file can use it yet), .NET objects (methods on them, properties, creating them)
 - `await` inside a test, a `mut` parameter on an `async fn`, `async mut fn`, and binding .NET
   methods that take a `CancellationToken`
 - `requires` on `main`, `decreases`, `invariant`, `forall`, `exists`, `value` outside a type's rule, promises on

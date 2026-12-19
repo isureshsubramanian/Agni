@@ -52,7 +52,7 @@ internal static class NamingRuleTests
         Diagnostic shouting = BodyRejectedWith("let myID = 3\nprint(\"{myID}\")", DiagnosticCodes.NameStyle);
         Check.True(shouting.Fixes.Count == 0, "two capitals in a row have no single spelling");
 
-        Diagnostic exported = RejectedWith("pub fn countItems() -> Int {\n    return 1\n}\n", DiagnosticCodes.NameStyle);
+        Diagnostic exported = RejectedWith(IntentLine + "pub fn countItems() -> Int {\n    return 1\n}\n", DiagnosticCodes.NameStyle);
         Check.True(!exported.Fixes.Single().IsMachineSafe, "a pub name is used by other files");
 
         CheckedFile taken = CheckBody("let my_value = 1\nlet myValue = 2\nprint(\"{my_value}{myValue}\")");

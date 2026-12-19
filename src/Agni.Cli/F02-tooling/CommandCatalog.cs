@@ -43,7 +43,12 @@ public static class CommandCatalog
         new("verify", "prove the promises of the code", "F19",
             [new("--bounded", "<n>", "check by trying all cases up to size n")], "[path]"),
         new("contracts", "list the promises of the code", "F17",
-            [new("--approve", null, "write the baseline and list what changed (a person's approval)")], "[path]"),
+            [
+                new("--approve", null, "write the baseline and list what changed (a person's approval)"),
+                new("--examples", null, "show example cases to confirm, each with an id"),
+                new("--answer", "<id=yes|no,...>", "answer example cases; a yes is saved as a test"),
+            ],
+            "[path]"),
         new("spec", "review what a specification promises", "F32",
             [new("--second-opinion", null, "ask for an independent second review")], "[file.agni]"),
         new("audit", "list promises waiting for re-review", "F33", [], "[path]"),

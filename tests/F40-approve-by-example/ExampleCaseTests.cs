@@ -1,0 +1,92 @@
+using Agni.Core;
+using Agni.Fallbacks;
+using Agni.Tests.Functions;
+using Agni.TestRunner;
+using static Agni.Tests.Examples.ExamplesKit;
+
+namespace Agni.Tests.Examples;
+
+internal static class ExampleCaseTests
+{
+    private const string Clamp =
+        "fn clamp(n: Int) -> Int\n    requires n >= 0 and n <= 50\n    ensures result >= 0 and result <= 10\n{\n    if n > 10 {\n        return 10\n    }\n    return n\n}\n";
+
+    [Test(Smoke = true)]
+    private static async Task Cases_meet_the_requires_lines_and_show_the_result_the_code_gives(CancellationToken cancellationToken)
+    {
+        string text = await File.ReadAllTextAsync(SamplePath("examples-shop.agni"), cancellationToken).ConfigureAwait(false);
+        ExampleFunction total = Only(await ExamplesAsync(text, cancellationToken).ConfigureAwait(false), "total_cents");
+        Check.Equal(ExampleCases.PerFunction, total.Cases.Count, "a few cases");
+        CoreProgram program = CoreKit.Lower(text, "f40.agni");
+        for (int i = 0; i < total.Cases.Count; i++)
+        {
+            ExampleCase example = total.Cases[i];
+            Check.Equal("total_cents-" + (i + 1), example.Id, "stable id");
+            long quantity = long.Parse(example.Inputs[0].Text, System.Globalization.CultureInfo.InvariantCulture);
+            long price = long.Parse(example.Inputs[1].Text, System.Globalization.CultureInfo.InvariantCulture);
+            Check.True(quantity is >= 0 and <= 100 && price is >= 0 and <= 10000, "meets the requires lines: " + example.Reading);
+            CoreRunResult run = await CoreInterpreter.CallAsync(program, "total_cents", [quantity, price], TextWriter.Null, null, cancellationToken).ConfigureAwait(false);
+            Check.Equal(ExampleCases.Source(run.Value, CoreType.IntType, program), example.Result, "the result the code gives");
+            Check.Equal($"total_cents: quantity = {quantity}, price = {price} gives {example.Result}", example.Reading, "reading");
+        }
+
+        Check.Equal(3, total.Cases.Select(static c => c.Result).Distinct(StringComparer.Ordinal).Count(), "different results are preferred");
+    }
+
+    [Test]
+    private static async Task The_same_file_always_gives_the_same_cases(CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ExampleFunction> first = await ExamplesAsync(Clamp, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<ExampleFunction> second = await ExamplesAsync(Clamp, cancellationToken).ConfigureAwait(false);
+        Check.Equal(
+            string.Join("\n", first.SelectMany(static f => f.Cases).Select(static c => c.Id + " " + c.Reading)),
+            string.Join("\n", second.SelectMany(static f => f.Cases).Select(static c => c.Id + " " + c.Reading)),
+            "fixed seed");
+        Check.Equal(1UL, ExampleCases.Seed, "the seed is the fixed seed of generated tests (D-238)");
+    }
+
+    [Test]
+    private static async Task Records_absent_values_and_text_are_written_as_code(CancellationToken cancellationToken)
+    {
+        string text = await File.ReadAllTextAsync(SamplePath("examples-shop.agni"), cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<ExampleFunction> functions = await ExamplesAsync(text, cancellationToken).ConfigureAwait(false);
+        ExampleCase step = Only(functions, "step_right").Cases[0];
+        Check.True(step.Inputs[0].Text.StartsWith("Point(x: ", StringComparison.Ordinal) && step.Result.StartsWith("Point(x: ", StringComparison.Ordinal), step.Reading);
+        Check.Equal("    assert step_right(" + step.Inputs[0].Text + ") == " + step.Result + "\n", step.TestBody, "body");
+        string[] halves = [.. Only(functions, "half").Cases.Select(static c => c.Result)];
+        Check.True(halves.All(static h => h == "None" || h.StartsWith("Some(", StringComparison.Ordinal)), string.Join(", ", halves));
+        Check.True(Only(functions, "greet").Cases.All(static c => c.Result.StartsWith("\"hi ", StringComparison.Ordinal)), "text is quoted");
+    }
+
+    [Test]
+    private static async Task Functions_whose_result_cannot_be_confirmed_get_no_cases_with_the_reason(CancellationToken cancellationToken)
+    {
+        string text = await File.ReadAllTextAsync(SamplePath("examples-none.agni"), cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<ExampleFunction> functions = await ExamplesAsync(text, cancellationToken).ConfigureAwait(false);
+        Check.Equal("names,bump", string.Join(",", functions.Select(static f => f.Name)), "only functions with an ensures line");
+        Check.Contains("holds a list or a map", Only(functions, "names").Reason);
+        Check.Contains("changes a value it is given", Only(functions, "bump").Reason);
+        Check.True(functions.All(static f => f.Cases.Count == 0), "no cases");
+    }
+
+    [Test]
+    private static async Task Inputs_that_break_a_promise_are_never_offered_as_examples(CancellationToken cancellationToken)
+    {
+        string broken = "fn wrong(n: Int) -> Int\n    requires n >= 0 and n <= 20\n    ensures result <= 5\n{\n    return n\n}\n";
+        ExampleFunction wrong = Only(await ExamplesAsync(broken, cancellationToken).ConfigureAwait(false), "wrong");
+        Check.True(wrong.Cases.Count > 0, "some inputs keep the promise");
+        Check.True(wrong.Cases.All(static c => int.Parse(c.Result, System.Globalization.CultureInfo.InvariantCulture) <= 5), "a broken promise is F16's report, not an example");
+    }
+
+    [Test]
+    private static async Task Every_shown_value_is_short(CancellationToken cancellationToken)
+    {
+        string wide = "fn same(n: Int, s: Text) -> Text\n    ensures result == s\n{\n    return s\n}\n";
+        ExampleFunction same = Only(await ExamplesAsync(wide, cancellationToken).ConfigureAwait(false), "same");
+        Check.True(same.Cases.Count > 0, "cases found");
+        foreach (ExampleCase example in same.Cases)
+        {
+            Check.True(example.Inputs.All(static i => i.Text.Length <= ExampleCases.LongestValue) && example.Result.Length <= ExampleCases.LongestValue, example.Reading);
+        }
+    }
+}

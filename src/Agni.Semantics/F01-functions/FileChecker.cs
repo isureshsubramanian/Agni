@@ -72,6 +72,7 @@ internal sealed partial class FileChecker
         ResolveWrittenValues();
         CheckRangeLoops();
         CheckPromiseEffects();
+        CheckIntentLines();
 
         RenameBySymbol();
         AddLabelRenames();

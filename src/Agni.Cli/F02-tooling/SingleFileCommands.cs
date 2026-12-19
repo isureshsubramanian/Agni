@@ -26,7 +26,7 @@ internal static class SingleFileCommands
         "run" => "Builds into a temporary folder and runs the program. Nothing may follow the file name, because Agni programs cannot read extra words yet. The exit code is the program's own: 0, the number main gives back, or 70 when Agni stopped the program. Ctrl+C gives 130.",
         "fmt" => "Rewrites the file in the one standard layout. A file with syntax errors is left as it is. With --check nothing is changed: it gives 0 when the file is already in the standard layout and 1 when it is not.",
         "test" => TestCommand.Detail,
-        "contracts" => ContractsCommand.Detail,
+        "contracts" => ContractsCommand.Detail + ExampleCommand.Detail,
         _ => null,
     };
 
@@ -110,6 +110,7 @@ internal static class SingleFileCommands
             "build" => await BuildAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             "run" => await RunAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             "test" => await TestCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
+            "contracts" when ExampleCommand.Wanted(input) => await ExampleCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
             "contracts" => await ContractsCommand.RunAsync(source, input.Json, input.Options.ContainsKey("--approve"), output, error, cancellationToken).ConfigureAwait(false),
             _ when input.Options.ContainsKey(CheckOption) => await FormatCheckAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             _ => await FormatAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),

@@ -1,6 +1,7 @@
 record Counter {
     n: Int
 
+    // Adds a number to the count.
     pub mut fn bump(by: Int) {
         n += by
     }

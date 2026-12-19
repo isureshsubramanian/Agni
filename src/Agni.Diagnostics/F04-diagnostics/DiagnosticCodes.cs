@@ -896,6 +896,15 @@ public static class DiagnosticCodes
         + "refused. Ask a person to restore the baseline from the last reviewed commit, or to save a new one with "
         + "'agni contracts name.agni --json' in a reviewed commit.");
 
+    public static readonly DiagnosticCodeInfo IntentLineMissing = new(
+        "AGNI3080",
+        "Public function without an intent line",
+        "Every public function ('pub fn') carries one plain sentence saying what it is for, written as a comment on "
+        + "the line directly above it, for example a line reading 'Works out the total price in cents.' after the two "
+        + "slashes that start a comment. A person reviewing the promises reads this line first, and later checks "
+        + "compare the promise with it. Write the sentence yourself: no tool can know what the function is for. A "
+        + "blank line between the comment and the function means the comment is not the intent line.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -1030,6 +1039,7 @@ public static class DiagnosticCodes
         ForeignNotApproved,
         AssumptionCountRaised,
         BaselineUnreadable,
+        IntentLineMissing,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

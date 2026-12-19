@@ -134,7 +134,7 @@ internal static class CheckerAcceptTests
     private static async Task Public_function_and_parameter_markers_are_recorded(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        CheckedFile file = CheckText("pub fn keep(mut a: Int, owned b: Text, c: Bool) {\n}\n");
+        CheckedFile file = CheckText(IntentLine + "pub fn keep(mut a: Int, owned b: Text, c: Bool) {\n}\n");
         Accepted(file);
         FunctionSymbol keep = file.Functions[0];
         Check.True(keep.IsPublic, "pub is recorded");

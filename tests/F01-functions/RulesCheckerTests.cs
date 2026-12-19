@@ -40,7 +40,7 @@ internal static class RulesCheckerTests
         Diagnostic shouting = BodyRejectedWith("let ID = 3\nprint(\"{ID}\")", DiagnosticCodes.NameStyle);
         Check.Equal(0, shouting.Fixes.Count, "ID could be i_d or id");
 
-        Diagnostic exported = RejectedWith("pub fn Total() -> Int {\n    return 1\n}\n", DiagnosticCodes.NameStyle);
+        Diagnostic exported = RejectedWith(IntentLine + "pub fn Total() -> Int {\n    return 1\n}\n", DiagnosticCodes.NameStyle);
         Check.True(!exported.Fixes.Single().IsMachineSafe, "a public name may be used by other files");
 
         CheckedFile taken = CheckBody("let total = 1\nlet Total = 2\nprint(\"{total}{Total}\")");
