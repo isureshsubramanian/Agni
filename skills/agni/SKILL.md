@@ -45,7 +45,8 @@ agni test double.agni     runs the test "doubles"
 - A statement may go on to the next line only when the line ends with an operator or a comma
   (`+`, `and`, `=`, `,` and the like), or while a `(` is still open. A line that starts with
   `else` belongs to the `}` before it.
-- **Comments** start with `//` and run to the end of the line. There is no other kind.
+- **Comments** start with `//` and run to the end of the line. There is no other kind. A comment
+  may stand on any line, at the end of a line, or just above an `fn`.
 - **Names:** functions, parameters and values are `lower_case_with_underscores`, using only `a`
   to `z`, digits and `_`. Types start with a capital letter: `Int`, `Float`, `Bool`, `Text`,
   `Byte`. A name in the wrong style is an error. An underscore stands between two letters or
@@ -90,10 +91,13 @@ layout from the start, so `agni fmt --check` passes:
   `1.0E3` or `1.0e+3`). Hex and binary start with a small `0x` or `0b`. A whole number never
   starts with `0` followed by more digits (`7`, not `007`). `_` may stand between two digits.
 - **Text** is written in double quotes on one line. `{expression}` inside a text inserts a
-  value: `"{count} items"`. Int, Float, Bool, Text and Byte values can be inserted. There is
-  **no `+` for text**: join texts by inserting them, `"{first}{second}"`.
+  value: `"{count} items"`. Any expression may be inserted, calls included:
+  `"{area(3, 4)} m2"`. Int, Float, Bool, Text and Byte values can be inserted. There is
+  **no `+` for text**: join texts by inserting them, `"{first}{second}"`. Build a text step by
+  step with `var line = ""` and `line = "{line}*"`.
 - Escapes inside text: `\"`, `\\`, `\n` (new line), `\t` (tab), `\{` and `\}` (braces),
-  `\u{1F600}` (any character by its number). A plain `}` needs no escape.
+  `\u{1F600}` (any character by its number). A `{` always starts an inserted value, so write
+  `\{` to show a brace: `"the set is \{4, 1000\}"`. A plain `}` needs no escape.
 - **Int and Float never mix.** `1 + 2.0` is an error. Convert on purpose:
   `n.to_float()` turns an Int into a Float; `x.round()` turns a Float into the nearest Int,
   halves going away from zero (`2.5` gives `3`, `-2.5` gives `-3`).
@@ -108,7 +112,8 @@ layout from the start, so `agni fmt --check` passes:
 - **Byte** can be the type of a parameter or a result, can be compared and inserted into text,
   and `b.to_int()` turns it into an Int. A Byte has no arithmetic and no bit operators: convert
   it first. A whole number written in the code becomes a Byte where a Byte is expected:
-  `let b: Byte = 65`, `v = 255`, an argument, a `return`, or `b == 65`. Outside 0 to 255 it is
+  `let b: Byte = 65`, `v = 255`, an argument, a `return`, or a comparison such as
+  `b == 65` or `b >= 65 and b <= 90`. Outside 0 to 255 it is
   an error (`AGNI2300`). Only a written number converts, never a computed Int (`n`, `60 + 5`);
   `n.to_byte()` arrives with failure values.
 
@@ -172,7 +177,8 @@ for _ in 0..3 {         // _ when the loop value is not needed
 ```
 
 - An `if` gives a value when the last line of each of its blocks is a value.
-- `for` loops over a range `a..b` only. A range cannot be used anywhere else today.
+- `for` loops over a range `a..b` only. A range cannot be used anywhere else today. Either end
+  may be any Int expression: `for i in 1..n + 1` (spaces around `+`, none around `..`).
 - `break` leaves the loop; `continue` goes to the next lap. Both work only inside a loop.
 
 ## Functions
@@ -190,7 +196,8 @@ fn greet(name: Text) {
 - `-> Type` says what the function gives back. A function with no `->` gives nothing back; never
   write `-> Nothing`.
 - A function with `-> Type` must end with `return value`. An `if` with an `else` in which every
-  block ends with `return` also counts.
+  block ends with `return` also counts. An early `return` may sit anywhere before that:
+  `if n < 0 { return 0 }` on its own lines, then the rest, then the final `return`.
 - In a function that gives nothing back, `return` alone leaves early. Do not write
   `return say_hello()` there; call `say_hello()` on its own line, then `return`.
 - Arguments may be named, but in the declared order: `area(width: 3, height: 4)`.
@@ -238,8 +245,9 @@ test "squares a negative number" {
 
 - A test has a fixed name in double quotes (no `{inserted values}`), and no two tests in a file
   share a name.
-- `assert condition` fails the test when the condition is false. Outside a test, a failed
-  `assert` stops the program.
+- `assert condition` fails the test when the condition is false. Any Bool works:
+  `assert is_even(4)`, `assert not is_even(3)`. Outside a test, a failed `assert` stops the
+  program.
 - Tests sit in the same file as the code, usually at the end.
 
 ## When a program stops
@@ -255,6 +263,9 @@ The reasons are: `whole-number overflow`, `division by zero` (Int only), `shift 
 range`, `decimal does not fit in a whole number` (from `.round()`), `assert failed` and
 `exit code out of range` (from `fn main() -> Int`). A Float divided by zero does not stop:
 `1.0 / 0.0` is `Infinity`.
+
+To refuse bad input while the program runs, use `assert`. The stop message shows the condition
+as written, so write a clear one: `assert whole > 0`.
 
 ## The agni command
 
