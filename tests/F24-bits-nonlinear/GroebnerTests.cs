@@ -23,6 +23,24 @@ internal static class GroebnerTests
         "x^3*w + 2*y*z*u - 8*z*v*w + 8*z*v - 7*y*w + y - 3",
     ];
 
+    private static readonly string[] GrowingCoefficients =
+    [
+        "x^2*y*z - u*v - 2*w + 2",
+        "y^2*z*u - v*w - 3*x + 3",
+        "z^2*u*v - w*x - 5*y + 5",
+        "u^2*v*w - x*y - 7*z + 7",
+        "v^2*w*x - y*z - 11*u + 11",
+        "w^2*x*y - z*u - 13*v + 13",
+        "x*y*z*u - v - w^2 + 1",
+        "y*z*u*v - w - x^2 + 1",
+        "z*u*v*w - x - y^2 + 1",
+        "u*v*w*x - y - z^2 + 1",
+    ];
+
+    private static readonly string Wide = (System.Numerics.BigInteger.Pow(2, 4096) - 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static readonly string WideSquared = System.Numerics.BigInteger.Pow(System.Numerics.BigInteger.Pow(2, 4096) - 1, 2).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
     [Test]
     private static async Task Groebner_bases_of_textbook_systems_carry_cofactors_that_expand_back(CancellationToken cancellationToken)
     {
@@ -94,6 +112,9 @@ internal static class GroebnerTests
             ("unused equations are left out", ["z^2 + 1", "x - 1", "y^2 + 3"], "x^2 - 1", small, MembershipOutcome.Member, GroebnerStop.None, "1", "1"),
             ("only the needed equation is kept", ["x^2 + y^2 + z^2", "z - 1", "y - x"], "y^2 - x^2", small, MembershipOutcome.Member, GroebnerStop.None, "1", "2"),
             ("random quartics stop on the size-charged budget", RandomQuartics, "1", small, MembershipOutcome.Unknown, GroebnerStop.Steps, null, ""),
+            ("growing coefficients stop on the size-squared budget", GrowingCoefficients, "1", small, MembershipOutcome.Unknown, GroebnerStop.Steps, null, ""),
+            ("one 8,192-bit step costs bits squared, past 100 units", ["x - " + Wide], "x^2 - " + WideSquared, new GroebnerLimits(200, 12, 100), MembershipOutcome.Unknown, GroebnerStop.Steps, null, ""),
+            ("one 8,192-bit step fits the default budget", ["x - " + Wide], "x^2 - " + WideSquared, small, MembershipOutcome.Member, GroebnerStop.None, "1", "0"),
             ("a number passes the size limit", ["7*x - 3", "5*x - 11"], "1", tinyNumbers, MembershipOutcome.Unknown, GroebnerStop.NumberSize, null, ""),
             ("an input number passes the size limit", ["123*x - 1"], "x", tinyNumbers, MembershipOutcome.Unknown, GroebnerStop.NumberSize, null, ""),
             ("a target number passes the size limit", ["x - 1"], "100*x - 100", tinyNumbers, MembershipOutcome.Unknown, GroebnerStop.NumberSize, null, ""),

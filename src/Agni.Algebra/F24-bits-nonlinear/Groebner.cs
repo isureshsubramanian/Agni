@@ -143,6 +143,8 @@ public static class Groebner
 {
     public const long WorkUnit = 4_096;
 
+    public const long WordBits = 64;
+
     public static GroebnerBasis Basis(IReadOnlyList<Poly> equations, GroebnerLimits? limits = null)
     {
         var run = new Run(Copy(equations), limits ?? GroebnerLimits.Default);
@@ -505,10 +507,10 @@ public static class Groebner
                     widest = Math.Max(widest, bits);
                 }
 
-                size += value.Terms.Count * widest;
+                size += value.Terms.Count * widest * widest;
             }
 
-            long units = 1 + (size / WorkUnit);
+            long units = 1 + (size / (WorkUnit * WordBits));
             if (units > limits.MaxSteps - steps)
             {
                 stop = GroebnerStop.Steps;
