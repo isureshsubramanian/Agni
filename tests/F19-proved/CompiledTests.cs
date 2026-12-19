@@ -26,6 +26,19 @@ internal static class CompiledTests
     }
 
     [Test]
+    private static async Task A_pub_function_keeps_its_proved_arithmetic_checks_in_the_compiled_program(CancellationToken cancellationToken)
+    {
+        string source = Program.Replace("fn scale(", Examples.ExamplesKit.Intent("Scales a number.") + "pub fn scale(", StringComparison.Ordinal)
+            + Examples.ExamplesKit.Intent("Adds a fee.") + "pub fn fee(amount: Int) -> Int\n    requires amount >= 0 and amount <= 1_000_000\n{\n    return amount * 2 + 25\n}\n\n"
+            + "fn main() {\n    print(\"{add_fee(5)} {add(1, 2)} {scale(4)} {sum_to(4)} {fee(5)}\")\n}\n";
+        Dictionary<string, int> checkedCalls = await CheckedArithmeticCallsAsync("d276pub", source, cancellationToken).ConfigureAwait(false);
+        Check.Equal(0, checkedCalls["add_fee"], "a function that is not pub still drops its proved check");
+        Check.Equal(3, checkedCalls["scale"], "pub scale keeps the checks of *, - and negation although they are proved");
+        Check.Equal(2, checkedCalls["fee"], "pub fee keeps both proved checks");
+        await BehaviourKit.SameAsInterpreterAsync("d276same", source, "30 3 -11 6 35\n", 0, null, cancellationToken).ConfigureAwait(false);
+    }
+
+    [Test]
     private static async Task Compiled_and_interpreted_programs_still_agree(CancellationToken cancellationToken)
     {
         string source = Program + "fn main() {\n    print(\"{add_fee(5)} {scale(4)} {scale(-100)} {sum_to(10)}\")\n    print(\"{add(9_223_372_036_854_775_807, 1)}\")\n}\n";

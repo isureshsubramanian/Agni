@@ -29,6 +29,8 @@ public sealed record Obligation(
     public IReadOnlyList<ParameterInput> Inputs { get; init; } = [];
 
     public CoreCheck? Check { get; init; }
+
+    public string? Test { get; init; }
 }
 
 public sealed record FunctionSummary(string Name, string? MayNotFinish, string? TooComplex);
@@ -95,6 +97,8 @@ public static class Limits
     public const string UncheckedCaller = "it is called from a promise or through a function value, and those calls are not checked against it yet";
 
     public const string CalleeMayNotFinish = "calls a function that may not finish";
+
+    public const string RuleCycle = "a range rule calls functions that call each other in a cycle or too deeply, so the prover does not look inside them";
 
     public const string NoReturn = "no return of the function could be checked";
 }

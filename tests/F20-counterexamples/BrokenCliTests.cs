@@ -18,7 +18,7 @@ internal static class BrokenCliTests
         await kit.WriteAsync("shop.agni", Shop, cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "shop.agni").ConfigureAwait(false);
         Check.Equal(1, result.ExitCode, "Broken fails verify. " + result.Error);
-        Check.Contains("shop.agni: 3 of 4 promises proved, 1 broken; 2 of 2 overflow checks proved.", result.Output);
+        Check.Contains("shop.agni: 3 of 4 promises proved, 1 broken; 2 of 2 arithmetic checks proved.", result.Output);
         Check.Contains(
             "Broken    less  ensures result > amount\n          at the return on line 12, column 5 it fails when run with amount = 1\n          Agni stopped the program: less broke its promise ensures result > amount at shop.agni:12:5\n",
             result.Output);
@@ -52,7 +52,7 @@ internal static class BrokenCliTests
         await kit.WriteAsync("shop.agni", Shop, cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "check", "shop.agni").ConfigureAwait(false);
         Check.Equal(0, result.ExitCode, "an unproved or broken promise never blocks (D-26). " + result.Error);
-        Check.Contains("Promises: 3 of 4 promises proved, 1 broken; 2 of 2 overflow checks proved. agni verify gives the reasons.", result.Output);
+        Check.Contains("Promises: 3 of 4 promises proved, 1 broken; 2 of 2 arithmetic checks proved. agni verify gives the reasons.", result.Output);
     }
 
     [Test]

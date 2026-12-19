@@ -49,7 +49,7 @@ public static class ObligationGenerator
             if (walker.Walk())
             {
                 string caller = "test \"" + test.Name + "\"";
-                obligations.AddRange(walker.Found.Where(static o => o.Kind == ObligationKind.Requires).Select(o => o with { Function = caller }));
+                obligations.AddRange(walker.Found.Where(static o => o.Kind == ObligationKind.Requires).Select(o => o with { Function = caller, Test = test.Name }));
                 tests.Add(new FunctionSummary(test.Name, null, null));
             }
             else

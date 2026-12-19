@@ -81,14 +81,16 @@ internal static class ProverPointsTests
     }
 
     [Test]
-    private static async Task A_range_rule_that_calls_a_function_gives_only_what_that_function_promises(CancellationToken cancellationToken)
+    private static async Task A_range_rule_that_calls_a_function_gives_what_that_function_checks(CancellationToken cancellationToken)
     {
         await Task.Yield();
         VerificationReport report = Verify(
             "fn small(n: Int) -> Bool {\n    return n >= 0 and n <= 100\n}\n\ntype Pct = Int where small(value)\n\n"
             + "fn double(p: Pct) -> Int\n    ensures result <= 200\n{\n    return p + p\n}\n",
             cancellationToken);
-        NotSure(report, "double", "ensures result <= 200", string.Empty);
+        IsProved(report, "double", "ensures result <= 200");
+        AllOverflowsProved(report, "double");
+        EveryProofPassesTheKernel(report);
     }
 
     [Test]

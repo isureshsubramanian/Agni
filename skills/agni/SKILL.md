@@ -698,7 +698,10 @@ fn total_cents(quantity: Quantity, unit_cents: Int) -> Int {
   `.unwrap()` or `.round()`, or use `forall` / `exists`. A rule that could stop is refused
   with one `AGNI3008` error that lists every reason.
   Helpers must be simple and crash-free: avoid loops, recursion, indexing, unwrap, assertions
-  and failing promises. Unsafe helper calls are refused (`AGNI3009`). A value
+  and failing promises. Unsafe helper calls are refused (`AGNI3009`). `agni verify` looks inside
+  a helper a rule calls, so `type Pct = Int where small(value)` gives the prover what `small`
+  checks. The prover follows a helper whose only `return` is its last line; a helper with a
+  `return` inside an `if` gives it nothing. A value
   that breaks the rule while running stops the program, pointing at the value:
 
 ```
@@ -798,7 +801,7 @@ same program gives the same bytes on Windows, macOS and Linux.
 | `agni test file.agni part` | runs the tests whose name contains `part` (capital letters count) |
 | `agni test file.agni --time-limit 30s` | changes the time limit for the whole run (`30s`, `5m`, `1h`; 1 second to 24 hours; default 10 minutes) |
 | `agni test file.agni --generated` | makes up inputs for every function with an `ensures` line and hunts for a broken promise (see below) |
-| `agni verify file.agni` | tries to prove every promise, and that no whole-number arithmetic overflows: each is `Proved`, `Broken` (with the inputs that break it) or `not sure` (with the reason) |
+| `agni verify file.agni` | tries to prove every promise, and that no whole-number arithmetic overflows or divides by zero (the arithmetic checks): each is `Proved`, `Broken` (with the inputs that break it) or `not sure` (with the reason) |
 | `agni verify file.agni --bounded 8` | (n from 1 to 1,000) also follows every loop up to 8 times and recursive calls up to 8 deep: a promise true on all those paths is `Bounded 8` (true only for inputs within that bound); a bug on one of them is `Broken` with real inputs |
 | `agni fmt file.agni` | rewrites the file in the standard layout |
 | `agni fmt --check file.agni` | changes nothing; fails when the file is not in the standard layout |
@@ -827,12 +830,17 @@ same program gives the same bytes on Windows, macOS and Linux.
   and functions that call .NET are `NOT TESTED`, with the reason. Exit code 1 when one is broken.
 - `agni verify file.agni`: `Broken` is shown only after Agni ran the function with the inputs it
   found and saw the same stop, for example `Broken    square  '*' at line 5, column 21 cannot overflow`,
-  then `it overflows when run with quantity = 3037000500` and the stop message. Fix the code or
+  then `it overflows when run with quantity = 3037000500` and the stop message. A call in a `test`
+  block that breaks a `requires` is `Broken` too, named by the test (`in test "name" fails when the
+  test is run`), after Agni ran the test block and saw it stop there. Fix the code or
   tighten a `requires`; do not weaken the promise to make it pass. A `not sure` line may say that
   candidate inputs were run and did not fail. Unproved and broken promises are still checked every
   time the program runs. `agni verify` exits with 1 if anything is Broken, otherwise 0.
   Agents may use Broken inputs to fix code. Use `--save` only when asked; it confirms inputs
-  in compiled tests and saves confirmed failures as tests. `agni check` counts promises on its
+  in compiled tests and saves confirmed failures as tests (a broken test block is already a test,
+  so nothing is added for it). The summary line reads `N of M promises proved; N of M arithmetic
+  checks proved.`, and `--json` lists each arithmetic check under `"arithmetic"`. Proved arithmetic
+  checks are left out of the built program, except in `pub fn`s, which keep them. `agni check` counts promises on its
   `Promises:` line and the contract sheet shows the breaking inputs under the promise.
 - Loops without written invariants: the prover tries simple range facts by itself (such as
   `0 <= i` or `i <= n` for a counter) and uses one only after the kernel checked that it holds when
@@ -966,7 +974,7 @@ and never edit or delete an approved example; make the code give the approved re
 ## What `agni verify` cannot prove yet
 
 Each item below was seen with the tool. None of them breaks the program: an unproved promise or
-overflow check is still checked every time the program runs.
+arithmetic check is still checked every time the program runs.
 
 - **`a * b` of two unknown values** stays `not sure`, with "needs non-linear arithmetic, which
   comes with F24", even when both have `requires` bounds
@@ -979,15 +987,15 @@ overflow check is still checked every time the program runs.
   `decreases n` (see `sum_to.agni`); without the upper-bound `ensures` the `+` is `not sure`. In a
   loop, say what stays true with `invariant`; a loop without one leaves its `+` and the promises
   that depend on it `not sure`.
-- **A `requires` shows `not sure`** with "it is called from a promise, a test block or through a
-  function value, and those calls are not checked against it yet" when a `test` block or a promise
-  calls the function. Its calls from other functions are still checked. The `requires` is still
+- **A `requires` shows `not sure`** with "it is called from a promise or through a function value,
+  and those calls are not checked against it yet" when a promise calls the function. Its calls
+  from other functions and from `test` blocks are still checked. The `requires` is still
   checked when the program runs. A function with a `requires` cannot be used as a value yet
   (`apply(double, 5)` is refused with `AGNI1108`).
 - **Maps** are not followed: a promise about a map, or about items of a list that are not whole
   numbers, is `not sure` ("which the prover does not follow yet"). Write the promise on a whole
   number you compute from it.
-- **`Float` and `Text`**: a promise or overflow check that depends on a `Float` or a `Text` is
+- **`Float` and `Text`**: a promise or arithmetic check that depends on a `Float` or a `Text` is
   `not sure` ("decimals or text, which the prover handles from F25"). `.length` and other `.`
   fields on a value inside a promise are refused (`AGNI1108`).
 
@@ -1056,7 +1064,7 @@ tests pass `agni test`, and all are in the standard layout.
 | `waiting.agni` | `async fn`, `await`, an `async` .NET binding, and a failure passed on across an `await` |
 | `promises.agni` | `requires`, `ensures`, `result`, `old(...)`, and a broken promise stopping the program |
 | `largest.agni` | a `while` loop with `invariant` and `decreases`, `forall` and `exists` in promises, proved by `agni verify` |
-| `sum_to.agni` | a function that calls itself with `decreases`; an upper-bound `ensures` makes every promise and overflow check Proved |
+| `sum_to.agni` | a function that calls itself with `decreases`; an upper-bound `ensures` makes every promise and arithmetic check Proved |
 | `quantities.agni` | a range type, its rule checked inside the program, and `Quantity.from` turning outside text into a `Result` |
 | `shopping.agni` | lists, maps, sets, `[i]`, `[a..b]`, `.push`, `.set`, `.get`, `.contains`, `for` over a list, `==` and printing a list, a generic function that takes a function value |
 

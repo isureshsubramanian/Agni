@@ -438,6 +438,11 @@ internal sealed partial class Walker
             return Fresh(call.Type, "call", path, 0);
         }
 
+        if (RuleCall(call, callee, values, path) is { } looked)
+        {
+            return looked;
+        }
+
         bool changes = call.Arguments.Any(static a => a is CoreRef);
         string key = call.Function + "(" + string.Join(",", values.Select(static v => v.Key)) + ")";
         bool remember = !changes && facts.IsSteady(call.Function);

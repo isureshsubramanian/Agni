@@ -15,11 +15,12 @@ namespace Agni.Cli;
 internal static class VerifyCommand
 {
     public const string Detail =
-        "Tries to prove every promise of one file, and that no whole-number arithmetic can overflow, with no proof lines written. "
+        "Tries to prove every promise of one file, and that no whole-number arithmetic can overflow or divide by zero (the arithmetic checks), with no proof lines written. "
         + "Each promise is listed as Proved, Broken or not sure with the reason; a requires that nothing in the file calls, test blocks included, is listed as no caller yet. A proof counts only when the proof kernel accepted its certificate. "
         + "Broken means the prover's case was turned into concrete inputs and the function really failed when run with them on the reference interpreter; the inputs and the stop are shown. "
+        + "A call in a test block that breaks a requires is Broken too, named by the test, once the test block was run and stopped there; --save adds nothing for it, as the test is already in the file. "
         + "An unproved promise is still checked every time the program runs (Guarded), so it never blocks a build. "
-        + "Exits 1 if anything is Broken, otherwise 0; existing error codes still apply. --compiled confirms Broken inputs in compiled tests; --save implies --compiled and appends confirmed failing tests. Overflow checks that were proved are left out when the program is built. Range hints (simple facts such as 0 <= i for a loop counter) are suggested to the prover; "
+        + "Exits 1 if anything is Broken, otherwise 0; existing error codes still apply. --compiled confirms Broken inputs in compiled tests; --save implies --compiled and appends confirmed failing tests. Arithmetic checks that were proved are left out when the program is built, except in pub functions, which keep them until C# callers are checked on entry. Range hints (simple facts such as 0 <= i for a loop counter) are suggested to the prover; "
         + "a hint is used only after the kernel has checked that it holds when the loop starts and stays true each time round. "
         + "--bounded n (1 to " + BoundedLimit + ") also follows every loop up to n times and recursive calls up to n deep: a promise true on all those paths is Bounded, with the bound stated, "
         + "and a promise that fails on one of them is Broken with the real inputs; if every loop is shown to end within n rounds, the promise is Proved.";
@@ -125,6 +126,12 @@ internal static class VerifyCommand
         var results = new List<ObligationResult>();
         foreach (ObligationResult result in found)
         {
+            if (result.Counterexample is { Test: { } test } failing)
+            {
+                results.Add(await ConfirmTestAsync(source, original, result, test, failing, cancellationToken).ConfigureAwait(false));
+                continue;
+            }
+
             if (result.Counterexample is not { } broken || program.FindFunction(broken.Function) is not { } function)
             {
                 results.Add(result);
@@ -176,6 +183,28 @@ internal static class VerifyCommand
         return results;
     }
 
+    private static async Task<ObligationResult> ConfirmTestAsync(
+        SingleFileCommands.SourceInput source, string text, ObligationResult result, string test, Counterexample failing, CancellationToken cancellationToken)
+    {
+        using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timer.CancelAfter(TestCommand.DefaultTimeLimit);
+        string? problem;
+        try
+        {
+            problem = await GeneratedTestCommand.RepeatsAsync(source.Path, text, test, StopReason.Key(failing.Stop), timer.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            problem = "compiled confirmation timed out";
+        }
+
+        return problem is null ? result : result with
+        {
+            Counterexample = null,
+            Reason = "the compiled test \"" + test + "\" did not stop the same way when run as 'agni test' runs it, so it is not reported as broken",
+        };
+    }
+
     public static async Task<(CheckedFile File, CoreProgram? Program, VerificationReport? Report)> VerifyAsync(
         SingleFileCommands.SourceInput source, CancellationToken cancellationToken)
     {
@@ -219,7 +248,7 @@ internal static class VerifyCommand
         int overflowBounded = report.Overflows.Count(static o => o.IsBounded);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{proved} of {report.Promises.Count} {(report.Promises.Count == 1 ? "promise" : "promises")} proved{BoundedCount(bounded)}{BrokenCount(broken)}; {overflowProved} of {report.Overflows.Count} overflow {(report.Overflows.Count == 1 ? "check" : "checks")} proved{BoundedCount(overflowBounded)}{BrokenCount(overflowBroken)}.");
+            $"{proved} of {report.Promises.Count} {(report.Promises.Count == 1 ? "promise" : "promises")} proved{BoundedCount(bounded)}{BrokenCount(broken)}; {overflowProved} of {report.Overflows.Count} arithmetic {(report.Overflows.Count == 1 ? "check" : "checks")} proved{BoundedCount(overflowBounded)}{BrokenCount(overflowBroken)}.");
     }
 
     private static string BoundedCount(int bounded) =>
@@ -231,7 +260,8 @@ internal static class VerifyCommand
     public static string Inputs(Counterexample counterexample)
     {
         ArgumentNullException.ThrowIfNull(counterexample);
-        return counterexample.Inputs.Count == 0
+        return counterexample.Test is not null ? counterexample.Function
+            : counterexample.Inputs.Count == 0
             ? counterexample.Function + "()"
             : counterexample.Function + " with " + counterexample.Shown;
     }
@@ -385,7 +415,7 @@ internal static class VerifyCommand
         }
 
         writer.WriteEndArray();
-        writer.WriteStartArray("overflow");
+        writer.WriteStartArray("arithmetic");
         foreach (OverflowVerdict overflow in report.Overflows)
         {
             writer.WriteStartObject();

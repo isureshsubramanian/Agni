@@ -17,7 +17,7 @@ internal static class BoundedCliTests
         await kit.WriteAsync("countdown.agni", await BoundedKit.SampleAsync("countdown", cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "countdown.agni", "--bounded", "8").ConfigureAwait(false);
         Check.Equal(0, result.ExitCode, "an unproved promise never fails the command (D-26). " + result.Error);
-        Check.Contains("countdown.agni: 1 of 2 promises proved, 1 bounded; 1 of 1 overflow check proved.\nBound: loops followed up to 8 times, recursive calls up to 8 deep.\n", result.Output);
+        Check.Contains("countdown.agni: 1 of 2 promises proved, 1 bounded; 1 of 1 arithmetic check proved.\nBound: loops followed up to 8 times, recursive calls up to 8 deep.\n", result.Output);
         Check.Contains("Bounded 8   count_down  ensures result == 0\n          no input breaks it while each loop runs at most 8 times;", result.Output);
     }
 

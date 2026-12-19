@@ -7,6 +7,12 @@ internal sealed partial class Walker
 {
     private const int MostRangeParents = 32;
 
+    private const int DeepestRuleCall = 16;
+
+    private readonly List<string> insideRule = [];
+
+    private HashSet<string>? ruleHelpers;
+
     private Formula? rangeWhen;
 
     private Sym FreshReal(CoreType type, string? rangeType, string hint, PathState path)
@@ -56,7 +62,16 @@ internal sealed partial class Walker
                     return;
                 }
 
-                rules.Add(Inline(range.Helper, [value], probe));
+                insideRule.Add(range.Helper);
+                try
+                {
+                    rules.Add(Inline(range.Helper, [value], probe));
+                }
+                finally
+                {
+                    insideRule.RemoveAt(insideRule.Count - 1);
+                }
+
                 range = range.Parent is { } parent ? FindRange(parent) : null;
             }
         }
@@ -74,6 +89,56 @@ internal sealed partial class Walker
         path.Facts = probe.Facts;
         path.Memo = probe.Memo;
         path.Assume(Formula.IfThen(when, Formula.AllOf(rules)));
+    }
+
+    private Sym? RuleCall(CoreCall call, CoreFunction callee, List<Sym> values, PathState path)
+    {
+        ruleHelpers ??= new HashSet<string>(program.RangeTypes.Select(static r => r.Helper), StringComparer.Ordinal);
+        if (insideRule.Count == 0 && !ruleHelpers.Contains(callee.Name))
+        {
+            return null;
+        }
+
+        if (callee.Promises.Count > 0 || callee.IsAsync || callee.TypeParameters.Count > 0
+            || callee.ReturnType.Kind is not (CoreTypeKind.Bool or CoreTypeKind.IntType)
+            || values.Count != callee.Parameters.Count || callee.Parameters.Any(static p => p.IsChangeable)
+            || call.Arguments.Any(static a => a is CoreRef))
+        {
+            return null;
+        }
+
+        if (insideRule.Contains(callee.Name, StringComparer.Ordinal) || insideRule.Count >= DeepestRuleCall)
+        {
+            path.Note(Limits.RuleCycle);
+            return null;
+        }
+
+        var probe = new PathState(path.Locals, path.Facts, path.Memo, [], path.AfterLoop);
+        Formula? outerWhen = rangeWhen;
+        PromiseSite? outerSite = checking;
+        rangeWhen = null;
+        checking = null;
+        insideRule.Add(callee.Name);
+        Sym? value;
+        try
+        {
+            value = InlineValue(callee.Name, values, probe);
+        }
+        finally
+        {
+            insideRule.RemoveAt(insideRule.Count - 1);
+            rangeWhen = outerWhen;
+            checking = outerSite;
+        }
+
+        if (value is not (BoolSym or IntSym) || probe.Limits.Count > 0)
+        {
+            return null;
+        }
+
+        path.Facts = probe.Facts;
+        path.Memo = probe.Memo;
+        return value;
     }
 
     private CoreRangeType? FindRange(string name) =>

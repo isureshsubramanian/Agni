@@ -50,6 +50,12 @@ internal sealed class ForeignReach
         return reaches;
     }
 
+    public bool ReachesFromTest(CoreFunction test)
+    {
+        var calls = new List<string>();
+        return test.Body.Any(s => Statement(s, calls)) || calls.Any(Reaches);
+    }
+
     private (bool Direct, List<string> Calls) Direct(CoreFunction function)
     {
         if (!_direct.TryGetValue(function.Name, out (bool Direct, List<string> Calls) found))
