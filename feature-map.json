@@ -1,7 +1,7 @@
 {
   "kernelGroup": "F18-kernel",
   "kernelFolder": "src/Agni.Kernel",
-  "proofFeatures": ["F23-bounded", "F19-proved", "F20-counterexamples", "F21-loops", "F22-lemmas", "F42-named-properties", "F24-bits-nonlinear"],
+  "proofFeatures": ["F23-bounded", "F19-proved", "F20-counterexamples", "F21-loops", "F22-lemmas", "F42-named-properties", "F24-bits-nonlinear", "F26-solvers"],
   "shared": {
     "global.json": ["*"],
     "Directory.Build.props": ["*"],
@@ -14,11 +14,11 @@
     "src/Agni.Cli/Agni.Cli.csproj": ["F02-tooling"],
     "src/Agni.SpecQuality/Agni.SpecQuality.csproj": ["F17-contracts-lock", "F42-named-properties"],
     "src/Agni.Lock/Agni.Lock.csproj": ["F17-contracts-lock", "F43-importance-feedback"],
-    "src/Agni.Obligations/Agni.Obligations.csproj": ["F23-bounded", "F19-proved", "F20-counterexamples", "F21-loops", "F22-lemmas", "F42-named-properties", "F24-bits-nonlinear"],
-    "src/Agni.Prover/Agni.Prover.csproj": ["F23-bounded", "F19-proved", "F20-counterexamples", "F21-loops", "F22-lemmas", "F42-named-properties", "F24-bits-nonlinear"],
+    "src/Agni.Obligations/Agni.Obligations.csproj": ["F23-bounded", "F19-proved", "F20-counterexamples", "F21-loops", "F22-lemmas", "F42-named-properties", "F24-bits-nonlinear", "F26-solvers"],
+    "src/Agni.Prover/Agni.Prover.csproj": ["F23-bounded", "F19-proved", "F20-counterexamples", "F21-loops", "F22-lemmas", "F42-named-properties", "F24-bits-nonlinear", "F26-solvers"],
     "src/Agni.Cli/Shared": ["F02-tooling", "F38-structured-edit"],
     "src/Agni.Kernel.Second/Agni.Kernel.Second.csproj": ["F18-kernel"],
-    "src/Agni.Algebra/Agni.Algebra.csproj": ["F24-bits-nonlinear"],
+    "src/Agni.Algebra/Agni.Algebra.csproj": ["F24-bits-nonlinear", "F26-solvers"],
     "src/Agni.Emit/Agni.Emit.csproj": ["F08-targets", "F01-functions"],
     "src/Agni.Emit/Shared": ["F08-targets", "F01-functions"],
     "src/Agni.Metadata/Agni.Metadata.csproj": ["F07-foreign"],

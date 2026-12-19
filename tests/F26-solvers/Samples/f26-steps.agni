@@ -1,0 +1,42 @@
+// Asserts. S1 and S2 are proof steps inside lemmas. TWICE's assert is checked because the lemma S3 calls it (D-358).
+// F26_EXAMPLE and F26_EXAMPLE_WRONG hold F26's example as an assert in ordinary code: verify does not list it today;
+// D-426 makes verify report it (Proved, and Broken for the wrong one).
+
+lemma s1_assert_step(a: Int, b: Int)
+    ensures true
+{
+    assert (a + b) * (a + b) == a*a + 2*a*b + b*b
+}
+
+lemma s2_assert_wrong(a: Int, b: Int)
+    ensures true
+{
+    assert (a + b) * (a + b) == a*a + b*b
+}
+
+fn twice(a: Int) -> Int
+    requires a >= 0 and a <= 1000
+    ensures result == a + a
+{
+    assert (a + 1) * (a + 1) == a*a + 2*a + 1
+    return a + a
+}
+
+lemma s3_uses_twice(a: Int)
+    requires a >= 0 and a <= 1000
+    ensures twice(a) == 2 * a
+{ }
+
+fn f26_example(a: Int, b: Int) -> Int
+    requires a >= -1000 and a <= 1000 and b >= -1000 and b <= 1000
+{
+    assert (a + b) * (a + b) == a*a + 2*a*b + b*b
+    return a
+}
+
+fn f26_example_wrong(a: Int, b: Int) -> Int
+    requires a >= -1000 and a <= 1000 and b >= -1000 and b <= 1000
+{
+    assert (a + b) * (a + b) == a*a + b*b
+    return a
+}

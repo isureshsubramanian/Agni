@@ -1,0 +1,33 @@
+// One not-sure row per reason seen in F26 today, for 'agni verify --json'. F26-7 and F26-8 change these reasons and codes.
+
+lemma f1_square_wrong(a: Int, b: Int)
+    ensures (a + b) * (a + b) == a*a + b*b
+{ }
+
+lemma w01_cube_minus_x_mod3(x: Int)
+    ensures (x*x*x - x) % 3 == 0
+{ }
+
+lemma w19_odd_square(x: Int)
+    requires x % 2 == 1
+    ensures (x * x) % 8 == 1
+{ }
+
+lemma w05_divides_transitive(a: Int, b: Int, c: Int)
+    requires b > 0 and c > 0 and a % b == 0 and b % c == 0
+    ensures a % c == 0
+{ }
+
+lemma c1_pugh(x: Int, y: Int)
+    requires 27 <= 11*x + 13*y and 11*x + 13*y <= 45 and -10 <= 7*x - 9*y and 7*x - 9*y <= 4
+    ensures x == 12345
+{ }
+
+lemma g1_seven_unknowns(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int)
+    ensures a*a + b*b + c*c + d*d + e*e + f*f + g*g >= a*b + b*c + c*d + d*e + e*f + f*g
+{ }
+
+lemma g5_schur(x: Int, y: Int, z: Int)
+    requires x >= 0 and y >= 0 and z >= 0
+    ensures x*(x - y)*(x - z) + y*(y - x)*(y - z) + z*(z - x)*(z - y) >= 0
+{ }

@@ -1,0 +1,90 @@
+// Remainders. Proved today: W04, W12, W16, W17 (division facts and rounding), B3, B4, W13FN (cases over 2,001 values).
+// Not sure until F26-2 (remainder split for a fixed divisor): W01 (F26's example), W02, W03, W13, W19, W20.
+// False, never Proved: F21, F22, F24 (not sure as lemmas); B2, F22FN (Broken as functions).
+
+lemma w01_cube_minus_x_mod3(x: Int)
+    ensures (x*x*x - x) % 3 == 0
+{ }
+
+lemma w02_consecutive_even(x: Int)
+    ensures (x * (x + 1)) % 2 == 0
+{ }
+
+lemma w03_even_square(x: Int)
+    requires x % 2 == 0
+    ensures (x * x) % 4 == 0
+{ }
+
+lemma w04_sum_of_multiples(a: Int, b: Int)
+    requires a % 3 == 0 and b % 3 == 0
+    ensures (a + b) % 3 == 0
+{ }
+
+lemma w12_mod_range(x: Int)
+    requires x >= 0
+    ensures x % 4 >= 0 and x % 4 <= 3
+{ }
+
+lemma w13_square_mod4(x: Int)
+    requires x >= 0
+    ensures (x * x) % 4 == 0 or (x * x) % 4 == 1
+{ }
+
+lemma w16_mod_of_sum(a: Int, b: Int)
+    requires a >= 0 and b >= 0
+    ensures (a + b) % 5 == ((a % 5) + (b % 5)) % 5
+{ }
+
+lemma w17_div_mul(a: Int)
+    requires a >= 0
+    ensures (a / 4) * 4 + a % 4 == a
+{ }
+
+lemma w19_odd_square(x: Int)
+    requires x % 2 == 1
+    ensures (x * x) % 8 == 1
+{ }
+
+lemma w20_parity_eq(x: Int, y: Int)
+    requires x * x == 4 * y + 2
+    ensures x == 12345
+{ }
+
+lemma f21_false_mod(x: Int)
+    ensures (x * x) % 3 == 0
+{ }
+
+lemma f22_false_div(a: Int)
+    requires a % 4 == 0
+    ensures a % 8 == 0
+{ }
+
+lemma f24_false_odd_square(x: Int)
+    requires x % 2 == 1
+    ensures (x * x) % 16 == 1
+{ }
+
+fn b2(x: Int) -> Int
+    requires x >= -1000 and x <= 1000
+    ensures result % 3 == 0
+{ return x * x }
+
+fn b3(x: Int) -> Int
+    requires x >= -1000 and x <= 1000
+    ensures result % 3 == 0
+{ return x * x * x - x }
+
+fn b4(x: Int) -> Int
+    requires x >= -1000 and x <= 1000
+    ensures result % 2 == 0
+{ return x * (x + 1) }
+
+fn w13fn(x: Int) -> Int
+    requires x >= -1000 and x <= 1000
+    ensures result % 4 == 0 or result % 4 == 1
+{ return x * x }
+
+fn f22fn(a: Int) -> Int
+    requires a % 4 == 0 and a >= 0 and a <= 100
+    ensures result % 8 == 0
+{ return a }

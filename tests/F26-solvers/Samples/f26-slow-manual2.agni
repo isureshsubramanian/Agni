@@ -1,0 +1,13 @@
+// M3: F26's example split by hand with bounds on r. The last step is not sure until F26-3 (split on a bounded sub-term,
+// since cases takes only plain names and r stands for x % 3).
+
+lemma m3_cube_minus_x_mod3(x: Int)
+    ensures (x*x*x - x) % 3 == 0
+{
+    let q = x / 3
+    let r = x % 3
+    assert x == 3 * q + r
+    assert r >= -2 and r <= 2
+    assert x*x*x - x == 3 * (9*q*q*q + 9*q*q*r + 3*q*r*r - q) + (r*r*r - r)
+    assert r*r*r - r == 0 or r*r*r - r == 6 or r*r*r - r == -6
+}

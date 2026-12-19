@@ -1,0 +1,53 @@
+// Linear systems over whole numbers. Proved today (no whole-number solution; rounding in lin): W06, W14, W15, C2, C3, C4.
+// Not sure until F26-4 (branching and cutting planes): C1, Pugh's example.
+// Has a whole-number solution, never Proved: C5, C6 (not sure as lemmas), C5FN (Broken as a function).
+
+lemma w06_no_half(x: Int, y: Int)
+    requires 2 * x == 2 * y + 1
+    ensures x == 12345
+{ }
+
+lemma w14_cutting_plane(x: Int, y: Int)
+    requires 3 * x + 3 * y >= 1 and 3 * x + 3 * y <= 2
+    ensures x == 12345
+{ }
+
+lemma w15_cutting_plane_2d(x: Int, y: Int)
+    requires 2 * x + 2 * y >= 1 and x - y >= 0 and x - y <= 0 and x + y <= 0
+    ensures x == 12345
+{ }
+
+lemma c1_pugh(x: Int, y: Int)
+    requires 27 <= 11*x + 13*y and 11*x + 13*y <= 45 and -10 <= 7*x - 9*y and 7*x - 9*y <= 4
+    ensures x == 12345
+{ }
+
+lemma c2_parity_three_vars(x: Int, y: Int, z: Int)
+    requires 2*x + 4*y + 6*z == 7
+    ensures x == 12345
+{ }
+
+lemma c3_strip(x: Int, y: Int)
+    requires 3*x - 3*y >= 1 and 3*x - 3*y <= 2 and x >= 0 and y >= 0
+    ensures x == 12345
+{ }
+
+lemma c4_between(x: Int, y: Int)
+    requires 2*y >= x and 2*y <= x + 1 and x >= 0 and x <= 10 and 2*x - 4*y == 1
+    ensures x == 12345
+{ }
+
+lemma c5_has_solution(x: Int, y: Int)
+    requires 2*x + 3*y == 7
+    ensures x == 12345
+{ }
+
+lemma c6_fraction_and_whole(x: Int, y: Int)
+    requires 3*x + 3*y >= 1 and 3*x + 3*y <= 3
+    ensures x + y != 1
+{ }
+
+fn c5fn(x: Int, y: Int) -> Int
+    requires 2*x + 3*y == 7 and x >= -100 and x <= 100 and y >= -100 and y <= 100
+    ensures result != 2
+{ return x }

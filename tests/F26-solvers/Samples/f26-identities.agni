@@ -1,0 +1,57 @@
+// Identities, I1 to I8: proved since F24 by multiplying out (plin) or by Groebner (I8).
+// F1 to F4 are false identities: never Proved. As lemmas they are not sure (D-303); B1 as a function is Broken.
+
+lemma i1_square_of_sum(a: Int, b: Int)
+    ensures (a + b) * (a + b) == a*a + 2*a*b + b*b
+{ }
+
+lemma i2_diff_squares(a: Int, b: Int)
+    ensures (a - b) * (a + b) == a*a - b*b
+{ }
+
+lemma i3_cube_of_sum(a: Int, b: Int)
+    ensures (a + b) * (a + b) * (a + b) == a*a*a + 3*a*a*b + 3*a*b*b + b*b*b
+{ }
+
+lemma i4_sophie_germain(a: Int, b: Int)
+    ensures a*a*a*a + 4*b*b*b*b == (a*a + 2*b*b + 2*a*b) * (a*a + 2*b*b - 2*a*b)
+{ }
+
+lemma i5_brahmagupta(a: Int, b: Int, c: Int, d: Int)
+    ensures (a*a + b*b) * (c*c + d*d) == (a*c - b*d) * (a*c - b*d) + (a*d + b*c) * (a*d + b*c)
+{ }
+
+// I6: seven unknowns; identities do not hit the solver's limit on unknowns.
+lemma i6_seven_names(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int)
+    ensures (a + b + c + d + e + f + g) * (a + b + c + d + e + f + g) == a*a + b*b + c*c + d*d + e*e + f*f + g*g + 2*(a*b + a*c + a*d + a*e + a*f + a*g + b*c + b*d + b*e + b*f + b*g + c*d + c*e + c*f + c*g + d*e + d*f + d*g + e*f + e*g + f*g)
+{ }
+
+lemma i7_power_ten(x: Int)
+    ensures (x + 1)*(x + 1)*(x + 1)*(x + 1)*(x + 1)*(x + 1)*(x + 1)*(x + 1)*(x + 1)*(x + 1) == x*x*x*x*x*x*x*x*x*x + 10*x*x*x*x*x*x*x*x*x + 45*x*x*x*x*x*x*x*x + 120*x*x*x*x*x*x*x + 210*x*x*x*x*x*x + 252*x*x*x*x*x + 210*x*x*x*x + 120*x*x*x + 45*x*x + 10*x + 1
+{ }
+
+lemma i8_with_hypotheses(x: Int, y: Int, s: Int, p: Int)
+    requires s == x + y and p == x * y
+    ensures x*x + y*y == s*s - 2*p
+{ }
+
+lemma f1_square_wrong(a: Int, b: Int)
+    ensures (a + b) * (a + b) == a*a + b*b
+{ }
+
+lemma f2_diff_wrong(a: Int, b: Int)
+    ensures (a - b) * (a - b) == a*a - b*b
+{ }
+
+lemma f3_cube_wrong(a: Int, b: Int)
+    ensures (a + b) * (a + b) * (a + b) == a*a*a + b*b*b
+{ }
+
+lemma f4_off_by_one(x: Int)
+    ensures (x + 1) * (x - 1) == x*x - 2
+{ }
+
+fn b1(a: Int, b: Int) -> Int
+    requires a >= -1000 and a <= 1000 and b >= -1000 and b <= 1000
+    ensures result == a*a + b*b
+{ return (a + b) * (a + b) }

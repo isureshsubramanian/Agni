@@ -1,0 +1,41 @@
+// Products of whole numbers. Proved today: W09, W10 (rounding), W11 (cases), E5 (products of pairs after rounding).
+// Not sure until F26-3 (branching x <= k or x >= k + 1): W07, W08.
+// False, never Proved: F23 (not sure as a lemma), F23FN (Broken as a function).
+
+lemma w07_no_root_two(x: Int)
+    requires x * x == 2
+    ensures x == 12345
+{ }
+
+lemma w08_product_one(a: Int, b: Int)
+    requires a * b == 1 and a > 0
+    ensures a == 1
+{ }
+
+lemma w09_neighbours(x: Int)
+    ensures x * (x - 1) >= 0
+{ }
+
+lemma w10_nonzero_square(x: Int)
+    requires x != 0
+    ensures x * x >= 1
+{ }
+
+lemma w11_small_range_roots(x: Int)
+    requires x >= 0 and x <= 3
+    ensures x * (x - 1) * (x - 2) * (x - 3) == 0
+{ }
+
+lemma e5_strict_round(a: Int, b: Int)
+    requires a > 0 and b > 0
+    ensures a * b >= a
+{ }
+
+lemma f23_false_neighbours(x: Int)
+    ensures x * (x - 2) >= 0
+{ }
+
+fn f23fn(x: Int) -> Int
+    requires x >= -1000 and x <= 1000
+    ensures result >= 0
+{ return x * (x - 2) }
