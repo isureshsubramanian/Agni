@@ -28,13 +28,14 @@ internal static class AuditCommand
             return await WriteAsync(sourcePath, path, "errors", ExitCodes.Failures, [], [problem], problem, json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
+        string namesText = string.Join("\n", baseline.Important.Select(f => f + ": " + (baseline.Approvals.TryGetValue(f, out var names) ? string.Join(", ", names) : "no names")));
         if (baseline.Flags.Count == 0)
         {
-            string message = $"No promise of {sourcePath} waits for re-review.";
-            return await WriteAsync(sourcePath, path, "clear", ExitCodes.Success, [], [], message, json, output, error, cancellationToken).ConfigureAwait(false);
+            string message = $"No promise of {sourcePath} waits for re-review." + (namesText.Length == 0 ? string.Empty : "\n" + namesText);
+            return await WriteAsync(sourcePath, path, "clear", ExitCodes.Success, [], [], message, json, output, error, cancellationToken, baseline).ConfigureAwait(false);
         }
 
-        var text = new StringBuilder();
+        var text = new StringBuilder(namesText.Length == 0 ? string.Empty : namesText + "\n");
         text.Append(CultureInfo.InvariantCulture, $"Waiting for re-review in {name}: {Count(baseline.Flags.Count)}\n");
         foreach (ReReviewFlag flag in baseline.Flags)
         {
@@ -43,7 +44,7 @@ internal static class AuditCommand
         }
 
         text.Append(CultureInfo.InvariantCulture, $"A person reviews each promise, then clears the flags by approving with 'agni contracts {sourcePath} --approve'.");
-        return await WriteAsync(sourcePath, path, "waiting", ExitCodes.Failures, baseline.Flags, [], text.ToString(), json, output, error, cancellationToken)
+        return await WriteAsync(sourcePath, path, "waiting", ExitCodes.Failures, baseline.Flags, [], text.ToString(), json, output, error, cancellationToken, baseline)
             .ConfigureAwait(false);
     }
 
@@ -61,13 +62,26 @@ internal static class AuditCommand
         bool json,
         TextWriter output,
         TextWriter error,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Baseline? baseline = null)
     {
         if (json)
         {
             await SingleFileCommands.WriteJsonAsync(output, "audit", sourcePath, status, code, [], problems, w =>
             {
                 w.WriteString("baseline", baselinePath);
+                w.WriteStartObject("approvals");
+                foreach (string function in baseline?.Important ?? [])
+                {
+                    w.WriteStartArray(function);
+                    foreach (string person in baseline!.Approvals.GetValueOrDefault(function) ?? [])
+                    {
+                        w.WriteStringValue(person);
+                    }
+
+                    w.WriteEndArray();
+                }
+
+                w.WriteEndObject();
                 w.WriteStartArray("reReview");
                 foreach (ReReviewFlag flag in flags)
                 {

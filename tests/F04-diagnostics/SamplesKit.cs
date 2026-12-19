@@ -146,6 +146,7 @@ internal static class SamplesKit
         ["AGNI3080"] = (6, 8, "tax_cents"),
         ["AGNI3100"] = (2, 4, "withdraw"),
         ["AGNI3101"] = (1, 1, ""),
+        ["AGNI3102"] = (1, 1, ""),
     };
 
     public static readonly string[] NoteCodes = ["AGNI2903"];
@@ -169,7 +170,7 @@ internal static class SamplesKit
             await kit.WriteAsync(Path.GetFileName(baseline), approved, cancellationToken).ConfigureAwait(false);
         }
 
-        return await kit.AgniAsync(cancellationToken, ["check", sampleName, .. options]).ConfigureAwait(false);
+        return await kit.AgniAsync(cancellationToken, sampleName.StartsWith("AGNI3102", StringComparison.Ordinal) ? ["contracts", sampleName, "--approve", .. options] : ["check", sampleName, .. options]).ConfigureAwait(false);
     }
 
     public static async Task<string> ReadSampleAsync(string sampleName, CancellationToken cancellationToken) =>

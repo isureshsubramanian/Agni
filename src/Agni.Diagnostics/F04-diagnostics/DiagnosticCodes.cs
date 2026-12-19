@@ -908,10 +908,12 @@ public static class DiagnosticCodes
     public static readonly DiagnosticCodeInfo ImportantNeedsTwoApprovals = new(
         "AGNI3100",
         "Important function with only one approval",
-        "A function listed as important in the baseline file (name.baseline.json, under \"important\") needs two "
-        + "approvals by people before it counts, because a mistake in its promises costs more. The baseline records one "
-        + "approval, so the file is refused. How a second approval is recorded is not decided yet; until it is, an "
-        + "important function cannot be approved. No tool or AI agent may remove a function from the list: ask a person.");
+        "Important functions need two different names recorded with --approve --by <name>. Names are a record; the reviewed commit remains the real approval.");
+
+    public static readonly DiagnosticCodeInfo ApprovalNameRequired = new(
+        "AGNI3102",
+        "Approval name required",
+        "Use --approve --by <name> for important functions. Names must be nonempty, at most 100 characters, and contain no control characters.");
 
     public static readonly DiagnosticCodeInfo ImportantFunctionUnknown = new(
         "AGNI3101",
@@ -1058,6 +1060,7 @@ public static class DiagnosticCodes
         IntentLineMissing,
         ImportantNeedsTwoApprovals,
         ImportantFunctionUnknown,
+        ApprovalNameRequired,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

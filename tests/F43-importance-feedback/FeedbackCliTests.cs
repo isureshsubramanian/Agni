@@ -16,7 +16,7 @@ internal static class FeedbackCliTests
         await MarkImportantAsync(kit, cancellationToken, "withdraw").ConfigureAwait(false);
         ProcessResult refused = await kit.AgniAsync(cancellationToken, "check", Bank).ConfigureAwait(false);
         Check.Equal(1, refused.ExitCode, "refused");
-        Check.Contains("feedback-bank.agni:2:4: error AGNI3100: withdraw is listed as important in feedback-bank.baseline.json, so its promises need two approvals by people", refused.Error);
+        Check.Contains("feedback-bank.agni:2:4: error AGNI3100: withdraw is listed as important in feedback-bank.baseline.json and has 0 approval names", refused.Error);
         Check.Contains("feedback-bank.agni: 1 error.", refused.Error);
     }
 
@@ -41,8 +41,8 @@ internal static class FeedbackCliTests
     {
         using CliKit kit = await ApprovedBankAsync("f43-reapprove", cancellationToken).ConfigureAwait(false);
         await MarkImportantAsync(kit, cancellationToken, "withdraw").ConfigureAwait(false);
-        await ApproveAsync(kit, cancellationToken).ConfigureAwait(false);
-        await ApproveAsync(kit, cancellationToken).ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "contracts", Bank, "--approve", "--by", "Asha").ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "contracts", Bank, "--approve", "--by", "Asha").ConfigureAwait(false);
         using JsonDocument doc = JsonDocument.Parse(await BaselineAsync(kit, cancellationToken).ConfigureAwait(false));
         Check.Equal("withdraw", doc.RootElement.GetProperty("important")[0].GetString(), "the list is carried over");
         ProcessResult refused = await kit.AgniAsync(cancellationToken, "check", Bank).ConfigureAwait(false);
@@ -230,4 +230,30 @@ internal static class FeedbackCliTests
         ProcessResult run = await kit.AgniAsync(cancellationToken, "run", "--help").ConfigureAwait(false);
         Check.Contains("that promise is flagged for re-review in it until a person approves again.", run.Output);
     }
+    [Test]
+    private static async Task Important_flags_require_two_fresh_names(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await ApprovedBankAsync("f43-fresh-names", cancellationToken).ConfigureAwait(false);
+        await MarkImportantAsync(kit, cancellationToken, "withdraw").ConfigureAwait(false);
+        ProcessResult missing = await kit.AgniAsync(cancellationToken, "contracts", Bank, "--approve").ConfigureAwait(false);
+        Check.Contains("AGNI3102", missing.Error);
+        foreach (string person in new[] { "Asha", "Ben" })
+        {
+            ProcessResult approval = await kit.AgniAsync(cancellationToken, "contracts", Bank, "--approve", "--by", person).ConfigureAwait(false);
+            Check.Equal(0, approval.ExitCode, "named approval");
+        }
+
+        Check.Equal(0, (await kit.AgniAsync(cancellationToken, "check", Bank).ConfigureAwait(false)).ExitCode, "two names accepted");
+        await kit.AgniAsync(cancellationToken, "run", Bank).ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "contracts", Bank, "--approve", "--by", "Asha").ConfigureAwait(false);
+        Check.Equal(1, (await FlagsAsync(kit, cancellationToken).ConfigureAwait(false)).Length, "first name keeps flag");
+        await kit.AgniAsync(cancellationToken, "contracts", Bank, "--approve", "--by", "Ben").ConfigureAwait(false);
+        Check.Equal(0, (await FlagsAsync(kit, cancellationToken).ConfigureAwait(false)).Length, "second name clears flag");
+        string source = await File.ReadAllTextAsync(Path.Combine(kit.Folder, Bank), cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync(Bank, source.Replace("ensures result >= 0", "ensures result >= 1", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "contracts", Bank, "--approve", "--by", "Asha").ConfigureAwait(false);
+        using JsonDocument doc = JsonDocument.Parse(await BaselineAsync(kit, cancellationToken).ConfigureAwait(false));
+        Check.Equal(1, doc.RootElement.GetProperty("approvals").GetProperty("withdraw").GetArrayLength(), "changed promise resets names");
+    }
+
 }

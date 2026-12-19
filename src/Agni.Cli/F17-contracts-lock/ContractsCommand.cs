@@ -18,12 +18,12 @@ internal static class ContractsCommand
         "Lists every function's first line and promises, each with a plain reading, and every .NET binding, which Agni takes on trust. "
         + "The code inside the functions is not shown. With --json the sheet is written as JSON. --approve writes the sheet as "
         + "name.baseline.json next to the file and lists what changed since the old baseline; it is the person's approval, so an AI "
-        + "agent runs it only when the person asks, and the reviewed commit stays the real approval. While that file exists, agni check, build "
+        + "agent never runs it, and the reviewed commit stays the real approval. While that file exists, agni check, build "
         + "and run refuse a changed, new or removed promise, a new .NET binding, more taken on trust, or a lower verdict until a "
         + "person approves the new sheet.";
 
     public static async Task<int> RunAsync(
-        SingleFileCommands.SourceInput source, bool json, bool approve, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        SingleFileCommands.SourceInput source, bool json, bool approve, string? by, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(source);
         (CheckedFile checkedFile, ContractSheet? sheet) = await SheetAsync(source, cancellationToken).ConfigureAwait(false);
@@ -48,7 +48,7 @@ internal static class ContractsCommand
 
         if (approve)
         {
-            return await ApproveAsync(source, sheet, diagnostics, json, output, error, cancellationToken).ConfigureAwait(false);
+            return await ApproveAsync(source, sheet, diagnostics, json, by, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         if (json)
@@ -67,6 +67,7 @@ internal static class ContractsCommand
         ContractSheet sheet,
         Diagnostic[] diagnostics,
         bool json,
+        string? by,
         TextWriter output,
         TextWriter error,
         CancellationToken cancellationToken)
@@ -83,9 +84,32 @@ internal static class ContractsCommand
             }
         }
 
+        if ((by is not null && !NamedApprovals.Valid(by)) || (old?.Important.Count > 0 && by is null))
+        {
+            var diagnostic = new Diagnostic("AGNI3102", Severity.Error,
+                "Use --approve --by <name>; the name must be nonempty, at most 100 characters, and contain no control characters.",
+                new SourceLocation(new SourceFile(source.Path, source.Text), new TextSpan(0, 0)));
+            if (json)
+            {
+                await SingleFileCommands.WriteJsonAsync(output, "contracts", source.Path, "errors", ExitCodes.Failures, [diagnostic], [], _ => { }, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await SingleFileCommands.WriteDiagnosticsAsync(error, [diagnostic], [], cancellationToken).ConfigureAwait(false);
+            }
+
+            return ExitCodes.Failures;
+        }
+
         ContractSheet approved = ApprovalLock.Accept(sheet, old);
-        IReadOnlyList<string> changes = [.. BaselineChanges.Describe(approved, old), .. Importance.Cleared(old)];
+        var approvals = NamedApprovals.Accept(approved, old, by?.Trim());
+        var flags = (old?.Flags ?? []).Where(f => approvals.TryGetValue(f.Function, out var names) && names.Count < 2).ToArray();
+        IReadOnlyList<string> changes = [.. BaselineChanges.Describe(approved, old), .. Importance.Cleared(old is null ? null : old with { Flags = [.. old.Flags.Except(flags)] })];
         string text = Json(source.Path, approved, diagnostics, old?.Important ?? []).TrimEnd('\n', '\r') + "\n";
+        var root = System.Text.Json.Nodes.JsonNode.Parse(text)!;
+        root["approvals"] = JsonSerializer.SerializeToNode(approvals);
+        root["reReview"] = JsonSerializer.SerializeToNode(flags.Select(f => new { function = f.Function, promise = f.Promise, stop = f.Stop }));
+        text = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
         await File.WriteAllBytesAsync(path, new UTF8Encoding(false).GetBytes(text), cancellationToken).ConfigureAwait(false);
         await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
         if (json)

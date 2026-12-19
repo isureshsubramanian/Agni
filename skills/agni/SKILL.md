@@ -782,12 +782,11 @@ lower verdict (`AGNI3043`), a new `foreign` binding (`AGNI3044`), more taken on 
 (`AGNI3045`), or a baseline that cannot be used (`AGNI3046`). Spacing and the code inside a
 function do not count. Never write, edit or delete a baseline file: put the approved promise
 back, or stop and ask a person to approve the new sheet. `agni contracts name.agni --approve`
-writes the baseline and lists what changed; it is the person's approval, so never run it unless
-the person asks you to. A new `foreign` binding is reported as `AGNI3044` alone.
+writes the baseline and lists what changed; it is the person's approval, so never run it. Only people approve. A new `foreign` binding is reported as `AGNI3044` alone.
 
 A person may list functions as important in the baseline (`"important": ["withdraw"]`). An
-important function needs two approvals by people; until a second approval can be recorded it is
-refused (`AGNI3100`), and a listed name with no function is refused (`AGNI3101`). When a broken
+important function needs two different names recorded by people with `--approve --by <name>`;
+fewer than two names is refused (`AGNI3100`), and a listed name with no function is refused (`AGNI3101`). When a broken
 promise stops `agni run`, that promise is flagged for re-review in the baseline (`"reReview"`), and
 `agni audit file.agni` lists every flag. Only a person clears a flag, by approving with
 `agni contracts --approve`. Never edit the important list or the flags, and never approve or
@@ -948,3 +947,5 @@ tests pass `agni test`, and all are in the standard layout.
 
 `grammar.ebnf` is the exact grammar of what the compiler accepts today. When this file and the
 grammar seem to differ, the grammar and `agni check` decide.
+
+AI agents never pass `--by` and never approve. Only people approve.

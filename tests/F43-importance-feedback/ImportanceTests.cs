@@ -64,7 +64,7 @@ internal static class ImportanceTests
         Diagnostic diagnostic = Only(LockBank("\"important\": [\"withdraw\"]"), DiagnosticCodes.ImportantNeedsTwoApprovals);
         Check.Equal(Severity.Error, diagnostic.Severity, "an error");
         Check.Equal("withdraw", Underlined(diagnostic), "points at the function name");
-        Check.Contains("withdraw is listed as important in feedback-bank.baseline.json, so its promises need two approvals by people, but the baseline records only one.", diagnostic.Message);
+        Check.Contains("withdraw is listed as important in feedback-bank.baseline.json and has 0 approval names.", diagnostic.Message);
     }
 
     [Test]
@@ -138,6 +138,90 @@ internal static class ImportanceTests
         Check.Equal("AGNI3100", DiagnosticCodes.ImportantNeedsTwoApprovals.Code, "two approvals");
         Check.Equal("AGNI3101", DiagnosticCodes.ImportantFunctionUnknown.Code, "unknown function");
         Check.Equal(0, DiagnosticCodes.Check(DiagnosticCodes.All).Count, "the code list stays valid");
-        Check.Contains("not decided yet", DiagnosticCodes.ImportantNeedsTwoApprovals.Explanation);
+        Check.Contains("two different names", DiagnosticCodes.ImportantNeedsTwoApprovals.Explanation);
     }
+    [Test]
+    private static async Task One_name(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(1, LockBank("\"important\": [\"withdraw\"], \"approvals\": {\"withdraw\": [\"Asha\"]}").Count, "approval count");
+    }
+
+    [Test]
+    private static async Task Two_names(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(0, LockBank("\"important\": [\"withdraw\"], \"approvals\": {\"withdraw\": [\"Asha\",\"Ben\"]}").Count, "approval count");
+    }
+
+    [Test]
+    private static async Task Duplicate_names(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(1, LockBank("\"important\": [\"withdraw\"], \"approvals\": {\"withdraw\": [\"Asha\",\"Asha\"]}").Count, "approval count");
+    }
+
+    [Test]
+    private static async Task Case_matters(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(0, LockBank("\"important\": [\"withdraw\"], \"approvals\": {\"withdraw\": [\"Asha\",\"asha\"]}").Count, "approval count");
+    }
+
+    [Test]
+    private static async Task Trimmed_duplicates(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(1, LockBank("\"important\": [\"withdraw\"], \"approvals\": {\"withdraw\": [\" Asha \",\"Asha\"]}").Count, "approval count");
+    }
+
+    [Test]
+    private static async Task Three_names(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(0, LockBank("\"important\": [\"withdraw\"], \"approvals\": {\"withdraw\": [\"Asha\",\"Ben\",\"Chen\"]}").Count, "approval count");
+    }
+
+    [Test]
+    private static async Task Empty_name(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(false, NamedApprovals.Valid(""), "name validation");
+    }
+
+    [Test]
+    private static async Task Blank_name(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(false, NamedApprovals.Valid(" "), "name validation");
+    }
+
+    [Test]
+    private static async Task Control_name(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(false, NamedApprovals.Valid("A\nB"), "name validation");
+    }
+
+    [Test]
+    private static async Task Long_name(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(false, NamedApprovals.Valid("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), "name validation");
+    }
+
+    [Test]
+    private static async Task Maximum_name(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(true, NamedApprovals.Valid("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), "name validation");
+    }
+
+    [Test]
+    private static async Task Trimmed_name(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(true, NamedApprovals.Valid(" Asha "), "name validation");
+    }
+
 }

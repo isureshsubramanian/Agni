@@ -24,6 +24,8 @@ public sealed record Baseline(
 
     public IReadOnlyList<ReReviewFlag> Flags { get; init; } = [];
 
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> Approvals { get; init; } = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+
     public const string Extension = ".baseline.json";
 
     public static string PathFor(string sourcePath)
@@ -87,9 +89,10 @@ public sealed record Baseline(
             }
 
             (IReadOnlyList<string> important, IReadOnlyList<ReReviewFlag> flags) = Importance.Read(root, problems);
+            var approvals = NamedApprovals.Read(root, problems);
             return problems.Count > 0
                 ? (null, problems)
-                : (new Baseline(functions, foreign, count) { ProofHoles = holes, Important = important, Flags = flags }, problems);
+                : (new Baseline(functions, foreign, count) { ProofHoles = holes, Important = important, Flags = flags, Approvals = approvals }, problems);
         }
     }
 

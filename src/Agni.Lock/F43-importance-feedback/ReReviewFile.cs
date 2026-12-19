@@ -53,6 +53,11 @@ public static class ReReviewFile
             root[Importance.ReReviewProperty] = list;
         }
 
+        if (baseline.Important.Contains(flag.Function, StringComparer.Ordinal) && root["approvals"] is JsonObject approvals)
+        {
+            approvals.Remove(flag.Function);
+        }
+
         list.Add(new JsonObject
         {
             ["function"] = flag.Function,

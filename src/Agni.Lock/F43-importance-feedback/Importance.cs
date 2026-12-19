@@ -104,12 +104,16 @@ public static class Importance
                 continue;
             }
 
-            diagnostics.Add(new Diagnostic(
-                DiagnosticCodes.ImportantNeedsTwoApprovals.Code,
-                Severity.Error,
-                $"{name} is listed as important in {baselineName}, so its promises need two approvals by people, but the baseline records only one. "
-                + "How a second approval is recorded is not decided yet, so an important function cannot be approved today.",
-                new SourceLocation(file, function.NameSpan)));
+            int count = baseline.Approvals.TryGetValue(name, out var names) ? names.Distinct(StringComparer.Ordinal).Count() : 0;
+            if (count < 2)
+            {
+                diagnostics.Add(new Diagnostic(
+                    DiagnosticCodes.ImportantNeedsTwoApprovals.Code,
+                    Severity.Error,
+                    $"{name} is listed as important in {baselineName} and has {count} approval names. A second person approves with --approve --by <name>.",
+                    new SourceLocation(file, function.NameSpan)));
+            }
+
         }
 
         return diagnostics;
