@@ -110,7 +110,8 @@ layout from the start, so `agni fmt --check` passes:
   small or very large Floats use the `e` form: `1.0e-5`, `1.5e20`. Special Floats print as `NaN`,
   `Infinity` and `-Infinity`. Bools print as `true` and `false`.
 - Texts can be compared with `==` and `!=` only, not with `<` or `>`.
-- **Byte** can be the type of a parameter or a result, can be compared and inserted into text,
+- **Byte** can be the type of a parameter or a result, can be compared and inserted into text
+  (it prints as its number, `65`),
   and `b.to_int()` turns it into an Int. A Byte has no arithmetic and no bit operators: convert
   it first. A whole number written in the code becomes a Byte where a Byte is expected:
   `let b: Byte = 65`, `v = 255`, an argument, a `return`, or a comparison such as
@@ -244,7 +245,14 @@ fn main() {
 }
 ```
 
+- Parameter names in a `fn` line are yours to choose. When .NET has several methods of that
+  name, the Agni types you write pick one: `Int` matches a 64-bit or smaller whole number,
+  `Float` a `double`, `Text` a `string`.
 - Int may stand for the smaller .NET whole numbers; a number too big for .NET stops the program.
+- A method whose result .NET says may be null (most methods that give back text, such as
+  `System.IO.Path.GetFileName` or `GetExtension`) cannot be bound yet: it needs `Text?`, which
+  is not available yet (`AGNI2204`). Choose a method that gives back a number or a Bool, or one
+  .NET promises is never null.
 - Failure values do not exist yet, so when a .NET method fails (for example
   `System.IO.File.ReadAllText` on a missing file) or gives back nothing, the program stops.
 - Methods and properties of .NET objects, creating .NET objects, and `pub` on a block are not

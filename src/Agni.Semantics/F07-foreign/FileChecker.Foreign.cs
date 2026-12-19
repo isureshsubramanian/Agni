@@ -535,7 +535,7 @@ internal sealed partial class FileChecker
             Report(
                 DiagnosticCodes.ForeignResultMayBeAbsent,
                 typeNode.Span,
-                $"'{method}' may give back no value at all: {reason}. Write '{_tree.TextOf(typeNode)}?' so the absent case must be handled.",
+                $"'{method}' may give back no value at all: {reason}. Write '{_tree.TextOf(typeNode)}?' so the absent case must be handled. Absent values ('?') arrive with F10 (absent values and errors as values), so until then this method cannot be bound.",
                 fixes: [new SuggestedFix($"Write '{_tree.TextOf(typeNode)}?'", [new TextEdit(Location(new TextSpan(typeNode.Span.End, 0)), "?")], isMachineSafe: false)]);
             return false;
         }
