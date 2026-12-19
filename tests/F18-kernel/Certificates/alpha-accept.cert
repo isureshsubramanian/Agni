@@ -1,0 +1,6 @@
+agni-certificate 1
+1 hyp 1 : (forall x (exists y (< x y)))
+2 alpha #1 : (forall x (exists z (< x z)))
+3 inst #2 y : (exists z (< y z))
+4 goal : (not (exists z (< y z)))
+5 contra #3 #4 : false

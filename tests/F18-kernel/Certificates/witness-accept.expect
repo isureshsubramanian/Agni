@@ -1,0 +1,4 @@
+verdict: accepted
+step: 5
+goal: false
+assumption: (exists x (and (<= 1 x) (<= x 0)))

@@ -1,0 +1,5 @@
+verdict: refused
+step: 3
+goal: (and p q)
+assumption: p
+assumption: q

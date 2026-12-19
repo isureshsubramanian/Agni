@@ -1,0 +1,3 @@
+verdict: refused
+step: 2
+goal: (or p (not p))

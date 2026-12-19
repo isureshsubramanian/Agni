@@ -6,6 +6,8 @@
     <Project Path="src/Agni.Emit/Agni.Emit.csproj" />
     <Project Path="src/Agni.Fallbacks/Agni.Fallbacks.csproj" />
     <Project Path="src/Agni.Lock/Agni.Lock.csproj" />
+    <Project Path="src/Agni.Kernel/Agni.Kernel.csproj" />
+    <Project Path="src/Agni.Kernel.Second/Agni.Kernel.Second.csproj" />
     <Project Path="src/Agni.Metadata/Agni.Metadata.csproj" />
     <Project Path="src/Agni.Runtime/Agni.Runtime.csproj" />
     <Project Path="src/Agni.Semantics/Agni.Semantics.csproj" />

@@ -1,0 +1,3 @@
+agni-certificate 1
+1 goal : (not (forall x (<= x x)))
+2 not-forall #1 : (forall x (not (<= x x)))

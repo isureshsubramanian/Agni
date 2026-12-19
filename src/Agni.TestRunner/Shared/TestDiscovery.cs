@@ -27,7 +27,12 @@ public static class TestDiscovery
                 string? problem = group is null
                     ? "The test's source file is not inside a feature folder such as tests/F14-promises/."
                     : SignatureProblem(method);
-                tests.Add(new TestCase(group ?? NoGroup, $"{type.Name}.{method.Name}", marker.Smoke, method, problem));
+                if (problem is null && marker.Smoke && marker.FullGate)
+                {
+                    problem = "A test cannot be both Smoke and FullGate: smoke runs never include full-run-only tests.";
+                }
+
+                tests.Add(new TestCase(group ?? NoGroup, $"{type.Name}.{method.Name}", marker.Smoke, method, problem, marker.FullGate));
             }
         }
 

@@ -1,0 +1,4 @@
+verdict: accepted
+step: 4
+goal: (< x 5)
+assumption: (<= (* 3 x) 4)

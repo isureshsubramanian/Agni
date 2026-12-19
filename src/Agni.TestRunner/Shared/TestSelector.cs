@@ -1,6 +1,6 @@
 namespace Agni.TestRunner;
 
-public sealed record Selection(IReadOnlyList<TestCase> Tests, IReadOnlyList<string> Problems);
+public sealed record Selection(IReadOnlyList<TestCase> Tests, IReadOnlyList<string> Problems, int FullGateLeftOut = 0);
 
 public static class TestSelector
 {
@@ -61,6 +61,20 @@ public static class TestSelector
             chosen = chosen.Where(static t => t.Smoke);
         }
 
-        return problems.Count > 0 ? new Selection([], problems) : new Selection([.. chosen], problems);
+        TestCase[] picked = [.. chosen];
+        int leftOut = 0;
+        if (!IsFullRun(options))
+        {
+            leftOut = picked.Count(static t => t.FullGate);
+            picked = [.. picked.Where(static t => !t.FullGate)];
+        }
+
+        return problems.Count > 0 ? new Selection([], problems) : new Selection(picked, problems, leftOut);
+    }
+
+    public static bool IsFullRun(RunnerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return !options.Changed && !options.Smoke && options.Features.Count == 0;
     }
 }

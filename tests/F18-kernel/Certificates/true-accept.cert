@@ -1,0 +1,4 @@
+agni-certificate 1
+1 goal : (not true)
+2 true : true
+3 contra #2 #1 : false

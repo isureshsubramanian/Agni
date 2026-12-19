@@ -1,0 +1,6 @@
+agni-certificate 1
+1 goal : (not (not (and p (not p))))
+2 notnot #1 : (and p (not p))
+3 and-elim #2 : p
+4 and-elim #2 : (not p)
+5 contra #3 #4 : false

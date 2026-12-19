@@ -1,0 +1,5 @@
+agni-certificate 1
+1 goal : (not (forall x (<= x x)))
+2 not-forall #1 : (exists x (not (<= x x)))
+3 witness #2 c : (not (<= c c))
+4 lin #3 1 : false

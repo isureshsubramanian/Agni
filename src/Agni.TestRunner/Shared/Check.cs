@@ -17,6 +17,23 @@ public sealed class CheckFailedException : Exception
     }
 }
 
+public sealed class TestSkippedException : Exception
+{
+    public TestSkippedException()
+    {
+    }
+
+    public TestSkippedException(string message)
+        : base(message)
+    {
+    }
+
+    public TestSkippedException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
 public static class Check
 {
     public static void True(bool condition, string because)
@@ -70,4 +87,6 @@ public static class Check
     }
 
     public static void Fail(string message) => throw new CheckFailedException(message);
+
+    public static void Skip(string reason) => throw new TestSkippedException(reason);
 }

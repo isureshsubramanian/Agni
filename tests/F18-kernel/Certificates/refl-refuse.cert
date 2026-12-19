@@ -1,0 +1,4 @@
+agni-certificate 1
+1 refl : (= (f a) (f b))
+2 goal : (not (= (f a) (f b)))
+3 contra #1 #2 : false

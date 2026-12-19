@@ -1,0 +1,4 @@
+verdict: accepted
+step: 4
+goal: (<= (f 3) 10)
+assumption: (forall x (<= (f x) 10))

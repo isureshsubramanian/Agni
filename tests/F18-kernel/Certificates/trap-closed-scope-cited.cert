@@ -1,0 +1,6 @@
+agni-certificate 1
+1 goal : (not p)
+2 assume : p
+3 contra #2 #1 : false
+4 close #2 #3 : (not p)
+5 contra #2 #4 : false

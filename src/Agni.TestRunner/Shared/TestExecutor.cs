@@ -45,6 +45,10 @@ public static class TestExecutor
         {
             return Result(TestOutcome.Failed, TimeLimitMessage(timeout));
         }
+        catch (TestSkippedException skipped)
+        {
+            return Result(TestOutcome.Skipped, skipped.Message);
+        }
         catch (CheckFailedException failure)
         {
             return Result(TestOutcome.Failed, failure.Message);

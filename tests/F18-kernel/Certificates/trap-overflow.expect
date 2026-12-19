@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: false
+assumption: (<= (+ (* 4294967296 x) 1) 0)

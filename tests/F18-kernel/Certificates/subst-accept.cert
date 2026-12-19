@@ -1,0 +1,6 @@
+agni-certificate 1
+1 hyp 1 : (= a b)
+2 refl : (= (g a) (g a))
+3 subst #1 #2 : (= (g b) (g a))
+4 goal : (not (= (g b) (g a)))
+5 contra #3 #4 : false

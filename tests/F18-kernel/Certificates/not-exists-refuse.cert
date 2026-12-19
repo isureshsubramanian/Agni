@@ -1,0 +1,3 @@
+agni-certificate 1
+1 hyp 1 : (not (exists y (P y)))
+2 not-exists #1 : (exists y (not (P y)))

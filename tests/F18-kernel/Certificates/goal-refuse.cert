@@ -1,0 +1,4 @@
+agni-certificate 1
+1 hyp 1 : (<= x 0)
+2 goal : (not (<= x 2))
+3 lin #1 1 #2 1 : false

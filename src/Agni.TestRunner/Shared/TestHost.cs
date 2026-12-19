@@ -109,11 +109,19 @@ public static class TestHost
             await RecordAsync(await TestExecutor.RunAsync(test, options.Timeout, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
         }
 
+        if (selection.FullGateLeftOut > 0 && !options.Json)
+        {
+            string note = string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"Left out {selection.FullGateLeftOut} full-run-only tests (FullGate); they run only in a full run with no options.");
+            await settings.Output.WriteLineAsync(note.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
         string closing = options.Json ? Report.Json(results, watch.Elapsed) : Report.Summary(results, watch.Elapsed);
         await settings.Output.WriteLineAsync(closing.AsMemory(), CancellationToken.None).ConfigureAwait(false);
 
         bool allPassed = !cancellationToken.IsCancellationRequested
-            && results.TrueForAll(static r => r.Outcome == TestOutcome.Passed);
+            && results.TrueForAll(static r => r.Outcome is TestOutcome.Passed or TestOutcome.Skipped);
         return allPassed ? ExitSuccess : ExitFailure;
     }
 

@@ -13,6 +13,7 @@ public static class Report
         {
             TestOutcome.Passed => "PASS",
             TestOutcome.Failed => "FAIL",
+            TestOutcome.Skipped => "SKIP",
             _ => "STOP",
         };
         var text = new StringBuilder();
@@ -32,9 +33,11 @@ public static class Report
     {
         ArgumentNullException.ThrowIfNull(results);
         (int passed, int failed, int cancelled) = Count(results);
+        int skipped = results.Count(static r => r.Outcome == TestOutcome.Skipped);
+        string skippedText = skipped > 0 ? string.Create(CultureInfo.InvariantCulture, $"{skipped} skipped, ") : string.Empty;
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"Result: {passed} passed, {failed} failed, {cancelled} cancelled, {results.Count} total in {duration.TotalSeconds:0.0} s");
+            $"Result: {passed} passed, {failed} failed, {cancelled} cancelled, {skippedText}{results.Count} total in {duration.TotalSeconds:0.0} s");
     }
 
     public static string Json(IReadOnlyList<TestResult> results, TimeSpan duration)
@@ -48,6 +51,7 @@ public static class Report
             writer.WriteNumber("passed", passed);
             writer.WriteNumber("failed", failed);
             writer.WriteNumber("cancelled", cancelled);
+            writer.WriteNumber("skipped", results.Count(static r => r.Outcome == TestOutcome.Skipped));
             writer.WriteNumber("total", results.Count);
             writer.WriteNumber("durationMs", (long)duration.TotalMilliseconds);
             writer.WriteStartArray("tests");
@@ -60,6 +64,7 @@ public static class Report
                 {
                     TestOutcome.Passed => "passed",
                     TestOutcome.Failed => "failed",
+                    TestOutcome.Skipped => "skipped",
                     _ => "cancelled",
                 });
                 writer.WriteNumber("durationMs", (long)result.Duration.TotalMilliseconds);

@@ -23,7 +23,8 @@ public sealed record RunnerOptions(
           --timeout-seconds <n>   time limit for each test (default 60)
           --help                  show this text
 
-        Exit codes: 0 all selected tests passed, 1 a test failed, 2 the command line was wrong.
+        Tests marked FullGate run only in a full run (no --feature, --changed or --smoke).
+        Exit codes: 0 all selected tests passed or were skipped, 1 a test failed, 2 the command line was wrong.
         """;
 
     public static (RunnerOptions? Options, IReadOnlyList<string> Problems) Parse(IReadOnlyList<string> args)

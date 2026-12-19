@@ -15,6 +15,7 @@
     "src/Agni.SpecQuality/Agni.SpecQuality.csproj": ["F17-contracts-lock"],
     "src/Agni.Lock/Agni.Lock.csproj": ["F17-contracts-lock"],
     "src/Agni.Cli/Shared": ["F02-tooling"],
+    "src/Agni.Kernel.Second/Agni.Kernel.Second.csproj": ["F18-kernel"],
     "src/Agni.Emit/Agni.Emit.csproj": ["F08-targets", "F01-functions"],
     "src/Agni.Emit/Shared": ["F08-targets", "F01-functions"],
     "src/Agni.Metadata/Agni.Metadata.csproj": ["F07-foreign"],

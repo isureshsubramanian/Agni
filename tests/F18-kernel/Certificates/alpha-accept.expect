@@ -1,0 +1,4 @@
+verdict: accepted
+step: 5
+goal: (exists z (< y z))
+assumption: (forall x (exists y (< x y)))

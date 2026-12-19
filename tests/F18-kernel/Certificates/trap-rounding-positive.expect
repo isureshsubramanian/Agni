@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (<= x -1)
+assumption: (<= (* 2 x) 1)

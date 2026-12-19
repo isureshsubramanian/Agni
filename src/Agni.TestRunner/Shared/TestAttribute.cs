@@ -13,4 +13,6 @@ public sealed class TestAttribute : Attribute
     public string SourceFile { get; }
 
     public bool Smoke { get; set; }
+
+    public bool FullGate { get; set; }
 }

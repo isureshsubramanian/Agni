@@ -1,0 +1,5 @@
+verdict: refused
+step: 3
+goal: false
+assumption: (exists x (< x 0))
+assumption: (<= 0 c)
