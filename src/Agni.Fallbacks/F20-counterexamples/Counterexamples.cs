@@ -361,6 +361,7 @@ internal sealed partial class Replay
 
         if (testRuns.TryGetValue(test.Name, out (CoreRunOutcome Outcome, string Stop) done))
         {
+            NoteStop(done, new InvariantStop(null, [], [], done.Stop) { Test = test.Name });
             return (done, null);
         }
 
@@ -374,12 +375,21 @@ internal sealed partial class Replay
         shared.Made++;
         done = (run.Outcome, (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim());
         testRuns[test.Name] = done;
-        if (done.Outcome == CoreRunOutcome.Stopped)
-        {
-            invariantStops.Add(new InvariantStop(null, [], [], done.Stop) { Test = test.Name });
-        }
+        NoteStop(done, new InvariantStop(null, [], [], done.Stop) { Test = test.Name });
 
         return (done, null);
+    }
+
+    private void NoteStop((CoreRunOutcome Outcome, string Stop) done, InvariantStop stop)
+    {
+        if (done.Outcome == CoreRunOutcome.Stopped
+            && !invariantStops.Exists(s => ReferenceEquals(s.Function, stop.Function)
+                && string.Equals(s.Test, stop.Test, StringComparison.Ordinal)
+                && string.Equals(s.Called, stop.Called, StringComparison.Ordinal)
+                && string.Equals(s.Stop, stop.Stop, StringComparison.Ordinal)))
+        {
+            invariantStops.Add(stop);
+        }
     }
 
     private async Task<(Counterexample? Broken, string Note)> FixedAsync(Obligation obligation, CoreFunction function, CancellationToken cancellationToken)
@@ -412,11 +422,9 @@ internal sealed partial class Replay
             shared.Made++;
             done = (run.Outcome, (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim());
             fixedRuns[function.Name] = done;
-            if (done.Outcome == CoreRunOutcome.Stopped)
-            {
-                invariantStops.Add(new InvariantStop(function, [], [], done.Stop) { Called = called });
-            }
         }
+
+        NoteStop(done, new InvariantStop(function, [], [], done.Stop) { Called = called });
 
         if (done.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, done.Stop))
         {
