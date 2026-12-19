@@ -113,8 +113,7 @@ internal static class OwnerDecision318Tests
         return current;
     }
 
-    [Test]
-    private static async Task Entry_checks_distinguish_internal_and_external_calls(CancellationToken cancellationToken)
+    internal static async Task Entry_checks_distinguish_internal_and_external_calls(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> Check)[] cases =
         [
@@ -144,8 +143,7 @@ internal static class OwnerDecision318Tests
             },
             cancellationToken);
 
-    [Test]
-    private static async Task Public_wrappers_preserve_signatures_and_execution(CancellationToken cancellationToken)
+    internal static async Task Public_wrappers_preserve_signatures_and_execution(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> Check)[] cases =
         [
@@ -204,8 +202,7 @@ internal static class OwnerDecision318Tests
         Check.Contains("a value does not fit Qty where value > 0 at ", bad.StopMessage ?? string.Empty);
     }
 
-    [Test]
-    private static async Task Deep_entry_checks_do_not_call_other_check_helpers(CancellationToken cancellationToken)
+    internal static async Task Deep_entry_checks_do_not_call_other_check_helpers(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> Check)[] cases =
         [

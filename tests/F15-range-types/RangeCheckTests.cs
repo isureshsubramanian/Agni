@@ -12,19 +12,13 @@ internal static class RangeCheckTests
     private const string Abs = "foreign \"System.Math\" {\n    fn Abs(n: Int) -> Int\n}\n\n";
 
     [Test(Smoke = true)]
-    private static async Task Foreign_bindings_enforce_range_conversion_rules(CancellationToken cancellationToken)
-    {
-        (string Label, Func<CancellationToken, Task> Check)[] cases =
-        [
-            ("outside data", Outside_data_given_straight_to_a_range_type_is_an_unchecked_conversion),
-            ("foreign return type", A_binding_that_gives_back_a_range_type_is_refused),
-        ];
-
-        foreach (var row in cases)
-        {
-            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
-        }
-    }
+    private static Task Dotnet_boundaries_enforce_range_rules(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("function values", OwnerDecision328Tests.Function_value_entry_checks_follow_dotnet_boundaries),
+                ("outside data", Outside_data_given_straight_to_a_range_type_is_an_unchecked_conversion),
+                ("foreign return type", A_binding_that_gives_back_a_range_type_is_refused),
+            ], cancellationToken);
 
     private static async Task Outside_data_given_straight_to_a_range_type_is_an_unchecked_conversion(CancellationToken cancellationToken)
     {
@@ -65,6 +59,13 @@ internal static class RangeCheckTests
     }
 
     [Test]
+    private static Task Invalid_ranges_report_diagnostics(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("declarations and uses", Invalid_range_type_declarations_and_uses_are_reported),
+                ("rules and cycles", RangeNestedTests.Invalid_range_rules_and_cycles_are_refused),
+            ], cancellationToken);
+
     private static async Task Invalid_range_type_declarations_and_uses_are_reported(CancellationToken cancellationToken)
     {
         string bump = "fn bump(mut n: Int) {\n    n += 1\n}\n\n";
@@ -150,8 +151,7 @@ internal static class RangeCheckTests
         }
     }
 
-    [Test(Smoke = true)]
-    private static async Task A_rule_follows_the_promise_rules(CancellationToken cancellationToken)
+    internal static async Task A_rule_follows_the_promise_rules(CancellationToken cancellationToken)
     {
         await Task.Yield();
         Diagnostic effect = RejectedWith(

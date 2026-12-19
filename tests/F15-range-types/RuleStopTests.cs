@@ -14,6 +14,13 @@ internal static class RuleStopTests
         string? Message = null);
 
     [Test(Smoke = true)]
+    private static Task Range_rules_follow_promise_and_stop_rules(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("promise rules", RangeCheckTests.A_rule_follows_the_promise_rules),
+                ("possible stops", Rules_and_their_calls_are_checked_for_possible_stops),
+            ], cancellationToken);
+
     private static async Task Rules_and_their_calls_are_checked_for_possible_stops(CancellationToken cancellationToken)
     {
         RuleCase[] cases =

@@ -8,8 +8,7 @@ internal static class Review14MoreTests
 {
     private const string Small = "type Small = Int where value >= 1 and value <= 9\n\n";
 
-    [Test(FullGate = true)]
-    private static async Task A_rule_with_its_own_forall_or_exists_is_refused(CancellationToken cancellationToken)
+    internal static async Task A_rule_with_its_own_forall_or_exists_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
         cancellationToken.ThrowIfCancellationRequested();
@@ -18,8 +17,7 @@ internal static class Review14MoreTests
         OnlyError("type HasThree = Int where exists i in 0..value: i == 3\n", DiagnosticCodes.RangeRuleMayStop);
     }
 
-    [Test(FullGate = true)]
-    private static async Task A_rule_that_could_stop_says_what_goes_wrong_and_what_to_write_instead(CancellationToken cancellationToken)
+    internal static async Task A_rule_that_could_stop_says_what_goes_wrong_and_what_to_write_instead(CancellationToken cancellationToken)
     {
         await Task.Yield();
         cancellationToken.ThrowIfCancellationRequested();
@@ -30,8 +28,7 @@ internal static class Review14MoreTests
         Check.True(!loop.Message.Contains("and stop the program.", StringComparison.Ordinal), "a rule that cannot finish is not said to stop:\n" + loop.Message);
     }
 
-    [Test(FullGate = true)]
-    private static async Task A_rule_that_could_stop_in_several_ways_gets_one_error_listing_each(CancellationToken cancellationToken)
+    internal static async Task A_rule_that_could_stop_in_several_ways_gets_one_error_listing_each(CancellationToken cancellationToken)
     {
         await Task.Yield();
         cancellationToken.ThrowIfCancellationRequested();
@@ -43,8 +40,7 @@ internal static class Review14MoreTests
         Check.Contains("indexing", mixed.Message);
     }
 
-    [Test(FullGate = true)]
-    private static async Task Bounds_of_sums_and_products_are_worked_out_but_a_possible_zero_is_still_refused(CancellationToken cancellationToken)
+    internal static async Task Bounds_of_sums_and_products_are_worked_out_but_a_possible_zero_is_still_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
         cancellationToken.ThrowIfCancellationRequested();
@@ -56,6 +52,15 @@ internal static class Review14MoreTests
     }
 
     [Test(FullGate = true)]
+    private static Task Mixed_values_keep_range_types_only_where_required(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("collections with plain values", Lists_and_maps_mixing_a_range_value_and_a_plain_number_hold_the_plain_type),
+                ("reassigned variable", A_var_that_starts_as_a_range_value_and_is_given_a_plain_number_holds_the_plain_type),
+                ("range values alone", A_range_value_alone_keeps_its_range_type),
+                ("written collection type", A_written_range_type_keeps_the_rule_for_a_mixed_list),
+            ], cancellationToken);
+
     private static Task Lists_and_maps_mixing_a_range_value_and_a_plain_number_hold_the_plain_type(CancellationToken cancellationToken) =>
         RunsAsync(
             "r14mix",
@@ -64,8 +69,7 @@ internal static class Review14MoreTests
             "0 Some(0) 0\n",
             cancellationToken);
 
-    [Test(FullGate = true)]
-    private static Task If_and_match_mixing_a_range_value_and_a_plain_number_give_the_plain_type(CancellationToken cancellationToken) =>
+    internal static Task If_and_match_mixing_a_range_value_and_a_plain_number_give_the_plain_type(CancellationToken cancellationToken) =>
         RunsAsync(
             "r14mixif",
             Small + "fn main() {\n    let s: Small = 3\n    let n = 0\n    let o: Small? = None\n    let x = if n > 1 { s } else { n }\n"
@@ -73,7 +77,6 @@ internal static class Review14MoreTests
             "0 0\n",
             cancellationToken);
 
-    [Test(FullGate = true)]
     private static Task A_var_that_starts_as_a_range_value_and_is_given_a_plain_number_holds_the_plain_type(CancellationToken cancellationToken) =>
         RunsAsync(
             "r14mixvar",
@@ -81,7 +84,6 @@ internal static class Review14MoreTests
             "0 103\n",
             cancellationToken);
 
-    [Test(FullGate = true)]
     private static async Task A_range_value_alone_keeps_its_range_type(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -90,7 +92,6 @@ internal static class Review14MoreTests
             + "fn main() {\n    let s: Small = 3\n    let t: Small = 4\n    let x = s\n    var y = s\n    y = t\n    print(\"{want([x, y, s])}\")\n}\n");
     }
 
-    [Test(FullGate = true)]
     private static Task A_written_range_type_keeps_the_rule_for_a_mixed_list(CancellationToken cancellationToken) =>
         StopsAsync(
             "r14mixwritten",

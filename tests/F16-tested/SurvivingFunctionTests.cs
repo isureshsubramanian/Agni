@@ -18,19 +18,13 @@ internal static class SurvivingFunctionTests
         + "fn bump(mut x: Int)\n    requires x >= 0 and x < 1000\n    ensures x == old(x) + 1\n{\n    x += 1\n}\n";
 
     [Test(Smoke = true)]
-    private static async Task Correct_functions_survive_reproducibly(CancellationToken cancellationToken)
-    {
-        (string Label, Func<CancellationToken, Task> Check)[] cases =
-        [
-            ("fixed seed", Correct_functions_survive_with_a_fixed_seed),
-            ("repeatability", The_same_seed_gives_the_same_answer),
-        ];
-
-        foreach (var row in cases)
-        {
-            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
-        }
-    }
+    private static Task Correct_functions_survive_with_reproducible_filtered_inputs(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("fixed seed", Correct_functions_survive_with_a_fixed_seed),
+                ("repeatability", The_same_seed_gives_the_same_answer),
+                ("requires filter", Requires_lines_filter_the_inputs),
+            ], cancellationToken);
 
     private static async Task Correct_functions_survive_with_a_fixed_seed(CancellationToken cancellationToken)
     {
@@ -56,7 +50,6 @@ internal static class SurvivingFunctionTests
         Check.Equal(a.InputsTried, b.InputsTried, "found at the same input");
     }
 
-    [Test]
     private static async Task Requires_lines_filter_the_inputs(CancellationToken cancellationToken)
     {
         const string source = "fn safe_divide(top: Int, bottom: Int) -> Int\n    requires bottom != 0\n    requires top >= -1000 and top <= 1000\n    ensures result >= -1000 and result <= 1000\n{\n    return top / bottom\n}\n";

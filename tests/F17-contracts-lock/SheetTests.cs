@@ -9,6 +9,15 @@ namespace Agni.Tests.Contracts;
 internal static class SheetTests
 {
     [Test(Smoke = true)]
+    private static Task Contract_sheets_describe_valid_files(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("sample sheets", The_contracts_command_renders_sample_sheets),
+                ("function contracts", The_sheet_describes_function_contracts),
+                ("errors suppress the sheet", A_file_with_errors_gets_no_sheet),
+                ("reachable type facts", TypeFactsTests.The_sheet_lists_reachable_type_facts),
+            ], cancellationToken);
+
     private static async Task The_contracts_command_renders_sample_sheets(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] scenarios =
@@ -79,7 +88,6 @@ internal static class SheetTests
         }
     }
 
-    [Test]
     private static async Task The_sheet_describes_function_contracts(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] scenarios =
@@ -122,7 +130,6 @@ internal static class SheetTests
         }
     }
 
-    [Test]
     private static async Task A_file_with_errors_gets_no_sheet(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f17-errors");

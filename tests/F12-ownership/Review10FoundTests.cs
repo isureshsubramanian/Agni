@@ -7,6 +7,13 @@ namespace Agni.Tests.Ownership;
 internal static class Review10FoundTests
 {
     [Test(FullGate = true)]
+    private static Task Moved_function_values_cannot_be_called(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("local function value", Calling_a_moved_function_value_is_refused),
+                ("function parameter", Moved_function_parameter_cannot_be_called),
+            ], cancellationToken);
+
     private static async Task Calling_a_moved_function_value_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -17,6 +24,13 @@ internal static class Review10FoundTests
     }
 
     [Test(FullGate = true)]
+    private static Task Freezing_during_argument_evaluation_prevents_pending_mutation(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("later argument", Freezing_a_later_argument_prevents_the_pending_mutation),
+                ("receiver", Frozen_receiver_cannot_be_changed_by_pending_call),
+            ], cancellationToken);
+
     private static async Task Freezing_a_later_argument_prevents_the_pending_mutation(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -26,7 +40,6 @@ internal static class Review10FoundTests
             DiagnosticCodes.ChangedAfterFrozen);
     }
 
-    [Test(FullGate = true)]
     private static async Task Moved_function_parameter_cannot_be_called(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -34,7 +47,6 @@ internal static class Review10FoundTests
         RejectedWith("fn consume(owned f: fn(Int) -> Int) {}\nfn relay(owned f: fn(Int) -> Int) {\n    consume(owned f)\n    print(\"{f(3)}\")\n}\n", DiagnosticCodes.UsedAfterHandedOver);
     }
 
-    [Test(FullGate = true)]
     private static async Task Frozen_receiver_cannot_be_changed_by_pending_call(CancellationToken cancellationToken)
     {
         await Task.Yield();

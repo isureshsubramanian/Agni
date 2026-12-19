@@ -8,6 +8,17 @@ namespace Agni.Tests.Tested;
 internal static class BrokenFunctionTests
 {
     [Test(Smoke = true)]
+    private static Task Generated_tests_find_faults(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("numeric faults", Generated_tests_find_numeric_faults),
+                ("record", A_wrong_branch_on_a_record_is_caught),
+                ("choice", A_wrong_branch_on_a_choice_is_caught),
+                ("list and map", A_wrong_count_on_lists_and_maps_is_caught),
+                ("optional", An_absent_value_handled_wrongly_is_caught),
+                ("mut calls", A_broken_mut_parameter_and_record_mut_fn_are_caught_and_their_call_keeps_mut),
+            ], cancellationToken);
+
     private static async Task Generated_tests_find_numeric_faults(CancellationToken cancellationToken)
     {
         (string Name, string Source, string Message, Action<GeneratedFunctionReport> CheckInput)[] cases =
@@ -57,23 +68,6 @@ internal static class BrokenFunctionTests
         }
     }
 
-    [Test]
-    private static async Task Generated_tests_find_faults_in_structured_values(CancellationToken cancellationToken)
-    {
-        (string Label, Func<CancellationToken, Task> Check)[] cases =
-        [
-            ("record", A_wrong_branch_on_a_record_is_caught),
-            ("choice", A_wrong_branch_on_a_choice_is_caught),
-            ("list and map", A_wrong_count_on_lists_and_maps_is_caught),
-            ("optional", An_absent_value_handled_wrongly_is_caught),
-        ];
-
-        foreach (var row in cases)
-        {
-            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
-        }
-    }
-
     private static async Task A_wrong_branch_on_a_record_is_caught(CancellationToken cancellationToken)
     {
         const string source =
@@ -118,7 +112,6 @@ internal static class BrokenFunctionTests
         Check.Equal("None", broken.FailingInput.Single().Text, "the absent value");
     }
 
-    [Test]
     private static async Task A_broken_mut_parameter_and_record_mut_fn_are_caught_and_their_call_keeps_mut(CancellationToken cancellationToken)
     {
         const string source =

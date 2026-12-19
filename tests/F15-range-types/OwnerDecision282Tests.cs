@@ -10,8 +10,7 @@ internal static class OwnerDecision282Tests
 
     private const string Bump = "fn bump(mut x: Small) {\n    x = 2\n}\n\n";
 
-    [Test]
-    private static async Task Written_numbers_can_keep_widen_or_break_the_inferred_range(CancellationToken cancellationToken)
+    internal static async Task Written_numbers_can_keep_widen_or_break_the_inferred_range(CancellationToken cancellationToken)
     {
         DiagnosticCase[] cases =
         [

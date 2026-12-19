@@ -94,8 +94,7 @@ internal static class RangeNestedTests
         }
     }
 
-    [Test]
-    private static async Task Invalid_range_rules_and_cycles_are_refused(CancellationToken cancellationToken)
+    internal static async Task Invalid_range_rules_and_cycles_are_refused(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> Check)[] cases =
         [

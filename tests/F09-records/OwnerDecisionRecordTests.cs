@@ -10,6 +10,13 @@ internal static class OwnerDecisionRecordTests
     private const string Order = "record Order {\n    cents: Int\n\n    fn tax() -> Int {\n        return cents / 10\n    }\n\n    fn with_tax(extra: Int) -> Int {\n        return cents + tax() + extra\n    }\n\n    fn total() -> Int {\n        return with_tax(extra: 1)\n    }\n}\n\n";
 
     [Test]
+    private static Task Record_function_names_follow_receiver_resolution(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("bare calls", D208_bare_calls_resolve_to_the_receiving_records_functions),
+                ("top-level conflict", D208_a_top_level_function_named_like_a_record_function_is_refused),
+            ], cancellationToken);
+
     private static async Task D208_bare_calls_resolve_to_the_receiving_records_functions(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Output)[] rows =
@@ -33,7 +40,6 @@ internal static class OwnerDecisionRecordTests
         }
     }
 
-    [Test]
     private static async Task D208_a_top_level_function_named_like_a_record_function_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -45,6 +51,13 @@ internal static class OwnerDecisionRecordTests
     }
 
     [Test]
+    private static Task Recursive_records_require_a_finite_choice_case(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("self-recursive record", D209_a_record_that_holds_itself_is_refused),
+                ("choice with another case", D209_a_chain_through_a_choice_with_another_case_is_accepted),
+            ], cancellationToken);
+
     private static async Task D209_a_record_that_holds_itself_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -54,7 +67,6 @@ internal static class OwnerDecisionRecordTests
         Check.Contains("A holds B, which holds C, which holds A", chain.Message);
     }
 
-    [Test]
     private static async Task D209_a_chain_through_a_choice_with_another_case_is_accepted(CancellationToken cancellationToken)
     {
         string text = "choice Chain {\n    Empty\n    More(item: Item)\n}\n\nrecord Item {\n    number: Int\n    rest: Chain\n}\n\n"

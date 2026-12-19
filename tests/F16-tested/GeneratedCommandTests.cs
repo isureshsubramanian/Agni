@@ -21,6 +21,7 @@ internal static class GeneratedCommandTests
         [
             ("saved failure reproduces", A_broken_function_is_caught_shown_and_saved_as_a_test_that_agni_test_repeats),
             ("no duplicate on rerun", A_second_run_does_not_save_the_same_test_twice),
+            ("no ensures lines", A_file_without_ensures_lines_has_no_generated_tests),
         ];
 
         foreach (var row in cases)
@@ -72,6 +73,13 @@ internal static class GeneratedCommandTests
     }
 
     [Test]
+    private static Task The_generated_command_reports_eligible_functions_and_refusals(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("JSON function results", Json_lists_each_function_and_its_promises_and_skips_functions_that_call_dotnet),
+                ("errors and name filter", A_file_with_mistakes_runs_nothing_and_a_name_filter_is_not_built_yet),
+            ], cancellationToken);
+
     private static async Task Json_lists_each_function_and_its_promises_and_skips_functions_that_call_dotnet(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("generated-json");
@@ -94,7 +102,6 @@ internal static class GeneratedCommandTests
         Check.Equal(before, await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false), "nothing is saved when nothing is broken");
     }
 
-    [Test]
     private static async Task A_file_without_ensures_lines_has_no_generated_tests(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("generated-none");
@@ -107,7 +114,6 @@ internal static class GeneratedCommandTests
         Check.Equal("no-tests", doc.RootElement.GetProperty("status").GetString(), "status");
     }
 
-    [Test]
     private static async Task A_file_with_mistakes_runs_nothing_and_a_name_filter_is_not_built_yet(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("generated-refused");

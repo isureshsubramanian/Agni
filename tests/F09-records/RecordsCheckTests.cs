@@ -87,6 +87,13 @@ internal static class RecordsCheckTests
     }
 
     [Test]
+    private static Task Constructor_field_diagnostics(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("safe label fixes", Constructor_label_diagnostics_offer_safe_fixes),
+                ("out of order or missing", Fields_out_of_order_or_missing_are_reported_once),
+            ], cancellationToken);
+
     private static async Task Constructor_label_diagnostics_offer_safe_fixes(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -111,7 +118,6 @@ internal static class RecordsCheckTests
         }
     }
 
-    [Test]
     private static async Task Fields_out_of_order_or_missing_are_reported_once(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -162,6 +168,13 @@ internal static class RecordsCheckTests
     }
 
     [Test]
+    private static Task Choice_patterns_and_field_access_are_validated(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("pattern case names, fields and bindings", Choice_patterns_validate_case_names_fields_and_bindings),
+                ("fields through match", Fields_of_a_choice_are_read_through_match),
+            ], cancellationToken);
+
     private static async Task Choice_patterns_validate_case_names_fields_and_bindings(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -209,7 +222,6 @@ internal static class RecordsCheckTests
         }
     }
 
-    [Test]
     private static async Task Fields_of_a_choice_are_read_through_match(CancellationToken cancellationToken)
     {
         await Task.Yield();

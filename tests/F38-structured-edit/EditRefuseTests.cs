@@ -10,6 +10,14 @@ internal static class EditRefuseTests
     private const string Lemma = "\nlemma add_zero(n: Int)\n    ensures n + 0 == n\n{}\n";
 
     [Test(Smoke = true)]
+    private static Task Locked_promise_edits_are_refused(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("replacement", A_changed_promise_in_a_locked_file_is_refused_with_the_lock_code_and_a_plain_reason),
+                ("addition and removal", A_new_or_removed_promise_in_a_locked_file_is_refused),
+                ("file with errors", A_locked_promise_cannot_be_edited_while_the_file_has_errors),
+            ], cancellationToken);
+
     private static async Task A_changed_promise_in_a_locked_file_is_refused_with_the_lock_code_and_a_plain_reason(CancellationToken cancellationToken)
     {
         string path = await WriteAsync(Folder("lock-changed"), Clamp, cancellationToken).ConfigureAwait(false);
@@ -27,7 +35,6 @@ internal static class EditRefuseTests
         Check.Contains("approval lock refused it", root.GetProperty("reason").GetString()!);
     }
 
-    [Test]
     private static async Task A_new_or_removed_promise_in_a_locked_file_is_refused(CancellationToken cancellationToken)
     {
         string path = await WriteAsync(Folder("lock-added"), Clamp, cancellationToken).ConfigureAwait(false);
@@ -50,7 +57,6 @@ internal static class EditRefuseTests
         Check.Equal(0, code, "the edited file still passes agni check: " + error);
     }
 
-    [Test]
     private static async Task A_locked_promise_cannot_be_edited_while_the_file_has_errors(CancellationToken cancellationToken)
     {
         string path = await WriteAsync(Folder("lock-errors"), Clamp, cancellationToken).ConfigureAwait(false);
@@ -61,6 +67,14 @@ internal static class EditRefuseTests
     }
 
     [Test(Smoke = true)]
+    private static Task Invalid_edit_requests_are_refused(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("invalid targets", Invalid_targets_are_refused),
+                ("text does not fit", Text_that_does_not_fit_is_refused),
+                ("malformed instruction", A_malformed_instruction_is_a_usage_error_and_changes_nothing),
+            ], cancellationToken);
+
     private static async Task Invalid_targets_are_refused(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
@@ -111,7 +125,6 @@ internal static class EditRefuseTests
         Check.Contains("'x' is declared 2 times in function f (lines 2, 4)", local.Error);
     }
 
-    [Test]
     private static async Task Text_that_does_not_fit_is_refused(CancellationToken cancellationToken)
     {
         (await EditTextAsync("wrong-word", Largest, cancellationToken, "add-line", "--fn", "largest", "--loop", "1", "--text", "ensures result > 0").ConfigureAwait(false)).Refused("AGNI3382");
@@ -164,7 +177,6 @@ internal static class EditRefuseTests
         Check.Contains("cannot be edited until it parses cleanly", run.Error);
     }
 
-    [Test]
     private static async Task A_malformed_instruction_is_a_usage_error_and_changes_nothing(CancellationToken cancellationToken)
     {
         (string Word, string[] Args)[] cases =

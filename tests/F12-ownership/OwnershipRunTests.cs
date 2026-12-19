@@ -20,6 +20,14 @@ internal static class OwnershipRunTests
     }
 
     [Test(Smoke = true)]
+    private static Task Mut_calls_write_back_in_both_execution_modes(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("parameters", Mut_parameters_write_back_through_calls),
+                ("receivers and fields", Mut_calls_write_back_to_receivers_and_record_fields),
+                ("evaluation order", Mut_calls_follow_expression_and_control_flow_order),
+            ], cancellationToken);
+
     private static async Task Mut_parameters_write_back_through_calls(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Output)[] rows =
@@ -58,7 +66,6 @@ internal static class OwnershipRunTests
         }
     }
 
-    [Test(Smoke = true)]
     private static async Task Mut_calls_write_back_to_receivers_and_record_fields(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Output)[] rows =
@@ -128,7 +135,6 @@ internal static class OwnershipRunTests
             "4\n4\n",
             cancellationToken);
 
-    [Test]
     private static async Task Mut_calls_follow_expression_and_control_flow_order(CancellationToken cancellationToken)
     {
         (string Name, string Source, string Output)[] rows =
@@ -165,6 +171,13 @@ internal static class OwnershipRunTests
             cancellationToken);
 
     [Test]
+    private static Task Mut_parameters_lower_to_references(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("dotnet signature", A_mut_parameter_is_a_by_reference_parameter_in_dotnet),
+                ("core form", The_core_form_marks_mut_parameters_and_passes_a_reference),
+            ], cancellationToken);
+
     private static async Task A_mut_parameter_is_a_by_reference_parameter_in_dotnet(CancellationToken cancellationToken)
     {
         using CodeGenKit kit = CodeGenKit.Open("ownbyref");
@@ -192,7 +205,6 @@ internal static class OwnershipRunTests
         }
     }
 
-    [Test]
     private static async Task The_core_form_marks_mut_parameters_and_passes_a_reference(CancellationToken cancellationToken)
     {
         await Task.Yield();

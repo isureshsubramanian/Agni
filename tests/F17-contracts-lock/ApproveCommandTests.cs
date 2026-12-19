@@ -8,6 +8,13 @@ namespace Agni.Tests.Contracts;
 internal static class ApproveCommandTests
 {
     [Test(Smoke = true)]
+    private static Task Approval_command_creates_and_updates_baselines(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("new baseline", Approve_creates_a_baseline_and_locks_new_bindings),
+                ("change report", Approve_reports_changes_in_text_and_JSON),
+            ], cancellationToken);
+
     private static async Task Approve_creates_a_baseline_and_locks_new_bindings(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] scenarios =
@@ -57,7 +64,6 @@ internal static class ApproveCommandTests
         }
     }
 
-    [Test]
     private static async Task Approve_reports_changes_in_text_and_JSON(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] scenarios =

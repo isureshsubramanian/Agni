@@ -24,6 +24,8 @@ internal static class AsyncCheckTests
         [
             ("async caller", Forgetting_await_is_rejected_with_a_machine_safe_fix),
             ("plain caller", Forgetting_await_in_a_function_that_is_not_async_names_both_changes),
+            ("forgotten await preserves the value type", A_forgotten_await_gives_one_error_and_the_value_keeps_its_type),
+            ("waiting in a test", Waiting_inside_a_test_is_allowed_and_a_missing_await_there_has_a_safe_fix),
         ];
 
         foreach (var row in cases)
@@ -57,6 +59,13 @@ internal static class AsyncCheckTests
     }
 
     [Test(Smoke = true)]
+    private static Task Await_outside_async_offers_to_make_the_caller_async(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("one misplaced await", Await_in_a_function_that_is_not_async_is_rejected),
+                ("two mistakes", Two_mistakes_in_one_function_offer_to_make_it_async_only_once),
+            ], cancellationToken);
+
     private static async Task Await_in_a_function_that_is_not_async_is_rejected(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -66,7 +75,6 @@ internal static class AsyncCheckTests
         Check.Equal("async ", error.Fixes.Single().Edits.Single().Replacement);
     }
 
-    [Test]
     private static async Task Two_mistakes_in_one_function_offer_to_make_it_async_only_once(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -77,6 +85,13 @@ internal static class AsyncCheckTests
     }
 
     [Test]
+    private static Task Awaiting_a_non_waiting_value_is_refused(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("synchronous call and fix", Await_on_a_call_that_does_not_wait_is_rejected_with_a_machine_safe_fix),
+                ("plain value", Await_on_a_plain_value_is_rejected),
+            ], cancellationToken);
+
     private static async Task Await_on_a_call_that_does_not_wait_is_rejected_with_a_machine_safe_fix(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -87,7 +102,6 @@ internal static class AsyncCheckTests
         Accepted(CheckText(ApplySafeFixes(file)));
     }
 
-    [Test]
     private static async Task Await_on_a_plain_value_is_rejected(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -95,7 +109,6 @@ internal static class AsyncCheckTests
         Check.Equal("await", Underlined(error), "underlined");
     }
 
-    [Test]
     private static async Task A_forgotten_await_gives_one_error_and_the_value_keeps_its_type(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -104,6 +117,13 @@ internal static class AsyncCheckTests
     }
 
     [Test]
+    private static Task Awaited_results_follow_normal_result_rules(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("unused result", A_waited_result_that_is_not_used_is_rejected_like_any_other),
+                ("function gives nothing", Using_the_result_of_an_async_function_that_gives_nothing_names_it),
+            ], cancellationToken);
+
     private static async Task A_waited_result_that_is_not_used_is_rejected_like_any_other(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -112,7 +132,6 @@ internal static class AsyncCheckTests
         Only(CheckText(AsyncKit.Save + "async fn main() {\n    await save(true)\n}\n"), DiagnosticCodes.ResultIgnored);
     }
 
-    [Test]
     private static async Task Using_the_result_of_an_async_function_that_gives_nothing_names_it(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -120,7 +139,6 @@ internal static class AsyncCheckTests
         Check.Contains("'ping' gives nothing back", error.Message);
     }
 
-    [Test]
     private static async Task Waiting_inside_a_test_is_allowed_and_a_missing_await_there_has_a_safe_fix(CancellationToken cancellationToken)
     {
         await Task.Yield();

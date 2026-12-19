@@ -23,6 +23,13 @@ internal static class WaitingDecisionTests
             cancellationToken);
 
     [Test]
+    private static Task Cancellation_token_omission_follows_binding_signatures(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("required token", A_cancellation_token_that_must_be_given_cannot_be_left_out),
+                ("omission marker and suggestion", A_binding_that_leaves_out_the_token_is_marked_and_the_suggestion_omits_it),
+            ], cancellationToken);
+
     private static async Task A_cancellation_token_that_must_be_given_cannot_be_left_out(CancellationToken cancellationToken)
     {
         Diagnostic error = await BindingKit.RejectedWithAsync(
@@ -32,7 +39,6 @@ internal static class WaitingDecisionTests
         Check.Contains("FromCanceled", error.Message);
     }
 
-    [Test]
     private static async Task A_binding_that_leaves_out_the_token_is_marked_and_the_suggestion_omits_it(CancellationToken cancellationToken)
     {
         await BindingKit.AcceptedAsync(

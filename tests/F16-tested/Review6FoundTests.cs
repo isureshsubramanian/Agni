@@ -15,6 +15,13 @@ internal static class Review6FoundTests
     }
 
     [Test(FullGate = true)]
+    private static Task Smaller_failing_inputs_preserve_requirements(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("smallest failure", A_failing_input_is_shrunk_to_the_smallest_one_that_still_fails),
+                ("requires lines", A_shrunk_input_still_meets_the_requires_lines),
+            ], cancellationToken);
+
     private static async Task A_failing_input_is_shrunk_to_the_smallest_one_that_still_fails(CancellationToken cancellationToken)
     {
         GeneratedReport report = await RunAsync(
@@ -25,7 +32,6 @@ internal static class Review6FoundTests
         Check.Equal("below(1000)", broken.Call, "the saved call uses the shrunk input");
     }
 
-    [Test(FullGate = true)]
     private static async Task A_shrunk_input_still_meets_the_requires_lines(CancellationToken cancellationToken)
     {
         GeneratedReport report = await RunAsync(
@@ -61,6 +67,13 @@ internal static class Review6FoundTests
     }
 
     [Test(FullGate = true)]
+    private static Task Saved_tests_use_the_correct_syntax_and_line_endings(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("fieldless record", A_record_without_fields_is_written_without_brackets_in_the_saved_test),
+                ("CRLF deduplication", A_saved_test_in_a_file_with_windows_line_endings_is_not_saved_twice),
+            ], cancellationToken);
+
     private static async Task A_record_without_fields_is_written_without_brackets_in_the_saved_test(CancellationToken cancellationToken)
     {
         const string source =
@@ -71,6 +84,13 @@ internal static class Review6FoundTests
     }
 
     [Test(FullGate = true)]
+    private static Task Generated_inputs_cover_range_and_choice_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("choice with more fields", A_choice_whose_ending_case_has_more_fields_is_still_generated),
+                ("allowed range", A_function_wrong_on_most_of_its_allowed_range_is_caught),
+            ], cancellationToken);
+
     private static async Task A_choice_whose_ending_case_has_more_fields_is_still_generated(CancellationToken cancellationToken)
     {
         const string source =
@@ -80,7 +100,6 @@ internal static class Review6FoundTests
         Survives(report, "depth");
     }
 
-    [Test(FullGate = true)]
     private static async Task A_function_wrong_on_most_of_its_allowed_range_is_caught(CancellationToken cancellationToken)
     {
         const string source =
@@ -89,7 +108,6 @@ internal static class Review6FoundTests
         Caught(report, "same", "same broke its promise ensures result == total");
     }
 
-    [Test(FullGate = true)]
     private static async Task A_saved_test_in_a_file_with_windows_line_endings_is_not_saved_twice(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("review6-crlf");
@@ -105,6 +123,13 @@ internal static class Review6FoundTests
     }
 
     [Test(FullGate = true)]
+    private static Task Execution_limits_do_not_save_passing_tests(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("step budget", A_used_up_step_budget_is_not_saved_as_a_test_that_would_pass),
+                ("call depth", A_call_depth_stop_is_not_saved_as_a_test_that_would_pass),
+            ], cancellationToken);
+
     private static async Task A_used_up_step_budget_is_not_saved_as_a_test_that_would_pass(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("review6-budget");
@@ -126,7 +151,6 @@ internal static class Review6FoundTests
         Check.True(!again.Output.Contains("PASS", StringComparison.Ordinal), "no saved test pretends to repeat the failure: " + again.Output);
     }
 
-    [Test(FullGate = true)]
     private static async Task A_call_depth_stop_is_not_saved_as_a_test_that_would_pass(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("review6-depth");

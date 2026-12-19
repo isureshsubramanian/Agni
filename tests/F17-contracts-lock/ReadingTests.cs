@@ -7,6 +7,14 @@ namespace Agni.Tests.Contracts;
 internal static class ReadingTests
 {
     [Test(Smoke = true)]
+    private static Task Promises_keep_their_meaning_in_plain_readings(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("plain wording", Promises_read_in_plain_words),
+                ("unchecked contains", Unchecked_sheets_read_contains_the_same_way),
+                ("equivalence grouping", BooleanReadingPropertyTests.An_equivalence_inside_and_reads_differently_from_an_and_inside_an_equivalence),
+            ], cancellationToken);
+
     private static async Task Promises_read_in_plain_words(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -38,7 +46,6 @@ internal static class ReadingTests
         }
     }
 
-    [Test]
     private static async Task Unchecked_sheets_read_contains_the_same_way(CancellationToken cancellationToken)
     {
         await Task.Yield();

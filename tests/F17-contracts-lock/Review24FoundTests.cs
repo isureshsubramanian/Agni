@@ -11,6 +11,13 @@ internal static class Review24FoundTests
     private const string Helper = "fn positive(n: Int) -> Bool { return n >= 1 }\n";
 
     [Test(FullGate = true)]
+    private static Task Helper_changes_are_reflected_in_contracts(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("promise helper", Changing_a_helper_changes_the_promise_that_calls_it),
+                ("range rule helper", Changing_a_helper_changes_the_reachable_range_rule_that_calls_it),
+            ], cancellationToken);
+
     private static Task Changing_a_helper_changes_the_promise_that_calls_it(CancellationToken cancellationToken)
     {
         const string source = Helper + "fn f(n: Int)\n    requires positive(n)\n{}\n";
@@ -18,7 +25,6 @@ internal static class Review24FoundTests
             DiagnosticCodes.PromiseChangedSinceApproval, cancellationToken);
     }
 
-    [Test(FullGate = true)]
     private static Task Changing_a_helper_changes_the_reachable_range_rule_that_calls_it(CancellationToken cancellationToken)
     {
         const string source = Helper + "type Small = Int where positive(value)\nfn f(n: Small) {}\n";
@@ -27,6 +33,13 @@ internal static class Review24FoundTests
     }
 
     [Test(FullGate = true)]
+    private static Task Range_removals_are_reported_even_when_the_range_is_still_used(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("wrapped field", Removing_a_range_from_a_wrapped_field_is_reported_even_if_the_range_is_still_used),
+                ("parameter", Removing_a_range_from_a_parameter_is_reported_even_if_another_function_uses_it),
+            ], cancellationToken);
+
     private static Task Removing_a_range_from_a_wrapped_field_is_reported_even_if_the_range_is_still_used(CancellationToken cancellationToken)
     {
         const string source = Range + "record Box {\n    items: List<Small>\n}\nfn f(box: Box) {}\nfn anchor(n: Small) {}\n";
@@ -34,7 +47,6 @@ internal static class Review24FoundTests
             DiagnosticCodes.PromiseRemovedSinceApproval, cancellationToken);
     }
 
-    [Test(FullGate = true)]
     private static Task Removing_a_range_from_a_parameter_is_reported_even_if_another_function_uses_it(CancellationToken cancellationToken)
     {
         const string source = Range + "fn f(n: Small?) {}\nfn anchor(n: Small) {}\n";
@@ -51,6 +63,13 @@ internal static class Review24FoundTests
     }
 
     [Test(FullGate = true)]
+    private static Task Contract_lock_distinguishes_meaningful_changes(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("division before guard", Moving_a_division_before_its_requires_guard_needs_approval),
+                ("integer digit separator", Adding_a_digit_separator_preserves_the_approved_integer),
+            ], cancellationToken);
+
     private static Task Moving_a_division_before_its_requires_guard_needs_approval(CancellationToken cancellationToken)
     {
         const string before = "fn f(n: Int)\n    requires n != 0\n    requires 1 / n == 1\n{}\n";
@@ -58,7 +77,6 @@ internal static class Review24FoundTests
         return CheckRefusesAsync(before, after, DiagnosticCodes.PromiseChangedSinceApproval, cancellationToken);
     }
 
-    [Test(FullGate = true)]
     private static async Task Adding_a_digit_separator_preserves_the_approved_integer(CancellationToken cancellationToken)
     {
         const string source = "fn f(n: Int)\n    requires n >= 1000\n{}\n";
@@ -67,8 +85,7 @@ internal static class Review24FoundTests
         Check.Equal(0, check.ExitCode, check.Error);
     }
 
-    [Test(FullGate = true)]
-    private static async Task A_range_chain_groups_each_disjunction_before_joining_the_rules(CancellationToken cancellationToken)
+    internal static async Task A_range_chain_groups_each_disjunction_before_joining_the_rules(CancellationToken cancellationToken)
     {
         await Task.Yield();
         cancellationToken.ThrowIfCancellationRequested();
@@ -77,8 +94,7 @@ internal static class Review24FoundTests
             CheckedSheet(source).TypeFacts.Single().Reading, "only 1 meets both rules");
     }
 
-    [Test(FullGate = true)]
-    private static async Task Equality_to_a_named_property_reads_as_boolean_equivalence(CancellationToken cancellationToken)
+    internal static async Task Equality_to_a_named_property_reads_as_boolean_equivalence(CancellationToken cancellationToken)
     {
         await Task.Yield();
         cancellationToken.ThrowIfCancellationRequested();

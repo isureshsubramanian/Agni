@@ -93,6 +93,14 @@ internal static class PromiseSharingTests
             cancellationToken);
 
     [Test]
+    private static Task Promises_observe_the_correct_value_without_copying(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("invariant", An_invariant_still_sees_the_changed_list_when_checked),
+                ("old value", An_ensures_with_old_keeps_the_value_from_the_start),
+                ("compiled list", The_compiled_list_is_not_copied_because_of_a_promise),
+            ], cancellationToken);
+
     private static Task An_invariant_still_sees_the_changed_list_when_checked(CancellationToken cancellationToken) =>
         BehaviourKit.SameAsInterpreterAsync(
             "promsees",
@@ -103,7 +111,6 @@ internal static class PromiseSharingTests
             "Agni stopped the program: a loop in f broke its promise invariant xs.length <= 1 at promsees.agni:5:9",
             cancellationToken);
 
-    [Test]
     private static Task An_ensures_with_old_keeps_the_value_from_the_start(CancellationToken cancellationToken) =>
         BehaviourKit.SameAsInterpreterAsync(
             "promold",
@@ -114,7 +121,6 @@ internal static class PromiseSharingTests
             null,
             cancellationToken);
 
-    [Test]
     private static async Task The_compiled_list_is_not_copied_because_of_a_promise(CancellationToken cancellationToken)
     {
         AgniList<long> days = new AgniList<long>(0).Add(5).Add(1).Add(2);

@@ -8,6 +8,14 @@ namespace Agni.Tests.Async;
 internal static class Review12FoundTests
 {
     [Test(FullGate = true)]
+    private static Task Await_placement_diagnostics_and_fixes(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("chained unwrap", A_chained_unwrap_after_await_reports_one_placement_error),
+                ("misplaced await fix", Review12NearbyTests.The_misplaced_await_fix_waits_for_the_call_first),
+                ("stray mut", Review5FoundTests.A_stray_mut_after_await_gives_one_error_and_no_wrong_await_fix),
+            ], cancellationToken);
+
     private static Task A_chained_unwrap_after_await_reports_one_placement_error(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -21,6 +29,14 @@ internal static class Review12FoundTests
     }
 
     [Test(FullGate = true)]
+    private static Task Async_member_calls_report_the_applicable_diagnostics(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("async mut member", An_async_mut_member_does_not_cascade_to_its_caller),
+                ("missing await on a nested call", Review12NearbyTests.An_async_call_inside_an_awaited_async_call_still_needs_its_own_await),
+                ("async member without mut", Review12NearbyTests.An_async_member_without_mut_still_needs_await_at_its_caller),
+            ], cancellationToken);
+
     private static Task An_async_mut_member_does_not_cascade_to_its_caller(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -31,6 +47,13 @@ internal static class Review12FoundTests
     }
 
     [Test(FullGate = true)]
+    private static Task Unsupported_mut_returns_keep_only_relevant_diagnostics(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("no missing-return error", An_unsupported_mut_return_type_does_not_require_a_return),
+                ("unrelated errors remain", Review12NearbyTests.An_unsupported_mut_return_type_keeps_unrelated_body_errors),
+            ], cancellationToken);
+
     private static Task An_unsupported_mut_return_type_does_not_require_a_return(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

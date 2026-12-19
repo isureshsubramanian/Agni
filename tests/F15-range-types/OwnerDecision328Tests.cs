@@ -88,8 +88,7 @@ internal static class OwnerDecision328Tests
         program.GetMethod(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
             ?? throw new CheckFailedException("the program has no method " + name);
 
-    [Test]
-    private static async Task Function_value_entry_checks_follow_dotnet_boundaries(CancellationToken cancellationToken)
+    internal static async Task Function_value_entry_checks_follow_dotnet_boundaries(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> Check)[] cases =
         [

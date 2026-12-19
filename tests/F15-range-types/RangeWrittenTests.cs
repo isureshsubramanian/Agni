@@ -12,20 +12,16 @@ internal static class RangeWrittenTests
     private const string Line = "record Line {\n    quantity: Quantity\n}\n\n";
 
     [Test(Smoke = true)]
-    private static async Task Written_values_are_checked_statically_when_possible(CancellationToken cancellationToken)
-    {
-        (string Label, Func<CancellationToken, Task> Check)[] cases =
-        [
-            ("invalid written number", A_written_number_that_breaks_the_rule_is_refused_before_running),
-            ("base types and nested values", Written_values_are_checked_across_base_types_and_inside_data),
-            ("lowered runtime checks", Lowering_keeps_a_runtime_check_only_when_a_written_value_cannot_be_decided),
-        ];
-
-        foreach (var row in cases)
-        {
-            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
-        }
-    }
+    private static Task Written_and_inferred_values_keep_applicable_rules(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("nested types", OwnerDecision277Tests.Inferred_and_written_nested_types_keep_the_expected_rules),
+                ("written numbers", OwnerDecision282Tests.Written_numbers_can_keep_widen_or_break_the_inferred_range),
+                ("inferred variables", OwnerDecision290Tests.Inferred_variables_follow_the_rules_that_can_be_decided),
+                ("invalid written number", A_written_number_that_breaks_the_rule_is_refused_before_running),
+                ("base types and nested values", Written_values_are_checked_across_base_types_and_inside_data),
+                ("lowered runtime checks", Lowering_keeps_a_runtime_check_only_when_a_written_value_cannot_be_decided),
+            ], cancellationToken);
 
     private static async Task A_written_number_that_breaks_the_rule_is_refused_before_running(CancellationToken cancellationToken)
     {

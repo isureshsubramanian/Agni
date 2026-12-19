@@ -59,6 +59,14 @@ internal static class Review20FoundTests
     private static Func<T> Returning<T>(T value) => () => value;
 
     [Test(FullGate = true)]
+    private static Task Function_values_check_ranges_at_dotnet_boundaries(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("proof assumptions", The_prover_takes_the_rule_of_a_line_given_back_by_a_function_value_as_checked),
+                ("return from .NET", A_line_given_back_by_a_dotnet_function_value_is_checked_before_agni_code_uses_it),
+                ("argument from .NET", A_function_value_of_a_pub_function_given_to_dotnet_checks_what_dotnet_passes),
+            ], cancellationToken);
+
     private static async Task The_prover_takes_the_rule_of_a_line_given_back_by_a_function_value_as_checked(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -67,7 +75,6 @@ internal static class Review20FoundTests
         Check.True(divide.Proved, "inner's divide is Proved from the rule of Qty, which is what makes the next two tests matter");
     }
 
-    [Test(FullGate = true)]
     private static Task A_line_given_back_by_a_dotnet_function_value_is_checked_before_agni_code_uses_it(CancellationToken cancellationToken) =>
         WithProgramAsync(
             program =>
@@ -81,7 +88,6 @@ internal static class Review20FoundTests
             },
             cancellationToken);
 
-    [Test(FullGate = true)]
     private static Task A_function_value_of_a_pub_function_given_to_dotnet_checks_what_dotnet_passes(CancellationToken cancellationToken) =>
         WithProgramAsync(
             program =>

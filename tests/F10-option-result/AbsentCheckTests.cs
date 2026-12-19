@@ -73,45 +73,41 @@ internal static class AbsentCheckTests
     }
 
     [Test(Smoke = true)]
-    private static async Task Ignored_results_report_the_available_fixes(CancellationToken cancellationToken)
+    private static async Task Ignoring_results_is_only_allowed_explicitly(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        (string Label, string Source, Action<Diagnostic>? CheckDetails)[] rows =
+        (string Label, string Source, Action<CheckedFile> CheckDetails)[] rows =
         [
             ("ignored in main",
                 Save + "fn main() {\n    save(true)\n}\n",
-                static error =>
+                static file =>
             {
+                Diagnostic error = Only(file, DiagnosticCodes.ResultIgnored);
                 Check.Equal("save(true)", Underlined(error), "underlined");
                 Check.Equal("let _ = ", error.Fixes.Single().Edits.Single().Replacement);
             }),
             ("ignored in a Result function",
                 Save + "fn both() -> Result<Nothing, Text> {\n    save(true)\n    return Ok()\n}\n",
-                static error =>
+                static file =>
             {
+                Diagnostic error = Only(file, DiagnosticCodes.ResultIgnored);
                 Check.SameItems(["?", "let _ = "], error.Fixes.Select(f => f.Edits.Single().Replacement), "fixes");
             }),
+            ("explicit ignore is allowed", Save + Parse + "fn main() {\n    let _ = save(false)\n    let _ = parse(\"x\")\n}\n", Accepted),
         ];
+
         foreach (var row in rows)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                Diagnostic error = RejectedWith(row.Source, DiagnosticCodes.ResultIgnored);
-                row.CheckDetails?.Invoke(error);
+                row.CheckDetails(CheckText(row.Source));
             }
             catch (CheckFailedException exception)
             {
                 throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
             }
         }
-    }
-
-    [Test]
-    private static async Task Ignoring_a_result_on_purpose_is_allowed(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Accepted(CheckText(Save + Parse + "fn main() {\n    let _ = save(false)\n    let _ = parse(\"x\")\n}\n"));
     }
 
     [Test]
@@ -124,6 +120,14 @@ internal static class AbsentCheckTests
     }
 
     [Test]
+    private static Task Question_mark_requires_a_compatible_return_type(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("no enclosing result in main", The_question_mark_in_main_has_nowhere_to_pass_on),
+                ("different failure types", The_question_mark_does_not_change_one_failure_type_into_another),
+                ("absence versus failure", The_question_mark_does_not_turn_an_absent_value_into_a_failure),
+            ], cancellationToken);
+
     private static async Task The_question_mark_in_main_has_nowhere_to_pass_on(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -132,7 +136,6 @@ internal static class AbsentCheckTests
         Check.Contains("'main' gives nothing back", error.Message);
     }
 
-    [Test]
     private static async Task The_question_mark_does_not_change_one_failure_type_into_another(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -140,7 +143,6 @@ internal static class AbsentCheckTests
         Check.Contains("a failure of type Text, but 'convert' fails with Bool", error.Message);
     }
 
-    [Test]
     private static async Task The_question_mark_does_not_turn_an_absent_value_into_a_failure(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -178,6 +180,13 @@ internal static class AbsentCheckTests
     }
 
     [Test]
+    private static Task Plain_values_get_safe_some_fixes(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("optional argument or assignment", A_plain_value_where_an_absent_one_is_expected_gets_a_safe_wrap),
+                ("optional return", A_plain_return_in_an_absent_function_gets_a_safe_some_fix),
+            ], cancellationToken);
+
     private static async Task A_plain_value_where_an_absent_one_is_expected_gets_a_safe_wrap(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -205,6 +214,13 @@ internal static class AbsentCheckTests
     }
 
     [Test]
+    private static Task Unwrap_checks_the_receiver_type(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("plain value fix", Unwrap_on_a_plain_value_is_a_mistake_with_a_fix_that_removes_it),
+                ("result allowed", Unwrap_on_a_result_is_allowed),
+            ], cancellationToken);
+
     private static async Task Unwrap_on_a_plain_value_is_a_mistake_with_a_fix_that_removes_it(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -212,14 +228,12 @@ internal static class AbsentCheckTests
         Check.Equal(string.Empty, error.Fixes.Single().Edits.Single().Replacement);
     }
 
-    [Test]
     private static async Task Unwrap_on_a_result_is_allowed(CancellationToken cancellationToken)
     {
         await Task.Yield();
         Accepted(CheckText(Parse + "fn main() {\n    print(\"{parse(\"1\").unwrap()}\")\n}\n"));
     }
 
-    [Test]
     private static async Task A_plain_return_in_an_absent_function_gets_a_safe_some_fix(CancellationToken cancellationToken)
     {
         await Task.Yield();

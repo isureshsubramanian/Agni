@@ -140,6 +140,13 @@ internal static class BooleanReadingPropertyTests
         "fn f(a: Bool, b: Bool, c: Bool, d: Bool, n: Int, low: Int) -> Bool\n    ensures " + promise + "\n{\n    return true\n}\n";
 
     [Test(FullGate = true)]
+    private static Task Generated_boolean_readings_distinguish_promises(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("equivalences", Different_boolean_promises_with_equivalences_never_read_the_same),
+                ("random promises", Review6FoundTests.Different_random_promises_never_read_the_same),
+            ], cancellationToken);
+
     private static async Task Different_boolean_promises_with_equivalences_never_read_the_same(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -178,8 +185,7 @@ internal static class BooleanReadingPropertyTests
         Check.True(seen.Count > 500 && checkedPrograms > 100, "the test made many different promises");
     }
 
-    [Test]
-    private static async Task An_equivalence_inside_and_reads_differently_from_an_and_inside_an_equivalence(CancellationToken cancellationToken)
+    internal static async Task An_equivalence_inside_and_reads_differently_from_an_and_inside_an_equivalence(CancellationToken cancellationToken)
     {
         await Task.Yield();
         cancellationToken.ThrowIfCancellationRequested();

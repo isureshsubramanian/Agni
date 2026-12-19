@@ -7,6 +7,16 @@ namespace Agni.Tests.Editing;
 internal static class EditRunTests
 {
     [Test(Smoke = true)]
+    private static Task Line_edits_preserve_promise_and_loop_layout(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("add a loop line", Add_line_puts_a_stays_true_line_on_the_loop_of_largest),
+                ("requires and ensures", Add_line_puts_requires_after_the_requires_lines_and_ensures_after_the_ensures_lines),
+                ("function without promises", Add_line_to_a_function_without_lines_moves_the_brace_to_its_own_line),
+                ("decreases", Decreases_goes_after_the_other_lines_of_a_loop_and_of_a_function),
+                ("replace by text or number", Replace_line_finds_a_promise_by_its_text_or_its_number),
+            ], cancellationToken);
+
     private static async Task Add_line_puts_a_stays_true_line_on_the_loop_of_largest(CancellationToken cancellationToken)
     {
         EditRun run = await EditTextAsync("add-invariant", Largest, cancellationToken,
@@ -17,28 +27,6 @@ internal static class EditRunTests
             StringComparison.Ordinal);
         Edited(run, expected);
         Check.Contains("added 'invariant forall v in values[0..i]: v <= best' to loop 1 of function largest", run.Output);
-    }
-
-    [Test]
-    private static async Task Add_line_preserves_promise_order_and_layout(CancellationToken cancellationToken)
-    {
-        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
-        [
-            ("requires and ensures", Add_line_puts_requires_after_the_requires_lines_and_ensures_after_the_ensures_lines),
-            ("function without promises", Add_line_to_a_function_without_lines_moves_the_brace_to_its_own_line),
-            ("decreases", Decreases_goes_after_the_other_lines_of_a_loop_and_of_a_function),
-        ];
-        foreach (var (label, checkCase) in rows)
-        {
-            try
-            {
-                await checkCase(cancellationToken).ConfigureAwait(false);
-            }
-            catch (CheckFailedException failure)
-            {
-                throw new CheckFailedException($"{label}: {failure.Message}", failure);
-            }
-        }
     }
 
     private static async Task Add_line_puts_requires_after_the_requires_lines_and_ensures_after_the_ensures_lines(CancellationToken cancellationToken)
@@ -71,7 +59,6 @@ internal static class EditRunTests
             "fn up(n: Int) -> Int\n    requires n >= 0\n{\n    var i = 0\n    while i < n\n        invariant 0 <= i and i <= n\n        decreases n - i\n    {\n        i += 1\n    }\n    return i\n}\n");
     }
 
-    [Test(Smoke = true)]
     private static async Task Replace_line_finds_a_promise_by_its_text_or_its_number(CancellationToken cancellationToken)
     {
         string path = await WriteAsync(Folder("replace-line"), Clamp, cancellationToken).ConfigureAwait(false);
@@ -175,6 +162,13 @@ internal static class EditRunTests
     }
 
     [Test(Smoke = true)]
+    private static Task Preview_and_unchanged_edits_do_not_write(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("dry run", Dry_run_shows_the_diff_and_writes_nothing),
+                ("unchanged edit", An_edit_that_gives_the_same_file_writes_nothing_and_says_unchanged),
+            ], cancellationToken);
+
     private static async Task Dry_run_shows_the_diff_and_writes_nothing(CancellationToken cancellationToken)
     {
         EditRun run = await EditTextAsync("dry-run", Clamp, cancellationToken, "add-line", "--fn", "clamp", "--text", "requires x >= 0", "--dry-run").ConfigureAwait(false);
@@ -199,7 +193,6 @@ internal static class EditRunTests
         Edited(run, before + "\r\nfn one() -> Int {\r\n    return 1\r\n}\r\n");
     }
 
-    [Test]
     private static async Task An_edit_that_gives_the_same_file_writes_nothing_and_says_unchanged(CancellationToken cancellationToken)
     {
         EditRun run = await EditTextAsync("same", Clamp, cancellationToken, "replace-line", "--fn", "clamp", "--line", "1", "--text", "requires low <= high", "--json").ConfigureAwait(false);

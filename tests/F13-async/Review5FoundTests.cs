@@ -32,8 +32,7 @@ internal static class Review5FoundTests
         Check.Equal(interpretedStop, run.Error, "the same stop both ways");
     }
 
-    [Test(FullGate = true)]
-    private static async Task A_stray_mut_after_await_gives_one_error_and_no_wrong_await_fix(CancellationToken cancellationToken)
+    internal static async Task A_stray_mut_after_await_gives_one_error_and_no_wrong_await_fix(CancellationToken cancellationToken)
     {
         await Task.Yield();
         CheckedFile file = CheckText(

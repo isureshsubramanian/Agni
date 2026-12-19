@@ -12,8 +12,7 @@ internal static class Review5FoundTests
     private const string Take = "record P {\n    a: Int\n}\n\nfn take(owned p: P) -> Int {\n    return p.a * 10\n}\n\n"
         + "fn takei(owned n: Int) -> Int {\n    return n * 10\n}\n\nfn f(mut n: Int, k: Int) {\n    n += k\n}\n\n";
 
-    [Test(FullGate = true)]
-    private static async Task A_plain_variable_assigned_from_a_call_that_changes_it_is_refused_like_a_field(CancellationToken cancellationToken)
+    internal static async Task A_plain_variable_assigned_from_a_call_that_changes_it_is_refused_like_a_field(CancellationToken cancellationToken)
     {
         await Task.Yield();
         RejectedWith(
@@ -24,8 +23,7 @@ internal static class Review5FoundTests
             DiagnosticCodes.TwoChangesAtOnce);
     }
 
-    [Test(FullGate = true)]
-    private static async Task Handing_over_inside_a_call_that_changes_the_same_value_is_refused(CancellationToken cancellationToken)
+    internal static async Task Handing_over_inside_a_call_that_changes_the_same_value_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
         foreach (string line in new[] { "f(mut x, takei(owned x))", "f(mut p.a, take(owned p))" })
@@ -38,8 +36,7 @@ internal static class Review5FoundTests
         }
     }
 
-    [Test(FullGate = true)]
-    private static async Task A_bare_mut_call_inside_a_record_changes_a_frozen_field_and_is_refused(CancellationToken cancellationToken)
+    internal static async Task A_bare_mut_call_inside_a_record_changes_a_frozen_field_and_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
         RejectedWith(
@@ -50,8 +47,7 @@ internal static class Review5FoundTests
             DiagnosticCodes.ChangedAfterFrozen);
     }
 
-    [Test(FullGate = true)]
-    private static async Task Frozen_on_a_parameter_or_a_loop_value_has_no_effect_and_is_refused(CancellationToken cancellationToken)
+    internal static async Task Frozen_on_a_parameter_or_a_loop_value_has_no_effect_and_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
         foreach (string function in new[]
@@ -66,8 +62,7 @@ internal static class Review5FoundTests
         }
     }
 
-    [Test(FullGate = true)]
-    private static async Task Frozen_on_a_written_none_reports_no_effect_not_an_unknown_type(CancellationToken cancellationToken)
+    internal static async Task Frozen_on_a_written_none_reports_no_effect_not_an_unknown_type(CancellationToken cancellationToken)
     {
         await Task.Yield();
         BodyRejectedWith("    let x: Int? = frozen None\n    print(\"{x}\")", DiagnosticCodes.FrozenWithoutEffect);

@@ -76,20 +76,14 @@ internal static class OwnerDecision315Tests
     private static string Stopped(Action action) => StopCapture.Stopped(action).Message;
 
     [Test]
-    private static async Task Dotnet_entry_checks_follow_nested_argument_types(CancellationToken cancellationToken)
-    {
-        (string Label, Func<CancellationToken, Task> Check)[] cases =
-        [
-            ("record arguments", Public_functions_check_record_arguments_from_dotnet),
-            ("containers and plain values", Lists_optionals_choices_and_plain_values_are_checked_at_entry),
-            ("nested and recursive arguments", Nested_records_results_and_recursive_types_are_followed_at_any_depth),
-        ];
-
-        foreach (var row in cases)
-        {
-            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
-        }
-    }
+    private static Task Dotnet_entry_checks_follow_nested_types(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("record arguments", Public_functions_check_record_arguments_from_dotnet),
+                ("containers and plain values", Lists_optionals_choices_and_plain_values_are_checked_at_entry),
+                ("nested and recursive arguments", Nested_records_results_and_recursive_types_are_followed_at_any_depth),
+                ("deep helper calls", OwnerDecision318Tests.Deep_entry_checks_do_not_call_other_check_helpers),
+            ], cancellationToken);
 
     private static Task Public_functions_check_record_arguments_from_dotnet(CancellationToken cancellationToken) =>
         WithProgramAsync(
@@ -111,19 +105,13 @@ internal static class OwnerDecision315Tests
             cancellationToken);
 
     [Test]
-    private static async Task Public_entry_checks_are_emitted_and_support_proofs(CancellationToken cancellationToken)
-    {
-        (string Label, Func<CancellationToken, Task> Check)[] cases =
-        [
-            ("proved division", The_division_on_a_record_field_in_a_pub_function_is_proved),
-            ("public entry only", Only_pub_functions_get_entry_checks),
-        ];
-
-        foreach (var row in cases)
-        {
-            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
-        }
-    }
+    private static Task Public_entry_checks_respect_call_boundaries(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("proved division", The_division_on_a_record_field_in_a_pub_function_is_proved),
+                ("public entry only", Only_pub_functions_get_entry_checks),
+                ("internal and external calls", OwnerDecision318Tests.Entry_checks_distinguish_internal_and_external_calls),
+            ], cancellationToken);
 
     private static async Task The_division_on_a_record_field_in_a_pub_function_is_proved(CancellationToken cancellationToken)
     {
@@ -160,19 +148,13 @@ internal static class OwnerDecision315Tests
             cancellationToken);
 
     [Test]
-    private static async Task Public_entry_checks_preserve_runtime_behavior(CancellationToken cancellationToken)
-    {
-        (string Label, Func<CancellationToken, Task> Check)[] cases =
-        [
-            ("interpreter entry", The_interpreter_checks_pub_entry_the_same_way),
-            ("interpreter and compiled output", The_program_still_runs_the_same_both_ways),
-        ];
-
-        foreach (var row in cases)
-        {
-            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
-        }
-    }
+    private static Task Public_entry_wrappers_preserve_runtime_behavior(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("interpreter entry", The_interpreter_checks_pub_entry_the_same_way),
+                ("interpreter and compiled output", The_program_still_runs_the_same_both_ways),
+                ("public signatures", OwnerDecision318Tests.Public_wrappers_preserve_signatures_and_execution),
+            ], cancellationToken);
 
     private static async Task The_interpreter_checks_pub_entry_the_same_way(CancellationToken cancellationToken)
     {

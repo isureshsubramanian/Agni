@@ -14,8 +14,7 @@ internal static class OwnerDecision290Tests
 
     private const string Name = "type Name = Text where value != \"\"\n\nfn rename(mut n: Name) {\n    n = \"bo\"\n}\n\n";
 
-    [Test]
-    private static async Task Inferred_variables_follow_the_rules_that_can_be_decided(CancellationToken cancellationToken)
+    internal static async Task Inferred_variables_follow_the_rules_that_can_be_decided(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> Check)[] cases =
         [

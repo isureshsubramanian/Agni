@@ -71,6 +71,13 @@ internal static class RecordsSyntaxTests
     }
 
     [Test(Smoke = true)]
+    private static Task Record_formatting_is_standard_and_idempotent(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("standard layout", Formatter_lays_out_data_and_match_syntax),
+                ("idempotence", Formatting_records_twice_changes_nothing),
+            ], cancellationToken);
+
     private static async Task Formatter_lays_out_data_and_match_syntax(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -105,7 +112,6 @@ internal static class RecordsSyntaxTests
         }
     }
 
-    [Test]
     private static async Task Formatting_records_twice_changes_nothing(CancellationToken cancellationToken)
     {
         foreach (string name in new[] { "order", "shapes", "nested" })

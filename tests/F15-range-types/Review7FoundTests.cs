@@ -9,21 +9,24 @@ namespace Agni.Tests.RangeTypes;
 internal static class Review7FoundTests
 {
     [Test(FullGate = true)]
-    private static Task A_range_value_can_be_matched_against_a_written_number(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "r7match",
-            Quantity + "fn name(q: Quantity) -> Text {\n    return match q {\n        5 => \"five\"\n        _ => \"other\"\n    }\n}\n\n"
+    private static async Task Written_patterns_match_range_values(CancellationToken cancellationToken)
+    {
+        (string Label, string Name, string Source, string Output)[] cases =
+        [
+            ("number", "r7match",
+                Quantity + "fn name(q: Quantity) -> Text {\n    return match q {\n        5 => \"five\"\n        _ => \"other\"\n    }\n}\n\n"
                 + "fn main() {\n    let q: Quantity = 5\n    let o: Quantity? = Some(7)\n    print(name(q))\n    match o {\n        Some(7) => print(\"seven\")\n        _ => print(\"other\")\n    }\n}\n",
-            "five\nseven\n",
-            cancellationToken);
+                "five\nseven\n"),
+            ("text", "r7matchtext",
+                "type Code = Text where value != \"\"\n\nfn main() {\n    let c: Code = \"a\"\n    match c {\n        \"a\" => print(\"A\")\n        _ => print(\"other\")\n    }\n}\n",
+                "A\n"),
+        ];
 
-    [Test(FullGate = true)]
-    private static Task A_range_text_can_be_matched_against_a_written_text(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "r7matchtext",
-            "type Code = Text where value != \"\"\n\nfn main() {\n    let c: Code = \"a\"\n    match c {\n        \"a\" => print(\"A\")\n        _ => print(\"other\")\n    }\n}\n",
-            "A\n",
-            cancellationToken);
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, token => RunsAsync(row.Name, row.Source, row.Output, token), cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     [Test(FullGate = true)]
     private static async Task A_refused_written_value_is_shown_the_way_it_is_written(CancellationToken cancellationToken)
@@ -37,8 +40,7 @@ internal static class Review7FoundTests
         Check.Contains("The value -0.0 does not fit Nonzero", zero.Message);
     }
 
-    [Test(FullGate = true)]
-    private static async Task Generated_tests_give_a_range_parameter_only_values_that_keep_its_rule(CancellationToken cancellationToken)
+    internal static async Task Generated_tests_give_a_range_parameter_only_values_that_keep_its_rule(CancellationToken cancellationToken)
     {
         const string source = "type Small = Int where value >= 1 and value <= 9\n\nfn twice(q: Small) -> Int\n    ensures result >= 2\n{\n    return q * 2\n}\n\n"
             + "record Line {\n    q: Small\n}\n\nfn cost(l: Line) -> Int\n    ensures result > 0\n{\n    return l.q\n}\n";

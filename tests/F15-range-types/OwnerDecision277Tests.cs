@@ -69,8 +69,7 @@ internal static class OwnerDecision277Tests
         }
     }
 
-    [Test]
-    private static async Task Inferred_and_written_nested_types_keep_the_expected_rules(CancellationToken cancellationToken)
+    internal static async Task Inferred_and_written_nested_types_keep_the_expected_rules(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> Check)[] cases =
         [

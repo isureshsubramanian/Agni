@@ -13,6 +13,13 @@ internal static class Review4FoundTests
     private const string Point = "record P {\n    a: Int\n}\n\n";
 
     [Test(FullGate = true)]
+    private static Task Field_assignments_keep_mut_changes(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("field assignment", A_field_assignment_keeps_every_change_its_value_made_through_mut),
+                ("nested field assignment", A_nested_field_assignment_keeps_changes_to_the_other_fields),
+            ], cancellationToken);
+
     private static Task A_field_assignment_keeps_every_change_its_value_made_through_mut(CancellationToken cancellationToken) =>
         RunsAsync(
             "r4fieldorder",
@@ -21,7 +28,6 @@ internal static class Review4FoundTests
             "P(c: 101, a: 5)\nP(c: 201, a: 10)\n",
             cancellationToken);
 
-    [Test(FullGate = true)]
     private static Task A_nested_field_assignment_keeps_changes_to_the_other_fields(CancellationToken cancellationToken) =>
         RunsAsync(
             "r4nestedfield",
@@ -31,6 +37,16 @@ internal static class Review4FoundTests
             cancellationToken);
 
     [Test(FullGate = true)]
+    private static Task Overlapping_mutation_is_refused(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("mut field argument", A_field_passed_with_mut_and_changed_again_in_a_later_argument_is_refused),
+                ("mut field receiver", A_mut_fn_on_a_field_changed_again_in_its_argument_is_refused),
+                ("duplicate changes", A_variable_changed_twice_in_one_call_or_assignment_is_refused),
+                ("plain assignment", Review5FoundTests.A_plain_variable_assigned_from_a_call_that_changes_it_is_refused_like_a_field),
+                ("handover inside call", Review5FoundTests.Handing_over_inside_a_call_that_changes_the_same_value_is_refused),
+            ], cancellationToken);
+
     private static async Task A_field_passed_with_mut_and_changed_again_in_a_later_argument_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -40,7 +56,6 @@ internal static class Review4FoundTests
             DiagnosticCodes.TwoChangesAtOnce);
     }
 
-    [Test(FullGate = true)]
     private static async Task A_mut_fn_on_a_field_changed_again_in_its_argument_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -50,7 +65,6 @@ internal static class Review4FoundTests
             DiagnosticCodes.TwoChangesAtOnce);
     }
 
-    [Test(FullGate = true)]
     private static async Task A_variable_changed_twice_in_one_call_or_assignment_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -63,6 +77,13 @@ internal static class Review4FoundTests
     }
 
     [Test(FullGate = true)]
+    private static Task Frozen_fields_cannot_be_changed(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("direct changes", Changing_a_field_after_freezing_it_is_rejected),
+                ("bare mut call", Review5FoundTests.A_bare_mut_call_inside_a_record_changes_a_frozen_field_and_is_refused),
+            ], cancellationToken);
+
     private static async Task Changing_a_field_after_freezing_it_is_rejected(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -79,6 +100,14 @@ internal static class Review4FoundTests
     }
 
     [Test(FullGate = true)]
+    private static Task Ineffective_freezing_is_refused(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("safe fix", Frozen_without_effect_is_rejected_with_a_safe_fix),
+                ("parameter or loop value", Review5FoundTests.Frozen_on_a_parameter_or_a_loop_value_has_no_effect_and_is_refused),
+                ("written None", Review5FoundTests.Frozen_on_a_written_none_reports_no_effect_not_an_unknown_type),
+            ], cancellationToken);
+
     private static async Task Frozen_without_effect_is_rejected_with_a_safe_fix(CancellationToken cancellationToken)
     {
         await Task.Yield();

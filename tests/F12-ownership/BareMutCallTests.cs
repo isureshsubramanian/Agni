@@ -15,6 +15,13 @@ internal static class BareMutCallTests
         + "    mut fn twice() {\n        mut bump()\n        mut bump()\n    }\n\n    mut fn many(n: Int) {\n        mut add(n)\n        mut twice()\n    }\n}\n\n";
 
     [Test(Smoke = true)]
+    private static Task Bare_mut_calls_check_markers_and_receivers(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("invalid calls", Bare_mut_calls_require_the_marker_and_a_mut_receiver_function),
+                ("accepted marked call", A_marked_call_to_a_mut_fn_inside_a_mut_fn_is_accepted),
+            ], cancellationToken);
+
     private static async Task Bare_mut_calls_require_the_marker_and_a_mut_receiver_function(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -56,7 +63,6 @@ internal static class BareMutCallTests
         }
     }
 
-    [Test]
     private static async Task A_marked_call_to_a_mut_fn_inside_a_mut_fn_is_accepted(CancellationToken cancellationToken)
     {
         await Task.Yield();

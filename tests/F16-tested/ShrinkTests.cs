@@ -53,6 +53,13 @@ internal static class ShrinkTests
     }
 
     [Test]
+    private static Task Structured_inputs_shrink_their_contents(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("collection and record", Collection_and_record_inputs_shrink_their_contents),
+                ("choice fields", A_failing_choice_is_shrunk_toward_a_case_with_fewer_fields),
+            ], cancellationToken);
+
     private static async Task Collection_and_record_inputs_shrink_their_contents(CancellationToken cancellationToken)
     {
         (string Name, string Source, Action<string> CheckInput)[] cases =
@@ -87,7 +94,6 @@ internal static class ShrinkTests
         }
     }
 
-    [Test]
     private static async Task A_failing_choice_is_shrunk_toward_a_case_with_fewer_fields(CancellationToken cancellationToken)
     {
         const string source = "choice Shape { Circle(radius: Int), Dot }\n\nfn size(shape: Shape) -> Int\n    ensures result != 0\n{\n    match shape {\n        Circle(r) => return r\n        Dot => return 1\n    }\n}\n";

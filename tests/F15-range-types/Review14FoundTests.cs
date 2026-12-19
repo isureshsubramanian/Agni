@@ -12,6 +12,16 @@ internal static class Review14FoundTests
     private const string Small = "type Small = Int where value >= 1 and value <= 9\n\n";
 
     [Test(FullGate = true)]
+    private static Task Range_rules_refuse_operations_that_could_stop_or_run_too_long(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("float rounding", A_rule_that_rounds_a_float_is_refused),
+                ("indexing and slicing", A_rule_that_indexes_or_slices_a_list_is_refused),
+                ("unwrap", A_rule_that_unwraps_is_refused),
+                ("quantifiers", Review14MoreTests.A_rule_with_its_own_forall_or_exists_is_refused),
+                ("unbounded shift", Review9FoundTests.Unbounded_shift_in_rule_is_rejected),
+            ], cancellationToken);
+
     private static async Task A_rule_that_rounds_a_float_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -20,7 +30,6 @@ internal static class Review14FoundTests
         OnlyError("type Big = Int where value.to_float().round() > 0\n\nfn main() {\n    print(\"{Big.from(9223372036854775807)}\")\n}\n", DiagnosticCodes.RangeRuleMayStop);
     }
 
-    [Test(FullGate = true)]
     private static async Task A_rule_that_indexes_or_slices_a_list_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -29,7 +38,6 @@ internal static class Review14FoundTests
         OnlyError("type Cut = Int where [1, 2, 3][1..value].length > 0\n\nfn main() {\n    print(\"{Cut.from(7)}\")\n}\n", DiagnosticCodes.RangeRuleMayStop);
     }
 
-    [Test(FullGate = true)]
     private static async Task A_rule_that_unwraps_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -38,6 +46,14 @@ internal static class Review14FoundTests
     }
 
     [Test(FullGate = true)]
+    private static Task Generated_inputs_and_approval_examples_follow_range_rules(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("generated collections", Generated_tests_give_list_and_map_items_only_values_that_keep_their_rule),
+                ("approval examples", Approval_examples_give_list_items_only_values_that_keep_their_rule),
+                ("generated parameters", Review7FoundTests.Generated_tests_give_a_range_parameter_only_values_that_keep_its_rule),
+            ], cancellationToken);
+
     private static async Task Generated_tests_give_list_and_map_items_only_values_that_keep_their_rule(CancellationToken cancellationToken)
     {
         const string source = Small
@@ -50,7 +66,6 @@ internal static class Review14FoundTests
         GeneratedKit.Survives(report, "nested_bad");
     }
 
-    [Test(FullGate = true)]
     private static async Task Approval_examples_give_list_items_only_values_that_keep_their_rule(CancellationToken cancellationToken)
     {
         const string source = Small + "fn total(xs: List<Small>) -> Int\n    ensures result >= 0\n{\n    var t = 0\n    for x in xs {\n        t += x\n    }\n    return t\n}\n";
@@ -65,6 +80,15 @@ internal static class Review14FoundTests
     }
 
     [Test(FullGate = true)]
+    private static Task Branches_and_matches_infer_the_required_plain_type(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("if branch", An_if_whose_first_branch_is_a_range_value_gives_the_plain_type_that_is_wanted),
+                ("match arm", A_match_whose_first_arm_is_a_range_value_gives_the_plain_type_that_is_wanted),
+                ("written zero", A_written_zero_in_a_match_arm_of_an_int_function_is_not_checked_against_the_range_type),
+                ("mixed branches and arms", Review14MoreTests.If_and_match_mixing_a_range_value_and_a_plain_number_give_the_plain_type),
+            ], cancellationToken);
+
     private static Task An_if_whose_first_branch_is_a_range_value_gives_the_plain_type_that_is_wanted(CancellationToken cancellationToken) =>
         RunsAsync(
             "r14if",
@@ -73,7 +97,6 @@ internal static class Review14FoundTests
             "0 0\n",
             cancellationToken);
 
-    [Test(FullGate = true)]
     private static Task A_match_whose_first_arm_is_a_range_value_gives_the_plain_type_that_is_wanted(CancellationToken cancellationToken) =>
         RunsAsync(
             "r14match",
@@ -82,7 +105,6 @@ internal static class Review14FoundTests
             "0\n",
             cancellationToken);
 
-    [Test(FullGate = true)]
     private static async Task A_written_zero_in_a_match_arm_of_an_int_function_is_not_checked_against_the_range_type(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -91,6 +113,17 @@ internal static class Review14FoundTests
     }
 
     [Test(FullGate = true)]
+    private static Task Arithmetic_bounds_and_guards_control_rule_diagnostics(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("guarded divisor", A_divisor_bounded_by_earlier_guards_is_accepted),
+                ("suggested guard", The_guard_the_refusal_suggests_makes_the_rule_accepted),
+                ("operation-specific messages", Review14MoreTests.A_rule_that_could_stop_says_what_goes_wrong_and_what_to_write_instead),
+                ("multiple stop risks", Review14MoreTests.A_rule_that_could_stop_in_several_ways_gets_one_error_listing_each),
+                ("sum and product bounds", Review14MoreTests.Bounds_of_sums_and_products_are_worked_out_but_a_possible_zero_is_still_refused),
+                ("remainder by negative one", Review9FoundTests.Remainder_by_negative_one_is_safe),
+            ], cancellationToken);
+
     private static async Task A_divisor_bounded_by_earlier_guards_is_accepted(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -99,7 +132,6 @@ internal static class Review14FoundTests
         NoErrors("type Digit = Byte where value.to_int() * 2 <= 18\n\nfn main() {\n    let d: Digit = 9\n    print(\"{d}\")\n}\n");
     }
 
-    [Test(FullGate = true)]
     private static async Task The_guard_the_refusal_suggests_makes_the_rule_accepted(CancellationToken cancellationToken)
     {
         await Task.Yield();

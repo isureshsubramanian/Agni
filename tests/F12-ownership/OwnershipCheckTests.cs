@@ -13,6 +13,13 @@ internal static class OwnershipCheckTests
         Accepted(CheckText(await OwnershipSampleAsync("order", cancellationToken).ConfigureAwait(false)));
 
     [Test(Smoke = true)]
+    private static Task Uses_after_handing_over_report_the_first_invalid_use(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("restrictions after handover", Handing_over_a_value_limits_later_uses),
+                ("first use only", Only_the_first_use_after_handing_over_is_reported),
+            ], cancellationToken);
+
     private static async Task Handing_over_a_value_limits_later_uses(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -59,7 +66,6 @@ internal static class OwnershipCheckTests
         }
     }
 
-    [Test]
     private static async Task Only_the_first_use_after_handing_over_is_reported(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -161,6 +167,13 @@ internal static class OwnershipCheckTests
     }
 
     [Test(Smoke = true)]
+    private static Task Ownership_markers_have_safe_fixes(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("missing markers", Missing_ownership_markers_have_safe_fixes),
+                ("unrequested markers", A_marker_the_function_does_not_ask_for_is_removed_or_replaced),
+            ], cancellationToken);
+
     private static async Task Missing_ownership_markers_have_safe_fixes(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -218,7 +231,6 @@ internal static class OwnershipCheckTests
         }
     }
 
-    [Test]
     private static async Task A_marker_the_function_does_not_ask_for_is_removed_or_replaced(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -236,6 +248,13 @@ internal static class OwnershipCheckTests
     }
 
     [Test]
+    private static Task Mut_requires_a_writable_value_and_a_changing_call(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("non-changing calls", Mut_in_front_of_a_call_that_changes_nothing_is_rejected),
+                ("non-writable values", Mut_needs_a_value_the_caller_can_change),
+            ], cancellationToken);
+
     private static async Task Mut_in_front_of_a_call_that_changes_nothing_is_rejected(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -247,7 +266,6 @@ internal static class OwnershipCheckTests
         RejectedWith(text + "fn hello() {\n}\n\nfn main() {\n    mut hello()\n}\n", DiagnosticCodes.MarkerDoesNotMatch);
     }
 
-    [Test]
     private static async Task Mut_needs_a_value_the_caller_can_change(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -275,6 +293,13 @@ internal static class OwnershipCheckTests
     }
 
     [Test]
+    private static Task Mut_functions_respect_record_boundaries(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("declaration placement", Mut_fn_belongs_inside_a_record),
+                ("field changes", Only_a_mut_fn_changes_its_records_fields),
+            ], cancellationToken);
+
     private static async Task Mut_fn_belongs_inside_a_record(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -284,7 +309,6 @@ internal static class OwnershipCheckTests
         Accepted(CheckText(ApplySafeFixes(file)));
     }
 
-    [Test]
     private static async Task Only_a_mut_fn_changes_its_records_fields(CancellationToken cancellationToken)
     {
         await Task.Yield();

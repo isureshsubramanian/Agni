@@ -25,8 +25,7 @@ internal static class TypeFactsTests
 
     private static string[] Readings(ContractSheet sheet) => [.. sheet.TypeFacts.Select(f => f.Reading)];
 
-    [Test(Smoke = true)]
-    private static async Task The_sheet_lists_reachable_type_facts(CancellationToken cancellationToken)
+    internal static async Task The_sheet_lists_reachable_type_facts(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] scenarios =
         [
@@ -134,6 +133,16 @@ internal static class TypeFactsTests
     }
 
     [Test(Smoke = true)]
+    private static Task Type_rule_changes_require_approval(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("changed rules", Changes_to_type_rules_need_approval),
+                ("unused types", A_type_rule_no_function_header_uses_is_locked_too),
+                ("legacy baseline", A_baseline_from_before_type_facts_holds_every_type_rule_as_new),
+                ("approval report", Approving_lists_the_type_rule_changes),
+                ("CLI refuses changed rules", The_contracts_command_shows_type_facts_and_check_refuses_a_changed_rule),
+            ], cancellationToken);
+
     private static async Task Changes_to_type_rules_need_approval(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -177,7 +186,6 @@ internal static class TypeFactsTests
         }
     }
 
-    [Test]
     private static async Task A_type_rule_no_function_header_uses_is_locked_too(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -209,7 +217,6 @@ internal static class TypeFactsTests
         Check.True(!SheetOutput.Text(CheckedSheet(Types + LineValue + Discount)).Contains("no function header uses", StringComparison.Ordinal), "no section when every rule is used");
     }
 
-    [Test]
     private static async Task A_baseline_from_before_type_facts_holds_every_type_rule_as_new(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -247,7 +254,6 @@ internal static class TypeFactsTests
         Check.SameItems([.. found.Select(d => d.Message)], [.. again.Select(d => d.Message)], "a baseline from before uses were recorded holds every type rule as new too");
     }
 
-    [Test]
     private static async Task Approving_lists_the_type_rule_changes(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -277,6 +283,13 @@ internal static class TypeFactsTests
     }
 
     [Test(Smoke = true)]
+    private static Task Collection_membership_readings_preserve_contracts(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("membership wording", A_map_reads_as_having_the_key_while_lists_and_sets_keep_contains),
+                ("compatible lock text", A_map_promise_keeps_its_text_so_the_lock_is_not_disturbed),
+            ], cancellationToken);
+
     private static async Task A_map_reads_as_having_the_key_while_lists_and_sets_keep_contains(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -290,7 +303,6 @@ internal static class TypeFactsTests
         Check.Equal("requires stock.contains(name)", sheet.Functions[0].Promises[0].Text, "the promise text itself is unchanged");
     }
 
-    [Test]
     private static async Task A_map_promise_keeps_its_text_so_the_lock_is_not_disturbed(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -299,7 +311,6 @@ internal static class TypeFactsTests
         Check.Equal(0, CheckedLockAgainst(withoutProgram, Stock).Count, "a baseline written without the checked program still matches");
     }
 
-    [Test]
     private static async Task The_contracts_command_shows_type_facts_and_check_refuses_a_changed_rule(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f17-types");

@@ -6,16 +6,14 @@ namespace Agni.Tests.RangeTypes;
 
 internal static class Review9FoundTests
 {
-    [Test(FullGate = true)]
-    private static async Task Unbounded_shift_in_rule_is_rejected(CancellationToken cancellationToken)
+    internal static async Task Unbounded_shift_in_rule_is_rejected(CancellationToken cancellationToken)
     {
         await Task.Yield();
         cancellationToken.ThrowIfCancellationRequested();
         OnlyError("type Small = Int where value << value == 0\nfn main() {\n    print(\"{Small.from(64)}\")\n}\n", DiagnosticCodes.RangeRuleMayStop);
     }
 
-    [Test(FullGate = true)]
-    private static async Task Remainder_by_negative_one_is_safe(CancellationToken cancellationToken)
+    internal static async Task Remainder_by_negative_one_is_safe(CancellationToken cancellationToken)
     {
         await Task.Yield();
         cancellationToken.ThrowIfCancellationRequested();

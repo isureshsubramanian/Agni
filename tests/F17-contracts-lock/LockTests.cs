@@ -10,6 +10,14 @@ namespace Agni.Tests.Contracts;
 internal static class LockTests
 {
     [Test(Smoke = true)]
+    private static Task Baseline_validation_and_comparison(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("promise changes", The_lock_compares_promises_with_the_baseline),
+                ("verdicts and assumptions", The_lock_compares_verdicts_and_assumptions),
+                ("baseline reader", The_baseline_reader_validates_the_approval_file),
+            ], cancellationToken);
+
     private static async Task The_lock_compares_promises_with_the_baseline(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -77,7 +85,6 @@ internal static class LockTests
         }
     }
 
-    [Test(Smoke = true)]
     private static async Task The_lock_compares_verdicts_and_assumptions(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] scenarios =
@@ -157,7 +164,6 @@ internal static class LockTests
         }
     }
 
-    [Test]
     private static async Task The_baseline_reader_validates_the_approval_file(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] scenarios =

@@ -16,6 +16,13 @@ internal static class LockCliTests
     }
 
     [Test(Smoke = true)]
+    private static Task Commands_enforce_the_approval_lock(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("approval required", Commands_apply_the_approval_lock),
+                ("broken baseline", A_broken_baseline_file_refuses_everything),
+            ], cancellationToken);
+
     private static async Task Commands_apply_the_approval_lock(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] scenarios =
@@ -80,7 +87,6 @@ internal static class LockCliTests
         }
     }
 
-    [Test]
     private static async Task A_broken_baseline_file_refuses_everything(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f17-broken");
