@@ -30,6 +30,7 @@ public static class BaselineChanges
             lines.AddRange(gone.Promises.Select(p => $"removed promise of {gone.Name} (the function is gone): {p.Text}"));
         }
 
+        TypeFacts(sheet, old, lines);
         if (old is not null)
         {
             var now = sheet.Foreign.ToDictionary(static f => Baseline.ForeignKey(f.TypeName, f.Header), StringComparer.Ordinal);
@@ -52,6 +53,24 @@ public static class BaselineChanges
         }
 
         return lines;
+    }
+
+    private static void TypeFacts(ContractSheet sheet, Baseline? old, List<string> lines)
+    {
+        var approved = (old?.TypeFacts ?? []).ToDictionary(static f => f.Name, StringComparer.Ordinal);
+        foreach (SheetTypeFact fact in sheet.TypeFacts)
+        {
+            if (!approved.Remove(fact.Name, out BaselineTypeFact? before))
+            {
+                lines.Add($"added type rule of {fact.Name}: {fact.Reading}");
+            }
+            else if (!string.Equals(before.Text, fact.Text, StringComparison.Ordinal))
+            {
+                lines.Add($"changed type rule of {fact.Name}: was '{before.Text}', now '{fact.Text}'");
+            }
+        }
+
+        lines.AddRange(approved.Values.Select(static f => $"removed type rule of {f.Name}: {f.Text}"));
     }
 
     private static void Promises(string function, List<SheetPromise> now, List<BaselinePromise> before, List<string> lines)

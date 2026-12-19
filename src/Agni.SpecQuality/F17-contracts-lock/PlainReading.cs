@@ -1,4 +1,5 @@
 using System.Globalization;
+using Agni.Semantics;
 using Agni.Syntax;
 
 namespace Agni.SpecQuality;
@@ -23,10 +24,25 @@ public static class PlainReading
     {
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(condition);
-        return new Reader(tree).Read(condition, inArithmetic: false);
+        return new Reader(tree, null, null).Read(condition, inArithmetic: false);
     }
 
-    private sealed class Reader(SyntaxTree tree)
+    public static string Condition(SyntaxTree tree, SyntaxNode condition, CheckedFile? checkedFile)
+    {
+        ArgumentNullException.ThrowIfNull(tree);
+        ArgumentNullException.ThrowIfNull(condition);
+        return new Reader(tree, checkedFile, null).Read(condition, inArithmetic: false);
+    }
+
+    public static string Rule(SyntaxTree tree, SyntaxNode rule, string subject)
+    {
+        ArgumentNullException.ThrowIfNull(tree);
+        ArgumentNullException.ThrowIfNull(rule);
+        ArgumentException.ThrowIfNullOrWhiteSpace(subject);
+        return new Reader(tree, null, subject).Read(rule, inArithmetic: false);
+    }
+
+    private sealed class Reader(SyntaxTree tree, CheckedFile? checkedFile, string? subject)
     {
         public string Read(SyntaxNode node, bool inArithmetic)
         {
@@ -73,11 +89,16 @@ public static class PlainReading
         {
             var call = new CallSyntax(node);
             ArgumentSyntax[] arguments = [.. call.Arguments];
-            return call.Callee.Kind == SyntaxKind.FieldAccessExpression
-                && string.Equals(tree.TextOf(new FieldAccessSyntax(call.Callee).Name), "contains", StringComparison.Ordinal)
-                && arguments is [{ Label: null, Marker: null } item]
-                ? Read(new FieldAccessSyntax(call.Callee).Target, inArithmetic: true) + " contains " + Read(item.Value, inArithmetic: true)
-                : null;
+            if (call.Callee.Kind != SyntaxKind.FieldAccessExpression
+                || !string.Equals(tree.TextOf(new FieldAccessSyntax(call.Callee).Name), "contains", StringComparison.Ordinal)
+                || arguments is not [{ Label: null, Marker: null } item])
+            {
+                return null;
+            }
+
+            SyntaxNode target = new FieldAccessSyntax(call.Callee).Target;
+            string verb = checkedFile?.TypeOf(target).Kind == TypeKind.Map ? " has the key " : " contains ";
+            return Read(target, inArithmetic: true) + verb + Read(item.Value, inArithmetic: true);
         }
 
         private string Single(SyntaxNode node)
@@ -92,6 +113,11 @@ public static class PlainReading
             if (token.Kind == TokenKind.ResultKeyword)
             {
                 return "the result";
+            }
+
+            if (token.Kind == TokenKind.ValueKeyword && subject is not null)
+            {
+                return subject;
             }
 
             if (token.Kind == TokenKind.IntegerLiteral)

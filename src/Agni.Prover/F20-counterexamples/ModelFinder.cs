@@ -2,7 +2,38 @@ using System.Numerics;
 
 namespace Agni.Prover;
 
-public sealed record Candidate(IReadOnlyDictionary<string, BigInteger> Numbers, IReadOnlyDictionary<string, bool> Truths);
+public sealed record Candidate(IReadOnlyDictionary<string, BigInteger> Numbers, IReadOnlyDictionary<string, bool> Truths)
+{
+    public IReadOnlyDictionary<string, Term> Atoms { get; init; } = new Dictionary<string, Term>(StringComparer.Ordinal);
+
+    public BigInteger? Evaluate(Term term)
+    {
+        ArgumentNullException.ThrowIfNull(term);
+        switch (term.Kind)
+        {
+            case TermKind.Number:
+                return term.Value;
+            case TermKind.Name or TermKind.Apply:
+                return Numbers.TryGetValue(term.Text, out BigInteger found) ? found : null;
+            default:
+                break;
+        }
+
+        if (Evaluate(term.Args[0]) is not { } a || Evaluate(term.Args[1]) is not { } b)
+        {
+            return null;
+        }
+
+        return term.Kind switch
+        {
+            TermKind.Add => a + b,
+            TermKind.Subtract => a - b,
+            TermKind.Multiply => a * b,
+            TermKind.Divide => b.IsZero ? null : BigInteger.Divide(a, b),
+            _ => b.IsZero ? null : BigInteger.Remainder(a, b),
+        };
+    }
+}
 
 public sealed record CandidateSearch(Candidate? Found, string Reason);
 
@@ -28,7 +59,7 @@ public static class ModelFinder
             Dictionary<string, BigInteger>? values = search.Run();
             return values is null
                 ? new CandidateSearch(null, NoValues)
-                : new CandidateSearch(new Candidate(values, search.Truths), string.Empty);
+                : new CandidateSearch(new Candidate(values, search.Truths) { Atoms = search.Atoms }, string.Empty);
         }
         catch (SearchTooLong)
         {
@@ -119,6 +150,8 @@ internal sealed class ModelSearch
     }
 
     public IReadOnlyDictionary<string, bool> Truths => truths;
+
+    public IReadOnlyDictionary<string, Term> Atoms => atoms;
 
     public Dictionary<string, BigInteger>? Run()
     {

@@ -1,0 +1,340 @@
+using System.Globalization;
+using System.Numerics;
+using Agni.Core;
+using Agni.Obligations;
+using Agni.Prover;
+
+namespace Agni.Fallbacks;
+
+internal sealed record MadeInput(Generated? Value, string? Problem)
+{
+    public static MadeInput Of(Generated value) => new(value, null);
+
+    public static MadeInput Cannot(string problem) => new(null, problem);
+
+    public static MadeInput Unknown { get; } = new(null, null);
+}
+
+internal sealed partial class Replay
+{
+    private const int MostFillTries = 64;
+
+    private const int MostFillDepth = 6;
+
+    private const int MostRandomFills = 32;
+
+    private const ulong FillSeed = 0x51EDA9C0FFEE0317UL;
+
+    private static CoreRangeShape? RangeShapeOf(CoreLocal parameter) =>
+        parameter.RangeShape ?? (parameter.RangeType is { } range ? new CoreRangeShape(range, []) : null);
+
+    private async Task<MadeInput> MakeAsync(InputShape shape, CoreRangeShape? range, Candidate candidate, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        switch (shape)
+        {
+            case NumberInput number:
+            {
+                BigInteger value = candidate.Numbers.TryGetValue(number.Name, out BigInteger found) ? found : BigInteger.Zero;
+                if (number.Type.Kind == CoreTypeKind.Byte)
+                {
+                    return value >= byte.MinValue && value <= byte.MaxValue ? MadeInput.Of(ValueMaker.OfByte((byte)value)) : MadeInput.Unknown;
+                }
+
+                return number.Type.Kind == CoreTypeKind.IntType && value >= long.MinValue && value <= long.MaxValue
+                    ? MadeInput.Of(ValueMaker.OfInt((long)value))
+                    : MadeInput.Unknown;
+            }
+
+            case TruthInput truth:
+                return MadeInput.Of(ValueMaker.OfBool(candidate.Truths.TryGetValue(truth.Name, out bool held) && held));
+            case DataInput data:
+            {
+                BigInteger tag = data.Tag.IsNumber ? data.Tag.Value
+                    : candidate.Numbers.TryGetValue(data.Tag.Text, out BigInteger chosen) ? chosen : BigInteger.Zero;
+                if (tag < 0 || tag >= data.Data.Cases.Count || tag >= data.Fields.Count)
+                {
+                    return MadeInput.Unknown;
+                }
+
+                int index = (int)tag;
+                CoreCase made = data.Data.Cases[index];
+                var fields = new List<Generated>();
+                for (int i = 0; i < data.Fields[index].Count; i++)
+                {
+                    CoreRangeShape? fieldShape = i < made.Fields.Count ? ValueMaker.ShapeOf(data.Data, made, i, range) : null;
+                    MadeInput field = await MakeAsync(data.Fields[index][i], fieldShape, candidate, cancellationToken).ConfigureAwait(false);
+                    if (field.Value is not { } value)
+                    {
+                        return field;
+                    }
+
+                    fields.Add(value);
+                }
+
+                return MadeInput.Of(ValueMaker.OfData(data.Type, data.Data, made, [.. fields]));
+            }
+
+            case ListInput list:
+            {
+                (IReadOnlyList<Generated>? items, string? problem) = await ItemsAsync(list, range?.Argument(0), candidate, distinct: false, cancellationToken).ConfigureAwait(false);
+                return items is null ? MadeInput.Cannot(problem ?? "the list could not be built") : MadeInput.Of(ValueMaker.OfList(list.Type, items));
+            }
+
+            case SetInput set:
+            {
+                (IReadOnlyList<Generated>? items, string? problem) = await ItemsAsync(set.Items, range?.Argument(0), candidate, distinct: true, cancellationToken).ConfigureAwait(false);
+                return items is null ? MadeInput.Cannot(problem ?? "the set could not be built") : MadeInput.Of(ValueMaker.OfSet(set.Type, items));
+            }
+
+            default:
+                return MadeInput.Unknown;
+        }
+    }
+
+    private async Task<(IReadOnlyList<Generated>? Items, string? Problem)> ItemsAsync(
+        ListInput list, CoreRangeShape? itemShape, Candidate candidate, bool distinct, CancellationToken cancellationToken)
+    {
+        string what = distinct ? "set" : "list";
+        BigInteger count = candidate.Evaluate(list.Length) ?? BigInteger.Zero;
+        if (count < 0)
+        {
+            return (null, "the prover's case has a " + what + " of " + count.ToString(CultureInfo.InvariantCulture) + " items, which no " + what + " can have");
+        }
+
+        if (count > Counterexamples.MostListItems)
+        {
+            return (null, "the prover's case needs a " + what + " of " + count.ToString("N0", CultureInfo.InvariantCulture) + " items, and Agni builds at most "
+                + Counterexamples.MostListItems.ToString("N0", CultureInfo.InvariantCulture) + " items for a case");
+        }
+
+        int length = (int)count;
+        var slots = new Generated?[length];
+        bool numbers = list.Element.Kind is CoreTypeKind.IntType or CoreTypeKind.Byte;
+        if (numbers)
+        {
+            foreach (Term atom in candidate.Atoms.Values)
+            {
+                if (atom.Kind != TermKind.Apply || !string.Equals(atom.Head, InputShapes.ItemName, StringComparison.Ordinal) || atom.Args.Count != 2
+                    || atom.Args[0].Kind != TermKind.Name || !string.Equals(atom.Args[0].Text, list.List.Text, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (candidate.Evaluate(atom.Args[1]) is not { } at || at < 0 || at >= length || !candidate.Numbers.TryGetValue(atom.Text, out BigInteger item))
+                {
+                    continue;
+                }
+
+                Generated? made = list.Element.Kind == CoreTypeKind.Byte
+                    ? (item >= byte.MinValue && item <= byte.MaxValue ? ValueMaker.OfByte((byte)item) : null)
+                    : (item >= long.MinValue && item <= long.MaxValue ? ValueMaker.OfInt((long)item) : null);
+                if (made is null)
+                {
+                    return (null, "the prover's case needs item " + at.ToString(CultureInfo.InvariantCulture) + " of the " + what + " to be " + item.ToString(CultureInfo.InvariantCulture)
+                        + ", which is outside " + list.Element.Name);
+                }
+
+                if (slots[(int)at] is { } known && !string.Equals(known.Text, made.Text, StringComparison.Ordinal))
+                {
+                    return (null, "the prover's case gives item " + at.ToString(CultureInfo.InvariantCulture) + " of the " + what + " two different values");
+                }
+
+                slots[(int)at] = made;
+            }
+        }
+
+        var used = new HashSet<string>(slots.Where(static s => s is not null).Select(static s => s!.Text), StringComparer.Ordinal);
+        if (distinct && used.Count != slots.Count(static s => s is not null))
+        {
+            return (null, "the prover's case needs a set with two equal items");
+        }
+
+        if (!distinct)
+        {
+            if (slots.Any(static s => s is null))
+            {
+                if (await FillAsync(list.Element, itemShape, 0, cancellationToken).ConfigureAwait(false) is not { } filler)
+                {
+                    return (null, "it cannot yet build items of type " + list.Element.Name + " to fill the " + what + " with");
+                }
+
+                for (int i = 0; i < slots.Length; i++)
+                {
+                    slots[i] ??= filler;
+                }
+            }
+
+            return ([.. slots.Select(static s => s!)], null);
+        }
+
+        int next = 0;
+        for (int i = 0; i < slots.Length; i++)
+        {
+            if (slots[i] is not null)
+            {
+                continue;
+            }
+
+            Generated? found = null;
+            while (found is null && next < length + used.Count + MostFillTries)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                Generated? tried = Nth(list.Element, next++);
+                if (tried is null)
+                {
+                    break;
+                }
+
+                if (!used.Contains(tried.Text) && await MeetsAsync(tried, itemShape, cancellationToken).ConfigureAwait(false))
+                {
+                    found = tried;
+                }
+            }
+
+            if (found is null)
+            {
+                return (null, "it cannot yet build " + length.ToString(CultureInfo.InvariantCulture) + " different items of type " + list.Element.Name + " for the set");
+            }
+
+            used.Add(found.Text);
+            slots[i] = found;
+        }
+
+        return ([.. slots.Select(static s => s!)], null);
+    }
+
+    private async Task<bool> MeetsAsync(Generated value, CoreRangeShape? shape, CancellationToken cancellationToken)
+    {
+        var limits = new CoreRunLimits { StepBudget = Counterexamples.StepBudget };
+        return await BreaksRangeAsync(value.Value, shape, "a filled item", 0, limits, cancellationToken).ConfigureAwait(false) is null;
+    }
+
+    private async Task<Generated?> FillAsync(CoreType type, CoreRangeShape? shape, int depth, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (depth > MostFillDepth)
+        {
+            return null;
+        }
+
+        if (type.Kind is CoreTypeKind.Record or CoreTypeKind.Choice)
+        {
+            if (await FillDataAsync(type, shape, depth, cancellationToken).ConfigureAwait(false) is { } data)
+            {
+                return data;
+            }
+        }
+        else
+        {
+            for (int k = 0; k < MostFillTries; k++)
+            {
+                if (Nth(type, k) is not { } value)
+                {
+                    break;
+                }
+
+                if (await MeetsAsync(value, shape, cancellationToken).ConfigureAwait(false))
+                {
+                    return value;
+                }
+            }
+        }
+
+        return await RandomFillAsync(type, shape, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<Generated?> FillDataAsync(CoreType type, CoreRangeShape? shape, int depth, CancellationToken cancellationToken)
+    {
+        if (program.FindDataType(type.Name) is not { } data)
+        {
+            return null;
+        }
+
+        foreach (CoreCase made in data.Cases.OrderBy(static c => c.Fields.Count))
+        {
+            var fields = new List<Generated>();
+            for (int i = 0; i < made.Fields.Count; i++)
+            {
+                if (await FillAsync(made.Fields[i].Type, ValueMaker.ShapeOf(data, made, i, shape), depth + 1, cancellationToken).ConfigureAwait(false) is not { } field)
+                {
+                    break;
+                }
+
+                fields.Add(field);
+            }
+
+            if (fields.Count != made.Fields.Count)
+            {
+                continue;
+            }
+
+            Generated value = ValueMaker.OfData(type, data, made, [.. fields]);
+            if (await MeetsAsync(value, shape, cancellationToken).ConfigureAwait(false))
+            {
+                return value;
+            }
+        }
+
+        return null;
+    }
+
+    private async Task<Generated?> RandomFillAsync(CoreType type, CoreRangeShape? shape, CancellationToken cancellationToken)
+    {
+        if (ValueMaker.Unsupported(type, program) is not null)
+        {
+            return null;
+        }
+
+        var maker = new ValueMaker(program, new SplitMix(FillSeed));
+        for (int i = 0; i < MostRandomFills; i++)
+        {
+            Generated value;
+            try
+            {
+                value = maker.Make(type, 3, shape);
+            }
+            catch (CannotGenerateException)
+            {
+                return null;
+            }
+
+            if (await MeetsAsync(value, shape, cancellationToken).ConfigureAwait(false))
+            {
+                return value;
+            }
+        }
+
+        return null;
+    }
+
+    private static Generated? Nth(CoreType type, int k) => type.Kind switch
+    {
+        CoreTypeKind.IntType => ValueMaker.OfInt(k == 0 ? 0 : (k % 2 == 1 ? (k + 1) / 2 : -(k / 2))),
+        CoreTypeKind.Byte => k < 256 ? ValueMaker.OfByte((byte)k) : null,
+        CoreTypeKind.Bool => k < 2 ? ValueMaker.OfBool(k == 1) : null,
+        CoreTypeKind.FloatType => ValueMaker.OfFloat(k == 0 ? 0.0 : (k % 2 == 1 ? (k + 1) / 2 : -(k / 2))),
+        CoreTypeKind.Text => ValueMaker.OfText(LetterWord(k)),
+        CoreTypeKind.List => k == 0 ? ValueMaker.OfList(type, []) : null,
+        CoreTypeKind.Set => k == 0 ? ValueMaker.OfSet(type, []) : null,
+        CoreTypeKind.Map => k == 0 ? ValueMaker.OfMap(type, []) : null,
+        _ => null,
+    };
+
+    private static string LetterWord(int k)
+    {
+        if (k == 0)
+        {
+            return string.Empty;
+        }
+
+        var letters = new List<char>();
+        for (int rest = k; rest > 0; rest = (rest - 1) / 26)
+        {
+            letters.Add((char)('a' + ((rest - 1) % 26)));
+        }
+
+        letters.Reverse();
+        return new string([.. letters]);
+    }
+}

@@ -9,10 +9,36 @@ public static class CoreValues
         ArgumentNullException.ThrowIfNull(entries);
         return CoreMachine.MakeMap(entries);
     }
+
+    public static object SetOf(IReadOnlyList<object?> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        return CoreMachine.MakeSet(items);
+    }
+
+    public static IReadOnlyList<object?>? SetItems(object? value) => CoreMachine.SetItems(value);
 }
 
 internal sealed partial class CoreMachine
 {
+    internal static IReadOnlyList<object?>? SetItems(object? value) => value is CoreSetValue set ? set.Items : null;
+
+    internal static object MakeSet(IReadOnlyList<object?> items)
+    {
+        var members = System.Collections.Immutable.ImmutableHashSet<object>.Empty;
+        var order = System.Collections.Immutable.ImmutableList<object?>.Empty;
+        foreach (object? item in items)
+        {
+            if (!members.Contains(item!))
+            {
+                members = members.Add(item!);
+                order = order.Add(item);
+            }
+        }
+
+        return new CoreSetValue(order, members);
+    }
+
     internal static IReadOnlyList<KeyValuePair<object, object?>>? MapEntries(object? value) =>
         value is CoreMapValue map ? [.. map.Keys.Select(key => new KeyValuePair<object, object?>(key!, map.Values[key!]))] : null;
 

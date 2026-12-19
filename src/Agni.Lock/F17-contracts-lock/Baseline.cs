@@ -10,6 +10,8 @@ public sealed record BaselinePromise(string Kind, string Text, Verdict Verdict)
     public int? Bound { get; init; }
 }
 
+public sealed record BaselineTypeFact(string Name, string Text);
+
 public sealed record BaselineFunction(string Name, IReadOnlyList<BaselinePromise> Promises)
 {
     public string Header { get; init; } = string.Empty;
@@ -23,6 +25,8 @@ public sealed record Baseline(
     public JsonElement? RejectedExamples { get; init; }
 
     public int ProofHoles { get; init; }
+
+    public IReadOnlyList<BaselineTypeFact>? TypeFacts { get; init; }
 
     public IReadOnlyList<string> Important { get; init; } = [];
 
@@ -70,6 +74,7 @@ public sealed record Baseline(
 
             List<BaselineFunction> functions = ReadFunctions(root, problems);
             List<string> foreign = ReadForeign(root, problems);
+            List<BaselineTypeFact>? typeFacts = ReadTypeFacts(root, problems);
             int holes = 0;
             if (root.TryGetProperty("proofHoles", out JsonElement holeCount)
                 && (holeCount.ValueKind != JsonValueKind.Number || !holeCount.TryGetInt32(out holes) || holes < 0))
@@ -116,7 +121,7 @@ public sealed record Baseline(
             }
             return problems.Count > 0
                 ? (null, problems)
-                : (new Baseline(functions, foreign, count) { ProofHoles = holes, Important = important, Flags = flags, Approvals = approvals, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
+                : (new Baseline(functions, foreign, count) { ProofHoles = holes, TypeFacts = typeFacts, Important = important, Flags = flags, Approvals = approvals, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
         }
     }
 
@@ -211,6 +216,43 @@ public sealed record Baseline(
         }
 
         return foreign;
+    }
+
+    private static List<BaselineTypeFact>? ReadTypeFacts(JsonElement root, List<string> problems)
+    {
+        if (!root.TryGetProperty("typeFacts", out JsonElement list))
+        {
+            return null;
+        }
+
+        var facts = new List<BaselineTypeFact>();
+        if (list.ValueKind != JsonValueKind.Array)
+        {
+            problems.Add("its \"typeFacts\" is not a list");
+            return facts;
+        }
+
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (JsonElement item in list.EnumerateArray())
+        {
+            string? name = StringOf(item, "name");
+            string? text = StringOf(item, "text");
+            if (name is not { Length: > 0 } || text is not { Length: > 0 })
+            {
+                problems.Add("a type fact in \"typeFacts\" has no \"name\" and \"text\"");
+                continue;
+            }
+
+            if (!names.Add(name))
+            {
+                problems.Add($"the type fact {name} is listed twice");
+                continue;
+            }
+
+            facts.Add(new BaselineTypeFact(name, text));
+        }
+
+        return facts;
     }
 
     public static string ForeignKey(string type, string header) => "foreign \"" + type + "\" " + header;

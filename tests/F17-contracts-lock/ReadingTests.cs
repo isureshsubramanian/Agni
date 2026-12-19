@@ -16,7 +16,7 @@ internal static class ReadingTests
         Check.Equal("n is at least 0 and stock contains name", Reading("n >= 0 and stock.contains(name)"), "contains inside and");
         ContractSheet sheet = Sheet(
             "fn restock(mut stock: Map<Text, Int>, name: Text, words: List<Text>, seen: Set<Text>)\n    requires stock.contains(name)\n    requires words.contains(name)\n    ensures seen.contains(name)\n{\n}\n");
-        Check.Equal("Needs: stock contains name; words contains name. Guarantees: seen contains name.", sheet.Functions[0].Reading, "map, list and set read alike");
+        Check.Equal("Needs: stock contains name; words contains name. Guarantees: seen contains name.", sheet.Functions[0].Reading, "read alike when the sheet is built without the checked program, which knows no map");
     }
 
     [Test(Smoke = true)]

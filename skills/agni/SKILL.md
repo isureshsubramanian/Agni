@@ -878,7 +878,7 @@ same program gives the same bytes on Windows, macOS and Linux.
 | `agni fmt file.agni` | rewrites the file in the standard layout |
 | `agni fmt --check file.agni` | changes nothing; fails when the file is not in the standard layout |
 | `agni build file.agni` | writes the program into a `bin` folder next to the file |
-| `agni contracts file.agni` | the contract sheet: every function's first line and promises, each with a plain reading, and every `foreign` binding; no code inside the functions |
+| `agni contracts file.agni` | the contract sheet: every function's first line and promises, each with a plain reading, every `foreign` binding, and the type facts (below); no code inside the functions |
 | `agni contracts file.agni --examples` | up to 3 example cases per function with an `ensures` line, each with an id such as `total-1-a3f9`, for a person to confirm (see below) |
 
 - Give exactly one `.agni` file (a folder, even one named `x.agni`, is refused). Programs cannot read extra words after the file name yet, so
@@ -980,13 +980,37 @@ From lowest to highest: Guarded, Tested, Bounded, Proved. Broken and the reasons
 
 Every promise and arithmetic check that is not `Proved` keeps its run-time check.
 
+### Type facts on the contract sheet
+
+A function's promises do not say what its types already require. The sheet therefore ends with a
+`Type facts:` section that gives, in plain words, the rules of the range types the sheet's
+functions use, and of the record fields (and choice case fields) that have a range type:
+
+```
+Type facts:
+   Percent is from 0 to 100
+   Item: quantity is from 0 to 1,000,000
+```
+
+- Only types reachable from the functions on the sheet appear: through their parameters, result
+  and owner record, and through the types inside lists, maps, sets, options, results and records. A
+  range over a range gives both rules. Nothing is listed when no function reaches a rule.
+- In `--json` the sheet has a `"typeFacts"` list (always present, possibly empty) of objects with
+  `"name"` (`Percent`, `Item.quantity`), `"text"` (the rule as written, which the lock compares)
+  and `"reading"` (the plain words). Every other field of the sheet is unchanged.
+- On a map `m.contains(k)` reads `m has the key k`; on a list or a set it reads `xs contains y`.
+  Only the reading changes, never the promise text the lock compares.
+
 ### The approval lock
 
 People approve promises; you do not. When `name.baseline.json` sits next to `name.agni`, it is
 the sheet a person approved, and `agni check`, `agni build` and `agni run` refuse the file until
 it matches: a changed promise (`AGNI3040`), a new one (`AGNI3041`), a removed one (`AGNI3042`), a
 lower verdict (`AGNI3043`), a new `foreign` binding (`AGNI3044`), more taken on trust
-(`AGNI3045`), or a baseline that cannot be used (`AGNI3046`). Spacing and the code inside a
+(`AGNI3045`), or a baseline that cannot be used (`AGNI3046`). A type rule on the sheet is held the same way: when
+the baseline lists `"typeFacts"`, a changed rule is `AGNI3040`, a new one `AGNI3041` and a removed
+one `AGNI3042`. A baseline written before type facts existed has no `"typeFacts"` and is not
+checked for them until a person approves the sheet again. Spacing and the code inside a
 function do not count. Never write, edit or delete a baseline file: put the approved promise
 back, or stop and ask a person to approve the new sheet. `agni contracts name.agni --approve`
 writes the baseline and lists what changed; it is the person's approval, so never run it. Only people approve. A new `foreign` binding is reported as `AGNI3044` alone.
@@ -1162,14 +1186,27 @@ arithmetic check is still checked every time the program runs.
   `not sure`); "it depends on items of a list or set that are not whole numbers, which the prover
   does not follow yet" (such as a `List<Text>`); "it depends on a value changed inside a loop that
   has no invariant line; say what stays true with 'invariant'".
-- **"Agni could not try that case by running f, because it cannot yet build a value of type Item for
-  item from what the prover found"**: the prover found a case it could not rule out, and Agni tries
-  to turn such a case into real inputs and run the function to see if it really fails. For a
-  parameter of some types (records, maps, `Text`) it cannot build those inputs yet, so it cannot
-  tell whether the case is a real mistake, and the line stays `not sure`. The parameter it names is
-  only the input it could not build, not necessarily where the problem is: look at the line the
-  check is about. Check that line by hand, write a test with values near the limits, or add a
-  `requires` that rules the case out.
+- **"Agni could not try that case by running f, because it cannot yet build a value of type Text for
+  word from what the prover found"**: the prover found a case it could not rule out, and Agni tries
+  to turn such a case into real inputs and run the function to see if it really fails. Whole
+  numbers, `Bool`, `Byte`, records, choices, lists and sets are built from the case; for a
+  parameter of another type (a map, `Text`) it cannot build those inputs yet, so it cannot tell
+  whether the case is a real mistake, and the line stays `not sure`. The parameter it names is only
+  the input it could not build, not necessarily where the problem is: look at the line the check is
+  about. Check that line by hand, write a test with values near the limits, or add a `requires`
+  that rules the case out.
+- **Lists and sets in a case.** For a `List<Int>` (or `Byte`) the prover's case gives the length
+  and the items the promise reads (`xs[0]`, `xs[2]`); Agni builds a list of that length, puts those
+  items in, and fills every other item with a simple value (`0`, `""`, `false`, or a record built
+  from such values) that meets the item type's range rules. If running it breaks the promise the
+  line is `Broken` and shows the list (`xs = [5, 0, 7]`). Items of a list of records, `Text`, or
+  other lists are not followed by the prover, so those items are always filled with simple values:
+  a case that needs a particular price in a `List<Item>` may stay `not sure` ("were run and it
+  finished without breaking it"). A set is built the same way with different items
+  (`s = Set([0, 1, -1])`). A case that needs more than 1,000 items stays `not sure` ("the prover's
+  case needs a list of 5,001 items, and Agni builds at most 1,000 items for a case"). A case whose
+  item breaks a range rule is never reported (it says "breaks the rule of Percent ... in an item
+  of xs"). Maps are not built.
 - **`Float` and `Text`**: a promise or arithmetic check that depends on a `Float` or a `Text` is
   `not sure` ("it depends on decimals or text, which the prover handles from F25"). Promises may
   read `xs.length`, `m.length`, `s.length`, `xs[i]`, `xs[a..b]`, `.contains(...)`, `.get(...)` and a

@@ -11,6 +11,10 @@ public sealed record TruthInput(string Name) : InputShape(CoreType.Bool);
 
 public sealed record DataInput(CoreType Type, CoreDataType Data, Term Tag, IReadOnlyList<IReadOnlyList<InputShape>> Fields) : InputShape(Type);
 
+public sealed record ListInput(CoreType Type, Term List, Term Length, CoreType Element) : InputShape(Type);
+
+public sealed record SetInput(CoreType Type, ListInput Items) : InputShape(Type);
+
 public sealed record OtherInput(CoreType Type) : InputShape(Type);
 
 public sealed record ParameterInput(CoreLocal Parameter, InputShape Shape);
@@ -34,6 +38,8 @@ public sealed record Counterexample(string Function, IReadOnlyList<Counterexampl
 
 public static class InputShapes
 {
+    public const string ItemName = Walker.ItemName;
+
     public static IReadOnlyList<string> Names(IReadOnlyList<ParameterInput> inputs)
     {
         ArgumentNullException.ThrowIfNull(inputs);
@@ -79,6 +85,10 @@ public static class InputShapes
             data.Type,
             data.Tag,
             [.. data.Fields.Select((fields, c) => (IReadOnlyList<InputShape>)[.. fields.Select((f, i) => Of(f, data.Type.Cases[c].Fields[i].Type))])]),
+        ListSym list => ListOf(list, type),
+        SetSym set => new SetInput(type, ListOf(set.Items, CoreType.ListOf(set.Items.Element))),
         _ => new OtherInput(type),
     };
+
+    private static ListInput ListOf(ListSym list, CoreType type) => new(type, list.List, list.Length, list.Element);
 }

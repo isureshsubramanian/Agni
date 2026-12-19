@@ -1,0 +1,211 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Agni.Diagnostics;
+using Agni.Lock;
+using Agni.SpecQuality;
+using Agni.Tests.Tooling;
+using Agni.TestRunner;
+using static Agni.Tests.Contracts.ContractsKit;
+
+namespace Agni.Tests.Contracts;
+
+internal static class TypeFactsTests
+{
+    private const string Types =
+        "type Quantity = Int where value >= 0 and value <= 1000000\ntype Price = Int where value >= 0 and value <= 100000000\n"
+        + "type Percent = Int where value >= 0 and value <= 100\n\nrecord Item {\n    quantity: Quantity\n    price: Price\n}\n\n";
+
+    private const string LineValue = "fn line_value(item: Item) -> Int {\n    return item.quantity * item.price\n}\n";
+
+    private const string Discount = "\nfn discount(rate: Percent) -> Int {\n    return 100 - rate\n}\n";
+
+    private const string Stock =
+        "fn restock(mut stock: Map<Text, Int>, name: Text, words: List<Text>, seen: Set<Text>)\n    requires stock.contains(name)\n"
+        + "    requires words.contains(name)\n    ensures seen.contains(name)\n{\n}\n";
+
+    private static string[] Readings(ContractSheet sheet) => [.. sheet.TypeFacts.Select(f => f.Reading)];
+
+    [Test(Smoke = true)]
+    private static async Task A_record_with_range_fields_and_a_range_parameter_get_type_facts(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        ContractSheet sheet = CheckedSheet(Types + LineValue + Discount);
+        Check.Equal("Needs: nothing. Guarantees: nothing.", sheet.Functions[0].Reading, "the function itself promises nothing");
+        Check.SameItems(
+            ["Percent is from 0 to 100", "Item: quantity is from 0 to 1,000,000", "Item: price is from 0 to 100,000,000"],
+            Readings(sheet),
+            "the type facts in source order");
+        Check.Equal("Item.quantity", sheet.TypeFacts[1].Name, "the name of a field fact");
+        Check.Equal("Quantity: Int where value >= 0 and value <= 1000000", sheet.TypeFacts[1].Text, "the rule as written, for the lock");
+    }
+
+    [Test]
+    private static async Task Only_types_reachable_from_functions_on_the_sheet_are_listed(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        string unused = "type Spare = Int where value >= 1 and value <= 2\n\nrecord Crate {\n    spare: Spare\n}\n\n";
+        Check.SameItems(
+            ["Item: quantity is from 0 to 1,000,000", "Item: price is from 0 to 100,000,000"],
+            Readings(CheckedSheet(unused + Types + LineValue)),
+            "Percent, Spare and Crate are not used by a function");
+        Check.Equal(0, CheckedSheet(Types).TypeFacts.Count, "no function, no type facts");
+        Check.Equal(0, Sheet(Types + LineValue).TypeFacts.Count, "a sheet built without the checked program has none");
+    }
+
+    [Test]
+    private static async Task Types_inside_lists_options_and_nested_records_are_reached(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        string source = Types + "record Order {\n    lines: List<Item>\n    discount: Percent?\n}\n\nfn count_lines(order: Order) -> Int {\n    return 1\n}\n\n"
+            + "fn first(items: List<Percent>) -> Int {\n    return 0\n}\n";
+        Check.SameItems(
+            ["Percent is from 0 to 100", "Item: quantity is from 0 to 1,000,000", "Item: price is from 0 to 100,000,000"],
+            Readings(CheckedSheet(source)),
+            "found through a list field, an option field and a list of ranges");
+    }
+
+    [Test]
+    private static async Task A_range_over_a_range_reads_both_rules_and_a_member_function_reaches_its_record(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        string source = "type Level = Int where value >= 1 and value <= 10\ntype Low = Level where value <= 3\n\nrecord Dial {\n    setting: Low\n\n"
+            + "    mut fn reset()\n        ensures setting == 1\n    {\n        setting = 1\n    }\n}\n";
+        ContractSheet sheet = CheckedSheet(source);
+        Check.SameItems(["Dial: setting is from 1 to 10 and setting is at most 3"], Readings(sheet), "both rules, base rule first");
+        Check.Equal("Low: Int where value >= 1 and value <= 10 where value <= 3", sheet.TypeFacts[0].Text, "the whole chain is locked");
+    }
+
+    [Test(Smoke = true)]
+    private static async Task The_text_sheet_has_a_type_facts_section(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        string text = SheetOutput.Text(CheckedSheet(Types + LineValue + Discount));
+        Check.Contains("\nType facts:\n   Percent is from 0 to 100\n   Item: quantity is from 0 to 1,000,000\n   Item: price is from 0 to 100,000,000\n\nTaken on trust: 0 ", text);
+        Check.True(!SheetOutput.Text(CheckedSheet(Halving)).Contains("Type facts", StringComparison.Ordinal), "no section when there is nothing to say");
+    }
+
+    [Test(Smoke = true)]
+    private static async Task The_json_sheet_adds_type_facts_and_keeps_every_old_field(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        using JsonDocument doc = JsonDocument.Parse(BaselineJson(CheckedSheet(Types + LineValue)));
+        JsonElement root = doc.RootElement;
+        foreach (string name in (string[])["sheetVersion", "functions", "foreign", "assumptionCount"])
+        {
+            Check.True(root.TryGetProperty(name, out _), "the field " + name + " is still there");
+        }
+
+        JsonElement facts = root.GetProperty("typeFacts");
+        Check.Equal(2, facts.GetArrayLength(), "two facts");
+        Check.Equal("Item.quantity", facts[0].GetProperty("name").GetString(), "name");
+        Check.Equal("Quantity: Int where value >= 0 and value <= 1000000", facts[0].GetProperty("text").GetString(), "text");
+        Check.Equal("Item: quantity is from 0 to 1,000,000", facts[0].GetProperty("reading").GetString(), "reading");
+        Check.Equal(0, JsonElement.Parse(BaselineJson(CheckedSheet(Halving))).GetProperty("typeFacts").GetArrayLength(), "an empty list, so the baseline records the section");
+    }
+
+    [Test(Smoke = true)]
+    private static async Task A_changed_type_rule_is_refused_like_a_changed_promise(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(0, CheckedLocked(Types + LineValue, Types + LineValue).Count, "unchanged");
+        Check.Equal(
+            0,
+            CheckedLocked(Types + LineValue, Types.Replace("value >= 0 and value <= 1000000\n", "value>=0   and value<=1000000\n", StringComparison.Ordinal) + LineValue).Count,
+            "only the spacing changed");
+        string looser = Types.Replace("value <= 1000000\n", "value <= 2000000\n", StringComparison.Ordinal) + LineValue;
+        Diagnostic error = Only(CheckedLocked(Types + LineValue, looser), DiagnosticCodes.PromiseChangedSinceApproval);
+        Check.Equal("quantity", Underlined(error), "underlined at the field");
+        Check.Contains("The type rule of Item.quantity changed since a person approved it", error.Message);
+        Check.Contains("it was 'Quantity: Int where value >= 0 and value <= 1000000' and is now 'Quantity: Int where value >= 0 and value <= 2000000'", error.Message);
+    }
+
+    [Test]
+    private static async Task A_changed_range_type_is_refused_where_a_function_uses_it_directly(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        string stricter = (Types + LineValue + Discount).Replace("type Percent = Int where value >= 0 and value <= 100", "type Percent = Int where value >= 0 and value <= 99", StringComparison.Ordinal);
+        Diagnostic error = Only(CheckedLocked(Types + LineValue + Discount, stricter), DiagnosticCodes.PromiseChangedSinceApproval);
+        Check.Equal("Percent", Underlined(error), "underlined at the type");
+        Check.Contains("The type rule of Percent changed", error.Message);
+    }
+
+    [Test]
+    private static async Task A_new_or_removed_type_rule_needs_approval(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Diagnostic added = Only(CheckedLocked(Types + LineValue, Types + LineValue + Discount), DiagnosticCodes.PromiseNotApproved);
+        Check.Equal("Percent", Underlined(added), "underlined at the new type");
+        string plain = Types.Replace("quantity: Quantity", "quantity: Int", StringComparison.Ordinal);
+        Diagnostic removed = Only(CheckedLocked(Types + LineValue, plain + LineValue), DiagnosticCodes.PromiseRemovedSinceApproval);
+        Check.Contains("The approved type rule of Item.quantity", removed.Message);
+    }
+
+    [Test]
+    private static async Task A_baseline_from_before_type_facts_is_not_held_against_a_file(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        JsonNode legacy = JsonNode.Parse(BaselineJson(CheckedSheet(Types + LineValue)))!;
+        legacy.AsObject().Remove("typeFacts");
+        string looser = Types.Replace("value <= 1000000\n", "value <= 2000000\n", StringComparison.Ordinal) + LineValue;
+        Check.Equal(0, CheckedLockAgainst(legacy.ToJsonString(), looser).Count, "nothing approved about types, nothing to compare");
+        Check.True(Approved(legacy.ToJsonString()).TypeFacts is null, "the baseline says it has no type facts");
+    }
+
+    [Test]
+    private static async Task Approving_lists_the_type_rule_changes(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Baseline old = Approved(BaselineJson(CheckedSheet(Types + LineValue)));
+        string looser = Types.Replace("value <= 1000000\n", "value <= 2000000\n", StringComparison.Ordinal) + LineValue + Discount;
+        IReadOnlyList<string> changes = BaselineChanges.Describe(CheckedSheet(looser), old);
+        Check.SameItems(
+            [
+                "added type rule of Percent: Percent is from 0 to 100",
+                "changed type rule of Item.quantity: was 'Quantity: Int where value >= 0 and value <= 1000000', now 'Quantity: Int where value >= 0 and value <= 2000000'",
+            ],
+            changes,
+            "the changes");
+    }
+
+    [Test(Smoke = true)]
+    private static async Task A_map_reads_as_having_the_key_while_lists_and_sets_keep_contains(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        ContractSheet sheet = CheckedSheet(Stock);
+        Check.Equal("Needs: stock has the key name; words contains name. Guarantees: seen contains name.", sheet.Functions[0].Reading, "map, list and set");
+        string fields = "record Shop {\n    stock: Map<Text, Int>\n    tags: List<Text>\n}\n\nfn sells(shop: Shop, name: Text)\n    requires shop.stock.contains(name) and not shop.tags.contains(name)\n{\n}\n";
+        Check.Equal(
+            "Needs: the stock of shop has the key name and (it is not true that the tags of shop contains name). Guarantees: nothing.",
+            CheckedSheet(fields).Functions[0].Reading,
+            "a map held in a field");
+        Check.Equal("requires stock.contains(name)", sheet.Functions[0].Promises[0].Text, "the promise text itself is unchanged");
+    }
+
+    [Test]
+    private static async Task A_map_promise_keeps_its_text_so_the_lock_is_not_disturbed(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(0, CheckedLocked(Stock, Stock).Count, "unchanged");
+        string withoutProgram = BaselineJson(Sheet(Stock));
+        Check.Equal(0, CheckedLockAgainst(withoutProgram, Stock).Count, "a baseline written without the checked program still matches");
+    }
+
+    [Test]
+    private static async Task The_contracts_command_shows_type_facts_and_check_refuses_a_changed_rule(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f17-types");
+        string source = Types + LineValue + Discount + "\nfn main() {\n}\n";
+        await kit.WriteAsync("shop.agni", source, cancellationToken).ConfigureAwait(false);
+        ProcessResult sheet = await kit.AgniAsync(cancellationToken, "contracts", "shop.agni").ConfigureAwait(false);
+        Check.Equal(0, sheet.ExitCode, "listed");
+        Check.Contains("Type facts:\n   Percent is from 0 to 100\n   Item: quantity is from 0 to 1,000,000\n   Item: price is from 0 to 100,000,000\n", sheet.Output);
+        ProcessResult json = await kit.AgniAsync(cancellationToken, "contracts", "shop.agni", "--json").ConfigureAwait(false);
+        await kit.WriteAsync("shop.baseline.json", json.Output, cancellationToken).ConfigureAwait(false);
+        Check.Equal(0, (await kit.AgniAsync(cancellationToken, "check", "shop.agni").ConfigureAwait(false)).ExitCode, "the approved file passes");
+
+        await kit.WriteAsync("shop.agni", source.Replace("value <= 100\n", "value <= 200\n", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+        ProcessResult refused = await kit.AgniAsync(cancellationToken, "check", "shop.agni").ConfigureAwait(false);
+        Check.Equal(1, refused.ExitCode, "refused");
+        Check.Contains("error AGNI3040: The type rule of Percent changed since a person approved it", refused.Error);
+    }
+}

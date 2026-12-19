@@ -47,6 +47,15 @@ public static class SheetOutput
             text.Append("   Reading. ").Append(binding.Reading).Append('\n');
         }
 
+        if (sheet.TypeFacts.Count > 0)
+        {
+            text.Append("\nType facts:\n");
+            foreach (SheetTypeFact fact in sheet.TypeFacts)
+            {
+                text.Append("   ").Append(fact.Reading).Append('\n');
+            }
+        }
+
         text.Append(CultureInfo.InvariantCulture, $"\nTaken on trust: {sheet.AssumptionCount} ");
         text.Append(sheet.ProofHoles == 0 && sheet.AcceptedLowerCount == 0
             ? "(one for each .NET binding)."
@@ -114,6 +123,17 @@ public static class SheetOutput
             writer.WriteString("type", binding.TypeName);
             writer.WriteString("header", binding.Header);
             writer.WriteString("reading", binding.Reading);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteStartArray("typeFacts");
+        foreach (SheetTypeFact fact in sheet.TypeFacts)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("name", fact.Name);
+            writer.WriteString("text", fact.Text);
+            writer.WriteString("reading", fact.Reading);
             writer.WriteEndObject();
         }
 

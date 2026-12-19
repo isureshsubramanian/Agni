@@ -16,6 +16,8 @@ public static class Counterexamples
 
     public const string DivisionPhrase = "division by zero";
 
+    public const int MostListItems = 1_000;
+
     public static Task<VerificationReport> VerifyAsync(CoreProgram program, bool runMain, CancellationToken cancellationToken) =>
         VerifyAsync(program, runMain, new ReplayRuns(), null, cancellationToken);
 
@@ -60,7 +62,7 @@ public sealed class ReplayRuns
     public int Made { get; internal set; }
 }
 
-internal sealed class Replay
+internal sealed partial class Replay
 {
     private readonly CoreProgram program;
 
@@ -168,10 +170,13 @@ internal sealed class Replay
         var made = new List<Generated>();
         foreach (ParameterInput input in obligation.Inputs)
         {
-            if (Make(input.Shape, candidate) is not { } value)
+            MadeInput built = await MakeAsync(input.Shape, RangeShapeOf(input.Parameter), candidate, cancellationToken).ConfigureAwait(false);
+            if (built.Value is not { } value)
             {
-                return (null, "Agni could not try that case by running " + program.ShownName(function.Name) + ", because it cannot yet build a value of type " + input.Parameter.Type.Name + " for "
-                    + Shown(function, input.Parameter) + " from what the prover found, so it is not known whether the case is a real mistake; write a test with values near the limits, or add a 'requires' line that rules the case out");
+                string because = built.Problem ?? "it cannot yet build a value of type " + input.Parameter.Type.Name + " for "
+                    + Shown(function, input.Parameter) + " from what the prover found";
+                return (null, "Agni could not try that case by running " + program.ShownName(function.Name) + ", because " + because
+                    + ", so it is not known whether the case is a real mistake; write a test with values near the limits, or add a 'requires' line that rules the case out");
             }
 
             made.Add(value);
@@ -202,7 +207,7 @@ internal sealed class Replay
         for (int i = 0; i < obligation.Inputs.Count; i++)
         {
             CoreLocal parameter = obligation.Inputs[i].Parameter;
-            CoreRangeShape? shape = parameter.RangeShape ?? (parameter.RangeType is { } range ? new CoreRangeShape(range, []) : null);
+            CoreRangeShape? shape = RangeShapeOf(parameter);
             string name = Shown(function, parameter);
             if (await BreaksRangeAsync(values[i], shape, name, 0, limits, cancellationToken).ConfigureAwait(false) is { } broken)
             {
@@ -392,6 +397,16 @@ internal sealed class Replay
                 }
             }
         }
+        else if (CoreValues.SetItems(value) is { } members)
+        {
+            foreach (object? item in members)
+            {
+                if (await BreaksRangeAsync(item, shape?.Argument(0), "an item of " + where, depth + 1, limits, cancellationToken).ConfigureAwait(false) is { } broken)
+                {
+                    return broken;
+                }
+            }
+        }
 
         if (CoreValues.MapEntries(value) is { } entries)
         {
@@ -431,51 +446,4 @@ internal sealed class Replay
 
     private static string Shown(CoreFunction function, CoreLocal parameter) =>
         string.Equals(parameter.Name, SavedTest.SelfName, StringComparison.Ordinal) ? SavedTest.ReceiverName(function) : parameter.Name;
-
-    private static Generated? Make(InputShape shape, Candidate candidate)
-    {
-        switch (shape)
-        {
-            case NumberInput number:
-            {
-                BigInteger value = candidate.Numbers.TryGetValue(number.Name, out BigInteger found) ? found : BigInteger.Zero;
-                if (number.Type.Kind == CoreTypeKind.Byte)
-                {
-                    return value >= byte.MinValue && value <= byte.MaxValue ? ValueMaker.OfByte((byte)value) : null;
-                }
-
-                return number.Type.Kind == CoreTypeKind.IntType && value >= long.MinValue && value <= long.MaxValue ? ValueMaker.OfInt((long)value) : null;
-            }
-
-            case TruthInput truth:
-                return ValueMaker.OfBool(candidate.Truths.TryGetValue(truth.Name, out bool held) && held);
-            case DataInput data:
-            {
-                BigInteger tag = data.Tag.IsNumber ? data.Tag.Value
-                    : candidate.Numbers.TryGetValue(data.Tag.Text, out BigInteger chosen) ? chosen : BigInteger.Zero;
-                if (tag < 0 || tag >= data.Data.Cases.Count || tag >= data.Fields.Count)
-                {
-                    return null;
-                }
-
-                int index = (int)tag;
-                CoreCase made = data.Data.Cases[index];
-                var fields = new List<Generated>();
-                foreach (InputShape field in data.Fields[index])
-                {
-                    if (Make(field, candidate) is not { } value)
-                    {
-                        return null;
-                    }
-
-                    fields.Add(value);
-                }
-
-                return ValueMaker.OfData(data.Type, data.Data, made, [.. fields]);
-            }
-
-            default:
-                return null;
-        }
-    }
 }

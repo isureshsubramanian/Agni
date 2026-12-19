@@ -246,6 +246,13 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
             Parts = items,
         };
 
+    public static Generated OfSet(CoreType type, IReadOnlyList<Generated> items) =>
+        new(CoreValues.SetOf([.. items.Select(static i => i.Value)]), "Set([" + string.Join(", ", items.Select(static i => i.Text)) + "])")
+        {
+            Type = type,
+            Parts = items,
+        };
+
     private Generated Map(CoreType type, int size, int depth, CoreRangeShape? shape)
     {
         int count = Count(size, 6, depth);

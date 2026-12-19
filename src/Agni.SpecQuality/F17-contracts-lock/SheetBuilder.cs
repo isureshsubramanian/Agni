@@ -1,3 +1,4 @@
+using Agni.Semantics;
 using Agni.Syntax;
 
 namespace Agni.SpecQuality;
@@ -6,26 +7,29 @@ public static class SheetBuilder
 {
     private static readonly string CommentStart = new('/', 2);
 
-    public static ContractSheet Build(SyntaxTree tree, Func<SyntaxNode, Verdict>? verdictOf = null, Func<SyntaxNode, int?>? boundOf = null)
+    public static ContractSheet Build(SyntaxTree tree, Func<SyntaxNode, Verdict>? verdictOf = null, Func<SyntaxNode, int?>? boundOf = null, CheckedFile? checkedFile = null)
     {
         ArgumentNullException.ThrowIfNull(tree);
         Func<SyntaxNode, Verdict> verdict = verdictOf ?? (_ => Verdict.Guarded);
         Func<SyntaxNode, int?> bound = boundOf ?? (_ => null);
         var functions = new List<SheetFunction>();
         var foreign = new List<SheetForeign>();
+        var used = new List<SyntaxNode>();
         foreach (SyntaxNode item in new FileSyntax(tree.Root).Items)
         {
             switch (item.Kind)
             {
                 case SyntaxKind.FunctionDeclaration when !new FunctionSyntax(item).IsLemma:
-                    functions.Add(Function(tree, item, null, verdict, bound));
+                    functions.Add(Function(tree, item, null, verdict, bound, checkedFile));
+                    used.Add(item);
                     break;
                 case SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration:
                     string owner = tree.TextOf(item.ChildTokens().First(t => t.Kind == TokenKind.TypeName));
                     IEnumerable<SyntaxNode> members = item.ChildNodes().SelectMany(n => n.ChildNodes());
                     foreach (SyntaxNode member in members.Where(n => n.Kind == SyntaxKind.FunctionDeclaration && !new FunctionSyntax(n).IsLemma))
                     {
-                        functions.Add(Function(tree, member, owner, verdict, bound));
+                        functions.Add(Function(tree, member, owner, verdict, bound, checkedFile));
+                        used.Add(member);
                     }
 
                     break;
@@ -43,10 +47,10 @@ public static class SheetBuilder
             }
         }
 
-        return new ContractSheet(tree.File.Path, functions, foreign);
+        return new ContractSheet(tree.File.Path, functions, foreign) { TypeFacts = TypeFacts.Collect(tree, checkedFile, used) };
     }
 
-    private static SheetFunction Function(SyntaxTree tree, SyntaxNode node, string? owner, Func<SyntaxNode, Verdict> verdict, Func<SyntaxNode, int?> bound)
+    private static SheetFunction Function(SyntaxTree tree, SyntaxNode node, string? owner, Func<SyntaxNode, Verdict> verdict, Func<SyntaxNode, int?> bound, CheckedFile? checkedFile)
     {
         var function = new FunctionSyntax(node);
         var promises = new List<SheetPromise>();
@@ -62,7 +66,7 @@ public static class SheetBuilder
                 kind,
                 kind + " " + Formatter.OneLine(tree, condition),
                 verdict(promise.Node),
-                PlainReading.Condition(tree, condition),
+                PlainReading.Condition(tree, condition, checkedFile),
                 promise.Node.Span) { Bound = bound(promise.Node) });
         }
 

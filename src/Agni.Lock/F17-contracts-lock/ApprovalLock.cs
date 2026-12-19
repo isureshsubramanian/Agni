@@ -80,6 +80,7 @@ public static class ApprovalLock
             }
         }
 
+        CompareTypeFacts(sheet, baseline, file, diagnostics);
         var known = new HashSet<string>(baseline.Foreign, StringComparer.Ordinal);
         int newBindings = 0;
         foreach (SheetForeign binding in sheet.Foreign)
@@ -109,6 +110,44 @@ public static class ApprovalLock
 
         diagnostics.AddRange(Importance.Check(sheet, baseline, file));
         return [.. diagnostics.OrderBy(d => d.Location.Span.Start)];
+    }
+
+    private static void CompareTypeFacts(ContractSheet sheet, Baseline baseline, SourceFile file, List<Diagnostic> diagnostics)
+    {
+        if (baseline.TypeFacts is not { } approvedFacts)
+        {
+            return;
+        }
+
+        var approved = approvedFacts.ToDictionary(f => f.Name, StringComparer.Ordinal);
+        foreach (SheetTypeFact fact in sheet.TypeFacts)
+        {
+            if (!approved.Remove(fact.Name, out BaselineTypeFact? before))
+            {
+                diagnostics.Add(new Diagnostic(
+                    DiagnosticCodes.PromiseNotApproved.Code,
+                    Severity.Error,
+                    $"The type rule of {fact.Name} ({fact.Reading}) is not approved yet. A person must approve it.",
+                    new SourceLocation(file, fact.Span)));
+            }
+            else if (!string.Equals(before.Text, fact.Text, StringComparison.Ordinal))
+            {
+                diagnostics.Add(new Diagnostic(
+                    DiagnosticCodes.PromiseChangedSinceApproval.Code,
+                    Severity.Error,
+                    $"The type rule of {fact.Name} changed since a person approved it: it was '{before.Text}' and is now '{fact.Text}'. The new rule decides which values the functions that use it accept, so a person must approve it.",
+                    new SourceLocation(file, fact.Span)));
+            }
+        }
+
+        foreach (BaselineTypeFact removed in approvedFacts.Where(f => approved.ContainsKey(f.Name)))
+        {
+            diagnostics.Add(new Diagnostic(
+                DiagnosticCodes.PromiseRemovedSinceApproval.Code,
+                Severity.Error,
+                $"The approved type rule of {removed.Name} ('{removed.Text}') is gone, because no function on the sheet uses it any more. A person must approve its removal.",
+                Start(file)));
+        }
     }
 
     private static int LiveCount(ContractSheet sheet, Baseline baseline)

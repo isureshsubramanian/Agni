@@ -56,6 +56,8 @@ public sealed record SheetFunction(
     string Reading,
     TextSpan NameSpan);
 
+public sealed record SheetTypeFact(string Name, string Text, string Reading, TextSpan Span);
+
 public sealed record SheetForeign(string TypeName, string Name, string Header, string Reading, TextSpan Span);
 
 public sealed record ContractSheet(
@@ -66,6 +68,8 @@ public sealed record ContractSheet(
     public const int SheetVersion = 1;
 
     public int ProofHoles { get; init; }
+
+    public IReadOnlyList<SheetTypeFact> TypeFacts { get; init; } = [];
 
     public int AcceptedLowerCount => Functions.Sum(static f => f.Promises.Count(static p => p.AcceptedLower));
 

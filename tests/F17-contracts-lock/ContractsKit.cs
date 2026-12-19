@@ -3,6 +3,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using Agni.Diagnostics;
 using Agni.Lock;
+using Agni.Semantics;
 using Agni.SpecQuality;
 using Agni.Syntax;
 using Agni.Tests.Foundation;
@@ -37,6 +38,26 @@ internal static class ContractsKit
 
     public static ContractSheet Sheet(string source, Verdict verdict) =>
         SheetBuilder.Build(Parser.Parse(new SourceFile("f17.agni", source)), _ => verdict);
+
+    public static ContractSheet CheckedSheet(string source, string path = "f17.agni")
+    {
+        SyntaxTree tree = Parser.Parse(new SourceFile(path, source));
+        CheckedFile file = Checker.Check(tree);
+        Check.True(!file.HasErrors, "the program checks without errors:\n" + DiagnosticText.Format(file.AllDiagnostics));
+        return SheetBuilder.Build(tree, null, null, file);
+    }
+
+    public static IReadOnlyList<Diagnostic> CheckedLocked(string approvedSource, string nowSource) =>
+        CheckedLockAgainst(BaselineJson(CheckedSheet(approvedSource)), nowSource);
+
+    public static IReadOnlyList<Diagnostic> CheckedLockAgainst(string baselineJson, string nowSource)
+    {
+        var file = new SourceFile("f17.agni", nowSource);
+        SyntaxTree tree = Parser.Parse(file);
+        CheckedFile checkedFile = Checker.Check(tree);
+        Check.True(!checkedFile.HasErrors, "the program checks without errors:\n" + DiagnosticText.Format(checkedFile.AllDiagnostics));
+        return ApprovalLock.Compare(SheetBuilder.Build(tree, null, null, checkedFile), Approved(baselineJson), file);
+    }
 
     public static string Reading(string ensures)
     {

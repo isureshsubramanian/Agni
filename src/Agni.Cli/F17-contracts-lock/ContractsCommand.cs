@@ -16,11 +16,12 @@ namespace Agni.Cli;
 internal static class ContractsCommand
 {
     public const string Detail =
-        "Lists every function's first line and promises, each with a plain reading, and every .NET binding, which Agni takes on trust. "
+        "Lists every function's first line and promises, each with a plain reading, every .NET binding, which Agni takes on trust, "
+        + "and the rules of the range types the functions use, also in plain words. "
         + "The code inside the functions is not shown. With --json the sheet is written as JSON. --approve writes the sheet as "
         + "name.baseline.json next to the file and lists what changed since the old baseline; it is the person's approval, so an AI "
         + "agent never runs it, and the reviewed commit stays the real approval. While that file exists, agni check, build "
-        + "and run refuse a changed, new or removed promise, a new .NET binding, more taken on trust, or a lower verdict until a "
+        + "and run refuse a changed, new or removed promise or type rule, a new .NET binding, more taken on trust, or a lower verdict until a "
         + "person approves the new sheet. Open re-review flags refuse --approve. After re-reading, a person uses --clear <function>; "
         + "important functions need --by <name> from two different people. Agents never pass --clear.";
 
@@ -259,7 +260,7 @@ internal static class ContractsCommand
 
         CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
         VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: false, cancellationToken).ConfigureAwait(false);
-        ContractSheet sheet = await DeepWork.RunAsync(() => SheetBuilder.Build(tree, VerifyCommand.VerdictOf(report), VerifyCommand.BoundsOf(report)), cancellationToken).ConfigureAwait(false);
+        ContractSheet sheet = await DeepWork.RunAsync(() => SheetBuilder.Build(tree, VerifyCommand.VerdictOf(report), VerifyCommand.BoundsOf(report), checkedFile), cancellationToken).ConfigureAwait(false);
         return (checkedFile, WithBroken(sheet, report));
     }
 
