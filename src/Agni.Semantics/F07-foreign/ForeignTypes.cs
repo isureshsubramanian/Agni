@@ -3,7 +3,7 @@ using Agni.Metadata.Foreign;
 
 namespace Agni.Semantics;
 
-public sealed record ForeignValueType(AgniType? Type, bool MayBeAbsent, string DotnetName)
+public sealed record ForeignValueType(AgniType? Type, bool MayBeAbsent, string DotnetName, bool Narrowed = false)
 {
     public bool HasAgniType => Type is not null;
 }
@@ -28,6 +28,7 @@ public static class ForeignTypes
     public static AgniType? FromPrimitive(PrimitiveTypeCode code) => code switch
     {
         PrimitiveTypeCode.Int64 => AgniType.IntType,
+        PrimitiveTypeCode.Int32 => AgniType.IntType,
         PrimitiveTypeCode.Double => AgniType.FloatType,
         PrimitiveTypeCode.Boolean => AgniType.Bool,
         PrimitiveTypeCode.String => AgniType.Text,
@@ -44,7 +45,7 @@ public static class ForeignTypes
             case PrimitiveType primitive:
                 AgniType? agni = FromPrimitive(primitive.Code);
                 bool reference = primitive.Code is PrimitiveTypeCode.String or PrimitiveTypeCode.Object;
-                return new ForeignValueType(agni, reference && type.Nullability != Nullability.NotNull, primitive.ClrName);
+                return new ForeignValueType(agni, reference && type.Nullability != Nullability.NotNull, primitive.ClrName, primitive.Code == PrimitiveTypeCode.Int32);
             case GenericInstanceType { IsNullableValueType: true } nullable:
                 ForeignValueType inner = Of(nullable.Arguments[0]);
                 return inner with { MayBeAbsent = true, DotnetName = type.Describe() };
@@ -53,14 +54,21 @@ public static class ForeignTypes
         }
     }
 
-    public static bool Accepts(AgniType parameter, ForeignParameter dotnet)
+    public static ParameterFit Fit(AgniType parameter, ForeignParameter dotnet)
     {
         ArgumentNullException.ThrowIfNull(parameter);
         ArgumentNullException.ThrowIfNull(dotnet);
-        return dotnet.Passing == ParameterPassing.Value
-            && dotnet.Type is PrimitiveType primitive
-            && primitive.Code != PrimitiveTypeCode.Void
-            && FromPrimitive(primitive.Code) == parameter;
+        if (dotnet.Passing != ParameterPassing.Value || dotnet.Type is not PrimitiveType primitive || primitive.Code == PrimitiveTypeCode.Void)
+        {
+            return ParameterFit.None;
+        }
+
+        if (FromPrimitive(primitive.Code) != parameter)
+        {
+            return ParameterFit.None;
+        }
+
+        return primitive.Code == PrimitiveTypeCode.Int32 ? ParameterFit.Narrowed : ParameterFit.Exact;
     }
 
     public static bool CanBind(ForeignMember member)
@@ -72,4 +80,13 @@ public static class ForeignTypes
             && member.Parameters.All(p => p.Passing == ParameterPassing.Value && p.Type is PrimitiveType { Code: not PrimitiveTypeCode.Void } t && FromPrimitive(t.Code) is not null)
             && Of(member.ReturnType).HasAgniType;
     }
+}
+
+public enum ParameterFit
+{
+    None,
+
+    Exact,
+
+    Narrowed,
 }

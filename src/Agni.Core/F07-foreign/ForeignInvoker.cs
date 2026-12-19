@@ -15,10 +15,34 @@ internal static class ForeignInvoker
     {
         CoreForeignTarget target = call.Target;
         MethodInfo method = Found.GetOrAdd(target.Key + " in " + target.LibraryName, _ => Resolve(target));
+        object?[] passed = arguments;
+        for (int i = 0; i < target.ParameterTypes.Count; i++)
+        {
+            if (!target.IsNarrowed(i))
+            {
+                continue;
+            }
+
+            long whole = (long)arguments[i]!;
+            if (!ForeignChecks.FitsInt32(whole))
+            {
+                return new ForeignOutcome(
+                    null,
+                    ProgramStop.Format(StopKind.ForeignNumberTooBig, program.Locate(call.Span), ForeignChecks.TooBigDetails(target.FullMemberName, i + 1)));
+            }
+
+            if (ReferenceEquals(passed, arguments))
+            {
+                passed = (object?[])arguments.Clone();
+            }
+
+            passed[i] = (int)whole;
+        }
+
         object? value;
         try
         {
-            value = method.Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, arguments, CultureInfo.InvariantCulture);
+            value = method.Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, passed, CultureInfo.InvariantCulture);
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
@@ -34,7 +58,7 @@ internal static class ForeignInvoker
                 ProgramStop.Format(StopKind.ForeignGaveAbsent, program.Locate(call.Span), ForeignChecks.AbsentDetails(target.FullMemberName)));
         }
 
-        return new ForeignOutcome(value, null);
+        return new ForeignOutcome(target.NarrowedReturn ? (long)(int)value! : value, null);
     }
 
     private static MethodInfo Resolve(CoreForeignTarget target)
@@ -47,9 +71,9 @@ internal static class ForeignInvoker
                 $"The reference interpreter cannot find the .NET type '{target.TypeName}' in the .NET it runs on, so it cannot call {target.Key}. Build and run the program instead.");
         }
 
-        Type[] parameters = [.. target.ParameterTypes.Select(ClrTypeOf)];
+        Type[] parameters = [.. target.ParameterTypes.Select((p, i) => target.IsNarrowed(i) ? typeof(int) : ClrTypeOf(p))];
         MethodInfo? method = type.GetMethod(target.MemberName, BindingFlags.Public | BindingFlags.Static, parameters);
-        if (method is null || method.ReturnType != ClrTypeOf(target.ReturnType))
+        if (method is null || method.ReturnType != (target.NarrowedReturn ? typeof(int) : ClrTypeOf(target.ReturnType)))
         {
             throw new InvalidOperationException(
                 $"The reference interpreter cannot find the .NET method {target.Key} in the .NET it runs on. Build and run the program instead.");

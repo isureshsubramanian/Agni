@@ -110,13 +110,13 @@ internal static class BindingCheckerTests
     }
 
     [Test]
-    private static async Task Instance_methods_properties_and_Int32_wait_with_not_yet_supported(CancellationToken cancellationToken)
+    private static async Task Instance_methods_properties_and_Int16_wait_with_not_yet_supported(CancellationToken cancellationToken)
     {
         Diagnostic instance = await BindingKit.RejectedWithAsync("foreign \"System.String\" {\n    fn ToUpperInvariant() -> Text\n}\n", DiagnosticCodes.NotYetSupported, cancellationToken).ConfigureAwait(false);
         Check.Contains("instance method", instance.Message);
         Diagnostic property = await BindingKit.RejectedWithAsync("foreign \"System.Environment\" {\n    fn NewLine() -> Text\n}\n", DiagnosticCodes.NotYetSupported, cancellationToken).ConfigureAwait(false);
         Check.Contains("property", property.Message);
-        Diagnostic int32 = await BindingKit.RejectedWithAsync("foreign \"System.Math\" {\n    fn Sign(n: Int) -> Int\n}\n", DiagnosticCodes.NotYetSupported, cancellationToken).ConfigureAwait(false);
-        Check.Contains("System.Int32, which has no Agni type yet", int32.Message);
+        Diagnostic int16 = await BindingKit.RejectedWithAsync("foreign \"System.Convert\" {\n    fn ToInt16(text: Text) -> Int\n}\n", DiagnosticCodes.NotYetSupported, cancellationToken).ConfigureAwait(false);
+        Check.Contains("System.Int16, which has no Agni type yet", int16.Message);
     }
 }

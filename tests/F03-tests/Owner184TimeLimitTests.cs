@@ -10,11 +10,11 @@ internal static class Owner184TimeLimitTests
     {
         using TestKit kit = TestKit.Open("bad-time-limit");
         await kit.CopySampleAsync("test-library.agni", cancellationToken).ConfigureAwait(false);
-        foreach (string bad in new[] { "0s", "abc", "10", "-5s", "0m", "1441m", "86401s", "1.5s", "s", "5h" })
+        foreach (string bad in new[] { "0s", "abc", "10", "-5s", "0m", "1441m", "86401s", "1.5s", "s", "25h", "1d", "1h30m" })
         {
             ProcessResult result = await kit.AgniAsync(cancellationToken, "test", "test-library.agni", "--time-limit", bad).ConfigureAwait(false);
             Check.Equal(2, result.ExitCode, "exit code for " + bad);
-            Check.Contains("--time-limit needs a whole number followed by s for seconds or m for minutes, as in 30s or 5m", result.Error);
+            Check.Contains("--time-limit needs a whole number followed by s for seconds, m for minutes or h for hours, as in 30s, 5m or 1h", result.Error);
             Check.Contains($"but '{bad}' was given", result.Error);
             Check.Equal(string.Empty, result.Output, "standard output for " + bad);
         }
@@ -50,7 +50,7 @@ internal static class Owner184TimeLimitTests
         Check.Equal(0, result.ExitCode, "exit code: " + result.Error);
         Check.Contains("1 passed", result.Output);
         ProcessResult help = await kit.AgniAsync(cancellationToken, "test", "--help").ConfigureAwait(false);
-        Check.Contains("--time-limit <30s or 5m>", help.Output);
+        Check.Contains("--time-limit <30s, 5m or 1h>", help.Output);
         Check.Contains("'--time-limit 30s'", help.Output);
         Check.Contains("10 minutes", help.Output);
         ProcessResult all = await kit.AgniAsync(cancellationToken, "--help").ConfigureAwait(false);

@@ -21,4 +21,6 @@ public enum StopKind
     ForeignFailed = 8,
 
     ForeignGaveAbsent = 9,
+
+    ForeignNumberTooBig = 10,
 }

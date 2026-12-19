@@ -59,7 +59,7 @@ internal static class Owner184LibraryTests
         await kit.WriteAsync("lib.agni", Library, cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "build", "lib.agni").ConfigureAwait(false);
         Check.Equal(1, result.ExitCode, "exit code");
-        Check.Equal("lib.agni has no main, so there is nothing to run.\n", result.Error, "standard error");
+        Check.Equal("lib.agni has no main, so there is no program to build. Use agni check or agni test for a library.\n", result.Error, "standard error");
         Check.Equal(1, kit.FileNames().Length, "no bin folder");
     }
 

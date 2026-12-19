@@ -76,7 +76,7 @@ public sealed record CommandLineInput(
                     }
                     else if (arg == TestCommand.TimeLimitOption && !TestCommand.TryParseTimeLimit(value, out _))
                     {
-                        problems.Add($"--time-limit needs a whole number followed by s for seconds or m for minutes, as in 30s or 5m, from 1 second to 24 hours, but '{value}' was given.");
+                        problems.Add($"--time-limit needs a whole number followed by s for seconds, m for minutes or h for hours, as in 30s, 5m or 1h, from 1 second to 24 hours, but '{value}' was given.");
                     }
                     else
                     {

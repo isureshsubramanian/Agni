@@ -14,7 +14,7 @@ internal static class TestCommand
 
     public const string Detail =
         "Runs every test in one .agni file, each in its own compiled run, and reports each one. A word after the file runs only the tests whose name contains it, as in 'agni test math.agni double'. "
-        + "Gives 0 when every test passed or the file has no tests, and 1 when a test failed, the file has mistakes, no test name contains the filter, or the time limit of 10 minutes for the whole run ran out. --time-limit changes the limit, as in '--time-limit 30s' or '--time-limit 5m'; it must be at least 1 second and at most 24 hours.";
+        + "Gives 0 when every test passed or the file has no tests, and 1 when a test failed, the file has mistakes, no test name contains the filter, or the time limit of 10 minutes for the whole run ran out. --time-limit changes the limit, as in '--time-limit 30s', '--time-limit 5m' or '--time-limit 1h'; it must be at least 1 second and at most 24 hours.";
 
     private const string Indent = "      ";
 
@@ -114,7 +114,7 @@ internal static class TestCommand
     internal static bool TryParseTimeLimit(string text, out TimeSpan limit)
     {
         limit = DefaultTimeLimit;
-        if (text.Length < 2 || text[^1] is not ('s' or 'm'))
+        if (text.Length < 2 || text[^1] is not ('s' or 'm' or 'h'))
         {
             return false;
         }
@@ -124,7 +124,12 @@ internal static class TestCommand
             return false;
         }
 
-        long seconds = text[^1] == 'm' ? number * 60L : number;
+        long seconds = text[^1] switch
+        {
+            'h' => number * 3600L,
+            'm' => number * 60L,
+            _ => number,
+        };
         if (seconds > 86_400)
         {
             return false;
@@ -135,9 +140,11 @@ internal static class TestCommand
     }
 
     internal static string Describe(TimeSpan limit) =>
-        limit.TotalSeconds % 60 == 0
-            ? Plural((int)limit.TotalMinutes, "minute")
-            : Plural((int)limit.TotalSeconds, "second");
+        limit.TotalSeconds % 3600 == 0
+            ? Plural((int)limit.TotalHours, "hour")
+            : limit.TotalSeconds % 60 == 0
+                ? Plural((int)limit.TotalMinutes, "minute")
+                : Plural((int)limit.TotalSeconds, "second");
 
     private static string Plural(int count, string word) =>
         string.Create(CultureInfo.InvariantCulture, $"{count} {word}{(count == 1 ? string.Empty : "s")}");

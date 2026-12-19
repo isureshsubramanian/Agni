@@ -24,6 +24,7 @@ public static class ProgramStop
             StopKind.ExitCodeOutOfRange => "exit code out of range",
             StopKind.ForeignFailed => "a .NET method failed",
             StopKind.ForeignGaveAbsent => "a .NET method gave back no value",
+            StopKind.ForeignNumberTooBig => "number too big for .NET",
             _ => "unknown failure",
         };
         string middle = string.IsNullOrEmpty(details) ? string.Empty : " in " + details;

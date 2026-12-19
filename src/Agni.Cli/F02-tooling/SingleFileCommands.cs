@@ -118,7 +118,9 @@ internal static class SingleFileCommands
     private static async Task<int> RefuseLibraryAsync(
         string command, string path, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
-        string message = $"{path} has no main, so there is nothing to run.";
+        string message = command == "build"
+            ? $"{path} has no main, so there is no program to build. Use agni check or agni test for a library."
+            : $"{path} has no main, so there is nothing to run.";
         if (json)
         {
             await WriteJsonAsync(output, command, path, command == "run" ? "not-built" : "errors", ExitCodes.Failures, [], [message], _ => { }, cancellationToken)

@@ -21,7 +21,9 @@ public sealed record ForeignBinding(
     AgniType ReturnType,
     ForeignReturnForm ReturnForm,
     bool IsComparedWithDotnet,
-    TextSpan Span)
+    TextSpan Span,
+    IReadOnlyList<bool>? NarrowedParameters = null,
+    bool NarrowedReturn = false)
 {
     public bool NeedsAbsentValues => ReturnForm is ForeignReturnForm.MayBeAbsent or ForeignReturnForm.ResultMayBeAbsent;
 
@@ -31,10 +33,12 @@ public sealed record ForeignBinding(
 
     public bool ChecksAbsentResult => ReturnForm == ForeignReturnForm.Plain && ReturnType.Kind == TypeKind.Text;
 
+    public bool IsNarrowed(int parameter) => NarrowedParameters is not null && NarrowedParameters[parameter];
+
     public string FullMemberName => TypeName + "." + MemberName;
 
     public string Describe() =>
-        FullMemberName + "(" + string.Join(", ", ParameterTypes.Select(t => ForeignTypes.ClrName(t) ?? t.Name)) + ")";
+        FullMemberName + "(" + string.Join(", ", ParameterTypes.Select((t, i) => IsNarrowed(i) ? "System.Int32" : ForeignTypes.ClrName(t) ?? t.Name)) + ")";
 
     public bool Equals(ForeignBinding? other) =>
         other is not null
@@ -43,6 +47,7 @@ public sealed record ForeignBinding(
         && ReturnForm == other.ReturnForm
         && string.Equals(LibraryName, other.LibraryName, StringComparison.Ordinal)
         && IsComparedWithDotnet == other.IsComparedWithDotnet
+        && NarrowedReturn == other.NarrowedReturn
         && Span == other.Span;
 
     public override int GetHashCode() => HashCode.Combine(Describe(), ReturnType.Name, ReturnForm, Span);

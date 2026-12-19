@@ -32,7 +32,7 @@ public static class CommandCatalog
                 new("--feature", "<id>", "run only the tests of one feature"),
                 new("--changed", null, "run only the tests the uncommitted changes can affect"),
                 new("--generated", null, "run the generated tests"),
-                new("--time-limit", "<30s or 5m>", "stop the whole run after this long (default 10m)"),
+                new("--time-limit", "<30s, 5m or 1h>", "stop the whole run after this long (default 10m)"),
             ],
             "<file.agni> [name filter]"),
         new("fmt", "format source files", "F02",

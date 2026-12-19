@@ -8,11 +8,16 @@ public sealed record CoreForeignTarget(
     string? LibraryName,
     IReadOnlyList<CoreType> ParameterTypes,
     CoreType ReturnType,
-    bool ChecksAbsentResult)
+    bool ChecksAbsentResult,
+    IReadOnlyList<bool>? NarrowedParameters = null,
+    bool NarrowedReturn = false)
 {
+    public bool IsNarrowed(int parameter) => NarrowedParameters is not null && NarrowedParameters[parameter];
+
     public string FullMemberName => TypeName + "." + MemberName;
 
-    public string Key => FullMemberName + "(" + string.Join(", ", ParameterTypes.Select(p => p.Name)) + ") -> " + ReturnType.Name;
+    public string Key =>
+        FullMemberName + "(" + string.Join(", ", ParameterTypes.Select((p, i) => IsNarrowed(i) ? "Int32" : p.Name)) + ") -> " + (NarrowedReturn ? "Int32" : ReturnType.Name);
 
     public bool Equals(CoreForeignTarget? other) =>
         other is not null

@@ -20,7 +20,9 @@ internal static class ForeignLowering
             binding.LibraryName,
             [.. binding.ParameterTypes.Select(CoreLowering.TypeOf)],
             returnType,
-            binding.ChecksAbsentResult);
+            binding.ChecksAbsentResult,
+            binding.NarrowedParameters,
+            binding.NarrowedReturn);
         return new CoreForeignCall(target, arguments, returnType, span);
     }
 }

@@ -9,6 +9,8 @@ internal static class ForeignWrappers
 {
     private const string ChecksType = "Agni.Runtime.ForeignChecks";
 
+    private static ClrType Int32 => ClrType.ExitCode;
+
     public static Outcome<IReadOnlyDictionary<string, MethodWriter>> Define(
         CoreProgram program, ReferenceCatalog catalog, CodeGenLibrary library, ClassWriter type)
     {
@@ -28,9 +30,10 @@ internal static class ForeignWrappers
 
         Outcome<MethodTarget> failed = catalog.FindMethod(checks.Value, "Failed", [exception.Value, ClrType.AgniText, library.SourceLocation]);
         Outcome<MethodTarget> notAbsent = catalog.FindMethod(checks.Value, "NotAbsent", [ClrType.AgniText, ClrType.AgniText, library.SourceLocation]);
-        if (!failed.Succeeded || !notAbsent.Succeeded)
+        Outcome<MethodTarget> toInt32 = catalog.FindMethod(checks.Value, "ToInt32", [ClrType.AgniInt, ClrType.AgniText, Int32, library.SourceLocation]);
+        if (!failed.Succeeded || !notAbsent.Succeeded || !toInt32.Succeeded)
         {
-            return Outcome.Failed<IReadOnlyDictionary<string, MethodWriter>>(string.Join(" ", failed.Problems.Concat(notAbsent.Problems)));
+            return Outcome.Failed<IReadOnlyDictionary<string, MethodWriter>>(string.Join(" ", failed.Problems.Concat(notAbsent.Problems).Concat(toInt32.Problems)));
         }
 
         var problems = new List<string>();
@@ -45,7 +48,7 @@ internal static class ForeignWrappers
             }
 
             string name = "$foreign" + i.ToString(CultureInfo.InvariantCulture) + "$" + target.MemberName;
-            wrappers.Add(target.Key, Write(type, name, target, method.Value, exception.Value, library, failed.Value, notAbsent.Value));
+            wrappers.Add(target.Key, Write(type, name, target, method.Value, exception.Value, library, failed.Value, notAbsent.Value, toInt32.Value));
         }
 
         return problems.Count == 0
@@ -70,13 +73,13 @@ internal static class ForeignWrappers
             return Outcome.Failed<MethodTarget>(string.Join(" ", owner.Problems));
         }
 
-        Outcome<MethodTarget> method = catalog.FindMethod(owner.Value, target.MemberName, [.. target.ParameterTypes.Select(CodeGenerator.ClrTypeOf)]);
+        Outcome<MethodTarget> method = catalog.FindMethod(owner.Value, target.MemberName, [.. target.ParameterTypes.Select((p, i) => target.IsNarrowed(i) ? Int32 : CodeGenerator.ClrTypeOf(p))]);
         if (!method.Succeeded)
         {
             return method;
         }
 
-        ClrType wanted = CodeGenerator.ClrTypeOf(target.ReturnType);
+        ClrType wanted = target.NarrowedReturn ? Int32 : CodeGenerator.ClrTypeOf(target.ReturnType);
         if (!method.Value.IsStatic || !method.Value.ReturnType.Equals(wanted))
         {
             return Outcome.Failed<MethodTarget>(
@@ -94,7 +97,8 @@ internal static class ForeignWrappers
         ClrType exception,
         CodeGenLibrary library,
         MethodTarget failed,
-        MethodTarget notAbsent)
+        MethodTarget notAbsent,
+        MethodTarget toInt32)
     {
         ClrType returnType = CodeGenerator.ClrTypeOf(target.ReturnType);
         var parameters = new List<NamedParameter>();
@@ -109,6 +113,24 @@ internal static class ForeignWrappers
         parameters.Add(new NamedParameter("column", ClrType.AgniInt));
         MethodWriter writer = type.DefineMethod(name, returnType, parameters);
         LocalSlot? result = returnType.IsVoid ? null : writer.DeclareLocal(returnType, null);
+        var converted = new LocalSlot?[at];
+        for (int i = 0; i < at; i++)
+        {
+            if (!target.IsNarrowed(i))
+            {
+                continue;
+            }
+
+            LocalSlot slot = writer.DeclareLocal(Int32, null);
+            writer.LoadArgument(i);
+            writer.LoadText(target.FullMemberName);
+            writer.LoadInt32(i + 1);
+            LoadLocation(writer, at, library);
+            writer.Call(toInt32);
+            writer.StoreLocal(slot);
+            converted[i] = slot;
+        }
+
         CodeLabel tryStart = writer.DefineLabel();
         CodeLabel handler = writer.DefineLabel();
         CodeLabel end = writer.DefineLabel();
@@ -116,12 +138,24 @@ internal static class ForeignWrappers
         writer.MarkLabel(tryStart);
         for (int i = 0; i < at; i++)
         {
-            writer.LoadArgument(i);
+            if (converted[i] is { } slot)
+            {
+                writer.LoadLocal(slot);
+            }
+            else
+            {
+                writer.LoadArgument(i);
+            }
         }
 
         writer.Call(method);
         if (result is not null)
         {
+            if (target.NarrowedReturn)
+            {
+                writer.Emit(ILOpCode.Conv_i8);
+            }
+
             writer.StoreLocal(result);
         }
 

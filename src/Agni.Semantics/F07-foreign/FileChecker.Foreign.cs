@@ -87,10 +87,15 @@ internal sealed partial class FileChecker
 
         string? libraryName = null;
         bool compared = false;
+        IReadOnlyList<bool>? narrowedParameters = null;
+        bool narrowedReturn = false;
         if (usable && location is not null && typeName is not null && name.Length > 0)
         {
-            libraryName = CompareWithDotnet(typeName, nameToken!, header, parameters, declared, parameterList, returnTypeNode);
-            compared = libraryName is not null;
+            ComparedMethod? matched = CompareWithDotnet(typeName, nameToken!, header, parameters, declared, parameterList, returnTypeNode);
+            libraryName = matched?.Library;
+            compared = matched is not null;
+            narrowedParameters = matched?.NarrowedParameters;
+            narrowedReturn = matched?.NarrowedReturn ?? false;
         }
 
         if (declared.Form != ForeignReturnForm.Plain && returnTypeNode is not null && !declared.Type.IsError)
@@ -115,7 +120,9 @@ internal sealed partial class FileChecker
             declared.Type,
             declared.Form,
             compared,
-            header.Span);
+            header.Span,
+            narrowedParameters,
+            narrowedReturn);
         var function = new FunctionSymbol(
             name,
             parameters,
@@ -292,7 +299,7 @@ internal sealed partial class FileChecker
         return new BindingReturn(AgniType.Error, form, typeReference);
     }
 
-    private string? CompareWithDotnet(
+    private ComparedMethod? CompareWithDotnet(
         string typeName,
         SyntaxToken nameToken,
         SyntaxNode header,
@@ -316,16 +323,41 @@ internal sealed partial class FileChecker
             return null;
         }
 
-        ForeignMember? exact = statics.FirstOrDefault(m =>
-            m.Parameters.Length == parameters.Count
-            && m.Parameters.Select((p, i) => ForeignTypes.Accepts(parameters[i].Type, p)).All(ok => ok));
+        ForeignMember? exact = null;
+        ParameterFit[] exactFits = [];
+        int fewestNarrowed = int.MaxValue;
+        foreach (ForeignMember candidate in statics.Where(m => m.Parameters.Length == parameters.Count))
+        {
+            ParameterFit[] fits = [.. candidate.Parameters.Select((p, i) => ForeignTypes.Fit(parameters[i].Type, p))];
+            if (fits.Any(f => f == ParameterFit.None))
+            {
+                continue;
+            }
+
+            int narrowed = fits.Count(f => f == ParameterFit.Narrowed);
+            if (narrowed < fewestNarrowed)
+            {
+                exact = candidate;
+                exactFits = fits;
+                fewestNarrowed = narrowed;
+            }
+        }
+
         if (exact is null)
         {
             ReportNoMatchingOverload(typeName, nameToken, header, parameters, statics, parameterList, returnTypeNode);
             return null;
         }
 
-        return CheckReturn(exact, declared, nameToken, parameterList, returnTypeNode) ? exact.DeclaringType.Assembly : null;
+        if (!CheckReturn(exact, declared, nameToken, parameterList, returnTypeNode))
+        {
+            return null;
+        }
+
+        return new ComparedMethod(
+            exact.DeclaringType.Assembly,
+            [.. exactFits.Select(f => f == ParameterFit.Narrowed)],
+            ForeignTypes.Of(exact.ReturnType).Narrowed);
     }
 
     private void ReportMemberNotFound(string typeName, SyntaxToken nameToken, string? problem)
@@ -401,7 +433,7 @@ internal sealed partial class FileChecker
         string message = $"'{typeName}' has no static method {written}: no '{name}' takes parameters of these types in this order.";
         if (bindable.Length > 0)
         {
-            message += " Bindings that match a real method: " + string.Join("; ", bindable.Select(m => "'fn " + SuggestedHeader(m, null) + "'")) + ".";
+            message += " Bindings that match a real method: " + string.Join("; ", bindable.Select(m => "'fn " + SuggestedHeader(m, null) + "'").Distinct(StringComparer.Ordinal)) + ".";
         }
 
         if (others.Length > 0)
@@ -515,6 +547,8 @@ internal sealed partial class FileChecker
             message,
             fixes: fix is null ? null : [fix]);
     }
+
+    private sealed record ComparedMethod(string Library, IReadOnlyList<bool> NarrowedParameters, bool NarrowedReturn);
 
     private sealed record BindingReturn(AgniType Type, ForeignReturnForm Form, SyntaxNode? TypeNode);
 }
