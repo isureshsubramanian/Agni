@@ -620,7 +620,50 @@ Agni stopped the program: percent_of broke its promise ensures result >= 0 and r
 
 - `main` has no `requires` (no caller to blame, `AGNI2804`); use `assert` instead. A `foreign`
   line has no promises (`AGNI2806`); put them on an Agni function that calls it.
-- Not yet: `decreases`, loop `invariant`s, `forall` / `exists`.
+- `forall v in values: v <= best` is true when the condition holds for every item of a list, a
+  set or a range `a..b`; `exists v in values: v == best` when it holds for at least one. They are
+  written only in a promise (`AGNI3140`), and go through a list, a set or a range (`AGNI3141`).
+
+### Loop promises: `invariant` and `decreases`
+
+```agni
+fn largest(values: List<Int>) -> Int
+    requires values.length > 0
+    ensures forall v in values: v <= result
+{
+    var best = values[0]
+    var i = 1
+    while i < values.length
+        invariant 1 <= i and i <= values.length
+        invariant forall v in values[0..i]: v <= best
+        decreases values.length - i
+    {
+        if values[i] > best {
+            best = values[i]
+        }
+        i += 1
+    }
+    return best
+}
+```
+
+- An `invariant` is a `Bool` that is true each time the loop is about to test its condition: when
+  the loop is first reached, and after every time round. It is checked when the program runs; a
+  broken one stops the program and names the line:
+  `Agni stopped the program: a loop in largest broke its promise invariant ... at main.agni:8:9`.
+- `decreases` is a whole number that stays 0 or more and gets smaller every time round. It tells
+  `agni verify` that a `while` loop always finishes. A loop has at most one (`AGNI3142`). A `for`
+  loop always finishes and has none (`AGNI3143`).
+- A function that calls itself writes `decreases` on its own line after its promises; each call to
+  itself must make it smaller (for `fn countdown(n: Int) -> Int`, `requires n >= 0` then
+  `decreases n`).
+- The value a `for` loop takes is not written in its invariants (`AGNI3144`); use a range loop
+  `for i in 0..xs.length` and `xs[0..i]` for "the items so far".
+- `agni verify` reports each invariant and `decreases` line: Proved, or not sure with the reason:
+  it fails at the start, it is not kept, or it does not shrink. A promise that relies on an
+  invariant that is not proved is not proved either. A loop that changes a value and has no
+  invariant leaves the promises that depend on it not sure; a `while` loop or a function that calls
+  itself without `decreases` leaves every `ensures` not sure.
 
 ## Range types: `type ... where`
 
@@ -884,6 +927,11 @@ and never edit or delete an approved example; make the code give the approved re
 | `AGNI3001` | a `foreign` line that gives back a range type | bind it with the plain type |
 | `AGNI3002` | `Quantity(5)` on a range type | give the plain value, or `Quantity.from(5)` |
 | `AGNI3003` | a function of a range type other than `from` | `Quantity.from(n)` |
+| `AGNI3140` | `forall` or `exists` outside a promise | write a loop, or move it into a promise |
+| `AGNI3141` | `forall` or `exists` over something that is not a list, a set or a range | go through a range `0..n` or a list |
+| `AGNI3142` | a second `decreases` line on one loop or function | keep one |
+| `AGNI3143` | `decreases` on a `for` loop | remove it; a `for` loop always finishes |
+| `AGNI3144` | the value a `for` loop takes, used in its `invariant` | loop over `0..xs.length` and use `xs[0..i]` |
 
 ## Not available yet
 
@@ -899,7 +947,7 @@ These are designed and will come, but the compiler refuses them today. Do not wr
 - `use` and modules (`pub fn` is accepted and needs an intent line, but no other file can use it yet), .NET objects (methods on them, properties, creating them)
 - `await` inside a test, a `mut` parameter on an `async fn`, `async mut fn`, and binding .NET
   methods that take a `CancellationToken`
-- `requires` on `main`, `decreases`, `invariant`, `forall`, `exists`, `value` outside a type's rule, promises on
+- `requires` on `main`, `decreases` on a `for` loop, `forall` / `exists` over a map, `value` outside a type's rule, promises on
   `foreign` lines; and `lemma`, `calc`, `refines`
 - `keeper`, `parallel`, `with`, `yield`; the function value limits listed under "Function values"
 - text functions such as `compare_text`, reading input (files only through `foreign`)
@@ -951,6 +999,7 @@ tests pass `agni test`, and all are in the standard layout.
 | `ownership.agni` | `mut` and `owned` parameters, a `mut fn`, `frozen`, and the markers at the call |
 | `waiting.agni` | `async fn`, `await`, an `async` .NET binding, and a failure passed on across an `await` |
 | `promises.agni` | `requires`, `ensures`, `result`, `old(...)`, and a broken promise stopping the program |
+| `largest.agni` | a `while` loop with `invariant` and `decreases`, `forall` and `exists` in promises, proved by `agni verify` |
 | `quantities.agni` | a range type, its rule checked inside the program, and `Quantity.from` turning outside text into a `Result` |
 | `shopping.agni` | lists, maps, sets, `[i]`, `[a..b]`, `.push`, `.set`, `.get`, `.contains`, `for` over a list, `==` and printing a list, a generic function that takes a function value |
 

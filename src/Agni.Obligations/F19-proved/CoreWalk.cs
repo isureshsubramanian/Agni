@@ -96,7 +96,8 @@ internal static class CoreWalk
     }
 
     public static bool IsPromiseHelper(string name) =>
-        name.Contains("$requires$", StringComparison.Ordinal) || name.Contains("$ensures$", StringComparison.Ordinal);
+        name.Contains("$requires$", StringComparison.Ordinal) || name.Contains("$ensures$", StringComparison.Ordinal)
+        || name.Contains("$invariant$", StringComparison.Ordinal) || name.Contains("$decreases$", StringComparison.Ordinal);
 }
 
 internal sealed class ProgramFacts
@@ -178,6 +179,30 @@ internal sealed class ProgramFacts
     }
 
     public CoreFunction? Find(string name) => program.FindFunction(name);
+
+    public bool CallsItselfThroughOthers(string function)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var stack = new Stack<string>((calls.GetValueOrDefault(function) ?? []).Where(c => !string.Equals(c, function, StringComparison.Ordinal)));
+        while (stack.Count > 0)
+        {
+            string next = stack.Pop();
+            if (string.Equals(next, function, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (seen.Add(next) && calls.TryGetValue(next, out HashSet<string>? more))
+            {
+                foreach (string callee in more)
+                {
+                    stack.Push(callee);
+                }
+            }
+        }
+
+        return false;
+    }
 
     public bool Calls(string caller, string callee) =>
         calls.TryGetValue(caller, out HashSet<string>? called) && called.Contains(callee);

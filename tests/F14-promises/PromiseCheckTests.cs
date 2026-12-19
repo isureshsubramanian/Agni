@@ -167,7 +167,7 @@ internal static class PromiseCheckTests
     }
 
     [Test]
-    private static async Task Requires_on_main_is_refused_and_decreases_is_not_yet_supported(CancellationToken cancellationToken)
+    private static async Task Requires_on_main_is_refused_and_decreases_is_accepted(CancellationToken cancellationToken)
     {
         await Task.Yield();
         Diagnostic main = RejectedWith("fn main()\n    requires true\n{\n    print(\"hi\")\n}\n", DiagnosticCodes.RequiresOnMain);
@@ -175,8 +175,7 @@ internal static class PromiseCheckTests
         Check.Contains("no Agni code calls 'main'", main.Message);
         RejectedWith("async fn main()\n    requires true\n{\n    print(\"hi\")\n}\n", DiagnosticCodes.RequiresOnMain);
         Accepted(CheckText("fn main()\n    ensures true\n{\n    print(\"hi\")\n}\n"));
-        CheckedFile decreases = CheckText("fn down(n: Int) -> Int\n    decreases n\n{\n    return n\n}\n");
-        Check.Equal(DiagnosticCodes.NotYetSupported.Code, Codes(decreases));
+        Accepted(CheckText("fn down(n: Int) -> Int\n    decreases n\n{\n    return n\n}\n"));
     }
 
     [Test]

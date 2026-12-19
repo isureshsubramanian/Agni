@@ -87,6 +87,8 @@ internal sealed partial class FileChecker
                 return CheckOld(expression, expected);
             case SyntaxKind.FunctionExpression:
                 return CheckFunctionExpression(expression);
+            case SyntaxKind.QuantifierExpression:
+                return CheckQuantifier(expression);
             default:
                 return AgniType.Error;
         }

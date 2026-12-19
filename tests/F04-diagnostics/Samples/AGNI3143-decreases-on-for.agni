@@ -1,0 +1,13 @@
+fn total(n: Int) -> Int {
+    var sum = 0
+    for i in 0..n
+        decreases n - i
+    {
+        sum += i
+    }
+    return sum
+}
+
+fn main() {
+    print("{total(3)}")
+}

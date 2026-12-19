@@ -58,6 +58,8 @@ internal sealed partial class FunctionLowerer
                 return ReadOld(expression);
             case SyntaxKind.FunctionExpression:
                 return LowerInline(expression, into);
+            case SyntaxKind.QuantifierExpression:
+                return LowerQuantifier(expression, into);
             case SyntaxKind.TryExpression:
                 return LowerTry(expression, into) ?? throw Unexpected(expression, "passes on a failure but its success gives nothing, so it has no value");
             default:

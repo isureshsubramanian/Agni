@@ -42,6 +42,7 @@ internal sealed class CodeGenLibrary
         ClrType promiseChecks = Type("Agni.Runtime.PromiseChecks");
         Requires = Method(promiseChecks, "Requires", truth, text, text, SourceLocation);
         Ensures = Method(promiseChecks, "Ensures", truth, text, text, SourceLocation);
+        Invariant = Method(promiseChecks, "Invariant", truth, text, text, SourceLocation);
         RangeRule = Method(Type("Agni.Runtime.RangeChecks"), "Rule", truth, text, text, SourceLocation);
         ExitCode = Method(checkedProgram, "ExitCode", whole, text, SourceLocation);
         Outcome<MethodTarget> constructor = _catalog.FindConstructor(SourceLocation, [text, int32, int32]);
@@ -104,6 +105,8 @@ internal sealed class CodeGenLibrary
     public MethodTarget Requires { get; }
 
     public MethodTarget Ensures { get; }
+
+    public MethodTarget Invariant { get; }
 
     public MethodTarget RangeRule { get; }
 

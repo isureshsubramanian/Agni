@@ -1,0 +1,13 @@
+fn total(xs: List<Int>) -> Int {
+    var sum = 0
+    for x in xs
+        invariant x >= 0
+    {
+        sum += x
+    }
+    return sum
+}
+
+fn main() {
+    print("{total([1, 2])}")
+}

@@ -30,5 +30,7 @@ public enum StopKind
 
     EnsuresBroken = 21,
 
+    InvariantBroken = 22,
+
     RangeRuleBroken = 30,
 }

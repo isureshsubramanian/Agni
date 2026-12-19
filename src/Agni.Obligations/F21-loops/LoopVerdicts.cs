@@ -1,0 +1,134 @@
+using Agni.Core;
+
+namespace Agni.Obligations;
+
+public enum LoopFailure
+{
+    None,
+    Start,
+    Kept,
+    Shrink,
+}
+
+public sealed record LoopVerdict(string Function, CoreLoopPromise Promise, bool Proved, LoopFailure Failure, string Reason);
+
+public static class LoopVerdicts
+{
+    public const string NotReached = "no path of the function reaches it, so nothing about it was checked";
+
+    public static IEnumerable<(string Function, CoreLoopPromise Promise)> All(CoreProgram program)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        foreach (CoreFunction function in program.Functions)
+        {
+            if (CoreWalk.IsPromiseHelper(function.Name) || CoreDataNames.IsHelper(function.Name))
+            {
+                continue;
+            }
+
+            foreach (CoreLoop loop in CoreWalk.Statements(function.Body).OfType<CoreLoop>())
+            {
+                foreach (CoreLoopPromise promise in loop.Promises)
+                {
+                    yield return (function.Name, promise);
+                }
+            }
+
+            if (function.Decreases is { } shrinking)
+            {
+                yield return (function.Name, shrinking);
+            }
+        }
+    }
+
+    internal static List<LoopVerdict> Judge(CoreProgram program, ObligationSet set, IReadOnlyList<ObligationResult> results)
+    {
+        var crowded = set.Functions.Where(static f => f.TooComplex is not null).ToDictionary(static f => f.Name, static f => f.TooComplex!, StringComparer.Ordinal);
+        var verdicts = new List<LoopVerdict>();
+        foreach ((string function, CoreLoopPromise promise) in All(program))
+        {
+            if (crowded.TryGetValue(function, out string? reason))
+            {
+                verdicts.Add(new LoopVerdict(function, promise, false, LoopFailure.None, reason));
+                continue;
+            }
+
+            var mine = results.Where(r => string.Equals(r.Obligation.Helper, promise.Helper, StringComparison.Ordinal)).ToList();
+            if (mine.Count == 0)
+            {
+                verdicts.Add(new LoopVerdict(function, promise, false, LoopFailure.None, NotReached));
+                continue;
+            }
+
+            ObligationResult? failed = null;
+            foreach (ObligationKind kind in (ObligationKind[])[ObligationKind.InvariantStart, ObligationKind.InvariantKept, ObligationKind.DecreasesBounded, ObligationKind.DecreasesShrinks])
+            {
+                failed ??= mine.FirstOrDefault(r => r.Obligation.Kind == kind && !r.Proved);
+            }
+
+            verdicts.Add(failed is null
+                ? new LoopVerdict(function, promise, true, LoopFailure.None, Verifier.ProvedReason)
+                : new LoopVerdict(function, promise, false, FailureOf(failed.Obligation.Kind), Describe(program, promise, failed)));
+        }
+
+        return verdicts;
+    }
+
+    internal static string? Unfinished(CoreProgram program, string function, IReadOnlyList<ObligationResult> results)
+    {
+        ObligationResult? open = results.FirstOrDefault(r => string.Equals(r.Obligation.Function, function, StringComparison.Ordinal)
+            && Termination.IsTermination(r.Obligation.Kind) && !r.Proved);
+        if (open is null)
+        {
+            return null;
+        }
+
+        CoreLoopPromise? promise = All(program).Select(static p => p.Promise)
+            .FirstOrDefault(p => string.Equals(p.Helper, open.Obligation.Helper, StringComparison.Ordinal));
+        return Limits.Finishing + (promise is null ? open.Reason : "'" + promise.Text + "' " + Describe(program, promise, open));
+    }
+
+    internal static PromiseVerdict Relying(PromiseVerdict verdict, bool ensures, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops)
+    {
+        var users = new HashSet<string>(StringComparer.Ordinal);
+        if (ensures)
+        {
+            users.Add(verdict.Function);
+        }
+        else
+        {
+            users.UnionWith(results.Where(r => r.Obligation.Kind == ObligationKind.Requires
+                && string.Equals(r.Obligation.Helper, verdict.Promise.Helper, StringComparison.Ordinal)).Select(static r => r.Obligation.Function));
+        }
+
+        LoopVerdict? weak = loops.FirstOrDefault(l => l.Promise.IsInvariant && !l.Proved && users.Contains(l.Function));
+        return weak is null
+            ? verdict
+            : verdict with { Proved = false, Reason = "it relies on '" + weak.Promise.Text + "' in " + weak.Function + ", which is not proved" };
+    }
+
+    private static LoopFailure FailureOf(ObligationKind kind) => kind switch
+    {
+        ObligationKind.InvariantStart => LoopFailure.Start,
+        ObligationKind.InvariantKept => LoopFailure.Kept,
+        _ => LoopFailure.Shrink,
+    };
+
+    private static string Describe(CoreProgram program, CoreLoopPromise promise, ObligationResult failed)
+    {
+        bool call = failed.Obligation.Span != promise.Span;
+        string at = call ? " at the call on " + Verifier.Where(program, failed.Obligation.Span) : string.Empty;
+        string what = failed.Obligation.Kind switch
+        {
+            ObligationKind.InvariantStart => "fails at the start: it may be false when the loop is first reached",
+            ObligationKind.InvariantKept => "is not kept: it may be false after one more time round the loop",
+            ObligationKind.DecreasesBounded => call
+                ? "does not shrink: it may be below 0" + at
+                : "does not shrink: it may be below 0 while the loop goes on",
+            _ => call
+                ? "does not shrink: it may not get smaller" + at
+                : "does not shrink: one time round the loop may not make it smaller",
+        };
+        return what + " (" + failed.Reason + ")";
+    }
+}

@@ -582,9 +582,8 @@ public sealed partial class Parser
     private SyntaxNode ParseQuantifier()
     {
         SyntaxToken keyword = Take();
-        ReportNotYetSupported(keyword, "Quantifiers ('forall', 'exists') are");
         return new SyntaxNode(
-            SyntaxKind.NotYetSupported,
+            SyntaxKind.QuantifierExpression,
             [keyword, ExpectName(), Expect(TokenKind.InKeyword), ParseExpression(), Expect(TokenKind.Colon), ParseExpression()]);
     }
 }

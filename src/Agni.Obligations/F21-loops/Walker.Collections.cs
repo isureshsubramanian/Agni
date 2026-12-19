@@ -1,0 +1,363 @@
+using System.Numerics;
+using Agni.Core;
+using Agni.Prover;
+
+namespace Agni.Obligations;
+
+internal sealed partial class Walker
+{
+    public const string LengthName = "len";
+
+    public const string ItemName = "at";
+
+    private const long LargestCount = int.MaxValue;
+
+    private List<Formula>? guards;
+
+    private static Term Len(Term list) => Term.Apply(LengthName, [list]);
+
+    private static Term At(Term list, Term index) => Term.Apply(ItemName, [list, index]);
+
+    private static Term Zero => Term.Number(BigInteger.Zero);
+
+    private ListSym FreshList(CoreType element, string hint, PathState path)
+    {
+        Term list = Term.Name(names.Fresh(hint));
+        Term length = Len(list);
+        path.Assume(Ranges.Within(length, BigInteger.Zero, LargestCount));
+        return new ListSym(list, Zero, length, element);
+    }
+
+    private void Guard(Formula condition, PathState path, bool promise)
+    {
+        if (promise && guards is not null)
+        {
+            if (condition.Kind != FormulaKind.True)
+            {
+                guards.Add(condition);
+            }
+        }
+        else
+        {
+            path.Assume(condition);
+        }
+    }
+
+    private static Formula Inside(ListSym list, Term index) =>
+        Formula.Both(Formula.AtMost(Zero, index), Formula.Below(index, list.Length));
+
+    private Formula Has(ListSym list, Term value)
+    {
+        Term k = Term.Name(names.Fresh("k"));
+        return Formula.Exists(
+            k.Text,
+            Formula.Both(Formula.Both(Formula.AtMost(list.Start, k), Formula.Below(k, list.End)), Formula.Equal(At(list.List, k), value)));
+    }
+
+    private Sym? Collection(CorePrimitive primitive, List<Sym> values, PathState path, bool promise)
+    {
+        switch (primitive.Operation)
+        {
+            case CoreOperation.ListMake:
+            {
+                CoreType element = primitive.Type.Arguments[0];
+                Term list = Term.Name(names.Fresh("list"));
+                path.Assume(Formula.Equal(Len(list), Term.Number(values.Count)));
+                for (int i = 0; i < values.Count; i++)
+                {
+                    if (values[i] is IntSym item)
+                    {
+                        path.Assume(Formula.Equal(At(list, Term.Number(i)), item.Term));
+                    }
+                }
+
+                return new ListSym(list, Zero, Len(list), element);
+            }
+
+            case CoreOperation.ListLength when values[0] is ListSym list:
+                return new IntSym(list.Length);
+            case CoreOperation.ListGet when values is [ListSym list, IntSym index]:
+                Guard(Inside(list, index.Term), path, promise);
+                if (!list.HasNumbers)
+                {
+                    path.Note(Limits.Collections);
+                    return Fresh(list.Element, "item", path, 0);
+                }
+
+                return new IntSym(At(list.List, Term.Add(list.Start, index.Term)));
+            case CoreOperation.ListSlice when values is [ListSym list, IntSym from, IntSym to]:
+                Guard(
+                    Formula.AllOf([Formula.AtMost(Zero, from.Term), Formula.AtMost(from.Term, to.Term), Formula.AtMost(to.Term, list.Length)]),
+                    path,
+                    promise);
+                return new ListSym(list.List, Term.Add(list.Start, from.Term), Term.Subtract(to.Term, from.Term), list.Element);
+            case CoreOperation.ListPush when values is [ListSym list, Sym pushed]:
+            {
+                ListSym made = Copied(list, null, Term.Add(list.Length, Term.Number(BigInteger.One)), path);
+                if (pushed is IntSym item && list.HasNumbers)
+                {
+                    path.Assume(Formula.Equal(At(made.List, list.Length), item.Term));
+                }
+
+                return made;
+            }
+
+            case CoreOperation.ListSet when values is [ListSym list, IntSym index, Sym placed]:
+            {
+                Guard(Inside(list, index.Term), path, promise);
+                ListSym made = Copied(list, index.Term, list.Length, path);
+                if (placed is IntSym item && list.HasNumbers)
+                {
+                    path.Assume(Formula.Equal(At(made.List, index.Term), item.Term));
+                }
+
+                return made;
+            }
+
+            case CoreOperation.SetMake when values[0] is ListSym list:
+                return MadeSet(list, primitive.Type.Arguments[0], path);
+            case CoreOperation.SetItems when values[0] is SetSym set:
+                return set.Items;
+            case CoreOperation.SetLength when values[0] is SetSym set:
+                return new IntSym(set.Items.Length);
+            case CoreOperation.SetContains when values is [SetSym set, IntSym item] && set.Items.HasNumbers:
+                return new BoolSym(Has(set.Items, item.Term));
+            default:
+                return null;
+        }
+    }
+
+    private ListSym Copied(ListSym list, Term? changed, Term length, PathState path)
+    {
+        Term made = Term.Name(names.Fresh("list"));
+        path.Assume(Formula.Equal(Len(made), length));
+        if (list.HasNumbers)
+        {
+            Term k = Term.Name(names.Fresh("k"));
+            Formula inside = Formula.Both(Formula.AtMost(Zero, k), Formula.Below(k, list.Length));
+            if (changed is not null)
+            {
+                inside = Formula.Both(inside, Formula.Not(Formula.Equal(k, changed)));
+            }
+
+            path.Assume(Formula.Forall(k.Text, Formula.Implies(inside, Formula.Equal(At(made, k), At(list.List, Term.Add(list.Start, k))))));
+        }
+
+        return new ListSym(made, Zero, Len(made), list.Element);
+    }
+
+    private SetSym MadeSet(ListSym source, CoreType element, PathState path)
+    {
+        ListSym items = FreshList(element, "set", path);
+        path.Assume(Formula.AtMost(items.Length, source.Length));
+        if (source.HasNumbers)
+        {
+            Term k = Term.Name(names.Fresh("k"));
+            path.Assume(Formula.Forall(
+                k.Text,
+                Formula.Implies(Inside(items, k), Has(source, At(items.List, k)))));
+            Term j = Term.Name(names.Fresh("k"));
+            path.Assume(Formula.Forall(
+                j.Text,
+                Formula.Implies(
+                    Formula.Both(Formula.AtMost(source.Start, j), Formula.Below(j, source.End)),
+                    Has(items, At(source.List, j)))));
+        }
+
+        return new SetSym(items);
+    }
+
+    private Sym Quantified(CoreFunction helper, CoreQuantifierLoop quantifier, Dictionary<int, Sym> scope, PathState path)
+    {
+        Term k = Term.Name(names.Fresh("k"));
+        Formula range;
+        if (quantifier.Items is { } items)
+        {
+            if (Read(items, scope, path) is not ListSym list || !list.HasNumbers)
+            {
+                path.Note(Limits.Collections);
+                return Fresh(CoreType.Bool, "all", path, 0);
+            }
+
+            range = Formula.Both(Formula.AtMost(list.Start, k), Formula.Below(k, list.End));
+            scope[quantifier.Item.Index] = new IntSym(At(list.List, k));
+        }
+        else
+        {
+            Term low = AsTerm(Read(quantifier.Index, scope, path), path);
+            Term high = AsTerm(Read(quantifier.End, scope, path), path);
+            range = Formula.Both(Formula.AtMost(low, k), Formula.Below(k, high));
+            scope[quantifier.Item.Index] = new IntSym(k);
+        }
+
+        var savedFacts = path.Facts;
+        var savedMemo = path.Memo;
+        List<Formula>? outer = guards;
+        guards = [];
+        Formula? body = null;
+        if (Statements(helper, quantifier.BodyPrelude, scope, path, top: false, out _))
+        {
+            body = AsFormula(Eval(quantifier.Body, scope, path, promise: true), path);
+        }
+
+        Formula inner = Formula.Both(Formula.AllOf(guards), body ?? Formula.False);
+        guards = outer;
+        if (body is null || path.Facts.Skip(savedFacts.Count).Any(f => Substitution.Mentions(f, k.Text)))
+        {
+            path.Facts = savedFacts;
+            path.Memo = savedMemo;
+            path.Note(Limits.Quantifier);
+            return Fresh(CoreType.Bool, "all", path, 0);
+        }
+
+        if (quantifier.IsForall)
+        {
+            Formula rule = Formula.IfThen(range, inner);
+            return new BoolSym(rule.Kind == FormulaKind.True ? Formula.True : Formula.Forall(k.Text, rule));
+        }
+
+        Formula some = Formula.Both(range, inner);
+        return new BoolSym(some.Kind == FormulaKind.False ? Formula.False : Formula.Exists(k.Text, some));
+    }
+
+    private bool Statements(CoreFunction helper, IReadOnlyList<CoreStatement> statements, Dictionary<int, Sym> scope, PathState path, bool top, out Sym? returned)
+    {
+        returned = null;
+        foreach (CoreStatement statement in statements)
+        {
+            switch (statement)
+            {
+                case CoreSet set:
+                    scope[set.Local.Index] = Eval(set.Value, scope, path, promise: true);
+                    break;
+                case CoreLoop { Quantifier: { } quantifier }:
+                    scope[quantifier.Result.Index] = Quantified(helper, quantifier, scope, path);
+                    break;
+                case CoreIf choice:
+                    if (!Branches(helper, choice, scope, path))
+                    {
+                        return false;
+                    }
+
+                    break;
+                case CoreJump { Kind: CoreJumpKind.Return, Value: { } value } when top:
+                    returned = Eval(value, scope, path, promise: true);
+                    return true;
+                default:
+                    path.Note(Limits.NestedPromise);
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool Branches(CoreFunction helper, CoreIf choice, Dictionary<int, Sym> scope, PathState path)
+    {
+        Formula condition = Truth(choice.Condition, scope, path, promise: true);
+        var whenTrue = new Dictionary<int, Sym>(scope);
+        var whenFalse = new Dictionary<int, Sym>(scope);
+        if (!Conditioned(condition, path, () => Statements(helper, choice.Then, whenTrue, path, top: false, out _))
+            || !Conditioned(Formula.Negate(condition), path, () => Statements(helper, choice.Else, whenFalse, path, top: false, out _)))
+        {
+            return false;
+        }
+
+        foreach (int key in whenTrue.Keys.Union(whenFalse.Keys).Order())
+        {
+            if (whenTrue.TryGetValue(key, out Sym? a) && whenFalse.TryGetValue(key, out Sym? b))
+            {
+                scope[key] = ReferenceEquals(a, b) ? a : Merge(condition, a, b, helper.Locals[key].Type, path);
+            }
+        }
+
+        return true;
+    }
+
+    private bool Conditioned(Formula condition, PathState path, Func<bool> run)
+    {
+        var saved = path.Facts;
+        int known = guards?.Count ?? 0;
+        path.Facts = saved.Add(condition);
+        bool done = run();
+        var added = path.Facts.Skip(saved.Count + 1).ToList();
+        path.Facts = saved;
+        path.Assume(Formula.IfThen(condition, Formula.AllOf(added)));
+        WrapGuards(condition, known);
+        return done;
+    }
+
+    private void WrapGuards(Formula condition, int known)
+    {
+        if (guards is null || guards.Count <= known)
+        {
+            return;
+        }
+
+        var inner = guards.Skip(known).ToList();
+        guards.RemoveRange(known, inner.Count);
+        guards.Add(Formula.IfThen(condition, Formula.AllOf(inner)));
+    }
+
+    private Sym? InlineValue(string helperName, List<Sym> arguments, PathState path)
+    {
+        if (facts.Find(helperName) is not { } helper || arguments.Count > helper.Parameters.Count)
+        {
+            path.Note(Limits.Unknown);
+            return null;
+        }
+
+        var scope = new Dictionary<int, Sym>();
+        for (int i = 0; i < helper.Parameters.Count; i++)
+        {
+            CoreLocal parameter = helper.Parameters[i];
+            if (i < arguments.Count)
+            {
+                scope[parameter.Index] = arguments[i];
+            }
+            else
+            {
+                path.Note(Limits.Old);
+                scope[parameter.Index] = Fresh(parameter.Type, "old", path, 0);
+            }
+        }
+
+        List<Formula>? outer = guards;
+        guards = [];
+        bool done = Statements(helper, helper.Body, scope, path, top: true, out Sym? value);
+        List<Formula> mine = guards;
+        guards = outer;
+        if (!done)
+        {
+            return null;
+        }
+
+        switch (value)
+        {
+            case BoolSym truth:
+                return mine.Count == 0 ? truth : new BoolSym(Formula.Both(Formula.AllOf(mine), truth.Formula));
+            case IntSym when mine.Count == 0:
+                return value;
+            case null:
+                path.Note(Limits.Unknown);
+                return null;
+            default:
+                path.Note(Limits.Unknown);
+                return null;
+        }
+    }
+
+    private Formula Inline(string helperName, List<Sym> arguments, PathState path) =>
+        InlineValue(helperName, arguments, path) is BoolSym truth ? truth.Formula : Formula.Name(names.Fresh("p_promise"));
+
+    private Term InlineTerm(string helperName, List<Sym> arguments, PathState path)
+    {
+        if (InlineValue(helperName, arguments, path) is IntSym number)
+        {
+            return number.Term;
+        }
+
+        path.Note(Limits.Unknown);
+        return Term.Name(names.Fresh("measure"));
+    }
+}

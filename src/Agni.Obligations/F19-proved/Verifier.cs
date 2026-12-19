@@ -35,6 +35,7 @@ public sealed record VerificationReport(
     IReadOnlyList<ObligationResult> Results)
 {
     public IReadOnlyList<FunctionSummary> Functions { get; init; } = [];
+    public IReadOnlyList<LoopVerdict> Loops { get; init; } = [];
 
     public IReadOnlySet<CoreExpression> ProvedSafe
     {
@@ -95,7 +96,8 @@ public static class Verifier
             results.Add(known with { Obligation = obligation });
         }
 
-        return new VerificationReport(Promises(program, set.Functions, results), Overflows(results), results) { Functions = set.Functions };
+        List<LoopVerdict> loops = LoopVerdicts.Judge(program, set, results);
+        return new VerificationReport(Promises(program, set.Functions, results, loops), Overflows(results), results) { Functions = set.Functions, Loops = loops };
     }
 
     public static VerificationReport Rebuild(CoreProgram program, VerificationReport report, IReadOnlyList<ObligationResult> results)
@@ -104,7 +106,7 @@ public static class Verifier
         ArgumentNullException.ThrowIfNull(report);
         ArgumentNullException.ThrowIfNull(results);
         List<ObligationResult> all = [.. results];
-        return new VerificationReport(Promises(program, report.Functions, all), Overflows(all), all) { Functions = report.Functions };
+        return new VerificationReport(Promises(program, report.Functions, all, [.. report.Loops]), Overflows(all), all) { Functions = report.Functions, Loops = report.Loops };
     }
 
     public static ObligationResult Prove(Obligation obligation, int stepBudget) => Attempt(obligation, stepBudget).Result;
@@ -145,7 +147,7 @@ public static class Verifier
                 certificate);
     }
 
-    private static List<PromiseVerdict> Promises(CoreProgram program, IReadOnlyList<FunctionSummary> functions, List<ObligationResult> results)
+    private static List<PromiseVerdict> Promises(CoreProgram program, IReadOnlyList<FunctionSummary> functions, List<ObligationResult> results, List<LoopVerdict> loops)
     {
         var verdicts = new List<PromiseVerdict>();
         var summaries = functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
@@ -160,9 +162,10 @@ public static class Verifier
 
             foreach (CorePromise promise in function.Promises)
             {
-                verdicts.Add(promise.Kind == CorePromiseKind.Ensures
+                PromiseVerdict verdict = promise.Kind == CorePromiseKind.Ensures
                     ? Ensures(program, function, promise, summary, results)
-                    : Requires(program, function, promise, results, crowded.Any(c => facts.Calls(c, function.Name))));
+                    : Requires(program, function, promise, results, crowded.Any(c => facts.Calls(c, function.Name)));
+                verdicts.Add(verdict.Proved ? LoopVerdicts.Relying(verdict, promise.Kind == CorePromiseKind.Ensures, results, loops) : verdict);
             }
         }
 
@@ -197,8 +200,13 @@ public static class Verifier
             return new PromiseVerdict(function.Name, promise, false, "at the return on " + Where(program, failed.Obligation.Span) + ": " + failed.Reason);
         }
 
-        return summary.MayNotFinish is { } open
-            ? new PromiseVerdict(function.Name, promise, false, open)
+        if (summary.MayNotFinish is { } open)
+        {
+            return new PromiseVerdict(function.Name, promise, false, open);
+        }
+
+        return LoopVerdicts.Unfinished(program, function.Name, results) is { } unfinished
+            ? new PromiseVerdict(function.Name, promise, false, unfinished)
             : new PromiseVerdict(function.Name, promise, true, ProvedReason);
     }
 

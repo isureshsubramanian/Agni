@@ -23,9 +23,7 @@ public static class ObligationGenerator
                 continue;
             }
 
-            string? mayNotFinish = CoreWalk.Statements(function.Body).Any(static s => s is CoreLoop) || facts.CallsItself(function.Name)
-                ? Limits.MayNotFinish
-                : null;
+            string? mayNotFinish = Termination.Open(function, facts);
             var walker = new Walker(program, facts, function);
             if (walker.Walk())
             {
@@ -63,9 +61,11 @@ internal abstract record Frame;
 
 internal sealed record SequenceFrame(IReadOnlyList<CoreStatement> Statements, int Index) : Frame;
 
-internal sealed record LoopTestFrame(CoreLoop Loop) : Frame;
+internal sealed record LoopTestFrame(CoreLoop Loop, Term? Measure) : Frame;
 
-internal sealed record BodyEndFrame(CoreLoop Loop) : Frame;
+internal sealed record BodyEndFrame(CoreLoop Loop, Term? Measure) : Frame;
+
+internal sealed record BackEdgeFrame(CoreLoop Loop, Term? Measure) : Frame;
 
 internal sealed record LoopExitFrame(CoreLoop Loop) : Frame;
 
@@ -88,6 +88,8 @@ internal sealed partial class Walker
     private readonly Dictionary<string, int> opaqueConstants = new(StringComparer.Ordinal);
 
     private int paths;
+
+    private Term? entryMeasure;
 
     private int opaque;
 
@@ -120,6 +122,11 @@ internal sealed partial class Walker
             foreach (CorePromise promise in function.Promises.Where(static p => p.Kind == CorePromiseKind.Requires))
             {
                 path.Assume(Inline(promise.Helper, arguments, path));
+            }
+
+            if (function.Decreases is { } shrinking)
+            {
+                entryMeasure = InlineTerm(shrinking.Helper, arguments, path);
             }
 
             Run(path, new Continuation(new SequenceFrame(function.Body, 0), null));
@@ -162,7 +169,7 @@ internal sealed partial class Walker
                     inside.Assume(condition);
                     var body = new Continuation(
                         new SequenceFrame(test.Loop.Body, 0),
-                        new Continuation(new BodyEndFrame(test.Loop), new Continuation(new LoopExitFrame(test.Loop), next.Tail)));
+                        new Continuation(new BodyEndFrame(test.Loop, test.Measure), new Continuation(new LoopExitFrame(test.Loop), next.Tail)));
                     Run(inside, body);
                     path.Assume(Formula.Negate(condition));
                     next = next.Tail;
@@ -170,7 +177,13 @@ internal sealed partial class Walker
                 }
 
                 case BodyEndFrame end:
-                    next = new Continuation(new SequenceFrame(end.Loop.Next, 0), new Continuation(new EndFrame(), null));
+                    next = new Continuation(
+                        new SequenceFrame(end.Loop.Next, 0),
+                        new Continuation(new BackEdgeFrame(end.Loop, end.Measure), new Continuation(new EndFrame(), null)));
+                    break;
+                case BackEdgeFrame back:
+                    BackEdge(back, path);
+                    next = next.Tail;
                     break;
                 case LoopExitFrame:
                     next = next.Tail;
@@ -202,8 +215,7 @@ internal sealed partial class Walker
             }
 
             case CoreLoop loop:
-                Havoc(loop, path);
-                return new Continuation(new SequenceFrame(loop.Before, 0), new Continuation(new LoopTestFrame(loop), next));
+                return EnterLoop(loop, path, next);
             case CoreJump { Kind: CoreJumpKind.Return } jump:
                 if (jump.Value is not null)
                 {
@@ -215,6 +227,8 @@ internal sealed partial class Walker
                 return Unwind(next, frame => frame is LoopExitFrame exit && exit.Loop.Id == jump.Loop)?.Tail;
             case CoreJump jump:
                 return Unwind(next, frame => frame is BodyEndFrame end && end.Loop.Id == jump.Loop);
+            case CoreCheck { Kind: CoreCheckKind.Invariant }:
+                return next;
             case CoreCheck check:
                 Check(check, path);
                 return next;
@@ -248,7 +262,7 @@ internal sealed partial class Walker
             path.Locals = path.Locals.SetItem(index, Fresh(local.Type, local.Name, path, 0));
         }
 
-        if (changed.Count > 0)
+        if (changed.Count > 0 && !loop.Promises.Any(static p => p.IsInvariant))
         {
             path.Note(Limits.Loop);
         }
@@ -311,6 +325,10 @@ internal sealed partial class Walker
                 return new BoolSym(Formula.Name(names.Fresh("p_" + hint)));
             case CoreTypeKind.Nothing:
                 return NothingSym.Value;
+            case CoreTypeKind.List:
+                return FreshList(type.Arguments[0], hint, path);
+            case CoreTypeKind.Set:
+                return new SetSym(FreshList(type.Arguments[0], hint, path));
             case CoreTypeKind.Record or CoreTypeKind.Choice when depth < 4 && program.FindDataType(type.Name) is { } data:
             {
                 Term tag;

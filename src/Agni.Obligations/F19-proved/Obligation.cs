@@ -9,6 +9,10 @@ public enum ObligationKind
     Ensures,
     Requires,
     Overflow,
+    InvariantStart,
+    InvariantKept,
+    DecreasesBounded,
+    DecreasesShrinks,
 }
 
 public sealed record Obligation(
@@ -38,13 +42,13 @@ public static class Limits
 
     public const string DecimalsAndText = "it depends on decimals or text, which the prover handles from F25";
 
-    public const string Collections = "it depends on lists or maps, which the prover handles from F21";
+    public const string Collections = "it depends on maps, or on items of a list or set that are not whole numbers, which the prover does not follow yet";
 
     public const string Division = "it divides by a value that is not a fixed number, which the prover cannot follow yet";
 
     public const string Foreign = "it depends on a .NET call, and no promise of .NET is trusted (D-25)";
 
-    public const string Loop = "it depends on a value changed inside a loop; facts about loops are proved with invariants, which come with F21";
+    public const string Loop = "it depends on a value changed inside a loop that has no invariant line; say what stays true with 'invariant'";
 
     public const string NestedPromise = "it depends on a promise that calls a function with its own promises; that is not followed yet";
 
@@ -54,7 +58,15 @@ public static class Limits
 
     public const string Old = "it depends on old(...) inside a called function's promise, which is not followed yet";
 
-    public const string MayNotFinish = "the promise holds whenever the function finishes, but that it always finishes is not proved: loops and calls to itself need decreases, which comes with F21";
+    public const string MayNotFinish = "the promise holds whenever the function finishes, but that it always finishes is not proved: a while loop has no decreases line";
+
+    public const string MayNotFinishCalls = "the promise holds whenever the function finishes, but that it always finishes is not proved: it calls itself and has no decreases line";
+
+    public const string MayNotFinishOthers = "the promise holds whenever the function finishes, but that it always finishes is not proved: it calls itself through another function, and decreases across several functions is not followed yet";
+
+    public const string Finishing = "the promise holds whenever the function finishes, but that it always finishes is not proved: ";
+
+    public const string Quantifier = "a 'forall' or 'exists' there calls a function or reads something the prover cannot describe for every item";
 
     public const string TooManyPaths = "the function has too many paths through it to check one by one";
 

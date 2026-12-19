@@ -247,6 +247,7 @@ internal sealed partial class FileChecker
                 break;
             case SyntaxKind.WhileStatement:
                 CheckCondition(TreeReader.FirstExpression(statement), "while");
+                CheckLoopPromises(statement, null, null);
                 CheckLoopBody(TreeReader.Block(statement), null);
                 break;
             case SyntaxKind.ForStatement:
@@ -707,6 +708,9 @@ internal sealed partial class FileChecker
             _symbols[statement] = loopValue;
         }
 
+        bool overRange = itemType == AgniType.IntType && source is not null && TreeReader.Unwrap(source) is { Kind: SyntaxKind.BinaryExpression } bounds
+            && TreeReader.OperatorToken(bounds) is { Kind: TokenKind.DotDot };
+        CheckLoopPromises(statement, overRange ? loopValue : null, overRange ? null : loopValue?.Name);
         CheckLoopBody(TreeReader.Block(statement), loopValue, second);
         if (source is not null && !itemType.IsError)
         {

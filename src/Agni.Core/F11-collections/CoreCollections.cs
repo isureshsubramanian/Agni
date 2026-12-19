@@ -67,6 +67,13 @@ public sealed class LiftedFunctions
         _next++;
         return "$fn$" + owner + "$" + _next.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
+
+    public string NextPromiseName(string owner, string kind)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        _next++;
+        return owner + "$" + kind + "$" + _next.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
 }
 
 public static partial class CoreLowering

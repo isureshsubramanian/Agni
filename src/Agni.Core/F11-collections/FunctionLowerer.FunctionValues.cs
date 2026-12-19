@@ -68,7 +68,12 @@ internal sealed partial class FunctionLowerer
         _loops.Pop();
         var condition = new CorePrimitive(CoreOperation.Less, [new CoreRead(index, at), new CoreRead(count, at)], CoreType.Bool, at);
         var step = new CorePrimitive(CoreOperation.AddInt, [new CoreRead(index, at), new CoreConstant(CoreType.IntType, 1L, at)], CoreType.IntType, at);
-        into.Add(new CoreLoop(id, [], condition, body, [Set(index, step, at)], statement.Span));
+        List<CoreLoopPromise> promises = LowerLoopPromises(statement, null, null);
+        into.Add(new CoreLoop(id, InvariantChecks(promises), condition, body, [Set(index, step, at)], statement.Span)
+        {
+            Promises = promises,
+            Counter = new CoreLoopCounter(index, count),
+        });
     }
 
     private CoreFunctionValue NamedFunctionValue(SyntaxNode expression, FunctionSymbol function) =>

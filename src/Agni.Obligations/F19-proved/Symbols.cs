@@ -70,6 +70,43 @@ internal sealed class OpaqueSym : Sym
     public override string Key => "o" + Id.ToString(CultureInfo.InvariantCulture);
 }
 
+internal sealed class ListSym : Sym
+{
+    public ListSym(Term list, Term start, Term length, CoreType element)
+    {
+        List = list;
+        Start = start;
+        Length = length;
+        Element = element;
+    }
+
+    public Term List { get; }
+
+    public Term Start { get; }
+
+    public Term Length { get; }
+
+    public CoreType Element { get; }
+
+    public bool HasNumbers => Element.Kind is CoreTypeKind.IntType or CoreTypeKind.Byte;
+
+    public Term End => Term.Add(Start, Length);
+
+    public override string Key => "[" + List.Text + " " + Start.Text + " " + Length.Text + "]";
+}
+
+internal sealed class SetSym : Sym
+{
+    public SetSym(ListSym items)
+    {
+        Items = items;
+    }
+
+    public ListSym Items { get; }
+
+    public override string Key => "{set " + Items.Key + "}";
+}
+
 internal sealed class NothingSym : Sym
 {
     public static NothingSym Value { get; } = new();

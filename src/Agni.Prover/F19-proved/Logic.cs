@@ -144,6 +144,8 @@ public enum FormulaKind
     Equal,
     AtMost,
     Below,
+    Forall,
+    Exists,
 }
 
 public sealed class Formula : IEquatable<Formula>
@@ -253,6 +255,19 @@ public sealed class Formula : IEquatable<Formula>
 
         return result;
     }
+
+    public static Formula Forall(string name, Formula body) => Binder(FormulaKind.Forall, "forall", name, body);
+
+    public static Formula Exists(string name, Formula body) => Binder(FormulaKind.Exists, "exists", name, body);
+
+    private static Formula Binder(FormulaKind kind, string word, string name, Formula body)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        ArgumentNullException.ThrowIfNull(body);
+        return new(kind, name, [body], [], "(" + word + " " + name + " " + body.Text + ")");
+    }
+
+    public bool IsQuantifier => Kind is FormulaKind.Forall or FormulaKind.Exists;
 
     public static Formula Equal(Term a, Term b) => Comparison(FormulaKind.Equal, "=", a, b);
 

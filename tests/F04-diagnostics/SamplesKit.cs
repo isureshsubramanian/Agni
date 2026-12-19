@@ -150,6 +150,11 @@ internal static class SamplesKit
         ["AGNI3101"] = (1, 1, ""),
         ["AGNI3102"] = (1, 1, ""),
         ["AGNI3103"] = (1, 1, ""),
+        ["AGNI3140"] = (2, 12, "forall"),
+        ["AGNI3141"] = (2, 25, "n"),
+        ["AGNI3142"] = (7, 9, "decreases"),
+        ["AGNI3143"] = (4, 9, "decreases"),
+        ["AGNI3144"] = (4, 19, "x"),
     };
 
     public static readonly string[] NoteCodes = ["AGNI2903"];

@@ -190,7 +190,7 @@ internal sealed partial class CodeGenBody
             return;
         }
 
-        if (check.Kind is CoreCheckKind.Requires or CoreCheckKind.Ensures or CoreCheckKind.RangeRule)
+        if (check.Kind is CoreCheckKind.Requires or CoreCheckKind.Ensures or CoreCheckKind.Invariant or CoreCheckKind.RangeRule)
         {
             _method.LoadText(check.Promiser);
             _method.LoadText(check.Description);
@@ -199,6 +199,7 @@ internal sealed partial class CodeGenBody
                 {
                     CoreCheckKind.Requires => _context.Library.Requires,
                     CoreCheckKind.Ensures => _context.Library.Ensures,
+                    CoreCheckKind.Invariant => _context.Library.Invariant,
                     _ => _context.Library.RangeRule,
                 },
                 check.Span);

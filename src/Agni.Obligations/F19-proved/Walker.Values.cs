@@ -194,7 +194,13 @@ internal sealed partial class Walker
                 path.Note(Limits.Bits);
                 return Fresh(primitive.Type, "bits", path, 0);
             case CoreOperation.ListMake or CoreOperation.ListLength or CoreOperation.ListGet or CoreOperation.ListSlice or CoreOperation.ListPush
+                or CoreOperation.ListSet or CoreOperation.SetMake or CoreOperation.SetItems or CoreOperation.SetLength or CoreOperation.SetContains
                 or CoreOperation.MapMake or CoreOperation.MapLength or CoreOperation.MapGet or CoreOperation.MapSet or CoreOperation.MapContains:
+                if (Collection(primitive, values, path, promise) is { } known)
+                {
+                    return known;
+                }
+
                 path.Note(Limits.Collections);
                 return Fresh(primitive.Type, "collection", path, 0);
             case CoreOperation.Print:
@@ -272,6 +278,8 @@ internal sealed partial class Walker
 
             case (OpaqueSym a, OpaqueSym b) when a.Id == b.Id && a.Type.Kind != CoreTypeKind.FloatType:
                 return Formula.True;
+            case (ListSym or SetSym, ListSym or SetSym) when string.Equals(left.Key, right.Key, StringComparison.Ordinal):
+                return Formula.True;
             default:
                 path.Note(left is OpaqueSym { Type.Kind: CoreTypeKind.List or CoreTypeKind.Map } ? Limits.Collections : Limits.DecimalsAndText);
                 return Formula.Name(names.Fresh("p_same"));
@@ -297,11 +305,13 @@ internal sealed partial class Walker
     private Sym Under(Formula condition, CoreExpression expression, Dictionary<int, Sym>? scope, PathState path, bool promise)
     {
         var saved = path.Facts;
+        int known = guards?.Count ?? 0;
         path.Facts = saved.Add(condition);
         Sym value = Eval(expression, scope, path, promise);
         var added = path.Facts.Skip(saved.Count + 1).ToList();
         path.Facts = saved;
         path.Assume(Formula.IfThen(condition, Formula.AllOf(added)));
+        WrapGuards(condition, known);
         return value;
     }
 
@@ -344,6 +354,8 @@ internal sealed partial class Walker
 
             case (OpaqueSym a, OpaqueSym b) when a.Id == b.Id:
                 return a;
+            case (ListSym or SetSym, ListSym or SetSym) when string.Equals(whenTrue.Key, whenFalse.Key, StringComparison.Ordinal):
+                return whenTrue;
             case (NothingSym, NothingSym):
                 return NothingSym.Value;
             default:
@@ -382,6 +394,17 @@ internal sealed partial class Walker
         if (call.Function.StartsWith(CoreDataNames.EqualsPrefix, StringComparison.Ordinal) && values.Count == 2)
         {
             return new BoolSym(Same(values[0], values[1], path));
+        }
+
+        if (call.Function.StartsWith(CoreCollectionNames.ContainsPrefix, StringComparison.Ordinal)
+            && values is [ListSym { HasNumbers: true } list, IntSym item])
+        {
+            return new BoolSym(Has(list, item.Term));
+        }
+
+        if (!promise && function.Decreases is { } shrinking && string.Equals(call.Function, function.Name, StringComparison.Ordinal))
+        {
+            CallsItself(shrinking, call, values, path);
         }
 
         if (facts.Find(call.Function) is not { } callee || CoreDataNames.IsHelper(call.Function))
@@ -438,47 +461,5 @@ internal sealed partial class Walker
         }
 
         return result;
-    }
-
-    private Formula Inline(string helperName, List<Sym> arguments, PathState path)
-    {
-        if (facts.Find(helperName) is not { } helper || arguments.Count > helper.Parameters.Count)
-        {
-            path.Note(Limits.Unknown);
-            return Formula.Name(names.Fresh("p_promise"));
-        }
-
-        var scope = new Dictionary<int, Sym>();
-        for (int i = 0; i < helper.Parameters.Count; i++)
-        {
-            CoreLocal parameter = helper.Parameters[i];
-            if (i < arguments.Count)
-            {
-                scope[parameter.Index] = arguments[i];
-            }
-            else
-            {
-                path.Note(Limits.Old);
-                scope[parameter.Index] = Fresh(parameter.Type, "old", path, 0);
-            }
-        }
-
-        foreach (CoreStatement statement in helper.Body)
-        {
-            switch (statement)
-            {
-                case CoreSet set:
-                    scope[set.Local.Index] = Eval(set.Value, scope, path, promise: true);
-                    break;
-                case CoreJump { Kind: CoreJumpKind.Return, Value: { } value }:
-                    return AsFormula(Eval(value, scope, path, promise: true), path);
-                default:
-                    path.Note(Limits.NestedPromise);
-                    return Formula.Name(names.Fresh("p_promise"));
-            }
-        }
-
-        path.Note(Limits.Unknown);
-        return Formula.Name(names.Fresh("p_promise"));
     }
 }

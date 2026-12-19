@@ -167,13 +167,21 @@ item          = function | test | foreign | record | choice | range_type ;
    Quantity.from(n) gives Ok(n) when n keeps the rule and Err(message) when it does not. *)
 range_type    = [ "pub" ] "type" TYPENAME "=" ( "Int" | "Float" | "Text" | "Byte" | TYPENAME ) "where" expr ;
 
-function      = [ "pub" ] [ "async" ] "fn" NAME [ type_params ] "(" [ parameters ] ")" [ "->" type ] { promise } block ;
+function      = [ "pub" ] [ "async" ] "fn" NAME [ type_params ] "(" [ parameters ] ")" [ "->" type ] { promise } [ decreases ] block ;
 type_params   = "<" TYPENAME { "," TYPENAME } [ "," ] ">" ;
 
 (* Promises sit between the function's first line and its {, one per line; requires and ensures
    continue the line before them (GOES_ON_BEFORE), so no NL separates them. result and old(...)
    are written only in an ensures line. *)
 promise       = ( "requires" | "ensures" ) expr ;
+
+(* A loop promise sits between the loop's first line and its {, one per line. invariant is a Bool
+   that holds each time the loop is about to test its condition; decreases is a whole number that
+   stays 0 or more and gets smaller each time round (a while loop or a function that calls itself;
+   at most one). A for loop needs no decreases. The value a for loop takes is not written in its
+   invariants; result and old(...) are written in neither. *)
+loop_promise  = "invariant" expr | decreases ;
+decreases     = "decreases" expr ;
 parameters    = parameter { "," parameter } [ "," ] ;
 parameter     = [ "mut" | "owned" ] NAME ":" type ;
 type          = ( "Result" "<" type "," type ">" | "List" "<" type ">" | "Map" "<" type "," type ">"
@@ -217,10 +225,10 @@ var           = "var" NAME [ ":" type ] "=" expr ;
 assignment    = NAME { "." NAME } ( "=" | "+=" | "-=" | "*=" | "/=" | "%=" ) expr ;
 return        = "return" [ expr ] ;
 assert        = "assert" expr ;
-while         = "while" expr block ;
+while         = "while" expr { loop_promise } block ;
 (* for x in xs goes through a list in order, or a set in the order its items first appeared in
    the list it was made from. The loop works on the list as it was when the loop started. *)
-for           = "for" ( NAME | "_" | map_loop_binding ) "in" ( range | expr ) block ;
+for           = "for" ( NAME | "_" | map_loop_binding ) "in" ( range | expr ) { loop_promise } block ;
 mut_call      = "mut" postfix ;
 range         = bit_or ".." bit_or ;
 
@@ -245,7 +253,12 @@ access        = "." NAME [ "(" [ arguments ] ")" ] ;
    await read(path)? is (await read(path))? . *)
 awaited       = "await" primary { access } { "?" { access } } ;
 primary       = INT | FLOAT | TEXT | "true" | "false" | call | NAME | TYPENAME | "(" expr ")" | if | match
-              | map | list | "result" | "old" "(" expr ")" | "value" | fn_value ;
+              | map | list | "result" | "old" "(" expr ")" | "value" | fn_value | quantifier ;
+
+(* forall v in values: v <= best is true when the condition holds for every item; exists ... when
+   it holds for at least one. It goes through a range a..b, a list or a set, and is written only
+   in a promise (requires, ensures, invariant). *)
+quantifier    = ( "forall" | "exists" ) NAME "in" ( range | expr ) ":" expr ;
 
 (* An inline function: fn(x: Int) -> Int { x * 2 }. The last line of its block is the value it
    gives back (return also works). It may read let values and parameters around it, never a var,
@@ -283,6 +296,6 @@ pattern       = "_" | NAME | [ "-" ] INT | TEXT | "true" | "false"
      owned in front of a field or a mut parameter, interface, a type line without where, a range type over another
      type than Int, Float, Text or Byte,
      use and modules, methods and properties of .NET objects, creating .NET objects,
-     invariant / decreases, forall / exists, lemma, calc, refines, keeper, parallel, with, yield. *)
+     decreases on a for loop, forall / exists over a map, lemma, calc, refines, keeper, parallel, with, yield. *)
 
 map_loop_binding = "(" ( NAME | "_" ) "," ( NAME | "_" ) ")" ;

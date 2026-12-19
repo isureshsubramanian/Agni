@@ -49,7 +49,7 @@ internal static class NotSureTests
         VerificationReport report = Verify(
             "fn count(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n\n{\n    var i = 0\n    while i < n {\n        i += 1\n    }\n    return i\n}\n",
             cancellationToken);
-        NotSure(report, "count", "ensures result == n", "invariants, which come with F21");
+        NotSure(report, "count", "ensures result == n", "a loop that has no invariant line");
         AllOverflowsProved(report, "count");
     }
 
@@ -70,7 +70,7 @@ internal static class NotSureTests
         VerificationReport report = Verify(
             "fn forever(n: Int) -> Int\n    ensures result == 1\n{\n    return forever(n)\n}\n\nfn factorial(n: Int) -> Int\n    requires n >= 0 and n <= 20\n    ensures result >= 1\n{\n    if n == 0 {\n        return 1\n    }\n    return n * factorial(n - 1)\n}\n",
             cancellationToken);
-        NotSure(report, "forever", "ensures result == 1", "decreases, which comes with F21");
+        NotSure(report, "forever", "ensures result == 1", "it calls itself and has no decreases line");
         NotSure(report, "factorial", "ensures result >= 1", "F24");
     }
 
@@ -94,11 +94,11 @@ internal static class NotSureTests
     }
 
     [Test]
-    private static async Task Lists_wait_for_F21(CancellationToken cancellationToken)
+    private static async Task Maps_are_not_followed_yet(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        VerificationReport report = Verify("fn size(xs: List<Int>) -> Int\n    ensures result >= 0\n{\n    return xs.length\n}\n", cancellationToken);
-        NotSure(report, "size", "ensures result >= 0", "lists or maps");
+        VerificationReport report = Verify("fn size(m: Map<Text, Int>) -> Int\n    ensures result >= 0\n{\n    return m.length\n}\n", cancellationToken);
+        NotSure(report, "size", "ensures result >= 0", "it depends on maps");
     }
 
     [Test]

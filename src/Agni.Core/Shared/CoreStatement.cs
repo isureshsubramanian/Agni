@@ -24,6 +24,8 @@ public enum CoreCheckKind
     Ensures,
 
     RangeRule,
+
+    Invariant,
 }
 
 public abstract record CoreStatement(TextSpan Span);
@@ -44,7 +46,28 @@ public sealed record CoreLoop(
     CoreExpression Condition,
     IReadOnlyList<CoreStatement> Body,
     IReadOnlyList<CoreStatement> Next,
-    TextSpan Span) : CoreStatement(Span);
+    TextSpan Span) : CoreStatement(Span)
+{
+    public IReadOnlyList<CoreLoopPromise> Promises { get; init; } = [];
+
+    public CoreLoopCounter? Counter { get; init; }
+
+    public CoreQuantifierLoop? Quantifier { get; init; }
+}
+
+public sealed record CoreLoopPromise(bool IsInvariant, string Helper, IReadOnlyList<CoreExpression> Arguments, string Text, TextSpan Span);
+
+public sealed record CoreLoopCounter(CoreLocal Counter, CoreLocal End);
+
+public sealed record CoreQuantifierLoop(
+    bool IsForall,
+    CoreLocal Result,
+    CoreLocal Item,
+    CoreLocal? Items,
+    CoreLocal Index,
+    CoreLocal End,
+    IReadOnlyList<CoreStatement> BodyPrelude,
+    CoreExpression Body);
 
 public sealed record CoreJump(CoreJumpKind Kind, int? Loop, CoreExpression? Value, TextSpan Span) : CoreStatement(Span);
 

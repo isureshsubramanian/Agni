@@ -264,7 +264,7 @@ public sealed partial class Parser
         while (Kind is TokenKind.RequiresKeyword or TokenKind.EnsuresKeyword or TokenKind.DecreasesKeyword)
         {
             children.Add(Kind == TokenKind.DecreasesKeyword
-                ? ParsePromise("'decreases' on a function is")
+                ? ParseLoopPromise()
                 : ParseFunctionPromise());
         }
 
@@ -279,14 +279,6 @@ public sealed partial class Parser
 
     private SyntaxNode ParseFunctionPromise() =>
         OwnStatement(() => new SyntaxNode(SyntaxKind.Promise, [Take(), ParseExpression()]));
-
-    private SyntaxNode ParsePromise(string what) =>
-        OwnStatement(() =>
-        {
-            SyntaxToken keyword = Take();
-            ReportNotYetSupported(keyword, what);
-            return new SyntaxNode(SyntaxKind.NotYetSupported, [keyword, ParseExpression()]);
-        });
 
     private SyntaxNode ParseBindingPromise() =>
         OwnStatement(() =>

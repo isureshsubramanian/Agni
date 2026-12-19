@@ -28,6 +28,8 @@ public sealed record CoreFunction(
     public IReadOnlyList<CoreType> TypeParameters { get; init; } = [];
 
     public string? ReturnRange { get; init; }
+
+    public CoreLoopPromise? Decreases { get; init; }
 }
 
 public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> Functions, IReadOnlyList<CoreFunction> Tests)

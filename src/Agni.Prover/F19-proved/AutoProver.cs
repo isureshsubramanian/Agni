@@ -57,7 +57,7 @@ public static class AutoProver
                 start.Add((writer.Add("div", dividend.Text + " " + divisor.ToString(CultureInfo.InvariantCulture), fact), fact));
             }
 
-            var refuter = new Refuter(writer);
+            var refuter = new Refuter(writer, Taken(goal, assumptions));
             int? contradiction = refuter.Refute(new Branch(), start);
             return contradiction is null
                 ? new ProofAttempt(null, "the prover found a case it could not rule out", writer.Steps) { Work = writer.Work, Open = refuter.Open }
@@ -84,6 +84,38 @@ public static class AutoProver
         return Formula.And(
             Formula.Equal(dividend, sum),
             Formula.And(below, Formula.And(above, Formula.And(positive, negative))));
+    }
+
+    private static HashSet<string> Taken(Formula goal, IReadOnlyList<Formula> assumptions)
+    {
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        foreach (Formula formula in assumptions.Prepend(goal))
+        {
+            AddNames(formula, taken);
+        }
+
+        return taken;
+    }
+
+    private static void AddNames(Formula formula, HashSet<string> taken)
+    {
+        if (formula.Kind == FormulaKind.Name || formula.IsQuantifier)
+        {
+            taken.Add(formula.Head);
+        }
+
+        foreach (Term term in formula.Terms.SelectMany(Logic.SubTerms))
+        {
+            if (term.Kind is TermKind.Name or TermKind.Apply)
+            {
+                taken.Add(term.Head);
+            }
+        }
+
+        foreach (Formula part in formula.Parts)
+        {
+            AddNames(part, taken);
+        }
     }
 
     private static List<int> Relevant(Formula goal, IReadOnlyList<Formula> assumptions)
@@ -150,6 +182,28 @@ internal sealed class Branch
         Seen = new Dictionary<string, int>(other.Seen, StringComparer.Ordinal);
         Literals = [.. other.Literals];
         Choices = [.. other.Choices];
+        Universals = [.. other.Universals];
+        Instances = new HashSet<string>(other.Instances, StringComparer.Ordinal);
+        Ground = new Dictionary<string, Term>(other.Ground, StringComparer.Ordinal);
+        Rounds = other.Rounds;
+    }
+
+    public List<(int Step, Formula Fact)> Universals { get; } = [];
+
+    public HashSet<string> Instances { get; } = new(StringComparer.Ordinal);
+
+    public Dictionary<string, Term> Ground { get; } = new(StringComparer.Ordinal);
+
+    public HashSet<string> Tried { get; } = new(StringComparer.Ordinal);
+
+    public int Rounds { get; set; }
+
+    public void AddGround(Formula fact)
+    {
+        foreach (Term term in Substitution.Ground(fact))
+        {
+            Ground.TryAdd(term.Text, term);
+        }
     }
 
     public Dictionary<string, int> Seen { get; } = new(StringComparer.Ordinal);
@@ -161,13 +215,18 @@ internal sealed class Branch
     public Branch Copy() => new(this);
 }
 
-internal sealed class Refuter
+internal sealed partial class Refuter
 {
     private readonly CertificateWriter writer;
 
-    public Refuter(CertificateWriter writer)
+    private readonly HashSet<string> taken;
+
+    private int witnesses;
+
+    public Refuter(CertificateWriter writer, HashSet<string> taken)
     {
         this.writer = writer;
+        this.taken = taken;
     }
 
     public const int MostOpenCases = 8;
@@ -195,6 +254,11 @@ internal sealed class Refuter
             if (new Elimination(writer).Refute(branch.Literals) is int arithmetic)
             {
                 return arithmetic;
+            }
+
+            if (Instantiate(branch, queue) || Congruence(branch, queue))
+            {
+                continue;
             }
 
             if (!Split(branch, queue, out int? closed))
@@ -243,6 +307,14 @@ internal sealed class Refuter
                 break;
             case FormulaKind.Or:
                 branch.Choices.Add((step, fact));
+                branch.AddGround(fact);
+                break;
+            case FormulaKind.Forall:
+                branch.Universals.Add((step, fact));
+                branch.AddGround(fact);
+                break;
+            case FormulaKind.Exists:
+                Witness(queue, step, fact);
                 break;
             case FormulaKind.Implies:
                 Push(queue, "imp-or", step, Formula.Or(Formula.Not(fact.A), fact.B));
@@ -251,6 +323,7 @@ internal sealed class Refuter
                 return Negated(branch, queue, step, fact);
             default:
                 branch.Literals.Add((step, fact));
+                branch.AddGround(fact);
                 break;
         }
 
@@ -282,8 +355,15 @@ internal sealed class Refuter
             case FormulaKind.Equal:
                 Push(queue, "neq", step, Formula.Or(Formula.Below(inner.Left, inner.Right), Formula.Below(inner.Right, inner.Left)));
                 break;
+            case FormulaKind.Forall:
+                Push(queue, "not-forall", step, Formula.Exists(inner.Head, Formula.Not(inner.A)));
+                break;
+            case FormulaKind.Exists:
+                Push(queue, "not-exists", step, Formula.Forall(inner.Head, Formula.Not(inner.A)));
+                break;
             default:
                 branch.Literals.Add((step, fact));
+                branch.AddGround(fact);
                 break;
         }
 

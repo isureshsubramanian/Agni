@@ -938,6 +938,39 @@ public static class DiagnosticCodes
         + "noticing. Ask a person to put the function back or to update the list of important functions in a reviewed "
         + "commit.");
 
+    public static readonly DiagnosticCodeInfo QuantifierOutsidePromise = new(
+        "AGNI3140",
+        "'forall' or 'exists' outside a promise",
+        "'forall v in values: v <= best' and 'exists v in values: v == best' say something about every item, or about "
+        + "some item, of a list, a set or a range 'a..b'. They are written only in promises: a 'requires', 'ensures' or "
+        + "loop 'invariant' line. In the body of a function, go through the items with a 'for' loop instead.");
+
+    public static readonly DiagnosticCodeInfo QuantifierSource = new(
+        "AGNI3141",
+        "'forall' or 'exists' over something that has no items",
+        "After 'in' comes what the items are taken from: a list, a set, a part of a list such as 'values[0..i]', or a "
+        + "range of whole numbers 'a..b' (from a up to, not including, b). This value is none of these.");
+
+    public static readonly DiagnosticCodeInfo DecreasesTwice = new(
+        "AGNI3142",
+        "More than one 'decreases' line",
+        "A 'decreases' line names one whole number that gets smaller every time round a loop, or at every call of a "
+        + "function to itself, and never goes below 0. A loop or a function has at most one such line. Keep the one "
+        + "that shrinks and remove the others.");
+
+    public static readonly DiagnosticCodeInfo DecreasesOnFor = new(
+        "AGNI3143",
+        "'decreases' on a 'for' loop",
+        "A 'for' loop goes through a fixed range or a fixed list once, so it always finishes and needs no 'decreases' "
+        + "line. Remove the line. 'decreases' belongs on a 'while' loop, or on a function that calls itself.");
+
+    public static readonly DiagnosticCodeInfo LoopValueInInvariant = new(
+        "AGNI3144",
+        "The item of a 'for' loop used in its 'invariant'",
+        "An 'invariant' must be true before the loop takes its first item, when the loop value of 'for x in items' "
+        + "has no value yet, so it cannot name that value. Say what is true of the items in another way, or loop over "
+        + "a range of positions ('for i in 0..items.length'), whose number the invariant may use.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -1079,6 +1112,11 @@ public static class DiagnosticCodes
         ImportantFunctionUnknown,
         ApprovalNameRequired,
         OpenReReviewFlags,
+        QuantifierOutsidePromise,
+        QuantifierSource,
+        DecreasesTwice,
+        DecreasesOnFor,
+        LoopValueInInvariant,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

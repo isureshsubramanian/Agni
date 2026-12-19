@@ -42,6 +42,8 @@ internal sealed class CertificateWriter
 
     public long Work => work;
 
+    public long Remaining => workBudget - work;
+
     public int Add(string rule, string arguments, Formula result)
     {
         int step = lines.Count;

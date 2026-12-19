@@ -1,0 +1,82 @@
+using System.Numerics;
+using Agni.Core;
+using Agni.Diagnostics;
+using Agni.Prover;
+
+namespace Agni.Obligations;
+
+internal sealed partial class Walker
+{
+    private Continuation EnterLoop(CoreLoop loop, PathState path, Continuation next)
+    {
+        CoreLoopPromise[] invariants = [.. loop.Promises.Where(static p => p.IsInvariant)];
+        foreach (CoreLoopPromise invariant in invariants)
+        {
+            Prove(ObligationKind.InvariantStart, invariant.Helper, invariant.Span, path, probe => Holds(invariant, probe));
+        }
+
+        Term? start = null;
+        Term? end = null;
+        if (loop.Counter is { } counter)
+        {
+            start = AsTerm(Read(counter.Counter, null, path), path);
+            end = AsTerm(Read(counter.End, null, path), path);
+        }
+
+        Havoc(loop, path);
+        if (loop.Counter is { } counted && start is not null && end is not null)
+        {
+            Term now = AsTerm(Read(counted.Counter, null, path), path);
+            path.Assume(Formula.AtMost(start, now));
+            path.Assume(Formula.Either(Formula.Equal(now, start), Formula.AtMost(now, end)));
+        }
+
+        foreach (CoreLoopPromise invariant in invariants)
+        {
+            path.Assume(Holds(invariant, path));
+        }
+
+        Term? measure = loop.Promises.FirstOrDefault(static p => !p.IsInvariant) is { } shrinking ? Measure(shrinking, path) : null;
+        return new Continuation(new SequenceFrame(loop.Before, 0), new Continuation(new LoopTestFrame(loop, measure), next));
+    }
+
+    private void BackEdge(BackEdgeFrame back, PathState path)
+    {
+        foreach (CoreLoopPromise invariant in back.Loop.Promises.Where(static p => p.IsInvariant))
+        {
+            Prove(ObligationKind.InvariantKept, invariant.Helper, invariant.Span, path, probe => Holds(invariant, probe));
+        }
+
+        if (back.Loop.Promises.FirstOrDefault(static p => !p.IsInvariant) is { } shrinking && back.Measure is { } before)
+        {
+            Prove(ObligationKind.DecreasesBounded, shrinking.Helper, shrinking.Span, path, _ => Formula.AtMost(Term.Number(BigInteger.Zero), before));
+            Prove(ObligationKind.DecreasesShrinks, shrinking.Helper, shrinking.Span, path, probe => Formula.Below(Measure(shrinking, probe), before));
+        }
+    }
+
+    private void CallsItself(CoreLoopPromise shrinking, CoreCall call, List<Sym> values, PathState path)
+    {
+        if (entryMeasure is not { } before)
+        {
+            return;
+        }
+
+        Prove(ObligationKind.DecreasesBounded, shrinking.Helper, call.Span, path, _ => Formula.AtMost(Term.Number(BigInteger.Zero), before));
+        Prove(ObligationKind.DecreasesShrinks, shrinking.Helper, call.Span, path, probe => Formula.Below(InlineTerm(shrinking.Helper, values, probe), before));
+    }
+
+    private Formula Holds(CoreLoopPromise promise, PathState path) =>
+        Inline(promise.Helper, [.. promise.Arguments.Select(a => Eval(a, null, path, promise: false))], path);
+
+    private Term Measure(CoreLoopPromise promise, PathState path) =>
+        InlineTerm(promise.Helper, [.. promise.Arguments.Select(a => Eval(a, null, path, promise: false))], path);
+
+    private void Prove(ObligationKind kind, string helper, TextSpan span, PathState path, Func<PathState, Formula> goal)
+    {
+        PathState probe = path.Copy();
+        int known = probe.Limits.Count;
+        Formula condition = goal(probe);
+        string? limit = probe.Limits.Count > known ? probe.Limits[known] : probe.Limits.FirstOrDefault();
+        Found.Add(new Obligation(function.Name, kind, helper, null, span, condition, probe.Facts, limit));
+    }
+}

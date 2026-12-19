@@ -24,7 +24,7 @@ internal static class NotReplayedTests
         VerificationReport report = await VerifyAsync(
             "fn count(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n\n{\n    var i = 0\n    while i < n {\n        i += 1\n    }\n    return i\n}\n",
             cancellationToken).ConfigureAwait(false);
-        NotSure(report, "count", "ensures result == n", "invariants, which come with F21; the candidate inputs n = 0 were run and it finished without breaking it");
+        NotSure(report, "count", "ensures result == n", "say what stays true with 'invariant'; the candidate inputs n = 0 were run and it finished without breaking it");
     }
 
     [Test]

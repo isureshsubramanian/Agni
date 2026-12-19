@@ -1,0 +1,202 @@
+using Agni.Core;
+using Agni.Kernel;
+using Agni.Obligations;
+using Agni.TestRunner;
+using static Agni.Tests.Loops.LoopKit;
+using static Agni.Tests.Proved.ProvedKit;
+
+namespace Agni.Tests.Loops;
+
+internal static class LoopProvedTests
+{
+    private const string Shrinking =
+        "fn count_up(n: Int) -> Int\n    requires n >= 0 and n <= 1000\n    ensures result == n\n{\n    var i = 0\n    while i < n\n        invariant 0 <= i and i <= n\n        decreases n - i\n    {\n        i += 1\n    }\n    return i\n}\n";
+
+    [Test(Smoke = true)]
+    private static async Task The_largest_value_sample_is_proved(CancellationToken cancellationToken)
+    {
+        VerificationReport report = LoopKit.Verify(await LoopKit.SampleAsync("largest", cancellationToken).ConfigureAwait(false), cancellationToken);
+        IsProved(report, "largest", "ensures forall v in values: v <= result");
+        IsProved(report, "largest", "ensures exists v in values: v == result");
+        LoopProved(report, "largest", "invariant forall v in values[0..i]: v <= best");
+        LoopProved(report, "largest", "decreases values.length - i");
+        EverythingProved(report);
+        EveryProofPassesTheKernel(report);
+    }
+
+    [Test]
+    private static async Task The_loops_sample_is_proved_in_full(CancellationToken cancellationToken)
+    {
+        VerificationReport report = LoopKit.Verify(await LoopKit.SampleAsync("proved", cancellationToken).ConfigureAwait(false), cancellationToken);
+        EverythingProved(report);
+        Check.Equal(9, report.Promises.Count, "promises in the sample");
+        Check.Equal(9, report.Loops.Count, "loop promises in the sample");
+        Check.True(report.Overflows.All(static o => o.Proved), "every overflow check is proved");
+        EveryProofPassesTheKernel(report);
+    }
+
+    [Test(Smoke = true)]
+    private static async Task A_while_loop_with_decreases_turns_may_not_finish_into_proved(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = LoopKit.Verify(Shrinking, cancellationToken);
+        IsProved(report, "count_up", "ensures result == n");
+        VerificationReport open = LoopKit.Verify(Shrinking.Replace("        decreases n - i\n", string.Empty, StringComparison.Ordinal), cancellationToken);
+        NotSure(open, "count_up", "ensures result == n", "a while loop has no decreases line");
+    }
+
+    [Test]
+    private static async Task A_function_that_calls_itself_with_decreases_is_proved(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        const string Down = "fn down(n: Int) -> Int\n    requires n >= 0\n    ensures result == 0\n    decreases n\n{\n    if n == 0 {\n        return 0\n    }\n    return down(n - 1)\n}\n";
+        VerificationReport report = LoopKit.Verify(Down, cancellationToken);
+        IsProved(report, "down", "ensures result == 0");
+        LoopProved(report, "down", "decreases n");
+        VerificationReport open = LoopKit.Verify(Down.Replace("    decreases n\n", string.Empty, StringComparison.Ordinal), cancellationToken);
+        NotSure(open, "down", "ensures result == 0", "it calls itself and has no decreases line");
+    }
+
+    [Test]
+    private static async Task Functions_that_call_each_other_are_not_sure_to_finish(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = LoopKit.Verify(
+            "fn even(n: Int) -> Bool\n    requires n >= 0\n    ensures result or not result\n{\n    if n == 0 {\n        return true\n    }\n    return odd(n - 1)\n}\n\n"
+            + "fn odd(n: Int) -> Bool\n    requires n >= 0\n{\n    if n == 0 {\n        return false\n    }\n    return even(n - 1)\n}\n",
+            cancellationToken);
+        NotSure(report, "even", "ensures result or not result", "it calls itself through another function");
+    }
+
+    [Test(Smoke = true)]
+    private static async Task An_invariant_false_at_the_start_is_named(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = LoopKit.Verify(Shrinking.Replace("invariant 0 <= i", "invariant 1 <= i", StringComparison.Ordinal), cancellationToken);
+        LoopFails(report, "count_up", "invariant 1 <= i and i <= n", LoopFailure.Start, "fails at the start");
+        NotSure(report, "count_up", "ensures result == n", "it relies on 'invariant 1 <= i and i <= n' in count_up");
+    }
+
+    [Test]
+    private static async Task An_invariant_that_is_not_kept_is_named(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = LoopKit.Verify(
+            "fn count(n: Int) -> Int\n    requires n >= 0 and n <= 1000\n{\n    var i = 0\n    while i < n\n        invariant i <= 5\n        decreases n - i\n    {\n        i += 1\n    }\n    return i\n}\n",
+            cancellationToken);
+        LoopFails(report, "count", "invariant i <= 5", LoopFailure.Kept, "is not kept");
+        LoopProved(report, "count", "decreases n - i");
+    }
+
+    [Test]
+    private static async Task A_measure_that_does_not_get_smaller_is_named(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = LoopKit.Verify(Shrinking.Replace("decreases n - i", "decreases i", StringComparison.Ordinal), cancellationToken);
+        LoopFails(report, "count_up", "decreases i", LoopFailure.Shrink, "one time round the loop may not make it smaller");
+        NotSure(report, "count_up", "ensures result == n", "that it always finishes is not proved: 'decreases i' does not shrink");
+    }
+
+    [Test]
+    private static async Task A_measure_that_may_go_below_zero_is_named(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = LoopKit.Verify(Shrinking.Replace("decreases n - i", "decreases 0 - i", StringComparison.Ordinal), cancellationToken);
+        LoopFails(report, "count_up", "decreases 0 - i", LoopFailure.Shrink, "it may be below 0 while the loop goes on");
+    }
+
+    [Test]
+    private static async Task A_call_to_itself_that_does_not_shrink_names_the_call(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        const string Source = "fn spin(n: Int) -> Int\n    requires n >= 0 and n <= 10\n    ensures result == 0\n    decreases n\n{\n    if n == 0 {\n        return 0\n    }\n    return spin(n)\n}\n";
+        VerificationReport report = LoopKit.Verify(Source, cancellationToken);
+        LoopFails(report, "spin", "decreases n", LoopFailure.Shrink, "at the call on " + Position(Source, "spin(n)\n"));
+        NotSure(report, "spin", "ensures result == 0", "that it always finishes is not proved");
+    }
+
+    [Test]
+    private static async Task A_changed_value_without_an_invariant_leaves_the_promise_not_sure(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = LoopKit.Verify(
+            "fn sum(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result >= 0\n{\n    var total = 0\n    for i in 0..n {\n        total += i\n    }\n    return total\n}\n",
+            cancellationToken);
+        NotSure(report, "sum", "ensures result >= 0", "a loop that has no invariant line");
+    }
+
+    [Test(Smoke = true)]
+    private static async Task A_wrong_forall_promise_is_never_proved(CancellationToken cancellationToken)
+    {
+        VerificationReport report = LoopKit.Verify(
+            (await LoopKit.SampleAsync("largest", cancellationToken).ConfigureAwait(false)).Replace("ensures forall v in values: v <= result", "ensures forall v in values: v < result", StringComparison.Ordinal),
+            cancellationToken);
+        NotSure(report, "largest", "ensures forall v in values: v < result", "the prover found a case it could not rule out");
+    }
+
+    [Test]
+    private static async Task List_changes_are_followed(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = LoopKit.Verify(
+            "fn grow(xs: List<Int>) -> List<Int>\n    ensures result.length == xs.length + 1\n    ensures result[xs.length] == 7\n    ensures forall i in 0..xs.length: result[i] == xs[i]\n{\n    var ys = xs\n    mut ys.push(7)\n    return ys\n}\n\n"
+            + "fn put(xs: List<Int>) -> List<Int>\n    requires xs.length > 2\n    ensures result[1] == 9 and result[0] == xs[0] and result.length == xs.length\n{\n    var ys = xs\n    mut ys.set(1, 9)\n    return ys\n}\n",
+            cancellationToken);
+        IsProved(report, "grow", "ensures result.length == xs.length + 1");
+        IsProved(report, "grow", "ensures result[xs.length] == 7");
+        IsProved(report, "grow", "ensures forall i in 0..xs.length: result[i] == xs[i]");
+        IsProved(report, "put", "ensures result[1] == 9 and result[0] == xs[0] and result.length == xs.length");
+        EveryProofPassesTheKernel(report);
+    }
+
+    [Test]
+    private static async Task Set_facts_are_followed(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = LoopKit.Verify(
+            "fn distinct(xs: List<Int>) -> Int\n    ensures result <= xs.length\n{\n    return Set(xs).length\n}\n\n"
+            + "fn kept(xs: List<Int>) -> Bool\n    requires xs.length > 0\n    ensures result\n{\n    return Set(xs).contains(xs[0])\n}\n",
+            cancellationToken);
+        IsProved(report, "distinct", "ensures result <= xs.length");
+        IsProved(report, "kept", "ensures result");
+    }
+
+    [Test]
+    private static async Task An_index_inside_a_promise_must_be_in_range(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = LoopKit.Verify("fn first(xs: List<Int>) -> Int\n    ensures result == xs[0]\n{\n    return 0\n}\n", cancellationToken);
+        NotSure(report, "first", "ensures result == xs[0]", "the prover found a case it could not rule out");
+    }
+
+    [Test]
+    private static async Task Every_loop_proof_is_accepted_by_the_kernel_again(CancellationToken cancellationToken)
+    {
+        VerificationReport report = LoopKit.Verify(await LoopKit.SampleAsync("proved", cancellationToken).ConfigureAwait(false), cancellationToken);
+        int quantified = 0;
+        foreach (ObligationResult result in report.Results.Where(static r => r.Proved))
+        {
+            quantified += result.Certificate!.Contains(" inst ", StringComparison.Ordinal) || result.Certificate.Contains(" witness ", StringComparison.Ordinal) ? 1 : 0;
+            KernelResult again = ProofKernel.Check(result.Obligation.Goal.Text, [.. result.Obligation.Assumptions.Select(static a => a.Text)], result.Certificate);
+            Check.True(again.IsAccepted, again.Reason);
+        }
+
+        Check.True(quantified > 0, "some proofs use the existing inst and witness rules");
+    }
+
+    [Test]
+    private static async Task A_proof_with_a_bent_step_is_refused_by_the_kernel(CancellationToken cancellationToken)
+    {
+        VerificationReport report = LoopKit.Verify(await LoopKit.SampleAsync("largest", cancellationToken).ConfigureAwait(false), cancellationToken);
+        ObligationResult kept = report.Results.First(static r => r.Obligation.Kind == ObligationKind.InvariantKept && r.Proved && r.Certificate!.Contains(" inst ", StringComparison.Ordinal));
+        string[] lines = kept.Certificate!.Split('\n');
+        int at = Array.FindIndex(lines, static l => l.Contains(" inst ", StringComparison.Ordinal));
+        string line = lines[at];
+        int start = line.IndexOf(" inst #", StringComparison.Ordinal) + " inst #".Length;
+        int term = line.IndexOf(' ', start) + 1;
+        int end = line.IndexOf(" : ", term, StringComparison.Ordinal);
+        lines[at] = line[..term] + "(+ " + line[term..end] + " 1)" + line[end..];
+        KernelResult bent = ProofKernel.Check(kept.Obligation.Goal.Text, [.. kept.Obligation.Assumptions.Select(static a => a.Text)], string.Join('\n', lines));
+        Check.True(!bent.IsAccepted, "a changed instance no longer matches the line it claims");
+    }
+}

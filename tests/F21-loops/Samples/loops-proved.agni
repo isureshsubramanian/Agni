@@ -1,0 +1,80 @@
+fn count_up(n: Int) -> Int
+    requires n >= 0 and n <= 1000
+    ensures result == n
+{
+    var i = 0
+    while i < n
+        invariant 0 <= i and i <= n
+        decreases n - i
+    {
+        i += 1
+    }
+    return i
+}
+
+fn sum_to(n: Int) -> Int
+    requires n >= 0 and n <= 1000
+    ensures result >= 0 and result <= n * 1000
+{
+    var total = 0
+    for i in 0..n
+        invariant total >= 0 and total <= i * 1000
+    {
+        total += i
+    }
+    return total
+}
+
+fn countdown(n: Int) -> Int
+    requires n >= 0
+    ensures result == 0
+    decreases n
+{
+    if n == 0 {
+        return 0
+    }
+    return countdown(n - 1)
+}
+
+fn all_positive(xs: List<Int>) -> Bool
+    ensures result == (forall x in xs: x > 0)
+{
+    var i = 0
+    while i < xs.length
+        invariant 0 <= i and i <= xs.length
+        invariant forall x in xs[0..i]: x > 0
+        decreases xs.length - i
+    {
+        if xs[i] <= 0 {
+            return false
+        }
+        i += 1
+    }
+    return true
+}
+
+fn has_zero(s: Set<Int>) -> Bool
+    ensures result == s.contains(0)
+{
+    return s.contains(0)
+}
+
+fn index_of(xs: List<Int>, wanted: Int) -> Int
+    ensures result == -1 or (result >= 0 and result < xs.length and xs[result] == wanted)
+{
+    var i = 0
+    while i < xs.length
+        invariant 0 <= i and i <= xs.length
+        decreases xs.length - i
+    {
+        if xs[i] == wanted {
+            return i
+        }
+        i += 1
+    }
+    return -1
+}
+
+fn main() {
+    print("{count_up(3)} {sum_to(4)} {countdown(5)} {all_positive([1, 2])} {has_zero(Set([0, 1]))} {index_of([4, 5], 5)}")
+}

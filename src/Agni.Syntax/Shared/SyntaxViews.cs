@@ -96,6 +96,39 @@ public readonly record struct PromiseSyntax
     public SyntaxNode? Condition => Node.ChildNodes().FirstOrDefault(n => SyntaxFacts.IsExpression(n.Kind));
 }
 
+public readonly record struct LoopPromiseSyntax
+{
+    public LoopPromiseSyntax(SyntaxNode node) => Node = SyntaxFacts.Expect(node, SyntaxKind.LoopPromise);
+
+    public SyntaxNode Node { get; }
+
+    public SyntaxToken Keyword => (SyntaxToken)Node.Children[0];
+
+    public bool IsInvariant => Keyword.Kind == TokenKind.InvariantKeyword;
+
+    public SyntaxNode? Condition => Node.ChildNodes().FirstOrDefault(n => SyntaxFacts.IsExpression(n.Kind));
+
+    public static IEnumerable<LoopPromiseSyntax> Of(SyntaxNode owner) =>
+        owner.ChildNodes().Where(n => n.Kind == SyntaxKind.LoopPromise).Select(n => new LoopPromiseSyntax(n));
+}
+
+public readonly record struct QuantifierSyntax
+{
+    public QuantifierSyntax(SyntaxNode node) => Node = SyntaxFacts.Expect(node, SyntaxKind.QuantifierExpression);
+
+    public SyntaxNode Node { get; }
+
+    public SyntaxToken Keyword => (SyntaxToken)Node.Children[0];
+
+    public bool IsForall => Keyword.Kind == TokenKind.ForallKeyword;
+
+    public SyntaxToken Name => (SyntaxToken)Node.Children[1];
+
+    public SyntaxNode? Source => Node.ChildNodes().Where(n => SyntaxFacts.IsExpression(n.Kind)).FirstOrDefault();
+
+    public SyntaxNode? Body => Node.ChildNodes().Where(n => SyntaxFacts.IsExpression(n.Kind)).Skip(1).FirstOrDefault();
+}
+
 public readonly record struct ParameterSyntax
 {
     public ParameterSyntax(SyntaxNode node) => Node = SyntaxFacts.Expect(node, SyntaxKind.Parameter);

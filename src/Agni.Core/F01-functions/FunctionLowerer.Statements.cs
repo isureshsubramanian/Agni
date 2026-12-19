@@ -138,12 +138,13 @@ internal sealed partial class FunctionLowerer
     private void LowerWhile(SyntaxNode statement, List<CoreStatement> into)
     {
         int id = _nextLoop++;
-        var before = new List<CoreStatement>();
+        List<CoreLoopPromise> promises = LowerLoopPromises(statement, null, null);
+        List<CoreStatement> before = InvariantChecks(promises);
         CoreExpression condition = LowerValue(Expression(statement), before);
         _loops.Push(id);
         List<CoreStatement> body = LowerBlock(Block(statement));
         _loops.Pop();
-        into.Add(new CoreLoop(id, before, condition, body, [], statement.Span));
+        into.Add(new CoreLoop(id, before, condition, body, [], statement.Span) { Promises = promises });
     }
 
     private void LowerFor(SyntaxNode statement, List<CoreStatement> into)
@@ -188,7 +189,12 @@ internal sealed partial class FunctionLowerer
             [new CoreRead(counter, at), new CoreConstant(CoreType.IntType, 1L, at)],
             CoreType.IntType,
             ends.Operator.Span);
-        into.Add(new CoreLoop(id, [], condition, body, [Set(counter, step, at)], statement.Span));
+        List<CoreLoopPromise> promises = LowerLoopPromises(statement, symbol, counter);
+        into.Add(new CoreLoop(id, InvariantChecks(promises), condition, body, [Set(counter, step, at)], statement.Span)
+        {
+            Promises = promises,
+            Counter = new CoreLoopCounter(counter, end),
+        });
     }
 
     private void LowerEffect(SyntaxNode expression, TextSpan span, List<CoreStatement> into)

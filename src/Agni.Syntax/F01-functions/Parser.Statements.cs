@@ -365,9 +365,12 @@ public sealed partial class Parser
     {
         while (Kind is TokenKind.InvariantKeyword or TokenKind.DecreasesKeyword)
         {
-            children.Add(ParsePromise("Loop promises ('invariant', 'decreases') are"));
+            children.Add(ParseLoopPromise());
         }
     }
+
+    private SyntaxNode ParseLoopPromise() =>
+        OwnStatement(() => new SyntaxNode(SyntaxKind.LoopPromise, [Take(), ParseExpression()]));
 
     private SyntaxNode ParseExpressionOrAssignment()
     {

@@ -29,7 +29,7 @@ internal sealed partial class FileChecker
                 continue;
             }
 
-            _promise = new PromiseContext(!promise.IsRequires, context.Name, context.ReturnType);
+            _promise = new PromiseContext(!promise.IsRequires, context.Name, context.ReturnType) { Keyword = TextOf(promise.Keyword) };
             try
             {
                 CheckCondition(condition, TextOf(promise.Keyword));
@@ -40,6 +40,8 @@ internal sealed partial class FileChecker
                 _insideOld = false;
             }
         }
+
+        CheckFunctionDecreases(context);
     }
 
     private void ReportRequiresAfterEnsures(SyntaxNode[] promises)
@@ -123,6 +125,8 @@ internal sealed partial class FileChecker
             ? "A type's rule is about 'value', the value being checked; there is no 'result' in it."
             : _promise is null
             ? "'result' is the value a function gives back, and exists only in an 'ensures' line. In the body, keep the value in a 'let' with its own name."
+            : _promise.OnLoop
+            ? $"'result' is the value the function gives back, and exists only in an 'ensures' line, not in '{_promise.Keyword}'."
             : _insideOld
                 ? "'old(...)' is the value at the call, before any result exists, so it cannot hold 'result'."
                 : "A 'requires' line is checked before the function runs, so there is no 'result' yet. Promises about the result go in an 'ensures' line.";
@@ -145,6 +149,8 @@ internal sealed partial class FileChecker
                 ? "A type's rule is about 'value' alone, so it has no 'old(...)'."
                 : _promise is null
                 ? "'old(...)' exists only in an 'ensures' line. In the body, keep the starting value in a 'let' before changing it."
+                : _promise.OnLoop
+                ? $"'old(...)' exists only in an 'ensures' line, not in '{_promise.Keyword}'. Keep the starting value in a 'let' before the loop and name it."
                 : _insideOld
                     ? "'old(...)' cannot hold another 'old(...)'; the inner value is already the value at the call."
                     : "A 'requires' line is checked when the function is called, so every value there is already its value at the call. Write it without 'old'.";
@@ -177,7 +183,7 @@ internal sealed partial class FileChecker
         Report(
             DiagnosticCodes.PromiseLeaves,
             statement.FirstToken.Span,
-            $"'return' cannot be used inside a promise; {(_promise.IsEnsures ? "an 'ensures'" : "a 'requires'")} line is a condition, true or false, and does not give the function's answer.");
+            $"'return' cannot be used inside a promise; {("aeiou".Contains(_promise.Keyword[0], StringComparison.Ordinal) ? "an '" : "a '") + _promise.Keyword + "'"} line is a condition, true or false, and does not give the function's answer.");
         return true;
     }
 
@@ -204,9 +210,9 @@ internal sealed partial class FileChecker
     private void CheckPromiseEffects()
     {
         Dictionary<FunctionSymbol, string> effects = FindEffects();
-        foreach (SyntaxNode promise in _tree.Root.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.Promise || _symbols.GetValueOrDefault(n) is RangeTypeSymbol))
+        foreach (SyntaxNode promise in _tree.Root.DescendantNodesAndSelf().Where(n => n.Kind is SyntaxKind.Promise or SyntaxKind.LoopPromise || _symbols.GetValueOrDefault(n) is RangeTypeSymbol))
         {
-            string noun = promise.Kind == SyntaxKind.Promise ? "promise" : "type's rule";
+            string noun = promise.Kind is SyntaxKind.Promise or SyntaxKind.LoopPromise ? "promise" : "type's rule";
             var onTheirOwnLine = new HashSet<SyntaxNode>(ReferenceEqualityComparer.Instance);
             foreach (SyntaxNode node in promise.DescendantNodesAndSelf())
             {
@@ -341,5 +347,10 @@ internal sealed partial class FileChecker
         return effects;
     }
 
-    private sealed record PromiseContext(bool IsEnsures, string Function, AgniType ReturnType);
+    private sealed record PromiseContext(bool IsEnsures, string Function, AgniType ReturnType)
+    {
+        public string Keyword { get; init; } = "requires";
+
+        public bool OnLoop => Keyword is "invariant" or "decreases";
+    }
 }

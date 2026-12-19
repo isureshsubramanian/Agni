@@ -49,6 +49,7 @@ internal sealed partial class FunctionLowerer
             Promises = Describe(_file, function, function.Name),
             TypeParameters = _typeParameters,
             ReturnRange = function.ReturnType.Kind == TypeKind.Range ? function.ReturnType.Name : null,
+            Decreases = LowerFunctionDecreases(node, function),
         };
     }
 

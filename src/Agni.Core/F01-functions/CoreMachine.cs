@@ -126,6 +126,7 @@ internal sealed partial class CoreMachine
                         CoreCheckKind.Present => Stop(StopKind.AbsentValue, check.Span, string.Empty),
                         CoreCheckKind.Requires => Stop(StopKind.RequiresBroken, check.Span, PromiseChecks.RequiresDetails(check.Promiser, check.Description)),
                         CoreCheckKind.Ensures => Stop(StopKind.EnsuresBroken, check.Span, PromiseChecks.EnsuresDetails(check.Promiser, check.Description)),
+                        CoreCheckKind.Invariant => Stop(StopKind.InvariantBroken, check.Span, PromiseChecks.InvariantDetails(check.Promiser, check.Description)),
                         CoreCheckKind.RangeRule => Stop(StopKind.RangeRuleBroken, check.Span, RangeChecks.RuleDetails(check.Promiser, check.Description)),
                         _ => Stop(StopKind.AssertFailed, check.Span, check.Description),
                     };

@@ -200,6 +200,11 @@ internal static class VerifyCommand
             Line(text, promise.Proved, promise.Counterexample, promise.Function + "  " + promise.Promise.Text, promise.Reason);
         }
 
+        foreach (LoopVerdict loop in report.Loops)
+        {
+            Line(text, loop.Proved, null, loop.Function + "  " + loop.Promise.Text, loop.Reason);
+        }
+
         foreach (OverflowVerdict overflow in report.Overflows)
         {
             Line(text, overflow.Proved, overflow.Counterexample, overflow.Function + "  " + OverflowText(program, overflow), overflow.Reason);
@@ -268,6 +273,30 @@ internal static class VerifyCommand
             writer.WriteString("verdict", Word(promise.Proved, promise.Counterexample));
             writer.WriteString("reason", promise.Reason);
             WriteCounterexample(writer, promise.Counterexample);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteStartArray("loops");
+        foreach (LoopVerdict loop in report.Loops)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("function", loop.Function);
+            writer.WriteString("kind", loop.Promise.IsInvariant ? "invariant" : "decreases");
+            writer.WriteString("text", loop.Promise.Text);
+            WritePlace(writer, program, loop.Promise.Span);
+            writer.WriteString("verdict", loop.Proved ? ProvedWord : NotSureWord);
+            if (loop.Failure != LoopFailure.None)
+            {
+                writer.WriteString("fails", loop.Failure switch
+                {
+                    LoopFailure.Start => "at-start",
+                    LoopFailure.Kept => "not-kept",
+                    _ => "not-shrinking",
+                });
+            }
+
+            writer.WriteString("reason", loop.Reason);
             writer.WriteEndObject();
         }
 
