@@ -173,10 +173,10 @@ internal static class AgentKitTests
         }
     }
 
-    [Test]
+    [Test(Smoke = true)]
     private static async Task The_skill_file_names_every_example(CancellationToken cancellationToken)
     {
-        string skill = await File.ReadAllTextAsync(KitFiles.SkillPath, cancellationToken).ConfigureAwait(false);
+        string skill = await KitFiles.ReadTextAsync(KitFiles.SkillPath, cancellationToken).ConfigureAwait(false);
         foreach (Example example in KitFiles.Examples())
         {
             Check.Contains(example.FileName, skill);

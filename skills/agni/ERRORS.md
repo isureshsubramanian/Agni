@@ -1,0 +1,180 @@
+# Agni mistakes and stops
+
+This file goes with `SKILL.md`: read that first. It holds how `agni` reports a mistake, its exit
+codes and `--json` answers, the mistakes you will meet most, why a program stops, what is not
+available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PROOFS.md).
+
+## Reading agni's answers: exit codes and `--json`
+
+- Every mistake has a code such as `AGNI2005`, a position (`file.agni:6:5`), a plain message and
+  often a suggested fix. In `--json` the fixes are exact text edits. A fix marked
+  **machine-safe** can be applied as it is; read any other fix before applying it.
+- Exit codes of `agni`: `0` success; `1` the file has mistakes, a test failed, or a layout check
+  failed; `2` the command was used wrongly; `3` this command is not built yet; `130` stopped with
+  Ctrl+C. `agni run` gives the program's own exit code, and `70` when Agni stopped it.
+- If `agni` itself has a bug, it prints one line, `agni has a bug (internal error): <reason>.
+  Please report it.`, plus the file where the details were saved, and exits with `70`.
+- Add `--json` to any command for one machine-readable answer. Its `"status"` tells what happened:
+  - `check`: `checked` or `errors`
+  - `run`: `ran` (the program's printed lines are in `"output"` and `"error"`), or `not-built`
+    when the file has mistakes and nothing ran
+  - `test`: `passed`, `failed`, `timed-out`, `no-tests`, `no-match` (the name filter matched nothing), or `not-built`
+  - `fmt`: `formatted`, `unchanged` or `not-formatted`; with `--check`: `unchanged`,
+    `needs-formatting` or `not-formatted`
+  - `contracts`: `listed` (the sheet, written over several lines), or `errors`; with `--examples`:
+    `examples`, `flagged` (an answer was no, or an approved example fails) or `errors`
+  - `verify`: `verified` (each promise with `"verdict"` and, when Broken, a `"counterexample"` with the inputs and the stop), or `errors`.
+    A top-level `"allProved"` is `true` only when everything is `Proved`. Every entry with a
+    `"function"` (readable text, such as `the function value made on line 12`) also has an `"id"`
+    that tools can match on: the function's own name (`total`), or for a function value the id of the
+    function it is written in, then `.fn@line:column` where it is made (`main.fn@12:9`).
+    A Broken that could not be confirmed in compiled code has a `"note"` in its counterexample.
+  - `edit`: `edited`, `unchanged`, `dry-run` (the change is in `"diff"`), or `refused` (the
+    reason is in `"reason"`; the file was not changed)
+  - a command that is not built yet: `not-available`
+  - any command, when `agni` itself has a bug: `internal-error` (exit code `70`)
+
+## The mistakes you will meet most
+
+| Code | Mistake | What to do |
+|---|---|---|
+| `AGNI1002` | `;` at the end of a line | delete it |
+| `AGNI1110` | two statements on one line | one statement per line |
+| `AGNI1107` | `a < b < c` | `a < b and b < c` |
+| `AGNI1108` | a feature that is not available yet | rewrite with what is available |
+| `AGNI1009` `AGNI1011` | number spelled wrongly, `007` | use the one spelling |
+| `AGNI1103` | a `(`, `[` or `{` never closed | add the closing bracket; for a missing `}` the fix goes where the indentation shows the block ends, and names that block's `{`: check it before applying |
+| `AGNI2001` | unknown name | check the spelling; declare it first |
+| `AGNI2004` | a name declared twice in one function | choose a new name |
+| `AGNI2005` | a value of the wrong type | make the types agree |
+| `AGNI2006` | Int and Float mixed | `.to_float()` or `.round()` |
+| `AGNI2007` | operator does not fit the type, such as `+` or `<` on text | insert values into text; order texts with `compare_text(a, b)` |
+| `AGNI2008` | changing a `let` value or a parameter | declare it with `var` |
+| `AGNI2011` | a function with `-> Type` can end without `return` | end with `return` |
+| `AGNI2025` | a line after `return`, `break` or `continue`, which can never run | delete it, or move it above |
+| `AGNI2012` | a result is not used | use it, or write `let _ = ` |
+| `AGNI2013` | an `if` that gives a value has no `else` | add the `else` |
+| `AGNI2016` | a name in the wrong style, or with `_` first, last or twice in a row | `lower_case_with_underscores` |
+| `AGNI2017` | `main` has the wrong shape | `fn main()` or `fn main() -> Int`, `async` in front if it waits |
+| `AGNI2018` | `-> Nothing` written | remove it |
+| `AGNI2022` | using the result of something that gives nothing | call it on its own line |
+| `AGNI2023` | `let _ = ` in front of something that gives nothing | remove `let _ = ` |
+| `AGNI2024` | a parameter, `let` or `var` declared as `Nothing` | give it a real type, or remove it |
+| `AGNI2110` | a function named like a function of a record in the same file | rename one of them |
+| `AGNI2100` | a field name that the record does not have, such as `book.title` | use one of the fields the message lists; check the spelling |
+| `AGNI2111` | a record that holds itself in a field | remove the field, or make it optional (`next: Node?`) |
+| `AGNI1109` | brackets, blocks or patterns nested inside each other more than about 100 levels (long sums and `else if` chains are fine) | move the inner part into a `let` or a helper function |
+| `AGNI1104` | `x++`, `x--`, `&&`, `\|\|` | `x += 1`, `x -= 1`, `and`, `or` |
+| `AGNI1102` | `result`, `value`, `old`, `true` or `false` used as a name | choose another name, such as `outcome` or `amount` |
+| `AGNI2300` | a number written for a Byte is outside 0 to 255 | write a number from 0 to 255 |
+| `AGNI2400` | a value that may be absent (`T?`) used as a plain value | `match`, `?` or `.unwrap()` |
+| `AGNI2401` | a value that may be a failure (`Result`) used as a plain value | `match`, or `?` |
+| `AGNI2402` | a `Result` left unused | handle it, or write `let _ = ` |
+| `AGNI2403` | `?` where the function cannot give that absent value or failure back | `match` instead |
+| `AGNI2404` | `?` on a value that is never absent and cannot fail | remove the `?` |
+| `AGNI2405` | `None`, `Ok` or `Err` where its type is not known | write the type: `let x: Int? = None` |
+| `AGNI2406` | `Result` without two types, or with a `Nothing` failure | `Result<Int, Text>` |
+| `AGNI2407` | a type absent twice, `Int??` | one `?`, or a choice saying why it is missing |
+| `AGNI2600` | `mut` missing at a call that changes a value | write `mut` in front of the value, or of the `mut fn` call |
+| `AGNI2601` | `owned` missing at a call that takes a value over | write `owned` in front of the value |
+| `AGNI2602` | `mut` or `owned` where the function does not ask for it | remove it, or write the one it asks for |
+| `AGNI2603` | `mut` in front of a value worked out on the spot | store it in a `var` first |
+| `AGNI2604` | a value used after it was handed over with `owned` | use it before, or pass it without `owned` |
+| `AGNI2605` | one call changes the same value twice, or changes it inside another change | pass it once; separate lines |
+| `AGNI2606` | a value changed after `frozen` | change it before `frozen` |
+| `AGNI2607` | `mut fn` outside a record | mark the parameter `mut` instead |
+| `AGNI2608` | `frozen` with no effect | remove `frozen` |
+| `AGNI2700` | a call of an `async fn` without `await` | write `await` in front of the call |
+| `AGNI2701` | `await` in a function that is not `async` | write `async fn` |
+| `AGNI2702` | `await` in front of something that does not wait | remove `await` |
+| `AGNI2703` | a .NET binding whose `async` does not match the method | add or remove `async` |
+| `AGNI2704` | a `mut` parameter on an `async fn`, or `async mut fn` | give the new value back instead |
+| `AGNI2800` | a promise calls something with a side effect, or changes a value | work it out without the side effect |
+| `AGNI2801` | `result` outside `ensures`, or in a function that gives nothing back | move it into an `ensures` line |
+| `AGNI2802` | `old(...)` outside `ensures`, or inside another `old(...)` | use it only in `ensures` |
+| `AGNI2803` | `return` or `?` inside a promise | use `match` |
+| `AGNI2804` | `requires` on `main` | `assert` at the start of `main` |
+| `AGNI2805` | a `requires` line after an `ensures` line | move it up |
+| `AGNI2806` | a promise on a `foreign` line | put it on an Agni function that calls the binding |
+| `AGNI2900` | `[]` or `[:]` where its type is not known | write the type: `var names: List<Text> = []` |
+| `AGNI2901` | the wrong types in `< >`: `Map<Text>`, `List`, `Int<Text>` | `List<Item>`, `Map<Key, Value>` |
+| `AGNI2902` | a call of a generic function where no argument tells a type parameter | pass an argument whose type names it |
+| `AGNI2903` | a note, not an error: this line copies a list or map that was shared | change it before sharing it, if the copy matters |
+| `AGNI2904` | `for` over something that is not a range, a list or a set: `for c in 5` | loop over a range `0..n` or a list |
+| `AGNI2905` | an inline function reads or changes a `var`, `mut` or `owned` value around it | copy it into a `let` first, or pass it in as an argument |
+| `AGNI2906` | a generic function used as a value where its types are not known: `let f = same` | write the type: `let f: fn(Int) -> Int = same` |
+| `AGNI3000` | a value straight from a `foreign` call given where a range type is wanted | `Quantity.from(n)` and handle the `Err` |
+| `AGNI3001` | a `foreign` line that gives back a range type | bind it with the plain type |
+| `AGNI3002` | `Quantity(5)` on a range type | give the plain value, or `Quantity.from(5)` |
+| `AGNI3003` | a function of a range type other than `from` | `Quantity.from(n)` |
+| `AGNI3004` | a written value that breaks a range type's rule, such as `copies: 1001` for `Copies` | write a value that keeps the rule, or `Copies.from(n)` and handle the `Err` |
+| `AGNI3010` | a range rule that no value meets, such as `value > 5 and value < 3` | correct the rule |
+| `AGNI3081` | an `--answer` id for an example that changed since it was shown | run `--examples` again; a person answers the new ids |
+| `AGNI3140` | `forall` or `exists` outside a promise | write a loop, or move it into a promise |
+| `AGNI3141` | `forall` or `exists` over something that is not a list, a set or a range | go through a range `0..n` or a list |
+| `AGNI3142` | a second `decreases` line on one loop or function | keep one |
+| `AGNI3143` | `decreases` on a `for` loop | remove it; a `for` loop always finishes |
+| `AGNI3144` | the value a `for` loop takes, used in its `invariant` | loop over `0..xs.length` and use `xs[0..i]` |
+
+## When a program stops
+
+Some mistakes can only be seen while the program runs. Agni then stops the program, prints one
+line on the error output and exits with code 70:
+
+```
+Agni stopped the program: assert failed in n % 2 == 0 at stopped.agni:3:5
+```
+
+The reasons are: `whole-number overflow`, `division by zero` (Int only), `shift count out of
+range`, `decimal does not fit in a whole number` (from `.round()`), `list index out of range`
+(from `xs[i]` and `xs[a..b]`), `assert failed` and
+`exit code out of range` (from `fn main() -> Int`), a broken promise (`the caller broke the
+promise ...` or `... broke its promise ...`, see Promises in `PROOFS.md`), and for `foreign` calls `a .NET method
+failed`, `a .NET method gave back no value` and `number too big for .NET`, and `a value does not
+fit ...` (a range type's rule, see Range types in `PROOFS.md`). A Float divided by zero does not stop:
+`1.0 / 0.0` is `Infinity`.
+
+To refuse bad input while the program runs, use `assert`. The stop message shows the condition
+on one line in the standard layout, without comments, so write a clear one: `assert whole > 0`.
+
+A program's output and error output are UTF-8 (no byte-order mark) with `\n` line ends, so the
+same program gives the same bytes on Windows, macOS and Linux.
+
+## Not available yet
+
+These are designed and will come, but the compiler refuses them today. Do not write them:
+
+- `T?` parameters in a `foreign` line; a `mut fn` that gives back a value
+- set items or map keys other than Int, Text, Byte and Bool; `m[key]` on a map
+- limits on a type parameter (`<T: Ordered>`), generic functions inside a record, generic records
+  and choices, writing the types at a call (`first<Int>(xs)`), `==`, `<` and printing on a value of
+  a type parameter
+- `owned` in front of a field or of a `mut` parameter, `interface`, a `type` line without `where`
+- .NET objects (methods on them, properties, creating them)
+- async limits listed under "Waiting: `async` and `await`" in `SKILL.md`
+- `requires` on `main`, `decreases` on a `for` loop, `forall` / `exists` over a map, `value` outside a type's rule, promises on
+  `foreign` lines; and `refines`
+- `keeper`, `parallel`, `with`, `yield`; the function value limits listed under "Function values" in `SKILL.md`
+- text functions other than `compare_text`, reading input (files only through `foreign`)
+
+## Habits to drop
+
+Agni does not have these at all. Use the right column.
+
+| Not in Agni | Write instead |
+|---|---|
+| `;` at the end of a line | nothing |
+| `&&` `\|\|` `!` | `and` `or` `not` |
+| `cond ? a : b` | `if cond { a } else { b }` |
+| `x++` `x--` | `x += 1` `x -= 1` |
+| `"a" + "b"`, `$"..."`, `f"..."`, `format(...)` | `"{a}{b}"` |
+| silent number conversion | `.to_float()`, `.round()` |
+| `null`, `nil` | `T?` with `Some` and `None` |
+| exceptions, `try`, `catch`, `throw` | `Result`, `Ok`, `Err`, `?` |
+| classes, inheritance, `this`, `self` | records and choices (later: interfaces) |
+| two functions with one name | a different name for each |
+| your own operators, macros, reflection | ordinary functions |
+| global variables, threads, locks, pointers | not in Agni |
+| `/* ... */` comments | `//` on each line |
+| `camelCase` or `PascalCase` function names | `snake_case` |
+

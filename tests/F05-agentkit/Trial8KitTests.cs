@@ -6,21 +6,22 @@ namespace Agni.Tests.AgentKit;
 
 internal static class Trial8KitTests
 {
-    private static async Task<string> SkillAsync(CancellationToken cancellationToken) =>
-        (await File.ReadAllTextAsync(KitFiles.SkillPath, cancellationToken).ConfigureAwait(false)).ReplaceLineEndings("\n");
+    private static Task<string> SkillAsync(CancellationToken cancellationToken) =>
+        KitFiles.ReadTextAsync(KitFiles.SkillPath, cancellationToken);
 
     private static string Section(string skill, string heading)
     {
         int start = skill.IndexOf(heading, StringComparison.Ordinal);
-        Check.True(start >= 0, "the skill file has " + heading);
+        Check.True(start >= 0, "the kit file has " + heading);
         int end = skill.IndexOf("\n#", start + heading.Length, StringComparison.Ordinal);
         return end < 0 ? skill[start..] : skill[start..end];
     }
 
-    [Test]
+    [Test(Smoke = true)]
     private static async Task Every_code_in_the_mistakes_table_exists_and_the_trial_codes_are_listed(CancellationToken cancellationToken)
     {
-        string table = Section(await SkillAsync(cancellationToken).ConfigureAwait(false), "### The mistakes you will meet most");
+        string errors = await KitFiles.ReadTextAsync(KitFiles.ErrorsPath, cancellationToken).ConfigureAwait(false);
+        string table = Section(errors, "## The mistakes you will meet most");
         var code = new Regex(@"^\| `(AGNI[0-9]{4})`", RegexOptions.Multiline, TimeSpan.FromSeconds(1));
         var listed = code.Matches(table).Select(static m => m.Groups[1].Value).ToList();
         Check.True(listed.Count > 50, "the table lists the common codes");
@@ -35,31 +36,35 @@ internal static class Trial8KitTests
         }
     }
 
-    [Test]
-    private static async Task The_skill_file_names_no_feature_number(CancellationToken cancellationToken)
+    [Test(Smoke = true)]
+    private static async Task The_kit_files_name_no_feature_number(CancellationToken cancellationToken)
     {
-        string skill = await SkillAsync(cancellationToken).ConfigureAwait(false);
         var feature = new Regex(@"\bF[0-9]{2}\b", RegexOptions.None, TimeSpan.FromSeconds(1));
-        Check.True(!feature.IsMatch(skill), "no feature number such as " + feature.Match(skill).Value);
+        foreach (string path in KitFiles.TextPaths)
+        {
+            string text = await KitFiles.ReadTextAsync(path, cancellationToken).ConfigureAwait(false);
+            Check.True(!feature.IsMatch(text), Path.GetFileName(path) + " names no feature number such as " + feature.Match(text).Value);
+        }
     }
 
-    [Test]
-    private static async Task The_design_for_provability_box_comes_before_loop_promises_and_points_to_the_full_list(CancellationToken cancellationToken)
+    [Test(Smoke = true)]
+    private static async Task The_design_for_provability_box_is_in_the_skill_file_and_points_to_the_full_list_in_proofs(CancellationToken cancellationToken)
     {
         string skill = await SkillAsync(cancellationToken).ConfigureAwait(false);
-        int box = skill.IndexOf("### Design for provability", StringComparison.Ordinal);
-        int promises = skill.IndexOf("## Promises: `requires` and `ensures`", StringComparison.Ordinal);
-        int loops = skill.IndexOf("### Loop promises", StringComparison.Ordinal);
-        Check.True(promises >= 0 && box > promises && box < loops, "the box sits in the Promises section");
-        string text = Section(skill, "### Design for provability");
+        string proofs = await KitFiles.ReadTextAsync(KitFiles.ProofsPath, cancellationToken).ConfigureAwait(false);
+        string text = Section(skill, "## Design for provability");
         Check.Contains("Fields of records inside a list or set", text);
         Check.Contains("Comparing two products", text);
         Check.Contains("A promise that calls a function with a `requires`", text);
         Check.Contains("What `agni verify` cannot prove yet", text);
-        Check.Contains("## What `agni verify` cannot prove yet", skill);
+        Check.Contains("PROOFS.md#what-agni-verify-cannot-prove-yet", text);
+        Check.Contains("## What `agni verify` cannot prove yet", proofs);
+        int promises = proofs.IndexOf("## Promises: `requires` and `ensures`", StringComparison.Ordinal);
+        int loops = proofs.IndexOf("### Loop promises", StringComparison.Ordinal);
+        Check.True(promises >= 0 && loops > promises, "loop promises follow the Promises section in PROOFS.md");
     }
 
-    [Test]
+    [Test(Smoke = true)]
     private static async Task The_layout_rules_name_every_declaration_and_show_two_type_lines(CancellationToken cancellationToken)
     {
         string layout = Section(await SkillAsync(cancellationToken).ConfigureAwait(false), "### The standard layout");

@@ -37,6 +37,28 @@ internal static class KitFiles
 
     public static string SkillPath => Path.Combine(SkillFolder, "SKILL.md");
 
+    public static string ProofsPath => Path.Combine(SkillFolder, "PROOFS.md");
+
+    public static string ErrorsPath => Path.Combine(SkillFolder, "ERRORS.md");
+
+    public static IReadOnlyList<string> TextPaths => [SkillPath, ProofsPath, ErrorsPath];
+
+    public const int MostLinesPerTextFile = 800;
+
+    public static async Task<string> ReadTextAsync(string path, CancellationToken cancellationToken) =>
+        (await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false)).ReplaceLineEndings("\n");
+
+    public static async Task<string> AllTextAsync(CancellationToken cancellationToken)
+    {
+        var parts = new List<string>();
+        foreach (string path in TextPaths)
+        {
+            parts.Add(await ReadTextAsync(path, cancellationToken).ConfigureAwait(false));
+        }
+
+        return string.Join("\n", parts);
+    }
+
     public static string GrammarPath => Path.Combine(SkillFolder, "grammar.ebnf");
 
     public static string SamplesFolder => Path.Combine(Repo.Root, "tests", "F05-agentkit", "Samples");
