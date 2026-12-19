@@ -5,6 +5,7 @@ namespace Agni.Fallbacks;
 internal sealed class ForeignReach
 {
     private readonly Dictionary<string, CoreFunction> _functions;
+    private readonly Dictionary<string, (bool Direct, List<string> Calls)> _direct = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _known = new(StringComparer.Ordinal);
 
     public ForeignReach(CoreProgram program)
@@ -14,27 +15,52 @@ internal sealed class ForeignReach
 
     public bool Reaches(string name)
     {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        return Reaches(name, seen);
-    }
-
-    private bool Reaches(string name, HashSet<string> seen)
-    {
         if (_known.TryGetValue(name, out bool known))
         {
             return known;
         }
 
-        if (!seen.Add(name) || !_functions.TryGetValue(name, out CoreFunction? function))
+        var seen = new HashSet<string>(StringComparer.Ordinal) { name };
+        var waiting = new Stack<string>();
+        waiting.Push(name);
+        bool reaches = false;
+        while (waiting.Count > 0 && !reaches)
         {
-            return false;
+            string next = waiting.Pop();
+            if (_known.TryGetValue(next, out bool settled))
+            {
+                reaches = settled;
+                continue;
+            }
+
+            if (!_functions.TryGetValue(next, out CoreFunction? function))
+            {
+                continue;
+            }
+
+            (bool direct, List<string> calls) = Direct(function);
+            reaches = direct;
+            foreach (string call in calls.Where(seen.Add))
+            {
+                waiting.Push(call);
+            }
         }
 
-        var calls = new List<string>();
-        bool direct = function.Body.Any(s => Statement(s, calls));
-        bool reaches = direct || calls.Any(c => Reaches(c, seen));
         _known[name] = reaches;
         return reaches;
+    }
+
+    private (bool Direct, List<string> Calls) Direct(CoreFunction function)
+    {
+        if (!_direct.TryGetValue(function.Name, out (bool Direct, List<string> Calls) found))
+        {
+            var calls = new List<string>();
+            bool direct = function.Body.Any(s => Statement(s, calls));
+            found = (direct, calls);
+            _direct[function.Name] = found;
+        }
+
+        return found;
     }
 
     private static bool Statement(CoreStatement statement, List<string> calls) => statement switch

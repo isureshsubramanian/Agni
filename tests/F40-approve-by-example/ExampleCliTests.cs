@@ -69,13 +69,13 @@ internal static class ExampleCliTests
         using CliKit kit = CliKit.Open("f40-no");
         string before = await CopySampleAsync(kit, Weak, cancellationToken).ConfigureAwait(false);
         ProcessResult listed = await kit.AgniAsync(cancellationToken, "contracts", Weak, "--examples").ConfigureAwait(false);
-        Check.Contains("  ASK         total_cents-1  quantity = 3, price = 3 gives 6: correct?\n", listed.Output);
+        Check.Contains("  ASK         total_cents-1  quantity = 2, price = 3 gives 5: correct?\n", listed.Output);
 
         ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", Weak, "--answer", "total_cents-1=no").ConfigureAwait(false);
         Check.Equal(1, result.ExitCode, "a disagreeing answer fails the command");
         Check.Contains(
-            "  FLAGGED     total_cents-1  quantity = 3, price = 3 gives 6\n"
-            + "      You answered no, but the code gives 6 and its promise 'ensures result >= 0' allows it, so your answer and the promise disagree.\n"
+            "  FLAGGED     total_cents-1  quantity = 2, price = 3 gives 5\n"
+            + "      You answered no, but the code gives 5 and its promise 'ensures result >= 0' allows it, so your answer and the promise disagree.\n"
             + "      Either the promise is too weak to rule out this result (then correct the promise so it does, and the code with it), or the answer is mistaken.\n",
             result.Output);
         Check.Contains("Result: 3 examples, 0 approved, 1 flagged, 2 waiting for an answer;", result.Output);
@@ -116,15 +116,15 @@ internal static class ExampleCliTests
         await CopySampleAsync(kit, Weak, cancellationToken).ConfigureAwait(false);
         await kit.AgniAsync(cancellationToken, "contracts", Weak, "--answer", "total_cents-1=yes").ConfigureAwait(false);
         string approved = await ReadAsync(kit, Weak, cancellationToken).ConfigureAwait(false);
-        Check.Contains("    assert total_cents(3, 3) == 6\n", approved);
+        Check.Contains("    assert total_cents(2, 3) == 5\n", approved);
 
         await kit.WriteAsync(Weak, approved.Replace("return quantity + price", "return quantity * price", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", Weak, "--examples").ConfigureAwait(false);
         Check.Equal(1, result.ExitCode, "a failing approved example fails the command");
         Check.Contains("FAILING     the approved example \"total_cents approved example 1\" (examples-weak.agni:10) no longer holds\n", result.Output);
-        Check.Contains("      Agni stopped the program: assert failed in total_cents(3, 3) == 6 at examples-weak.agni:11:5\n", result.Output);
+        Check.Contains("      Agni stopped the program: assert failed in total_cents(2, 3) == 5 at examples-weak.agni:11:5\n", result.Output);
         Check.Contains("      A person approved this result. Put the code back so it gives the approved result, or ask a person to review the change.\n", result.Output);
-        Check.Contains("  ASK         total_cents-1  quantity = 3, price = 3 gives 9: correct?\n", result.Output);
+        Check.Contains("  ASK         total_cents-1  quantity = 2, price = 3 gives 6: correct?\n", result.Output);
         Check.Contains("; 1 approved example failing", result.Output);
 
         ProcessResult tests = await kit.AgniAsync(cancellationToken, "test", Weak).ConfigureAwait(false);
@@ -167,7 +167,7 @@ internal static class ExampleCliTests
         JsonElement cases = root.GetProperty("functions")[0].GetProperty("cases");
         Check.Equal("total_cents-1", cases[0].GetProperty("id").GetString(), "id");
         Check.Equal("flagged", cases[0].GetProperty("state").GetString(), "the no");
-        Check.Equal("6", cases[0].GetProperty("result").GetString(), "result");
+        Check.Equal("5", cases[0].GetProperty("result").GetString(), "result");
         Check.Equal("quantity", cases[0].GetProperty("inputs")[0].GetProperty("name").GetString(), "input name");
         Check.Contains("your answer and the promise disagree", cases[0].GetProperty("message").GetString() ?? string.Empty);
         Check.Equal("saved", cases[1].GetProperty("state").GetString(), "the yes");

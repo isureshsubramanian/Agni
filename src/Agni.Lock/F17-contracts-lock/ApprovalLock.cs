@@ -47,6 +47,16 @@ public static class ApprovalLock
         foreach (SheetFunction function in sheet.Functions)
         {
             IReadOnlyList<BaselinePromise> before = approved.Remove(function.Name, out BaselineFunction? found) ? found.Promises : [];
+            if (found is not null && before.Count > 0 && function.Promises.Count > 0
+                && !string.Equals(found.Header, function.Header, StringComparison.Ordinal))
+            {
+                diagnostics.Add(new Diagnostic(
+                    DiagnosticCodes.PromiseChangedSinceApproval.Code,
+                    Severity.Error,
+                    $"The header of {function.Name} changed since a person approved its promises: it was '{found.Header}' and is now '{function.Header}'. The same promise text may now mean something else, so a person must approve it.",
+                    new SourceLocation(file, function.NameSpan)));
+            }
+
             foreach (string kind in (string[])["requires", "ensures"])
             {
                 ComparePromises(

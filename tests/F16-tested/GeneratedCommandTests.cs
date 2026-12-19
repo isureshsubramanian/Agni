@@ -27,7 +27,7 @@ internal static class GeneratedCommandTests
             + "      input: balance = 1, amount = 1\n"
             + "      Agni stopped the program: withdraw broke its promise ensures result == balance - amount at tested-broken.agni:8:5\n"
             + "      saved as the test \"withdraw generated failing input\" at the end of tested-broken.agni; 'agni test' repeats it\n"
-            + "TESTED      deposit  (100 inputs; 411 more did not meet its requires lines)\n"
+            + "TESTED      deposit  (100 inputs; 504 more did not meet its requires lines)\n"
             + "Result: 1 tested, 1 broken, 0 not tested, 2 total in # s (seed 1, up to 100 inputs per function)\n",
             TestKit.WithoutTimes(result.Output),
             "report");

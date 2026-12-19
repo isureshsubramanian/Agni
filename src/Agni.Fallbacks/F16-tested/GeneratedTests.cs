@@ -49,6 +49,10 @@ public sealed record GeneratedFunctionReport(
     public IReadOnlyList<string> Setup { get; init; } = [];
 
     public bool GivesValue { get; init; }
+
+    public CoreRunOutcome StoppedBy { get; init; } = CoreRunOutcome.Stopped;
+
+    public string StopKey { get; init; } = string.Empty;
 }
 
 public sealed record GeneratedReport(ulong Seed, int InputsPerFunction, IReadOnlyList<GeneratedFunctionReport> Functions)
@@ -169,8 +173,12 @@ public static class GeneratedTests
             if (run.Outcome != CoreRunOutcome.Finished)
             {
                 (Generated[] smallest, string message) = await ShrinkAsync(
-                    program, function, requires, inputs, run.StopMessage ?? "The function did not finish.", limits, cancellationToken).ConfigureAwait(false);
-                return Broken(function, promises, tried, skipped, smallest, message);
+                    program, function, requires, inputs, run, limits, cancellationToken).ConfigureAwait(false);
+                return Broken(function, promises, tried, skipped, smallest, message) with
+                {
+                    StoppedBy = run.Outcome,
+                    StopKey = StopReason.Key(run.StopMessage),
+                };
             }
         }
 
@@ -184,11 +192,12 @@ public static class GeneratedTests
     }
 
     private static async Task<(Generated[] Inputs, string Message)> ShrinkAsync(
-        CoreProgram program, CoreFunction function, CoreFunction[] requires, Generated[] failing, string message, CoreRunLimits limits, CancellationToken cancellationToken)
+        CoreProgram program, CoreFunction function, CoreFunction[] requires, Generated[] failing, CoreRunResult first, CoreRunLimits limits, CancellationToken cancellationToken)
     {
         var shrinker = new Shrinker(program);
         Generated[] current = failing;
-        string currentMessage = message;
+        string currentMessage = first.StopMessage ?? "The function did not finish.";
+        string key = StopReason.Key(first.StopMessage);
         long steps = 0;
         int tries = 0;
         bool improved = true;
@@ -217,7 +226,7 @@ public static class GeneratedTests
                         .CallAsync(program, function.Name, values, TextWriter.Null, limits, cancellationToken)
                         .ConfigureAwait(false);
                     steps += run.Steps + 1;
-                    if (run.Outcome != CoreRunOutcome.Finished)
+                    if (run.Outcome == first.Outcome && string.Equals(StopReason.Key(run.StopMessage), key, StringComparison.Ordinal))
                     {
                         current = attempt;
                         currentMessage = run.StopMessage ?? currentMessage;

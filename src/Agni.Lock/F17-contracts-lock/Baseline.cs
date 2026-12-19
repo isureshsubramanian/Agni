@@ -8,7 +8,10 @@ public sealed record BaselinePromise(string Kind, string Text, Verdict Verdict)
     public bool AcceptedLower { get; init; }
 }
 
-public sealed record BaselineFunction(string Name, IReadOnlyList<BaselinePromise> Promises);
+public sealed record BaselineFunction(string Name, IReadOnlyList<BaselinePromise> Promises)
+{
+    public string Header { get; init; } = string.Empty;
+}
 
 public sealed record Baseline(
     IReadOnlyList<BaselineFunction> Functions,
@@ -114,6 +117,13 @@ public sealed record Baseline(
                 problems.Add($"the function {name} is listed twice");
             }
 
+            string? header = StringOf(item, "header");
+            if (header is null || header.Length == 0)
+            {
+                problems.Add($"the function {name} has no \"header\"");
+                continue;
+            }
+
             var promises = new List<BaselinePromise>();
             if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("promises", out JsonElement promiseList)
                 || promiseList.ValueKind != JsonValueKind.Array)
@@ -143,7 +153,7 @@ public sealed record Baseline(
                 promises.Add(new BaselinePromise(kind, text, verdict) { AcceptedLower = acceptedLower });
             }
 
-            functions.Add(new BaselineFunction(name, promises));
+            functions.Add(new BaselineFunction(name, promises) { Header = header });
         }
 
         return functions;

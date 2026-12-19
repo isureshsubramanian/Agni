@@ -23,7 +23,14 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
     private const int DeepestPlain = 3;
     private const int DeepestAtAll = 12;
 
-    private static readonly long[] IntEdges = [0, 1, -1, 2, -2, 10, -10, long.MaxValue, long.MinValue, long.MaxValue - 1, long.MinValue + 1];
+    private const int MostDigits = 18;
+
+    private const int Unreachable = int.MaxValue;
+
+    private static readonly long[] IntEdges =
+        [0, 1, -1, 2, -2, 10, -10, 100, -100, 1000, -1000, int.MaxValue, int.MinValue, long.MaxValue, long.MinValue, long.MaxValue - 1, long.MinValue + 1];
+
+    private readonly Dictionary<string, int> _heights = new(StringComparer.Ordinal);
 
     private static readonly double[] FloatEdges =
         [0.0, -0.0, 1.0, -1.0, 0.5, -0.5, double.NaN, double.PositiveInfinity, double.NegativeInfinity, double.MaxValue, -double.MaxValue, double.Epsilon];
@@ -97,14 +104,26 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
     private Generated Int(int size)
     {
-        int pick = random.Below(10);
+        int pick = random.Below(20);
         long value = pick switch
         {
-            0 or 1 => IntEdges[random.Below(IntEdges.Length)],
-            2 => unchecked((long)random.NextBits()),
+            < 3 => IntEdges[random.Below(IntEdges.Length)],
+            3 => unchecked((long)random.NextBits()),
+            < 10 => Digits(1 + random.Below(random.Below(MostDigits) + 1)),
             _ => random.Between(-size, size),
         };
         return OfInt(value);
+    }
+
+    private long Digits(int digits)
+    {
+        long most = 9;
+        for (int i = 1; i < digits; i++)
+        {
+            most = (most * 10) + 9;
+        }
+
+        return random.Between(-most, most);
     }
 
     public static Generated OfInt(long value) => new(value, AgniText.OfInt(value)) { Type = CoreType.IntType };
@@ -221,20 +240,101 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
             throw new CannotGenerateException("the choice " + type.Name + " has no cases, so no value of it exists");
         }
 
-        IReadOnlyList<CoreCase> cases = data.Cases;
+        IReadOnlyList<CoreCase> cases = [.. data.Cases.Where(c => CaseHeight(c) != Unreachable)];
+        if (cases.Count == 0)
+        {
+            throw new CannotGenerateException("its values nest without end, so no finite value of " + type.Name + " could be made");
+        }
+
         if (data.Origin == CoreDataOrigin.Option && (depth >= DeepestPlain || random.OneIn(4)))
         {
             cases = [.. cases.Where(static c => c.Fields.Count == 0)];
         }
         else if (depth >= DeepestPlain)
         {
-            int fewest = cases.Min(static c => c.Fields.Count);
-            cases = [.. cases.Where(c => c.Fields.Count == fewest)];
+            int lowest = cases.Min(CaseHeight);
+            cases = [.. cases.Where(c => CaseHeight(c) == lowest)];
         }
 
         CoreCase made = cases[random.Below(cases.Count)];
         Generated[] fields = [.. made.Fields.Select(f => Make(f.Type, size, depth + 1))];
         return OfData(type, data, made, fields);
+    }
+
+    private int CaseHeight(CoreCase made)
+    {
+        int highest = 0;
+        foreach (CoreField field in made.Fields)
+        {
+            int height = FieldHeight(field.Type);
+            if (height == Unreachable)
+            {
+                return Unreachable;
+            }
+
+            highest = Math.Max(highest, height);
+        }
+
+        return highest + 1;
+    }
+
+    private int FieldHeight(CoreType type)
+    {
+        if (type.Kind is not (CoreTypeKind.Record or CoreTypeKind.Choice))
+        {
+            return 0;
+        }
+
+        if (!_heights.ContainsKey(type.Name))
+        {
+            Measure(type.Name);
+        }
+
+        return _heights.GetValueOrDefault(type.Name, Unreachable);
+    }
+
+    private void Measure(string name)
+    {
+        var found = new Dictionary<string, CoreDataType>(StringComparer.Ordinal);
+        var waiting = new Stack<string>();
+        waiting.Push(name);
+        while (waiting.Count > 0)
+        {
+            string next = waiting.Pop();
+            if (_heights.ContainsKey(next) || found.ContainsKey(next) || program.FindDataType(next) is not { } data)
+            {
+                continue;
+            }
+
+            found[next] = data;
+            foreach (CoreField field in data.Cases.SelectMany(static c => c.Fields))
+            {
+                if (field.Type.Kind is CoreTypeKind.Record or CoreTypeKind.Choice)
+                {
+                    waiting.Push(field.Type.Name);
+                }
+            }
+        }
+
+        foreach (string key in found.Keys)
+        {
+            _heights[key] = Unreachable;
+        }
+
+        bool changed = true;
+        while (changed)
+        {
+            changed = false;
+            foreach (CoreDataType data in found.Values)
+            {
+                int best = data.Cases.Count == 0 ? Unreachable : data.Cases.Min(CaseHeight);
+                if (best < _heights[data.Name])
+                {
+                    _heights[data.Name] = best;
+                    changed = true;
+                }
+            }
+        }
     }
 
     public static Generated OfData(CoreType type, CoreDataType data, CoreCase made, Generated[] fields)
@@ -258,7 +358,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
                 : "(" + string.Join(", ", fields.Select(static f => f.Text)) + ")");
         }
 
-        if (data.IsChoice && fields.Length == 0)
+        if (fields.Length == 0)
         {
             return made.Name;
         }

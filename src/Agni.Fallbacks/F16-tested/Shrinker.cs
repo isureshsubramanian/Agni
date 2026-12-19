@@ -31,12 +31,23 @@ internal sealed class Shrinker(CoreProgram program)
         }
 
         var seen = new HashSet<long> { value };
-        foreach (long next in new[] { 0, value / 2, value - Math.Sign(value) })
+        if (seen.Add(0))
         {
+            yield return ValueMaker.OfInt(0);
+        }
+
+        for (long step = value / 2; step != 0; step /= 2)
+        {
+            long next = value - step;
             if (seen.Add(next))
             {
                 yield return ValueMaker.OfInt(next);
             }
+        }
+
+        if (seen.Add(value - Math.Sign(value)))
+        {
+            yield return ValueMaker.OfInt(value - Math.Sign(value));
         }
     }
 

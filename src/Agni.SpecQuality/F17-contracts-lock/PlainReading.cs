@@ -42,13 +42,20 @@ public static class PlainReading
                     var unary = new UnarySyntax(node);
                     return unary.Operator.Kind switch
                     {
-                        TokenKind.NotKeyword => "it is not true that " + Read(unary.Operand, inArithmetic: false),
+                        TokenKind.NotKeyword => "it is not true that " + Negated(unary.Operand),
                         TokenKind.Minus when unary.Operand.Kind == SyntaxKind.LiteralExpression => "-" + Single(unary.Operand),
                         _ => Code(node),
                     };
                 case SyntaxKind.OldExpression:
                     SyntaxNode? value = node.ChildNodes().FirstOrDefault();
-                    return value is null ? Code(node) : Read(value, inArithmetic: true) + " before the call";
+                    if (value is null)
+                    {
+                        return Code(node);
+                    }
+
+                    string before = Read(value, inArithmetic: true);
+                    bool compound = Strip(value).Kind == SyntaxKind.BinaryExpression && value.Kind != SyntaxKind.ParenthesizedExpression;
+                    return (compound ? "(" + before + ")" : before) + " before the call";
                 case SyntaxKind.FieldAccessExpression:
                     var field = new FieldAccessSyntax(node);
                     return "the " + tree.TextOf(field.Name) + " of " + Read(field.Target, inArithmetic: true);
@@ -92,12 +99,11 @@ public static class PlainReading
             switch (op)
             {
                 case TokenKind.AndKeyword:
-                    return Range(binary) ?? Read(binary.Left, false) + " and " + Read(binary.Right, false);
+                    return Range(binary) ?? Part(binary.Left, op) + " and " + Part(binary.Right, op);
                 case TokenKind.OrKeyword:
-                    return Strip(binary.Left) is { Kind: SyntaxKind.UnaryExpression } left
-                        && new UnarySyntax(left).Operator.Kind == TokenKind.NotKeyword
-                        ? "if " + Read(new UnarySyntax(left).Operand, false) + ", then " + Read(binary.Right, false)
-                        : Read(binary.Left, false) + " or " + Read(binary.Right, false);
+                    return IsImplication(binary.Node)
+                        ? "if " + Condition(new UnarySyntax(Strip(binary.Left)).Operand) + ", then " + Part(binary.Right, op)
+                        : Part(binary.Left, op) + " or " + Part(binary.Right, op);
                 case TokenKind.EqualEqual:
                     return IsCondition(binary.Right)
                         ? Read(binary.Left, true) + " is true exactly when " + Read(binary.Right, false)
@@ -126,6 +132,47 @@ public static class PlainReading
                     return inArithmetic ? "(" + Code(binary.Node) + ")" : Code(binary.Node);
             }
         }
+
+        private string Part(SyntaxNode child, TokenKind parent)
+        {
+            SyntaxNode inner = Strip(child);
+            string read = Read(inner, inArithmetic: false);
+            bool group = IsNot(inner) || IsImplication(inner) || (LogicalOperator(inner) is { } op && op != parent && !IsRange(inner));
+            return group ? "(" + read + ")" : read;
+        }
+
+        private string Negated(SyntaxNode operand)
+        {
+            SyntaxNode inner = Strip(operand);
+            string read = Read(inner, inArithmetic: false);
+            bool group = IsNot(inner) || (LogicalOperator(inner) is not null && !IsRange(inner)) || IsEquivalence(inner);
+            return group ? "(" + read + ")" : read;
+        }
+
+        private string Condition(SyntaxNode operand)
+        {
+            SyntaxNode inner = Strip(operand);
+            string read = Read(inner, inArithmetic: false);
+            return IsNot(inner) || IsImplication(inner) ? "(" + read + ")" : read;
+        }
+
+        private bool IsRange(SyntaxNode node) =>
+            LogicalOperator(node) == TokenKind.AndKeyword && Range(new BinarySyntax(node)) is not null;
+
+        private static TokenKind? LogicalOperator(SyntaxNode node) =>
+            node.Kind == SyntaxKind.BinaryExpression && new BinarySyntax(node).Operator.Kind is TokenKind.AndKeyword or TokenKind.OrKeyword
+                ? new BinarySyntax(node).Operator.Kind
+                : null;
+
+        private static bool IsNot(SyntaxNode node) =>
+            node.Kind == SyntaxKind.UnaryExpression && new UnarySyntax(node).Operator.Kind == TokenKind.NotKeyword;
+
+        private static bool IsImplication(SyntaxNode node) =>
+            LogicalOperator(node) == TokenKind.OrKeyword && IsNot(Strip(new BinarySyntax(node).Left));
+
+        private static bool IsEquivalence(SyntaxNode node) =>
+            node.Kind == SyntaxKind.BinaryExpression && new BinarySyntax(node).Operator.Kind == TokenKind.EqualEqual
+            && IsCondition(new BinarySyntax(node).Right);
 
         private string? Range(BinarySyntax both)
         {
