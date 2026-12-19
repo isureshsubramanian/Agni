@@ -12,17 +12,22 @@ internal static class Termination
             return Limits.MayNotFinish;
         }
 
-        if (!facts.CallsItself(function.Name))
+        if (facts.CallsItself(function.Name))
         {
-            return null;
+            if (facts.CallsItselfThroughOthers(function.Name))
+            {
+                return Limits.MayNotFinishOthers;
+            }
+
+            if (function.Decreases is null)
+            {
+                return Limits.MayNotFinishCalls;
+            }
         }
 
-        if (facts.CallsItselfThroughOthers(function.Name))
-        {
-            return Limits.MayNotFinishOthers;
-        }
-
-        return function.Decreases is null ? Limits.MayNotFinishCalls : null;
+        return CoreWalk.Expressions(function.Body).Any(static e => e is CorePrimitive { Operation: CoreOperation.CallValue })
+            ? Limits.MayNotFinishValue
+            : null;
     }
 
     public static bool IsTermination(ObligationKind kind) => kind is ObligationKind.DecreasesBounded or ObligationKind.DecreasesShrinks;

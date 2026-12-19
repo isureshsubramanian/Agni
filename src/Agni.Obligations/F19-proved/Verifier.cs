@@ -186,7 +186,7 @@ public static class Verifier
                 PromiseVerdict verdict = promise.Kind == CorePromiseKind.Ensures
                     ? Ensures(program, function, promise, summary, results)
                     : Requires(program, function, promise, results, crowded.Any(c => facts.Calls(c, function.Name)) || crowdedTests.Any(t => TestCalls(program, t, function.Name)), notVisited);
-                if (verdict.Proved && promise.Kind == CorePromiseKind.Ensures && facts.MayNotFinish(function.Name, f => Finishes(program, facts, summaries, f, results)) is { } endless)
+                if ((verdict.Proved || string.Equals(verdict.Reason, Limits.MayNotFinishValue, StringComparison.Ordinal)) && promise.Kind == CorePromiseKind.Ensures && facts.MayNotFinish(function.Name, f => Finishes(program, facts, summaries, f, results)) is { } endless)
                 {
                     verdict = verdict with { Proved = false, Reason = Limits.CalleeMayNotFinish + " (" + endless + ")" };
                 }

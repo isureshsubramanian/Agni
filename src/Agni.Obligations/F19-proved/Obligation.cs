@@ -80,6 +80,14 @@ public static class Limits
 
     public const string InvariantArithmetic = "the invariant's own arithmetic may overflow or divide by zero when it is checked as the program runs (D-266)";
 
+    public const string PromiseLookup = "a list lookup or slice inside the promise's 'forall' or 'exists' may be out of range when it is checked as the program runs (D-272)";
+
+    public const string InvariantLookup = "a list lookup or slice inside the invariant's 'forall' or 'exists' may be out of range when it is checked as the program runs (D-272)";
+
+    public const string MayNotFinishValue = "the promise holds whenever the function finishes, but that it always finishes is not proved: it calls a function value, which may not finish (D-273)";
+
+    public const string SelfInlined = "a promise there refers to itself through the functions it calls, which the prover does not follow";
+
     public const string DivisorMayBeZero = "that the divisor is never 0 is not proved, so the division keeps its run-time check (D-258)";
 
     public const string DivisionOverflow = "that it never divides the smallest whole number by -1 is not proved, so the division keeps its run-time check";

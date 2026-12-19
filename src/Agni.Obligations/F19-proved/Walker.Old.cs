@@ -59,6 +59,13 @@ internal sealed partial class Walker
             scope[callee.Parameters[i].Index] = entry[i];
         }
 
+        string entered = "old " + callee.Name;
+        if (!inlining.Add(entered))
+        {
+            path.Note(Limits.SelfInlined);
+            return null;
+        }
+
         PathState probe = path.Copy();
         int known = probe.Limits.Count;
         PromiseSite? outer = checking;
@@ -76,6 +83,7 @@ internal sealed partial class Walker
             needed = guards;
             checking = outer;
             guards = outerGuards;
+            inlining.Remove(entered);
         }
 
         if (!done || probe.Limits.Count > known || locals.Any(l => !scope.ContainsKey(l.Index)))

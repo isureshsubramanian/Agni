@@ -14,6 +14,10 @@ internal sealed partial class Walker
 
     private List<Formula>? guards;
 
+    private readonly List<Formula> binders = [];
+
+    private readonly HashSet<string> inlining = new(StringComparer.Ordinal);
+
     private static Term Len(Term list) => Term.Apply(LengthName, [list]);
 
     private static Term At(Term list, Term index) => Term.Apply(ItemName, [list, index]);
@@ -194,18 +198,35 @@ internal sealed partial class Walker
         var savedMemo = path.Memo;
         List<Formula>? outer = guards;
         guards = [];
+        binders.Add(range);
         Formula? body = null;
-        if (Statements(helper, quantifier.BodyPrelude, scope, path, top: false, out _))
+        try
         {
-            body = AsFormula(Eval(quantifier.Body, scope, path, promise: true), path);
+            if (Statements(helper, quantifier.BodyPrelude, scope, path, top: false, out _))
+            {
+                body = AsFormula(Eval(quantifier.Body, scope, path, promise: true), path);
+            }
+        }
+        finally
+        {
+            binders.RemoveAt(binders.Count - 1);
         }
 
-        Formula inner = Formula.Both(Formula.AllOf(guards), body ?? Formula.False);
+        List<Formula> inside = guards;
+        Formula inner = Formula.Both(Formula.AllOf(inside), body ?? Formula.False);
         guards = outer;
-        if (body is null || path.Facts.Skip(savedFacts.Count).Any(f => Substitution.Mentions(f, k.Text)))
+        var added = path.Facts.Skip(savedFacts.Count).ToList();
+        path.Facts = savedFacts;
+        path.Memo = savedMemo;
+        bool follows = body is not null && !added.Any(f => Substitution.Mentions(f, k.Text));
+        if (follows && added.Count > 0)
         {
-            path.Facts = savedFacts;
-            path.Memo = savedMemo;
+            path.Assume(Formula.Forall(k.Text, Formula.IfThen(range, Formula.AllOf(added))));
+        }
+
+        LookupsInRange(k, range, inside, path);
+        if (!follows)
+        {
             path.Note(Limits.Quantifier);
             return Fresh(CoreType.Bool, "all", path, 0);
         }
@@ -218,6 +239,33 @@ internal sealed partial class Walker
 
         Formula some = Formula.Both(range, inner);
         return new BoolSym(some.Kind == FormulaKind.False ? Formula.False : Formula.Exists(k.Text, some));
+    }
+
+    private void LookupsInRange(Term k, Formula range, List<Formula> inside, PathState path)
+    {
+        if (checking is not { } site || inside.Count == 0)
+        {
+            return;
+        }
+
+        Formula goal = Formula.Forall(k.Text, Formula.IfThen(range, Formula.AllOf(inside)));
+        if (goal.Kind == FormulaKind.True)
+        {
+            return;
+        }
+
+        Found.Add(new Obligation(
+            function.Name,
+            site.Kind,
+            site.Helper,
+            null,
+            site.Span,
+            goal,
+            path.Facts.AddRange(binders),
+            site.Check is null ? Limits.InvariantLookup : Limits.PromiseLookup)
+        {
+            Check = site.Check,
+        });
     }
 
     private bool Statements(CoreFunction helper, IReadOnlyList<CoreStatement> statements, Dictionary<int, Sym> scope, PathState path, bool top, out Sym? returned)
@@ -322,9 +370,25 @@ internal sealed partial class Walker
             }
         }
 
+        if (!inlining.Add(helperName))
+        {
+            path.Note(Limits.SelfInlined);
+            return null;
+        }
+
         List<Formula>? outer = guards;
         guards = [];
-        bool done = Statements(helper, helper.Body, scope, path, top: true, out Sym? value);
+        bool done;
+        Sym? value;
+        try
+        {
+            done = Statements(helper, helper.Body, scope, path, top: true, out value);
+        }
+        finally
+        {
+            inlining.Remove(helperName);
+        }
+
         List<Formula> mine = guards;
         guards = outer;
         if (!done)

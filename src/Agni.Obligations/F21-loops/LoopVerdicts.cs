@@ -63,7 +63,7 @@ public static class LoopVerdicts
             ObligationResult? failed = null;
             foreach (ObligationKind kind in (ObligationKind[])[ObligationKind.InvariantStart, ObligationKind.InvariantKept, ObligationKind.DecreasesBounded, ObligationKind.DecreasesShrinks])
             {
-                failed ??= mine.FirstOrDefault(r => r.Obligation.Kind == kind && !r.Proved && !string.Equals(r.Obligation.Limitation, Limits.InvariantArithmetic, StringComparison.Ordinal))
+                failed ??= mine.FirstOrDefault(r => r.Obligation.Kind == kind && !r.Proved && !IsOwnCheck(r))
                     ?? mine.FirstOrDefault(r => r.Obligation.Kind == kind && !r.Proved);
             }
 
@@ -112,7 +112,11 @@ public static class LoopVerdicts
 
     private static bool IsArithmeticOnly(List<ObligationResult> mine, ObligationKind kind) =>
         mine.Where(r => r.Obligation.Kind == kind && !r.Proved)
-            .All(static r => string.Equals(r.Obligation.Limitation, Limits.InvariantArithmetic, StringComparison.Ordinal));
+            .All(IsOwnCheck);
+
+    private static bool IsOwnCheck(ObligationResult result) =>
+        string.Equals(result.Obligation.Limitation, Limits.InvariantArithmetic, StringComparison.Ordinal)
+        || string.Equals(result.Obligation.Limitation, Limits.InvariantLookup, StringComparison.Ordinal);
 
     private static LoopFailure FailureOf(ObligationKind kind) => kind switch
     {

@@ -20,7 +20,9 @@ internal static partial class Review8DifferentialTests
         + "fn twice(g: fn(Int) -> Int, v: Int) -> Int {\n    return g(g(v))\n}\n\n"
         + "type Small = Int where value >= -1000 and value <= 1000\n\n"
         + "fn inc(mut k: Int)\n    requires k > -1000000 and k < 1000000\n    ensures k == old(k) + 1\n{\n    k = k + 1\n}\n\n"
-        + "fn pos(x: Int) -> Int\n    requires x >= 0\n    ensures result == x\n{\n    return x\n}\n\n";
+        + "fn pos(x: Int) -> Int\n    requires x >= 0\n    ensures result == x\n{\n    return x\n}\n\n"
+        + "fn above(x: Int) -> Int\n    ensures result > x\n{\n    return x + 1\n}\n\n"
+        + "fn guarded(a: Int, n: Int) -> Int\n    requires forall j in 0..n: above(a) > j\n{\n    return a + 1\n}\n\n";
 
     private const string Big = "9_223_372_036_854_774_000";
 
@@ -161,7 +163,7 @@ internal static partial class Review8DifferentialTests
         private void Statement()
         {
             string c = (++counter).ToString(CultureInfo.InvariantCulture);
-            switch (random.Next(11))
+            switch (random.Next(12))
             {
                 case 7:
                 {
@@ -189,6 +191,13 @@ internal static partial class Review8DifferentialTests
                 {
                     string op = random.Next(2) == 0 ? "/" : "%";
                     text.Append($"    let {Next()} = {Pick()} {op} {Pick()}\n");
+                    break;
+                }
+
+                case 11:
+                {
+                    string r = Next();
+                    text.Append($"    let {r} = guarded({Pick()}, {random.Next(-1, 2)})\n");
                     break;
                 }
 
