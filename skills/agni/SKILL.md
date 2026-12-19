@@ -949,3 +949,5 @@ tests pass `agni test`, and all are in the standard layout.
 grammar seem to differ, the grammar and `agni check` decide.
 
 AI agents never pass `--by` and never approve. Only people approve.
+
+Range rules must not overflow or divide by zero. Put guards first in an and chain, such as value != 0 and 10 / value > 1, or bound value before multiplication.

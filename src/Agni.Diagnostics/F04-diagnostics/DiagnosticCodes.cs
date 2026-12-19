@@ -825,6 +825,11 @@ public static class DiagnosticCodes
         + "only be a second name for an existing type, which adds no safety, so Agni does not have it. Add a "
         + "'where' rule, or use the existing type.");
 
+    public static readonly DiagnosticCodeInfo RangeRuleMayStop = new(
+        "AGNI3008",
+        "A range rule that could stop the program",
+        "Guard arithmetic with earlier comparisons in the same and chain so it cannot overflow or divide by zero.");
+
     public static readonly DiagnosticCodeInfo RangeRuleLoops = new(
         "AGNI3006",
         "The rule of a range type needs the range type itself",
@@ -1050,6 +1055,7 @@ public static class DiagnosticCodes
         RangeTypeWithoutRule,
         RangeRuleLoops,
         RangeTypesDependOnEachOther,
+        RangeRuleMayStop,
         PromiseChangedSinceApproval,
         PromiseNotApproved,
         PromiseRemovedSinceApproval,

@@ -136,6 +136,7 @@ internal static class SamplesKit
         ["AGNI3004"] = (4, 30, "0"),
         ["AGNI3005"] = (1, 6, "Count"),
         ["AGNI3006"] = (1, 6, "Quantity"),
+        ["AGNI3008"] = (1, 27, "/"),
         ["AGNI3007"] = (1, 6, "Small"),
         ["AGNI3040"] = (4, 5, "ensures result >= -1"),
         ["AGNI3041"] = (4, 5, "requires items >= 0"),
