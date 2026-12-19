@@ -92,9 +92,9 @@ internal static class BoundedSampleTests
     [Test]
     private static async Task A_path_within_the_bound_that_cannot_be_proved_is_never_Bounded(CancellationToken cancellationToken)
     {
-        const string Source = "fn power(x: Int, n: Int) -> Int\n    requires x >= 0 and x <= 10 and n >= 0\n    ensures result >= 0\n{\n    var t = 1\n    var i = 0\n    while i < n {\n        t = t * x\n        i += 1\n    }\n    return t\n}\n";
+        const string Source = "fn repeat(a: Int, b: Int, n: Int) -> Int\n    requires a * b == 1 and a > 0 and n >= 0\n    ensures result == n\n{\n    var t = 0\n    var i = 0\n    while i < n {\n        t = t + a\n        i += 1\n    }\n    return t\n}\n";
         VerificationReport report = await VerifyAsync(Source, 3, cancellationToken).ConfigureAwait(false);
-        NotBounded(report, "power", "ensures result >= 0");
+        NotBounded(report, "repeat", "ensures result == n");
     }
 
     [Test]
