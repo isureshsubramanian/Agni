@@ -967,6 +967,11 @@ internal sealed partial class FileChecker
         }
 
         string giver = "The first branch";
+        if ((ExpectedCoversAll(expected, branches.Select(b => b.Type)) ?? PlainJoin(branches.Select(b => b.Type))) is { } joined)
+        {
+            result = joined;
+        }
+
         if (result == AgniType.IntType && branches.Any(b => b.Type == AgniType.Byte)
             && branches.All(b => b.Type != AgniType.IntType || b.Value is null || IsWrittenWholeNumber(b.Value)))
         {

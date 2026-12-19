@@ -694,6 +694,9 @@ fn total_cents(quantity: Quantity, unit_cents: Int) -> Int {
   `q += 1`. A value that is already a `Quantity` is never checked again. A value written
   directly in the code that breaks the rule (`let q: Quantity = 0`) is refused before the
   program runs (`AGNI3004`); one that fits needs no check. Rules must not overflow or divide by zero. Put guards first: `value != 0 and 10 / value > 1`.
+  A rule must always finish without stopping: it may not index or slice (use `.get(i)`), call
+  `.unwrap()` or `.round()`, or use `forall` / `exists`. A rule that could stop is refused
+  with one `AGNI3008` error that lists every reason.
   Helpers must be simple and crash-free: avoid loops, recursion, indexing, unwrap, assertions
   and failing promises. Unsafe helper calls are refused (`AGNI3009`). A value
   that breaks the rule while running stops the program, pointing at the value:
@@ -713,6 +716,11 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
   (`AGNI3001`): bind it with `Int`.
 - `Quantity(5)` is not written (`AGNI3002`); `from` is the only function of a range type
   (`AGNI3003`).
+- With no written type, values that mix a range type and its plain type give the plain type:
+  `let xs = [q, n]` is a `List<Int>`, `["a": q, "b": n]` a `Map<Text, Int>`, `if c { q } else { n }`
+  and a `match` with such arms give an `Int`, and `var x = q` later given a plain number (or
+  changed with `+=`) holds an `Int`. A range value alone keeps its type (`let x = q` is a
+  `Quantity`); write the range type to keep the rule: `let xs: List<Quantity> = [q, n]`.
 - `List<Quantity>` and `List<Int>` are different types; so are `Quantity?` and `Int?`. A `mut`
   argument must have exactly the parameter's type.
 - A range over a range, `type SmallQty = Quantity where value <= 10`, must meet both rules (the

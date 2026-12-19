@@ -228,7 +228,7 @@ internal sealed partial class FileChecker
                 CheckCondition(range.Rule, "where");
                 if (_types.TryGetValue(range.Rule, out AgniType? ruleType) && ruleType == AgniType.Bool)
                 {
-                    CheckRuleStops(range.Rule, range, []);
+                    CheckRuleStopsOnce(range);
                 }
             }
             finally

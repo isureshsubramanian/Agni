@@ -225,8 +225,11 @@ internal sealed partial class Walker
         switch (statement)
         {
             case CoreSet set:
-                path.Locals = path.Locals.SetItem(set.Local.Index, Eval(set.Value, null, path, promise: false));
+            {
+                Sym value = Eval(set.Value, null, path, promise: false);
+                path.Locals = path.Locals.SetItem(set.Local.Index, value);
                 return next;
+            }
             case CoreDo effect:
                 Eval(effect.Value, null, path, promise: false);
                 return next;

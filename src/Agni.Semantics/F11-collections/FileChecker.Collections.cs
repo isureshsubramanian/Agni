@@ -63,10 +63,12 @@ internal sealed partial class FileChecker
         }
 
         AgniType? element = expected?.Element;
+        bool inferred = element is null;
+        var later = new List<(SyntaxNode Item, AgniType Type)>();
         bool broken = false;
         foreach (SyntaxNode item in element is null ? items.OrderBy(NeedsCollectionContext).ToArray() : items)
         {
-            AgniType type = CheckValue(item, element);
+            AgniType type = CheckValue(item, inferred ? element?.Plain : element);
             if (type.IsError)
             {
                 broken = true;
@@ -79,9 +81,22 @@ internal sealed partial class FileChecker
                 continue;
             }
 
-            if (!ExpectType(element, type, item, $"This list holds {element} items"))
+            if (inferred)
+            {
+                later.Add((item, type));
+            }
+            else if (!ExpectType(element, type, item, $"This list holds {element} items"))
             {
                 broken = true;
+            }
+        }
+
+        if (element is not null && later.Count > 0)
+        {
+            element = PlainJoin(later.Select(l => l.Type).Append(element)) ?? element;
+            foreach ((SyntaxNode item, AgniType type) in later)
+            {
+                broken |= !ExpectType(element, type, item, $"This list holds {element} items");
             }
         }
 
@@ -166,6 +181,8 @@ internal sealed partial class FileChecker
 
         AgniType? key = expected?.Key;
         AgniType? value = expected?.Element;
+        List<(SyntaxNode Part, AgniType Type)>? laterKeys = key is null ? [] : null;
+        List<(SyntaxNode Part, AgniType Type)>? laterValues = value is null ? [] : null;
         bool broken = false;
         foreach (SyntaxNode entry in entries)
         {
@@ -177,9 +194,12 @@ internal sealed partial class FileChecker
                 continue;
             }
 
-            broken |= !CheckEntryPart(parts[0], ref key, "keys");
-            broken |= !CheckEntryPart(parts[1], ref value, "values");
+            broken |= !CheckEntryPart(parts[0], ref key, "keys", laterKeys);
+            broken |= !CheckEntryPart(parts[1], ref value, "values", laterValues);
         }
+
+        broken |= !JoinEntryParts(ref key, "keys", laterKeys);
+        broken |= !JoinEntryParts(ref value, "values", laterValues);
 
         if (broken || key is null || value is null)
         {
@@ -195,9 +215,9 @@ internal sealed partial class FileChecker
         return CollectionTypes.MapOf(key, value);
     }
 
-    private bool CheckEntryPart(SyntaxNode part, ref AgniType? slot, string role)
+    private bool CheckEntryPart(SyntaxNode part, ref AgniType? slot, string role, List<(SyntaxNode Part, AgniType Type)>? later)
     {
-        AgniType type = CheckValue(part, slot);
+        AgniType type = CheckValue(part, later is null ? slot : slot?.Plain);
         if (type.IsError)
         {
             return false;
@@ -209,7 +229,31 @@ internal sealed partial class FileChecker
             return true;
         }
 
+        if (later is not null)
+        {
+            later.Add((part, type));
+            return true;
+        }
+
         return ExpectType(slot, type, part, $"The {role} of this map are {slot}");
+    }
+
+    private bool JoinEntryParts(ref AgniType? slot, string role, List<(SyntaxNode Part, AgniType Type)>? later)
+    {
+        if (slot is null || later is not { Count: > 0 })
+        {
+            return true;
+        }
+
+        AgniType joined = PlainJoin(later.Select(l => l.Type).Append(slot)) ?? slot;
+        slot = joined;
+        bool fine = true;
+        foreach ((SyntaxNode part, AgniType type) in later)
+        {
+            fine &= ExpectType(joined, type, part, $"The {role} of this map are {joined}");
+        }
+
+        return fine;
     }
 
     private void CheckQuietly(IEnumerable<SyntaxNode> expressions)

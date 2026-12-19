@@ -392,6 +392,11 @@ internal sealed partial class FileChecker
                 safeToRename: true);
         }
 
+        if (declared is null && kind == SymbolKind.VarVariable)
+        {
+            valueType = VarTypeFromRange(statement, TextOf(nameToken), valueType);
+        }
+
         var symbol = new LocalSymbol(TextOf(nameToken), kind, declared ?? valueType, statement, nameToken.Span);
         _symbols[statement] = symbol;
         DeclareLocal(symbol);

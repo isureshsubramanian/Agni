@@ -147,9 +147,14 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        if ((ExpectedCoversAll(expected, values.Select(v => v.Type)) ?? PlainJoin(values.Select(v => v.Type))) is { } joined)
+        {
+            result = joined;
+        }
+
         foreach ((AgniType armType, SyntaxNode? value) in values)
         {
-            if (armType.IsError || armType == result)
+            if (armType.IsError || RangeFits(result, armType))
             {
                 continue;
             }

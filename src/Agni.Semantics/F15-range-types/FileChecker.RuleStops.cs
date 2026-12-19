@@ -6,7 +6,7 @@ namespace Agni.Semantics;
 
 internal sealed partial class FileChecker
 {
-    private void CheckRuleStops(SyntaxNode node, RangeTypeSymbol range, List<SyntaxNode> guards, Action<SyntaxToken, string>? stopped = null)
+    private void CheckRuleStops(SyntaxNode node, RangeTypeSymbol range, List<SyntaxNode> guards, Action<SyntaxToken, string> stopped)
     {
         node = TreeReader.Unwrap(node);
         if (RuleEvaluator.WrittenValue(node) is long)
@@ -52,8 +52,7 @@ internal sealed partial class FileChecker
                     : binary.Operator.Kind is TokenKind.LessLess or TokenKind.GreaterGreater
                         ? $"{Formatter.OneLine(_tree, binary.Right)} >= 0 and {Formatter.OneLine(_tree, binary.Right)} <= 63"
                         : "value >= 0 and value <= 1";
-                if (stopped is null) ReportRuleStop(binary.Operator, range, guard);
-                else stopped(binary.Operator, guard);
+                stopped(binary.Operator, guard);
             }
         }
         else if (node.Kind == SyntaxKind.UnaryExpression)
@@ -63,8 +62,7 @@ internal sealed partial class FileChecker
             if (unary.Operator.Kind == TokenKind.Minus && _types.TryGetValue(node, out AgniType? type) && type == AgniType.IntType
                 && RuleBounds(unary.Operand, guards).Low == long.MinValue && !RuleExcludes(unary.Operand, long.MinValue, guards))
             {
-                if (stopped is null) ReportRuleStop(unary.Operator, range, "value != -9223372036854775808");
-                else stopped(unary.Operator, "value != -9223372036854775808");
+                stopped(unary.Operator, "value != -9223372036854775808");
             }
         }
         else if (node.Kind == SyntaxKind.IfExpression)
@@ -89,10 +87,49 @@ internal sealed partial class FileChecker
         }
     }
 
-    private void ReportRuleStop(SyntaxToken operation, RangeTypeSymbol range, string guard) =>
-        Report(DiagnosticCodes.RangeRuleMayStop, operation.Span,
-            $"This operation in the rule of {range.Name} could { (operation.Kind is TokenKind.LessLess or TokenKind.GreaterGreater ? "use an out-of-range shift count" : "overflow or divide by zero") } and stop the program. Add an earlier guard, as in '{guard} and ({range.RuleText})'.",
-            fixes: [new SuggestedFix("Add a guard before the rule", [new TextEdit(Location(range.Rule.Span), $"{guard} and ({range.RuleText})")], isMachineSafe: false)]);
+    private void CheckRuleStopsOnce(RangeTypeSymbol range)
+    {
+        var stops = new List<(TextSpan Span, string Reason, string? Guard)>();
+        CheckRuleStops(range.Rule, range, [], (operation, guard) =>
+            stops.Add((operation.Span, operation.Kind is TokenKind.LessLess or TokenKind.GreaterGreater ? "use an out-of-range shift count" : "overflow or divide by zero", guard)));
+        foreach (SyntaxNode node in range.Rule.DescendantNodesAndSelf())
+        {
+            string? reason = node.Kind switch
+            {
+                SyntaxKind.IndexExpression => "go past the end of a list or miss a key when indexing or slicing; use .get(i)",
+                SyntaxKind.QuantifierExpression => "take too long in a forall or exists, which a rule cannot use",
+                SyntaxKind.CallExpression when _symbols.TryGetValue(node, out Symbol? symbol) && ReferenceEquals(symbol, BuiltIns.Round)
+                    => "overflow when rounding a Float to Int",
+                SyntaxKind.CallExpression when _symbols.TryGetValue(node, out Symbol? symbol) && ReferenceEquals(symbol, BuiltIns.Unwrap)
+                    => "find no value in .unwrap(); handle the absent value instead",
+                _ => null,
+            };
+            if (reason is not null)
+            {
+                TextSpan span = node.Kind == SyntaxKind.IndexExpression && node.ChildToken(TokenKind.OpenBracket) is { } open ? open.Span : node.Span;
+                stops.Add((span, reason, null));
+            }
+        }
+
+        if (stops.Count == 0)
+        {
+            return;
+        }
+
+        stops.Sort((a, b) => a.Span.Start.CompareTo(b.Span.Start));
+        string[] guards = [.. stops.Select(s => s.Guard).OfType<string>().Distinct(StringComparer.Ordinal)];
+        string[] reasons = [.. stops.Select(s => s.Reason).Distinct(StringComparer.Ordinal)];
+        string where = stops.Count == 1 ? "This operation" : $"This rule could stop the program in {stops.Count} places. The first operation";
+        string ways = string.Join("; or ", reasons);
+        string guardText = string.Join(" and ", guards);
+        string message = guards.Length > 0
+            ? $"{where} in the rule of {range.Name} could {ways} and stop the program. Add an earlier guard, as in '{guardText} and ({range.RuleText})'."
+            : $"{where} in the rule of {range.Name} could {ways} and stop the program.";
+        IReadOnlyList<SuggestedFix>? fixes = guards.Length > 0
+            ? [new SuggestedFix("Add a guard before the rule", [new TextEdit(Location(range.Rule.Span), $"{guardText} and ({range.RuleText})")], isMachineSafe: false)]
+            : null;
+        Report(DiagnosticCodes.RangeRuleMayStop, stops[0].Span, message, fixes: fixes);
+    }
 
     private static void AddRuleGuards(SyntaxNode node, List<SyntaxNode> guards)
     {
@@ -109,10 +146,52 @@ internal sealed partial class FileChecker
         }
     }
 
-    private bool SameRuleValue(SyntaxNode a, SyntaxNode b) =>
-        TreeReader.Unwrap(a).Kind == SyntaxKind.NameExpression && TreeReader.Unwrap(b).Kind == SyntaxKind.NameExpression
-        && _symbols.TryGetValue(TreeReader.Unwrap(a), out Symbol? x) && _symbols.TryGetValue(TreeReader.Unwrap(b), out Symbol? y)
-        && ReferenceEquals(x, y);
+    private bool SameRuleValue(SyntaxNode a, SyntaxNode b)
+    {
+        a = TreeReader.Unwrap(a);
+        b = TreeReader.Unwrap(b);
+        if (RuleEvaluator.WrittenValue(a) is long x && RuleEvaluator.WrittenValue(b) is long y)
+        {
+            return x == y;
+        }
+
+        if (a.Kind != b.Kind)
+        {
+            return false;
+        }
+
+        switch (a.Kind)
+        {
+            case SyntaxKind.NameExpression:
+                return _symbols.TryGetValue(a, out Symbol? first) && _symbols.TryGetValue(b, out Symbol? second) && ReferenceEquals(first, second);
+            case SyntaxKind.BinaryExpression:
+                var left = new BinarySyntax(a);
+                var right = new BinarySyntax(b);
+                return left.Operator.Kind is TokenKind.Plus or TokenKind.Minus or TokenKind.Star
+                    && left.Operator.Kind == right.Operator.Kind
+                    && SameRuleValue(left.Left, right.Left) && SameRuleValue(left.Right, right.Right);
+            case SyntaxKind.UnaryExpression:
+                var one = new UnarySyntax(a);
+                var other = new UnarySyntax(b);
+                return one.Operator.Kind == TokenKind.Minus && other.Operator.Kind == TokenKind.Minus && SameRuleValue(one.Operand, other.Operand);
+            case SyntaxKind.CallExpression:
+                return RuleToIntTarget(a) is { } p && RuleToIntTarget(b) is { } q && SameRuleValue(p, q);
+            default:
+                return false;
+        }
+    }
+
+    private SyntaxNode? RuleToIntTarget(SyntaxNode call)
+    {
+        call = TreeReader.Unwrap(call);
+        if (call.Kind != SyntaxKind.CallExpression || !_symbols.TryGetValue(call, out Symbol? symbol) || !ReferenceEquals(symbol, BuiltIns.ToInt))
+        {
+            return null;
+        }
+
+        var syntax = new CallSyntax(call);
+        return syntax.Callee.Kind == SyntaxKind.FieldAccessExpression && !syntax.Arguments.Any() ? new FieldAccessSyntax(syntax.Callee).Target : null;
+    }
 
     private bool RuleExcludes(SyntaxNode node, long number, List<SyntaxNode> guards) =>
         guards.Any(g => g.Kind == SyntaxKind.BinaryExpression && new BinarySyntax(g) is var b
@@ -122,13 +201,13 @@ internal sealed partial class FileChecker
 
     private (BigInteger Low, BigInteger High) RuleBounds(SyntaxNode node, List<SyntaxNode> guards)
     {
+        node = TreeReader.Unwrap(node);
         if (RuleEvaluator.WrittenValue(node) is long written)
         {
             return (written, written);
         }
 
-        BigInteger low = long.MinValue;
-        BigInteger high = long.MaxValue;
+        var (low, high) = RuleShapeBounds(node, guards);
         foreach (SyntaxNode guard in guards)
         {
             if (guard.Kind != SyntaxKind.BinaryExpression)
@@ -153,5 +232,51 @@ internal sealed partial class FileChecker
         }
 
         return (low, high);
+    }
+
+    private (BigInteger Low, BigInteger High) RuleShapeBounds(SyntaxNode node, List<SyntaxNode> guards)
+    {
+        BigInteger min = long.MinValue;
+        BigInteger max = long.MaxValue;
+        if (_types.TryGetValue(node, out AgniType? type) && type == AgniType.Byte)
+        {
+            min = 0;
+            max = 255;
+        }
+        else if (type != AgniType.IntType)
+        {
+            return (min, max);
+        }
+
+        BigInteger low = min;
+        BigInteger high = max;
+        if (node.Kind == SyntaxKind.BinaryExpression && new BinarySyntax(node) is var binary
+            && binary.Operator.Kind is TokenKind.Plus or TokenKind.Minus or TokenKind.Star)
+        {
+            var a = RuleBounds(binary.Left, guards);
+            var b = RuleBounds(binary.Right, guards);
+            BigInteger[] ends = binary.Operator.Kind switch
+            {
+                TokenKind.Plus => [a.Low + b.Low, a.High + b.High],
+                TokenKind.Minus => [a.Low - b.High, a.High - b.Low],
+                _ => [a.Low * b.Low, a.Low * b.High, a.High * b.Low, a.High * b.High],
+            };
+            low = ends.Min();
+            high = ends.Max();
+        }
+        else if (node.Kind == SyntaxKind.UnaryExpression && new UnarySyntax(node) is var unary && unary.Operator.Kind == TokenKind.Minus)
+        {
+            var a = RuleBounds(unary.Operand, guards);
+            low = -a.High;
+            high = -a.Low;
+        }
+        else if (RuleToIntTarget(node) is { } target)
+        {
+            var a = RuleBounds(target, guards);
+            low = BigInteger.Max(a.Low, 0);
+            high = BigInteger.Min(a.High, 255);
+        }
+
+        return low < min || high > max || low > high ? (min, max) : (low, high);
     }
 }
