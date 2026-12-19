@@ -315,6 +315,13 @@ public static class DiagnosticCodes
         + "purpose. It never names a value, so it cannot be a 'var' variable or a loop value, and it cannot be "
         + "read.");
 
+    public static readonly DiagnosticCodeInfo NoValueToUse = new(
+        "AGNI2022",
+        "No value to use",
+        "A function that has no '-> Type', such as 'print', gives nothing back, so there is no result to store, "
+        + "pass on, compare or insert into a text. 'let x = print(\"a\")' is therefore an error. Call such a "
+        + "function on a line of its own, as in 'print(\"a\")'.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -366,6 +373,7 @@ public static class DiagnosticCodes
         TestNameNotFixed,
         TestNameUsedTwice,
         UnderscoreNotAName,
+        NoValueToUse,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

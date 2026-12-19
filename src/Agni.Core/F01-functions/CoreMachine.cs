@@ -6,9 +6,6 @@ namespace Agni.Core;
 
 internal sealed class CoreMachine
 {
-    private const double SmallestInt = -9_223_372_036_854_775_808.0;
-    private const double PastLargestInt = 9_223_372_036_854_775_808.0;
-
     private readonly CoreProgram _program;
     private readonly TextWriter _output;
     private readonly CoreRunLimits _limits;
@@ -31,7 +28,7 @@ internal sealed class CoreMachine
         try
         {
             object? value = Invoke(function, arguments);
-            int exitCode = isMain && value is long code ? unchecked((int)code) : 0;
+            int exitCode = isMain && value is long code ? ExitCode(function, code) : 0;
             return new CoreRunResult(CoreRunOutcome.Finished, exitCode, null, value, _steps);
         }
         catch (StopSignal stop)
@@ -43,6 +40,11 @@ internal sealed class CoreMachine
             return new CoreRunResult(limit.Outcome, null, limit.Message, null, _steps);
         }
     }
+
+    private int ExitCode(CoreFunction main, long code) =>
+        CheckedProgram.IsExitCode(code)
+            ? (int)code
+            : throw Stop(StopKind.ExitCodeOutOfRange, main.NameSpan, CheckedProgram.ExitCodeDetails(code, main.Name));
 
     private object? Invoke(CoreFunction function, object?[] arguments)
     {
@@ -113,7 +115,7 @@ internal sealed class CoreMachine
             case CoreCheck check:
                 if (!(bool)Evaluate(check.Condition, frame)!)
                 {
-                    throw Stop("assert failed", check.Span, check.Description);
+                    throw Stop(StopKind.AssertFailed, check.Span, check.Description);
                 }
 
                 return Flow.Normal;
@@ -209,7 +211,7 @@ internal sealed class CoreMachine
             case CoreOperation.NegateInt:
                 long value = (long)a[0]!;
                 return value == long.MinValue
-                    ? throw Stop(StopKind.Overflow, at, "-(" + CoreText.OfInt(value) + ")")
+                    ? throw Stop(StopKind.Overflow, at, "-(" + AgniText.OfInt(value) + ")")
                     : -value;
             case CoreOperation.BitAnd:
                 return (long)a[0]! & (long)a[1]!;
@@ -220,9 +222,9 @@ internal sealed class CoreMachine
             case CoreOperation.BitNot:
                 return ~(long)a[0]!;
             case CoreOperation.ShiftLeft:
-                return (long)a[0]! << (int)((long)a[1]! & 63);
+                return Shift((long)a[0]!, "<<", (long)a[1]!, at);
             case CoreOperation.ShiftRight:
-                return (long)a[0]! >> (int)((long)a[1]! & 63);
+                return Shift((long)a[0]!, ">>", (long)a[1]!, at);
             case CoreOperation.AddFloat:
                 return (double)a[0]! + (double)a[1]!;
             case CoreOperation.SubtractFloat:
@@ -303,15 +305,19 @@ internal sealed class CoreMachine
         return op == "/" ? left / right : left % right;
     }
 
-    private long RoundToInt(double value, TextSpan at)
+    private long RoundToInt(double value, TextSpan at) =>
+        CheckedProgram.TryRound(value, out long rounded)
+            ? rounded
+            : throw Stop(StopKind.DecimalDoesNotFit, at, CheckedProgram.RoundDetails(value));
+
+    private long Shift(long value, string op, long count, TextSpan at)
     {
-        double rounded = Math.Round(value, MidpointRounding.AwayFromZero);
-        if (double.IsNaN(rounded) || rounded < SmallestInt || rounded >= PastLargestInt)
+        if (!CheckedProgram.IsShiftCount(count))
         {
-            throw Stop("decimal does not fit in a whole number", at, "(" + CoreText.OfFloat(value) + ").round()");
+            throw Stop(StopKind.ShiftOutOfRange, at, CheckedProgram.ShiftDetails(value, op, count));
         }
 
-        return (long)rounded;
+        return op == "<<" ? value << (int)count : value >> (int)count;
     }
 
     private static bool AreEqual(object left, object right) => (left, right) switch
@@ -348,17 +354,13 @@ internal sealed class CoreMachine
     }
 
     private static string Expression(long left, string op, long right) =>
-        CoreText.OfInt(left) + " " + op + " " + CoreText.OfInt(right);
+        AgniText.OfInt(left) + " " + op + " " + AgniText.OfInt(right);
 
     private StopSignal Overflow(long left, string op, long right, TextSpan at) =>
         Stop(StopKind.Overflow, at, Expression(left, op, right));
 
     private StopSignal Stop(StopKind kind, TextSpan at, string details) =>
         new(ProgramStop.Format(kind, _program.Locate(at), details));
-
-    private StopSignal Stop(string phrase, TextSpan at, string details) =>
-        new(ProgramStop.Prefix + phrase + " in " + details + " at "
-            + _program.Locate(at).ToString() + "\n");
 
     private enum FlowKind
     {

@@ -50,14 +50,14 @@ public sealed class ClassWriter
             if (!IsValueKind(parameter.Type))
             {
                 throw new ArgumentException("The parameter " + parameter.Name + " has the type " + parameter.Type.Key
-                    + "; parameters may only be Int, Bool, Float or Text.", nameof(parameters));
+                    + "; parameters may only be Int, Bool, Float, Text or Byte.", nameof(parameters));
             }
         }
 
         bool returnAllowed = isRuntimeAsync ? IsTask(returnType) : returnType.IsVoid || IsValueKind(returnType) || returnType.Equals(ClrType.ExitCode);
         if (!returnAllowed)
         {
-            string allowed = isRuntimeAsync ? "Task or Task of Int, Bool, Float or Text" : "nothing, Int, Bool, Float, Text or a 32-bit exit code";
+            string allowed = isRuntimeAsync ? "Task or Task of Int, Bool, Float, Text or Byte" : "nothing, Int, Bool, Float, Text, Byte or a 32-bit exit code";
             throw new ArgumentException("The method " + name + " returns " + returnType.Key + "; it may only return " + allowed + ".", nameof(returnType));
         }
 
@@ -67,7 +67,8 @@ public sealed class ClassWriter
     }
 
     private static bool IsValueKind(ClrType type) =>
-        type.Equals(ClrType.AgniInt) || type.Equals(ClrType.AgniBool) || type.Equals(ClrType.AgniFloat) || type.Equals(ClrType.AgniText);
+        type.Equals(ClrType.AgniInt) || type.Equals(ClrType.AgniBool) || type.Equals(ClrType.AgniFloat) || type.Equals(ClrType.AgniText)
+        || type.Equals(ClrType.AgniByte);
 
     private static bool IsTask(ClrType type) =>
         (type.Kind == ClrTypeKind.Named && type.Key == "System.Threading.Tasks.Task")

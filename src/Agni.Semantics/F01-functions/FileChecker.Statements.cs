@@ -272,7 +272,9 @@ internal sealed partial class FileChecker
             ? ResolveType(typeReference)
             : null;
         SyntaxNode? value = TreeReader.FirstExpression(statement);
-        AgniType valueType = value is null ? AgniType.Error : CheckValue(value);
+        bool ignored = kind == SymbolKind.LetValue && (nameToken is null || nameToken.IsMissing)
+            && TreeReader.FirstTokenOf(statement, TokenKind.Underscore) is not null;
+        AgniType valueType = value is null ? AgniType.Error : ignored ? CheckValueOrNothing(value) : CheckValue(value);
         if (declared is not null && value is not null)
         {
             ExpectType(declared, valueType, value, $"'{(nameToken is null ? "this value" : TextOf(nameToken))}' is declared as {declared}");
@@ -414,7 +416,7 @@ internal sealed partial class FileChecker
             return;
         }
 
-        AgniType actual = CheckValue(value);
+        AgniType actual = expected.Kind == TypeKind.Nothing ? CheckValueOrNothing(value) : CheckValue(value);
         if (expected.Kind == TypeKind.Nothing)
         {
             if (actual.Kind is not (TypeKind.Nothing or TypeKind.Error))

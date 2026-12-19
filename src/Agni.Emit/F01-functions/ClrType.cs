@@ -75,6 +75,8 @@ public sealed class ClrType : IEquatable<ClrType>
 
     public static ClrType AgniText { get; } = FromPrimitive(PrimitiveTypeCode.String);
 
+    public static ClrType AgniByte { get; } = FromPrimitive(PrimitiveTypeCode.Byte);
+
     public static ClrType ExitCode { get; } = FromPrimitive(PrimitiveTypeCode.Int32);
 
     public static ClrType AnyObject { get; } = FromPrimitive(PrimitiveTypeCode.Object);

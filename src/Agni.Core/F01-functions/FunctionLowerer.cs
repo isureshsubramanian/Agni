@@ -124,13 +124,5 @@ internal sealed partial class FunctionLowerer
     private static NotSupportedException Unexpected(SyntaxNode node, string problem) =>
         new($"The core form cannot be made: the {node.Kind} at {node.Span} {problem}.");
 
-    private static CoreSet Set(CoreLocal local, CoreExpression value, TextSpan span)
-    {
-        if (value.Type == CoreType.Nothing)
-        {
-            throw new NotSupportedException($"A value of type Nothing cannot be stored in '{local.Name}' (at {span}).");
-        }
-
-        return new CoreSet(local, value, span);
-    }
+    private static CoreSet Set(CoreLocal local, CoreExpression value, TextSpan span) => new(local, value, span);
 }

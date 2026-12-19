@@ -18,6 +18,10 @@ public static class ProgramStop
             StopKind.DivisionByZero => "division by zero",
             StopKind.IndexOutOfRange => "list index out of range",
             StopKind.AbsentValue => "unwrapped an absent value",
+            StopKind.DecimalDoesNotFit => "decimal does not fit in a whole number",
+            StopKind.AssertFailed => "assert failed",
+            StopKind.ShiftOutOfRange => "shift count out of range",
+            StopKind.ExitCodeOutOfRange => "exit code out of range",
             _ => "unknown failure",
         };
         string middle = string.IsNullOrEmpty(details) ? string.Empty : " in " + details;

@@ -9,4 +9,12 @@ public enum StopKind
     IndexOutOfRange = 2,
 
     AbsentValue = 3,
+
+    DecimalDoesNotFit = 4,
+
+    AssertFailed = 5,
+
+    ShiftOutOfRange = 6,
+
+    ExitCodeOutOfRange = 7,
 }

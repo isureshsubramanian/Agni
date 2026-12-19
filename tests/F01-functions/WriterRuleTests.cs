@@ -44,7 +44,7 @@ internal static class WriterRuleTests
         }
         catch (ArgumentException refused)
         {
-            Check.Contains("parameters may only be Int, Bool, Float or Text", refused.Message);
+            Check.Contains("parameters may only be Int, Bool, Float, Text or Byte", refused.Message);
         }
     }
 

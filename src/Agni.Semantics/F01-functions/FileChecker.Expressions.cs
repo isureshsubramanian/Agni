@@ -5,8 +5,27 @@ namespace Agni.Semantics;
 
 internal sealed partial class FileChecker
 {
-    private AgniType CheckValue(SyntaxNode expression) =>
+    private AgniType CheckValue(SyntaxNode expression) => RequireValue(expression, CheckValueOrNothing(expression));
+
+    private AgniType CheckValueOrNothing(SyntaxNode expression) =>
         expression.Kind == SyntaxKind.IfExpression ? Record(expression, CheckIfValue(expression)) : CheckExpression(expression);
+
+    private AgniType RequireValue(SyntaxNode expression, AgniType type)
+    {
+        if (type.Kind != TypeKind.Nothing)
+        {
+            return type;
+        }
+
+        SyntaxNode inner = TreeReader.Unwrap(expression);
+        string message = inner.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(inner, out Symbol? called)
+            ? $"'{called.Name}' gives nothing back, so there is no result to use here. Call it on a line of its own."
+            : inner.Kind == SyntaxKind.IfExpression
+                ? "This 'if' gives no value, because its blocks do not end with a value. Use it as a statement, or end every block with a value."
+                : "This gives no value (Nothing), so there is nothing to use here.";
+        Report(DiagnosticCodes.NoValueToUse, inner.Span, message);
+        return AgniType.Error;
+    }
 
     private AgniType Record(SyntaxNode expression, AgniType type)
     {
@@ -28,7 +47,7 @@ internal sealed partial class FileChecker
             case SyntaxKind.NameExpression:
                 return CheckName(expression);
             case SyntaxKind.ParenthesizedExpression:
-                return TreeReader.FirstExpression(expression) is { } inner ? CheckValue(inner) : AgniType.Error;
+                return TreeReader.FirstExpression(expression) is { } inner ? CheckValueOrNothing(inner) : AgniType.Error;
             case SyntaxKind.BinaryExpression:
                 return CheckBinary(expression);
             case SyntaxKind.UnaryExpression:

@@ -1,4 +1,3 @@
-using System.Reflection.Metadata;
 using Agni.Core;
 
 namespace Agni.Emit;
@@ -24,14 +23,6 @@ public static class CodeGenerator
         else if (main.Parameters.Count != 0 || main.ReturnType.Kind is not (CoreTypeKind.Nothing or CoreTypeKind.IntType))
         {
             problems.Add("'main' must be written 'fn main()' or 'fn main() -> Int' (D-130).");
-        }
-
-        foreach (CoreFunction function in program.Functions)
-        {
-            if (function.Parameters.Any(static p => p.Type.Kind == CoreTypeKind.Byte) || function.ReturnType.Kind == CoreTypeKind.Byte)
-            {
-                problems.Add("The function '" + function.Name + "' takes or gives back a Byte; the program writer cannot write Byte parameters or results yet.");
-            }
         }
 
         return problems;
@@ -63,8 +54,7 @@ public static class CodeGenerator
             methods.Add(function.Name, type.DefineMethod(function.Name, ClrTypeOf(function.ReturnType), parameters));
         }
 
-        var support = new CodeGenSupport(writer, library.Value);
-        var context = new CodeGenContext(program, document, library.Value, support, methods);
+        var context = new CodeGenContext(program, document, library.Value, methods);
         foreach (CoreFunction function in program.Functions)
         {
             new CodeGenBody(context, function, methods[function.Name]).Write();
@@ -74,8 +64,14 @@ public static class CodeGenerator
         if (main.ReturnType.Kind == CoreTypeKind.IntType)
         {
             MethodWriter entry = type.DefineMethod("Main", ClrType.ExitCode, []);
+            Agni.Runtime.SourceLocation at = program.Locate(main.NameSpan);
             entry.Call(methods[main.Name]);
-            entry.Emit(ILOpCode.Conv_i4);
+            entry.LoadText(main.Name);
+            entry.LoadText(at.File);
+            entry.LoadInt32(at.Line);
+            entry.LoadInt32(at.Column);
+            entry.NewObject(library.Value.NewSourceLocation);
+            entry.Call(library.Value.ExitCode);
             entry.Return();
             writer.SetEntryPoint(entry);
         }
@@ -93,7 +89,7 @@ public static class CodeGenerator
         CoreTypeKind.FloatType => ClrType.AgniFloat,
         CoreTypeKind.Bool => ClrType.AgniBool,
         CoreTypeKind.Text => ClrType.AgniText,
-        CoreTypeKind.Byte => ClrType.FromPrimitive(PrimitiveTypeCode.Byte),
+        CoreTypeKind.Byte => ClrType.AgniByte,
         _ => ClrType.Void,
     };
 }
@@ -102,5 +98,4 @@ internal sealed record CodeGenContext(
     CoreProgram Program,
     SourceDocument Document,
     CodeGenLibrary Library,
-    CodeGenSupport Support,
     IReadOnlyDictionary<string, MethodWriter> Methods);

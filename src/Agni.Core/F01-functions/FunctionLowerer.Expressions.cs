@@ -201,13 +201,7 @@ internal sealed partial class FunctionLowerer
         var parts = new List<Lowered>();
         foreach (ArgumentSyntax argument in syntax.Arguments)
         {
-            Lowered part = LowerPart(argument.Value);
-            if (part.Value.Type == CoreType.Nothing)
-            {
-                throw Unexpected(argument.Node, "passes a value of type Nothing");
-            }
-
-            parts.Add(part);
+            parts.Add(LowerPart(argument.Value));
         }
 
         List<CoreExpression> arguments = Combine(parts, into);

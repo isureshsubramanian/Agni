@@ -178,12 +178,9 @@ internal sealed class CodeGenBody
     private void WriteCheck(CoreCheck check)
     {
         MarkLine(check.Span);
-        CodeLabel holds = _method.DefineLabel();
         WriteExpression(check.Condition);
-        _method.Branch(ILOpCode.Brtrue, holds);
-        _method.LoadText(CodeGenSupport.StopPrefix + "assert failed in " + check.Description + " at " + Locate(check.Span) + "\n");
-        _method.Call(_context.Support.Stop);
-        Place(holds);
+        _method.LoadText(check.Description);
+        CallChecked(_context.Library.Assert, check.Span);
     }
 
     private void Place(CodeLabel label)
@@ -322,11 +319,10 @@ internal sealed class CodeGenBody
                 _method.Emit(ILOpCode.Not);
                 break;
             case CoreOperation.ShiftLeft:
+                CallChecked(library.ShiftLeft, primitive.Span);
+                break;
             case CoreOperation.ShiftRight:
-                _method.LoadInt(63);
-                _method.Emit(ILOpCode.And);
-                _method.Emit(ILOpCode.Conv_i4);
-                _method.Emit(primitive.Operation == CoreOperation.ShiftLeft ? ILOpCode.Shl : ILOpCode.Shr);
+                CallChecked(library.ShiftRight, primitive.Span);
                 break;
             case CoreOperation.AddFloat:
                 _method.Emit(ILOpCode.Add);
@@ -377,8 +373,7 @@ internal sealed class CodeGenBody
                 _method.Emit(ILOpCode.Conv_i8);
                 break;
             case CoreOperation.RoundToInt:
-                _method.LoadText(Locate(primitive.Span).ToString());
-                _method.Call(_context.Support.RoundFloat);
+                CallChecked(library.Round, primitive.Span);
                 break;
             case CoreOperation.TextOf:
                 WriteTextOf(operand);
@@ -403,17 +398,16 @@ internal sealed class CodeGenBody
         switch (operand)
         {
             case CoreTypeKind.IntType:
-                _method.Call(_context.Support.IntText);
+                _method.Call(_context.Library.IntText);
                 break;
             case CoreTypeKind.Byte:
-                _method.Emit(ILOpCode.Conv_i8);
-                _method.Call(_context.Support.IntText);
+                _method.Call(_context.Library.ByteText);
                 break;
             case CoreTypeKind.FloatType:
-                _method.Call(_context.Support.FloatText);
+                _method.Call(_context.Library.FloatText);
                 break;
             case CoreTypeKind.Bool:
-                _method.Call(_context.Support.BoolText);
+                _method.Call(_context.Library.BoolText);
                 break;
             default:
                 break;
