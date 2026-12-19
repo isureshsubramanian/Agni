@@ -6,17 +6,36 @@ using Agni.Prover;
 
 namespace Agni.Obligations;
 
-public sealed record ObligationResult(Obligation Obligation, bool Proved, string Reason, string? Certificate);
+public sealed record ObligationResult(Obligation Obligation, bool Proved, string Reason, string? Certificate)
+{
+    public Candidate? Candidate { get; init; }
 
-public sealed record PromiseVerdict(string Function, CorePromise Promise, bool Proved, string Reason);
+    public string? CandidateProblem { get; init; }
 
-public sealed record OverflowVerdict(string Function, CorePrimitive Operation, bool Proved, string Reason);
+    public Counterexample? Counterexample { get; init; }
+}
+
+public sealed record PromiseVerdict(string Function, CorePromise Promise, bool Proved, string Reason)
+{
+    public Counterexample? Counterexample { get; init; }
+
+    public bool IsBroken => Counterexample is not null;
+}
+
+public sealed record OverflowVerdict(string Function, CorePrimitive Operation, bool Proved, string Reason)
+{
+    public Counterexample? Counterexample { get; init; }
+
+    public bool IsBroken => Counterexample is not null;
+}
 
 public sealed record VerificationReport(
     IReadOnlyList<PromiseVerdict> Promises,
     IReadOnlyList<OverflowVerdict> Overflows,
     IReadOnlyList<ObligationResult> Results)
 {
+    public IReadOnlyList<FunctionSummary> Functions { get; init; } = [];
+
     public IReadOnlySet<CoreExpression> ProvedSafe
     {
         get
@@ -76,7 +95,16 @@ public static class Verifier
             results.Add(known with { Obligation = obligation });
         }
 
-        return new VerificationReport(Promises(program, set, results), Overflows(results), results);
+        return new VerificationReport(Promises(program, set.Functions, results), Overflows(results), results) { Functions = set.Functions };
+    }
+
+    public static VerificationReport Rebuild(CoreProgram program, VerificationReport report, IReadOnlyList<ObligationResult> results)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(report);
+        ArgumentNullException.ThrowIfNull(results);
+        List<ObligationResult> all = [.. results];
+        return new VerificationReport(Promises(program, report.Functions, all), Overflows(all), all) { Functions = report.Functions };
     }
 
     public static ObligationResult Prove(Obligation obligation, int stepBudget) => Attempt(obligation, stepBudget).Result;
@@ -87,7 +115,13 @@ public static class Verifier
         ProofAttempt attempt = AutoProver.Prove(obligation.Goal, obligation.Assumptions, stepBudget, AutoProver.DefaultWorkBudget);
         if (!attempt.Found)
         {
-            return (new ObligationResult(obligation, false, obligation.Limitation ?? attempt.Reason, null), attempt.Work);
+            var open = new ObligationResult(obligation, false, obligation.Limitation ?? attempt.Reason, null);
+            if (attempt.Open.Count > 0 && obligation.Inputs.Count > 0)
+            {
+                open = Candidates.Pick(open, attempt.Open);
+            }
+
+            return (open, attempt.Work);
         }
 
         return (Judge(obligation, attempt.Certificate!, stepBudget), attempt.Work);
@@ -111,12 +145,12 @@ public static class Verifier
                 certificate);
     }
 
-    private static List<PromiseVerdict> Promises(CoreProgram program, ObligationSet set, List<ObligationResult> results)
+    private static List<PromiseVerdict> Promises(CoreProgram program, IReadOnlyList<FunctionSummary> functions, List<ObligationResult> results)
     {
         var verdicts = new List<PromiseVerdict>();
-        var summaries = set.Functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
+        var summaries = functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
         var facts = new ProgramFacts(program);
-        var crowded = set.Functions.Where(static f => f.TooComplex is not null).Select(static f => f.Name).ToList();
+        var crowded = functions.Where(static f => f.TooComplex is not null).Select(static f => f.Name).ToList();
         foreach (CoreFunction function in program.Functions)
         {
             if (!summaries.TryGetValue(function.Name, out FunctionSummary? summary))
@@ -150,6 +184,14 @@ public static class Verifier
             return new PromiseVerdict(function.Name, promise, false, Limits.NoReturn);
         }
 
+        if (mine.FirstOrDefault(static r => r.Counterexample is not null) is { } broken)
+        {
+            return new PromiseVerdict(function.Name, promise, false, "at the return on " + Where(program, broken.Obligation.Span) + " it fails when run with " + broken.Counterexample!.Shown)
+            {
+                Counterexample = broken.Counterexample,
+            };
+        }
+
         if (mine.FirstOrDefault(static r => !r.Proved) is { } failed)
         {
             return new PromiseVerdict(function.Name, promise, false, "at the return on " + Where(program, failed.Obligation.Span) + ": " + failed.Reason);
@@ -174,6 +216,14 @@ public static class Verifier
             return new PromiseVerdict(function.Name, promise, false, Limits.NoCaller);
         }
 
+        if (calls.FirstOrDefault(static r => r.Counterexample is not null) is { } broken)
+        {
+            return new PromiseVerdict(function.Name, promise, false, "the call on " + Where(program, broken.Obligation.Span) + " in " + broken.Obligation.Function + " fails when run with " + broken.Counterexample!.Shown)
+            {
+                Counterexample = broken.Counterexample,
+            };
+        }
+
         return calls.FirstOrDefault(static r => !r.Proved) is { } failed
             ? new PromiseVerdict(function.Name, promise, false, "the call on " + Where(program, failed.Obligation.Span) + " in " + failed.Obligation.Function + ": " + failed.Reason)
             : new PromiseVerdict(function.Name, promise, true, ProvedReason);
@@ -193,16 +243,21 @@ public static class Verifier
             if (!index.TryGetValue(operation, out int at))
             {
                 index.Add(operation, verdicts.Count);
-                verdicts.Add(new OverflowVerdict(result.Obligation.Function, operation, result.Proved, result.Reason));
+                verdicts.Add(Overflow(result));
             }
-            else if (verdicts[at].Proved && !result.Proved)
+            else if (!verdicts[at].IsBroken && (result.Counterexample is not null || (verdicts[at].Proved && !result.Proved)))
             {
-                verdicts[at] = verdicts[at] with { Proved = false, Reason = result.Reason };
+                verdicts[at] = Overflow(result);
             }
         }
 
         return verdicts;
     }
+
+    private static OverflowVerdict Overflow(ObligationResult result) =>
+        result.Counterexample is { } broken
+            ? new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, false, "it overflows when run with " + broken.Shown) { Counterexample = broken }
+            : new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, result.Proved, result.Reason);
 
     public static string Where(CoreProgram program, TextSpan span)
     {

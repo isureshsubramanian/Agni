@@ -19,7 +19,12 @@ public sealed record Obligation(
     TextSpan Span,
     Formula Goal,
     IReadOnlyList<Formula> Assumptions,
-    string? Limitation);
+    string? Limitation)
+{
+    public IReadOnlyList<ParameterInput> Inputs { get; init; } = [];
+
+    public CoreCheck? Check { get; init; }
+}
 
 public sealed record FunctionSummary(string Name, string? MayNotFinish, string? TooComplex);
 

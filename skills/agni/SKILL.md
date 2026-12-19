@@ -733,6 +733,7 @@ same program gives the same bytes on Windows, macOS and Linux.
 | `agni test file.agni part` | runs the tests whose name contains `part` (capital letters count) |
 | `agni test file.agni --time-limit 30s` | changes the time limit for the whole run (`30s`, `5m`, `1h`; 1 second to 24 hours; default 10 minutes) |
 | `agni test file.agni --generated` | makes up inputs for every function with an `ensures` line and hunts for a broken promise (see below) |
+| `agni verify file.agni` | tries to prove every promise, and that no whole-number arithmetic overflows: each is `Proved`, `Broken` (with the inputs that break it) or `not sure` (with the reason) |
 | `agni fmt file.agni` | rewrites the file in the standard layout |
 | `agni fmt --check file.agni` | changes nothing; fails when the file is not in the standard layout |
 | `agni build file.agni` | writes the program into a `bin` folder next to the file |
@@ -758,6 +759,13 @@ same program gives the same bytes on Windows, macOS and Linux.
   so `agni test` repeats it until the function is fixed. Any stop counts, overflow included, so
   bound the inputs with `requires` (`requires x >= 0 and x <= 1000`). Generic functions, `async fn`s
   and functions that call .NET are `NOT TESTED`, with the reason. Exit code 1 when one is broken.
+- `agni verify file.agni`: `Broken` is shown only after Agni ran the function with the inputs it
+  found and saw the same stop, for example `Broken    square  '*' at line 5, column 21 cannot overflow`,
+  then `it overflows when run with quantity = 3037000500` and the stop message. Fix the code or
+  tighten a `requires`; do not weaken the promise to make it pass. A `not sure` line may say that
+  candidate inputs were run and did not fail. Unproved and broken promises are still checked every
+  time the program runs, so `agni verify` exits with 0; `agni check` counts them on its
+  `Promises:` line and the contract sheet shows the breaking inputs under the promise.
 - Add `--json` to any command for one machine-readable answer. Its `"status"` tells what happened:
   - `check`: `checked` or `errors`
   - `run`: `ran` (the program's printed lines are in `"output"` and `"error"`), or `not-built`
@@ -767,6 +775,7 @@ same program gives the same bytes on Windows, macOS and Linux.
     `needs-formatting` or `not-formatted`
   - `contracts`: `listed` (the sheet, written over several lines), or `errors`; with `--examples`:
     `examples`, `flagged` (an answer was no, or an approved example fails) or `errors`
+  - `verify`: `verified` (each promise with `"verdict"` and, when Broken, a `"counterexample"` with the inputs and the stop), or `errors`
   - a command that is not built yet: `not-available`
   - any command, when `agni` itself has a bug: `internal-error` (exit code `70`)
 - Every mistake has a code such as `AGNI2005`, a position (`file.agni:6:5`), a plain message and

@@ -7,6 +7,8 @@ public sealed record ProofAttempt(string? Certificate, string Reason, int Steps)
 {
     public long Work { get; init; }
 
+    public IReadOnlyList<IReadOnlyList<Formula>> Open { get; init; } = [];
+
     public bool Found => Certificate is not null;
 }
 
@@ -55,9 +57,10 @@ public static class AutoProver
                 start.Add((writer.Add("div", dividend.Text + " " + divisor.ToString(CultureInfo.InvariantCulture), fact), fact));
             }
 
-            int? contradiction = new Refuter(writer).Refute(new Branch(), start);
+            var refuter = new Refuter(writer);
+            int? contradiction = refuter.Refute(new Branch(), start);
             return contradiction is null
-                ? new ProofAttempt(null, "the prover found a case it could not rule out", writer.Steps) { Work = writer.Work }
+                ? new ProofAttempt(null, "the prover found a case it could not rule out", writer.Steps) { Work = writer.Work, Open = refuter.Open }
                 : new ProofAttempt(writer.Text(), "proved", writer.Steps) { Work = writer.Work };
         }
         catch (OutOfBudget budget)
@@ -166,6 +169,14 @@ internal sealed class Refuter
     {
         this.writer = writer;
     }
+
+    public const int MostOpenCases = 8;
+
+    private readonly List<IReadOnlyList<Formula>> open = [];
+
+    private bool spent;
+
+    public IReadOnlyList<IReadOnlyList<Formula>> Open => open;
 
     public int? Refute(Branch branch, IEnumerable<(int Step, Formula Fact)> start)
     {
@@ -309,6 +320,11 @@ internal sealed class Refuter
 
         if (branch.Choices.Count == 0)
         {
+            if (open.Count < MostOpenCases)
+            {
+                open.Add([.. branch.Literals.Select(static l => l.Fact)]);
+            }
+
             return false;
         }
 
@@ -318,6 +334,7 @@ internal sealed class Refuter
         int? inside = Refute(branch.Copy(), [(assumed, or.A)]);
         if (inside is not int contradiction)
         {
+            Explore(branch, or.B);
             return false;
         }
 
@@ -326,6 +343,24 @@ internal sealed class Refuter
         queue.Enqueue((close, denied));
         Push(queue, "or-elim", orStep, close, or.B);
         return true;
+    }
+
+    private void Explore(Branch branch, Formula other)
+    {
+        if (spent || open.Count == 0 || open.Count >= MostOpenCases)
+        {
+            return;
+        }
+
+        try
+        {
+            int assumed = writer.Add("assume", string.Empty, other);
+            Refute(branch.Copy(), [(assumed, other)]);
+        }
+        catch (OutOfBudget)
+        {
+            spent = true;
+        }
     }
 
     private void Push(Queue<(int Step, Formula Fact)> queue, string rule, int from, Formula result) =>

@@ -42,6 +42,8 @@ public static class Verdicts
 public sealed record SheetPromise(string Kind, string Text, Verdict Verdict, string Reading, TextSpan Span)
 {
     public bool AcceptedLower { get; init; }
+
+    public string? Broken { get; init; }
 }
 
 public sealed record SheetFunction(

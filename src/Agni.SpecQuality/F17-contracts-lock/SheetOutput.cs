@@ -26,6 +26,10 @@ public static class SheetOutput
             foreach (SheetPromise promise in function.Promises)
             {
                 text.Append("       ").Append(promise.Text).Append('\n');
+                if (promise.Broken is { } broken)
+                {
+                    text.Append("         Broken: fails when run as ").Append(broken).Append('\n');
+                }
             }
 
             text.Append("   Reading. ").Append(function.Reading).Append('\n');
@@ -78,6 +82,11 @@ public static class SheetOutput
                 if (promise.AcceptedLower)
                 {
                     writer.WriteBoolean("acceptedLower", true);
+                }
+
+                if (promise.Broken is { } broken)
+                {
+                    writer.WriteString("broken", broken);
                 }
 
                 writer.WriteEndObject();

@@ -29,7 +29,7 @@ public static class ObligationGenerator
             var walker = new Walker(program, facts, function);
             if (walker.Walk())
             {
-                obligations.AddRange(walker.Found);
+                obligations.AddRange(walker.Found.Select(o => o with { Inputs = walker.Inputs }));
                 functions.Add(new FunctionSummary(function.Name, mayNotFinish, null));
             }
             else
@@ -100,6 +100,8 @@ internal sealed partial class Walker
 
     public List<Obligation> Found { get; } = [];
 
+    public IReadOnlyList<ParameterInput> Inputs { get; private set; } = [];
+
     public bool Walk()
     {
         try
@@ -112,6 +114,8 @@ internal sealed partial class Walker
                 path.Locals = path.Locals.SetItem(parameter.Index, value);
                 arguments.Add(value);
             }
+
+            Inputs = [.. function.Parameters.Select((p, i) => new ParameterInput(p, InputShapes.Of(arguments[i], p.Type)))];
 
             foreach (CorePromise promise in function.Promises.Where(static p => p.Kind == CorePromiseKind.Requires))
             {
@@ -266,7 +270,10 @@ internal sealed partial class Walker
                 check.Span,
                 condition,
                 path.Facts,
-                limit));
+                limit)
+            {
+                Check = check,
+            });
         }
 
         path.Assume(condition);

@@ -4,6 +4,7 @@ using System.Text.Json;
 using Agni.Core;
 using Agni.Diagnostics;
 using Agni.Emit;
+using Agni.Fallbacks;
 using Agni.Lock;
 using Agni.Obligations;
 using Agni.Semantics;
@@ -167,9 +168,34 @@ internal static class ContractsCommand
         }
 
         CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
-        VerificationReport report = await DeepWork.RunAsync(() => Verifier.Verify(program, cancellationToken), cancellationToken).ConfigureAwait(false);
+        VerificationReport report = await Counterexamples.VerifyAsync(program, cancellationToken).ConfigureAwait(false);
         ContractSheet sheet = await DeepWork.RunAsync(() => SheetBuilder.Build(tree, VerifyCommand.VerdictOf(report)), cancellationToken).ConfigureAwait(false);
-        return (checkedFile, sheet);
+        return (checkedFile, WithBroken(sheet, report));
+    }
+
+    private static ContractSheet WithBroken(ContractSheet sheet, VerificationReport report)
+    {
+        var broken = new Dictionary<TextSpan, string>();
+        foreach (PromiseVerdict promise in report.Promises)
+        {
+            if (promise.Counterexample is { } found)
+            {
+                broken.TryAdd(promise.Promise.Span, VerifyCommand.Inputs(found));
+            }
+        }
+
+        if (broken.Count == 0)
+        {
+            return sheet;
+        }
+
+        return sheet with
+        {
+            Functions = [.. sheet.Functions.Select(f => f with
+            {
+                Promises = [.. f.Promises.Select(p => broken.TryGetValue(p.Span, out string? inputs) ? p with { Broken = inputs } : p)],
+            })],
+        };
     }
 
     public static async Task<IReadOnlyList<Diagnostic>> LockAsync(SingleFileCommands.SourceInput source, CancellationToken cancellationToken)

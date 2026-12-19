@@ -1,0 +1,252 @@
+using System.Numerics;
+using Agni.Core;
+using Agni.Obligations;
+using Agni.Prover;
+using Agni.Runtime;
+
+namespace Agni.Fallbacks;
+
+public static class Counterexamples
+{
+    public const long StepBudget = 1_000_000;
+
+    public const int MostReplays = 200;
+
+    public const string OverflowPhrase = "whole-number overflow";
+
+    public static async Task<VerificationReport> VerifyAsync(CoreProgram program, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        VerificationReport report = await Diagnostics.DeepWork.RunAsync(() => Verifier.Verify(program, cancellationToken), cancellationToken).ConfigureAwait(false);
+        return await ReplayAsync(program, report, cancellationToken).ConfigureAwait(false);
+    }
+
+    public static async Task<VerificationReport> ReplayAsync(CoreProgram program, VerificationReport report, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(report);
+        var replay = new Replay(program);
+        var results = new List<ObligationResult>(report.Results.Count);
+        bool changed = false;
+        foreach (ObligationResult result in report.Results)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ObligationResult judged = await replay.JudgeAsync(result, cancellationToken).ConfigureAwait(false);
+            changed |= !ReferenceEquals(judged, result);
+            results.Add(judged);
+        }
+
+        return changed ? Verifier.Rebuild(program, report, results) : report;
+    }
+}
+
+internal sealed class Replay
+{
+    private readonly CoreProgram program;
+
+    private readonly ForeignReach reach;
+
+    private readonly Dictionary<string, (Counterexample? Broken, string Note)> seen = new(StringComparer.Ordinal);
+
+    private int runs;
+
+    public Replay(CoreProgram program)
+    {
+        this.program = program;
+        reach = new ForeignReach(program);
+    }
+
+    public async Task<ObligationResult> JudgeAsync(ObligationResult result, CancellationToken cancellationToken)
+    {
+        if (result.Proved || result.Obligation.Inputs.Count == 0)
+        {
+            return result;
+        }
+
+        if (result.Candidate is not { } candidate)
+        {
+            return result.CandidateProblem is { } problem ? result with { Reason = result.Reason + "; " + problem } : result;
+        }
+
+        (Counterexample? broken, string note) = await TryAsync(result.Obligation, candidate, cancellationToken).ConfigureAwait(false);
+        return broken is not null
+            ? result with { Counterexample = broken }
+            : result with { Reason = result.Reason + "; " + note };
+    }
+
+    private async Task<(Counterexample? Broken, string Note)> TryAsync(Obligation obligation, Candidate candidate, CancellationToken cancellationToken)
+    {
+        if (program.FindFunction(obligation.Function) is not { } function)
+        {
+            return (null, "its function could not be found to run the candidate inputs");
+        }
+
+        if (function.IsAsync)
+        {
+            return (null, "the candidate inputs were not run, because running an async fn to check them is not built yet");
+        }
+
+        if (function.TypeParameters.Count > 0)
+        {
+            return (null, "the candidate inputs were not run, because the function works for any type");
+        }
+
+        if (reach.Reaches(function.Name))
+        {
+            return (null, "the candidate inputs were not run, because the function calls .NET, directly or through another function, and such a call may change things outside the program");
+        }
+
+        var made = new List<Generated>();
+        foreach (ParameterInput input in obligation.Inputs)
+        {
+            if (Make(input.Shape, candidate) is not { } value)
+            {
+                return (null, "a candidate value for " + Shown(function, input.Parameter) + " of type " + input.Parameter.Type.Name + " cannot be made from the prover's case yet");
+            }
+
+            made.Add(value);
+        }
+
+        string shown = string.Join(", ", obligation.Inputs.Select((input, i) => Shown(function, input.Parameter) + " = " + made[i].Text));
+        string key = obligation.Kind + "|" + obligation.Span.Start + "|" + function.Name + "|" + shown;
+        if (seen.TryGetValue(key, out (Counterexample? Broken, string Note) known))
+        {
+            return known;
+        }
+
+        (Counterexample? Broken, string Note) outcome = await RunAsync(obligation, function, made, shown, cancellationToken).ConfigureAwait(false);
+        seen[key] = outcome;
+        return outcome;
+    }
+
+    private async Task<(Counterexample? Broken, string Note)> RunAsync(
+        Obligation obligation, CoreFunction function, List<Generated> made, string shown, CancellationToken cancellationToken)
+    {
+        if (++runs > Counterexamples.MostReplays)
+        {
+            return (null, "the candidate inputs " + shown + " were not run, because the limit of " + Counterexamples.MostReplays + " runs for this file was reached");
+        }
+
+        var limits = new CoreRunLimits { StepBudget = Counterexamples.StepBudget };
+        object[] values = [.. made.Select(static m => m.Value!)];
+        for (int i = 0; i < obligation.Inputs.Count; i++)
+        {
+            CoreLocal parameter = obligation.Inputs[i].Parameter;
+            if (parameter.RangeType is { } range && await BreaksRangeAsync(range, values[i], limits, cancellationToken).ConfigureAwait(false) is { } rule)
+            {
+                return (null, "the candidate input " + Shown(function, parameter) + " = " + made[i].Text + " breaks the rule of " + rule + ", so no caller can pass it and it is not reported as broken");
+            }
+        }
+
+        foreach (CorePromise promise in function.Promises.Where(static p => p.Kind == CorePromiseKind.Requires))
+        {
+            CoreRunResult check = await CoreInterpreter.CallAsync(program, promise.Helper, values, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+            if (check.Outcome != CoreRunOutcome.Finished || check.Value is not true)
+            {
+                return (null, "the candidate inputs " + shown + " do not meet '" + promise.Text + "', so they are not reported as broken");
+            }
+        }
+
+        CoreRunResult run = await CoreInterpreter.CallAsync(program, function.Name, values, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+        string stop = (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
+        if (run.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, stop))
+        {
+            CounterexampleInput[] inputs = [.. obligation.Inputs.Select((input, i) => new CounterexampleInput(Shown(function, input.Parameter), made[i].Text))];
+            return (new Counterexample(function.Name, inputs, stop), string.Empty);
+        }
+
+        string what = run.Outcome switch
+        {
+            CoreRunOutcome.Finished => "it finished without breaking it",
+            CoreRunOutcome.Stopped => "it stopped for another reason: " + stop,
+            CoreRunOutcome.OutOfSteps => "it did not finish within " + Counterexamples.StepBudget.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " steps",
+            _ => "its calls nested too deep",
+        };
+        return (null, "the candidate inputs " + shown + " were run and " + what + ", so it is not reported as broken");
+    }
+
+    private bool SameStop(Obligation obligation, string stop)
+    {
+        string at = " at " + program.Locate(obligation.Span);
+        if (obligation.Kind == ObligationKind.Overflow)
+        {
+            return stop.EndsWith(at, StringComparison.Ordinal) && string.Equals(StopReason.Key(stop), Counterexamples.OverflowPhrase, StringComparison.Ordinal);
+        }
+
+        if (obligation.Check is not { } check)
+        {
+            return false;
+        }
+
+        string expected = obligation.Kind == ObligationKind.Requires
+            ? ProgramStop.Format(StopKind.RequiresBroken, program.Locate(check.Span), PromiseChecks.RequiresDetails(check.Promiser, check.Description))
+            : ProgramStop.Format(StopKind.EnsuresBroken, program.Locate(check.Span), PromiseChecks.EnsuresDetails(check.Promiser, check.Description));
+        return string.Equals(expected.Trim(), stop, StringComparison.Ordinal);
+    }
+
+    private async Task<string?> BreaksRangeAsync(string name, object value, CoreRunLimits limits, CancellationToken cancellationToken)
+    {
+        for (CoreRangeType? range = program.RangeTypes.FirstOrDefault(r => string.Equals(r.Name, name, StringComparison.Ordinal));
+            range is not null;
+            range = range.Parent is { } parent ? program.RangeTypes.FirstOrDefault(r => string.Equals(r.Name, parent, StringComparison.Ordinal)) : null)
+        {
+            CoreRunResult check = await CoreInterpreter.CallAsync(program, range.Helper, [value], TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+            if (check.Outcome != CoreRunOutcome.Finished || check.Value is not true)
+            {
+                return range.Name + " (" + range.Rule + ")";
+            }
+        }
+
+        return null;
+    }
+
+    private static string Shown(CoreFunction function, CoreLocal parameter) =>
+        string.Equals(parameter.Name, SavedTest.SelfName, StringComparison.Ordinal) ? SavedTest.ReceiverName(function) : parameter.Name;
+
+    private static Generated? Make(InputShape shape, Candidate candidate)
+    {
+        switch (shape)
+        {
+            case NumberInput number:
+            {
+                BigInteger value = candidate.Numbers.TryGetValue(number.Name, out BigInteger found) ? found : BigInteger.Zero;
+                if (number.Type.Kind == CoreTypeKind.Byte)
+                {
+                    return value >= byte.MinValue && value <= byte.MaxValue ? ValueMaker.OfByte((byte)value) : null;
+                }
+
+                return number.Type.Kind == CoreTypeKind.IntType && value >= long.MinValue && value <= long.MaxValue ? ValueMaker.OfInt((long)value) : null;
+            }
+
+            case TruthInput truth:
+                return ValueMaker.OfBool(candidate.Truths.TryGetValue(truth.Name, out bool held) && held);
+            case DataInput data:
+            {
+                BigInteger tag = data.Tag.IsNumber ? data.Tag.Value
+                    : candidate.Numbers.TryGetValue(data.Tag.Text, out BigInteger chosen) ? chosen : BigInteger.Zero;
+                if (tag < 0 || tag >= data.Data.Cases.Count || tag >= data.Fields.Count)
+                {
+                    return null;
+                }
+
+                int index = (int)tag;
+                CoreCase made = data.Data.Cases[index];
+                var fields = new List<Generated>();
+                foreach (InputShape field in data.Fields[index])
+                {
+                    if (Make(field, candidate) is not { } value)
+                    {
+                        return null;
+                    }
+
+                    fields.Add(value);
+                }
+
+                return ValueMaker.OfData(data.Type, data.Data, made, [.. fields]);
+            }
+
+            default:
+                return null;
+        }
+    }
+}

@@ -18,11 +18,11 @@ internal static class VerifyCliTests
         await kit.WriteAsync("shop.agni", Shop, cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "shop.agni").ConfigureAwait(false);
         Check.Equal(0, result.ExitCode, "an unproved promise does not fail the command (D-26). " + result.Error);
-        Check.Contains("shop.agni: 2 of 3 promises proved; 1 of 2 overflow checks proved.", result.Output);
+        Check.Contains("shop.agni: 2 of 3 promises proved, 1 broken; 1 of 2 overflow checks proved, 1 broken.", result.Output);
         Check.Contains("Proved    add_fee  ensures result > amount", result.Output);
-        Check.Contains("not sure  less  ensures result > amount\n          at the return on line 11, column 5: the prover found a case it could not rule out", result.Output);
+        Check.Contains("Broken    less  ensures result > amount\n          at the return on line 11, column 5 it fails when run with amount = 0", result.Output);
         Check.Contains("Proved    add_fee  '+' at line 5, column 19 cannot overflow", result.Output);
-        Check.Contains("not sure  less  '-' at line 11, column 19 cannot overflow", result.Output);
+        Check.Contains("Broken    less  '-' at line 11, column 19 cannot overflow", result.Output);
     }
 
     [Test]
@@ -41,7 +41,7 @@ internal static class VerifyCliTests
         Check.Equal("requires", first.GetProperty("kind").GetString(), "kind");
         Check.Equal("Proved", first.GetProperty("verdict").GetString(), "verdict");
         JsonElement less = root.GetProperty("promises")[2];
-        Check.Equal("not sure", less.GetProperty("verdict").GetString(), "verdict of less");
+        Check.Equal("Broken", less.GetProperty("verdict").GetString(), "verdict of less (F20 replays the case the prover could not rule out)");
         Check.Equal(9, less.GetProperty("line").GetInt32(), "line of the promise");
         Check.Equal(2, root.GetProperty("overflow").GetArrayLength(), "two operations");
     }
@@ -65,7 +65,7 @@ internal static class VerifyCliTests
         await kit.WriteAsync("shop.agni", Shop, cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "check", "shop.agni").ConfigureAwait(false);
         Check.Equal(0, result.ExitCode, "exit code");
-        Check.Contains("Promises: 2 of 3 promises proved; 1 of 2 overflow checks proved. agni verify gives the reasons.", result.Output);
+        Check.Contains("Promises: 2 of 3 promises proved, 1 broken; 1 of 2 overflow checks proved, 1 broken. agni verify gives the reasons.", result.Output);
         await kit.WriteAsync("plain.agni", "fn main() {\n    print(\"hi\")\n}\n", cancellationToken).ConfigureAwait(false);
         ProcessResult plain = await kit.AgniAsync(cancellationToken, "check", "plain.agni").ConfigureAwait(false);
         Check.DoesNotContain("Promises:", plain.Output);

@@ -1,0 +1,113 @@
+using System.Numerics;
+using Agni.Obligations;
+using Agni.Prover;
+using Agni.Tests.Proved;
+using Agni.TestRunner;
+using static Agni.Tests.Replayed.CounterexampleKit;
+
+namespace Agni.Tests.Replayed;
+
+internal static class NotReplayedTests
+{
+    [Test(Smoke = true)]
+    private static async Task A_candidate_that_finishes_when_run_stays_not_sure(CancellationToken cancellationToken)
+    {
+        VerificationReport report = await VerifyAsync(
+            "fn bump(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result >= n\n{\n    return n + 1\n}\n\nfn use_bump(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result > n\n{\n    return bump(n)\n}\n",
+            cancellationToken).ConfigureAwait(false);
+        NotSure(report, "use_bump", "ensures result > n", "the candidate inputs n = 0 were run and it finished without breaking it, so it is not reported as broken");
+    }
+
+    [Test]
+    private static async Task A_candidate_inside_a_loop_that_does_not_fail_stays_not_sure(CancellationToken cancellationToken)
+    {
+        VerificationReport report = await VerifyAsync(
+            "fn count(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n\n{\n    var i = 0\n    while i < n {\n        i += 1\n    }\n    return i\n}\n",
+            cancellationToken).ConfigureAwait(false);
+        NotSure(report, "count", "ensures result == n", "invariants, which come with F21; the candidate inputs n = 0 were run and it finished without breaking it");
+    }
+
+    [Test]
+    private static async Task A_candidate_that_breaks_a_range_rule_is_not_reported(CancellationToken cancellationToken)
+    {
+        VerificationReport report = await VerifyAsync(
+            "type Quantity = Int where value >= 1\n\nfn units(q: Quantity) -> Int\n    ensures result >= 1\n{\n    return q\n}\n",
+            cancellationToken).ConfigureAwait(false);
+        NotSure(report, "units", "ensures result >= 1", "the candidate input q = 0 breaks the rule of Quantity (value >= 1), so no caller can pass it");
+    }
+
+    [Test]
+    private static async Task A_function_that_calls_dotnet_is_not_run(CancellationToken cancellationToken)
+    {
+        VerificationReport report = await VerifyAsync(
+            "foreign \"System.Math\" {\n    fn Abs(number: Int) -> Int\n}\n\nfn size(x: Int) -> Int\n    requires x > -100 and x < 100\n    ensures result >= 0\n{\n    return Abs(x)\n}\n",
+            cancellationToken).ConfigureAwait(false);
+        NotSure(report, "size", "ensures result >= 0", "the candidate inputs were not run, because the function calls .NET");
+    }
+
+    [Test]
+    private static async Task A_product_that_cannot_overflow_gets_no_candidate(CancellationToken cancellationToken)
+    {
+        VerificationReport report = await VerifyAsync(
+            await ProvedKit.SampleAsync("total", cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+        NoneBroken(report);
+        IReadOnlyList<OverflowVerdict> overflows = ProvedKit.Overflows(report, "total_cents");
+        Check.Contains("no concrete inputs could be picked", overflows[0].Reason);
+    }
+
+    [Test]
+    private static async Task A_text_input_cannot_be_made_from_the_prover_case_yet(CancellationToken cancellationToken)
+    {
+        VerificationReport report = await VerifyAsync(
+            "fn shout(word: Text, n: Int) -> Int\n    requires n >= 0 and n <= 10\n    ensures result > n\n{\n    print(word)\n    return n\n}\n",
+            cancellationToken).ConfigureAwait(false);
+        NotSure(report, "shout", "ensures result > n", "a candidate value for word of type Text cannot be made from the prover's case yet");
+    }
+
+    [Test(Smoke = true)]
+    private static async Task Promises_that_hold_are_never_broken(CancellationToken cancellationToken)
+    {
+        VerificationReport report = await VerifyAsync(
+            await ProvedKit.SampleAsync("shop", cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+        NoneBroken(report);
+        Check.True(report.Promises.All(static p => p.Proved), "every promise of the shop sample is still Proved");
+    }
+
+    [Test]
+    private static async Task A_promise_only_its_callee_could_break_waits_for_a_real_failure(CancellationToken cancellationToken)
+    {
+        VerificationReport report = await VerifyAsync(
+            "fn pick(n: Int) -> Int\n    requires n >= 0 and n <= 10\n    ensures result >= 0\n{\n    return n\n}\n\nfn wrap(n: Int) -> Int\n    requires n >= 0 and n <= 10\n    ensures result <= 10\n{\n    return pick(n)\n}\n",
+            cancellationToken).ConfigureAwait(false);
+        NotSure(report, "wrap", "ensures result <= 10", "were run and it finished without breaking it");
+    }
+
+    [Test]
+    private static async Task The_model_finder_picks_the_value_nearest_zero_within_the_bounds(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Term amount = Term.Name("amount_1");
+        Formula[] literals =
+        [
+            Formula.Below(Term.Number(1_000_000), amount),
+            Formula.AtMost(amount, Term.Number(5_000_000)),
+            Formula.Name("p_ready_2"),
+        ];
+        CandidateSearch search = ModelFinder.Find(literals, ["amount_1"]);
+        Check.True(search.Found is not null, "a candidate is found: " + search.Reason);
+        Check.Equal(new BigInteger(1_000_001), search.Found!.Numbers["amount_1"], "the boundary that breaks");
+        Check.True(search.Found.Truths["p_ready_2"], "a true name stays true");
+    }
+
+    [Test]
+    private static async Task The_model_finder_gives_nothing_for_facts_no_whole_number_meets(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Term n = Term.Name("n_1");
+        Term twice = Term.Multiply(Term.Number(2), n);
+        Formula[] literals = [Formula.Equal(twice, Term.Number(7))];
+        CandidateSearch search = ModelFinder.Find(literals, ["n_1"]);
+        Check.True(search.Found is null, "2 * n = 7 has no whole-number answer");
+        Check.Equal(ModelFinder.NoValues, search.Reason, "reason");
+    }
+}

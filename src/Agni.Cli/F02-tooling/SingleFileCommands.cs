@@ -4,6 +4,7 @@ using System.Text.Json;
 using Agni.Core;
 using Agni.Diagnostics;
 using Agni.Emit;
+using Agni.Fallbacks;
 using Agni.Obligations;
 using Agni.Semantics;
 using Agni.Syntax;
@@ -194,7 +195,7 @@ internal static class SingleFileCommands
             return null;
         }
 
-        VerificationReport report = await DeepWork.RunAsync(() => Verifier.Verify(program, cancellationToken), cancellationToken).ConfigureAwait(false);
+        VerificationReport report = await Counterexamples.VerifyAsync(program, cancellationToken).ConfigureAwait(false);
         return VerifyCommand.Counts(report);
     }
 
