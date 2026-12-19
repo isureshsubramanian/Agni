@@ -10,6 +10,18 @@ internal static class Trial8CliTests
         "type Copies = Int where value >= 0 and value <= 1000\ntype Day = Int where value >= 0 and value <= 100000\n\nfn main() {\n    print(\"hi\")\n}\n";
 
     [Test(FullGate = true)]
+    private static Task Format_check_reports_first_difference(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("fmt check names the first line that differs", Fmt_check_names_the_first_line_that_differs),
+                ("fmt check json carries the first difference", Fmt_check_json_carries_the_first_difference),
+                ("first difference for EOF, line endings and BOM", The_first_difference_covers_the_end_of_the_file_line_endings_and_a_byte_order_mark),
+                ("fmt check json carries the format version", ReviewCliMessageTests.Fmt_check_json_carries_the_format_version),
+                ("formatter errors have structured diagnostics", Review11FoundTests.Formatter_errors_have_structured_diagnostics),
+                ("format check errors have codes", Review11FoundTests.Format_check_errors_have_codes),
+            ],
+            cancellationToken);
+
     private static async Task Fmt_check_names_the_first_line_that_differs(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("fmt-check-first-line");
@@ -26,7 +38,6 @@ internal static class Trial8CliTests
             "standard error");
     }
 
-    [Test(FullGate = true)]
     private static async Task Fmt_check_json_carries_the_first_difference(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("fmt-check-first-line-json");
@@ -45,7 +56,6 @@ internal static class Trial8CliTests
         Check.Equal(string.Empty, difference.GetProperty("layoutWants").GetString(), "expected line");
     }
 
-    [Test(FullGate = true)]
     private static async Task The_first_difference_covers_the_end_of_the_file_line_endings_and_a_byte_order_mark(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -68,6 +78,14 @@ internal static class Trial8CliTests
     }
 
     [Test(FullGate = true)]
+    private static Task Check_explains_when_to_run_verify(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("broken promise verification hint", Check_with_a_broken_promise_says_to_run_verify_for_the_inputs),
+                ("check without a broken promise adds no verify line", Check_without_a_broken_promise_adds_no_verify_line),
+            ],
+            cancellationToken);
+
     private static async Task Check_with_a_broken_promise_says_to_run_verify_for_the_inputs(CancellationToken cancellationToken)
     {
         (string File, string Source, string Counts)[] rows =
@@ -94,7 +112,6 @@ internal static class Trial8CliTests
         }
     }
 
-    [Test(FullGate = true)]
     private static async Task Check_without_a_broken_promise_adds_no_verify_line(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("check-proved-no-hint");

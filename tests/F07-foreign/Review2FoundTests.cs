@@ -10,20 +10,29 @@ namespace Agni.Tests.Foreign;
 internal static class Review2FoundTests
 {
     [Test(FullGate = true)]
-    private static async Task D188_a_binding_picks_the_overload_whose_result_it_can_use(CancellationToken cancellationToken)
-    {
-        string text = "foreign \"System.Math\" {\n    fn BigMul(a: Int, b: Int) -> Int\n}\n\nfn main() {\n    print(\"{BigMul(3, 4)}\")\n}\n";
-        await BindingKit.SameEverywhereAsync("review2-bigmul", text, "12\n", 0, null, cancellationToken).ConfigureAwait(false);
-    }
+    private static Task Foreign_calls_agree_in_both_execution_modes(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Name, string Source, string Output)>(
+            [
+                ("review2-bigmul",
+                    "foreign \"System.Math\" {\n    fn BigMul(a: Int, b: Int) -> Int\n}\n\nfn main() {\n    print(\"{BigMul(3, 4)}\")\n}\n",
+                    "12\n"),
+                ("review2-console",
+                    "foreign \"System.Console\" {\n    fn WriteLine(line: Text)\n}\n\nfn main() {\n    print(\"a\")\n    WriteLine(\"b\")\n    print(\"c\")\n}\n",
+                    "a\nb\nc\n"),
+            ],
+            static row => row.Name,
+            static (row, token) => BindingKit.SameEverywhereAsync(row.Name, row.Source, row.Output, 0, null, token),
+            cancellationToken);
 
     [Test(FullGate = true)]
-    private static async Task A_console_binding_prints_in_the_same_place_interpreted_and_compiled(CancellationToken cancellationToken)
-    {
-        string text = "foreign \"System.Console\" {\n    fn WriteLine(line: Text)\n}\n\nfn main() {\n    print(\"a\")\n    WriteLine(\"b\")\n    print(\"c\")\n}\n";
-        await BindingKit.SameEverywhereAsync("review2-console", text, "a\nb\nc\n", 0, null, cancellationToken).ConfigureAwait(false);
-    }
+    private static Task Padded_foreign_type_name_diagnostics_and_build(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("type name that check accepts is also one build accepts", A_type_name_that_check_accepts_is_also_one_build_accepts),
+                ("D-204 surrounding spaces in a type name", D204_a_type_name_with_spaces_around_it_is_refused_with_a_safe_fix),
+            ],
+            cancellationToken);
 
-    [Test(FullGate = true)]
     private static async Task A_type_name_that_check_accepts_is_also_one_build_accepts(CancellationToken cancellationToken)
     {
         string text = "foreign \" System.Math\" {\n    fn Max(a: Int, b: Int) -> Int\n}\n\nfn main() {\n    print(\"{Max(2, 5)}\")\n}\n";
@@ -38,7 +47,6 @@ internal static class Review2FoundTests
         Check.Equal("5\n", run.Output, "the checker accepted the padded type name, so the compiled program must run: " + run.Error);
     }
 
-    [Test(FullGate = true)]
     private static async Task D204_a_type_name_with_spaces_around_it_is_refused_with_a_safe_fix(CancellationToken cancellationToken)
     {
         string text = "foreign \" System.Math \" {\n    fn Max(a: Int, b: Int) -> Int\n}\n\nfn main() {\n    print(\"{Max(2, 5)}\")\n}\n";

@@ -10,8 +10,7 @@ internal static class Owner171NothingTests
 {
     private const string Say = "fn say() {\n    print(\"hi\")\n}\n\n";
 
-    [Test]
-    private static Task Discarding_and_returning_calls_that_give_nothing(CancellationToken cancellationToken)
+    internal static Task Discarding_and_returning_calls_that_give_nothing(CancellationToken cancellationToken)
     {
         (string Label, string Source, Func<string, CheckedFile> Read, Action<CheckedFile> Verify)[] checkedSources =
         [

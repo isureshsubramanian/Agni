@@ -8,6 +8,14 @@ namespace Agni.Tests.Tooling;
 internal static class FormatterRuleTests
 {
     [Test]
+    private static Task Formatter_layout_and_indentation(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("formatter layouts", Formatter_layouts),
+                ("promise match indentation", PromiseMatchFormatTests.Promise_match_arms_are_indented_and_the_brace_aligns_with_the_promise),
+            ],
+            cancellationToken);
+
     private static Task Formatter_layouts(CancellationToken cancellationToken)
     {
         (string Label, (string Expected, string Input)[] Cases)[] rows =
@@ -171,6 +179,14 @@ internal static class FormatterRuleTests
     }
 
     [Test]
+    private static Task Formatter_preserves_details_and_unsupported_source(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("formatter preserves source details", Formatter_preserves_source_details),
+                ("indentation of unsupported syntax", Not_yet_supported_text_is_kept_and_only_its_first_line_is_moved),
+            ],
+            cancellationToken);
+
     private static Task Formatter_preserves_source_details(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [
@@ -189,7 +205,6 @@ internal static class FormatterRuleTests
         Check.True(formatted.Contains('\r', StringComparison.Ordinal), "carriage returns preserved");
     }
 
-    [Test]
     private static async Task Not_yet_supported_text_is_kept_and_only_its_first_line_is_moved(CancellationToken cancellationToken)
     {
         await Task.Yield();

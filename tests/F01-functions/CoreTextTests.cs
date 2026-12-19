@@ -6,6 +6,14 @@ namespace Agni.Tests.Functions;
 internal static class CoreTextTests
 {
     [Test]
+    private static Task Core_value_text_and_text_ordering(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("primitive values use invariant text", Primitive_values_use_invariant_text),
+                ("text ordering and compare text", CompareTextTests.Text_ordering_and_compare_text),
+            ],
+            cancellationToken);
+
     private static Task Primitive_values_use_invariant_text(CancellationToken cancellationToken)
     {
         (string Text, Func<string> Format, double? Float)[] rows =

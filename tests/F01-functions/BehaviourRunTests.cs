@@ -9,6 +9,14 @@ namespace Agni.Tests.Functions;
 internal static class BehaviourRunTests
 {
     [Test]
+    private static Task Execution_modes_and_checks_reached_by_calls(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("compiled and interpreted behavior", Compiled_and_interpreted_behavior),
+                ("checks reached through public calls", ReachedChecksTests.Checks_reached_through_public_calls),
+            ],
+            cancellationToken);
+
     private static async Task Compiled_and_interpreted_behavior(CancellationToken cancellationToken)
     {
         (string Label, string Name, string Source, string Output, int ExitCode, string? Error)[] programs =

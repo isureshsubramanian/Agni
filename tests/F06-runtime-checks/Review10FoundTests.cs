@@ -6,6 +6,14 @@ namespace Agni.Tests.RuntimeChecks;
 internal static class Review10FoundTests
 {
     [Test(FullGate = true)]
+    private static Task Foreign_small_integer_results_and_bounds(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("foreign small integer result binds as int", Foreign_small_integer_result_binds_as_int),
+                ("small integer boundaries agree", Small_integer_boundaries_agree),
+            ],
+            cancellationToken);
+
     private static async Task Foreign_small_integer_result_binds_as_int(CancellationToken cancellationToken)
     {
         const string source = """
@@ -18,7 +26,6 @@ internal static class Review10FoundTests
             """;
         await CodeGenKit.PrintsAsync("review10-short", source, "12\n", cancellationToken).ConfigureAwait(false);
     }
-    [Test(FullGate = true)]
     private static async Task Small_integer_boundaries_agree(CancellationToken cancellationToken)
     {
         const string source = """

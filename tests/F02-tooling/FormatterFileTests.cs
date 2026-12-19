@@ -11,6 +11,16 @@ internal static class FormatterFileTests
     private static readonly string Slashes = new('/', 2);
 
     [Test]
+    private static Task Formatting_preserves_and_normalizes_source(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("formatting source and syntax trees", Formatting_source_and_syntax_trees),
+                ("messy files come out in the one standard form", Messy_files_come_out_in_the_one_standard_form),
+                ("formatting comments", Formatting_comments),
+                ("formatting is stable", Formatting_is_stable),
+            ],
+            cancellationToken);
+
     private static Task Formatting_source_and_syntax_trees(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [
@@ -40,7 +50,6 @@ internal static class FormatterFileTests
         Check.Equal(Format(text), Formatter.Format(tree), "formatted text");
     }
 
-    [Test]
     private static async Task Messy_files_come_out_in_the_one_standard_form(CancellationToken cancellationToken)
     {
         foreach (string name in MessyNames)
@@ -51,7 +60,6 @@ internal static class FormatterFileTests
         }
     }
 
-    [Test]
     private static Task Formatting_comments(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [
@@ -85,7 +93,6 @@ internal static class FormatterFileTests
         Check.Equal($"{Slashes} one\n\n{Slashes} two\n{Slashes} three\n", Format(text), "formatted text");
     }
 
-    [Test]
     private static Task Formatting_is_stable(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [
@@ -118,6 +125,14 @@ internal static class FormatterFileTests
     }
 
     [Test]
+    private static Task Formatting_preserves_sample_structure_and_invalid_files(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("formatting preserves sample structure", Formatting_preserves_sample_structure),
+                ("samples that have syntax errors are not touched", Samples_that_have_syntax_errors_are_not_touched),
+            ],
+            cancellationToken);
+
     private static async Task Formatting_preserves_sample_structure(CancellationToken cancellationToken)
     {
         foreach ((string name, string text) in (await ParserSamplesAsync(cancellationToken).ConfigureAwait(false))
@@ -138,7 +153,6 @@ internal static class FormatterFileTests
         }
     }
 
-    [Test]
     private static async Task Samples_that_have_syntax_errors_are_not_touched(CancellationToken cancellationToken)
     {
         foreach ((string name, string text) in await ParserSamplesAsync(cancellationToken).ConfigureAwait(false))

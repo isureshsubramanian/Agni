@@ -15,6 +15,15 @@ internal static class CheckedAccessTests
     }
 
     [Test(Smoke = true)]
+    private static Task Checked_list_access_and_unwrapping(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("valid and invalid list indices", List_index_checks_return_valid_positions_and_stop_otherwise),
+                ("present", Present_values_unwrap),
+                ("absent", Absent_values_stop_with_the_documented_message),
+            ],
+            cancellationToken);
+
     private static Task List_index_checks_return_valid_positions_and_stop_otherwise(CancellationToken cancellationToken)
     {
         (string Label, long Index, int Length, int Expected)[] valid =
@@ -45,15 +54,6 @@ internal static class CheckedAccessTests
         return Task.CompletedTask;
     }
 
-    [Test(Smoke = true)]
-    private static Task Unwrapping_returns_present_values_and_stops_for_absence(CancellationToken cancellationToken) =>
-        CaseRows.RunAsync(
-            [
-                ("present", Present_values_unwrap),
-                ("absent", Absent_values_stop_with_the_documented_message),
-            ],
-            cancellationToken);
-
     private static Task Present_values_unwrap(CancellationToken cancellationToken)
     {
         StopCapture.NotStopped(static () =>
@@ -74,7 +74,16 @@ internal static class CheckedAccessTests
         return Task.CompletedTask;
     }
 
-    [Test]
+    [Test(Smoke = true)]
+    private static Task Runtime_stop_messages_and_redirection(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("stop message formats", Stop_message_formats),
+                ("redirect is restored when disposed", Redirect_is_restored_when_disposed),
+                ("d153 messages have the decided wording", BehaviourCheckTests.D153_messages_have_the_decided_wording),
+            ],
+            cancellationToken);
+
     private static Task Stop_message_formats(CancellationToken cancellationToken)
     {
         Check.Equal(
@@ -90,7 +99,6 @@ internal static class CheckedAccessTests
         return Task.CompletedTask;
     }
 
-    [Test]
     private static Task Redirect_is_restored_when_disposed(CancellationToken cancellationToken)
     {
         string inner = string.Empty;

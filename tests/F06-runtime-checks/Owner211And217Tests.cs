@@ -25,11 +25,13 @@ internal static class Owner211And217Tests
         "Agni stopped the program: assert failed in check(-total, 2) == 0 and (total + 1) > 5 at core.agni:7:5";
 
     [Test]
-    private static Task Smallest_integer_remainder_is_zero_in_both_execution_modes(CancellationToken cancellationToken) =>
+    private static Task Smallest_integer_division_and_remainder(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
             [
-                ("interpreted", Interpreted_smallest_remainder_by_minus_one_is_zero),
-                ("compiled", Compiled_smallest_remainder_by_minus_one_is_zero),
+                ("interpreted remainder", Interpreted_smallest_remainder_by_minus_one_is_zero),
+                ("compiled remainder", Compiled_smallest_remainder_by_minus_one_is_zero),
+                ("interpreted division", Interpreted_smallest_divided_by_minus_one_still_stops),
+                ("compiled division", Compiled_smallest_divided_by_minus_one_still_stops),
             ],
             cancellationToken);
 
@@ -47,15 +49,6 @@ internal static class Owner211And217Tests
         Check.Equal(0, run.ExitCode, "exit code. " + run.Error);
         Check.Equal("0\n0\n0\n", run.Output, "D-211: the remainder fits, so it is 0");
     }
-
-    [Test]
-    private static Task Smallest_integer_division_overflows_in_both_execution_modes(CancellationToken cancellationToken) =>
-        CaseRows.RunAsync(
-            [
-                ("interpreted", Interpreted_smallest_divided_by_minus_one_still_stops),
-                ("compiled", Compiled_smallest_divided_by_minus_one_still_stops),
-            ],
-            cancellationToken);
 
     private static async Task Interpreted_smallest_divided_by_minus_one_still_stops(CancellationToken cancellationToken)
     {

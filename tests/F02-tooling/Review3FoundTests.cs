@@ -5,6 +5,15 @@ namespace Agni.Tests.Tooling;
 internal static class Review3FoundTests
 {
     [Test(FullGate = true)]
+    private static Task Formatting_preserves_operator_line_breaks(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("operator line break inside parentheses", Formatter_keeps_a_break_after_an_operator_inside_parentheses),
+                ("formatter keeps a break before a dot inside parentheses", Formatter_keeps_a_break_before_a_dot_inside_parentheses),
+                ("line breaks after greater-than and shift-right", ReviewFoundTests.Formatter_keeps_a_line_break_after_greater_than_and_shift_right),
+            ],
+            cancellationToken);
+
     private static async Task Formatter_keeps_a_break_after_an_operator_inside_parentheses(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -12,7 +21,6 @@ internal static class Review3FoundTests
         FormatterKit.Same(Input, Input);
     }
 
-    [Test(FullGate = true)]
     private static async Task Formatter_keeps_a_break_before_a_dot_inside_parentheses(CancellationToken cancellationToken)
     {
         await Task.Yield();

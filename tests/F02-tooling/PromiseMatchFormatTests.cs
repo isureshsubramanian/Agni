@@ -4,8 +4,7 @@ namespace Agni.Tests.Tooling;
 
 internal static class PromiseMatchFormatTests
 {
-    [Test]
-    private static async Task Promise_match_arms_are_indented_and_the_brace_aligns_with_the_promise(CancellationToken cancellationToken)
+    internal static async Task Promise_match_arms_are_indented_and_the_brace_aligns_with_the_promise(CancellationToken cancellationToken)
     {
         await Task.Yield();
         cancellationToken.ThrowIfCancellationRequested();

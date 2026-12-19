@@ -5,6 +5,16 @@ namespace Agni.Tests.Tooling;
 internal static class ReviewFoundTests
 {
     [Test(FullGate = true)]
+    private static Task Run_handles_deep_expression_and_branch_chains(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("run of a long sum ends cleanly without a stack overflow", Run_of_a_long_sum_ends_cleanly_without_a_stack_overflow),
+                ("run of a long else if chain ends cleanly without a stack", Run_of_a_long_else_if_chain_ends_cleanly_without_a_stack_overflow),
+                ("run of many prefix operators ends cleanly", ReviewCliMessageTests.Run_of_many_prefix_operators_ends_cleanly),
+                ("D-206 long sum and long else-if chain", ReviewCliMessageTests.D206_a_ten_thousand_term_sum_and_a_two_thousand_branch_else_if_compile_and_run),
+            ],
+            cancellationToken);
+
     private static async Task Run_of_a_long_sum_ends_cleanly_without_a_stack_overflow(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review-long-sum");
@@ -15,7 +25,6 @@ internal static class ReviewFoundTests
         Check.True(result.ExitCode is 0 or 1, "agni run ends with 0 or 1, not a crash; it gave " + result.ExitCode);
     }
 
-    [Test(FullGate = true)]
     private static async Task Run_of_a_long_else_if_chain_ends_cleanly_without_a_stack_overflow(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review-else-if");
@@ -32,8 +41,7 @@ internal static class ReviewFoundTests
         Check.True(result.ExitCode is 0 or 1, "agni run ends with 0 or 1, not a crash; it gave " + result.ExitCode);
     }
 
-    [Test(FullGate = true)]
-    private static async Task Run_of_a_file_named_like_a_dotnet_library_does_not_crash(CancellationToken cancellationToken)
+    internal static async Task Run_of_a_file_named_like_a_dotnet_library_does_not_crash(CancellationToken cancellationToken)
     {
         foreach (string name in new[] { "System", "Agni.Runtime", "System.Console" })
         {
@@ -47,8 +55,7 @@ internal static class ReviewFoundTests
         }
     }
 
-    [Test(FullGate = true)]
-    private static async Task Formatter_keeps_a_line_break_after_greater_than_and_shift_right(CancellationToken cancellationToken)
+    internal static async Task Formatter_keeps_a_line_break_after_greater_than_and_shift_right(CancellationToken cancellationToken)
     {
         await Task.Yield();
         const string Input = "fn main() {\n    let a = 2\n    let d = a >\n        1\n    let e = a >>\n        1\n    let f = a <<\n        1\n    print(\"{d} {e} {f}\")\n}\n";

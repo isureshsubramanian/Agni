@@ -8,6 +8,14 @@ namespace Agni.Tests.Functions;
 internal static class CoreLoweringTests
 {
     [Test]
+    private static Task Core_lowering_and_interpreted_execution(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("lowering programs to core", Lowering_programs_to_core),
+                ("interpreted program results and stops", CoreInterpreterTests.Interpreted_program_results_and_stops),
+            ],
+            cancellationToken);
+
     private static async Task Lowering_programs_to_core(CancellationToken cancellationToken)
     {
         (string Label, string Source, Action<CheckedFile> Verify)[] checkedSources =

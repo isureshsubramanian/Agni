@@ -5,6 +5,14 @@ namespace Agni.Tests.Functions;
 internal static class CodeGenRunTests
 {
     [Test]
+    private static Task Compiled_program_output_and_line_endings(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("compiled program output and exit codes", Compiled_program_output_and_exit_codes),
+                ("print uses line feeds in both execution modes", Owner202PrintTests.Print_uses_line_feeds_in_both_execution_modes),
+            ],
+            cancellationToken);
+
     private static async Task Compiled_program_output_and_exit_codes(CancellationToken cancellationToken)
     {
         (string Label, string Name, string Source, string Output)[] programs =

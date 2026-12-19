@@ -7,8 +7,7 @@ namespace Agni.Tests.Functions;
 
 internal static class CascadeTests
 {
-    [Test]
-    private static Task Diagnostics_after_a_syntax_or_checker_error(CancellationToken cancellationToken)
+    internal static Task Diagnostics_after_a_syntax_or_checker_error(CancellationToken cancellationToken)
     {
         (string Label, (string Source, bool IsBody, DiagnosticCodeInfo Code, string? Underlined)[] Errors)[] singleErrors =
         [

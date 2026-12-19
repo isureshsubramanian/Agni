@@ -7,6 +7,16 @@ namespace Agni.Tests.Tooling;
 internal static class Review10FoundTests
 {
     [Test(FullGate = true)]
+    private static Task Cli_parser_diagnostics_and_recovery(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("unknown character in boolean expression", Unknown_character_does_not_cascade_into_boolean_type_error),
+                ("misspelled assert produces one error", Misspelled_assert_produces_one_error),
+                ("empty case parentheses are rejected", Empty_case_parentheses_are_rejected),
+                ("nearby parser recovery", Nearby_parser_recovery),
+            ],
+            cancellationToken);
+
     private static async Task Unknown_character_does_not_cascade_into_boolean_type_error(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -15,7 +25,6 @@ internal static class Review10FoundTests
         Check.Equal(1, file.AllDiagnostics.Count(d => d.Severity == Severity.Error), "one error for one inserted character");
     }
 
-    [Test(FullGate = true)]
     private static async Task Misspelled_assert_produces_one_error(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -24,7 +33,6 @@ internal static class Review10FoundTests
         Check.Equal(1, file.AllDiagnostics.Count(d => d.Severity == Severity.Error), "one error for one keyword typo");
     }
 
-    [Test(FullGate = true)]
     private static async Task Empty_case_parentheses_are_rejected(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -33,7 +41,6 @@ internal static class Review10FoundTests
     }
 
 
-    [Test(FullGate = true)]
     private static async Task Nearby_parser_recovery(CancellationToken cancellationToken)
     {
         await Task.Yield();

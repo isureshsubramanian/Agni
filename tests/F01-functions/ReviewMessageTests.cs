@@ -8,6 +8,15 @@ namespace Agni.Tests.Functions;
 internal static class ReviewMessageTests
 {
     [Test(FullGate = true)]
+    private static Task Names_and_return_diagnostic_messages(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("Int return from a valueless function", A_return_of_an_Int_in_a_function_that_gives_nothing_says_an_Int),
+                ("parameter named underscore is one clear error", A_parameter_named_underscore_is_one_clear_error),
+                ("let result and let value say the names are built in", Let_result_and_let_value_say_the_names_are_built_in),
+            ],
+            cancellationToken);
+
     private static async Task A_return_of_an_Int_in_a_function_that_gives_nothing_says_an_Int(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -16,7 +25,6 @@ internal static class ReviewMessageTests
         Check.DoesNotContain("a Int", d.Message);
     }
 
-    [Test(FullGate = true)]
     private static async Task A_parameter_named_underscore_is_one_clear_error(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -24,7 +32,6 @@ internal static class ReviewMessageTests
         Check.Contains("'_' cannot name a parameter", d.Message);
     }
 
-    [Test(FullGate = true)]
     private static async Task Let_result_and_let_value_say_the_names_are_built_in(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -39,6 +46,16 @@ internal static class ReviewMessageTests
     }
 
     [Test(FullGate = true)]
+    private static Task Literal_diagnostic_messages(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("surrogate half escape says why it is not a character", A_surrogate_half_escape_says_why_it_is_not_a_character),
+                ("prefixed number that is too big has a plain message", A_prefixed_number_that_is_too_big_has_a_plain_message),
+                ("smallest int with a method call points to brackets", The_smallest_Int_with_a_method_call_points_to_brackets),
+                ("two values inside a text insert", Two_values_in_one_text_insert_offer_two_fixes_neither_machine_safe),
+            ],
+            cancellationToken);
+
     private static async Task A_surrogate_half_escape_says_why_it_is_not_a_character(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -47,7 +64,6 @@ internal static class ReviewMessageTests
         Check.DoesNotContain("one to six hexadecimal digits", d.Message);
     }
 
-    [Test(FullGate = true)]
     private static async Task A_prefixed_number_that_is_too_big_has_a_plain_message(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -56,7 +72,6 @@ internal static class ReviewMessageTests
         Check.Contains("the largest Int is 9223372036854775807.", d.Message);
     }
 
-    [Test(FullGate = true)]
     private static async Task The_smallest_Int_with_a_method_call_points_to_brackets(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -66,6 +81,14 @@ internal static class ReviewMessageTests
     }
 
     [Test(FullGate = true)]
+    private static Task Unsupported_operator_diagnostic_messages(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("plus plus and minus minus name the replacement", Plus_plus_and_minus_minus_name_the_replacement),
+                ("double ampersand and double bar name and and or", Double_ampersand_and_double_bar_name_and_and_or),
+            ],
+            cancellationToken);
+
     private static async Task Plus_plus_and_minus_minus_name_the_replacement(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -75,7 +98,6 @@ internal static class ReviewMessageTests
         Check.Contains("'c -= 1'", minus.Message);
     }
 
-    [Test(FullGate = true)]
     private static async Task Double_ampersand_and_double_bar_name_and_and_or(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -86,7 +108,6 @@ internal static class ReviewMessageTests
         Check.Contains("Agni writes 'or', not '||'", or.Message);
     }
 
-    [Test(FullGate = true)]
     private static async Task Two_values_in_one_text_insert_offer_two_fixes_neither_machine_safe(CancellationToken cancellationToken)
     {
         await Task.Yield();

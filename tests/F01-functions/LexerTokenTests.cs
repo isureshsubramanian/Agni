@@ -8,6 +8,14 @@ namespace Agni.Tests.Functions;
 internal static class LexerTokenTests
 {
     [Test]
+    private static Task Lexer_tokens_lines_and_samples(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("lexer token forms and errors", Lexer_token_forms_and_errors),
+                ("lexer lines trivia and samples", LexerLineTests.Lexer_lines_trivia_and_samples),
+            ],
+            cancellationToken);
+
     private static Task Lexer_token_forms_and_errors(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [

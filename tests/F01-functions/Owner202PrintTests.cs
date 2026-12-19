@@ -6,8 +6,7 @@ namespace Agni.Tests.Functions;
 
 internal static class Owner202PrintTests
 {
-    [Test]
-    private static async Task Print_uses_line_feeds_in_both_execution_modes(CancellationToken cancellationToken)
+    internal static async Task Print_uses_line_feeds_in_both_execution_modes(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> Verify)[] scenarios =
         [

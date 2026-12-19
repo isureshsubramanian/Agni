@@ -42,8 +42,7 @@ internal static class CrashTests
         "foreign \"System.Console\" {\n    fn WriteLine(x: Nothing)\n}\n\nfn main() {\n}\n",
     ];
 
-    [Test]
-    private static async Task Branch_exit_and_nothing_value_regressions(CancellationToken cancellationToken)
+    internal static async Task Branch_exit_and_nothing_value_regressions(CancellationToken cancellationToken)
     {
         (string Label, string Name, string Source, string Output)[] programs =
         [

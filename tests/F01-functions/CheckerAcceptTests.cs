@@ -9,6 +9,15 @@ namespace Agni.Tests.Functions;
 internal static class CheckerAcceptTests
 {
     [Test]
+    private static Task Checker_acceptance_rejection_and_rules(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("accepted programs and resolved symbols", Accepted_programs_and_resolved_symbols),
+                ("rejected programs and diagnostics", CheckerRejectTests.Rejected_programs_and_diagnostics),
+                ("checker language rules and fixes", RulesCheckerTests.Checker_language_rules_and_fixes),
+            ],
+            cancellationToken);
+
     private static async Task Accepted_programs_and_resolved_symbols(CancellationToken cancellationToken)
     {
         (string Label, string Source, Func<string, CheckedFile> Read, Action<CheckedFile> Verify)[] checkedSources =

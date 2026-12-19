@@ -5,8 +5,7 @@ namespace Agni.Tests.Functions;
 
 internal static class CoreInterpreterTests
 {
-    [Test]
-    private static async Task Interpreted_program_results_and_stops(CancellationToken cancellationToken)
+    internal static async Task Interpreted_program_results_and_stops(CancellationToken cancellationToken)
     {
         (string Label, string Source, bool IsMainBody, string Output)[] outputCases =
         [

@@ -14,8 +14,7 @@ internal static class BehaviourCheckTests
         Check.Equal(ProgramStop.ExitCode, code, "exit code");
     }
 
-    [Test(Smoke = true)]
-    private static Task D153_messages_have_the_decided_wording(CancellationToken cancellationToken)
+    internal static Task D153_messages_have_the_decided_wording(CancellationToken cancellationToken)
     {
         Check.Equal(
             "Agni stopped the program: decimal does not fit in a whole number in (1.0e300).round() at main.agni:4:13\n",

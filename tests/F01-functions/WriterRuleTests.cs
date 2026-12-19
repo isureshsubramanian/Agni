@@ -7,8 +7,7 @@ namespace Agni.Tests.Functions;
 
 internal static class WriterRuleTests
 {
-    [Test]
-    private static Task Writer_rules_and_output_files(CancellationToken cancellationToken) =>
+    internal static Task Writer_rules_and_output_files(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [
                 ("Types and methods", Writer_rules_for_types_methods_and_validation),

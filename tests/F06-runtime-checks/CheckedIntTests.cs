@@ -15,6 +15,14 @@ internal static class CheckedIntTests
     }
 
     [Test(Smoke = true)]
+    private static Task Checked_arithmetic_results_and_stops(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("checked arithmetic returns representable results", Checked_arithmetic_returns_representable_results),
+                ("checked arithmetic stops with documented messages", Checked_arithmetic_stops_with_documented_messages),
+            ],
+            cancellationToken);
+
     private static Task Checked_arithmetic_returns_representable_results(CancellationToken cancellationToken)
     {
         (string Label, Func<long> Compute, long Expected)[] rows =
@@ -58,7 +66,6 @@ internal static class CheckedIntTests
         return Task.CompletedTask;
     }
 
-    [Test(Smoke = true)]
     private static Task Checked_arithmetic_stops_with_documented_messages(CancellationToken cancellationToken)
     {
         (string Label, Action Compute, string Message)[] rows =

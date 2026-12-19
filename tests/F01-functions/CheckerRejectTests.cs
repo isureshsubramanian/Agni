@@ -7,8 +7,7 @@ namespace Agni.Tests.Functions;
 
 internal static class CheckerRejectTests
 {
-    [Test]
-    private static Task Rejected_programs_and_diagnostics(CancellationToken cancellationToken)
+    internal static Task Rejected_programs_and_diagnostics(CancellationToken cancellationToken)
     {
         (string Label, string Source, bool IsBody, DiagnosticCodeInfo Code, Action<Diagnostic>? CheckDetails)[] rejections =
         [

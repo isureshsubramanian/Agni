@@ -7,6 +7,14 @@ namespace Agni.Tests.Functions;
 internal static class ParserExpressionTests
 {
     [Test]
+    private static Task Parser_forms_and_sample_round_trips(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("parser syntax forms", Parser_syntax_forms),
+                ("sample round trips diagnostics and cursor positions", ParserSampleTests.Sample_round_trips_diagnostics_and_cursor_positions),
+            ],
+            cancellationToken);
+
     private static Task Parser_syntax_forms(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [

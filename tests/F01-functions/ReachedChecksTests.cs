@@ -10,8 +10,7 @@ internal static class ReachedChecksTests
         "fn add_fee(amount: Int) -> Int\n    requires amount >= 0 and amount <= 1_000_000\n    ensures result > amount\n{\n    return amount + 25\n}\n\n"
         + "fn scale(n: Int) -> Int\n    requires n >= -100 and n <= 100\n{\n    return -(n * 3 - 1)\n}\n\n";
 
-    [Test]
-    private static async Task Checks_reached_through_public_calls(CancellationToken cancellationToken)
+    internal static async Task Checks_reached_through_public_calls(CancellationToken cancellationToken)
     {
         (string Label, string Source, string CompileName, string Function, string Reason,
             string ParityName, string Output, bool CheckWithoutValueCall)[] cases =

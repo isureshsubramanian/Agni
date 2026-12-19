@@ -7,8 +7,7 @@ namespace Agni.Tests.Functions;
 
 internal static class ParserSampleTests
 {
-    [Test]
-    private static async Task Sample_round_trips_diagnostics_and_cursor_positions(CancellationToken cancellationToken)
+    internal static async Task Sample_round_trips_diagnostics_and_cursor_positions(CancellationToken cancellationToken)
     {
         (string Label, string Input, Func<string, CancellationToken, Task> Verify)[] fixtures =
         [

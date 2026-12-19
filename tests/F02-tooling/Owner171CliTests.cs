@@ -142,8 +142,7 @@ internal static class Owner171CliTests
         Check.Contains("The command 'check' has no option '--check'.", wrong.Error);
     }
 
-    [Test(Smoke = true)]
-    private static async Task Single_file_commands_refuse_extra_words(CancellationToken cancellationToken)
+    internal static async Task Single_file_commands_refuse_extra_words(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
         [

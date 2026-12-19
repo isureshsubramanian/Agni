@@ -5,8 +5,7 @@ namespace Agni.Tests.Foreign;
 
 internal static class SignatureDetailTests
 {
-    [Test(Smoke = true)]
-    private static Task Metadata_describes_signature_nullability(CancellationToken cancellationToken) =>
+    internal static Task Metadata_describes_signature_nullability(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
             [
                 ("text and span returns", ReadAllText_never_returns_null_but_GetDirectoryName_may),
@@ -28,12 +27,13 @@ internal static class SignatureDetailTests
     }
 
     [Test]
-    private static Task Metadata_describes_parameter_passing_and_usability(CancellationToken cancellationToken) =>
+    private static Task Metadata_signature_and_parameter_details(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
             [
                 ("parameter passing", Nonstandard_parameter_passing_is_read_from_metadata),
                 ("params arrays and spans", Params_arrays_and_params_spans_are_marked),
                 ("pointers and function pointers", Pointers_and_function_pointers_are_marked_not_usable),
+                ("obsolete members carry their message", Obsolete_members_carry_their_message),
             ],
             cancellationToken);
 
@@ -82,7 +82,6 @@ internal static class SignatureDetailTests
         Check.True(readAllText.All(static m => m.IsUsable), "ReadAllText is usable");
     }
 
-    [Test]
     private static async Task Obsolete_members_carry_their_message(CancellationToken cancellationToken)
     {
         IReadOnlyList<ForeignMember> copy = await ReferencePack.MembersAsync("System.String", "Copy", cancellationToken).ConfigureAwait(false);

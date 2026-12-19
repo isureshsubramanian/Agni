@@ -11,6 +11,14 @@ namespace Agni.Tests.Diagnostics;
 internal static class DiagnosticTests
 {
     [Test]
+    private static Task Diagnostic_catalog_and_code_registry(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("design and feature numbers in messages", Catalog_and_verify_reasons_use_no_design_or_feature_numbers),
+                ("diagnostic code registry", Diagnostic_code_registry),
+            ],
+            cancellationToken);
+
     private static async Task Catalog_and_verify_reasons_use_no_design_or_feature_numbers(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -53,6 +61,14 @@ internal static class DiagnosticTests
         fixes: [new SuggestedFix("fix", [.. edits.Select(e => new TextEdit(At(file, e.Start, e.Length), e.Replacement))], machineSafe)]);
 
     [Test(Smoke = true)]
+    private static Task Diagnostic_text_and_json_rendering(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("diagnostic text rendering", Diagnostic_text_rendering),
+                ("diagnostic json rendering", Diagnostic_json_rendering),
+            ],
+            cancellationToken);
+
     private static Task Diagnostic_text_rendering(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [
@@ -114,7 +130,6 @@ internal static class DiagnosticTests
         Check.Contains("replace \"\\n\" from line 1, column 15 to line 2, column 1 with \"\\t\\\"\"", newline);
     }
 
-    [Test(Smoke = true)]
     private static Task Diagnostic_json_rendering(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [
@@ -208,6 +223,14 @@ internal static class DiagnosticTests
     }
 
     [Test(Smoke = true)]
+    private static Task Diagnostic_edit_application_and_conflicts(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("applying diagnostic edits", Applying_diagnostic_edits),
+                ("rejecting conflicting diagnostic edits", Rejecting_conflicting_diagnostic_edits),
+            ],
+            cancellationToken);
+
     private static Task Applying_diagnostic_edits(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [
@@ -251,7 +274,6 @@ internal static class DiagnosticTests
         Check.Equal(2, result.AppliedFixes, "fixes");
     }
 
-    [Test(Smoke = true)]
     private static Task Rejecting_conflicting_diagnostic_edits(CancellationToken cancellationToken)
     {
         (string Label, string Text, (int Start, int Length, string Replacement) First,
@@ -303,7 +325,6 @@ internal static class DiagnosticTests
         Check.Contains("different version", stale.Problems[0]);
     }
 
-    [Test]
     private static Task Diagnostic_code_registry(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [

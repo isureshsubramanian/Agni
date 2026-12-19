@@ -16,20 +16,27 @@ internal static class Review3FoundTests
         "Agni stopped the program: assert failed in total > 0 and total < 5 at core.agni:3:5";
 
     [Test(FullGate = true)]
+    private static Task Multiline_assert_stop_messages(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("interpreted multiline assert", Interpreted_assert_over_two_lines_gives_a_one_line_stop_message),
+                ("interpreted multiline assert with comment", Interpreted_assert_with_a_comment_inside_leaves_the_comment_out_of_the_stop_message),
+                ("compiled multiline assert", Compiled_assert_over_two_lines_gives_a_one_line_stop_message),
+            ],
+            cancellationToken);
+
     private static async Task Interpreted_assert_over_two_lines_gives_a_one_line_stop_message(CancellationToken cancellationToken)
     {
         CoreKit.Run run = await CoreKit.RunAsync(TwoLineAssert, cancellationToken).ConfigureAwait(false);
         CoreKit.StoppedWith(run, OneLineMessage);
     }
 
-    [Test(FullGate = true)]
     private static async Task Interpreted_assert_with_a_comment_inside_leaves_the_comment_out_of_the_stop_message(CancellationToken cancellationToken)
     {
         CoreKit.Run run = await CoreKit.RunAsync(AssertWithComment, cancellationToken).ConfigureAwait(false);
         CoreKit.StoppedWith(run, OneLineMessage);
     }
 
-    [Test(FullGate = true)]
     private static async Task Compiled_assert_over_two_lines_gives_a_one_line_stop_message(CancellationToken cancellationToken)
     {
         using CodeGenKit kit = CodeGenKit.Open("review3-assert-lines");

@@ -8,7 +8,16 @@ namespace Agni.Tests.Diagnostics;
 
 internal static class OwnerDecisionTests
 {
-    [Test]
+    [Test(Smoke = true)]
+    private static Task Independent_errors_and_binding_diagnostics(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("D-205 two mistakes in one statement", D205_two_independent_mistakes_in_one_statement_are_both_reported),
+                ("writes to immutable bindings", OneMistakeTests.Writes_to_immutable_bindings),
+                ("misspelling with one use is reported at the use", OneMistakeTests.A_misspelling_with_one_use_is_reported_at_the_use),
+            ],
+            cancellationToken);
+
     private static async Task D205_two_independent_mistakes_in_one_statement_are_both_reported(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -19,6 +28,15 @@ internal static class OwnerDecisionTests
     }
 
     [Test]
+    private static Task Unreachable_lines_and_branch_exits(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("unreachable lines and fixes", Unreachable_lines_and_fixes),
+                ("branches without unreachable lines", Branches_without_unreachable_lines),
+                ("D-214 all branches leave", D214_an_if_or_match_value_whose_every_branch_leaves_is_refused),
+            ],
+            cancellationToken);
+
     private static Task Unreachable_lines_and_fixes(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [
@@ -69,7 +87,6 @@ internal static class OwnerDecisionTests
         Check.Equal("AGNI2025", Codes(file), "only the line that can never run");
     }
 
-    [Test]
     private static Task Branches_without_unreachable_lines(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [
@@ -93,7 +110,6 @@ internal static class OwnerDecisionTests
         Accepted(CheckText("fn f(n: Int) -> Int {\n    if n > 0 {\n        return 1\n    }\n    return 2\n}\n\nfn main() {\n    print(\"{f(1)}\")\n}\n"));
     }
 
-    [Test]
     private static async Task D214_an_if_or_match_value_whose_every_branch_leaves_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();

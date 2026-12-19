@@ -48,8 +48,7 @@ internal static class CompareTextTests
 
     private const string Expected = "-1 1 0\n0 -1 1 1 1\n-1 1 0\n1\n";
 
-    [Test]
-    private static async Task Text_ordering_and_compare_text(CancellationToken cancellationToken)
+    internal static async Task Text_ordering_and_compare_text(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> Verify)[] scenarios =
         [

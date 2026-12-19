@@ -13,6 +13,14 @@ internal static class EndToEndTests
         typeof(SourceLocation).GetConstructor([typeof(string), typeof(int), typeof(int)])!;
 
     [Test(Smoke = true)]
+    private static Task Emitted_checks_stop_or_finish(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("emitted programs stop with the documented diagnostics", Emitted_programs_stop_with_the_documented_diagnostics),
+                ("passing check lets the program finish normally", A_passing_check_lets_the_program_finish_normally),
+            ],
+            cancellationToken);
+
     private static async Task Emitted_programs_stop_with_the_documented_diagnostics(CancellationToken cancellationToken)
     {
         (string Label, string Name, Action<ILGenerator> Emit, string Error, Action<ProcessResult>? CheckOutput)[] rows =
@@ -75,7 +83,6 @@ internal static class EndToEndTests
         }
     }
 
-    [Test]
     private static async Task A_passing_check_lets_the_program_finish_normally(CancellationToken cancellationToken)
     {
         ProcessResult run = await RunProgramAsync(

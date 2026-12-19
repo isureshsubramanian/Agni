@@ -45,18 +45,33 @@ internal static class Review16FoundTests
         """;
 
     [Test(FullGate = true)]
+    private static Task Set_members_resolve_with_same_named_record_members(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("set add beside record add", Set_add_works_when_a_record_in_the_file_has_its_own_add),
+                ("set remove beside record remove", Set_remove_works_when_a_record_in_the_file_has_its_own_remove),
+            ],
+            cancellationToken);
+
     private static async Task Set_add_works_when_a_record_in_the_file_has_its_own_add(CancellationToken cancellationToken)
     {
         await SameBothWaysAsync("review16-set-add", SetAddBesideRecordAdd, "Set([1, 2, 3]) Bag(n: 5)\n", cancellationToken).ConfigureAwait(false);
     }
 
-    [Test(FullGate = true)]
     private static async Task Set_remove_works_when_a_record_in_the_file_has_its_own_remove(CancellationToken cancellationToken)
     {
         await SameBothWaysAsync("review16-set-remove", SetRemoveBesideRecordRemove, "Set([2])\n", cancellationToken).ConfigureAwait(false);
     }
 
     [Test(FullGate = true)]
+    private static Task Set_and_bit_sum_build_timings(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("two sets and 30 bit sums", Building_a_short_program_with_two_sets_and_bit_sums_finishes_within_forty_seconds),
+                ("two sets and 60 bit sums", Building_sixty_bit_sums_beside_two_sets_takes_a_few_seconds),
+            ],
+            cancellationToken);
+
     private static async Task Building_a_short_program_with_two_sets_and_bit_sums_finishes_within_forty_seconds(CancellationToken cancellationToken)
     {
         var lines = new List<string>
@@ -93,7 +108,6 @@ internal static class Review16FoundTests
         Check.True(finished, "a 37-line program should build well within forty seconds; proving which checks to drop took longer");
     }
 
-    [Test(FullGate = true)]
     private static async Task Building_sixty_bit_sums_beside_two_sets_takes_a_few_seconds(CancellationToken cancellationToken)
     {
         var lines = new List<string>

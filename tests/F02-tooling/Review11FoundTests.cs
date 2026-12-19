@@ -6,6 +6,16 @@ namespace Agni.Tests.Tooling;
 internal static class Review11FoundTests
 {
     [Test(FullGate = true)]
+    private static Task Invalid_utf8_and_read_only_format_inputs(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("invalid utf8 is refused", Invalid_utf8_is_refused),
+                ("invalid utf8 format preserves bytes", Invalid_utf8_format_preserves_bytes),
+                ("read only formatting is a usage error", Read_only_formatting_is_a_usage_error),
+                ("read only format keeps source", Read_only_format_keeps_source),
+            ],
+            cancellationToken);
+
     private static async Task Invalid_utf8_is_refused(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review11-utf8");
@@ -17,7 +27,6 @@ internal static class Review11FoundTests
         Check.True(result.ExitCode is 1 or 2, "Invalid UTF-8 must be refused, not silently replaced.");
     }
 
-    [Test(FullGate = true)]
     private static async Task Read_only_formatting_is_a_usage_error(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review11-readonly");
@@ -35,8 +44,7 @@ internal static class Review11FoundTests
         }
     }
 
-    [Test(FullGate = true)]
-    private static async Task Formatter_errors_have_structured_diagnostics(CancellationToken cancellationToken)
+    internal static async Task Formatter_errors_have_structured_diagnostics(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review11-json");
         string path = await kit.WriteAsync("input.agni", "fn main() {\n let a =\n}\n", cancellationToken).ConfigureAwait(false);
@@ -46,7 +54,6 @@ internal static class Review11FoundTests
         Check.Equal(1, diagnostics.GetArrayLength());
     }
 
-    [Test(FullGate = true)]
     private static async Task Invalid_utf8_format_preserves_bytes(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review11-invalid-format");
@@ -59,8 +66,7 @@ internal static class Review11FoundTests
         Check.True(bytes.SequenceEqual(after), "Invalid bytes must remain untouched.");
     }
 
-    [Test(FullGate = true)]
-    private static async Task Format_check_errors_have_codes(CancellationToken cancellationToken)
+    internal static async Task Format_check_errors_have_codes(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review11-check-json");
         string path = await kit.WriteAsync("input.agni", "fn main() {\n let b =\n}\n", cancellationToken).ConfigureAwait(false);
@@ -69,7 +75,6 @@ internal static class Review11FoundTests
         Check.Equal("AGNI1104", document.RootElement.GetProperty("diagnostics")[0].GetProperty("code").GetString());
     }
 
-    [Test(FullGate = true)]
     private static async Task Read_only_format_keeps_source(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review11-preserve");

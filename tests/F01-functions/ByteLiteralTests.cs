@@ -22,8 +22,7 @@ internal static class ByteLiteralTests
 
     private const string Expected = "65 255 0 9 200 7 true true false\n";
 
-    [Test]
-    private static async Task Byte_literal_typing_and_execution(CancellationToken cancellationToken)
+    internal static async Task Byte_literal_typing_and_execution(CancellationToken cancellationToken)
     {
         (string Label, string Name, string Source, string Output)[] programs =
         [

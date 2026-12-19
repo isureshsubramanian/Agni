@@ -7,6 +7,14 @@ namespace Agni.Tests.Tooling;
 internal static class CliCheckBuildTests
 {
     [Test(Smoke = true)]
+    private static Task Check_and_build_command_invocations(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("check and build single files", Check_and_build_single_files),
+                ("check and build command forms", Check_and_build_command_forms),
+            ],
+            cancellationToken);
+
     private static Task Check_and_build_single_files(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [
@@ -145,7 +153,6 @@ internal static class CliCheckBuildTests
         }
     }
 
-    [Test(Smoke = true)]
     private static Task Check_and_build_command_forms(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [

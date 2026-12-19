@@ -9,6 +9,14 @@ namespace Agni.Tests.Functions;
 internal static class ParserRecoveryTests
 {
     [Test]
+    private static Task Parser_recovery_and_follow_on_diagnostics(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("parser syntax recovery", Parser_syntax_recovery),
+                ("diagnostics after a syntax or checker error", CascadeTests.Diagnostics_after_a_syntax_or_checker_error),
+            ],
+            cancellationToken);
+
     private static Task Parser_syntax_recovery(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [

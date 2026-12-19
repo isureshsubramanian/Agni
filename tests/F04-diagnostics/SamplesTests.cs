@@ -8,6 +8,14 @@ namespace Agni.Tests.Diagnostics;
 internal static class SamplesTests
 {
     [Test]
+    private static Task Diagnostic_sample_outputs_and_fixes(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("sample JSON and documented positions", Every_sample_matches_its_expected_json_and_reports_its_own_code_at_the_documented_position),
+                ("machine-safe sample fixes", Every_machine_safe_fix_in_a_sample_makes_the_file_pass_check),
+            ],
+            cancellationToken);
+
     private static async Task Every_sample_matches_its_expected_json_and_reports_its_own_code_at_the_documented_position(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f04-samples");
@@ -51,6 +59,14 @@ internal static class SamplesTests
     }
 
     [Test]
+    private static Task Diagnostic_sample_inventory(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("sample snapshots and positions", Every_sample_has_an_expected_file_and_a_documented_position),
+                ("every code that can be produced has a sample", Every_code_that_can_be_produced_has_a_sample),
+            ],
+            cancellationToken);
+
     private static async Task Every_sample_has_an_expected_file_and_a_documented_position(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -66,7 +82,6 @@ internal static class SamplesTests
         Check.SameItems(names.Select(SamplesKit.CodeOf).Distinct(StringComparer.Ordinal), names.Select(SamplesKit.CodeOf), "one sample per code");
     }
 
-    [Test]
     private static async Task Every_machine_safe_fix_in_a_sample_makes_the_file_pass_check(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f04-fixes");
@@ -101,7 +116,6 @@ internal static class SamplesTests
         Check.True(failures.Count == 0, string.Join("\n", failures));
     }
 
-    [Test]
     private static async Task Every_code_that_can_be_produced_has_a_sample(CancellationToken cancellationToken)
     {
         await Task.Yield();

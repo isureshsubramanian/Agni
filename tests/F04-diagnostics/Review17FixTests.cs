@@ -14,6 +14,17 @@ internal static class Review17FixTests
         Check.True(file.AllDiagnostics.All(d => d.Fixes.All(f => !f.IsMachineSafe)), "only a suggested fix:\n" + DiagnosticText.Format(file.AllDiagnostics));
 
     [Test(FullGate = true)]
+    private static Task Name_diagnostics_and_rename_fixes(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("function declaration typo", A_misspelled_function_declaration_is_one_error_at_the_declaration),
+                ("parameter misspelled at every use", A_misspelled_parameter_used_the_same_way_everywhere_is_one_error_at_the_parameter),
+                ("name used once under another spelling", A_declaration_used_once_under_another_name_keeps_the_error_at_the_use),
+                ("unknown name used several times is reported once", An_unknown_name_used_several_times_is_reported_once),
+                ("parameter rename with named arguments", Review2FoundTests.A_machine_safe_parameter_rename_also_renames_the_named_arguments),
+            ],
+            cancellationToken);
+
     private static async Task A_misspelled_function_declaration_is_one_error_at_the_declaration(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -26,7 +37,6 @@ internal static class Review17FixTests
         Accepted(CheckText(ApplySafeFixes(file)));
     }
 
-    [Test(FullGate = true)]
     private static async Task A_misspelled_parameter_used_the_same_way_everywhere_is_one_error_at_the_parameter(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -38,7 +48,6 @@ internal static class Review17FixTests
         Accepted(CheckText(fixedText));
     }
 
-    [Test(FullGate = true)]
     private static async Task A_declaration_used_once_under_another_name_keeps_the_error_at_the_use(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -46,7 +55,6 @@ internal static class Review17FixTests
         Check.Equal("helpr", Underlined(d));
     }
 
-    [Test(FullGate = true)]
     private static async Task An_unknown_name_used_several_times_is_reported_once(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -55,6 +63,19 @@ internal static class Review17FixTests
     }
 
     [Test(FullGate = true)]
+    private static Task Assignment_and_return_suggestions(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("equality suggestion in condition", A_single_equals_in_a_condition_suggests_double_equals_without_fixing_it),
+                ("comparison on its own line suggests an assignment", A_comparison_on_its_own_line_suggests_an_assignment),
+                ("value left at the end of an if suggests return", A_value_left_at_the_end_of_an_if_suggests_return),
+                ("missing return inside if", Review17FoundTests.A_value_left_without_return_inside_an_if_is_not_machine_fixed_into_let_underscore),
+                ("comparison in place of assignment", Review17FoundTests.A_comparison_written_where_an_assignment_was_meant_is_not_machine_fixed_into_let_underscore),
+                ("single equals in assert gives one error", Review17FoundTests.A_single_equals_in_assert_gives_one_error),
+                ("D-172 discard of a valueless if", Review2FoundTests.D172_let_underscore_in_front_of_an_if_that_gives_nothing_is_AGNI2023_with_a_safe_fix),
+            ],
+            cancellationToken);
+
     private static async Task A_single_equals_in_a_condition_suggests_double_equals_without_fixing_it(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -65,7 +86,6 @@ internal static class Review17FixTests
         NoMachineSafeFix(file);
     }
 
-    [Test(FullGate = true)]
     private static async Task A_comparison_on_its_own_line_suggests_an_assignment(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -75,7 +95,6 @@ internal static class Review17FixTests
         Check.Equal("=", d.Fixes[0].Edits.Single().Replacement, "the first suggestion writes '=' (D-286)");
     }
 
-    [Test(FullGate = true)]
     private static async Task A_value_left_at_the_end_of_an_if_suggests_return(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -86,6 +105,16 @@ internal static class Review17FixTests
     }
 
     [Test(FullGate = true)]
+    private static Task Ambiguous_or_unsafe_fixes(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("reordering arguments with calls", Reordering_labelled_arguments_that_call_functions_is_only_suggested),
+                ("ambiguous closing bracket", A_missing_bracket_with_two_possible_places_is_only_suggested),
+                ("frozen on a let that must become var is not removed", Frozen_on_a_let_that_must_become_var_is_not_removed),
+                ("out-of-order labelled arguments", Review17FoundTests.Labelled_arguments_in_the_wrong_order_give_one_error_and_the_fix_keeps_each_value_with_its_label),
+            ],
+            cancellationToken);
+
     private static async Task Reordering_labelled_arguments_that_call_functions_is_only_suggested(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -94,7 +123,6 @@ internal static class Review17FixTests
         Check.True(!d.Fixes.Single().IsMachineSafe, "moving a call changes the order things happen in");
     }
 
-    [Test(FullGate = true)]
     private static async Task A_missing_bracket_with_two_possible_places_is_only_suggested(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -112,7 +140,6 @@ internal static class Review17FixTests
         }
     }
 
-    [Test(FullGate = true)]
     private static async Task Frozen_on_a_let_that_must_become_var_is_not_removed(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -123,6 +150,17 @@ internal static class Review17FixTests
     }
 
     [Test(FullGate = true)]
+    private static Task Header_brace_and_keyword_recovery(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("header and brace mistakes give one error each", Header_and_brace_mistakes_give_one_error_each),
+                ("keyword typo suggestions", Keyword_typos_suggest_the_keyword_and_hide_follow_on_errors),
+                ("brace that closes main too early gives one error", Review17FoundTests.A_brace_that_closes_main_too_early_gives_one_error),
+                ("fat arrow before return type", Review17FoundTests.A_fat_arrow_before_the_return_type_gives_no_follow_on_errors_at_the_calls),
+                ("misspelled fn with later calls", Review17FoundTests.A_misspelled_fn_keyword_gives_one_error_and_no_unknown_function_at_the_calls),
+            ],
+            cancellationToken);
+
     private static async Task Header_and_brace_mistakes_give_one_error_each(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -133,7 +171,6 @@ internal static class Review17FixTests
         OneError(CheckText("fn clamp(n: Int, low: Int) -> Int\n    ensures result >= low low\n{\n    return n\n}\n\nfn main() {\n    print(\"{clamp(1, 0)}\")\n}\n"));
     }
 
-    [Test(FullGate = true)]
     private static async Task Keyword_typos_suggest_the_keyword_and_hide_follow_on_errors(CancellationToken cancellationToken)
     {
         await Task.Yield();

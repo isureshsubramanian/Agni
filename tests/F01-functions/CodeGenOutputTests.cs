@@ -13,6 +13,14 @@ internal static class CodeGenOutputTests
         "fn main() {\n    let a = 40\n    var b = a + 2\n    if b > 10 {\n        print(\"big {b}\")\n    }\n    b += 1\n}\n";
 
     [Test]
+    private static Task Compiler_output_files_and_debug_information(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("compiler output and debug information", Compiler_output_and_debug_information),
+                ("writer rules and output files", WriterRuleTests.Writer_rules_and_output_files),
+            ],
+            cancellationToken);
+
     private static async Task Compiler_output_and_debug_information(CancellationToken cancellationToken)
     {
         (string Label, string Input, Func<string, CancellationToken, Task> Verify)[] fixtures =

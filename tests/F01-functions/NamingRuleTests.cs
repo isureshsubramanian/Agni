@@ -8,6 +8,14 @@ namespace Agni.Tests.Functions;
 internal static class NamingRuleTests
 {
     [Test]
+    private static Task Names_and_byte_literals(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("naming rules and fixes", Naming_rules_and_fixes),
+                ("byte literal typing and execution", ByteLiteralTests.Byte_literal_typing_and_execution),
+            ],
+            cancellationToken);
+
     private static Task Naming_rules_and_fixes(CancellationToken cancellationToken)
     {
         (string Label, string Source, Func<string, CheckedFile> Read, Action<CheckedFile> Verify)[] checkedSources =

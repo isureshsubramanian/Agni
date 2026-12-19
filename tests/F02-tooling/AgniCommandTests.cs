@@ -19,6 +19,15 @@ internal static class AgniCommandTests
     }
 
     [Test(Smoke = true)]
+    private static Task Command_help_and_usage_errors(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("help version and executable command line", Help_version_and_executable_command_line),
+                ("command failures and cancellation", Command_failures_and_cancellation),
+                ("single file commands refuse extra words", Owner171CliTests.Single_file_commands_refuse_extra_words),
+            ],
+            cancellationToken);
+
     private static Task Help_version_and_executable_command_line(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [
@@ -120,7 +129,6 @@ internal static class AgniCommandTests
         }
     }
 
-    [Test(Smoke = true)]
     private static Task Command_failures_and_cancellation(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [

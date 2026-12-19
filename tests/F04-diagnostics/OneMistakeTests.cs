@@ -65,6 +65,14 @@ internal static class OneMistakeTests
     }
 
     [Test(Smoke = true)]
+    private static Task Call_argument_diagnostics(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("argument count diagnostics", Argument_count_diagnostics),
+                ("swapped argument diagnostics", Swapped_argument_diagnostics),
+            ],
+            cancellationToken);
+
     private static Task Argument_count_diagnostics(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [
@@ -194,7 +202,6 @@ internal static class OneMistakeTests
         Check.Equal("([1, 2])", Underlined(d), "no follow-on type error against the unfilled T (D-193)");
     }
 
-    [Test]
     private static Task Swapped_argument_diagnostics(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [
@@ -287,8 +294,7 @@ internal static class OneMistakeTests
         Check.Equal("AGNI2005,AGNI2005", Codes(file));
     }
 
-    [Test]
-    private static Task Writes_to_immutable_bindings(CancellationToken cancellationToken) =>
+    internal static Task Writes_to_immutable_bindings(CancellationToken cancellationToken) =>
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [
                 ("Repeated writes", A_let_changed_in_several_places_is_one_error_at_the_first_change),
@@ -318,8 +324,7 @@ internal static class OneMistakeTests
         Check.Equal("'n' is declared with 'let', so it cannot be changed. Declare it with 'var' if it must change.", d.Message);
     }
 
-    [Test(Smoke = true)]
-    private static async Task A_misspelling_with_one_use_is_reported_at_the_use(CancellationToken cancellationToken)
+    internal static async Task A_misspelling_with_one_use_is_reported_at_the_use(CancellationToken cancellationToken)
     {
         await Task.Yield();
         (string Label, string Source, string Underline, string Suggestion)[] cases =

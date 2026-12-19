@@ -7,8 +7,7 @@ namespace Agni.Tests.Functions;
 
 internal static class RulesCheckerTests
 {
-    [Test]
-    private static Task Checker_language_rules_and_fixes(CancellationToken cancellationToken)
+    internal static Task Checker_language_rules_and_fixes(CancellationToken cancellationToken)
     {
         (string Label, string Source, Func<string, CheckedFile> Read, Action<CheckedFile> Verify)[] checkedSources =
         [

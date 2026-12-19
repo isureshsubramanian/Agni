@@ -11,6 +11,15 @@ internal static class BehaviourCheckerTests
     private const string Say = "fn say() {\n    print(\"hi\")\n}\n\n";
 
     [Test]
+    private static Task Nothing_values_and_branch_exits(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("using values and calls that give nothing", Using_values_and_calls_that_give_nothing),
+                ("discarding and returning calls that give nothing", Owner171NothingTests.Discarding_and_returning_calls_that_give_nothing),
+                ("branch exit and nothing value regressions", CrashTests.Branch_exit_and_nothing_value_regressions),
+            ],
+            cancellationToken);
+
     private static Task Using_values_and_calls_that_give_nothing(CancellationToken cancellationToken)
     {
         (string Label, Action Verify)[] scenarios =

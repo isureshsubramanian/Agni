@@ -107,6 +107,15 @@ internal static class Owner202To212CliTests
     }
 
     [Test(FullGate = true)]
+    private static Task Internal_error_reporting(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("plain internal error, details and exit code", Internal_error_gives_one_plain_line_saves_the_details_and_exits_70),
+                ("internal error with json gives one valid json answer", Internal_error_with_json_gives_one_valid_json_answer),
+                ("internal error before command selection", Internal_error_before_a_command_is_known_still_answers_plainly),
+            ],
+            cancellationToken);
+
     private static async Task Internal_error_gives_one_plain_line_saves_the_details_and_exits_70(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("d203-internal-error");
@@ -141,7 +150,6 @@ internal static class Owner202To212CliTests
         }
     }
 
-    [Test(FullGate = true)]
     private static async Task Internal_error_with_json_gives_one_valid_json_answer(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("d203-internal-error-json");
@@ -173,7 +181,6 @@ internal static class Owner202To212CliTests
         }
     }
 
-    [Test(FullGate = true)]
     private static async Task Internal_error_before_a_command_is_known_still_answers_plainly(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("d203-internal-error-early");

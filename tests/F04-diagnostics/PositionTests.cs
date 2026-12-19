@@ -1,6 +1,5 @@
 using Agni.Diagnostics;
 using Agni.TestRunner;
-using Agni.Tests.Functions;
 
 namespace Agni.Tests.Diagnostics;
 
@@ -22,14 +21,16 @@ internal static class PositionTests
     }
 
     [Test(Smoke = true)]
-    private static Task Source_line_boundaries(CancellationToken cancellationToken) =>
-        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+    private static Task Source_lines_positions_and_span_bounds(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
             [
                 ("Line endings", Line_endings_set_line_counts_and_positions),
                 ("Empty file", Empty_file_has_one_empty_line),
+                ("Runes and tabs", Columns_count_runes_and_tabs),
+                ("Out of bounds", Positions_outside_the_file_are_refused),
+                ("Many lines", Many_lines_are_found_by_the_line_table),
+                ("spans check their bounds", Spans_check_their_bounds),
             ],
-            static row => row.Label,
-            static (row, token) => row.Verify(token),
             cancellationToken);
 
     private static async Task Line_endings_set_line_counts_and_positions(CancellationToken cancellationToken)
@@ -84,18 +85,6 @@ internal static class PositionTests
         Check.True(!file.TryGetOffset(new LinePosition(1, 2), out _), "no column 2");
         Check.True(!file.TryGetOffset(new LinePosition(2, 1), out _), "no line 2");
     }
-
-    [Test(Smoke = true)]
-    private static Task Source_position_lookup(CancellationToken cancellationToken) =>
-        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
-            [
-                ("Runes and tabs", Columns_count_runes_and_tabs),
-                ("Out of bounds", Positions_outside_the_file_are_refused),
-                ("Many lines", Many_lines_are_found_by_the_line_table),
-            ],
-            static row => row.Label,
-            static (row, token) => row.Verify(token),
-            cancellationToken);
 
     private static async Task Columns_count_runes_and_tabs(CancellationToken cancellationToken)
     {
@@ -166,7 +155,6 @@ internal static class PositionTests
         Check.Equal("line7777", file.GetLineText(7_777), "text");
     }
 
-    [Test]
     private static async Task Spans_check_their_bounds(CancellationToken cancellationToken)
     {
         await Task.Yield();

@@ -78,12 +78,14 @@ internal static class BindingCheckerTests
     }
 
     [Test]
-    private static Task Agni_binding_declarations_report_shape_errors(CancellationToken cancellationToken) =>
+    private static Task Binding_declaration_and_call_diagnostics(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
             [
                 ("foreign failure type", A_failure_type_other_than_ForeignError_is_AGNI2205),
                 ("duplicate name", Two_bindings_with_one_name_are_AGNI2206),
                 ("unsupported member shapes", Instance_methods_and_properties_wait_with_not_yet_supported_while_Int16_binds_as_Int),
+                ("missing reference libraries", Without_reference_libraries_the_check_warns_AGNI2207),
+                ("binding call diagnostics", Calls_to_a_binding_are_checked_like_calls_to_functions),
             ],
             cancellationToken);
 
@@ -101,15 +103,6 @@ internal static class BindingCheckerTests
             cancellationToken).ConfigureAwait(false);
         Check.Equal(3, d.Location.Start.Line);
     }
-
-    [Test]
-    private static Task Binding_calls_and_missing_reference_libraries_have_diagnostics(CancellationToken cancellationToken) =>
-        CaseRows.RunAsync(
-            [
-                ("missing reference libraries", Without_reference_libraries_the_check_warns_AGNI2207),
-                ("binding call diagnostics", Calls_to_a_binding_are_checked_like_calls_to_functions),
-            ],
-            cancellationToken);
 
     private static async Task Without_reference_libraries_the_check_warns_AGNI2207(CancellationToken cancellationToken)
     {

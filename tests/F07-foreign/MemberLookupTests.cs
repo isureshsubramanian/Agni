@@ -7,6 +7,14 @@ namespace Agni.Tests.Foreign;
 internal static class MemberLookupTests
 {
     [Test(Smoke = true)]
+    private static Task Metadata_method_lookup_and_signature_nullability(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("method lookup reports overloads types and refused names", Method_lookup_reports_overloads_types_and_refused_names),
+                ("metadata describes signature nullability", SignatureDetailTests.Metadata_describes_signature_nullability),
+            ],
+            cancellationToken);
+
     private static Task Method_lookup_reports_overloads_types_and_refused_names(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
             [
