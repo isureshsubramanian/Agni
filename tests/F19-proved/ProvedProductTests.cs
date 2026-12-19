@@ -12,6 +12,16 @@ internal static class ProvedProductTests
         + "fn line_value(quantity: Quantity, price: Price) -> Int\n    ensures result >= 0 and result <= 100000000000000\n{\n    return quantity * price\n}\n\n";
 
     [Test(Smoke = true)]
+    private static Task Product_bound_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("range-typed operands", A_product_of_two_range_typed_values_is_proved_to_fit),
+                ("requires and arithmetic", Bounds_from_requires_and_arithmetic_prove_products),
+                ("signed endpoints", Negative_and_positive_ranges_give_the_corner_limits_and_no_more),
+                ("omitted runtime check", A_proved_product_drops_its_run_time_check),
+            ],
+            cancellationToken);
+
     private static async Task A_product_of_two_range_typed_values_is_proved_to_fit(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -22,7 +32,6 @@ internal static class ProvedProductTests
         Check.True(report.Results.Any(static r => r.Proved && r.Certificate!.Contains(" mulbound ", StringComparison.Ordinal)), "a certificate uses mulbound");
     }
 
-    [Test]
     private static async Task Bounds_from_requires_and_arithmetic_prove_products(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -42,7 +51,6 @@ internal static class ProvedProductTests
             cancellationToken);
     }
 
-    [Test]
     private static async Task Negative_and_positive_ranges_give_the_corner_limits_and_no_more(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -57,7 +65,6 @@ internal static class ProvedProductTests
         EveryProofPassesTheKernel(report);
     }
 
-    [Test]
     private static async Task A_proved_product_drops_its_run_time_check(CancellationToken cancellationToken)
     {
         string source = Inventory

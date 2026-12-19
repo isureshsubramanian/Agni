@@ -15,6 +15,15 @@ internal static class MainRunTests
     private const string Square = "fn main() {\n    let big = 4_000_000_000\n    print(\"{big * big}\")\n}\n";
 
     [Test]
+    private static Task Check_does_not_run_main(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("check and contracts", Check_and_contracts_do_not_run_main_to_confirm_a_broken_call),
+                ("CLI check and verify", Check_on_the_command_line_does_not_run_main_and_verify_reports_broken),
+                ("overflow during check", An_overflow_in_main_is_not_run_by_check),
+            ],
+            cancellationToken);
+
     private static async Task Check_and_contracts_do_not_run_main_to_confirm_a_broken_call(CancellationToken cancellationToken)
     {
         VerificationReport report = await CheckAsync(Root + "fn main() {\n    print(\"{root_floor(-1)}\")\n}\n", cancellationToken).ConfigureAwait(false);
@@ -23,7 +32,6 @@ internal static class MainRunTests
         Check.True(!verdict.Reason.Contains("main() was", StringComparison.Ordinal), "main was not run: " + verdict.Reason);
     }
 
-    [Test]
     private static async Task Check_on_the_command_line_does_not_run_main_and_verify_reports_broken(CancellationToken cancellationToken)
     {
         string source = Root + "fn main() {\n    print(\"hello from main\")\n    print(\"{root_floor(-1)}\")\n}\n";
@@ -42,6 +50,16 @@ internal static class MainRunTests
     }
 
     [Test]
+    private static Task Main_arithmetic_replay_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("overflow", An_overflow_in_main_is_broken_when_running_main_stops_there),
+                ("division by zero", A_division_by_zero_in_main_is_broken_when_running_main_stops_there),
+                ("earlier runtime stop", An_overflow_after_main_stops_for_another_reason_stays_not_sure),
+                ("unreached overflow", An_overflow_main_never_reaches_stays_not_sure_and_says_main_was_run),
+            ],
+            cancellationToken);
+
     private static async Task An_overflow_in_main_is_broken_when_running_main_stops_there(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(Square, cancellationToken).ConfigureAwait(false);
@@ -54,7 +72,6 @@ internal static class MainRunTests
         Check.Equal("Agni stopped the program: whole-number overflow in 4000000000 * 4000000000 at f20.agni:3:17", verdict.Counterexample.Stop, "the stop");
     }
 
-    [Test]
     private static async Task A_division_by_zero_in_main_is_broken_when_running_main_stops_there(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync("fn main() {\n    let d = 3 - 3\n    print(\"{10 / d}\")\n}\n", cancellationToken).ConfigureAwait(false);
@@ -64,7 +81,6 @@ internal static class MainRunTests
         Check.Contains("division by zero", verdict.Counterexample!.Stop);
     }
 
-    [Test]
     private static async Task An_overflow_in_main_is_not_run_by_check(CancellationToken cancellationToken)
     {
         VerificationReport report = await CheckAsync(Square, cancellationToken).ConfigureAwait(false);
@@ -73,7 +89,6 @@ internal static class MainRunTests
         Check.True(!verdict.Reason.Contains("main() was", StringComparison.Ordinal), "main was not run: " + verdict.Reason);
     }
 
-    [Test]
     private static async Task An_overflow_after_main_stops_for_another_reason_stays_not_sure(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(
@@ -84,7 +99,6 @@ internal static class MainRunTests
         Check.Contains("main() was run and it stopped for another reason: Agni stopped the program: whole-number overflow", verdict.Reason);
     }
 
-    [Test]
     private static async Task An_overflow_main_never_reaches_stays_not_sure_and_says_main_was_run(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(

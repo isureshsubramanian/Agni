@@ -17,6 +17,14 @@ internal static class VerifyOptionsTests
         + "fn main() {\n    let k = [1, 2, 3].length\n    let g = fn(x: Int) -> Int { return x + k }\n    let c = [4, 5].length\n    print(\"{apply(g, 4) * c}\")\n}\n";
 
     [Test]
+    private static Task Verify_progress_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("progress timing and cleanup", Progress_waits_then_prints_at_most_a_few_times_a_second_and_clears_its_line),
+                ("progress suppressed", Progress_is_never_shown_for_json_or_output_that_is_not_the_terminal),
+            ],
+            cancellationToken);
+
     private static async Task Progress_waits_then_prints_at_most_a_few_times_a_second_and_clears_its_line(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -43,7 +51,6 @@ internal static class VerifyOptionsTests
         Check.Equal("checked 5 of 9 checks (algebra solver)...", VerifyProgress.Line(string.Empty, new ProofProgress(5, 9) { Solving = true }), "the line says when the algebra solver is working");
     }
 
-    [Test]
     private static async Task Progress_is_never_shown_for_json_or_output_that_is_not_the_terminal(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -79,6 +86,14 @@ internal static class VerifyOptionsTests
     }
 
     [Test]
+    private static Task Verify_all_proved_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("exit status", All_proved_fails_unless_everything_is_proved),
+                ("help text", The_help_of_verify_lists_all_proved),
+            ],
+            cancellationToken);
+
     private static async Task All_proved_fails_unless_everything_is_proved(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("d299-all-proved");
@@ -107,7 +122,6 @@ internal static class VerifyOptionsTests
         Check.Equal(1, bounded.ExitCode, "works with --bounded. " + bounded.Output);
     }
 
-    [Test]
     private static async Task The_help_of_verify_lists_all_proved(CancellationToken cancellationToken)
     {
         using var output = new StringWriter();

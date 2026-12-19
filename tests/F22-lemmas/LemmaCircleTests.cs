@@ -11,6 +11,14 @@ internal static class LemmaCircleTests
         + "fn odd(n: Int) -> Bool\n    requires n >= 0\n    ensures result or not result\n    decreases n\n{\n    if n == 0 {\n        return false\n    }\n    return even(n - 1)\n}\n";
 
     [Test(Smoke = true)]
+    private static Task Mutual_recursion_measure_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("functions", Mutual_calls_require_a_shrinking_measure),
+                ("lemmas", Lemmas_that_call_each_other_follow_the_same_rule),
+            ],
+            cancellationToken);
+
     private static async Task Mutual_calls_require_a_shrinking_measure(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -61,7 +69,6 @@ internal static class LemmaCircleTests
         }
     }
 
-    [Test]
     private static async Task Lemmas_that_call_each_other_follow_the_same_rule(CancellationToken cancellationToken)
     {
         await Task.Yield();

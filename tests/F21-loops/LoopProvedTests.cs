@@ -13,6 +13,14 @@ internal static class LoopProvedTests
         "fn count_up(n: Int) -> Int\n    requires n >= 0 and n <= 1000\n    ensures result == n\n{\n    var i = 0\n    while i < n\n        invariant 0 <= i and i <= n\n        decreases n - i\n    {\n        i += 1\n    }\n    return i\n}\n";
 
     [Test(Smoke = true)]
+    private static Task Loop_sample_proofs(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("largest value sample", The_largest_value_sample_checks_quantified_promises),
+                ("loops sample with kernel checks", The_loops_sample_proves_its_promises_and_passes_the_kernel),
+            ],
+            cancellationToken);
+
     private static async Task The_largest_value_sample_checks_quantified_promises(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] scenarios =
@@ -49,7 +57,6 @@ internal static class LoopProvedTests
         }
     }
 
-    [Test]
     private static async Task The_loops_sample_proves_its_promises_and_passes_the_kernel(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] scenarios =
@@ -125,24 +132,33 @@ internal static class LoopProvedTests
     }
 
     [Test(Smoke = true)]
-    private static async Task An_invariant_false_at_the_start_is_named(CancellationToken cancellationToken)
+    private static async Task Invariant_failure_verdicts(CancellationToken cancellationToken)
     {
-        await Task.Yield();
-        VerificationReport report = LoopKit.Verify(Shrinking.Replace("invariant 0 <= i", "invariant 1 <= i", StringComparison.Ordinal), cancellationToken);
-        LoopFails(report, "count_up", "invariant 1 <= i and i <= n", LoopFailure.Start, "fails at the start");
-        IsProved(report, "count_up", "ensures result == n");
-        EveryProofPassesTheKernel(report);
-    }
-
-    [Test]
-    private static async Task An_invariant_that_is_not_kept_is_named(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        VerificationReport report = LoopKit.Verify(
-            "fn count(n: Int) -> Int\n    requires n >= 0 and n <= 1000\n{\n    var i = 0\n    while i < n\n        invariant i <= 5\n        decreases n - i\n    {\n        i += 1\n    }\n    return i\n}\n",
-            cancellationToken);
-        LoopFails(report, "count", "invariant i <= 5", LoopFailure.Kept, "is not kept");
-        LoopProved(report, "count", "decreases n - i");
+        (string Label, string Source, string Function, string Invariant, LoopFailure Failure, string Reason,
+            Action<VerificationReport> CheckRemainingProofs)[] rows =
+        [
+            ("false at entry", Shrinking.Replace("invariant 0 <= i", "invariant 1 <= i", StringComparison.Ordinal),
+                "count_up", "invariant 1 <= i and i <= n", LoopFailure.Start, "fails at the start",
+                static report =>
+                {
+                    IsProved(report, "count_up", "ensures result == n");
+                    EveryProofPassesTheKernel(report);
+                }),
+            ("not preserved",
+                "fn count(n: Int) -> Int\n    requires n >= 0 and n <= 1000\n{\n    var i = 0\n    while i < n\n        invariant i <= 5\n        decreases n - i\n    {\n        i += 1\n    }\n    return i\n}\n",
+                "count", "invariant i <= 5", LoopFailure.Kept, "is not kept",
+                static report => LoopProved(report, "count", "decreases n - i")),
+        ];
+        foreach (var row in rows)
+        {
+            await TestRows.RunAsync(row.Label, async token =>
+            {
+                await Task.Yield();
+                VerificationReport report = LoopKit.Verify(row.Source, token);
+                LoopFails(report, row.Function, row.Invariant, row.Failure, row.Reason);
+                row.CheckRemainingProofs(report);
+            }, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     [Test]
@@ -191,6 +207,15 @@ internal static class LoopProvedTests
     }
 
     [Test]
+    private static Task Collection_loop_facts(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("list changes", List_changes_are_followed),
+                ("set facts", Set_facts_are_followed),
+                ("index safety", An_index_inside_a_promise_must_be_in_range),
+            ],
+            cancellationToken);
+
     private static async Task List_changes_are_followed(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -205,7 +230,6 @@ internal static class LoopProvedTests
         EveryProofPassesTheKernel(report);
     }
 
-    [Test]
     private static async Task Set_facts_are_followed(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -217,7 +241,6 @@ internal static class LoopProvedTests
         IsProved(report, "kept", "ensures result");
     }
 
-    [Test]
     private static async Task An_index_inside_a_promise_must_be_in_range(CancellationToken cancellationToken)
     {
         await Task.Yield();

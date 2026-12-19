@@ -28,7 +28,16 @@ internal static class FillTests
 
         """;
 
-    [Test]
+    [Test(Smoke = true)]
+    private static Task Counterexamples_from_fill_inputs(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("composite inputs", Composite_fills_find_and_show_the_breaking_input),
+                ("precondition text", Text_from_a_precondition_is_tried_and_only_a_real_failure_is_broken),
+                ("large price in a list", A_large_price_in_an_unconstrained_item_is_broken_with_the_list_shown),
+            ],
+            cancellationToken);
+
     private static async Task Composite_fills_find_and_show_the_breaking_input(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Function, string Promise, string Inputs)[] cases =
@@ -138,7 +147,6 @@ internal static class FillTests
         }
     }
 
-    [Test]
     private static async Task Text_from_a_precondition_is_tried_and_only_a_real_failure_is_broken(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(
@@ -177,7 +185,6 @@ internal static class FillTests
         NotSure(report, "contradictory_case", "ensures result", "cannot yet build a value of type Text for sku");
     }
 
-    [Test(Smoke = true)]
     private static async Task A_large_price_in_an_unconstrained_item_is_broken_with_the_list_shown(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(
@@ -201,6 +208,15 @@ internal static class FillTests
     }
 
     [Test]
+    private static Task Fill_search_constraints(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("valid promises and attempt counts", A_promise_that_holds_is_never_broken_with_any_fill_and_says_how_many_were_tried),
+                ("range rules", Every_filled_item_and_field_meets_its_range_rule),
+                ("run budget and fairness", The_run_budget_is_respected_and_first_fills_are_never_starved),
+            ],
+            cancellationToken);
+
     private static async Task A_promise_that_holds_is_never_broken_with_any_fill_and_says_how_many_were_tried(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(
@@ -223,7 +239,6 @@ internal static class FillTests
         Check.True(count > 1 && count <= Counterexamples.MostFills, "fills tried " + count + " are more than one and at most " + Counterexamples.MostFills);
     }
 
-    [Test]
     private static async Task Every_filled_item_and_field_meets_its_range_rule(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(
@@ -241,7 +256,6 @@ internal static class FillTests
         NotSure(report, "lowest", "ensures result >= 1 and result <= 100", "different fills of the items the case does not constrain were tried");
     }
 
-    [Test]
     private static async Task The_run_budget_is_respected_and_first_fills_are_never_starved(CancellationToken cancellationToken)
     {
         const int functions = 40;

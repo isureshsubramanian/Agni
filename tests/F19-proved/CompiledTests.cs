@@ -15,6 +15,14 @@ internal static class CompiledTests
         + "fn sum_to(n: Int) -> Int\n    requires n >= 0 and n <= 10\n{\n    var total = 0\n    for i in 0..n {\n        total += i\n    }\n    return total\n}\n\n";
 
     [Test(Smoke = true)]
+    private static Task Compiled_arithmetic_runtime_checks(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("proved checks removed", Proved_overflow_checks_are_left_out_of_the_compiled_program),
+                ("interpreter parity", Compiled_and_interpreted_arithmetic_agree_with_runtime_checks),
+            ],
+            cancellationToken);
+
     private static async Task Proved_overflow_checks_are_left_out_of_the_compiled_program(CancellationToken cancellationToken)
     {
         string source = Program + "fn main() {\n    print(\"{add_fee(5)} {add(1, 2)} {scale(4)} {sum_to(4)}\")\n}\n";
@@ -25,7 +33,6 @@ internal static class CompiledTests
         Check.Equal(1, checkedCalls["sum_to"], "total += i inside the loop keeps its check; the loop counter's step is proved");
     }
 
-    [Test]
     private static async Task Compiled_and_interpreted_arithmetic_agree_with_runtime_checks(CancellationToken cancellationToken)
     {
         string publicSource = Program.Replace("fn scale(", Examples.ExamplesKit.Intent("Scales a number.") + "pub fn scale(", StringComparison.Ordinal)

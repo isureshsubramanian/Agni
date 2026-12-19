@@ -10,6 +10,18 @@ namespace Agni.Tests.Replayed;
 internal static class NotReplayedTests
 {
     [Test(Smoke = true)]
+    private static Task Unconfirmed_candidate_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("finishes at runtime", A_candidate_that_finishes_when_run_stays_not_sure),
+                ("unconfirmed function", Unconfirmed_function_candidates_stay_not_sure),
+                ("invalid range", A_candidate_that_breaks_a_range_rule_is_not_reported),
+                ("safe product", A_product_that_cannot_overflow_gets_no_candidate),
+                ("text replay", An_unconstrained_text_input_is_replayed),
+                ("true promises", Promises_that_hold_are_never_broken),
+            ],
+            cancellationToken);
+
     private static async Task A_candidate_that_finishes_when_run_stays_not_sure(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(
@@ -18,7 +30,6 @@ internal static class NotReplayedTests
         NotSure(report, "use_bump", "ensures result > n", "the candidate inputs n = 0 were run and it finished without breaking it, so it is not reported as broken");
     }
 
-    [Test]
     private static async Task Unconfirmed_function_candidates_stay_not_sure(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Function, string Promise, string Reason)[] cases =
@@ -48,7 +59,6 @@ internal static class NotReplayedTests
         }
     }
 
-    [Test]
     private static async Task A_candidate_that_breaks_a_range_rule_is_not_reported(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(
@@ -61,7 +71,6 @@ internal static class NotReplayedTests
         Check.True(ProvedKit.Promise(plain, "units", "ensures result >= 1").Proved, "a rule the prover can read is assumed inside the function (D-258)");
     }
 
-    [Test]
     private static async Task A_product_that_cannot_overflow_gets_no_candidate(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(
@@ -71,7 +80,6 @@ internal static class NotReplayedTests
         Check.True(overflows[0].Proved, "the product of two bounded values is Proved (D-298): " + overflows[0].Reason);
     }
 
-    [Test]
     private static async Task An_unconstrained_text_input_is_replayed(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(
@@ -80,7 +88,6 @@ internal static class NotReplayedTests
         IsBroken(report, "shout", "ensures result > n", "word = \"\", n = 0");
     }
 
-    [Test(Smoke = true)]
     private static async Task Promises_that_hold_are_never_broken(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(
@@ -90,6 +97,14 @@ internal static class NotReplayedTests
     }
 
     [Test]
+    private static Task Model_finder_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("nearest zero", The_model_finder_picks_the_value_nearest_zero_within_the_bounds),
+                ("no whole-number solution", The_model_finder_gives_nothing_for_facts_no_whole_number_meets),
+            ],
+            cancellationToken);
+
     private static async Task The_model_finder_picks_the_value_nearest_zero_within_the_bounds(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -106,7 +121,6 @@ internal static class NotReplayedTests
         Check.True(search.Found.Truths["p_ready_2"], "a true name stays true");
     }
 
-    [Test]
     private static async Task The_model_finder_gives_nothing_for_facts_no_whole_number_meets(CancellationToken cancellationToken)
     {
         await Task.Yield();

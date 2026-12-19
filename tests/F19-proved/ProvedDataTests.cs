@@ -1,4 +1,3 @@
-using Agni.Obligations;
 using Agni.TestRunner;
 using static Agni.Tests.Proved.ProvedKit;
 
@@ -11,22 +10,17 @@ internal static class ProvedDataTests
     private const string Shape = "choice Shape {\n    Circle(radius: Int)\n    Square(side: Int)\n    Dot\n}\n\n";
 
     [Test(Smoke = true)]
-    private static async Task A_field_of_a_new_record_is_known(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        VerificationReport report = Verify(
-            Point + "fn on_axis(x: Int) -> Point\n    ensures result.x == x\n    ensures result.y == 0\n{\n    return Point(x: x, y: 0)\n}\n",
-            cancellationToken);
-        IsProved(report, "on_axis", "ensures result.x == x");
-        IsProved(report, "on_axis", "ensures result.y == 0");
-    }
-
-    [Test]
-    private static async Task Record_field_facts_are_proved(CancellationToken cancellationToken)
+    private static async Task Data_proof_cases(CancellationToken cancellationToken)
     {
         await Task.Yield();
         CheckProofCases(
             [
+                new("new record",
+                    Point + "fn on_axis(x: Int) -> Point\n    ensures result.x == x\n    ensures result.y == 0\n{\n    return Point(x: x, y: 0)\n}\n",
+                    [
+                        new("on_axis", "ensures result.x == x"),
+                        new("on_axis", "ensures result.y == 0")
+                    ]),
                 new("field mutation",
                     Point + "fn moved(p: Point, dx: Int) -> Point\n    requires dx >= 0 and dx <= 10\n    requires p.x >= 0 and p.x <= 1000\n    ensures result.x == p.x + dx\n    ensures result.y == p.y\n{\n    var q = p\n    q.x += dx\n    return q\n}\n",
                     [
@@ -44,16 +38,6 @@ internal static class ProvedDataTests
                     [
                         new("Line.doubled", "ensures result == cents * 2")
                     ], OverflowFunction: "Line.doubled"),
-            ],
-            cancellationToken);
-    }
-
-    [Test]
-    private static async Task Choice_case_facts_are_proved(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        CheckProofCases(
-            [
                 new("exhaustive match",
                     Shape + "fn corners(s: Shape) -> Int\n    ensures result >= 0 and result <= 4\n    ensures result != 4 or s != Dot\n{\n    match s {\n        Circle(radius) => return 0\n        Square(side) => return 4\n        Dot => return 1\n    }\n}\n",
                     [

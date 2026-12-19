@@ -7,6 +7,16 @@ namespace Agni.Tests.Replayed;
 internal static class BrokenTests
 {
     [Test(Smoke = true)]
+    private static Task Broken_promise_inputs(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("removed requires", Removing_a_requires_line_reports_the_design_example),
+                ("ensures boundary", A_wrong_ensures_is_broken_at_the_boundary),
+                ("replayed ensures inputs", Broken_ensures_report_the_replayed_inputs),
+                ("caller and inputs", A_call_that_breaks_a_requires_names_the_caller_and_its_inputs),
+            ],
+            cancellationToken);
+
     private static async Task Removing_a_requires_line_reports_the_design_example(CancellationToken cancellationToken)
     {
         const string Guarded = "fn square(quantity: Int) -> Int\n    requires quantity >= 0\n    requires quantity <= 3037000499\n{\n    return quantity * quantity\n}\n";
@@ -18,7 +28,6 @@ internal static class BrokenTests
         Check.Equal("Agni stopped the program: whole-number overflow in 3037000500 * 3037000500 at f20.agni:4:21", overflow.Counterexample!.Stop, "the stop seen when it was run");
     }
 
-    [Test(Smoke = true)]
     private static async Task A_wrong_ensures_is_broken_at_the_boundary(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(
@@ -30,7 +39,6 @@ internal static class BrokenTests
         Proved.ProvedKit.IsProved(report, "less", "ensures result >= 0");
     }
 
-    [Test]
     private static async Task Broken_ensures_report_the_replayed_inputs(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Function, string Promise, string Inputs, string? StopFragment)[] cases =
@@ -76,7 +84,6 @@ internal static class BrokenTests
         }
     }
 
-    [Test(Smoke = true)]
     private static async Task A_call_that_breaks_a_requires_names_the_caller_and_its_inputs(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(

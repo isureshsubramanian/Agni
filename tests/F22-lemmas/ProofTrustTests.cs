@@ -37,6 +37,14 @@ internal static class ProofTrustTests
     }
 
     [Test]
+    private static Task Trust_in_function_promises(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("proved checks", A_lemma_may_use_the_ensures_of_a_function_whose_promises_and_checks_are_all_proved),
+                ("ensures depends on assert", A_lemma_does_not_use_an_ensures_that_holds_only_because_of_an_assert),
+            ],
+            cancellationToken);
+
     private static async Task A_lemma_may_use_the_ensures_of_a_function_whose_promises_and_checks_are_all_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -46,7 +54,6 @@ internal static class ProofTrustTests
         Check.True(Operation(report, "t", CoreOperation.DivideInt).Proved, "100 / x is Proved from requires x > 0");
     }
 
-    [Test]
     private static async Task A_lemma_does_not_use_an_ensures_that_holds_only_because_of_an_assert(CancellationToken cancellationToken)
     {
         await Task.Yield();

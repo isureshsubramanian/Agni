@@ -38,6 +38,18 @@ internal static class Review15FoundTests
     }
 
     [Test(FullGate = true)]
+    private static Task Kept_mut_call_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("local change", A_mut_change_inside_a_call_whose_result_is_kept_reaches_the_prover),
+                ("divisor zeroed", A_division_by_a_local_zeroed_through_a_kept_mut_call_is_not_proved),
+                ("compiled division", A_kept_mut_call_does_not_make_the_compiled_division_crash),
+                ("compiled addition", A_kept_mut_call_does_not_make_the_compiled_addition_wrap),
+                ("loop range hint", A_range_hint_is_not_kept_through_a_kept_mut_call_in_the_loop),
+                ("bounded verification", Bounded_mode_does_not_prove_a_promise_broken_by_a_kept_mut_call),
+            ],
+            cancellationToken);
+
     private static async Task A_mut_change_inside_a_call_whose_result_is_kept_reaches_the_prover(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -48,7 +60,6 @@ internal static class Review15FoundTests
         NotSure(report, "wrong_assigned", "ensures result == x", string.Empty);
     }
 
-    [Test(FullGate = true)]
     private static async Task A_division_by_a_local_zeroed_through_a_kept_mut_call_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -61,7 +72,6 @@ internal static class Review15FoundTests
         Check.True(!wrap[0].Proved, "v + 1 is not proved: big(mut v) set v to Int.max before the addition");
     }
 
-    [Test(FullGate = true)]
     private static async Task A_kept_mut_call_does_not_make_the_compiled_division_crash(CancellationToken cancellationToken)
     {
         string source = Callees + Divide + "fn main() {\n    print(\"{hundred_over(1)}\")\n}\n";
@@ -74,7 +84,6 @@ internal static class Review15FoundTests
             cancellationToken).ConfigureAwait(false);
     }
 
-    [Test(FullGate = true)]
     private static async Task A_kept_mut_call_does_not_make_the_compiled_addition_wrap(CancellationToken cancellationToken)
     {
         string source = Callees + Wrap + "fn main() {\n    print(\"{next(1)}\")\n}\n";
@@ -87,7 +96,6 @@ internal static class Review15FoundTests
             cancellationToken).ConfigureAwait(false);
     }
 
-    [Test(FullGate = true)]
     private static async Task A_range_hint_is_not_kept_through_a_kept_mut_call_in_the_loop(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -98,7 +106,6 @@ internal static class Review15FoundTests
         Check.True(!divide[0].Proved, "100 / k is not proved: the loop set k to 0");
     }
 
-    [Test(FullGate = true)]
     private static async Task Bounded_mode_does_not_prove_a_promise_broken_by_a_kept_mut_call(CancellationToken cancellationToken)
     {
         VerificationReport report = await BoundedKit.VerifyAsync(Callees + Hinted, 4, cancellationToken).ConfigureAwait(false);

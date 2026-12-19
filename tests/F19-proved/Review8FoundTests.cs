@@ -18,6 +18,16 @@ internal static class Review8FoundTests
         + "fn after(n: Int) -> Int {\n    var k = 0\n    while k < 10 and tick(mut k) {\n        print(\"{k}\")\n    }\n    return n + 1\n}\n\n";
 
     [Test(FullGate = true)]
+    private static Task Mutation_proof_and_runtime_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("owned argument proof", An_owned_parameter_changed_by_the_callee_is_not_the_value_the_caller_passed),
+                ("owned argument runtime", An_owned_parameter_change_does_not_make_the_compiled_program_wrap),
+                ("loop condition proof", A_local_changed_by_a_mut_call_in_a_loop_condition_is_not_kept_from_before_the_loop),
+                ("loop condition runtime", A_loop_condition_that_changes_a_local_does_not_make_the_compiled_program_wrap),
+            ],
+            cancellationToken);
+
     private static async Task An_owned_parameter_changed_by_the_callee_is_not_the_value_the_caller_passed(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -28,7 +38,6 @@ internal static class Review8FoundTests
         Check.True(!overflows[0].Proved, "r + 1 is not proved: take changed its owned parameter before its ensures was checked, so r is not x");
     }
 
-    [Test(FullGate = true)]
     private static async Task An_owned_parameter_change_does_not_make_the_compiled_program_wrap(CancellationToken cancellationToken)
     {
         string source = OwnedCallee + "fn main() {\n    print(\"{next(3)}\")\n}\n";
@@ -41,7 +50,6 @@ internal static class Review8FoundTests
             cancellationToken).ConfigureAwait(false);
     }
 
-    [Test(FullGate = true)]
     private static async Task A_local_changed_by_a_mut_call_in_a_loop_condition_is_not_kept_from_before_the_loop(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -51,7 +59,6 @@ internal static class Review8FoundTests
         Check.True(!overflows[0].Proved, "n + 1 after the loop is not proved: the loop does end, once tick has raised k to 10");
     }
 
-    [Test(FullGate = true)]
     private static async Task A_loop_condition_that_changes_a_local_does_not_make_the_compiled_program_wrap(CancellationToken cancellationToken)
     {
         string source = LoopConditionChange + "fn main() {\n    print(\"{after(9_223_372_036_854_775_807)}\")\n}\n";
@@ -65,6 +72,14 @@ internal static class Review8FoundTests
     }
 
     [Test(FullGate = true)]
+    private static Task Float_collection_equality_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("float collection proof", A_list_or_map_of_floats_is_not_proved_equal_to_itself),
+                ("float collection runtime", A_float_list_compared_with_itself_still_agrees_with_the_interpreter),
+            ],
+            cancellationToken);
+
     private static async Task A_list_or_map_of_floats_is_not_proved_equal_to_itself(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -81,7 +96,6 @@ internal static class Review8FoundTests
         Check.True(!Overflows(report, "skip")[0].Proved, "n + 1 is reachable: [NaN] == [NaN] is false");
     }
 
-    [Test(FullGate = true)]
     private static async Task A_float_list_compared_with_itself_still_agrees_with_the_interpreter(CancellationToken cancellationToken)
     {
         string source =
@@ -97,6 +111,16 @@ internal static class Review8FoundTests
     }
 
     [Test(FullGate = true)]
+    private static Task Call_and_branch_soundness_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("broken requires", A_requires_broken_by_a_call_inside_a_promise_or_a_test_is_not_proved),
+                ("repeated dynamic calls", A_call_through_a_function_value_is_not_remembered_as_the_same_answer),
+                ("dynamic recursion", A_function_that_calls_itself_through_a_function_value_may_not_finish),
+                ("unreachable branch", A_branch_that_can_never_run_is_proved_without_a_refused_certificate),
+            ],
+            cancellationToken);
+
     private static async Task A_requires_broken_by_a_call_inside_a_promise_or_a_test_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -113,7 +137,6 @@ internal static class Review8FoundTests
         NotSure(inTest, "g", "requires x >= 0", string.Empty);
     }
 
-    [Test(FullGate = true)]
     private static async Task A_call_through_a_function_value_is_not_remembered_as_the_same_answer(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -126,7 +149,6 @@ internal static class Review8FoundTests
         NotSure(report, "twice", "ensures result", string.Empty);
     }
 
-    [Test(FullGate = true)]
     private static async Task A_function_that_calls_itself_through_a_function_value_may_not_finish(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -136,7 +158,6 @@ internal static class Review8FoundTests
         NotSure(report, "spin", "ensures result == 1", "decreases");
     }
 
-    [Test(FullGate = true)]
     private static async Task A_branch_that_can_never_run_is_proved_without_a_refused_certificate(CancellationToken cancellationToken)
     {
         await Task.Yield();

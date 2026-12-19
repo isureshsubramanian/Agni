@@ -10,6 +10,14 @@ internal static class ProvedCallTests
         "fn double(n: Int) -> Int\n    requires n >= 0 and n <= 1000\n    ensures result == n * 2\n{\n    return n + n\n}\n\n";
 
     [Test(Smoke = true)]
+    private static Task Callee_promise_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("nested calls", A_call_is_judged_by_the_promises_of_the_function_called),
+                ("callee contracts", Calls_are_checked_against_callee_promises),
+            ],
+            cancellationToken);
+
     private static async Task A_call_is_judged_by_the_promises_of_the_function_called(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -20,7 +28,6 @@ internal static class ProvedCallTests
         IsProved(report, "double", "requires n >= 0 and n <= 1000");
     }
 
-    [Test]
     private static async Task Calls_are_checked_against_callee_promises(CancellationToken cancellationToken)
     {
         await Task.Yield();

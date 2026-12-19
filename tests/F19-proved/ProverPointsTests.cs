@@ -13,6 +13,14 @@ internal static class ProverPointsTests
     private const string Quantity = "type Quantity = Int where value >= 1 and value <= 1000\n\n";
 
     [Test]
+    private static Task Range_rule_points(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("range rules in proofs", Range_rules_are_used_at_the_right_points),
+                ("range rules at runtime", The_rules_the_prover_assumes_are_checked_when_the_program_runs),
+            ],
+            cancellationToken);
+
     private static async Task Range_rules_are_used_at_the_right_points(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -58,7 +66,6 @@ internal static class ProverPointsTests
             cancellationToken);
     }
 
-    [Test]
     private static async Task The_rules_the_prover_assumes_are_checked_when_the_program_runs(CancellationToken cancellationToken)
     {
         CoreProgram program = CoreKit.Lower(
@@ -79,6 +86,17 @@ internal static class ProverPointsTests
     }
 
     [Test]
+    private static Task Caller_discovery_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("no caller in the report", A_requires_with_no_caller_shows_no_caller_yet),
+                ("no caller in the CLI", Verify_prints_no_caller_yet),
+                ("test block caller", A_call_in_a_test_block_is_a_caller),
+                ("test block overflow policy", A_test_block_adds_no_overflow_checks_of_its_own),
+                ("old values per call", Old_values_are_evaluated_at_each_call),
+            ],
+            cancellationToken);
+
     private static async Task A_requires_with_no_caller_shows_no_caller_yet(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -94,7 +112,6 @@ internal static class ProverPointsTests
         Check.Contains("called from a promise", valued.Reason);
     }
 
-    [Test]
     private static async Task Verify_prints_no_caller_yet(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("d258-nocaller");
@@ -106,7 +123,6 @@ internal static class ProverPointsTests
         Check.Contains("\"verdict\": \"no caller yet\"", json.Output.Replace("\":\"", "\": \"", StringComparison.Ordinal));
     }
 
-    [Test]
     private static async Task A_call_in_a_test_block_is_a_caller(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -124,7 +140,6 @@ internal static class ProverPointsTests
         Check.True(!Promise(bad, "g", "requires x >= 0").NoCaller, "a test block is a caller");
     }
 
-    [Test]
     private static async Task A_test_block_adds_no_overflow_checks_of_its_own(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -136,7 +151,6 @@ internal static class ProverPointsTests
         IsProved(report, "g", "requires x >= 0");
     }
 
-    [Test]
     private static async Task Old_values_are_evaluated_at_each_call(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -166,6 +180,15 @@ internal static class ProverPointsTests
     }
 
     [Test]
+    private static Task Division_check_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("proved nonzero divisor", A_division_by_a_value_proved_not_zero_is_proved),
+                ("zero divisor replay", A_division_by_zero_is_broken_with_the_inputs),
+                ("compiled check removal", A_proved_division_drops_its_check_only_in_the_compiled_program),
+            ],
+            cancellationToken);
+
     private static async Task A_division_by_a_value_proved_not_zero_is_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -183,7 +206,6 @@ internal static class ProverPointsTests
         EveryProofPassesTheKernel(report);
     }
 
-    [Test]
     private static async Task A_division_by_zero_is_broken_with_the_inputs(CancellationToken cancellationToken)
     {
         VerificationReport report = await CounterexampleKit.VerifyAsync(
@@ -199,7 +221,6 @@ internal static class ProverPointsTests
         Check.True(rest.IsBroken, "a % b is Broken: " + rest.Reason);
     }
 
-    [Test]
     private static async Task A_proved_division_drops_its_check_only_in_the_compiled_program(CancellationToken cancellationToken)
     {
         string source = "fn share(a: Int, b: Int) -> Int\n    requires b > 0\n{\n    return a / b\n}\n\n"

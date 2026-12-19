@@ -7,6 +7,16 @@ namespace Agni.Tests.Proved;
 internal static class ProvedArithmeticTests
 {
     [Test(Smoke = true)]
+    private static Task Arithmetic_proof_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("bounded addition", Addition_with_bounds_is_proved_and_cannot_overflow),
+                ("bounded operations", Bounded_arithmetic_is_proved),
+                ("signed division and remainder", Signed_quotients_and_remainders_follow_runtime_rules),
+                ("Boolean search", True_and_false_values_are_proved_by_search),
+            ],
+            cancellationToken);
+
     private static async Task Addition_with_bounds_is_proved_and_cannot_overflow(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -18,7 +28,6 @@ internal static class ProvedArithmeticTests
         AllOverflowsProved(report, "add_fee");
     }
 
-    [Test]
     private static async Task Bounded_arithmetic_is_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -56,7 +65,6 @@ internal static class ProvedArithmeticTests
             cancellationToken);
     }
 
-    [Test]
     private static async Task Signed_quotients_and_remainders_follow_runtime_rules(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -86,7 +94,6 @@ internal static class ProvedArithmeticTests
             cancellationToken);
     }
 
-    [Test]
     private static async Task True_and_false_values_are_proved_by_search(CancellationToken cancellationToken)
     {
         await Task.Yield();

@@ -9,6 +9,14 @@ namespace Agni.Tests.Loops;
 internal static class InvariantArithmeticTests
 {
     [Test]
+    private static Task Invariant_arithmetic_verdicts(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("overflow in invariant", An_invariant_whose_own_arithmetic_can_overflow_is_not_proved),
+                ("false invariant with safe arithmetic", A_wrong_invariant_with_safe_arithmetic_still_says_which_part_failed),
+            ],
+            cancellationToken);
+
     private static async Task An_invariant_whose_own_arithmetic_can_overflow_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -33,7 +41,6 @@ internal static class InvariantArithmeticTests
         EveryProofPassesTheKernel(report);
     }
 
-    [Test]
     private static async Task A_wrong_invariant_with_safe_arithmetic_still_says_which_part_failed(CancellationToken cancellationToken)
     {
         await Task.Yield();

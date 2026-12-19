@@ -55,26 +55,20 @@ internal static class Review18FoundTests
     }
 
     [Test(FullGate = true)]
-    private static Task A_record_field_value_that_breaks_its_range_rule_is_not_reported_broken(CancellationToken cancellationToken) =>
-        NotBrokenAsync(NonZero + InRecord, cancellationToken);
+    private static Task Range_rules_in_counterexample_candidates(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("record field", static token => NotBrokenAsync(NonZero + InRecord, token)),
+                ("choice field", static token => NotBrokenAsync(NonZero + InChoice, token)),
+                ("optional field", static token => NotBrokenAsync(NonZero + InOption, token)),
+                ("nested field", static token => NotBrokenAsync(NonZero + InNestedRecord, token)),
+                ("list item field", static token => NotBrokenAsync(NonZero + InListOfRecords, token)),
+                ("nested field diagnostic", The_note_names_the_field_that_breaks_the_rule),
+                ("distinct option types", An_optional_range_value_and_an_optional_plain_value_in_one_file_keep_apart),
+                ("compiled verdict", Verify_compiled_does_not_report_a_record_field_that_breaks_its_rule),
+            ],
+            cancellationToken);
 
-    [Test(FullGate = true)]
-    private static Task A_choice_case_field_value_that_breaks_its_range_rule_is_not_reported_broken(CancellationToken cancellationToken) =>
-        NotBrokenAsync(NonZero + InChoice, cancellationToken);
-
-    [Test(FullGate = true)]
-    private static Task An_optional_value_that_breaks_its_range_rule_is_not_reported_broken(CancellationToken cancellationToken) =>
-        NotBrokenAsync(NonZero + InOption, cancellationToken);
-
-    [Test(FullGate = true)]
-    private static Task A_nested_record_field_value_that_breaks_its_range_rule_is_not_reported_broken(CancellationToken cancellationToken) =>
-        NotBrokenAsync(NonZero + InNestedRecord, cancellationToken);
-
-    [Test(FullGate = true)]
-    private static Task A_list_of_records_whose_field_needs_a_rule_is_not_reported_broken(CancellationToken cancellationToken) =>
-        NotBrokenAsync(NonZero + InListOfRecords, cancellationToken);
-
-    [Test(FullGate = true)]
     private static async Task The_note_names_the_field_that_breaks_the_rule(CancellationToken cancellationToken)
     {
         VerificationReport report = await BoundedKit.PlainAsync(NonZero + InNestedRecord, cancellationToken).ConfigureAwait(false);
@@ -84,7 +78,6 @@ internal static class Review18FoundTests
             divide.Reason);
     }
 
-    [Test(FullGate = true)]
     private static async Task An_optional_range_value_and_an_optional_plain_value_in_one_file_keep_apart(CancellationToken cancellationToken)
     {
         VerificationReport report = await BoundedKit.PlainAsync(BothOptions, cancellationToken).ConfigureAwait(false);
@@ -96,7 +89,6 @@ internal static class Review18FoundTests
         Check.True(ranged.Proved, "Pos? has its own internal type (D-316), so the rule of Pos is a fact inside Some: " + ranged.Reason);
     }
 
-    [Test(FullGate = true)]
     private static async Task Verify_compiled_does_not_report_a_record_field_that_breaks_its_rule(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("r18-compiled");

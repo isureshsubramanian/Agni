@@ -14,6 +14,16 @@ internal static class KernelGateTests
         "fn add_fee(amount: Int) -> Int\n    requires amount >= 0 and amount <= 1_000_000\n    ensures result > amount\n{\n    return amount + 25\n}\n";
 
     [Test(Smoke = true)]
+    private static Task Kernel_certificate_acceptance(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("refused certificate", A_certificate_the_kernel_refuses_never_counts_as_proved),
+                ("wrong goal", A_certificate_for_one_goal_does_not_prove_another),
+                ("reserved names", Certificates_use_only_plain_ascii_names_even_for_agni_names_the_kernel_reserves),
+                ("source obligation locations", Each_obligation_comes_from_the_core_form_with_its_place),
+            ],
+            cancellationToken);
+
     private static async Task A_certificate_the_kernel_refuses_never_counts_as_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -32,7 +42,6 @@ internal static class KernelGateTests
         Check.True(Verifier.Judge(proved.Obligation, proved.Certificate!, ProofKernel.DefaultStepBudget).Proved, "the real certificate is accepted");
     }
 
-    [Test]
     private static async Task A_certificate_for_one_goal_does_not_prove_another(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -44,7 +53,6 @@ internal static class KernelGateTests
         Check.True(!Verifier.Judge(fewer, proved.Certificate!, ProofKernel.DefaultStepBudget).Proved, "fewer assumptions are refused");
     }
 
-    [Test]
     private static async Task Certificates_use_only_plain_ascii_names_even_for_agni_names_the_kernel_reserves(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -61,7 +69,6 @@ internal static class KernelGateTests
         EveryProofPassesTheKernel(report);
     }
 
-    [Test]
     private static async Task Each_obligation_comes_from_the_core_form_with_its_place(CancellationToken cancellationToken)
     {
         await Task.Yield();

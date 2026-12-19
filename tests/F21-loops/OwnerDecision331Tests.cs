@@ -52,6 +52,15 @@ internal static class OwnerDecision331Tests
     }
 
     [Test]
+    private static Task Invariant_retry_replay_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("case retention", A_retry_find_keeps_its_case_for_the_replay),
+                ("broken promise", A_retry_find_whose_run_breaks_the_promise_is_broken_with_its_inputs),
+                ("broken invariant", A_retry_find_whose_run_stops_at_a_false_invariant_shows_the_invariant_broken),
+            ],
+            cancellationToken);
+
     private static async Task A_retry_find_keeps_its_case_for_the_replay(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -62,7 +71,6 @@ internal static class OwnerDecision331Tests
         Check.Equal(Relies("invariant t == 3", "after"), call.Reason, "the reason is the relies line");
     }
 
-    [Test]
     private static async Task A_retry_find_whose_run_breaks_the_promise_is_broken_with_its_inputs(CancellationToken cancellationToken)
     {
         VerificationReport report = await ReplayAsLeaningAsync(CoreKit.Lower(Fixed, "f21.agni"), cancellationToken).ConfigureAwait(false);
@@ -72,7 +80,6 @@ internal static class OwnerDecision331Tests
         Check.True(!verdict.Reason.Contains("relies on", StringComparison.Ordinal), "a Broken promise does not say it relies on the invariant: " + verdict.Reason);
     }
 
-    [Test]
     private static async Task A_retry_find_whose_run_stops_at_a_false_invariant_shows_the_invariant_broken(CancellationToken cancellationToken)
     {
         (string Source, string Invariant, string? Callee, string Requires, LoopFailure Failure, string Words)[] rows =

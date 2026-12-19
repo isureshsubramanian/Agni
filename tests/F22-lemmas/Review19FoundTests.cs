@@ -69,6 +69,16 @@ internal static class Review19FoundTests
     }
 
     [Test(FullGate = true)]
+    private static Task Unproved_loop_proof_steps(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("failing calc verdict", A_calc_step_that_fails_inside_a_loop_does_not_prove_a_product_after_the_loop),
+                ("failing calc runtime check", A_built_program_keeps_the_check_of_a_product_after_a_loop_with_a_failing_calc_step),
+                ("unproved lemma verdict", A_lemma_with_a_hole_called_inside_a_loop_does_not_prove_a_product_after_the_loop),
+                ("unproved lemma runtime check", A_built_program_keeps_the_check_of_a_product_after_a_loop_that_calls_an_unproved_lemma),
+            ],
+            cancellationToken);
+
     private static async Task A_calc_step_that_fails_inside_a_loop_does_not_prove_a_product_after_the_loop(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -76,7 +86,6 @@ internal static class Review19FoundTests
         NotProved(report, "t", CoreOperation.MultiplyInt, "w * w overflows for a = 3037000500; the loop fact w == 0 was taken from a loop body whose calc step i == 5 does not hold");
     }
 
-    [Test(FullGate = true)]
     private static Task A_built_program_keeps_the_check_of_a_product_after_a_loop_with_a_failing_calc_step(CancellationToken cancellationToken) =>
         CodeGenKit.StopsAsync(
             "r19calcloop",
@@ -85,7 +94,6 @@ internal static class Review19FoundTests
             "Agni stopped the program: whole-number overflow in 3037000500 * 3037000500 at r19calcloop.agni:7:14",
             cancellationToken);
 
-    [Test(FullGate = true)]
     private static async Task A_lemma_with_a_hole_called_inside_a_loop_does_not_prove_a_product_after_the_loop(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -93,7 +101,6 @@ internal static class Review19FoundTests
         NotProved(report, "t", CoreOperation.MultiplyInt, "w * w overflows for a = 3037000500; the loop fact w == 0 came from a body that relies on an unfinished lemma");
     }
 
-    [Test(FullGate = true)]
     private static Task A_built_program_keeps_the_check_of_a_product_after_a_loop_that_calls_an_unproved_lemma(CancellationToken cancellationToken) =>
         CodeGenKit.StopsAsync(
             "r19holeloop",
@@ -103,6 +110,16 @@ internal static class Review19FoundTests
             cancellationToken);
 
     [Test(FullGate = true)]
+    private static Task Lemma_and_calc_trust_in_callees(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("callee assert", Opening_a_function_in_a_calc_does_not_assume_that_its_asserts_hold),
+                ("unmet requires", A_lemma_that_calls_a_function_without_meeting_its_requires_is_not_proved),
+                ("broken ensures in lemma", A_lemma_that_uses_a_broken_ensures_of_a_function_is_not_proved),
+                ("broken ensures in calc", A_calc_that_uses_a_broken_ensures_of_a_function_does_not_prove_later_code),
+            ],
+            cancellationToken);
+
     private static async Task Opening_a_function_in_a_calc_does_not_assume_that_its_asserts_hold(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -110,7 +127,6 @@ internal static class Review19FoundTests
         NotProved(report, "inv", CoreOperation.DivideInt, "g is never run by the calc, so its assert n > 100 tells nothing about x; inv(0) divides by zero");
     }
 
-    [Test(FullGate = true)]
     private static async Task A_lemma_that_calls_a_function_without_meeting_its_requires_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -119,7 +135,6 @@ internal static class Review19FoundTests
         NotProved(report, "inv", CoreOperation.DivideInt, "inv(0) divides by zero");
     }
 
-    [Test(FullGate = true)]
     private static async Task A_lemma_that_uses_a_broken_ensures_of_a_function_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -128,7 +143,6 @@ internal static class Review19FoundTests
         NotProved(report, "inv", CoreOperation.DivideInt, "inv(0) divides by zero");
     }
 
-    [Test(FullGate = true)]
     private static async Task A_calc_that_uses_a_broken_ensures_of_a_function_does_not_prove_later_code(CancellationToken cancellationToken)
     {
         await Task.Yield();

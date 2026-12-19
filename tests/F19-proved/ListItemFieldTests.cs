@@ -19,6 +19,16 @@ internal static class ListItemFieldTests
         + "        sum = sum + items[i].quantity * items[i].price_cents\n        i = i + 1\n    }\n    return sum\n}\n\n";
 
     [Test(Smoke = true)]
+    private static Task List_item_field_proofs(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("bounded products in a loop", A_loop_adding_products_of_list_item_fields_is_proved),
+                ("field rules", A_for_loop_item_keeps_its_field_rules),
+                ("unbounded field", A_product_with_a_field_without_limits_stays_not_sure),
+                ("overflowing product", A_product_of_list_item_fields_that_really_overflows_is_broken),
+            ],
+            cancellationToken);
+
     private static async Task A_loop_adding_products_of_list_item_fields_is_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -32,7 +42,6 @@ internal static class ListItemFieldTests
         Check.True(report.Results.Any(static r => r.Proved && r.Certificate!.Contains(" mulbound ", StringComparison.Ordinal)), "a certificate uses mulbound");
     }
 
-    [Test]
     private static async Task A_for_loop_item_keeps_its_field_rules(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -43,7 +52,6 @@ internal static class ListItemFieldTests
         EveryProofPassesTheKernel(report);
     }
 
-    [Test]
     private static async Task A_product_with_a_field_without_limits_stays_not_sure(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -56,7 +64,6 @@ internal static class ListItemFieldTests
         Check.True(!overflows[0].IsBroken, "no inputs were found that break it");
     }
 
-    [Test]
     private static async Task A_product_of_list_item_fields_that_really_overflows_is_broken(CancellationToken cancellationToken)
     {
         string source =

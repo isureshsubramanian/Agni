@@ -12,6 +12,15 @@ internal static class VerifyCliTests
         + "fn main() {\n    print(\"{add_fee(5)}\")\n}\n";
 
     [Test(Smoke = true)]
+    private static Task Verify_promise_output_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("text verdicts", Verify_lists_each_promise_with_its_verdict),
+                ("JSON verdicts", Verify_writes_json),
+                ("invalid source", Verify_of_a_file_with_errors_proves_nothing),
+            ],
+            cancellationToken);
+
     private static async Task Verify_lists_each_promise_with_its_verdict(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f19-verify");
@@ -25,7 +34,6 @@ internal static class VerifyCliTests
         Check.Contains("Broken    less  '-' at line 11, column 19 cannot overflow", result.Output);
     }
 
-    [Test]
     private static async Task Verify_writes_json(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f19-verify-json");
@@ -46,7 +54,6 @@ internal static class VerifyCliTests
         Check.Equal(2, root.GetProperty("arithmetic").GetArrayLength(), "two operations");
     }
 
-    [Test]
     private static async Task Verify_of_a_file_with_errors_proves_nothing(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f19-verify-errors");
@@ -59,6 +66,14 @@ internal static class VerifyCliTests
     }
 
     [Test]
+    private static Task Proof_summaries_in_check_and_contracts(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("check count", Check_says_how_many_promises_were_proved),
+                ("contract sheet", The_contract_sheet_shows_proved_promises),
+            ],
+            cancellationToken);
+
     private static async Task Check_says_how_many_promises_were_proved(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f19-check");
@@ -71,7 +86,6 @@ internal static class VerifyCliTests
         Check.DoesNotContain("Promises:", plain.Output);
     }
 
-    [Test]
     private static async Task The_contract_sheet_shows_proved_promises(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f19-sheet");

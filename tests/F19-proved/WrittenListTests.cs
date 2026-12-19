@@ -17,6 +17,14 @@ internal static class WrittenListTests
     private static string Items(int count) => string.Join(", ", Enumerable.Range(1, count));
 
     [Test]
+    private static Task Written_list_requires_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("proved quantified requires", Written_items_can_prove_quantified_requires),
+                ("unknown item facts", Written_list_requires_depend_on_the_items_the_prover_can_follow),
+            ],
+            cancellationToken);
+
     private static async Task Written_items_can_prove_quantified_requires(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -36,7 +44,6 @@ internal static class WrittenListTests
             cancellationToken);
     }
 
-    [Test]
     private static async Task Written_list_requires_depend_on_the_items_the_prover_can_follow(CancellationToken cancellationToken)
     {
         await Task.Yield();

@@ -14,6 +14,14 @@ internal static class CompareTextProofTests
         + "fn equal_means_zero(a: Text, b: Text) -> Int\n    requires a == b\n    ensures result == 0\n{\n    return compare_text(a, b)\n}\n";
 
     [Test(Smoke = true)]
+    private static Task Compare_text_promise_verdicts(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("known facts", The_known_facts_of_compare_text_are_proved),
+                ("unsupported promises", Other_promises_about_compare_text_stay_not_sure),
+            ],
+            cancellationToken);
+
     private static async Task The_known_facts_of_compare_text_are_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -24,7 +32,6 @@ internal static class CompareTextProofTests
         EveryProofPassesTheKernel(report);
     }
 
-    [Test]
     private static async Task Other_promises_about_compare_text_stay_not_sure(CancellationToken cancellationToken)
     {
         await Task.Yield();

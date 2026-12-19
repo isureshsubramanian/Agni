@@ -7,6 +7,15 @@ namespace Agni.Tests.Replayed;
 internal static class ListBrokenTests
 {
     [Test(Smoke = true)]
+    private static Task Replayed_collection_counterexamples(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("displayed int list", A_false_ensures_over_a_list_of_ints_is_broken_with_the_list_shown),
+                ("length and items", Integer_lists_replay_with_the_required_length_and_items),
+                ("composite inputs", Composite_collection_inputs_replay_with_built_values),
+            ],
+            cancellationToken);
+
     private static async Task A_false_ensures_over_a_list_of_ints_is_broken_with_the_list_shown(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(
@@ -23,7 +32,6 @@ internal static class ListBrokenTests
         Check.Contains("first broke its promise ensures result > 0", verdict.Counterexample!.Stop);
     }
 
-    [Test]
     private static async Task Integer_lists_replay_with_the_required_length_and_items(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Function, string Promise, string Inputs)[] cases =
@@ -95,7 +103,6 @@ internal static class ListBrokenTests
         }
     }
 
-    [Test]
     private static async Task Composite_collection_inputs_replay_with_built_values(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Function, string Promise, string Inputs)[] cases =
@@ -178,6 +185,14 @@ internal static class ListBrokenTests
     }
 
     [Test]
+    private static Task Unconfirmed_and_valid_list_promises(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("unconfirmed candidates", Unconfirmed_collection_candidates_stay_not_sure),
+                ("promises that hold", Promises_over_lists_that_hold_are_never_broken),
+            ],
+            cancellationToken);
+
     private static async Task Unconfirmed_collection_candidates_stay_not_sure(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Function, string Promise, string Reason, bool ExpectNoneBroken)[] cases =
@@ -263,7 +278,6 @@ internal static class ListBrokenTests
         }
     }
 
-    [Test]
     private static async Task Promises_over_lists_that_hold_are_never_broken(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(

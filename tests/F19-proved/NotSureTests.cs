@@ -7,6 +7,18 @@ namespace Agni.Tests.Proved;
 internal static class NotSureTests
 {
     [Test(Smoke = true)]
+    private static Task Unproved_promise_verdicts(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("wrong promise", A_wrong_promise_is_never_proved),
+                ("unbounded arithmetic", Arithmetic_with_unbounded_operands_keeps_its_overflow_check),
+                ("loops and recursion", Loops_and_recursion_leave_promises_not_sure),
+                ("unsupported values", Unsupported_values_leave_promises_not_sure),
+                ("reason details", Not_sure_reasons_name_the_actual_source),
+                ("no caller", A_requires_with_no_call_in_the_file_is_not_judged),
+            ],
+            cancellationToken);
+
     private static async Task A_wrong_promise_is_never_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -17,7 +29,6 @@ internal static class NotSureTests
         IsProved(report, "less", "ensures result >= 0");
     }
 
-    [Test]
     private static async Task Arithmetic_with_unbounded_operands_keeps_its_overflow_check(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -72,7 +83,6 @@ internal static class NotSureTests
         }
     }
 
-    [Test]
     private static async Task Loops_and_recursion_leave_promises_not_sure(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -98,7 +108,6 @@ internal static class NotSureTests
             cancellationToken);
     }
 
-    [Test]
     private static async Task Unsupported_values_leave_promises_not_sure(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -132,7 +141,6 @@ internal static class NotSureTests
         Check.True(Promise(report, "low", "ensures result >= 0").Proved, "x & 255 is never negative");
     }
 
-    [Test]
     private static async Task Not_sure_reasons_name_the_actual_source(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -166,7 +174,6 @@ internal static class NotSureTests
         }
     }
 
-    [Test]
     private static async Task A_requires_with_no_call_in_the_file_is_not_judged(CancellationToken cancellationToken)
     {
         await Task.Yield();

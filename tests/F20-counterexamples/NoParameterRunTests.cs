@@ -19,6 +19,16 @@ internal static class NoParameterRunTests
         "fn main() {\n    var s = Set([1, 2])\n    mut s.add(3)\n    let n = s.length\n    print(\"{n + 9_223_372_036_854_775_800}\")\n}\n";
 
     [Test]
+    private static Task Parameterless_runtime_stops(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("division by zero", A_division_by_zero_in_a_function_with_no_parameters_is_broken_when_running_it_stops_there),
+                ("overflow in a function value", An_overflow_in_a_function_value_with_no_parameters_is_broken_and_named_by_where_it_is_made),
+                ("shared replay across proof passes", The_plain_and_bounded_passes_share_one_run_per_function),
+                ("compiled verdict and note", Verify_compiled_keeps_a_broken_function_value_broken_with_a_note),
+            ],
+            cancellationToken);
+
     private static async Task A_division_by_zero_in_a_function_with_no_parameters_is_broken_when_running_it_stops_there(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(Helper, cancellationToken).ConfigureAwait(false);
@@ -36,7 +46,6 @@ internal static class NoParameterRunTests
         Check.True(report.Overflows.All(static o => !o.Reason.Contains("helper() was", StringComparison.Ordinal)), "helper was not run");
     }
 
-    [Test]
     private static async Task An_overflow_in_a_function_value_with_no_parameters_is_broken_and_named_by_where_it_is_made(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(Value, cancellationToken).ConfigureAwait(false);
@@ -46,7 +55,6 @@ internal static class NoParameterRunTests
         Check.True(!verdict.Reason.Contains('$', StringComparison.Ordinal), "no internal name");
     }
 
-    [Test]
     private static async Task The_plain_and_bounded_passes_share_one_run_per_function(CancellationToken cancellationToken)
     {
         CoreProgram program = CoreKit.Lower(Loop, "f20.agni");
@@ -67,7 +75,6 @@ internal static class NoParameterRunTests
             "sharing does not change any result");
     }
 
-    [Test]
     private static async Task Verify_compiled_keeps_a_broken_function_value_broken_with_a_note(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("d293-function-value");

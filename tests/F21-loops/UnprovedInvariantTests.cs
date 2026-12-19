@@ -47,6 +47,15 @@ internal static class UnprovedInvariantTests
     private static string Relies(string invariant, string function) => "it relies on '" + invariant + "' in " + function + ", which is not proved";
 
     [Test(Smoke = true)]
+    private static Task Retry_with_unproved_invariants(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("independent length promise", A_list_of_records_invariant_that_is_not_sure_leaves_the_length_promise_proved),
+                ("retry without invariant", The_retry_gives_what_the_file_gives_without_the_unproved_invariant),
+                ("dependent promise", A_promise_that_needs_the_unproved_invariant_stays_not_sure),
+            ],
+            cancellationToken);
+
     private static async Task A_list_of_records_invariant_that_is_not_sure_leaves_the_length_promise_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -61,7 +70,6 @@ internal static class UnprovedInvariantTests
         EveryProofPassesTheKernel(report);
     }
 
-    [Test]
     private static async Task The_retry_gives_what_the_file_gives_without_the_unproved_invariant(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -78,7 +86,6 @@ internal static class UnprovedInvariantTests
         }
     }
 
-    [Test(Smoke = true)]
     private static async Task A_promise_that_needs_the_unproved_invariant_stays_not_sure(CancellationToken cancellationToken)
     {
         await Task.Yield();

@@ -7,6 +7,15 @@ namespace Agni.Tests.Replayed;
 internal static class BrokenUseTests
 {
     [Test]
+    private static Task Verify_exit_code_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("text and unchanged source", Verify_reports_exit_and_preserves_source),
+                ("JSON verdict", Json_reports_the_verdict_and_exit_code),
+                ("not sure", Not_sure_exits_zero),
+            ],
+            cancellationToken);
+
     private static async Task Verify_reports_exit_and_preserves_source(CancellationToken cancellationToken)
     {
         (string Label, string Options, bool Broken, bool Twice, bool Crlf)[] cases =
@@ -55,7 +64,6 @@ internal static class BrokenUseTests
         }
     }
 
-    [Test]
     private static async Task Json_reports_the_verdict_and_exit_code(CancellationToken cancellationToken)
     {
         (string Label, string Options, bool Broken, bool Twice, bool Crlf)[] cases =
@@ -78,7 +86,6 @@ internal static class BrokenUseTests
         }
     }
 
-    [Test]
     private static async Task Not_sure_exits_zero(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("not-sure-use");

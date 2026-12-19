@@ -13,6 +13,15 @@ internal static class LemmaCheckTests
     private static CheckedFile CheckAt(string path, string text) => Checker.Check(Parser.Parse(new SourceFile(path, text)));
 
     [Test(Smoke = true)]
+    private static Task Lemma_declaration_and_file_forms(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("declarations and calls", Lemma_declarations_and_standalone_calls_are_accepted),
+                ("allowed proof-file members", A_proof_file_may_hold_lemmas_and_plain_functions),
+                ("disallowed proof-file members", A_proof_file_refuses_main_and_tests),
+            ],
+            cancellationToken);
+
     private static async Task Lemma_declarations_and_standalone_calls_are_accepted(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -36,6 +45,14 @@ internal static class LemmaCheckTests
     }
 
     [Test(Smoke = true)]
+    private static Task Invalid_lemma_forms(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("value positions", Lemma_calls_are_rejected_in_value_positions),
+                ("invalid body, header and calc", Invalid_lemma_bodies_headers_and_calc_steps_are_refused),
+            ],
+            cancellationToken);
+
     private static async Task Lemma_calls_are_rejected_in_value_positions(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -72,7 +89,6 @@ internal static class LemmaCheckTests
         }
     }
 
-    [Test]
     private static async Task Invalid_lemma_bodies_headers_and_calc_steps_are_refused(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] scenarios =
@@ -157,14 +173,12 @@ internal static class LemmaCheckTests
         }
     }
 
-    [Test]
     private static async Task A_proof_file_may_hold_lemmas_and_plain_functions(CancellationToken cancellationToken)
     {
         await Task.Yield();
         Accepted(CheckAt("sums.proof.agni", LemmaKit.SlowDouble + "lemma zero(n: Int)\n    requires n == 0\n    ensures slow_double(n) == 0\n{\n}\n"));
     }
 
-    [Test]
     private static async Task A_proof_file_refuses_main_and_tests(CancellationToken cancellationToken)
     {
         await Task.Yield();

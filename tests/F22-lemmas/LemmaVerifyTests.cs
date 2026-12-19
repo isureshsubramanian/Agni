@@ -13,6 +13,14 @@ internal static class LemmaVerifyTests
         "fn fast_double(n: Int) -> Int\n    requires n >= 0 and n <= 1_000_000\n    ensures result == slow_double(n)\n{\n    same_double(n)\n    return n * 2\n}\n";
 
     [Test(Smoke = true)]
+    private static Task Lemma_call_proof_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("callee requires", Callers_rely_on_proved_lemmas_with_met_requires),
+                ("smaller recursive arguments", Induction_requires_a_smaller_lemma_call),
+            ],
+            cancellationToken);
+
     private static async Task Callers_rely_on_proved_lemmas_with_met_requires(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] scenarios =
@@ -74,6 +82,15 @@ internal static class LemmaVerifyTests
     }
 
     [Test]
+    private static Task Lemma_step_verification_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("plain arithmetic", A_lemma_with_an_empty_body_proves_plain_arithmetic),
+                ("proof assertion", A_proof_assert_inside_a_lemma_is_a_proof_step),
+                ("call in a test", A_lemma_call_in_a_test_is_checked_and_used),
+            ],
+            cancellationToken);
+
     private static async Task A_lemma_with_an_empty_body_proves_plain_arithmetic(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -122,7 +139,6 @@ internal static class LemmaVerifyTests
         }
     }
 
-    [Test(Smoke = true)]
     private static async Task Induction_requires_a_smaller_lemma_call(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -192,7 +208,6 @@ internal static class LemmaVerifyTests
         }
     }
 
-    [Test]
     private static async Task A_proof_assert_inside_a_lemma_is_a_proof_step(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -201,7 +216,6 @@ internal static class LemmaVerifyTests
         IsProved(report, "l", "ensures a > 1");
     }
 
-    [Test]
     private static async Task A_lemma_call_in_a_test_is_checked_and_used(CancellationToken cancellationToken)
     {
         await Task.Yield();

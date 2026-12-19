@@ -12,6 +12,15 @@ internal static class FixedCallBrokenTests
     private const string Requires = "requires n >= 0";
 
     [Test]
+    private static Task Fixed_main_call_verdicts(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("written integer", A_call_in_main_with_a_written_value_that_breaks_a_requires_is_broken),
+                ("computed integer and list", Fixed_call_values_replay_broken_requires),
+                ("unconfirmed calls", Unconfirmed_calls_in_main_stay_not_sure),
+            ],
+            cancellationToken);
+
     private static async Task A_call_in_main_with_a_written_value_that_breaks_a_requires_is_broken(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(Root + "fn main() {\n    print(\"{root_floor(16)}\")\n    print(\"{root_floor(-1)}\")\n}\n", cancellationToken).ConfigureAwait(false);
@@ -26,7 +35,6 @@ internal static class FixedCallBrokenTests
         Check.Contains("the call on line 9, column 13 in main fails when main() is run", verdict.Reason);
     }
 
-    [Test]
     private static async Task Fixed_call_values_replay_broken_requires(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Function, string Promise)[] cases =
@@ -53,7 +61,6 @@ internal static class FixedCallBrokenTests
         }
     }
 
-    [Test]
     private static async Task Unconfirmed_calls_in_main_stay_not_sure(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Reason)[] cases =

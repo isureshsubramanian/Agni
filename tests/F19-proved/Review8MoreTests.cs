@@ -12,6 +12,16 @@ internal static class Review8MoreTests
         + "record Box3 {\n    d: Box4\n}\n\nrecord Box4 {\n    v: Float\n}\n\n";
 
     [Test(FullGate = true)]
+    private static Task Promise_arithmetic_safety_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("ensures overflow", A_promise_whose_own_arithmetic_can_overflow_is_not_proved),
+                ("division by zero", A_promise_that_can_divide_by_zero_is_not_proved),
+                ("requires overflow", A_requires_whose_own_arithmetic_can_overflow_at_a_call_is_not_proved),
+                ("runtime overflow", A_promise_whose_arithmetic_overflows_stops_the_program_as_the_verdict_warns),
+            ],
+            cancellationToken);
+
     private static async Task A_promise_whose_own_arithmetic_can_overflow_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -23,7 +33,6 @@ internal static class Review8MoreTests
         IsProved(report, "safe", "ensures result + 1 > x");
     }
 
-    [Test(FullGate = true)]
     private static async Task A_promise_that_can_divide_by_zero_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -35,7 +44,6 @@ internal static class Review8MoreTests
         IsProved(report, "exact", "ensures result == n / d");
     }
 
-    [Test(FullGate = true)]
     private static async Task A_requires_whose_own_arithmetic_can_overflow_at_a_call_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -46,7 +54,6 @@ internal static class Review8MoreTests
         NotSure(report, "g", "requires x + 1 > 0", "the promise's own arithmetic may overflow or divide by zero");
     }
 
-    [Test(FullGate = true)]
     private static async Task A_promise_whose_arithmetic_overflows_stops_the_program_as_the_verdict_warns(CancellationToken cancellationToken)
     {
         string source = "fn top(x: Int) -> Int\n    ensures result + 1 > x\n{\n    return x\n}\n\n"
@@ -61,6 +68,16 @@ internal static class Review8MoreTests
     }
 
     [Test(FullGate = true)]
+    private static Task Callee_termination_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("looping callee", A_caller_of_a_function_with_a_loop_is_not_proved),
+                ("proved callees", A_caller_of_functions_proved_to_finish_is_proved),
+                ("recursive and dynamic callees", A_caller_of_a_recursive_function_or_one_reached_through_a_value_is_not_proved),
+                ("inline recursion", A_function_that_calls_itself_through_an_inline_function_may_not_finish),
+            ],
+            cancellationToken);
+
     private static async Task A_caller_of_a_function_with_a_loop_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -76,7 +93,6 @@ internal static class Review8MoreTests
         IsProved(report, "calls_plain", "ensures result == n");
     }
 
-    [Test(FullGate = true)]
     private static async Task A_caller_of_functions_proved_to_finish_is_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -92,7 +108,6 @@ internal static class Review8MoreTests
         NotSure(report, "uses_spin", "ensures result == 5", "calls a function that may not finish (spin)");
     }
 
-    [Test(FullGate = true)]
     private static async Task A_caller_of_a_recursive_function_or_one_reached_through_a_value_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -105,7 +120,6 @@ internal static class Review8MoreTests
         NotSure(report, "by_value", "ensures result == 7", "calls a function that may not finish (down)");
     }
 
-    [Test(FullGate = true)]
     private static async Task A_function_that_calls_itself_through_an_inline_function_may_not_finish(CancellationToken cancellationToken)
     {
         await Task.Yield();

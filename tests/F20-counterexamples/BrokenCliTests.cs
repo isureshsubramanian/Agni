@@ -12,6 +12,14 @@ internal static class BrokenCliTests
         + "fn main() {\n    print(\"{add_fee(5)} {less(5)}\")\n}\n";
 
     [Test(Smoke = true)]
+    private static Task Verify_counterexample_output(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("text counterexample", Verify_shows_the_broken_promise_with_its_inputs_and_stop),
+                ("JSON counterexample", Verify_json_carries_the_counterexample),
+            ],
+            cancellationToken);
+
     private static async Task Verify_shows_the_broken_promise_with_its_inputs_and_stop(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f20-verify");
@@ -24,7 +32,6 @@ internal static class BrokenCliTests
             result.Output);
     }
 
-    [Test]
     private static async Task Verify_json_carries_the_counterexample(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f20-verify-json");
@@ -46,6 +53,14 @@ internal static class BrokenCliTests
     }
 
     [Test]
+    private static Task Counterexample_summaries(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("check count", Check_counts_broken_promises_on_its_promise_line),
+                ("contract sheet", The_contract_sheet_shows_the_inputs_that_break_a_promise),
+            ],
+            cancellationToken);
+
     private static async Task Check_counts_broken_promises_on_its_promise_line(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f20-check");
@@ -55,7 +70,6 @@ internal static class BrokenCliTests
         Check.Contains("Promises: 3 of 4 promises proved, 1 broken; 2 of 2 arithmetic checks proved. agni verify gives the reasons.", result.Output);
     }
 
-    [Test]
     private static async Task The_contract_sheet_shows_the_inputs_that_break_a_promise(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f20-contracts");
@@ -71,6 +85,14 @@ internal static class BrokenCliTests
     }
 
     [Test]
+    private static Task Confirmed_counterexample_use(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("compiled replay", The_inputs_also_fail_in_the_compiled_program),
+                ("saving fixed inputs", Saving_fixed_counterexamples_confirms_them_without_editing_source),
+            ],
+            cancellationToken);
+
     private static async Task The_inputs_also_fail_in_the_compiled_program(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f20-compiled");
@@ -80,7 +102,6 @@ internal static class BrokenCliTests
         Check.Contains("less broke its promise ensures result > amount at shop.agni:12:5", result.Output + result.Error);
     }
 
-    [Test]
     private static async Task Saving_fixed_counterexamples_confirms_them_without_editing_source(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Folder, string File, string Output)[] cases =
