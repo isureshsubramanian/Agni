@@ -218,9 +218,9 @@ internal sealed partial class Walker
                     return known;
                 }
 
-                return Limited(Limits.Collections, primitive.Type, "collection", path);
+                return Limited(CollectionLimit(primitive.Operation is CoreOperation.ListMake or CoreOperation.SetMake or CoreOperation.MapMake || primitive.Arguments.Count == 0 ? primitive.Type : primitive.Arguments[0].Type), primitive.Type, "collection", path);
             case CoreOperation.MapKeys or CoreOperation.MapValue:
-                return Limited(Limits.Collections, primitive.Type, "collection", path);
+                return Limited(Limits.Maps, primitive.Type, "collection", path);
             case CoreOperation.SetAdd or CoreOperation.SetRemove:
                 return Limited(Limits.SetChanged, primitive.Type, "set", path);
             case CoreOperation.ListTryGet:
@@ -351,7 +351,7 @@ internal sealed partial class Walker
                 && !ProgramFacts.MayHoldFloat(program, ElementOf(left)):
                 return Formula.True;
             default:
-                path.Note(left is OpaqueSym { Type.Kind: CoreTypeKind.List or CoreTypeKind.Map } ? Limits.Collections : Limits.DecimalsAndText);
+                path.Note(left is OpaqueSym { Type.Kind: CoreTypeKind.List or CoreTypeKind.Map } opaque ? CollectionLimit(opaque.Type) : Limits.DecimalsAndText);
                 return Formula.Name(names.Fresh("p_same"));
         }
     }
@@ -482,6 +482,11 @@ internal sealed partial class Walker
         if (!promise && function.Decreases is { } shrinking && string.Equals(call.Function, function.Name, StringComparison.Ordinal))
         {
             CallsItself(shrinking, call, values, path);
+        }
+        else if (!promise && function.Decreases is { } mine && facts.Find(call.Function) is { Decreases: { } theirs }
+            && facts.InCircle(function.Name, call.Function))
+        {
+            CallsInCircle(mine, theirs, call, values, path);
         }
 
         if (facts.Find(call.Function) is not { } callee || CoreDataNames.IsHelper(call.Function))

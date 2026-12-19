@@ -166,7 +166,8 @@ internal sealed class Replay
         {
             if (Make(input.Shape, candidate) is not { } value)
             {
-                return (null, "a candidate value for " + Shown(function, input.Parameter) + " of type " + input.Parameter.Type.Name + " cannot be made from the prover's case yet");
+                return (null, "Agni could not try that case by running " + program.ShownName(function.Name) + ", because it cannot yet build a value of type " + input.Parameter.Type.Name + " for "
+                    + Shown(function, input.Parameter) + " from what the prover found, so it is not known whether the case is a real mistake; write a test with values near the limits, or add a 'requires' line that rules the case out");
             }
 
             made.Add(value);

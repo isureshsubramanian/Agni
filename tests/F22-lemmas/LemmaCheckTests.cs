@@ -36,6 +36,15 @@ internal static class LemmaCheckTests
     }
 
     [Test]
+    private static async Task A_lemma_result_stored_in_a_let_is_one_error(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Diagnostic error = RejectedWith(Pos + "fn main() {\n    let y = pos(3)\n    print(\"done\")\n}\n", DiagnosticCodes.LemmaCallPlace);
+        Check.Equal("pos(3)", Underlined(error), "underlined");
+        RejectedWith(Pos + "fn main() {\n    let _ = pos(3)\n}\n", DiagnosticCodes.LemmaCallPlace);
+    }
+
+    [Test]
     private static async Task A_lemma_inside_a_promise_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();

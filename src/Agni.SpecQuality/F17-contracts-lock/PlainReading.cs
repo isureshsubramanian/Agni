@@ -62,9 +62,22 @@ public static class PlainReading
                 case SyntaxKind.LiteralExpression:
                 case SyntaxKind.NameExpression:
                     return Single(node);
+                case SyntaxKind.CallExpression when Contains(node) is { } contains:
+                    return contains;
                 default:
                     return Code(node);
             }
+        }
+
+        private string? Contains(SyntaxNode node)
+        {
+            var call = new CallSyntax(node);
+            ArgumentSyntax[] arguments = [.. call.Arguments];
+            return call.Callee.Kind == SyntaxKind.FieldAccessExpression
+                && string.Equals(tree.TextOf(new FieldAccessSyntax(call.Callee).Name), "contains", StringComparison.Ordinal)
+                && arguments is [{ Label: null, Marker: null } item]
+                ? Read(new FieldAccessSyntax(call.Callee).Target, inArithmetic: true) + " contains " + Read(item.Value, inArithmetic: true)
+                : null;
         }
 
         private string Single(SyntaxNode node)

@@ -17,13 +17,13 @@ public static class SheetBuilder
         {
             switch (item.Kind)
             {
-                case SyntaxKind.FunctionDeclaration:
+                case SyntaxKind.FunctionDeclaration when !new FunctionSyntax(item).IsLemma:
                     functions.Add(Function(tree, item, null, verdict, bound));
                     break;
                 case SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration:
                     string owner = tree.TextOf(item.ChildTokens().First(t => t.Kind == TokenKind.TypeName));
                     IEnumerable<SyntaxNode> members = item.ChildNodes().SelectMany(n => n.ChildNodes());
-                    foreach (SyntaxNode member in members.Where(n => n.Kind == SyntaxKind.FunctionDeclaration))
+                    foreach (SyntaxNode member in members.Where(n => n.Kind == SyntaxKind.FunctionDeclaration && !new FunctionSyntax(n).IsLemma))
                     {
                         functions.Add(Function(tree, member, owner, verdict, bound));
                     }

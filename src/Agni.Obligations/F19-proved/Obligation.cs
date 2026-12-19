@@ -65,6 +65,12 @@ public static class Limits
 
     public const string Collections = "it depends on maps, or on items of a list or set that are not whole numbers, which the prover does not follow yet";
 
+    public const string Maps = "it depends on maps, which the prover does not follow yet";
+
+    public const string RecordItems = "it depends on fields of records inside a list or set, which the prover does not follow yet";
+
+    public const string OtherItems = "it depends on items of a list or set that are not whole numbers, which the prover does not follow yet";
+
     public const string Division = "it divides by a value that is not a fixed number, which the prover cannot follow yet";
 
     public const string Foreign = "it depends on a .NET call, and no promise of .NET is trusted (D-25)";
@@ -83,7 +89,7 @@ public static class Limits
 
     public const string MayNotFinishCalls = "the promise holds whenever the function finishes, but that it always finishes is not proved: it calls itself and has no decreases line";
 
-    public const string MayNotFinishOthers = "the promise holds whenever the function finishes, but that it always finishes is not proved: it calls itself through another function, and decreases across several functions is not followed yet";
+    public const string MayNotFinishOthers = "the promise holds whenever the function finishes, but that it always finishes is not proved: it calls itself through another function, and every function in that circle needs a decreases line that gets smaller at each call around the circle (D-262)";
 
     public const string Finishing = "the promise holds whenever the function finishes, but that it always finishes is not proved: ";
 

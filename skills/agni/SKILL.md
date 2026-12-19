@@ -665,6 +665,13 @@ fn largest(values: List<Int>) -> Int
 - A function that calls itself writes `decreases` on its own line after its promises; each call to
   itself must make it smaller (for `fn countdown(n: Int) -> Int`, `requires n >= 0` then
   `decreases n`).
+- Functions (or lemmas) that call each other in a circle, such as `even` calling `odd` and `odd`
+  calling `even`, each need a `decreases` line, and every call around the circle must make the
+  called one's `decreases`, worked out from the call's values, smaller than the caller's own
+  (`even(n)` with `decreases n` calling `odd(n - 1)` with `decreases n`: `n - 1 < n`). A wrong call
+  is named on the caller's `decreases` line ("does not shrink: it may not get smaller at the call
+  on line 20"); if one function in the circle has no `decreases`, the `ensures` of all of them stay
+  not sure.
 - The value a `for` loop takes is not written in its invariants (`AGNI3144`); use a range loop
   `for i in 0..xs.length` and `xs[0..i]` for "the items so far".
 - `agni verify` reports each invariant and `decreases` line: Proved, or not sure with the reason:
@@ -722,6 +729,8 @@ fn fast_double(n: Int) -> Int
 - Lemmas, `calc` and `??` do nothing when the program runs; `agni run` and `agni build` skip them.
 - A file whose name ends in `.proof.agni` holds proof-only code: lemmas and plain functions, no
   `main`, `test` or `foreign` (`AGNI3186`). A file that runs does not `use` one (`AGNI3187`).
+- Lemmas are not on the contract sheet and not in the approval lock: `agni contracts` leaves them
+  out, and adding or changing a lemma needs no new approval.
 
 ## Range types: `type ... where`
 
@@ -911,7 +920,9 @@ same program gives the same bytes on Windows, macOS and Linux.
   are unchanged. Fix the code or
   tighten a `requires`; do not weaken the promise to make it pass. A `not sure` line may say that
   candidate inputs were run and did not fail. Unproved and broken promises are still checked every
-  time the program runs. `agni verify` exits with 1 if anything is Broken, otherwise 0.
+  time the program runs. `agni verify` exits with 1 if anything is Broken, otherwise 0, so a
+  file that is mostly `not sure` still exits 0: read the summary line, or pass `--all-proved` to
+  make anything that is not Proved fail the command.
   Agents may use Broken inputs to fix code. Use `--save` only when asked; it confirms inputs
   in compiled tests and saves confirmed failures as tests (a broken test block is already a test,
   and a broken call in `main` is already in the file, so nothing is added for them). A `Broken`
@@ -1016,6 +1027,7 @@ and never edit or delete an approved example; make the code give the approved re
 | `AGNI1107` | `a < b < c` | `a < b and b < c` |
 | `AGNI1108` | a feature that is not available yet | rewrite with what is available |
 | `AGNI1009` `AGNI1011` | number spelled wrongly, `007` | use the one spelling |
+| `AGNI1103` | a `(`, `[` or `{` never closed | add the closing bracket; for a missing `}` the fix goes where the indentation shows the block ends, and names that block's `{`: check it before applying |
 | `AGNI2001` | unknown name | check the spelling; declare it first |
 | `AGNI2004` | a name declared twice in one function | choose a new name |
 | `AGNI2005` | a value of the wrong type | make the types agree |
@@ -1108,6 +1120,10 @@ arithmetic check is still checked every time the program runs.
   The run-time check of an unproved product stays, so a real overflow still stops the program
   (`whole-number overflow in 5000000000 * 5000000000`). Multiplying by a written number
   (`n * 2`, `1000 * n`) is always fine.
+- **A bug next to a product that is not Proved shows only as `not sure`, never `Broken`.** When a
+  `*` stays `not sure` (one side has no limits), the prover stops there, so a wrong `- 1` beside it
+  is reported as `not sure` too. Here `agni test` is the guard: write a test with a worked-out answer
+  (`assert line_value(tea) == 1250`) for every function with such a product.
 - **A sum in a function that calls itself, or in a loop,** needs an upper bound to be Proved. For
   `n + sum_to(n - 1)` write `requires n >= 0 and n <= 1000`, `ensures result <= 1000 * n` and
   `decreases n` (see `sum_to.agni`); without the upper-bound `ensures` the `+` is `not sure`. In a
@@ -1133,9 +1149,21 @@ arithmetic check is still checked every time the program runs.
 - **Maps** are not followed: a promise about a map, or about items of a list that are not whole
   numbers, is `not sure` ("which the prover does not follow yet"). Write the promise on a whole
   number you compute from it.
-- **Maps and loops, the exact words:** "it depends on maps, or on items of a list or set that are
-  not whole numbers, which the prover does not follow yet"; "it depends on a value changed inside a
-  loop that has no invariant line; say what stays true with 'invariant'".
+- **Maps, lists and loops, the exact words:** "it depends on maps, which the prover does not follow
+  yet" (a map); "it depends on fields of records inside a list or set, which the prover does not
+  follow yet" (such as `items[i].quantity` for a `List<Item>`: the prover knows nothing about what
+  such an item holds, not even its range-typed fields, so an invariant or `+` that uses them stays
+  `not sure`); "it depends on items of a list or set that are not whole numbers, which the prover
+  does not follow yet" (such as a `List<Text>`); "it depends on a value changed inside a loop that
+  has no invariant line; say what stays true with 'invariant'".
+- **"Agni could not try that case by running f, because it cannot yet build a value of type Item for
+  item from what the prover found"**: the prover found a case it could not rule out, and Agni tries
+  to turn such a case into real inputs and run the function to see if it really fails. For a
+  parameter of some types (records, maps, `Text`) it cannot build those inputs yet, so it cannot
+  tell whether the case is a real mistake, and the line stays `not sure`. The parameter it names is
+  only the input it could not build, not necessarily where the problem is: look at the line the
+  check is about. Check that line by hand, write a test with values near the limits, or add a
+  `requires` that rules the case out.
 - **`Float` and `Text`**: a promise or arithmetic check that depends on a `Float` or a `Text` is
   `not sure` ("it depends on decimals or text, which the prover handles from F25"). Promises may
   read `xs.length`, `m.length`, `s.length`, `xs[i]`, `xs[a..b]`, `.contains(...)`, `.get(...)` and a

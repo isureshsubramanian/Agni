@@ -18,6 +18,11 @@ internal sealed partial class FileChecker
         }
 
         SyntaxNode inner = WithoutAwait(TreeReader.Unwrap(expression));
+        if (IsLemmaCall(inner))
+        {
+            return AgniType.Error;
+        }
+
         string message = inner.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(inner, out Symbol? called)
             ? $"'{called.Name}' gives nothing back, so there is no result to use here. Call it on a line of its own."
             : inner.Kind == SyntaxKind.IfExpression
@@ -217,6 +222,11 @@ internal sealed partial class FileChecker
 
         Report(DiagnosticCodes.UnknownName, token.Span, message, fixes: fix is null ? null : [fix]);
         NoteUnknownName(name, wantFunction, fix is not null);
+        if (!wantFunction && _body is { } body)
+        {
+            _unknownValues.Add(new UnknownValue(body.Declaration, name, _diagnostics[^1]));
+        }
+
         if (closest.Count == 1 && _scope.Lookup(closest[0]) is { } meant)
         {
             _unknownUses.Add(new UnknownUse(_diagnostics.Count - 1, name, meant));

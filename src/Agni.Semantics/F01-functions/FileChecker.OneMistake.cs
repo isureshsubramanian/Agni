@@ -69,13 +69,31 @@ internal sealed partial class FileChecker
             string gives = given == 1 ? "1 argument" : $"{given} arguments";
             string list = count == 0 ? string.Empty : $" ({string.Join(", ", function.Parameters.Select(p => $"{p.Name}: {p.Type}"))})";
             string message = $"'{function.Name}' takes {takes}{list}, but all {calls.Length} calls give {gives}. Change the parameter list, or change every call, so that they agree.";
+            UnknownValue[] leftover = given > count
+                ? [.. _unknownValues.Where(u => ReferenceEquals(u.Declaration, declaration) && _diagnostics.Contains(u.Error))]
+                : [];
+            string[] lost = [.. leftover.Select(static u => u.Name).Distinct(StringComparer.Ordinal)];
+            if (lost.Length > given - count)
+            {
+                leftover = [];
+                lost = [];
+            }
+
+            if (lost.Length > 0)
+            {
+                string names = string.Join(", ", lost.Select(static n => $"'{n}'"));
+                message = $"'{function.Name}' takes {takes}{list}, but all {calls.Length} calls give {gives}, and its body still uses {names}, which {(lost.Length == 1 ? "is not a parameter" : "are not parameters")}. "
+                    + $"If {names} {(lost.Length == 1 ? "was a parameter" : "were parameters")}, add {(lost.Length == 1 ? "it" : "them")} back to the parameter list; otherwise change every call and the body, so that they agree.";
+            }
+
             _diagnostics[index] = new Diagnostic(
                 DiagnosticCodes.WrongArgumentCount.Code,
                 Severity.Error,
                 message,
                 Location(at),
-                [.. calls.Select(c => Related(c.Error.Location.Span, $"called here with {gives}"))]);
+                [.. calls.Select(c => Related(c.Error.Location.Span, $"called here with {gives}")), .. leftover.Select(u => Related(u.Error.Location.Span, $"'{u.Name}' is used here"))]);
             dropped.UnionWith(calls.Skip(1).Select(c => c.Error));
+            dropped.UnionWith(leftover.Select(static u => u.Error));
         }
 
         if (dropped.Count > 0)
@@ -159,6 +177,10 @@ internal sealed partial class FileChecker
                 isMachineSafe: plain)]);
         return (a, b);
     }
+
+    private readonly List<UnknownValue> _unknownValues = [];
+
+    private sealed record UnknownValue(SyntaxNode Declaration, string Name, Diagnostic Error);
 
     private sealed record WrongCount(FunctionSymbol Function, SyntaxNode Call, int Given, Diagnostic Error);
 

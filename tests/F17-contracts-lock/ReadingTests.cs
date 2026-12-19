@@ -1,3 +1,4 @@
+using Agni.SpecQuality;
 using Agni.TestRunner;
 using static Agni.Tests.Contracts.ContractsKit;
 
@@ -5,6 +6,19 @@ namespace Agni.Tests.Contracts;
 
 internal static class ReadingTests
 {
+    [Test]
+    private static async Task Contains_reads_in_plain_words_for_lists_maps_and_sets(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal("stock contains name", Reading("stock.contains(name)"), "contains");
+        Check.Equal("it is not true that seen contains n", Reading("not seen.contains(n)"), "not contains");
+        Check.Equal("the items of order contains n plus 1", Reading("order.items.contains(n + 1)"), "contains on a field");
+        Check.Equal("n is at least 0 and stock contains name", Reading("n >= 0 and stock.contains(name)"), "contains inside and");
+        ContractSheet sheet = Sheet(
+            "fn restock(mut stock: Map<Text, Int>, name: Text, words: List<Text>, seen: Set<Text>)\n    requires stock.contains(name)\n    requires words.contains(name)\n    ensures seen.contains(name)\n{\n}\n");
+        Check.Equal("Needs: stock contains name; words contains name. Guarantees: seen contains name.", sheet.Functions[0].Reading, "map, list and set read alike");
+    }
+
     [Test(Smoke = true)]
     private static async Task Comparisons_and_ranges_read_in_plain_words(CancellationToken cancellationToken)
     {

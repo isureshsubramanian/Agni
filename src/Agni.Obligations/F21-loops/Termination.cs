@@ -14,14 +14,15 @@ internal static class Termination
 
         if (facts.CallsItself(function.Name))
         {
-            if (facts.CallsItselfThroughOthers(function.Name))
-            {
-                return Limits.MayNotFinishOthers;
-            }
-
+            bool others = facts.CallsItselfThroughOthers(function.Name);
             if (function.Decreases is null)
             {
-                return Limits.MayNotFinishCalls;
+                return others ? Limits.MayNotFinishOthers : Limits.MayNotFinishCalls;
+            }
+
+            if (others && facts.Circle(function.Name).Any(other => facts.Find(other) is not { Decreases: not null }))
+            {
+                return Limits.MayNotFinishOthers;
             }
         }
 

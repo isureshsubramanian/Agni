@@ -65,7 +65,7 @@ internal static class NotReplayedTests
         VerificationReport report = await VerifyAsync(
             "fn shout(word: Text, n: Int) -> Int\n    requires n >= 0 and n <= 10\n    ensures result > n\n{\n    print(word)\n    return n\n}\n",
             cancellationToken).ConfigureAwait(false);
-        NotSure(report, "shout", "ensures result > n", "a candidate value for word of type Text cannot be made from the prover's case yet");
+        NotSure(report, "shout", "ensures result > n", "cannot yet build a value of type Text for word from what the prover found");
     }
 
     [Test(Smoke = true)]

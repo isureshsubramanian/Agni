@@ -1,3 +1,4 @@
+using System.Globalization;
 using Agni.Diagnostics;
 
 namespace Agni.Syntax;
@@ -82,7 +83,9 @@ public sealed partial class Parser
 
             if (Kind == TokenKind.EndOfFile || (IsItemStart() && Kind != TokenKind.UseKeyword))
             {
-                children.Add(Missing(TokenKind.CloseBrace, open));
+                children.Add(!open.IsMissing && UnclosedInnerBlock(children) is { } inner
+                    ? MissingInnerClose(inner)
+                    : Missing(TokenKind.CloseBrace, open));
                 break;
             }
 
@@ -105,6 +108,79 @@ public sealed partial class Parser
                 return true;
             }));
         }
+    }
+
+    private SyntaxNode? UnclosedInnerBlock(List<SyntaxElement> children)
+    {
+        foreach (SyntaxNode block in children.OfType<SyntaxNode>().SelectMany(static n => n.DescendantNodesAndSelf()).Where(static n => n.Kind == SyntaxKind.Block))
+        {
+            if (block.Children.Count < 2 || block.Children[0] is not SyntaxToken { Kind: TokenKind.OpenBrace, IsMissing: false } opening
+                || block.Children[^1] is not SyntaxToken { Kind: TokenKind.CloseBrace, IsMissing: false } closing
+                || !StartsItsLine(closing.Span.Start))
+            {
+                continue;
+            }
+
+            if (IndentOfLineAt(closing.Span.Start) < IndentOfLineAt(opening.Span.Start))
+            {
+                return block;
+            }
+        }
+
+        return null;
+    }
+
+    private bool StartsItsLine(int offset)
+    {
+        int at = offset;
+        while (at > 0 && _file.Text[at - 1] is ' ' or '\t')
+        {
+            at--;
+        }
+
+        return at == 0 || _file.Text[at - 1] is '\n' or '\r';
+    }
+
+    private int LineStartAt(int offset)
+    {
+        int at = offset;
+        while (at > 0 && _file.Text[at - 1] is not ('\n' or '\r'))
+        {
+            at--;
+        }
+
+        return at;
+    }
+
+    private SyntaxToken MissingInnerClose(SyntaxNode block)
+    {
+        var opening = (SyntaxToken)block.Children[0];
+        var closing = (SyntaxToken)block.Children[^1];
+        int indent = IndentOfLineAt(opening.Span.Start);
+        int openLineStart = LineStartAt(opening.Span.Start);
+        string indentText = _file.Text.Substring(openLineStart, indent);
+        int position = LineStartAt(closing.Span.Start);
+        foreach (SyntaxNode statement in block.Children.OfType<SyntaxNode>())
+        {
+            if (StartsItsLine(statement.Span.Start) && IndentOfLineAt(statement.Span.Start) <= indent)
+            {
+                position = LineStartAt(statement.Span.Start);
+                break;
+            }
+        }
+
+        string newLine = _file.Text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        int openLine = _file.GetPosition(opening.Span.Start).Line;
+        int beforeLine = _file.GetPosition(position).Line;
+        var at = new TextSpan(position, 0);
+        var fix = new SuggestedFix("Add '}'", [new TextEdit(new SourceLocation(_file, at), indentText + "}" + newLine)], false);
+        Report(
+            DiagnosticCodes.MissingClosingBracket,
+            at,
+            string.Create(CultureInfo.InvariantCulture, $"'}}' is missing: the block opened on line {openLine} is never closed, because the '}}' on line {_file.GetPosition(closing.Span.Start).Line} closes it instead of the block around it. Going by the indentation, the block ends before line {beforeLine}."),
+            [new RelatedLocation(new SourceLocation(_file, opening.Span), "'{' opened here")],
+            fix);
+        return SyntaxToken.Missing(TokenKind.CloseBrace, MissingPosition());
     }
 
     private SyntaxToken MissingBraceBeforeElse(SyntaxToken open)

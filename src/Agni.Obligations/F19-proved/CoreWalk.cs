@@ -170,14 +170,21 @@ internal sealed class ProgramFacts
 
     public bool IsSteady(string function) => !unsteady.Contains(function);
 
-    public bool CallsItself(string function)
+    public bool CallsItself(string function) => Reaches(function, function);
+
+    public bool InCircle(string function, string other) => Reaches(function, other) && Reaches(other, function);
+
+    public IEnumerable<string> Circle(string function) =>
+        calls.Keys.Where(other => !string.Equals(other, function, StringComparison.Ordinal) && InCircle(function, other));
+
+    private bool Reaches(string from, string to)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var stack = new Stack<string>(calls.GetValueOrDefault(function) ?? []);
+        var stack = new Stack<string>(calls.GetValueOrDefault(from) ?? []);
         while (stack.Count > 0)
         {
             string next = stack.Pop();
-            if (string.Equals(next, function, StringComparison.Ordinal))
+            if (string.Equals(next, to, StringComparison.Ordinal))
             {
                 return true;
             }

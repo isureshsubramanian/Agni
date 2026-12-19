@@ -747,6 +747,11 @@ internal sealed partial class FileChecker
     private void ReportNothingIgnored(SyntaxNode statement, SyntaxNode value)
     {
         SyntaxNode inner = TreeReader.Unwrap(value);
+        if (IsLemmaCall(inner))
+        {
+            return;
+        }
+
         string what = inner.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(inner, out Symbol? called)
             ? $"'{called.Name}' gives nothing back"
             : "This gives nothing back (Nothing)";
@@ -765,6 +770,11 @@ internal sealed partial class FileChecker
     private void ReportReturnOfNothing(SyntaxNode statement, SyntaxNode value)
     {
         SyntaxNode inner = TreeReader.Unwrap(value);
+        if (IsLemmaCall(inner))
+        {
+            return;
+        }
+
         string owner = _body is { IsTest: true } ? "This test" : $"Function '{_body?.Name}'";
         string what = inner.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(inner, out Symbol? called)
             ? $"'{called.Name}' gives nothing back either"

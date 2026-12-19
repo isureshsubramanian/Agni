@@ -73,4 +73,24 @@ internal static class LemmaCliTests
         ProcessResult proof = await kit.AgniAsync(cancellationToken, "check", "sums.proof.agni").ConfigureAwait(false);
         Check.Equal(0, proof.ExitCode, "the proof file checks on its own. " + proof.Output);
     }
+
+    [Test]
+    private static async Task Lemmas_are_left_out_of_the_contract_sheet_and_the_approval_lock(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f22-sheet");
+        string text = await LemmaKit.SampleAsync("fast-equals-simple", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("double.agni", text, cancellationToken).ConfigureAwait(false);
+        ProcessResult sheet = await kit.AgniAsync(cancellationToken, "contracts", "double.agni").ConfigureAwait(false);
+        Check.Equal(0, sheet.ExitCode, "the sheet is listed. " + sheet.Error);
+        Check.True(!sheet.Output.Contains("same_double", StringComparison.Ordinal), "the lemma is not on the sheet: " + sheet.Output);
+        Check.Contains("fast_double", sheet.Output);
+        ProcessResult json = await kit.AgniAsync(cancellationToken, "contracts", "double.agni", "--json").ConfigureAwait(false);
+        Check.True(!json.Output.Contains("same_double", StringComparison.Ordinal), "the lemma is not in the JSON sheet");
+        await kit.WriteAsync("double.baseline.json", json.Output, cancellationToken).ConfigureAwait(false);
+        ProcessResult approved = await kit.AgniAsync(cancellationToken, "check", "double.agni").ConfigureAwait(false);
+        Check.Equal(0, approved.ExitCode, "the approved file checks. " + approved.Output + approved.Error);
+        await kit.WriteAsync("double.agni", text.Replace("    ensures slow_double(n) == n * 2\n", "    ensures slow_double(n) == n + n\n", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+        ProcessResult changed = await kit.AgniAsync(cancellationToken, "check", "double.agni").ConfigureAwait(false);
+        Check.Equal(0, changed.ExitCode, "a changed lemma needs no new approval. " + changed.Output + changed.Error);
+    }
 }

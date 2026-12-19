@@ -102,6 +102,17 @@ internal static class NotSureTests
     }
 
     [Test]
+    private static async Task Fields_of_records_in_a_list_name_their_own_reason(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = Verify(
+            "record Item {\n    name: Text\n    quantity: Int\n}\n\nfn first(items: List<Item>) -> Int\n    requires items.length > 0\n    ensures result >= 0\n{\n    return items[0].quantity\n}\n",
+            cancellationToken);
+        NotSure(report, "first", "ensures result >= 0", "it depends on fields of records inside a list or set");
+        Check.True(!report.Promises.Single(static p => p.Function == "first" && p.Promise.Text == "ensures result >= 0").Reason.Contains("maps", StringComparison.Ordinal), "no map is named");
+    }
+
+    [Test]
     private static async Task A_dotnet_result_is_never_trusted(CancellationToken cancellationToken)
     {
         await Task.Yield();

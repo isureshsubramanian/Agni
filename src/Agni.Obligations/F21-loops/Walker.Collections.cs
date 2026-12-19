@@ -84,7 +84,7 @@ internal sealed partial class Walker
                 Guard(Inside(list, index.Term), path, promise);
                 if (!list.HasNumbers)
                 {
-                    path.Note(Limits.Collections);
+                    path.Note(ItemsLimit(list.Element));
                     return Fresh(list.Element, "item", path, 0);
                 }
 
@@ -171,6 +171,20 @@ internal sealed partial class Walker
         return new SetSym(items);
     }
 
+    private static string ItemsLimit(CoreType element) => element.Kind switch
+    {
+        CoreTypeKind.Record or CoreTypeKind.Choice => Limits.RecordItems,
+        CoreTypeKind.IntType or CoreTypeKind.Byte => Limits.Collections,
+        _ => Limits.OtherItems,
+    };
+
+    private static string CollectionLimit(CoreType collection) => collection.Kind switch
+    {
+        CoreTypeKind.Map => Limits.Maps,
+        CoreTypeKind.List or CoreTypeKind.Set when collection.Arguments.Count > 0 => ItemsLimit(collection.Arguments[0]),
+        _ => Limits.Collections,
+    };
+
     private Sym Quantified(CoreFunction helper, CoreQuantifierLoop quantifier, Dictionary<int, Sym> scope, PathState path)
     {
         Term k = Term.Name(names.Fresh("k"));
@@ -180,7 +194,7 @@ internal sealed partial class Walker
         {
             if (Read(items, scope, path) is not ListSym list || !list.HasNumbers)
             {
-                path.Note(Limits.Collections);
+                path.Note(CollectionLimit(items.Type));
                 return Fresh(CoreType.Bool, "all", path, 0);
             }
 

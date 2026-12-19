@@ -211,6 +211,9 @@ internal sealed partial class FileChecker
         return false;
     }
 
+    private bool IsLemmaCall(SyntaxNode node) =>
+        node.Kind == SyntaxKind.CallExpression && _symbols.GetValueOrDefault(node) is FunctionSymbol function && ProofCode.IsLemma(function);
+
     private void CheckLemmaPlaces()
     {
         var allowed = new HashSet<SyntaxNode>(ReferenceEqualityComparer.Instance);

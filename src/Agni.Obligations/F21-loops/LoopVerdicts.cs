@@ -83,7 +83,22 @@ public static class LoopVerdicts
             && Termination.IsTermination(r.Obligation.Kind) && !r.Proved);
         if (open is null)
         {
-            return null;
+            var others = results.Where(r => Termination.IsTermination(r.Obligation.Kind) && !r.Proved
+                && !string.Equals(r.Obligation.Function, function, StringComparison.Ordinal)).ToList();
+            if (others.Count == 0)
+            {
+                return null;
+            }
+
+            var facts = new ProgramFacts(program);
+            open = others.FirstOrDefault(r => facts.InCircle(function, r.Obligation.Function));
+            if (open is null)
+            {
+                return null;
+            }
+
+            return Limits.Finishing + "it calls itself through " + program.ShownName(open.Obligation.Function) + ", whose "
+                + Unfinished(program, open.Obligation.Function, results)![Limits.Finishing.Length..];
         }
 
         CoreLoopPromise? promise = All(program).Select(static p => p.Promise)

@@ -49,6 +49,36 @@ internal static class OneMistakeTests
     }
 
     [Test]
+    private static async Task A_missing_brace_of_an_inner_loop_is_placed_by_indentation(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        const string Text = "fn total(n: Int) -> Int {\n    var sum = 0\n    var i = 0\n    while i < n {\n        sum += i\n        i += 1\n\n    return sum\n}\n\nfn main() {\n    print(\"{total(3)}\")\n}\n";
+        CheckedFile file = CheckText(Text);
+        OneError(file);
+        Diagnostic d = Only(file, DiagnosticCodes.MissingClosingBracket);
+        Check.Equal(8, d.Location.Start.Line, "the fix goes before 'return sum'");
+        Check.Equal(4, d.Related.Single().Location.Start.Line, "the loop's '{' is named, not the function's");
+        Check.Contains("the block opened on line 4 is never closed", d.Message);
+        TextEdit edit = d.Fixes.Single().Edits.Single();
+        Check.Equal("    }\n", edit.Replacement, "the '}' is indented like the loop");
+        NoMachineSafeFix(file);
+        int at = edit.Location.Span.Start;
+        Accepted(CheckText(Text[..at] + edit.Replacement + Text[at..]));
+    }
+
+    [Test]
+    private static async Task A_removed_parameter_still_used_in_the_body_is_folded_into_the_declaration_error(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        CheckedFile file = CheckText("fn add(a: Int) -> Int {\n    return a + b\n}\n\nfn main() {\n    print(\"{add(1, 2)}\")\n    print(\"{add(3, 4)}\")\n}\n");
+        Diagnostic d = Only(file, DiagnosticCodes.WrongArgumentCount);
+        Check.Equal("(a: Int)", Underlined(d));
+        Check.Contains("all 2 calls give 2 arguments, and its body still uses 'b', which is not a parameter", d.Message);
+        Check.Contains("add it back to the parameter list", d.Message);
+        Check.True(d.Related.Any(static r => r.Label == "'b' is used here"), "the use in the body is listed");
+    }
+
+    [Test]
     private static async Task A_parameter_removed_from_a_function_is_one_error_at_the_declaration(CancellationToken cancellationToken)
     {
         await Task.Yield();

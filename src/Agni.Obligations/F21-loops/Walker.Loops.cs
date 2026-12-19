@@ -68,6 +68,17 @@ internal sealed partial class Walker
         Prove(ObligationKind.DecreasesShrinks, shrinking.Helper, call.Span, path, probe => Formula.Below(InlineTerm(shrinking.Helper, values, probe), before));
     }
 
+    private void CallsInCircle(CoreLoopPromise mine, CoreLoopPromise theirs, CoreCall call, List<Sym> values, PathState path)
+    {
+        if (entryMeasure is not { } before)
+        {
+            return;
+        }
+
+        Prove(ObligationKind.DecreasesBounded, mine.Helper, call.Span, path, _ => Formula.AtMost(Term.Number(BigInteger.Zero), before));
+        Prove(ObligationKind.DecreasesShrinks, mine.Helper, call.Span, path, probe => Formula.Below(InlineTerm(theirs.Helper, values, probe), before));
+    }
+
     private Formula Holds(CoreLoopPromise promise, PathState path) =>
         Inline(promise.Helper, [.. promise.Arguments.Select(a => Eval(a, null, path, promise: false))], path);
 
