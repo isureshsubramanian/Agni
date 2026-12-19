@@ -11,7 +11,7 @@ internal static class Review3FoundTests
         + "foreign \"System.Double\" {\n    fn Parse(s: Text) -> Float\n}\n\n"
         + "fn main() {\n    print(ToString(1.5))\n    print(\"{Parse(\"2.5\")}\")\n}\n";
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Compiled_program_gives_the_same_decimals_in_every_country(CancellationToken cancellationToken)
     {
         using CodeGenKit kit = CodeGenKit.Open("review3-culture");

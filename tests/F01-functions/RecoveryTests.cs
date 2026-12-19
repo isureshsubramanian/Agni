@@ -10,8 +10,7 @@ internal static class RecoveryTests
 {
     private const string LaterFunction = "\nfn main() {\n    let zz: Text = 5\n    print(zz)\n}\n";
 
-    [Test]
-    private static Task Recovery_at_statement_and_declaration_boundaries(CancellationToken cancellationToken)
+    internal static Task Recovery_at_statement_and_declaration_boundaries(CancellationToken cancellationToken)
     {
         (string Label, string Source, Func<string, CheckedFile> Read, Action<CheckedFile> Verify)[] checkedSources =
         [

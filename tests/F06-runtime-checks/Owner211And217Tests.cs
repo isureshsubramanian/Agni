@@ -25,6 +25,14 @@ internal static class Owner211And217Tests
         "Agni stopped the program: assert failed in check(-total, 2) == 0 and (total + 1) > 5 at core.agni:7:5";
 
     [Test]
+    private static Task Smallest_integer_remainder_is_zero_in_both_execution_modes(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("interpreted", Interpreted_smallest_remainder_by_minus_one_is_zero),
+                ("compiled", Compiled_smallest_remainder_by_minus_one_is_zero),
+            ],
+            cancellationToken);
+
     private static async Task Interpreted_smallest_remainder_by_minus_one_is_zero(CancellationToken cancellationToken)
     {
         CoreKit.Run run = await CoreKit.RunAsync(RemainderProgram, cancellationToken).ConfigureAwait(false);
@@ -32,7 +40,6 @@ internal static class Owner211And217Tests
         Check.Equal("0\n0\n0\n", run.Output, "D-211: the remainder fits, so it is 0");
     }
 
-    [Test]
     private static async Task Compiled_smallest_remainder_by_minus_one_is_zero(CancellationToken cancellationToken)
     {
         using CodeGenKit kit = CodeGenKit.Open("d211-remainder");
@@ -42,13 +49,20 @@ internal static class Owner211And217Tests
     }
 
     [Test]
+    private static Task Smallest_integer_division_overflows_in_both_execution_modes(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("interpreted", Interpreted_smallest_divided_by_minus_one_still_stops),
+                ("compiled", Compiled_smallest_divided_by_minus_one_still_stops),
+            ],
+            cancellationToken);
+
     private static async Task Interpreted_smallest_divided_by_minus_one_still_stops(CancellationToken cancellationToken)
     {
         CoreKit.Run run = await CoreKit.RunAsync(DivideProgram, cancellationToken).ConfigureAwait(false);
         CoreKit.StoppedWith(run, DivideStop);
     }
 
-    [Test]
     private static async Task Compiled_smallest_divided_by_minus_one_still_stops(CancellationToken cancellationToken)
     {
         using CodeGenKit kit = CodeGenKit.Open("d211-divide");
@@ -58,13 +72,21 @@ internal static class Owner211And217Tests
     }
 
     [Test]
+    private static Task Assert_messages_normalize_source_spacing_and_preserve_literals(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("interpreted spacing", Interpreted_assert_message_uses_standard_spacing_without_comments),
+                ("compiled spacing", Compiled_assert_message_uses_standard_spacing_without_comments),
+                ("literal spaces", Assert_message_keeps_text_exactly),
+            ],
+            cancellationToken);
+
     private static async Task Interpreted_assert_message_uses_standard_spacing_without_comments(CancellationToken cancellationToken)
     {
         CoreKit.Run run = await CoreKit.RunAsync(SpreadAssert, cancellationToken).ConfigureAwait(false);
         CoreKit.StoppedWith(run, SpreadMessage);
     }
 
-    [Test]
     private static async Task Compiled_assert_message_uses_standard_spacing_without_comments(CancellationToken cancellationToken)
     {
         using CodeGenKit kit = CodeGenKit.Open("d217-assert-spacing");
@@ -73,7 +95,6 @@ internal static class Owner211And217Tests
         Check.Equal(SpreadMessage + "\n", run.Error, "standard error");
     }
 
-    [Test]
     private static async Task Assert_message_keeps_text_exactly(CancellationToken cancellationToken)
     {
         CoreKit.Run run = await CoreKit.RunAsync(

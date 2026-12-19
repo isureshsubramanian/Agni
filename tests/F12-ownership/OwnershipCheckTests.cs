@@ -13,14 +13,50 @@ internal static class OwnershipCheckTests
         Accepted(CheckText(await OwnershipSampleAsync("order", cancellationToken).ConfigureAwait(false)));
 
     [Test(Smoke = true)]
-    private static async Task Using_a_value_after_handing_it_over_is_rejected_at_the_later_line(CancellationToken cancellationToken)
+    private static async Task Handing_over_a_value_limits_later_uses(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Diagnostic used = RejectedWith(WithMain("    let order = Order(total: 1, note: \"\")\n    archive(owned order)\n    show(order)"), DiagnosticCodes.UsedAfterHandedOver);
-        Check.Equal("order", Underlined(used), "underlined");
-        Check.Equal(29, used.Location.Start.Line, "the later line");
-        Check.Contains("handed over with 'owned' on line 28", used.Message);
-        Check.Equal("owned order", used.Location.File.Text.Substring(used.Related[0].Location.Span.Start, used.Related[0].Location.Span.Length), "related");
+        (string Label, string Source, Action<string> CheckCase)[] rows =
+        [
+            ("use on a later line",
+                WithMain("    let order = Order(total: 1, note: \"\")\n    archive(owned order)\n    show(order)"),
+                static source =>
+                {
+                    Diagnostic used = RejectedWith(source, DiagnosticCodes.UsedAfterHandedOver);
+                    Check.Equal("order", Underlined(used), "underlined");
+                    Check.Equal(29, used.Location.Start.Line, "the later line");
+                    Check.Contains("handed over with 'owned' on line 28", used.Message);
+                    Check.Equal("owned order", used.Location.File.Text.Substring(used.Related[0].Location.Span.Start, used.Related[0].Location.Span.Length), "related");
+                }),
+            ("second argument uses handed-over value",
+                Order + "fn keep(owned order: Order, total: Int) {\n}\n\nfn main() {\n    let order = Order(total: 1, note: \"\")\n    keep(owned order, order.total)\n}\n",
+                static source =>
+                {
+                    Diagnostic used = RejectedWith(source, DiagnosticCodes.UsedAfterHandedOver);
+                    Check.Equal("order", Underlined(used), "underlined");
+                    Check.Equal(23, used.Location.Start.Column, "the second argument");
+                    Accepted(CheckText(Order + "fn keep(total: Int, owned order: Order) {\n}\n\nfn main() {\n    let order = Order(total: 1, note: \"\")\n    keep(order.total, owned order)\n}\n"));
+                }),
+            ("whole value reassignment",
+                WithMain("    var order = Order(total: 1, note: \"\")\n    archive(owned order)\n    order = Order(total: 2, note: \"\")\n    show(order)"),
+                static source =>
+                {
+                    Accepted(CheckText(source));
+                    RejectedWith(WithMain("    var order = Order(total: 1, note: \"\")\n    archive(owned order)\n    order.total = 2"), DiagnosticCodes.UsedAfterHandedOver);
+                }),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                row.CheckCase(row.Source);
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
     }
 
     [Test]
@@ -31,121 +67,155 @@ internal static class OwnershipCheckTests
         Only(file, DiagnosticCodes.UsedAfterHandedOver);
     }
 
-    [Test]
-    private static async Task Using_a_value_after_handing_it_over_in_the_same_call_is_rejected(CancellationToken cancellationToken)
+    [Test(Smoke = true)]
+    private static async Task Handing_over_a_value_follows_control_flow(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        string text = Order + "fn keep(owned order: Order, total: Int) {\n}\n\nfn main() {\n    let order = Order(total: 1, note: \"\")\n    keep(owned order, order.total)\n}\n";
-        Diagnostic used = RejectedWith(text, DiagnosticCodes.UsedAfterHandedOver);
-        Check.Equal("order", Underlined(used), "underlined");
-        Check.Equal(23, used.Location.Start.Column, "the second argument");
-        Accepted(CheckText(Order + "fn keep(total: Int, owned order: Order) {\n}\n\nfn main() {\n    let order = Order(total: 1, note: \"\")\n    keep(order.total, owned order)\n}\n"));
+        const string body = "    let order = Order(total: 1, note: \"\")\n    match order.total {\n        0 => archive(owned order)\n        else => show(order)\n    }\n";
+        (string Label, string Source, Action<string> CheckCase)[] rows =
+        [
+            ("loop back edge",
+                WithMain("    let order = Order(total: 1, note: \"\")\n    for _ in 0..3 {\n        archive(owned order)\n    }"),
+                static source =>
+                {
+                    Diagnostic used = RejectedWith(source, DiagnosticCodes.UsedAfterHandedOver);
+                    Check.Equal(29, used.Location.Start.Line, "the hand-over line itself, reached again");
+                    Accepted(CheckText(WithMain("    for _ in 0..3 {\n        let order = Order(total: 1, note: \"\")\n        archive(owned order)\n    }")));
+                    Accepted(CheckText(WithMain("    let order = Order(total: 1, note: \"\")\n    while true {\n        archive(owned order)\n        break\n    }")));
+                }),
+            ("if branch",
+                WithMain("    let order = Order(total: 1, note: \"\")\n    if order.total > 0 {\n        archive(owned order)\n    }\n    show(order)"),
+                static source =>
+                {
+                    RejectedWith(source, DiagnosticCodes.UsedAfterHandedOver);
+                    Accepted(CheckText(WithMain("    let order = Order(total: 1, note: \"\")\n    if order.total > 0 {\n        archive(owned order)\n    } else {\n        show(order)\n    }")));
+                    Accepted(CheckText(WithMain("    let order = Order(total: 1, note: \"\")\n    if order.total > 0 {\n        archive(owned order)\n        return\n    }\n    show(order)")));
+                }),
+            ("match arm",
+                WithMain(body),
+                static source =>
+                {
+                    Accepted(CheckText(source));
+                    RejectedWith(WithMain(body + "    show(order)"), DiagnosticCodes.UsedAfterHandedOver);
+                }),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                row.CheckCase(row.Source);
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
     }
 
     [Test(Smoke = true)]
-    private static async Task Handing_over_inside_a_loop_is_rejected_on_the_next_lap(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic used = RejectedWith(WithMain("    let order = Order(total: 1, note: \"\")\n    for _ in 0..3 {\n        archive(owned order)\n    }"), DiagnosticCodes.UsedAfterHandedOver);
-        Check.Equal(29, used.Location.Start.Line, "the hand-over line itself, reached again");
-        Accepted(CheckText(WithMain("    for _ in 0..3 {\n        let order = Order(total: 1, note: \"\")\n        archive(owned order)\n    }")));
-        Accepted(CheckText(WithMain("    let order = Order(total: 1, note: \"\")\n    while true {\n        archive(owned order)\n        break\n    }")));
-    }
-
-    [Test]
-    private static async Task A_hand_over_in_one_branch_counts_after_the_if(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        RejectedWith(WithMain("    let order = Order(total: 1, note: \"\")\n    if order.total > 0 {\n        archive(owned order)\n    }\n    show(order)"), DiagnosticCodes.UsedAfterHandedOver);
-        Accepted(CheckText(WithMain("    let order = Order(total: 1, note: \"\")\n    if order.total > 0 {\n        archive(owned order)\n    } else {\n        show(order)\n    }")));
-        Accepted(CheckText(WithMain("    let order = Order(total: 1, note: \"\")\n    if order.total > 0 {\n        archive(owned order)\n        return\n    }\n    show(order)")));
-    }
-
-    [Test]
-    private static async Task A_hand_over_in_one_match_arm_counts_after_the_match(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        string body = "    let order = Order(total: 1, note: \"\")\n    match order.total {\n        0 => archive(owned order)\n        else => show(order)\n    }\n";
-        Accepted(CheckText(WithMain(body)));
-        RejectedWith(WithMain(body + "    show(order)"), DiagnosticCodes.UsedAfterHandedOver);
-    }
-
-    [Test]
-    private static async Task A_var_given_a_new_value_after_the_hand_over_can_be_used_again(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Accepted(CheckText(WithMain("    var order = Order(total: 1, note: \"\")\n    archive(owned order)\n    order = Order(total: 2, note: \"\")\n    show(order)")));
-        RejectedWith(WithMain("    var order = Order(total: 1, note: \"\")\n    archive(owned order)\n    order.total = 2"), DiagnosticCodes.UsedAfterHandedOver);
-    }
-
-    [Test(Smoke = true)]
-    private static async Task Two_changes_to_one_value_in_one_call_are_rejected_at_the_later_one(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic twice = RejectedWith(WithMain("    var order = Order(total: 1, note: \"\")\n    merge(mut order, mut order)"), DiagnosticCodes.TwoChangesAtOnce);
-        Check.Equal(26, twice.Location.Start.Column, "the second 'order'");
-        Check.Equal(28, twice.Location.Start.Line, "line");
-        Check.Equal(1, twice.Related.Count, "the first change is shown");
-    }
-
-    [Test]
-    private static async Task A_value_and_its_own_field_overlap_but_two_fields_do_not(CancellationToken cancellationToken)
+    private static async Task Mut_arguments_and_receivers_cannot_overlap(CancellationToken cancellationToken)
     {
         await Task.Yield();
         const string Pair = "record Pair {\n    left: Int\n    right: Int\n}\n\nfn swap(mut a: Int, mut b: Int) {\n    let keep = a\n    a = b\n    b = keep\n}\n\nfn both(mut pair: Pair, mut n: Int) {\n}\n\n";
-        Accepted(CheckText(Pair + "fn main() {\n    var pair = Pair(left: 1, right: 2)\n    swap(mut pair.left, mut pair.right)\n}\n"));
-        RejectedWith(Pair + "fn main() {\n    var pair = Pair(left: 1, right: 2)\n    both(mut pair, mut pair.left)\n}\n", DiagnosticCodes.TwoChangesAtOnce);
-        RejectedWith(Pair + "fn main() {\n    var pair = Pair(left: 1, right: 2)\n    swap(mut pair.left, mut pair.left)\n}\n", DiagnosticCodes.TwoChangesAtOnce);
-    }
-
-    [Test]
-    private static async Task A_mut_fn_and_a_mut_argument_on_the_same_value_overlap(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        string text = "record Counter {\n    count: Int\n\n    mut fn take(mut other: Counter) {\n        count += other.count\n        other.count = 0\n    }\n}\n\n"
-            + "fn main() {\n    var a = Counter(count: 1)\n    var b = Counter(count: 2)\n    mut a.take(mut b)\n    mut a.take(mut a)\n}\n";
-        Diagnostic twice = RejectedWith(text, DiagnosticCodes.TwoChangesAtOnce);
-        Check.Equal(14, twice.Location.Start.Line, "the second call");
+        (string Label, string Source, Action<string> CheckCase)[] rows =
+        [
+            ("same argument twice",
+                WithMain("    var order = Order(total: 1, note: \"\")\n    merge(mut order, mut order)"),
+                static source =>
+                {
+                    Diagnostic twice = RejectedWith(source, DiagnosticCodes.TwoChangesAtOnce);
+                    Check.Equal(26, twice.Location.Start.Column, "the second 'order'");
+                    Check.Equal(28, twice.Location.Start.Line, "line");
+                    Check.Equal(1, twice.Related.Count, "the first change is shown");
+                }),
+            ("record and field overlap",
+                Pair + "fn main() {\n    var pair = Pair(left: 1, right: 2)\n    swap(mut pair.left, mut pair.right)\n}\n",
+                static source =>
+                {
+                    Accepted(CheckText(source));
+                    RejectedWith(Pair + "fn main() {\n    var pair = Pair(left: 1, right: 2)\n    both(mut pair, mut pair.left)\n}\n", DiagnosticCodes.TwoChangesAtOnce);
+                    RejectedWith(Pair + "fn main() {\n    var pair = Pair(left: 1, right: 2)\n    swap(mut pair.left, mut pair.left)\n}\n", DiagnosticCodes.TwoChangesAtOnce);
+                }),
+            ("receiver and argument overlap",
+                "record Counter {\n    count: Int\n\n    mut fn take(mut other: Counter) {\n        count += other.count\n        other.count = 0\n    }\n}\n\n"
+                + "fn main() {\n    var a = Counter(count: 1)\n    var b = Counter(count: 2)\n    mut a.take(mut b)\n    mut a.take(mut a)\n}\n",
+                static source =>
+                {
+                    Diagnostic twice = RejectedWith(source, DiagnosticCodes.TwoChangesAtOnce);
+                    Check.Equal(14, twice.Location.Start.Line, "the second call");
+                }),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                row.CheckCase(row.Source);
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
     }
 
     [Test(Smoke = true)]
-    private static async Task A_missing_mut_at_the_call_has_a_fix_that_adds_it(CancellationToken cancellationToken)
+    private static async Task Missing_ownership_markers_have_safe_fixes(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        CheckedFile file = CheckText(WithMain("    var order = Order(total: 1, note: \"\")\n    add_line(order, 5)"));
-        Diagnostic missing = Only(file, DiagnosticCodes.MutMissingAtCall);
-        Check.Equal("order", Underlined(missing), "underlined");
-        Check.True(missing.Fixes[0].IsMachineSafe, "safe when the value is a var");
-        string fixedText = ApplySafeFixes(file);
-        Check.Contains("add_line(mut order, 5)", fixedText);
-        Accepted(CheckText(fixedText));
-    }
-
-    [Test]
-    private static async Task A_missing_mut_in_front_of_a_mut_fn_call_has_a_fix_that_adds_it(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        CheckedFile file = CheckText(WithMain("    var order = Order(total: 1, note: \"\")\n    order.add(5)"));
-        Diagnostic missing = Only(file, DiagnosticCodes.MutMissingAtCall);
-        Check.Equal("order.add(5)", Underlined(missing), "underlined");
-        string fixedText = ApplySafeFixes(file);
-        Check.Contains("    mut order.add(5)", fixedText);
-        Accepted(CheckText(fixedText));
-        CheckedFile nested = CheckText(WithMain("    var order = Order(total: 1, note: \"\")\n    print(\"{order.add(5)}\")"));
-        Diagnostic inside = nested.AllDiagnostics.First(d => d.Code == DiagnosticCodes.MutMissingAtCall.Code);
-        Check.Equal(0, inside.Fixes.Count, "no fix when the call is inside another expression");
-    }
-
-    [Test]
-    private static async Task A_missing_owned_at_the_call_has_a_fix_that_adds_it(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        CheckedFile file = CheckText(WithMain("    let order = Order(total: 1, note: \"\")\n    archive(order)"));
-        Diagnostic missing = Only(file, DiagnosticCodes.OwnedMissingAtCall);
-        Check.Equal("order", Underlined(missing), "underlined");
-        string fixedText = ApplySafeFixes(file);
-        Check.Contains("archive(owned order)", fixedText);
-        Accepted(CheckText(fixedText));
+        (string Label, string Source, Action<string> CheckCase)[] rows =
+        [
+            ("mut argument fix",
+                WithMain("    var order = Order(total: 1, note: \"\")\n    add_line(order, 5)"),
+                static source =>
+                {
+                    CheckedFile file = CheckText(source);
+                    Diagnostic missing = Only(file, DiagnosticCodes.MutMissingAtCall);
+                    Check.Equal("order", Underlined(missing), "underlined");
+                    Check.True(missing.Fixes[0].IsMachineSafe, "safe when the value is a var");
+                    string fixedText = ApplySafeFixes(file);
+                    Check.Contains("add_line(mut order, 5)", fixedText);
+                    Accepted(CheckText(fixedText));
+                }),
+            ("mut receiver fix",
+                WithMain("    var order = Order(total: 1, note: \"\")\n    order.add(5)"),
+                static source =>
+                {
+                    CheckedFile file = CheckText(source);
+                    Diagnostic missing = Only(file, DiagnosticCodes.MutMissingAtCall);
+                    Check.Equal("order.add(5)", Underlined(missing), "underlined");
+                    string fixedText = ApplySafeFixes(file);
+                    Check.Contains("    mut order.add(5)", fixedText);
+                    Accepted(CheckText(fixedText));
+                    CheckedFile nested = CheckText(WithMain("    var order = Order(total: 1, note: \"\")\n    print(\"{order.add(5)}\")"));
+                    Diagnostic inside = nested.AllDiagnostics.First(d => d.Code == DiagnosticCodes.MutMissingAtCall.Code);
+                    Check.Equal(0, inside.Fixes.Count, "no fix when the call is inside another expression");
+                }),
+            ("owned argument fix",
+                WithMain("    let order = Order(total: 1, note: \"\")\n    archive(order)"),
+                static source =>
+                {
+                    CheckedFile file = CheckText(source);
+                    Diagnostic missing = Only(file, DiagnosticCodes.OwnedMissingAtCall);
+                    Check.Equal("order", Underlined(missing), "underlined");
+                    string fixedText = ApplySafeFixes(file);
+                    Check.Contains("archive(owned order)", fixedText);
+                    Accepted(CheckText(fixedText));
+                }),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                row.CheckCase(row.Source);
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
     }
 
     [Test]

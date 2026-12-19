@@ -12,65 +12,55 @@ namespace Agni.Tests.Foreign;
 internal static class BindingRunTests
 {
     [Test(Smoke = true)]
-    private static async Task Binding_samples_give_the_same_output_interpreted_and_compiled(CancellationToken cancellationToken)
+    private static async Task Foreign_bindings_run_the_same_interpreted_and_compiled(CancellationToken cancellationToken)
     {
-        (string Label, string Output)[] rows =
-        [
-            ("maths", "9 3 12\n4 11\n4.0 1024.0 2.0\n"),
-            ("text", "teapot\ntrue false\ntrue true false\n"),
-        ];
-        foreach (var row in rows)
-        {
-            string text = await File.ReadAllTextAsync(BindingKit.SamplePath(row.Label), cancellationToken).ConfigureAwait(false);
-            await BindingKit.SameEverywhereAsync("binding-" + row.Label, text, row.Output, 0, null, cancellationToken).ConfigureAwait(false);
-        }
-    }
+        string maths = await File.ReadAllTextAsync(BindingKit.SamplePath("maths"), cancellationToken).ConfigureAwait(false);
+        string text = await File.ReadAllTextAsync(BindingKit.SamplePath("text"), cancellationToken).ConfigureAwait(false);
+        string read = await ReadFileSourceAsync(cancellationToken).ConfigureAwait(false);
+        string write = WriteFileSource();
 
-    [Test(Smoke = true)]
-    private static async Task A_program_reads_a_file_through_a_binding(CancellationToken cancellationToken)
-    {
-        string folder = Repo.NewTempFolder("binding-read");
-        string path = Path.Combine(folder, "note.txt");
-        await File.WriteAllTextAsync(path, "hello from a file", cancellationToken).ConfigureAwait(false);
-        string text = "foreign \"System.IO.File\" {\n    fn ReadAllText(path: Text) -> Text\n    fn Exists(path: Text) -> Bool\n}\n\n"
-            + $"fn main() {{\n    let path = \"{BindingKit.Quoted(path)}\"\n    print(\"{{Exists(path)}}\")\n    print(ReadAllText(path))\n}}\n";
-        await BindingKit.SameEverywhereAsync("binding-read", text, "true\nhello from a file\n", 0, null, cancellationToken).ConfigureAwait(false);
-    }
-
-    [Test]
-    private static async Task A_binding_that_gives_nothing_writes_a_file(CancellationToken cancellationToken)
-    {
-        string folder = Repo.NewTempFolder("binding-write");
-        string path = BindingKit.Quoted(Path.Combine(folder, "out.txt"));
-        string text = "foreign \"System.IO.File\" {\n    fn WriteAllText(path: Text, contents: Text)\n    fn ReadAllText(path: Text) -> Text\n}\n\n"
-            + $"fn main() {{\n    WriteAllText(\"{path}\", \"written by Agni\")\n    print(ReadAllText(\"{path}\"))\n}}\n";
-        await BindingKit.SameEverywhereAsync("binding-write", text, "written by Agni\n", 0, null, cancellationToken).ConfigureAwait(false);
-    }
-
-    [Test(Smoke = true)]
-    private static async Task Dotnet_failures_stop_the_program_the_same_way_everywhere(CancellationToken cancellationToken)
-    {
         string folder = Repo.NewTempFolder("binding-missing");
         string path = BindingKit.Quoted(Path.Combine(folder, "absent.txt"));
-        (string Label, string Source, string Output, string Error)[] rows =
+        (string Label, string Source, string Output, string? Error, int ExitCode)[] rows =
         [
+            ("binding-maths", maths, "9 3 12\n4 11\n4.0 1024.0 2.0\n", null, 0),
+            ("binding-text", text, "teapot\ntrue false\ntrue true false\n", null, 0),
+            ("binding-read", read, "true\nhello from a file\n", null, 0),
+            ("binding-write", write, "written by Agni\n", null, 0),
             ("abs-stop", "foreign \"System.Math\" {\n    fn Abs(n: Int) -> Int\n}\n\nfn main() {\n    let smallest = -9223372036854775807 - 1\n    print(\"before\")\n    print(\"{Abs(smallest)}\")\n}\n",
-                "before\n", "Agni stopped the program: a .NET method failed in System.Math.Abs (System.OverflowException) at abs-stop.agni:8:13"),
+                "before\n", "Agni stopped the program: a .NET method failed in System.Math.Abs (System.OverflowException) at abs-stop.agni:8:13", ProgramStop.ExitCode),
             ("missing-file", "foreign \"System.IO.File\" {\n    fn ReadAllText(path: Text) -> Text\n}\n\n"
                 + $"fn main() {{\n    print(ReadAllText(\"{path}\"))\n}}\n",
-                string.Empty, "Agni stopped the program: a .NET method failed in System.IO.File.ReadAllText (System.IO.FileNotFoundException) at missing-file.agni:6:11"),
+                string.Empty, "Agni stopped the program: a .NET method failed in System.IO.File.ReadAllText (System.IO.FileNotFoundException) at missing-file.agni:6:11", ProgramStop.ExitCode),
         ];
         foreach (var row in rows)
         {
             try
             {
-                await BindingKit.SameEverywhereAsync(row.Label, row.Source, row.Output, ProgramStop.ExitCode, row.Error, cancellationToken).ConfigureAwait(false);
+                await BindingKit.SameEverywhereAsync(row.Label, row.Source, row.Output, row.ExitCode, row.Error, cancellationToken).ConfigureAwait(false);
             }
             catch (CheckFailedException exception)
             {
                 throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
             }
         }
+    }
+
+    private static async Task<string> ReadFileSourceAsync(CancellationToken cancellationToken)
+    {
+        string folder = Repo.NewTempFolder("binding-read");
+        string path = Path.Combine(folder, "note.txt");
+        await File.WriteAllTextAsync(path, "hello from a file", cancellationToken).ConfigureAwait(false);
+        return "foreign \"System.IO.File\" {\n    fn ReadAllText(path: Text) -> Text\n    fn Exists(path: Text) -> Bool\n}\n\n"
+            + $"fn main() {{\n    let path = \"{BindingKit.Quoted(path)}\"\n    print(\"{{Exists(path)}}\")\n    print(ReadAllText(path))\n}}\n";
+    }
+
+    private static string WriteFileSource()
+    {
+        string folder = Repo.NewTempFolder("binding-write");
+        string path = BindingKit.Quoted(Path.Combine(folder, "out.txt"));
+        return "foreign \"System.IO.File\" {\n    fn WriteAllText(path: Text, contents: Text)\n    fn ReadAllText(path: Text) -> Text\n}\n\n"
+            + $"fn main() {{\n    WriteAllText(\"{path}\", \"written by Agni\")\n    print(ReadAllText(\"{path}\"))\n}}\n";
     }
 
     [Test]

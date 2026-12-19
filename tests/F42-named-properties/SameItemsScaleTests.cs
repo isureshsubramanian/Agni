@@ -11,7 +11,7 @@ namespace Agni.Tests.NamedProperties;
 
 internal static class SameItemsScaleTests
 {
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Fast_counts_match_the_old_counts_on_random_lists(CancellationToken cancellationToken)
     {
         (string Name, string Type, string Pool)[] cases =

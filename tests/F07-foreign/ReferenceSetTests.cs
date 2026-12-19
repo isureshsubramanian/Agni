@@ -6,7 +6,16 @@ namespace Agni.Tests.Foreign;
 
 internal static class ReferenceSetTests
 {
-    [Test]
+    [Test(Smoke = true)]
+    private static Task Reference_set_indexes_and_resolves_public_types(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("library index", Every_library_in_the_pack_is_opened_and_indexed),
+                ("type forwarders", Resolution_follows_type_forwarders_to_the_defining_library),
+                ("nested public type", Nested_public_type_is_found_by_plus_name),
+            ],
+            cancellationToken);
+
     private static async Task Every_library_in_the_pack_is_opened_and_indexed(CancellationToken cancellationToken)
     {
         ReferenceSet references = await ReferencePack.OpenAsync(cancellationToken).ConfigureAwait(false);
@@ -19,7 +28,6 @@ internal static class ReferenceSetTests
         }
     }
 
-    [Test(Smoke = true)]
     private static async Task Resolution_follows_type_forwarders_to_the_defining_library(CancellationToken cancellationToken)
     {
         (string Library, TypeKey Type, string? ExpectedLibrary, bool CheckForwarder)[] rows =
@@ -51,7 +59,6 @@ internal static class ReferenceSetTests
         }
     }
 
-    [Test]
     private static async Task Nested_public_type_is_found_by_plus_name(CancellationToken cancellationToken)
     {
         ReferenceSet references = await ReferencePack.OpenAsync(cancellationToken).ConfigureAwait(false);
@@ -61,6 +68,14 @@ internal static class ReferenceSetTests
     }
 
     [Test]
+    private static Task Opening_reference_sets_handles_cancellation_and_missing_folders(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("cancelled", Opening_stops_when_cancelled),
+                ("missing folder", Missing_folder_is_reported_in_plain_words),
+            ],
+            cancellationToken);
+
     private static async Task Opening_stops_when_cancelled(CancellationToken cancellationToken)
     {
         using var cancelled = new CancellationTokenSource();
@@ -75,7 +90,6 @@ internal static class ReferenceSetTests
         }
     }
 
-    [Test]
     private static async Task Missing_folder_is_reported_in_plain_words(CancellationToken cancellationToken)
     {
         string missing = Path.Combine(Path.GetTempPath(), "agni-no-such-folder-" + Guid.NewGuid().ToString("N"));

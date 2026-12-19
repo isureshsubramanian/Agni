@@ -3,13 +3,26 @@ using System.Globalization;
 using System.Text.Json;
 using Agni.Cli;
 using Agni.TestRunner;
+using Agni.Tests.Functions;
 
 namespace Agni.Tests.InLanguageTests;
 
 internal static class AgniTestCommandTests
 {
-
     [Test(Smoke = true)]
+    private static Task Test_run_outcomes_and_reports(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Passing report", All_passing_tests_are_reported_and_give_0),
+                ("Failed assert and continued execution", A_failed_assert_gives_the_exact_stop_message_and_the_others_still_run),
+                ("Safety stop", A_safety_check_stop_fails_only_that_test),
+                ("Mixed JSON outcomes", Json_reports_each_test_with_its_outcome_output_and_message),
+                ("Passing JSON outcomes", Json_of_an_all_passing_run),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task All_passing_tests_are_reported_and_give_0(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("all-pass");
@@ -23,7 +36,6 @@ internal static class AgniTestCommandTests
         Check.Equal(string.Empty, result.Error, "standard error");
     }
 
-    [Test(Smoke = true)]
     private static async Task A_failed_assert_gives_the_exact_stop_message_and_the_others_still_run(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("one-fails");
@@ -41,7 +53,6 @@ internal static class AgniTestCommandTests
             "report");
     }
 
-    [Test]
     private static async Task A_safety_check_stop_fails_only_that_test(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("overflow");
@@ -70,6 +81,18 @@ internal static class AgniTestCommandTests
     }
 
     [Test(Smoke = true)]
+    private static Task Test_name_filters(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Substring match", The_filter_runs_only_tests_whose_name_contains_it),
+                ("Exact text with spaces", The_filter_is_exact_text_and_may_hold_spaces),
+                ("No match text", A_filter_that_matches_nothing_fails_and_names_the_filter),
+                ("No match JSON", A_filter_that_matches_nothing_in_json),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task The_filter_runs_only_tests_whose_name_contains_it(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("filter");
@@ -82,7 +105,6 @@ internal static class AgniTestCommandTests
             "report");
     }
 
-    [Test]
     private static async Task The_filter_is_exact_text_and_may_hold_spaces(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("filter-spaces");
@@ -95,7 +117,6 @@ internal static class AgniTestCommandTests
         Check.Equal(1, upper.ExitCode, "a filter with other capital letters matches nothing");
     }
 
-    [Test(Smoke = true)]
     private static async Task A_filter_that_matches_nothing_fails_and_names_the_filter(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("no-match");
@@ -109,7 +130,6 @@ internal static class AgniTestCommandTests
             "standard error");
     }
 
-    [Test]
     private static async Task A_filter_that_matches_nothing_in_json(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("no-match-json");
@@ -127,6 +147,19 @@ internal static class AgniTestCommandTests
     }
 
     [Test(Smoke = true)]
+    private static Task Tests_missing_or_not_built(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("No tests text", A_file_with_no_tests_succeeds_with_a_clear_message),
+                ("No tests JSON", A_file_with_no_tests_in_json),
+                ("Source mistakes text", A_file_with_mistakes_runs_nothing_and_gives_1),
+                ("Source mistakes JSON", A_file_with_mistakes_in_json_says_not_built),
+                ("No file or a folder", No_file_or_a_folder_is_still_not_available),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task A_file_with_no_tests_succeeds_with_a_clear_message(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("no-tests");
@@ -137,7 +170,6 @@ internal static class AgniTestCommandTests
         Check.Equal(string.Empty, result.Error, "standard error");
     }
 
-    [Test]
     private static async Task A_file_with_no_tests_in_json(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("no-tests-json");
@@ -150,7 +182,6 @@ internal static class AgniTestCommandTests
         Check.Equal(0, doc.RootElement.GetProperty("tests").GetArrayLength(), "tests");
     }
 
-    [Test(Smoke = true)]
     private static async Task A_file_with_mistakes_runs_nothing_and_gives_1(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("mistake");
@@ -162,7 +193,6 @@ internal static class AgniTestCommandTests
         Check.Contains("test-mistake.agni: 1 error. No tests ran.", result.Error);
     }
 
-    [Test]
     private static async Task A_file_with_mistakes_in_json_says_not_built(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("mistake-json");
@@ -177,7 +207,6 @@ internal static class AgniTestCommandTests
         Check.Equal("AGNI2005", root.GetProperty("diagnostics")[0].GetProperty("code").GetString(), "code");
     }
 
-    [Test(Smoke = true)]
     private static async Task Json_reports_each_test_with_its_outcome_output_and_message(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("json");
@@ -207,7 +236,6 @@ internal static class AgniTestCommandTests
         Check.True(!tests[0].TryGetProperty("message", out _), "a passed test has no message");
     }
 
-    [Test]
     private static async Task Json_of_an_all_passing_run(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("json-pass");
@@ -221,8 +249,7 @@ internal static class AgniTestCommandTests
         Check.Equal("minus three\n", doc.RootElement.GetProperty("tests")[1].GetProperty("output").GetString(), "printed output is kept in JSON");
     }
 
-    [Test(Smoke = true)]
-    private static async Task The_time_limit_stops_a_test_that_never_ends_names_it_and_fails(CancellationToken cancellationToken)
+    internal static async Task The_time_limit_stops_a_test_that_never_ends_names_it_and_fails(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("time-limit");
         await kit.CopySampleAsync("test-forever.agni", cancellationToken).ConfigureAwait(false);
@@ -237,8 +264,7 @@ internal static class AgniTestCommandTests
             "report");
     }
 
-    [Test]
-    private static async Task The_time_limit_in_json(CancellationToken cancellationToken)
+    internal static async Task The_time_limit_in_json(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("time-limit-json");
         await kit.CopySampleAsync("test-forever.agni", cancellationToken).ConfigureAwait(false);
@@ -333,7 +359,6 @@ internal static class AgniTestCommandTests
         Check.Contains("is not an Agni file", other.Error);
     }
 
-    [Test(Smoke = true)]
     private static async Task No_file_or_a_folder_is_still_not_available(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("not-available");

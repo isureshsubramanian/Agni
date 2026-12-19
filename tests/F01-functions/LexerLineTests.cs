@@ -10,6 +10,16 @@ internal static class LexerLineTests
     private static int NewLines(string text) => Lex(text).Tokens.Count(t => t.Kind == TokenKind.NewLine);
 
     [Test]
+    private static Task Lexer_lines_trivia_and_samples(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Lines and trivia", Line_ends_continuations_and_trivia),
+                ("Model C samples", LexerSampleTests.Model_c_lexing),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static Task Line_ends_continuations_and_trivia(CancellationToken cancellationToken)
     {
         (string Label, (string Source, int Expected, string Detail)[] Lines)[] lineCounts =

@@ -15,6 +15,20 @@ internal static class GeneratedCommandTests
     }
 
     [Test(Smoke = true)]
+    private static async Task The_generated_command_saves_a_reproducible_failure_once(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("saved failure reproduces", A_broken_function_is_caught_shown_and_saved_as_a_test_that_agni_test_repeats),
+            ("no duplicate on rerun", A_second_run_does_not_save_the_same_test_twice),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static async Task A_broken_function_is_caught_shown_and_saved_as_a_test_that_agni_test_repeats(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("generated-broken");
@@ -44,7 +58,6 @@ internal static class GeneratedCommandTests
         Check.Equal(0, format.ExitCode, "the saved test is in the standard layout: " + format.Output + format.Error);
     }
 
-    [Test]
     private static async Task A_second_run_does_not_save_the_same_test_twice(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("generated-twice");

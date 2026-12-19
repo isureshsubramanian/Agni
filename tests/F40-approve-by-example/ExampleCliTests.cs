@@ -27,6 +27,26 @@ internal static class ExampleCliTests
     }
 
     [Test(Smoke = true)]
+    private static async Task Yes_answers_save_each_example_once(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("save and run", A_yes_is_saved_as_a_permanent_test_that_agni_test_runs),
+            ("repeat approval", An_approved_example_is_shown_as_approved_and_never_saved_twice),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task A_yes_is_saved_as_a_permanent_test_that_agni_test_runs(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-yes");
@@ -47,7 +67,6 @@ internal static class ExampleCliTests
         Check.Contains("PASS  step_right approved example 1", tests.Output);
     }
 
-    [Test]
     private static async Task An_approved_example_is_shown_as_approved_and_never_saved_twice(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-twice");
@@ -64,6 +83,27 @@ internal static class ExampleCliTests
     }
 
     [Test(Smoke = true)]
+    private static async Task No_answers_flag_cases_and_preserve_saved_tests(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("flag contents", A_no_is_flagged_with_the_case_and_the_promise_shown),
+            ("mixed answers", Agreeing_and_disagreeing_answers_together_save_the_yes_and_flag_the_no),
+            ("previous approval", A_no_on_an_approved_example_is_flagged_and_the_saved_test_stays),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task A_no_is_flagged_with_the_case_and_the_promise_shown(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-no");
@@ -82,7 +122,6 @@ internal static class ExampleCliTests
         Check.Equal(before, await ReadAsync(kit, Weak, cancellationToken).ConfigureAwait(false), "a no saves nothing");
     }
 
-    [Test]
     private static async Task Agreeing_and_disagreeing_answers_together_save_the_yes_and_flag_the_no(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-mixed");
@@ -95,7 +134,6 @@ internal static class ExampleCliTests
         Check.Contains("test \"half approved example 1\"", await ReadAsync(kit, Shop, cancellationToken).ConfigureAwait(false));
     }
 
-    [Test]
     private static async Task A_no_on_an_approved_example_is_flagged_and_the_saved_test_stays(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-change-mind");
@@ -110,6 +148,26 @@ internal static class ExampleCliTests
     }
 
     [Test(Smoke = true)]
+    private static async Task Broken_locked_examples_are_reported(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("text and test exit", A_locked_example_that_later_fails_is_reported_and_fails_agni_test),
+            ("JSON", A_locked_example_is_reported_in_json),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task A_locked_example_that_later_fails_is_reported_and_fails_agni_test(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-locked");
@@ -132,7 +190,6 @@ internal static class ExampleCliTests
         Check.Contains("FAIL  total_cents approved example 1", tests.Output);
     }
 
-    [Test]
     private static async Task A_locked_example_is_reported_in_json(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-locked-json");
@@ -176,6 +233,26 @@ internal static class ExampleCliTests
     }
 
     [Test]
+    private static async Task Invalid_answers_are_usage_errors(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("unoffered example", An_answer_for_an_example_that_is_not_offered_is_a_usage_error),
+            ("invalid answer", An_answer_that_is_not_yes_or_no_is_a_usage_error),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task An_answer_for_an_example_that_is_not_offered_is_a_usage_error(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-unknown");
@@ -186,7 +263,6 @@ internal static class ExampleCliTests
         Check.Equal(before, await ReadAsync(kit, Weak, cancellationToken).ConfigureAwait(false), "nothing saved when one answer is wrong");
     }
 
-    [Test]
     private static async Task An_answer_that_is_not_yes_or_no_is_a_usage_error(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-badword");
@@ -200,6 +276,26 @@ internal static class ExampleCliTests
     }
 
     [Test]
+    private static async Task Contracts_explains_when_examples_are_unavailable(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("missing intent", A_file_with_a_missing_intent_line_shows_no_examples),
+            ("unsupported function", Functions_without_examples_say_why),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task A_file_with_a_missing_intent_line_shows_no_examples(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-refused");
@@ -212,7 +308,6 @@ internal static class ExampleCliTests
         Check.Equal(string.Empty, result.Output, "no examples");
     }
 
-    [Test]
     private static async Task Functions_without_examples_say_why(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-none");

@@ -10,18 +10,12 @@ internal static class LoopCheckTests
         "fn count(n: Int) -> Int {\n    var i = 0\n    while i < n\n" + promises + "    {\n        i += 1\n    }\n    return i\n}\n";
 
     [Test(Smoke = true)]
-    private static async Task Invariant_and_decreases_on_a_while_loop_are_accepted(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Accepted(CheckText(While("        invariant 0 <= i\n        invariant i <= n or n < 0\n        decreases n - i\n")));
-    }
-
-    [Test]
     private static async Task Loop_and_function_promises_accept_supported_forms(CancellationToken cancellationToken)
     {
         await Task.Yield();
         (string Label, string Source)[] cases =
         [
+            ("while invariants and decreases", While("        invariant 0 <= i\n        invariant i <= n or n < 0\n        decreases n - i\n")),
             ("range variable in invariant",
                 "fn total(n: Int) -> Int {\n    var sum = 0\n    for i in 0..n\n        invariant sum >= 0 and i >= 0\n    {\n        sum += i\n    }\n    return sum\n}\n"),
             ("quantifiers in promises",
@@ -45,19 +39,18 @@ internal static class LoopCheckTests
     }
 
     [Test(Smoke = true)]
-    private static async Task A_quantifier_outside_a_promise_is_refused(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic error = RejectedWith("fn f(xs: List<Int>) -> Bool {\n    return forall x in xs: x > 0\n}\n", DiagnosticCodes.QuantifierOutsidePromise);
-        Check.Equal("forall", Underlined(error), "underlined");
-    }
-
-    [Test]
     private static async Task Unsupported_loop_promise_forms_report_one_diagnostic(CancellationToken cancellationToken)
     {
         await Task.Yield();
         (string Label, string Source, DiagnosticCodeInfo Code, string? Underline, string? Message)[] cases =
         [
+            ("quantifier outside a promise",
+                "fn f(xs: List<Int>) -> Bool {\n    return forall x in xs: x > 0\n}\n",
+                DiagnosticCodes.QuantifierOutsidePromise, "forall", null),
+            ("result in an invariant", While("        invariant result >= 0\n"),
+                DiagnosticCodes.ResultOutsideEnsures, null, "invariant"),
+            ("old in a decreases measure", While("        decreases old(n) - i\n"),
+                DiagnosticCodes.OldOutsideEnsures, null, "decreases"),
             ("numeric quantifier source",
                 "fn f(n: Int) -> Int\n    ensures exists x in n: x == result\n{\n    return n\n}\n",
                 DiagnosticCodes.QuantifierSource, "n", "a list, a set or a range"),
@@ -128,13 +121,4 @@ internal static class LoopCheckTests
         }
     }
 
-    [Test]
-    private static async Task Result_and_old_are_refused_in_loop_promises(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic result = RejectedWith(While("        invariant result >= 0\n"), DiagnosticCodes.ResultOutsideEnsures);
-        Check.Contains("invariant", result.Message);
-        Diagnostic old = RejectedWith(While("        decreases old(n) - i\n"), DiagnosticCodes.OldOutsideEnsures);
-        Check.Contains("decreases", old.Message);
-    }
 }

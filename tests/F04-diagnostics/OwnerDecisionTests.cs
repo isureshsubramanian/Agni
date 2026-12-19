@@ -19,6 +19,17 @@ internal static class OwnerDecisionTests
     }
 
     [Test]
+    private static Task Unreachable_lines_and_fixes(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Lines after return", D207_a_line_after_return_can_never_run_and_the_fix_deletes_it),
+                ("Other unconditional exits", D207_lines_after_break_continue_and_an_if_or_match_that_always_leaves_can_never_run),
+                ("Only unreachable line diagnostic", D207_a_return_followed_by_a_line_no_longer_says_the_function_can_reach_its_end),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task D207_a_line_after_return_can_never_run_and_the_fix_deletes_it(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -32,7 +43,6 @@ internal static class OwnerDecisionTests
         Accepted(CheckText(fixedText));
     }
 
-    [Test]
     private static async Task D207_lines_after_break_continue_and_an_if_or_match_that_always_leaves_can_never_run(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -52,7 +62,6 @@ internal static class OwnerDecisionTests
         }
     }
 
-    [Test]
     private static async Task D207_a_return_followed_by_a_line_no_longer_says_the_function_can_reach_its_end(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -61,6 +70,16 @@ internal static class OwnerDecisionTests
     }
 
     [Test]
+    private static Task Branches_without_unreachable_lines(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Broken block", D207_a_block_broken_by_a_missing_brace_gives_no_follow_on_line_never_runs),
+                ("Conditional return without else", D207_an_if_without_else_does_not_always_leave),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task D207_a_block_broken_by_a_missing_brace_gives_no_follow_on_line_never_runs(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -68,7 +87,6 @@ internal static class OwnerDecisionTests
         Check.True(file.AllDiagnostics.All(d => d.Code != DiagnosticCodes.LineNeverRuns.Code), "no AGNI2025 inside a broken block:\n" + DiagnosticText.Format(file.AllDiagnostics));
     }
 
-    [Test]
     private static async Task D207_an_if_without_else_does_not_always_leave(CancellationToken cancellationToken)
     {
         await Task.Yield();

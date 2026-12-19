@@ -9,6 +9,16 @@ namespace Agni.Tests.Functions;
 internal static class ParserRecoveryTests
 {
     [Test]
+    private static Task Parser_syntax_recovery(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Retained syntax", Parser_recovery_and_retained_syntax),
+                ("Statement and declaration boundaries", RecoveryTests.Recovery_at_statement_and_declaration_boundaries),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Parser_recovery_and_retained_syntax(CancellationToken cancellationToken)
     {
         (string Label, string Source, Func<string, SyntaxTree> Read, Action<SyntaxTree> Verify)[] parsedSources =

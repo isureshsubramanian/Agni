@@ -9,7 +9,7 @@ internal static class Review4FoundTests
 {
     private const string Point = "record P {\n    a: Int\n}\n\n";
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Mut_or_owned_inside_Some_Ok_or_Err_is_rejected_with_a_safe_fix(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -20,7 +20,7 @@ internal static class Review4FoundTests
         }
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task An_unknown_field_of_ForeignError_does_not_list_an_empty_set_of_fields(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -29,7 +29,7 @@ internal static class Review4FoundTests
         Check.True(!error.Message.Contains("Its fields are .", StringComparison.Ordinal), "message: " + error.Message);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_record_named_like_a_built_in_type_gives_one_error_only(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -40,7 +40,7 @@ internal static class Review4FoundTests
         }
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_type_absent_twice_gives_one_clear_error(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -51,7 +51,7 @@ internal static class Review4FoundTests
         }
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_question_mark_on_a_plain_value_passed_with_mut_gives_one_error(CancellationToken cancellationToken)
     {
         await Task.Yield();

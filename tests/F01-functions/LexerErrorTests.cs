@@ -8,8 +8,7 @@ namespace Agni.Tests.Functions;
 
 internal static class LexerErrorTests
 {
-    [Test]
-    private static Task Lexing_and_reporting_invalid_input(CancellationToken cancellationToken)
+    internal static Task Lexing_and_reporting_invalid_input(CancellationToken cancellationToken)
     {
         (string Label, string Source, Action<LexedFile> Verify)[] lexedSources =
         [

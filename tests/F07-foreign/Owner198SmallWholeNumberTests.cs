@@ -8,6 +8,16 @@ namespace Agni.Tests.Foreign;
 internal static class Owner198SmallWholeNumberTests
 {
     [Test(Smoke = true)]
+    private static Task Small_integers_cross_the_foreign_boundary_in_both_execution_modes(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("widened result", D188_a_result_that_dotnet_gives_as_a_small_number_widens_to_int),
+                ("small integer arguments and results", D188_small_whole_numbers_cross_the_foreign_boundary_as_ints),
+                ("oversized argument", D188_an_argument_too_big_for_dotnet_stops_the_program_the_same_everywhere),
+                ("range endpoints", D188_the_edges_of_the_small_range_are_accepted_and_one_past_is_refused),
+            ],
+            cancellationToken);
+
     private static async Task D188_a_result_that_dotnet_gives_as_a_small_number_widens_to_int(CancellationToken cancellationToken)
     {
         string text = "foreign \"System.Math\" {\n    fn Sign(x: Float) -> Int\n    fn Sign(n: Int) -> Int\n}\n\nfn main() {\n    print(\"{Sign(-2.5)}\")\n}\n";
@@ -17,7 +27,6 @@ internal static class Owner198SmallWholeNumberTests
         await BindingKit.SameEverywhereAsync("owner198-sign", single, "-1 0 1\n", 0, null, cancellationToken).ConfigureAwait(false);
     }
 
-    [Test(Smoke = true)]
     private static async Task D188_small_whole_numbers_cross_the_foreign_boundary_as_ints(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Output)[] rows =
@@ -41,7 +50,6 @@ internal static class Owner198SmallWholeNumberTests
         }
     }
 
-    [Test(Smoke = true)]
     private static async Task D188_an_argument_too_big_for_dotnet_stops_the_program_the_same_everywhere(CancellationToken cancellationToken)
     {
         string text = "foreign \"System.Char\" {\n    fn ConvertFromUtf32(code: Int) -> Text\n}\n\nfn main() {\n    print(\"before\")\n    print(ConvertFromUtf32(3000000000))\n}\n";
@@ -54,7 +62,6 @@ internal static class Owner198SmallWholeNumberTests
             cancellationToken).ConfigureAwait(false);
     }
 
-    [Test]
     private static async Task D188_the_edges_of_the_small_range_are_accepted_and_one_past_is_refused(CancellationToken cancellationToken)
     {
         string text = "foreign \"System.Math\" {\n    fn Round(x: Float, digits: Int) -> Float\n}\n\nfn main() {\n    print(\"{Round(1.25, 1)}\")\n    print(\"{Round(1.0, 2147483647)}\")\n    print(\"{Round(1.0, 2147483648)}\")\n}\n";
@@ -64,6 +71,14 @@ internal static class Owner198SmallWholeNumberTests
     }
 
     [Test]
+    private static Task Small_integer_overloads_keep_the_selected_binding_identity(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("exact overload preference", D188_the_exact_overload_is_preferred_over_a_narrowing_one),
+                ("narrowed binding key", D188_a_narrowed_binding_has_its_own_key),
+            ],
+            cancellationToken);
+
     private static async Task D188_the_exact_overload_is_preferred_over_a_narrowing_one(CancellationToken cancellationToken)
     {
         CheckedFile file = await BindingKit.AcceptedAsync(BindingKit.MathBlock + "fn main() {\n    print(\"{Max(1, 2)}\")\n}\n", cancellationToken).ConfigureAwait(false);
@@ -75,7 +90,6 @@ internal static class Owner198SmallWholeNumberTests
         await BindingKit.SameEverywhereAsync("owner198-max-big", big, "5000000000\n", 0, null, cancellationToken).ConfigureAwait(false);
     }
 
-    [Test]
     private static async Task D188_a_narrowed_binding_has_its_own_key(CancellationToken cancellationToken)
     {
         string text = "foreign \"System.Char\" {\n    fn ConvertFromUtf32(code: Int) -> Text\n}\n\nfn main() {\n    print(ConvertFromUtf32(66))\n}\n";

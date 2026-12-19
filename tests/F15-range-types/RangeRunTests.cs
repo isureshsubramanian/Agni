@@ -10,24 +10,15 @@ internal static class RangeRunTests
     private const string NestedQuantity = Quantity + "type SmallQty = Quantity where value <= 10\n\n";
 
     [Test(Smoke = true)]
-    private static async Task Outside_text_that_does_not_fit_comes_back_as_a_failure_value(CancellationToken cancellationToken)
+    private static async Task Range_conversions_operations_and_promises_run_the_same_both_ways(CancellationToken cancellationToken)
     {
-        string source = await SampleAsync("shop", cancellationToken).ConfigureAwait(false);
-        await RunsAsync(
-            "shop",
-            source,
-            "3 cost 750\n1000 cost 250000\n"
-            + "refused: the value does not fit Quantity where " + Rule + "\n"
-            + "refused: the value does not fit Quantity where " + Rule + "\n"
-            + "refused: not a whole number: three\n",
-            cancellationToken).ConfigureAwait(false);
-    }
-
-    [Test]
-    private static async Task Checked_conversions_return_results(CancellationToken cancellationToken)
-    {
-        (string Name, string Source, string Output)[] cases =
+        (string Name, string? Source, string Output)[] cases =
         [
+            ("shop", null,
+                "3 cost 750\n1000 cost 250000\n"
+                + "refused: the value does not fit Quantity where " + Rule + "\n"
+                + "refused: the value does not fit Quantity where " + Rule + "\n"
+                + "refused: not a whole number: three\n"),
             ("bases",
                 "type Ratio = Float where value >= 0.0 and value <= 1.0\n\n"
                 + "type Name = Text where value != \"\"\n\n"
@@ -58,19 +49,6 @@ internal static class RangeRunTests
             ("nestedfrom",
                 NestedQuantity + "fn show(n: Int) {\n    match SmallQty.from(n) {\n        Ok(s) => print(\"ok {s}\")\n        Err(problem) => print(problem)\n    }\n}\n\nfn main() {\n    show(5)\n    show(0)\n    show(50)\n}\n",
                 "ok 5\nthe value does not fit Quantity where " + Rule + "\nthe value does not fit SmallQty where value <= 10\n"),
-        ];
-
-        foreach (var row in cases)
-        {
-            await RunsAsync(row.Name, row.Source, row.Output, cancellationToken).ConfigureAwait(false);
-        }
-    }
-
-    [Test(Smoke = true)]
-    private static async Task Range_values_work_in_base_operations_and_assignments(CancellationToken cancellationToken)
-    {
-        (string Name, string Source, string Output)[] cases =
-        [
             ("inside",
                 Quantity
                 + "record Line {\n    name: Text\n    quantity: Quantity\n}\n\n"
@@ -112,19 +90,6 @@ internal static class RangeRunTests
             ("fits",
                 Quantity + QuantityLine + "fn main() {\n    let line = Line(quantity: 4)\n    let qs: List<Quantity> = [1, 1000]\n    let q: Quantity? = Some(9)\n    print(\"{line.quantity} {qs.length} {q}\")\n}\n",
                 "4 2 Some(9)\n"),
-        ];
-
-        foreach (var row in cases)
-        {
-            await RunsAsync(row.Name, row.Source, row.Output, cancellationToken).ConfigureAwait(false);
-        }
-    }
-
-    [Test]
-    private static async Task Range_types_work_with_functions_and_promises(CancellationToken cancellationToken)
-    {
-        (string Name, string Source, string Output)[] cases =
-        [
             ("pure",
                 "fn is_even(n: Int) -> Bool\n{\n    return n >= 0 and n % 2 == 0\n}\n\n"
                 + "type Even = Int where value >= 0 and is_even(value)\n\n"
@@ -138,7 +103,11 @@ internal static class RangeRunTests
 
         foreach (var row in cases)
         {
-            await RunsAsync(row.Name, row.Source, row.Output, cancellationToken).ConfigureAwait(false);
+            await TestRows.RunAsync(row.Name, async token =>
+            {
+                string source = row.Source ?? await SampleAsync(row.Name, token).ConfigureAwait(false);
+                await RunsAsync(row.Name, source, row.Output, token).ConfigureAwait(false);
+            }, cancellationToken).ConfigureAwait(false);
         }
     }
 }

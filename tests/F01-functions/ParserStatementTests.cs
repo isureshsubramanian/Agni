@@ -6,8 +6,7 @@ namespace Agni.Tests.Functions;
 
 internal static class ParserStatementTests
 {
-    [Test]
-    private static Task Statement_shapes_and_diagnostics(CancellationToken cancellationToken)
+    internal static Task Statement_shapes_and_diagnostics(CancellationToken cancellationToken)
     {
         (string Label, string Source, Func<string, SyntaxTree> Read, Action<SyntaxTree> Verify)[] parsedSources =
         [

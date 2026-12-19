@@ -10,16 +10,23 @@ internal static class EditMultiLineTests
     private const string Expected = Head + "    ensures match flag {\n        true => true\n        false => true\n    }\n{}\n";
 
     [Test]
-    private static async Task Add_line_accepts_one_multiline_promise(CancellationToken cancellationToken)
+    private static async Task Edits_accept_a_multiline_promise(CancellationToken cancellationToken)
     {
-        Edited(await EditTextAsync("add-multiline", Head + "{}\n", cancellationToken,
-            "add-line", "--fn", "f", "--text", Clause).ConfigureAwait(false), Expected);
-    }
-
-    [Test]
-    private static async Task Replace_line_accepts_one_multiline_promise(CancellationToken cancellationToken)
-    {
-        Edited(await EditTextAsync("replace-multiline", Head + "    ensures true\n{}\n", cancellationToken,
-            "replace-line", "--fn", "f", "--line", "2", "--text", Clause).ConfigureAwait(false), Expected);
+        (string Label, string FileLabel, string Source, string[] Arguments)[] rows =
+        [
+            ("add", "add-multiline", Head + "{}\n", ["add-line", "--fn", "f", "--text", Clause]),
+            ("replace", "replace-multiline", Head + "    ensures true\n{}\n", ["replace-line", "--fn", "f", "--line", "2", "--text", Clause]),
+        ];
+        foreach (var (label, fileLabel, source, arguments) in rows)
+        {
+            try
+            {
+                Edited(await EditTextAsync(fileLabel, source, cancellationToken, arguments).ConfigureAwait(false), Expected);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
     }
 }

@@ -33,39 +33,53 @@ internal static class PromiseSharingTests
         file.Diagnostics.Count(d => string.Equals(d.Code, DiagnosticCodes.CollectionCopied.Code, StringComparison.Ordinal));
 
     [Test(Smoke = true)]
-    private static async Task A_list_named_in_an_invariant_is_not_shared(CancellationToken cancellationToken)
+    private static async Task Only_real_sharing_produces_copy_notes(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        CheckedFile file = CheckText(LateDueDays + "fn main() {\n    print(\"{late_due_days([5, 1, 9, 2], 4).length}\")\n}\n");
-        Check.True(!file.HasErrors, "the example is accepted");
-        Check.Equal(0, CopyNotes(file), "no copy note comes from the invariant");
-    }
-
-    [Test]
-    private static async Task Other_promises_and_proof_steps_do_not_share(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        CheckedFile asserted = CheckBody("    var xs: List<Int> = [1]\n    assert forall x in xs: x > 0\n    assert xs.length == 1\n    mut xs.push(2)");
-        Check.Equal(0, CopyNotes(asserted), "an assert does not share");
-        CheckedFile ensured = CheckText(
-            "fn grow(mut xs: List<Int>)\n    requires xs.length < 100\n    ensures xs.length == old(xs.length) + 1\n{\n    mut xs.push(1)\n}\n\n"
-            + "fn main() {\n    var xs: List<Int> = []\n    grow(mut xs)\n    mut xs.push(2)\n}\n");
-        Check.Equal(0, CopyNotes(ensured), "requires, ensures and old do not share");
-    }
-
-    [Test(Smoke = true)]
-    private static async Task A_real_share_by_a_let_still_gets_the_note(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        string text = "fn f(today: Int) -> Int {\n    var late: List<Int> = []\n    var i = 0\n    while i < 3\n"
-            + "        invariant forall d in late: d < today\n        decreases 3 - i\n    {\n"
-            + "        let saved = late\n        mut late.push(today - 1)\n        i = i + 1\n    }\n    return late.length\n}\n";
-        Diagnostic note = Only(CheckText(text), DiagnosticCodes.CollectionCopied);
-        Check.Contains("copies the list 'late'", note.Message);
-        Check.Contains("shared on line 8", note.Message);
+        (string Label, string Source, Action<string> CheckCase)[] rows =
+        [
+            ("invariant reference",
+                LateDueDays + "fn main() {\n    print(\"{late_due_days([5, 1, 9, 2], 4).length}\")\n}\n",
+                static source =>
+                {
+                    CheckedFile file = CheckText(source);
+                    Check.True(!file.HasErrors, "the example is accepted");
+                    Check.Equal(0, CopyNotes(file), "no copy note comes from the invariant");
+                }),
+            ("assert and contract references",
+                "    var xs: List<Int> = [1]\n    assert forall x in xs: x > 0\n    assert xs.length == 1\n    mut xs.push(2)",
+                static source =>
+                {
+                    CheckedFile asserted = CheckBody(source);
+                    Check.Equal(0, CopyNotes(asserted), "an assert does not share");
+                    CheckedFile ensured = CheckText(
+                        "fn grow(mut xs: List<Int>)\n    requires xs.length < 100\n    ensures xs.length == old(xs.length) + 1\n{\n    mut xs.push(1)\n}\n\n"
+                        + "fn main() {\n    var xs: List<Int> = []\n    grow(mut xs)\n    mut xs.push(2)\n}\n");
+                    Check.Equal(0, CopyNotes(ensured), "requires, ensures and old do not share");
+                }),
+            ("sharing by assignment",
+                "fn f(today: Int) -> Int {\n    var late: List<Int> = []\n    var i = 0\n    while i < 3\n"
+                + "        invariant forall d in late: d < today\n        decreases 3 - i\n    {\n"
+                + "        let saved = late\n        mut late.push(today - 1)\n        i = i + 1\n    }\n    return late.length\n}\n",
+                static source =>
+                {
+                    Diagnostic note = Only(CheckText(source), DiagnosticCodes.CollectionCopied);
+                    Check.Contains("copies the list 'late'", note.Message);
+                    Check.Contains("shared on line 8", note.Message);
+                }),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                row.CheckCase(row.Source);
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
     }
 
     [Test]

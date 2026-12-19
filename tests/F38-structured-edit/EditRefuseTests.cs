@@ -61,6 +61,26 @@ internal static class EditRefuseTests
     }
 
     [Test(Smoke = true)]
+    private static async Task Invalid_targets_are_refused(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("missing name", A_name_that_does_not_exist_is_refused_with_what_is_there),
+            ("ambiguous target", An_ambiguous_target_is_refused),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task A_name_that_does_not_exist_is_refused_with_what_is_there(CancellationToken cancellationToken)
     {
         EditRun function = await EditTextAsync("missing-fn", Largest, cancellationToken, "add-line", "--fn", "biggest", "--text", "requires true").ConfigureAwait(false);
@@ -79,7 +99,6 @@ internal static class EditRefuseTests
         (await EditTextAsync("missing-after", Largest, cancellationToken, "insert-lemma", "--after", "nowhere", "--text", Lemma).ConfigureAwait(false)).Refused("AGNI3380");
     }
 
-    [Test]
     private static async Task An_ambiguous_target_is_refused(CancellationToken cancellationToken)
     {
         string twice = Clamp.Replace("    ensures result <= high\n", "    ensures result <= high\n    ensures result <= high\n", StringComparison.Ordinal);
@@ -108,6 +127,26 @@ internal static class EditRefuseTests
     }
 
     [Test(Smoke = true)]
+    private static async Task Edits_are_refused_when_the_source_has_errors(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("new check errors", An_edit_that_adds_check_errors_is_refused_and_lists_them),
+            ("existing syntax errors", A_file_with_syntax_errors_is_not_edited),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task An_edit_that_adds_check_errors_is_refused_and_lists_them(CancellationToken cancellationToken)
     {
         EditRun run = await EditTextAsync("new-errors", Clamp, cancellationToken, "replace-body", "--fn", "clamp", "--text", "{\n    return missing\n}").ConfigureAwait(false);
@@ -118,7 +157,6 @@ internal static class EditRefuseTests
             "add-line", "--fn", "s", "--loop", "1", "--text", "decreases n - i").ConfigureAwait(false)).Refused("AGNI3383");
     }
 
-    [Test]
     private static async Task A_file_with_syntax_errors_is_not_edited(CancellationToken cancellationToken)
     {
         EditRun run = await EditTextAsync("syntax", "fn f() -> Int {\n    return (1\n}\n", cancellationToken, "add-line", "--fn", "f", "--text", "ensures result == 1").ConfigureAwait(false);

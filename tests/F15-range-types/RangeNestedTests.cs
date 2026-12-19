@@ -14,6 +14,23 @@ internal static class RangeNestedTests
     private const string Both = Quantity + Small;
 
     [Test(Smoke = true)]
+    private static async Task Nested_ranges_check_the_rules_that_are_still_needed(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("parent and child rules", A_range_over_a_range_must_meet_both_rules),
+            ("forward base declaration", The_base_may_be_declared_after_the_range_over_it),
+            ("widening", A_small_value_is_used_where_the_base_is_wanted_without_a_check),
+            ("narrowing", A_base_value_given_where_the_small_type_is_wanted_is_checked_by_the_own_rule_only),
+            ("runtime stop", A_nested_range_stop_names_the_rule_that_failed),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static async Task A_range_over_a_range_must_meet_both_rules(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -24,8 +41,7 @@ internal static class RangeNestedTests
         Check.Contains("The value 0 does not fit Quantity where " + Rule, parent.Message);
     }
 
-    [Test]
-    public static async Task The_base_may_be_declared_after_the_range_over_it(CancellationToken cancellationToken)
+    private static async Task The_base_may_be_declared_after_the_range_over_it(CancellationToken cancellationToken)
     {
         await Task.Yield();
         NoErrors(Small + Quantity + "fn main() {\n    let s: SmallQty = 5\n    print(\"{s}\")\n}\n");
@@ -35,7 +51,6 @@ internal static class RangeNestedTests
         Check.True(types[1].Parent is null, "Quantity has none");
     }
 
-    [Test]
     private static async Task A_small_value_is_used_where_the_base_is_wanted_without_a_check(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -44,7 +59,6 @@ internal static class RangeNestedTests
         Check.True(!CoreKit.Printed(CoreKit.Lower(source), "main").Contains("check rangerule", StringComparison.Ordinal), "no check anywhere in main");
     }
 
-    [Test]
     private static async Task A_base_value_given_where_the_small_type_is_wanted_is_checked_by_the_own_rule_only(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -60,7 +74,6 @@ internal static class RangeNestedTests
         Check.True(first >= 0 && second > first, "plain value: the base rule first, then its own:\n" + plain);
     }
 
-    [Test]
     private static async Task A_nested_range_stop_names_the_rule_that_failed(CancellationToken cancellationToken)
     {
         (string Name, string Source, string Output, string Stop)[] cases =
@@ -82,6 +95,21 @@ internal static class RangeNestedTests
     }
 
     [Test]
+    private static async Task Invalid_range_rules_and_cycles_are_refused(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("missing rule", A_range_type_without_a_rule_is_refused_for_good),
+            ("base cycles", Range_types_over_each_other_in_a_circle_are_refused),
+            ("rule cycles", A_rule_that_needs_its_own_type_loops_and_is_refused),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static async Task A_range_type_without_a_rule_is_refused_for_good(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -91,7 +119,6 @@ internal static class RangeNestedTests
         Check.Equal("Count", Underlined(OnlyError("type Count = Int\n\nfn main() {\n    let c = Count(3)\n    print(\"{c}\")\n}\n", DiagnosticCodes.RangeTypeWithoutRule)), "used as a function");
     }
 
-    [Test]
     private static async Task Range_types_over_each_other_in_a_circle_are_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -102,7 +129,6 @@ internal static class RangeNestedTests
         Check.Contains("Loop -> Loop", itself.Message);
     }
 
-    [Test]
     private static async Task A_rule_that_needs_its_own_type_loops_and_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();

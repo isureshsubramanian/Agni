@@ -1,6 +1,7 @@
 using Agni.Diagnostics;
 using Agni.Semantics;
 using Agni.TestRunner;
+using Agni.Tests.Functions;
 using static Agni.Tests.Functions.CheckerKit;
 
 namespace Agni.Tests.Diagnostics;
@@ -64,6 +65,17 @@ internal static class OneMistakeTests
     }
 
     [Test(Smoke = true)]
+    private static Task Argument_count_diagnostics(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Agreement at declaration", Agreeing_calls_report_the_argument_count_at_the_declaration),
+                ("Uncertain declaration", Wrong_argument_counts_are_reported_at_the_calls_when_the_declaration_is_uncertain),
+                ("Generic call", A_generic_call_with_too_few_arguments_is_one_error),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Agreeing_calls_report_the_argument_count_at_the_declaration(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -132,7 +144,6 @@ internal static class OneMistakeTests
         Accepted(CheckText(Text[..at] + edit.Replacement + Text[at..]));
     }
 
-    [Test]
     private static async Task Wrong_argument_counts_are_reported_at_the_calls_when_the_declaration_is_uncertain(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -175,7 +186,6 @@ internal static class OneMistakeTests
         }
     }
 
-    [Test]
     private static async Task A_generic_call_with_too_few_arguments_is_one_error(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -185,6 +195,17 @@ internal static class OneMistakeTests
     }
 
     [Test]
+    private static Task Swapped_argument_diagnostics(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Safe swap", Swapped_arguments_offer_safe_fixes_for_values),
+                ("Evaluation order", Swapping_arguments_that_need_evaluation_is_only_suggested),
+                ("Independent type errors", Two_wrong_arguments_that_do_not_swap_keep_two_errors),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Swapped_arguments_offer_safe_fixes_for_values(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -244,7 +265,6 @@ internal static class OneMistakeTests
         }
     }
 
-    [Test]
     private static async Task Swapping_arguments_that_need_evaluation_is_only_suggested(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -260,7 +280,6 @@ internal static class OneMistakeTests
         }
     }
 
-    [Test]
     private static async Task Two_wrong_arguments_that_do_not_swap_keep_two_errors(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -269,6 +288,16 @@ internal static class OneMistakeTests
     }
 
     [Test]
+    private static Task Writes_to_immutable_bindings(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Repeated writes", A_let_changed_in_several_places_is_one_error_at_the_first_change),
+                ("One write", A_let_changed_once_keeps_the_plain_message),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task A_let_changed_in_several_places_is_one_error_at_the_first_change(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -282,7 +311,6 @@ internal static class OneMistakeTests
         Accepted(CheckText(fixedText));
     }
 
-    [Test]
     private static async Task A_let_changed_once_keeps_the_plain_message(CancellationToken cancellationToken)
     {
         await Task.Yield();

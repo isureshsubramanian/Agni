@@ -46,6 +46,20 @@ internal static class WaitingDecisionTests
     }
 
     [Test]
+    private static async Task Async_main_exit_codes_are_checked_in_both_modes(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("valid exit code", An_async_main_gives_back_its_exit_code_the_same_both_ways),
+            ("out of range", An_async_main_exit_code_out_of_range_stops_the_same_both_ways),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static Task An_async_main_gives_back_its_exit_code_the_same_both_ways(CancellationToken cancellationToken) =>
         BindingKit.SameEverywhereAsync(
             "f13asyncexit",
@@ -55,7 +69,6 @@ internal static class WaitingDecisionTests
             null,
             cancellationToken);
 
-    [Test]
     private static Task An_async_main_exit_code_out_of_range_stops_the_same_both_ways(CancellationToken cancellationToken) =>
         AsyncKit.StopsAsync(
             "asyncexitrange",
@@ -65,6 +78,20 @@ internal static class WaitingDecisionTests
             cancellationToken);
 
     [Test]
+    private static async Task Waiting_tests_run_in_both_modes(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("interpreter", A_test_that_waits_runs_in_the_interpreter),
+            ("compiled", A_test_that_waits_runs_when_compiled),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static async Task A_test_that_waits_runs_in_the_interpreter(CancellationToken cancellationToken)
     {
         CoreProgram program = CoreKit.Lower(WaitingTests, "f13wait.agni");
@@ -76,7 +103,6 @@ internal static class WaitingDecisionTests
         Check.Equal("Agni stopped the program: assert failed in await load() == 6 at f13wait.agni:11:5\n", six.StopMessage, "a failing waiting test");
     }
 
-    [Test]
     private static async Task A_test_that_waits_runs_when_compiled(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("f13-wait");

@@ -6,14 +6,7 @@ namespace Agni.Tests.Collections;
 internal static class CollectionRunTests
 {
     [Test(Smoke = true)]
-    private static async Task The_orders_sample_runs_the_same_in_the_interpreter_and_the_compiled_program(CancellationToken cancellationToken)
-    {
-        string source = await SampleAsync("orders", cancellationToken).ConfigureAwait(false);
-        await RunsAsync("orders", source, "2 3 12\ntea\ncake costs 5\ntrue\n", cancellationToken).ConfigureAwait(false);
-    }
-
-    [Test(Smoke = true)]
-    private static Task List_operations_work_for_different_item_types(CancellationToken cancellationToken)
+    private static Task List_map_and_set_operations_work_for_different_types(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Output)[] rows =
         [
@@ -30,15 +23,6 @@ internal static class CollectionRunTests
             ("textlist",
                 "record Point {\n    x: Int\n    y: Int\n}\n\n" + WithMain("    let words = [\"tea\", \"cake\"]\n    let points = [Point(x: 1, y: 2), Point(x: 3, y: 4)]\n    print(\"{words.contains(\"cake\")} {words.contains(\"Cake\")} {points.contains(Point(x: 3, y: 4))} {points.contains(Point(x: 4, y: 3))}\")\n    print(\"{points[1]}\")"),
                 "true false true false\nPoint(x: 3, y: 4)\n"),
-        ];
-        return RunRowsAsync(rows, cancellationToken);
-    }
-
-    [Test(Smoke = true)]
-    private static Task Map_operations_work_for_different_key_and_value_types(CancellationToken cancellationToken)
-    {
-        (string Label, string Source, string Output)[] rows =
-        [
             ("textmap",
                 WithMain("    var prices = [\"tea\": 4, \"cake\": 5]\n    mut prices.set(\"bun\", 3)\n    mut prices.set(\"tea\", 6)\n    print(\"{prices.length} {prices.contains(\"bun\")} {prices.contains(\"pie\")}\")\n"
                     + "    print(\"{prices.get(\"tea\")} {prices.get(\"pie\")}\")\n    var empty: Map<Text, Int> = [:]\n    print(\"{empty.length}\")"),
@@ -49,15 +33,37 @@ internal static class CollectionRunTests
             ("intmap",
                 WithMain("    var seen: Map<Int, Bool> = [:]\n    for i in 0..4 {\n        mut seen.set(i * i, i % 2 == 0)\n    }\n    let flags = [true: \"yes\", false: \"no\"]\n    print(\"{seen.length} {seen.get(9)} {seen.get(4)} {flags.get(true)}\")"),
                 "4 Some(false) Some(true) Some(\"yes\")\n"),
+            (
+                "loop",
+                WithMain("    var squares: List<Int> = []\n    for i in 0..1000 {\n        mut squares.push(i * i)\n    }\n    var sum = 0\n    for i in 0..squares.length {\n        sum += squares[i]\n    }\n    print(\"{squares.length} {squares[999]} {sum}\")"),
+                "1000 998001 332833500\n"),
+            ("listget",
+                WithMain("    let xs = [10, 20]\n    print(\"{xs.get(0)} {xs.get(1)} {xs.get(2)} {xs.get(-1)}\")\n    match xs.get(1) {\n        Some(v) => print(\"got {v}\")\n        None => print(\"none\")\n    }\n    let words = [\"a\"]\n    print(\"{words.get(0)}\")"),
+                "Some(10) Some(20) None None\ngot 20\nSome(\"a\")\n"),
+            ("getcopy",
+                WithMain("    let grid = [[1], [2]]\n    var inner = grid.get(0).unwrap()\n    mut inner.push(9)\n    print(\"{inner} {grid}\")"),
+                "[1, 9] [[1], [2]]\n"),
+            ("add", WithMain("var s = Set([1])\nmut s.add(2)\nprint(\"{s}\")"), "Set([1, 2])\n"),
+            ("duplicate", WithMain("var s = Set([1])\nmut s.add(1)\nprint(\"{s}\")"), "Set([1])\n"),
+            ("remove", WithMain("var s = Set([1, 2])\nmut s.remove(1)\nprint(\"{s}\")"), "Set([2])\n"),
+            ("missing", WithMain("var s = Set([1])\nmut s.remove(2)\nprint(\"{s}\")"), "Set([1])\n"),
+            ("readd", WithMain("var s = Set([1, 2])\nmut s.remove(1)\nmut s.add(1)\nprint(\"{s}\")"), "Set([2, 1])\n"),
+            (
+                "sets",
+                WithMain("    let s = Set([3, 1, 3, 2, 1])\n    print(\"{s.length} {s.contains(2)} {s.contains(5)}\")\n    let words: Set<Text> = Set([\"tea\", \"tea\"])\n    print(\"{words.length} {words.contains(\"tea\")}\")\n"
+                    + "    let none: List<Byte> = []\n    let empty = Set(none)\n    print(\"{empty.length}\")"),
+                "3 true false\n1 true\n0\n"),
         ];
         return RunRowsAsync(rows, cancellationToken);
     }
 
     [Test(Smoke = true)]
-    private static Task Collection_copies_keep_their_values_after_mutation(CancellationToken cancellationToken)
+    private static async Task Collection_copies_keep_their_values_after_mutation(CancellationToken cancellationToken)
     {
+        string source = await SampleAsync("orders", cancellationToken).ConfigureAwait(false);
         (string Label, string Source, string Output)[] rows =
         [
+            ("orders", source, "2 3 12\ntea\ncake costs 5\ntrue\n"),
             ("copyfirst",
                 WithMain("    var xs = [1, 2]\n    let ys = xs\n    mut xs.push(3)\n    var zs = xs\n    mut zs.push(4)\n    mut xs.push(5)\n    print(\"{ys.length} {xs.length} {zs.length} {xs[3]} {zs[3]}\")"),
                 "2 4 4 5 4\n"),
@@ -76,48 +82,17 @@ internal static class CollectionRunTests
                 WithMain("    var stock = [\"tea\": 1]\n    let saved = stock\n    mut stock.set(\"tea\", 2)\n    mut stock.set(\"cake\", 3)\n    print(\"{saved.get(\"tea\")} {saved.length} {stock.get(\"tea\")} {stock.length}\")"),
                 "Some(1) 1 Some(2) 2\n"),
             ("Map_copy", WithMain("var m = [2: 20]\nlet saved = m\nmut m.set(1, 10)\nprint(\"{saved} {m}\")"), "[2: 20] [2: 20, 1: 10]\n"),
+            (
+                "mutarg",
+                "fn add_two(mut xs: List<Int>) {\n    mut xs.push(1)\n    mut xs.push(2)\n}\n\n"
+                    + WithMain("    var xs: List<Int> = []\n    let before = xs\n    add_two(mut xs)\n    add_two(mut xs)\n    print(\"{before.length} {xs.length}\")"),
+                "0 4\n"),
+            (
+                "listset",
+                WithMain("    var xs = [1, 2, 3]\n    let before = xs\n    mut xs.set(1, 20)\n    mut xs.set(2, 30)\n    print(\"{xs} {before}\")"),
+                "[1, 20, 30] [1, 2, 3]\n"),
         ];
-        return RunRowsAsync(rows, cancellationToken);
-    }
-
-    [Test]
-    private static Task A_mut_parameter_pushes_into_the_callers_list(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "mutarg",
-            "fn add_two(mut xs: List<Int>) {\n    mut xs.push(1)\n    mut xs.push(2)\n}\n\n"
-                + WithMain("    var xs: List<Int> = []\n    let before = xs\n    add_two(mut xs)\n    add_two(mut xs)\n    print(\"{before.length} {xs.length}\")"),
-            "0 4\n",
-            cancellationToken);
-
-    [Test]
-    private static Task Pushing_in_a_loop_builds_the_whole_list(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "loop",
-            WithMain("    var squares: List<Int> = []\n    for i in 0..1000 {\n        mut squares.push(i * i)\n    }\n    var sum = 0\n    for i in 0..squares.length {\n        sum += squares[i]\n    }\n    print(\"{squares.length} {squares[999]} {sum}\")"),
-            "1000 998001 332833500\n",
-            cancellationToken);
-
-    [Test(Smoke = true)]
-    private static Task Generic_functions_operate_on_and_return_collections(CancellationToken cancellationToken)
-    {
-        (string Label, string Source, string Output)[] rows =
-        [
-            ("generic",
-                "record Point {\n    x: Int\n}\n\nfn first<T>(xs: List<T>) -> T? {\n    if xs.length == 0 {\n        return None\n    }\n    return Some(xs[0])\n}\n\n"
-                    + WithMain("    let none: List<Float> = []\n    print(\"{first([3, 4])} {first([\"a\"])} {first(none)}\")\n    let b: List<Byte> = [9]\n    print(\"{first(b)} {first([Point(x: 1)])}\")\n"
-                    + "    match first([[5, 6]]) {\n        Some(row) => print(\"{row.length} {row[1]}\")\n        None => print(\"none\")\n    }"),
-                "Some(3) Some(\"a\") None\nSome(9) Some(Point(x: 1))\n2 6\n"),
-            ("genericmut",
-                "fn append<T>(mut xs: List<T>, item: T) {\n    mut xs.push(item)\n}\n\nfn twice<T>(item: T) -> List<T> {\n    var xs: List<T> = []\n    append(mut xs, item)\n    append(mut xs, item)\n    return xs\n}\n\n"
-                    + "fn count<A, B>(xs: List<A>, ys: List<B>) -> Int {\n    return xs.length + ys.length\n}\n\n"
-                    + WithMain("    let words = twice(\"hi\")\n    var rows = twice([1])\n    var row = rows[0]\n    mut row.push(2)\n    print(\"{words.length} {words[1]} {rows[0].length} {row.length} {count([1.5], words)}\")"),
-                "2 hi 1 2 3\n"),
-            ("genericresult",
-                "fn at<T>(xs: List<T>, i: Int) -> Result<T, Text> {\n    if i < 0 or i >= xs.length {\n        return Err(\"no item {i}\")\n    }\n    return Ok(xs[i])\n}\n\n"
-                    + WithMain("    let words = [\"a\"]\n    print(\"{at([1, 2], 1)} {at(words, 3)}\")"),
-                "Ok(2) Err(\"no item 3\")\n"),
-        ];
-        return RunRowsAsync(rows, cancellationToken);
+        await RunRowsAsync(rows, cancellationToken).ConfigureAwait(false);
     }
 
     [Test(Smoke = true)]

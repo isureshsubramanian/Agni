@@ -10,8 +10,7 @@ namespace Agni.Tests.Functions;
 
 internal static class WrittenFileTests
 {
-    [Test]
-    private static async Task Written_assembly_metadata_debug_files_and_configuration(CancellationToken cancellationToken)
+    internal static async Task Written_assembly_metadata_debug_files_and_configuration(CancellationToken cancellationToken)
     {
         (string Label, string Input, Func<string, CancellationToken, Task> Verify)[] fixtures =
         [

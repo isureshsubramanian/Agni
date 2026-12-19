@@ -20,17 +20,9 @@ internal static class OwnershipRunTests
     }
 
     [Test(Smoke = true)]
-    private static Task A_mut_parameter_changes_the_callers_variable(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "param",
-            WithMain("    var order = Order(total: 1, note: \"a\")\n    add_line(mut order, 5)\n    add_line(mut order, 10)\n    print(\"{order.total}\")"),
-            "16\n",
-            cancellationToken);
-
-    [Test]
     private static async Task Mut_parameters_write_back_through_calls(CancellationToken cancellationToken)
     {
-        (string Name, string Source, string Output)[] rows =
+        (string Label, string Source, string Output)[] rows =
         [
             ("simple",
              "fn change(mut n: Int, mut x: Float, mut flag: Bool, mut word: Text, mut b: Byte) {\n    n += 1\n    x *= 2.0\n    flag = not flag\n    word = \"{word}!\"\n    b = 7\n}\n\n"
@@ -47,26 +39,29 @@ internal static class OwnershipRunTests
              + "fn finish(owned order: Order) -> Int {\n    twice(mut order)\n    add_line(mut order, 100)\n    return order.total\n}\n\n"
              + "fn main() {\n    var order = Order(total: 0, note: \"\")\n    twice(mut order)\n    print(\"{order.total} {finish(owned order)}\")\n}\n",
              "11 122\n"),
+            (
+                "param",
+                WithMain("    var order = Order(total: 1, note: \"a\")\n    add_line(mut order, 5)\n    add_line(mut order, 10)\n    print(\"{order.total}\")"),
+                "16\n"),
         ];
-
-        foreach (var (name, program, output) in rows)
+        foreach (var row in rows)
         {
-            await RunsAsync(name, program, output, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await RunsAsync(row.Label, row.Source, row.Output, cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
         }
     }
 
     [Test(Smoke = true)]
-    private static Task A_mut_fn_changes_the_record_it_is_called_on(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "mutfn",
-            WithMain("    var order = Order(total: 0, note: \"\")\n    mut order.add(3)\n    mut order.add(4)\n    print(\"{order.total}\")"),
-            "7\n",
-            cancellationToken);
-
-    [Test]
-    private static async Task Mut_calls_write_back_to_record_fields(CancellationToken cancellationToken)
+    private static async Task Mut_calls_write_back_to_receivers_and_record_fields(CancellationToken cancellationToken)
     {
-        (string Name, string Source, string Output)[] rows =
+        (string Label, string Source, string Output)[] rows =
         [
             ("nested",
              "record Customer {\n    name: Text\n}\n\nrecord Order {\n    customer: Customer\n\n    mut fn rename(name: Text) {\n        customer.name = name\n    }\n}\n\n"
@@ -85,11 +80,26 @@ internal static class OwnershipRunTests
              "fn double(mut n: Int) {\n    n *= 2\n}\n\nrecord Box {\n    size: Int\n\n    mut fn grow() {\n        double(mut size)\n        size += 1\n    }\n}\n\n"
              + "fn main() {\n    var box = Box(size: 3)\n    mut box.grow()\n    print(\"{box.size}\")\n}\n",
              "7\n"),
+            (
+                "mutfn",
+                WithMain("    var order = Order(total: 0, note: \"\")\n    mut order.add(3)\n    mut order.add(4)\n    print(\"{order.total}\")"),
+                "7\n"),
+            (
+                "barebump",
+                BareMutCallTests.MarkedCounter + "fn main() {\n    var c = Counter(count: 0)\n    mut c.bump()\n    mut c.many(5)\n    mut c.twice()\n    print(\"{c.count}\")\n    print(\"{c}\")\n}\n",
+                "10\nCounter(count: 10)\n"),
         ];
-
-        foreach (var (name, program, output) in rows)
+        foreach (var row in rows)
         {
-            await RunsAsync(name, program, output, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await RunsAsync(row.Label, row.Source, row.Output, cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
         }
     }
 

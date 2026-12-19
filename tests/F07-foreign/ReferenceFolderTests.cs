@@ -6,6 +6,15 @@ namespace Agni.Tests.Foreign;
 internal static class ReferenceFolderTests
 {
     [Test]
+    private static Task Reference_folder_lookup_checks_target_and_root(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("installed target", Installed_target_gives_the_folder_with_the_base_library),
+                ("invalid or unavailable target", Unavailable_or_malformed_targets_are_refused),
+                ("missing folder and blank target", Missing_dotnet_folder_and_empty_target_are_both_reported),
+            ],
+            cancellationToken);
+
     private static Task Installed_target_gives_the_folder_with_the_base_library(CancellationToken cancellationToken)
     {
         ReferenceFolderResult result = ReferenceFolders.Locate(ReferencePack.DotnetRoot, ReferencePack.Target);
@@ -15,7 +24,6 @@ internal static class ReferenceFolderTests
         return Task.CompletedTask;
     }
 
-    [Test]
     private static Task Unavailable_or_malformed_targets_are_refused(CancellationToken cancellationToken)
     {
         (string Target, string Problem, string? AvailableTarget)[] rows =
@@ -44,7 +52,6 @@ internal static class ReferenceFolderTests
         return Task.CompletedTask;
     }
 
-    [Test]
     private static Task Missing_dotnet_folder_and_empty_target_are_both_reported(CancellationToken cancellationToken)
     {
         string missing = Path.Combine(Path.GetTempPath(), "agni-no-such-dotnet-" + Guid.NewGuid().ToString("N"));

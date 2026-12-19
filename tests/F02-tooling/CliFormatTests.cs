@@ -1,11 +1,25 @@
 using System.Text.Json;
 using Agni.TestRunner;
+using Agni.Tests.Functions;
 
 namespace Agni.Tests.Tooling;
 
 internal static class CliFormatTests
 {
     [Test(Smoke = true)]
+    private static Task Format_rewrite_check_and_diagnostics(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Rewrites", Fmt_rewrites_only_files_that_need_formatting),
+                ("Syntax errors", Fmt_reports_syntax_errors_in_text_and_json),
+                ("Dry run results", Owner171CliTests.Fmt_check_reports_layout_and_leaves_files_alone),
+                ("Dry run option scope", Owner171CliTests.D166_check_option_is_listed_for_fmt_only),
+                ("CRLF in dry run", FormatAndFilterTests.Check_preserves_crlf),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Fmt_rewrites_only_files_that_need_formatting(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
@@ -59,7 +73,6 @@ internal static class CliFormatTests
         }
     }
 
-    [Test(Smoke = true)]
     private static async Task Fmt_reports_syntax_errors_in_text_and_json(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] rows =

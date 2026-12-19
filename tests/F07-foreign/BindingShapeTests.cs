@@ -7,6 +7,15 @@ namespace Agni.Tests.Foreign;
 internal static class BindingShapeTests
 {
     [Test(Smoke = true)]
+    private static Task Foreign_result_forms_match_dotnet_signatures(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("design example", The_design_example_is_compared_with_dotnet_and_gives_a_failure_value),
+                ("explicit result form", A_result_form_is_still_compared_with_dotnet),
+                ("void success", Nothing_inside_Result_matches_a_method_that_gives_nothing),
+            ],
+            cancellationToken);
+
     private static async Task The_design_example_is_compared_with_dotnet_and_gives_a_failure_value(CancellationToken cancellationToken)
     {
         CheckedFile file = await BindingKit.AcceptedAsync(
@@ -17,7 +26,6 @@ internal static class BindingShapeTests
         Check.True(binding.IsComparedWithDotnet && binding.NeedsFailureValues, "compared with .NET and gives a failure value");
     }
 
-    [Test]
     private static async Task A_result_form_is_still_compared_with_dotnet(CancellationToken cancellationToken)
     {
         CheckedFile file = await BindingKit.CheckAsync("foreign \"System.IO.File\" {\n    fn ReadAllText(path: Text) -> Result<Float, ForeignError>\n}\n", cancellationToken).ConfigureAwait(false);
@@ -25,7 +33,6 @@ internal static class BindingShapeTests
         Check.Equal("Text", file.AllDiagnostics.First().Fixes!.Single().Edits.Single().Replacement);
     }
 
-    [Test]
     private static async Task Nothing_inside_Result_matches_a_method_that_gives_nothing(CancellationToken cancellationToken)
     {
         CheckedFile file = await BindingKit.AcceptedAsync(

@@ -10,6 +10,21 @@ namespace Agni.Tests.Promises;
 internal static class PromiseCoreTests
 {
     [Test(Smoke = true)]
+    private static async Task Promises_lower_to_helpers_checks_and_saved_values(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("helper functions", Each_promise_becomes_a_helper_function_and_is_listed_on_its_function),
+            ("check placement", The_requires_check_sits_at_the_call_and_the_ensures_check_before_each_return),
+            ("old values", Old_values_are_kept_when_the_function_starts),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static async Task Each_promise_becomes_a_helper_function_and_is_listed_on_its_function(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -25,7 +40,6 @@ internal static class PromiseCoreTests
         Check.Equal(CoreType.Bool, helper.ReturnType, "helpers give a Bool");
     }
 
-    [Test]
     private static async Task The_requires_check_sits_at_the_call_and_the_ensures_check_before_each_return(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -37,7 +51,6 @@ internal static class PromiseCoreTests
         Check.Contains("check ensures (call withdraw$ensures$1 balance amount $t1)", withdraw);
     }
 
-    [Test]
     private static async Task Old_values_are_kept_when_the_function_starts(CancellationToken cancellationToken)
     {
         await Task.Yield();

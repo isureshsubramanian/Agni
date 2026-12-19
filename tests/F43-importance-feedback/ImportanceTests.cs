@@ -40,24 +40,54 @@ internal static class ImportanceTests
     }
 
     [Test]
-    private static async Task A_malformed_important_list_makes_the_baseline_unusable(CancellationToken cancellationToken)
+    private static async Task Malformed_baseline_fields_are_rejected(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Unusable("\"important\": \"withdraw\"", "its \"important\" is not a list of function names");
-        Unusable("\"important\": [7]", "an entry of \"important\" is not a function name");
-        Unusable("\"important\": [\"\"]", "an entry of \"important\" is not a function name");
-        Unusable("\"important\": [\"withdraw\", \"withdraw\"]", "the function withdraw is listed as important twice");
-    }
-
-    [Test]
-    private static async Task A_malformed_re_review_flag_makes_the_baseline_unusable(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Unusable("\"reReview\": {}", "its \"reReview\" is not a list");
-        Unusable("\"reReview\": [ { \"function\": \"withdraw\" } ]", "an entry of \"reReview\" has no \"function\", \"promise\" and \"stop\"");
+        (string Label, string BaselineFields, string Problem)[] rows =
+        [
+            ("important is not a list", "\"important\": \"withdraw\"", "its \"important\" is not a list of function names"),
+            ("numeric function", "\"important\": [7]", "an entry of \"important\" is not a function name"),
+            ("empty function", "\"important\": [\"\"]", "an entry of \"important\" is not a function name"),
+            ("duplicate function", "\"important\": [\"withdraw\", \"withdraw\"]", "the function withdraw is listed as important twice"),
+            ("re-review is not a list", "\"reReview\": {}", "its \"reReview\" is not a list"),
+            ("incomplete flag", "\"reReview\": [ { \"function\": \"withdraw\" } ]", "an entry of \"reReview\" has no \"function\", \"promise\" and \"stop\""),
+        ];
+        foreach (var (label, baselineFields, problem) in rows)
+        {
+            try
+            {
+                Unusable(baselineFields, problem);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test(Smoke = true)]
+    private static async Task Approval_lock_checks_important_functions(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("missing approvals", The_lock_refuses_an_important_function_with_one_approval),
+            ("multiple functions", Each_important_function_is_refused_on_its_own),
+            ("unknown function", An_important_name_with_no_function_is_refused),
+            ("flag alone", A_re_review_flag_alone_does_not_refuse_the_file),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task The_lock_refuses_an_important_function_with_one_approval(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -67,7 +97,6 @@ internal static class ImportanceTests
         Check.Contains("withdraw is listed as important in feedback-bank.baseline.json and has 0 approval names.", diagnostic.Message);
     }
 
-    [Test]
     private static async Task Each_important_function_is_refused_on_its_own(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -76,7 +105,6 @@ internal static class ImportanceTests
         Check.SameItems(["withdraw", "deposit"], [.. diagnostics.Select(Underlined)], "both names");
     }
 
-    [Test]
     private static async Task An_important_name_with_no_function_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -85,7 +113,6 @@ internal static class ImportanceTests
         Check.Contains("feedback-bank.baseline.json lists transfer as important, but this file has no function transfer.", diagnostic.Message);
     }
 
-    [Test]
     private static async Task A_re_review_flag_alone_does_not_refuse_the_file(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -93,6 +120,27 @@ internal static class ImportanceTests
     }
 
     [Test(Smoke = true)]
+    private static async Task Runtime_stops_are_matched_to_promises(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("broken promise", A_stop_line_of_a_broken_promise_names_the_promise_to_flag),
+            ("unrelated stop", Other_stops_flag_nothing),
+            ("last stop line", The_last_stop_line_is_found_among_other_output),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task A_stop_line_of_a_broken_promise_names_the_promise_to_flag(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -102,7 +150,6 @@ internal static class ImportanceTests
         Check.Equal(new ReReviewFlag("deposit", "requires amount > 0", Requires), Importance.FlagFor(Requires, baseline), "a broken requires flags the promise of the function called");
     }
 
-    [Test]
     private static async Task Other_stops_flag_nothing(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -122,7 +169,6 @@ internal static class ImportanceTests
         }
     }
 
-    [Test]
     private static async Task The_last_stop_line_is_found_among_other_output(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -140,88 +186,42 @@ internal static class ImportanceTests
         Check.Equal(0, DiagnosticCodes.Check(DiagnosticCodes.All).Count, "the code list stays valid");
         Check.Contains("two different names", DiagnosticCodes.ImportantNeedsTwoApprovals.Explanation);
     }
+
     [Test]
-    private static async Task One_name(CancellationToken cancellationToken)
+    private static async Task Approval_counts_use_distinct_trimmed_names(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Check.Equal(1, LockBank("\"important\": [\"withdraw\"], \"approvals\": {\"withdraw\": [\"Asha\"]}").Count, "approval count");
+        (string Label, string BaselineFields, int Refusals)[] rows =
+        [
+            ("one name", "\"important\": [\"withdraw\"], \"approvals\": {\"withdraw\": [\"Asha\"]}", 1),
+            ("two names", "\"important\": [\"withdraw\"], \"approvals\": {\"withdraw\": [\"Asha\",\"Ben\"]}", 0),
+            ("duplicate names", "\"important\": [\"withdraw\"], \"approvals\": {\"withdraw\": [\"Asha\",\"Asha\"]}", 1),
+            ("case-sensitive", "\"important\": [\"withdraw\"], \"approvals\": {\"withdraw\": [\"Asha\",\"asha\"]}", 0),
+            ("trimmed duplicates", "\"important\": [\"withdraw\"], \"approvals\": {\"withdraw\": [\" Asha \",\"Asha\"]}", 1),
+            ("three names", "\"important\": [\"withdraw\"], \"approvals\": {\"withdraw\": [\"Asha\",\"Ben\",\"Chen\"]}", 0),
+        ];
+        foreach (var (label, baselineFields, refusals) in rows)
+        {
+            Check.Equal(refusals, LockBank(baselineFields).Count, label + " approval count");
+        }
     }
 
     [Test]
-    private static async Task Two_names(CancellationToken cancellationToken)
+    private static async Task Approval_names_must_be_valid(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Check.Equal(0, LockBank("\"important\": [\"withdraw\"], \"approvals\": {\"withdraw\": [\"Asha\",\"Ben\"]}").Count, "approval count");
+        (string Label, string Name, bool Valid)[] rows =
+        [
+            ("empty", "", false),
+            ("blank", " ", false),
+            ("control character", "A\nB", false),
+            ("too long", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", false),
+            ("maximum length", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true),
+            ("trimmed", " Asha ", true),
+        ];
+        foreach (var (label, name, valid) in rows)
+        {
+            Check.Equal(valid, NamedApprovals.Valid(name), label + " name validation");
+        }
     }
-
-    [Test]
-    private static async Task Duplicate_names(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Check.Equal(1, LockBank("\"important\": [\"withdraw\"], \"approvals\": {\"withdraw\": [\"Asha\",\"Asha\"]}").Count, "approval count");
-    }
-
-    [Test]
-    private static async Task Case_matters(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Check.Equal(0, LockBank("\"important\": [\"withdraw\"], \"approvals\": {\"withdraw\": [\"Asha\",\"asha\"]}").Count, "approval count");
-    }
-
-    [Test]
-    private static async Task Trimmed_duplicates(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Check.Equal(1, LockBank("\"important\": [\"withdraw\"], \"approvals\": {\"withdraw\": [\" Asha \",\"Asha\"]}").Count, "approval count");
-    }
-
-    [Test]
-    private static async Task Three_names(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Check.Equal(0, LockBank("\"important\": [\"withdraw\"], \"approvals\": {\"withdraw\": [\"Asha\",\"Ben\",\"Chen\"]}").Count, "approval count");
-    }
-
-    [Test]
-    private static async Task Empty_name(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Check.Equal(false, NamedApprovals.Valid(""), "name validation");
-    }
-
-    [Test]
-    private static async Task Blank_name(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Check.Equal(false, NamedApprovals.Valid(" "), "name validation");
-    }
-
-    [Test]
-    private static async Task Control_name(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Check.Equal(false, NamedApprovals.Valid("A\nB"), "name validation");
-    }
-
-    [Test]
-    private static async Task Long_name(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Check.Equal(false, NamedApprovals.Valid("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), "name validation");
-    }
-
-    [Test]
-    private static async Task Maximum_name(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Check.Equal(true, NamedApprovals.Valid("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), "name validation");
-    }
-
-    [Test]
-    private static async Task Trimmed_name(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Check.Equal(true, NamedApprovals.Valid(" Asha "), "name validation");
-    }
-
 }

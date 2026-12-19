@@ -13,79 +13,107 @@ internal static class AbsentRunTests
     private const string Find = "fn find(name: Text) -> Int? {\n    if name == \"tea\" {\n        return Some(3)\n    }\n    return None\n}\n\n";
 
     [Test(Smoke = true)]
-    private static Task Absent_values_are_made_matched_passed_on_and_printed_the_same_both_ways(CancellationToken cancellationToken) =>
-        AbsentKit.SampleRunsAsync(
-            "absent-lookup",
-            "tea costs 250\ngift is free\nnothing\nSome(500) None None\nSome(Item(name: \"gift\", cents: None))\nNone true true true\n501\n",
-            cancellationToken);
-
-    [Test(Smoke = true)]
-    private static Task Failures_are_passed_on_with_a_question_mark_the_same_both_ways(CancellationToken cancellationToken) =>
-        AbsentKit.SampleRunsAsync(
-            "result-chain",
-            "hello ann and bo\na name is empty\na name is longer than 8\nErr(Empty) Ok() Err(\"log is full\")\nnot logged: log is full\ntrue true\n",
-            cancellationToken);
-
-    [Test(Smoke = true)]
-    private static Task A_dotnet_error_arrives_as_a_failure_value(CancellationToken cancellationToken) =>
-        AbsentKit.SampleRunsAsync(
-            "foreign-failure",
-            "Ok(5)\na .NET method failed in System.Math.Abs (System.OverflowException)\n"
-            + "could not read: a .NET method failed in System.IO.File.ReadAllText (System.IO.DirectoryNotFoundException)\nnot set\n",
-            cancellationToken);
-
-    [Test]
-    private static Task Unwrapping_an_absent_value_stops_the_program_at_the_unwrap(CancellationToken cancellationToken) =>
-        BehaviourKit.SameAsInterpreterAsync(
-            "f10unwrap",
-            Find + "fn main() {\n    print(\"{find(\"tea\").unwrap()}\")\n    let n = find(\"milk\").unwrap()\n    print(\"never {n}\")\n}\n",
-            "3\n",
-            ProgramStop.ExitCode,
-            "Agni stopped the program: unwrapped an absent value at f10unwrap.agni:10:26",
-            cancellationToken);
+    private static async Task Option_and_result_samples_run_the_same_both_ways(CancellationToken cancellationToken)
+    {
+        (string Label, string Output)[] rows =
+        [
+            (
+                "absent-lookup",
+                "tea costs 250\ngift is free\nnothing\nSome(500) None None\nSome(Item(name: \"gift\", cents: None))\nNone true true true\n501\n"),
+            (
+                "result-chain",
+                "hello ann and bo\na name is empty\na name is longer than 8\nErr(Empty) Ok() Err(\"log is full\")\nnot logged: log is full\ntrue true\n"),
+            (
+                "foreign-failure",
+                "Ok(5)\na .NET method failed in System.Math.Abs (System.OverflowException)\n"
+                + "could not read: a .NET method failed in System.IO.File.ReadAllText (System.IO.DirectoryNotFoundException)\nnot set\n"),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await AbsentKit.SampleRunsAsync(row.Label, row.Output, cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
+    }
 
     [Test]
-    private static Task Unwrapping_a_failure_stops_the_program_and_prints_the_failure(CancellationToken cancellationToken) =>
-        BehaviourKit.SameAsInterpreterAsync(
-            "f10unwrapfail",
-            "fn parse(text: Text) -> Result<Int, Text> {\n    if text == \"1\" {\n        return Ok(1)\n    }\n    return Err(\"not a number: {text}\")\n}\n\n"
-            + "fn main() {\n    print(\"{parse(\"1\").unwrap()}\")\n    let n = parse(\"x\").unwrap()\n    print(\"never {n}\")\n}\n",
-            "1\n",
-            ProgramStop.ExitCode,
-            "Agni stopped the program: unwrapped a failure: not a number: x at f10unwrapfail.agni:10:24",
-            cancellationToken);
+    private static async Task Unwrapping_absence_or_failure_stops_at_the_unwrap(CancellationToken cancellationToken)
+    {
+        (string Label, string Source, string Output, int ExitCode, string Stop)[] rows =
+        [
+            (
+                "f10unwrap",
+                Find + "fn main() {\n    print(\"{find(\"tea\").unwrap()}\")\n    let n = find(\"milk\").unwrap()\n    print(\"never {n}\")\n}\n",
+                "3\n",
+                ProgramStop.ExitCode,
+                "Agni stopped the program: unwrapped an absent value at f10unwrap.agni:10:26"),
+            (
+                "f10unwrapfail",
+                "fn parse(text: Text) -> Result<Int, Text> {\n    if text == \"1\" {\n        return Ok(1)\n    }\n    return Err(\"not a number: {text}\")\n}\n\n"
+                + "fn main() {\n    print(\"{parse(\"1\").unwrap()}\")\n    let n = parse(\"x\").unwrap()\n    print(\"never {n}\")\n}\n",
+                "1\n",
+                ProgramStop.ExitCode,
+                "Agni stopped the program: unwrapped a failure: not a number: x at f10unwrapfail.agni:10:24"),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await BehaviourKit.SameAsInterpreterAsync(row.Label, row.Source, row.Output, row.ExitCode, row.Stop, cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
+    }
 
     [Test]
-    private static Task Absent_values_pass_through_arguments_fields_and_branches(CancellationToken cancellationToken) =>
-        AbsentKit.RunsAsync(
-            "hints",
-            "record Slot {\n    label: Text\n    taken: Int?\n}\n\n"
-            + "fn pick(wanted: Bool) -> Int? {\n    return if wanted { Some(1) } else { None }\n}\n\n"
-            + "fn show(slot: Slot) -> Text {\n    return match slot.taken {\n        Some(n) => \"{slot.label} by {n}\"\n        None => \"{slot.label} free\"\n    }\n}\n\n"
-            + "fn main() {\n    var slot = Slot(label: \"a\", taken: None)\n    print(show(slot))\n    slot.taken = Some(7)\n    print(show(slot))\n"
-            + "    slot.taken = pick(false)\n    print(\"{slot} {pick(true)}\")\n    print(show(Slot(label: \"b\", taken: pick(true))))\n}\n",
-            "a free\na by 7\nSlot(label: \"a\", taken: None) Some(1)\nb by 1\n",
-            cancellationToken);
-
-    [Test]
-    private static Task A_value_function_can_give_back_a_match_on_a_result(CancellationToken cancellationToken) =>
-        AbsentKit.RunsAsync(
-            "lastline",
-            "fn half(n: Int) -> Result<Int, Text> {\n    if n % 2 == 1 {\n        return Err(\"{n} is odd\")\n    }\n    return Ok(n / 2)\n}\n\n"
-            + "fn quarter(n: Int) -> Result<Int, Text> {\n    let h = half(n)?\n    return half(h)\n}\n\n"
-            + "fn say(n: Int) -> Text {\n    return match quarter(n) {\n        Ok(q) => \"{q}\"\n        Err(why) => why\n    }\n}\n\n"
-            + "fn main() {\n    print(\"{say(8)} {say(6)} {say(5)}\")\n}\n",
-            "2 3 is odd 5 is odd\n",
-            cancellationToken);
-
-    [Test]
-    private static Task An_absent_value_passes_out_of_a_function_that_may_give_nothing(CancellationToken cancellationToken) =>
-        AbsentKit.RunsAsync(
-            "passabsent",
-            Find + "fn twice(name: Text) -> Int? {\n    let n = find(name)?\n    return Some(n * 2)\n}\n\n"
-            + "fn main() {\n    print(\"{twice(\"tea\")} {twice(\"milk\")}\")\n}\n",
-            "Some(6) None\n",
-            cancellationToken);
+    private static async Task Option_and_result_values_flow_through_functions_and_data(CancellationToken cancellationToken)
+    {
+        (string Label, string Source, string Output)[] rows =
+        [
+            (
+                "hints",
+                "record Slot {\n    label: Text\n    taken: Int?\n}\n\n"
+                + "fn pick(wanted: Bool) -> Int? {\n    return if wanted { Some(1) } else { None }\n}\n\n"
+                + "fn show(slot: Slot) -> Text {\n    return match slot.taken {\n        Some(n) => \"{slot.label} by {n}\"\n        None => \"{slot.label} free\"\n    }\n}\n\n"
+                + "fn main() {\n    var slot = Slot(label: \"a\", taken: None)\n    print(show(slot))\n    slot.taken = Some(7)\n    print(show(slot))\n"
+                + "    slot.taken = pick(false)\n    print(\"{slot} {pick(true)}\")\n    print(show(Slot(label: \"b\", taken: pick(true))))\n}\n",
+                "a free\na by 7\nSlot(label: \"a\", taken: None) Some(1)\nb by 1\n"),
+            (
+                "lastline",
+                "fn half(n: Int) -> Result<Int, Text> {\n    if n % 2 == 1 {\n        return Err(\"{n} is odd\")\n    }\n    return Ok(n / 2)\n}\n\n"
+                + "fn quarter(n: Int) -> Result<Int, Text> {\n    let h = half(n)?\n    return half(h)\n}\n\n"
+                + "fn say(n: Int) -> Text {\n    return match quarter(n) {\n        Ok(q) => \"{q}\"\n        Err(why) => why\n    }\n}\n\n"
+                + "fn main() {\n    print(\"{say(8)} {say(6)} {say(5)}\")\n}\n",
+                "2 3 is odd 5 is odd\n"),
+            (
+                "passabsent",
+                Find + "fn twice(name: Text) -> Int? {\n    let n = find(name)?\n    return Some(n * 2)\n}\n\n"
+                + "fn main() {\n    print(\"{twice(\"tea\")} {twice(\"milk\")}\")\n}\n",
+                "Some(6) None\n"),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await AbsentKit.RunsAsync(row.Label, row.Source, row.Output, cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
+    }
 
     [Test]
     private static async Task A_failure_from_a_method_that_gives_nothing_is_a_value(CancellationToken cancellationToken)

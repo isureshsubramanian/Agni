@@ -89,6 +89,21 @@ internal static class OwnerDecision328Tests
             ?? throw new CheckFailedException("the program has no method " + name);
 
     [Test]
+    private static async Task Function_value_entry_checks_follow_dotnet_boundaries(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("value passed to .NET", Function_values_that_reach_dotnet_check_their_arguments),
+            ("Agni-only value", A_function_value_that_never_leaves_for_dotnet_skips_the_entry_checks),
+            ("interpreter and compiled output", The_program_still_runs_the_same_both_ways),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static Task Function_values_that_reach_dotnet_check_their_arguments(CancellationToken cancellationToken) =>
         WithProgramAsync(
             program =>
@@ -133,7 +148,6 @@ internal static class OwnerDecision328Tests
             },
             cancellationToken);
 
-    [Test]
     private static Task A_function_value_that_never_leaves_for_dotnet_skips_the_entry_checks(CancellationToken cancellationToken) =>
         WithProgramAsync(
             program =>
@@ -146,7 +160,6 @@ internal static class OwnerDecision328Tests
             },
             cancellationToken);
 
-    [Test]
     private static Task The_program_still_runs_the_same_both_ways(CancellationToken cancellationToken) =>
         BehaviourKit.SameAsInterpreterAsync(Name, Source, "8 3\n", 0, null, cancellationToken);
 }

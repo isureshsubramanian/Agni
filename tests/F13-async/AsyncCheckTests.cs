@@ -18,6 +18,20 @@ internal static class AsyncCheckTests
     }
 
     [Test(Smoke = true)]
+    private static async Task Missing_await_diagnostics_offer_contextual_fixes(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("async caller", Forgetting_await_is_rejected_with_a_machine_safe_fix),
+            ("plain caller", Forgetting_await_in_a_function_that_is_not_async_names_both_changes),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static async Task Forgetting_await_is_rejected_with_a_machine_safe_fix(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -29,7 +43,6 @@ internal static class AsyncCheckTests
         Accepted(CheckText(ApplySafeFixes(file)));
     }
 
-    [Test]
     private static async Task Forgetting_await_in_a_function_that_is_not_async_names_both_changes(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -142,6 +155,21 @@ internal static class AsyncCheckTests
     }
 
     [Test(Smoke = true)]
+    private static async Task Async_dotnet_binding_diagnostics_match_the_signature_and_call(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("missing async", A_binding_without_async_to_a_dotnet_method_that_finishes_later_is_rejected),
+            ("unnecessary async", An_async_binding_to_a_dotnet_method_that_answers_at_once_is_rejected),
+            ("missing await", Calling_an_async_binding_without_await_is_rejected),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static async Task A_binding_without_async_to_a_dotnet_method_that_finishes_later_is_rejected(CancellationToken cancellationToken)
     {
         Diagnostic error = await BindingKit.RejectedWithAsync(
@@ -152,7 +180,6 @@ internal static class AsyncCheckTests
         Check.Equal("async ", error.Fixes.Single().Edits.Single().Replacement);
     }
 
-    [Test]
     private static async Task An_async_binding_to_a_dotnet_method_that_answers_at_once_is_rejected(CancellationToken cancellationToken)
     {
         Diagnostic error = await BindingKit.RejectedWithAsync(
@@ -163,7 +190,6 @@ internal static class AsyncCheckTests
         Check.Contains("without 'async'", error.Message);
     }
 
-    [Test]
     private static async Task Calling_an_async_binding_without_await_is_rejected(CancellationToken cancellationToken)
     {
         Diagnostic error = await BindingKit.RejectedWithAsync(

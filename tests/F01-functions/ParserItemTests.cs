@@ -7,8 +7,7 @@ namespace Agni.Tests.Functions;
 
 internal static class ParserItemTests
 {
-    [Test]
-    private static Task Top_level_items_and_diagnostics(CancellationToken cancellationToken)
+    internal static Task Top_level_items_and_diagnostics(CancellationToken cancellationToken)
     {
         (string Label, string Source, Action<SyntaxTree> Verify)[] parsedSources =
         [

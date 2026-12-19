@@ -7,8 +7,7 @@ namespace Agni.Tests.Functions;
 
 internal static class RulesParserTests
 {
-    [Test]
-    private static Task Trailing_commas_and_declaration_line_boundaries(CancellationToken cancellationToken)
+    internal static Task Trailing_commas_and_declaration_line_boundaries(CancellationToken cancellationToken)
     {
         (string Label, Action Verify)[] scenarios =
         [

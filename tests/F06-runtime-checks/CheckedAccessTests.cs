@@ -7,50 +7,53 @@ internal static class CheckedAccessTests
 {
     private static readonly SourceLocation Here = new("lists.agni", 3, 5);
 
-    private static void Expect(Action action, string expectedMessage)
+    private static void Expect(Action action, string expectedMessage, string label = "absent value")
     {
         (string message, int code) = StopCapture.Stopped(action);
-        Check.Equal(expectedMessage + "\n", message, "stop message");
-        Check.Equal(ProgramStop.ExitCode, code, "exit code");
+        Check.Equal(expectedMessage + "\n", message, label + ": stop message");
+        Check.Equal(ProgramStop.ExitCode, code, label + ": exit code");
     }
 
-    [Test]
-    private static Task Valid_indexes_are_returned(CancellationToken cancellationToken)
+    [Test(Smoke = true)]
+    private static Task List_index_checks_return_valid_positions_and_stop_otherwise(CancellationToken cancellationToken)
     {
-        StopCapture.NotStopped(static () =>
+        (string Label, long Index, int Length, int Expected)[] valid =
+        [
+            ("first", 0, 3, 0),
+            ("last", 2, 3, 2),
+            ("huge list", int.MaxValue - 1, int.MaxValue, int.MaxValue - 1),
+        ];
+        foreach (var row in valid)
         {
-            Check.Equal(0, CheckedAccess.Index(0, 3, Here), "first");
-            Check.Equal(2, CheckedAccess.Index(2, 3, Here), "last");
-            Check.Equal(int.MaxValue - 1, CheckedAccess.Index(int.MaxValue - 1, int.MaxValue, Here), "huge list");
-        });
+            StopCapture.NotStopped(() => Check.Equal(row.Expected, CheckedAccess.Index(row.Index, row.Length, Here), row.Label));
+        }
+
+        (string Label, long Index, int Length, string Message)[] invalid =
+        [
+            ("past the end", 10, 3, "Agni stopped the program: list index out of range in a list of 3 items with index 10 at lists.agni:3:5"),
+            ("at the end", 3, 3, "Agni stopped the program: list index out of range in a list of 3 items with index 3 at lists.agni:3:5"),
+            ("negative", -1, 3, "Agni stopped the program: list index out of range in a list of 3 items with index -1 at lists.agni:3:5"),
+            ("empty list", 0, 0, "Agni stopped the program: list index out of range in a list of 0 items with index 0 at lists.agni:3:5"),
+            ("smallest integer", long.MinValue, 3, "Agni stopped the program: list index out of range in a list of 3 items with index -9223372036854775808 at lists.agni:3:5"),
+            ("large index", 4_294_967_296, 3, "Agni stopped the program: list index out of range in a list of 3 items with index 4294967296 at lists.agni:3:5"),
+        ];
+        foreach (var row in invalid)
+        {
+            Expect(() => CheckedAccess.Index(row.Index, row.Length, Here), row.Message, row.Label);
+        }
+
         return Task.CompletedTask;
     }
 
     [Test(Smoke = true)]
-    private static Task Index_past_the_end_stops_with_the_documented_message(CancellationToken cancellationToken)
-    {
-        Expect(static () => CheckedAccess.Index(10, 3, Here),
-            "Agni stopped the program: list index out of range in a list of 3 items with index 10 at lists.agni:3:5");
-        Expect(static () => CheckedAccess.Index(3, 3, Here),
-            "Agni stopped the program: list index out of range in a list of 3 items with index 3 at lists.agni:3:5");
-        return Task.CompletedTask;
-    }
+    private static Task Unwrapping_returns_present_values_and_stops_for_absence(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("present", Present_values_unwrap),
+                ("absent", Absent_values_stop_with_the_documented_message),
+            ],
+            cancellationToken);
 
-    [Test]
-    private static Task Negative_and_huge_indexes_and_empty_lists_stop(CancellationToken cancellationToken)
-    {
-        Expect(static () => CheckedAccess.Index(-1, 3, Here),
-            "Agni stopped the program: list index out of range in a list of 3 items with index -1 at lists.agni:3:5");
-        Expect(static () => CheckedAccess.Index(0, 0, Here),
-            "Agni stopped the program: list index out of range in a list of 0 items with index 0 at lists.agni:3:5");
-        Expect(static () => CheckedAccess.Index(long.MinValue, 3, Here),
-            "Agni stopped the program: list index out of range in a list of 3 items with index -9223372036854775808 at lists.agni:3:5");
-        Expect(static () => CheckedAccess.Index(4_294_967_296, 3, Here),
-            "Agni stopped the program: list index out of range in a list of 3 items with index 4294967296 at lists.agni:3:5");
-        return Task.CompletedTask;
-    }
-
-    [Test]
     private static Task Present_values_unwrap(CancellationToken cancellationToken)
     {
         StopCapture.NotStopped(static () =>
@@ -62,7 +65,6 @@ internal static class CheckedAccessTests
         return Task.CompletedTask;
     }
 
-    [Test(Smoke = true)]
     private static Task Absent_values_stop_with_the_documented_message(CancellationToken cancellationToken)
     {
         const string Expected = "Agni stopped the program: unwrapped an absent value at lists.agni:3:5";

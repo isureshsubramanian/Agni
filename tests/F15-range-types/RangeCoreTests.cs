@@ -10,6 +10,21 @@ internal static class RangeCoreTests
     private const string Uses = "fn cost(q: Quantity) -> Int {\n    return q * 2\n}\n\nfn twice(q: Quantity) -> Int {\n    return cost(q) + cost(q)\n}\n\n";
 
     [Test(Smoke = true)]
+    private static async Task Range_rules_and_conversions_lower_to_the_expected_checks(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("elided check", A_value_already_of_the_type_is_never_checked_again),
+            ("rule helper", The_rule_becomes_one_helper_function_and_the_type_is_listed_for_the_prover),
+            ("result choice", The_checked_conversion_is_a_choice_between_ok_and_err),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static async Task A_value_already_of_the_type_is_never_checked_again(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -21,7 +36,6 @@ internal static class RangeCoreTests
         Check.Contains("check rangerule (call Quantity$rule n)", main);
     }
 
-    [Test]
     private static async Task The_rule_becomes_one_helper_function_and_the_type_is_listed_for_the_prover(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -41,7 +55,6 @@ internal static class RangeCoreTests
         Check.Equal("Quantity", program.FindFunction("one")!.ReturnRange, "a function remembers that it gives back a Quantity");
     }
 
-    [Test]
     private static async Task The_checked_conversion_is_a_choice_between_ok_and_err(CancellationToken cancellationToken)
     {
         await Task.Yield();

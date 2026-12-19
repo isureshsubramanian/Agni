@@ -1,6 +1,7 @@
 using Agni.Diagnostics;
 using Agni.Syntax;
 using Agni.TestRunner;
+using Agni.Tests.Functions;
 using static Agni.Tests.Tooling.FormatterKit;
 
 namespace Agni.Tests.Tooling;
@@ -10,6 +11,16 @@ internal static class FormatterFileTests
     private static readonly string Slashes = new('/', 2);
 
     [Test]
+    private static Task Formatting_source_and_syntax_trees(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Broken text", Broken_code_comes_back_unchanged_with_a_reason),
+                ("Tree and source parity", Format_of_a_tree_gives_the_same_text_as_format_of_the_source),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Broken_code_comes_back_unchanged_with_a_reason(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -21,7 +32,6 @@ internal static class FormatterFileTests
         Check.Equal(broken, Formatter.Format(Parser.Parse(new SourceFile("a.agni", broken))), "Format on a tree");
     }
 
-    [Test]
     private static async Task Format_of_a_tree_gives_the_same_text_as_format_of_the_source(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -42,6 +52,16 @@ internal static class FormatterFileTests
     }
 
     [Test]
+    private static Task Formatting_comments(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Comments in code", Comments_keep_their_place),
+                ("Only comments", A_file_of_only_comments_is_kept),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Comments_keep_their_place(CancellationToken cancellationToken)
     {
         string input = await ReadSampleAsync("comments", cancellationToken).ConfigureAwait(false);
@@ -58,7 +78,6 @@ internal static class FormatterFileTests
         Check.True(output.StartsWith($"{Slashes} first line, indented\n{Slashes} second line\n\nuse package", StringComparison.Ordinal), "file header comments");
     }
 
-    [Test]
     private static async Task A_file_of_only_comments_is_kept(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -67,6 +86,16 @@ internal static class FormatterFileTests
     }
 
     [Test]
+    private static Task Formatting_is_stable(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Sample idempotence", Formatting_twice_changes_nothing_on_every_sample),
+                ("Mixed line ending idempotence", FormatAndFilterTests.Formatting_is_idempotent),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Formatting_twice_changes_nothing_on_every_sample(CancellationToken cancellationToken)
     {
         int formatted = 0;
@@ -89,21 +118,7 @@ internal static class FormatterFileTests
     }
 
     [Test]
-    private static async Task Formatting_keeps_every_token_in_order(CancellationToken cancellationToken)
-    {
-        foreach ((string name, string text) in (await ParserSamplesAsync(cancellationToken).ConfigureAwait(false))
-            .Concat(await MessySamplesAsync(cancellationToken).ConfigureAwait(false)))
-        {
-            FormatResult result = Formatter.FormatText(text);
-            if (result.IsFormatted)
-            {
-                Check.SameItems(Tokens(text), Tokens(result.Text), name + ": same tokens");
-            }
-        }
-    }
-
-    [Test]
-    private static async Task Formatted_samples_parse_to_the_same_tree_shape(CancellationToken cancellationToken)
+    private static async Task Formatting_preserves_sample_structure(CancellationToken cancellationToken)
     {
         foreach ((string name, string text) in (await ParserSamplesAsync(cancellationToken).ConfigureAwait(false))
             .Concat(await MessySamplesAsync(cancellationToken).ConfigureAwait(false)))
@@ -114,6 +129,7 @@ internal static class FormatterFileTests
                 continue;
             }
 
+            Check.SameItems(Tokens(text), Tokens(result.Text), name + ": same tokens");
             SyntaxTree before = Parser.Parse(new SourceFile("a.agni", text));
             SyntaxTree after = Parser.Parse(new SourceFile("b.agni", result.Text));
             Check.True(OnlyNotYetSupported(after), name + ": no new errors");

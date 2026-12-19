@@ -15,21 +15,21 @@ internal static class Review3FoundTests
     private const string OneLineMessage =
         "Agni stopped the program: assert failed in total > 0 and total < 5 at core.agni:3:5";
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Interpreted_assert_over_two_lines_gives_a_one_line_stop_message(CancellationToken cancellationToken)
     {
         CoreKit.Run run = await CoreKit.RunAsync(TwoLineAssert, cancellationToken).ConfigureAwait(false);
         CoreKit.StoppedWith(run, OneLineMessage);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Interpreted_assert_with_a_comment_inside_leaves_the_comment_out_of_the_stop_message(CancellationToken cancellationToken)
     {
         CoreKit.Run run = await CoreKit.RunAsync(AssertWithComment, cancellationToken).ConfigureAwait(false);
         CoreKit.StoppedWith(run, OneLineMessage);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Compiled_assert_over_two_lines_gives_a_one_line_stop_message(CancellationToken cancellationToken)
     {
         using CodeGenKit kit = CodeGenKit.Open("review3-assert-lines");
@@ -38,7 +38,7 @@ internal static class Review3FoundTests
         Check.Equal(OneLineMessage + "\n", run.Error, "standard error");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Compiled_program_writes_the_same_bytes_on_every_system(CancellationToken cancellationToken)
     {
         using CodeGenKit kit = CodeGenKit.Open("review3-bytes");

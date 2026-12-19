@@ -14,6 +14,15 @@ internal static class RuntimeConfigAndPackTests
         ProcessRun.DotnetRoot() ?? throw new CheckFailedException("could not work out the dotnet folder of this machine");
 
     [Test(Smoke = true)]
+    private static Task Runtimeconfig_text_matches_profiles_and_runs_a_program(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("exact default JSON", Runtimeconfig_text_is_exact),
+                ("synthetic profile JSON", Runtimeconfig_text_is_valid_json_with_the_profile_values),
+                ("emitted program", Program_runs_with_the_profile_runtimeconfig),
+            ],
+            cancellationToken);
+
     private static Task Runtimeconfig_text_is_exact(CancellationToken cancellationToken)
     {
         const string Expected = "{\n"
@@ -32,7 +41,6 @@ internal static class RuntimeConfigAndPackTests
         return Task.CompletedTask;
     }
 
-    [Test]
     private static Task Runtimeconfig_text_is_valid_json_with_the_profile_values(CancellationToken cancellationToken)
     {
         using JsonDocument document = JsonDocument.Parse(RuntimeConfigWriter.Write(new TargetProfile("net12.0", 12, [])));
@@ -43,6 +51,16 @@ internal static class RuntimeConfigAndPackTests
     }
 
     [Test(Smoke = true)]
+    private static Task Reference_pack_lookup_checks_installations_and_input(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("installed pack", Reference_pack_is_found_on_this_machine),
+                ("missing pack", Missing_reference_pack_gives_a_plain_message),
+                ("empty root", Empty_dotnet_folder_text_gives_a_plain_message),
+                ("version selection", Newest_installed_version_of_the_major_is_chosen),
+            ],
+            cancellationToken);
+
     private static async Task Reference_pack_is_found_on_this_machine(CancellationToken cancellationToken)
     {
         string root = DotnetRoot();
@@ -53,7 +71,6 @@ internal static class RuntimeConfigAndPackTests
         Check.True(pack.Value.EndsWith(Path.Combine("ref", "net11.0"), StringComparison.Ordinal), "folder ends in ref/net11.0: " + pack.Value);
     }
 
-    [Test(Smoke = true)]
     private static async Task Missing_reference_pack_gives_a_plain_message(CancellationToken cancellationToken)
     {
         string folder = Repo.NewTempFolder("f08-nopack");
@@ -73,14 +90,12 @@ internal static class RuntimeConfigAndPackTests
         }
     }
 
-    [Test]
     private static async Task Empty_dotnet_folder_text_gives_a_plain_message(CancellationToken cancellationToken)
     {
         Outcome<string> pack = await ReferencePack.LocateAsync(TargetProfiles.Default, " ", cancellationToken).ConfigureAwait(false);
         Check.Equal("No .NET folder was given, so the net11.0 reference libraries cannot be found.", pack.Problems.Single(), "message");
     }
 
-    [Test]
     private static async Task Newest_installed_version_of_the_major_is_chosen(CancellationToken cancellationToken)
     {
         string root = Repo.NewTempFolder("f08-packs");
@@ -120,7 +135,6 @@ internal static class RuntimeConfigAndPackTests
         }
     }
 
-    [Test(Smoke = true)]
     private static async Task Program_runs_with_the_profile_runtimeconfig(CancellationToken cancellationToken)
     {
         string folder = Repo.NewTempFolder("f08-run");

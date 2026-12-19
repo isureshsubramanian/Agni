@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Agni.TestRunner;
+using Agni.Tests.Functions;
 
 namespace Agni.Tests.Tooling;
 
@@ -7,8 +8,7 @@ internal static class Owner184LibraryTests
 {
     private const string Library = "fn double(n: Int) -> Int {\n    return n * 2\n}\n";
 
-    [Test(Smoke = true)]
-    private static async Task Check_reports_library_status_and_diagnostics(CancellationToken cancellationToken)
+    internal static async Task Check_reports_library_status_and_diagnostics(CancellationToken cancellationToken)
     {
         (string Label, string Folder, string Source, string[] Args, int ExitCode, Action<ProcessResult> CheckReport)[] rows =
         [
@@ -48,6 +48,19 @@ internal static class Owner184LibraryTests
     }
 
     [Test(Smoke = true)]
+    private static Task Running_and_building_libraries(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Run and build refusals", Run_and_build_refuse_libraries),
+                ("JSON failure status", D183_run_and_build_json_say_not_built_and_errors),
+                ("Library with errors", D183_a_library_with_errors_reports_the_errors_not_the_missing_main),
+                ("Library refusal explanation", Owner198BuildLibraryTests.Run_and_build_explain_why_a_library_is_not_a_program),
+                ("Same explanation in JSON", Owner198BuildLibraryTests.D197_build_json_carries_the_same_sentence),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Run_and_build_refuse_libraries(CancellationToken cancellationToken)
     {
         (string Label, string Command, string Error, bool CheckFiles)[] rows =
@@ -78,7 +91,6 @@ internal static class Owner184LibraryTests
         }
     }
 
-    [Test]
     private static async Task D183_run_and_build_json_say_not_built_and_errors(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("library-json");
@@ -94,7 +106,6 @@ internal static class Owner184LibraryTests
         Check.Equal("errors", buildDoc.RootElement.GetProperty("status").GetString(), "build status");
     }
 
-    [Test]
     private static async Task D183_a_library_with_errors_reports_the_errors_not_the_missing_main(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("library-run-error");
@@ -104,8 +115,7 @@ internal static class Owner184LibraryTests
         Check.DoesNotContain("no main", result.Error);
     }
 
-    [Test]
-    private static async Task D183_two_mains_and_a_wrong_main_stay_errors_in_check(CancellationToken cancellationToken)
+    internal static async Task D183_two_mains_and_a_wrong_main_stay_errors_in_check(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("main-shape");
         await kit.WriteAsync("two.agni", "fn main() {\n}\n\nfn main() {\n}\n", cancellationToken).ConfigureAwait(false);

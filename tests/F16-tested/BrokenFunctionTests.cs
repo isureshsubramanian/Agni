@@ -8,37 +8,72 @@ namespace Agni.Tests.Tested;
 internal static class BrokenFunctionTests
 {
     [Test(Smoke = true)]
-    private static async Task An_off_by_one_is_caught_and_its_input_shown(CancellationToken cancellationToken)
+    private static async Task Generated_tests_find_numeric_faults(CancellationToken cancellationToken)
     {
-        GeneratedReport report = await RunAsync(
-            "fn last_index(count: Int) -> Int\n    requires count >= 1 and count <= 1000\n    ensures result >= 0 and result < count\n{\n    return count\n}\n",
-            cancellationToken).ConfigureAwait(false);
-        GeneratedFunctionReport broken = Caught(report, "last_index", "last_index broke its promise ensures result >= 0 and result < count at gen.agni:5:5");
-        Check.Equal("count", broken.FailingInput.Single().Name, "the input is named by its parameter");
-        Check.Equal("last_index(" + broken.FailingInput.Single().Text + ")", broken.Call, "the call that fails");
+        (string Name, string Source, string Message, Action<GeneratedFunctionReport> CheckInput)[] cases =
+        [
+            ("last_index",
+                "fn last_index(count: Int) -> Int\n    requires count >= 1 and count <= 1000\n    ensures result >= 0 and result < count\n{\n    return count\n}\n",
+                "last_index broke its promise ensures result >= 0 and result < count at gen.agni:5:5",
+                static broken =>
+                {
+                    Check.Equal("count", broken.FailingInput.Single().Name, "the input is named by its parameter");
+                    Check.Equal("last_index(" + broken.FailingInput.Single().Text + ")", broken.Call, "the call that fails");
+                }),
+            ("magnitude",
+                "fn magnitude(x: Int) -> Int\n    requires x > -1000000 and x < 1000000\n    ensures result >= 0\n{\n    if x < 0 {\n        return x\n    }\n    return x\n}\n",
+                "magnitude broke its promise ensures result >= 0",
+                static broken =>
+                {
+                    Check.True(broken.FailingInput.Single().Text.StartsWith('-'), "the failing input is negative: " + broken.FailingInput.Single().Text);
+                }),
+            ("next",
+                "fn next(x: Int) -> Int\n    requires x >= 0\n    ensures result > x\n{\n    return x + 1\n}\n",
+                "whole-number overflow in 9223372036854775807 + 1",
+                static broken =>
+                {
+                    Check.Equal("9223372036854775807", broken.FailingInput.Single().Text, "the edge value");
+                }),
+            ("twice",
+                "fn twice(x: Int) -> Int\n    ensures result == x * 2\n{\n    return x + x\n}\n",
+                "whole-number overflow",
+                static broken =>
+                {
+                    Check.Equal(1, broken.FailingInput.Count, "one input");
+                }),
+        ];
+
+        foreach (var row in cases)
+        {
+            try
+            {
+                GeneratedReport report = await RunAsync(row.Source, cancellationToken).ConfigureAwait(false);
+                row.CheckInput(Caught(report, row.Name, row.Message));
+            }
+            catch (Exception error) when (error is CheckFailedException or InvalidOperationException)
+            {
+                throw new CheckFailedException(row.Name + ": " + error.Message, error);
+            }
+        }
     }
 
     [Test]
-    private static async Task A_wrong_sign_is_caught(CancellationToken cancellationToken)
+    private static async Task Generated_tests_find_faults_in_structured_values(CancellationToken cancellationToken)
     {
-        GeneratedReport report = await RunAsync(
-            "fn magnitude(x: Int) -> Int\n    requires x > -1000000 and x < 1000000\n    ensures result >= 0\n{\n    if x < 0 {\n        return x\n    }\n    return x\n}\n",
-            cancellationToken).ConfigureAwait(false);
-        GeneratedFunctionReport broken = Caught(report, "magnitude", "magnitude broke its promise ensures result >= 0");
-        Check.True(broken.FailingInput.Single().Text.StartsWith('-'), "the failing input is negative: " + broken.FailingInput.Single().Text);
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("record", A_wrong_branch_on_a_record_is_caught),
+            ("choice", A_wrong_branch_on_a_choice_is_caught),
+            ("list and map", A_wrong_count_on_lists_and_maps_is_caught),
+            ("optional", An_absent_value_handled_wrongly_is_caught),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
     }
 
-    [Test]
-    private static async Task An_overflow_at_the_largest_whole_number_is_caught(CancellationToken cancellationToken)
-    {
-        GeneratedReport report = await RunAsync(
-            "fn next(x: Int) -> Int\n    requires x >= 0\n    ensures result > x\n{\n    return x + 1\n}\n",
-            cancellationToken).ConfigureAwait(false);
-        GeneratedFunctionReport broken = Caught(report, "next", "whole-number overflow in 9223372036854775807 + 1");
-        Check.Equal("9223372036854775807", broken.FailingInput.Single().Text, "the edge value");
-    }
-
-    [Test]
     private static async Task A_wrong_branch_on_a_record_is_caught(CancellationToken cancellationToken)
     {
         const string source =
@@ -50,7 +85,6 @@ internal static class BrokenFunctionTests
         Check.True(broken.FailingInput.Single().Text.StartsWith("Item(price: ", StringComparison.Ordinal), "a record input is written as Agni code: " + broken.FailingInput.Single().Text);
     }
 
-    [Test]
     private static async Task A_wrong_branch_on_a_choice_is_caught(CancellationToken cancellationToken)
     {
         const string source =
@@ -63,7 +97,6 @@ internal static class BrokenFunctionTests
         Check.True(report.Functions.All(static f => f.Name != "corners"), "a function without ensures gets no generated tests");
     }
 
-    [Test]
     private static async Task A_wrong_count_on_lists_and_maps_is_caught(CancellationToken cancellationToken)
     {
         const string source =
@@ -76,7 +109,6 @@ internal static class BrokenFunctionTests
         Check.True(map.FailingInput.Single().Text.Contains("\": ", StringComparison.Ordinal), "a map is written as Agni code: " + map.FailingInput.Single().Text);
     }
 
-    [Test]
     private static async Task An_absent_value_handled_wrongly_is_caught(CancellationToken cancellationToken)
     {
         const string source =
@@ -120,13 +152,4 @@ internal static class BrokenFunctionTests
         }
     }
 
-    [Test]
-    private static async Task A_promise_that_overflows_while_checked_is_reported(CancellationToken cancellationToken)
-    {
-        GeneratedReport report = await RunAsync(
-            "fn twice(x: Int) -> Int\n    ensures result == x * 2\n{\n    return x + x\n}\n",
-            cancellationToken).ConfigureAwait(false);
-        GeneratedFunctionReport broken = Caught(report, "twice", "whole-number overflow");
-        Check.Equal(1, broken.FailingInput.Count, "one input");
-    }
 }

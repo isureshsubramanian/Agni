@@ -2,7 +2,6 @@ using Agni.Diagnostics;
 using Agni.Semantics;
 using Agni.TestRunner;
 using static Agni.Tests.Functions.CheckerKit;
-using static Agni.Tests.Tooling.FormatterKit;
 
 namespace Agni.Tests.Records;
 
@@ -63,14 +62,5 @@ internal static class OwnerDecisionRecordTests
             + "fn main() {\n    let c = More(item: Item(number: 1, rest: More(item: Item(number: 2, rest: Empty))))\n    print(\"{count(c)}\")\n}\n";
         Accepted(CheckText(text));
         await RecordsKit.RunsAsync("d209choice", text, "2\n", cancellationToken).ConfigureAwait(false);
-    }
-
-    [Test]
-    private static async Task D213_record_fields_and_choice_cases_go_one_per_line_without_commas(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Same(
-            "record P {\n    x: Int\n    y: Int\n}\n\nchoice Color { Red, Green }\n\nchoice Shape {\n    Circle(radius: Float)\n    Square(side: Float)\n}\n",
-            "record P {\n    x: Int,\n    y: Int,\n}\n\nchoice Color { Red, Green }\n\nchoice Shape {\n    Circle(radius: Float),\n    Square(side: Float),\n}\n");
     }
 }

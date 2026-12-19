@@ -8,6 +8,28 @@ namespace Agni.Tests.ImportanceFeedback;
 internal static class FeedbackCliTests
 {
     [Test(Smoke = true)]
+    private static async Task Important_functions_require_a_valid_approval(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("check", Check_refuses_one_approval_on_an_important_function),
+            ("run and build", Run_and_build_refuse_an_important_function_before_anything_runs),
+            ("repeat approval", Approving_again_is_still_one_approval_and_keeps_the_important_list),
+            ("renamed function", A_renamed_important_function_is_refused),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task Check_refuses_one_approval_on_an_important_function(CancellationToken cancellationToken)
     {
         using CliKit kit = await ApprovedBankAsync("f43-check", cancellationToken).ConfigureAwait(false);
@@ -20,7 +42,6 @@ internal static class FeedbackCliTests
         Check.Contains("feedback-bank.agni: 1 error.", refused.Error);
     }
 
-    [Test]
     private static async Task Run_and_build_refuse_an_important_function_before_anything_runs(CancellationToken cancellationToken)
     {
         using CliKit kit = await ApprovedBankAsync("f43-run-important", cancellationToken).ConfigureAwait(false);
@@ -36,7 +57,6 @@ internal static class FeedbackCliTests
         Check.Equal(0, (await FlagsAsync(kit, cancellationToken).ConfigureAwait(false)).Length, "nothing ran, so nothing is flagged");
     }
 
-    [Test(Smoke = true)]
     private static async Task Approving_again_is_still_one_approval_and_keeps_the_important_list(CancellationToken cancellationToken)
     {
         using CliKit kit = await ApprovedBankAsync("f43-reapprove", cancellationToken).ConfigureAwait(false);
@@ -50,7 +70,6 @@ internal static class FeedbackCliTests
         Check.Contains("error AGNI3100", refused.Error);
     }
 
-    [Test]
     private static async Task A_renamed_important_function_is_refused(CancellationToken cancellationToken)
     {
         using CliKit kit = await ApprovedBankAsync("f43-renamed", cancellationToken).ConfigureAwait(false);
@@ -61,6 +80,27 @@ internal static class FeedbackCliTests
     }
 
     [Test(Smoke = true)]
+    private static async Task Runtime_promise_failures_set_flags(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("broken ensures", A_stopped_program_flags_the_broken_promise_for_re_review),
+            ("broken requires", A_broken_requires_flags_the_promise_of_the_function_called),
+            ("flag persists", The_flag_stays_through_more_runs_check_and_build),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task A_stopped_program_flags_the_broken_promise_for_re_review(CancellationToken cancellationToken)
     {
         using CliKit kit = await ApprovedBankAsync("f43-flag", cancellationToken).ConfigureAwait(false);
@@ -78,7 +118,6 @@ internal static class FeedbackCliTests
         Check.Equal(0, check.ExitCode, "the baseline with its flag is still a valid approval: " + check.Error);
     }
 
-    [Test]
     private static async Task A_broken_requires_flags_the_promise_of_the_function_called(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f43-requires");
@@ -95,7 +134,6 @@ internal static class FeedbackCliTests
         Check.Equal("requires amount > 0", flags[0].GetProperty("promise").GetString(), "promise");
     }
 
-    [Test]
     private static async Task The_flag_stays_through_more_runs_check_and_build(CancellationToken cancellationToken)
     {
         using CliKit kit = await ApprovedBankAsync("f43-stays", cancellationToken).ConfigureAwait(false);
@@ -158,6 +196,27 @@ internal static class FeedbackCliTests
     }
 
     [Test(Smoke = true)]
+    private static async Task People_can_audit_and_clear_re_review_flags(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("pending flags", Audit_lists_promises_waiting_for_re_review),
+            ("empty or unusable baseline", Audit_with_nothing_waiting_no_baseline_or_a_broken_one),
+            ("human approval to clear", Clearing_a_flag_needs_a_person_s_approval),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task Audit_lists_promises_waiting_for_re_review(CancellationToken cancellationToken)
     {
         using CliKit kit = await ApprovedBankAsync("f43-audit", cancellationToken).ConfigureAwait(false);
@@ -181,7 +240,6 @@ internal static class FeedbackCliTests
         Check.Equal(EnsuresStop, flag.GetProperty("stop").GetString(), "stop");
     }
 
-    [Test]
     private static async Task Audit_with_nothing_waiting_no_baseline_or_a_broken_one(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f43-audit-empty");
@@ -205,7 +263,6 @@ internal static class FeedbackCliTests
         Check.Contains("its \"reReview\" is not a list", broken.Error);
     }
 
-    [Test(Smoke = true)]
     private static async Task Clearing_a_flag_needs_a_person_s_approval(CancellationToken cancellationToken)
     {
         using CliKit kit = await ApprovedBankAsync("f43-clear", cancellationToken).ConfigureAwait(false);
@@ -231,6 +288,7 @@ internal static class FeedbackCliTests
         ProcessResult run = await kit.AgniAsync(cancellationToken, "run", "--help").ConfigureAwait(false);
         Check.Contains("that promise is flagged for re-review in it until a person clears it with --clear <function>.", run.Output);
     }
+
     [Test]
     private static async Task Important_flags_require_two_fresh_names(CancellationToken cancellationToken)
     {
@@ -257,5 +315,4 @@ internal static class FeedbackCliTests
         using JsonDocument doc = JsonDocument.Parse(await BaselineAsync(kit, cancellationToken).ConfigureAwait(false));
         Check.Equal(1, doc.RootElement.GetProperty("approvals").GetProperty("withdraw").GetArrayLength(), "changed promise resets names");
     }
-
 }

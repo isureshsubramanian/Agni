@@ -8,6 +8,18 @@ namespace Agni.Tests.Functions;
 internal static class LexerTokenTests
 {
     [Test]
+    private static Task Lexer_token_forms_and_errors(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Keywords and numbers", Tokens_keywords_and_number_spellings),
+                ("Text and interpolation", LexerTextTests.Text_tokens_escapes_and_interpolation),
+                ("Invalid input", LexerErrorTests.Lexing_and_reporting_invalid_input),
+                ("Spelling rules and fixes", RulesLexerTests.Lexer_language_rules_and_fixes),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static Task Tokens_keywords_and_number_spellings(CancellationToken cancellationToken)
     {
         (string Label, Action Verify)[] scenarios =

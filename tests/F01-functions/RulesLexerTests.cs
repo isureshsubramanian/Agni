@@ -7,8 +7,7 @@ namespace Agni.Tests.Functions;
 
 internal static class RulesLexerTests
 {
-    [Test]
-    private static Task Lexer_language_rules_and_fixes(CancellationToken cancellationToken)
+    internal static Task Lexer_language_rules_and_fixes(CancellationToken cancellationToken)
     {
         (string Label, (string Written, string Meant)[] Numbers, TokenKind Kind, bool CheckSpan)[] leadingZeros =
         [

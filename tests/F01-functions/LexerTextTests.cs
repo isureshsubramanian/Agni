@@ -7,8 +7,7 @@ namespace Agni.Tests.Functions;
 
 internal static class LexerTextTests
 {
-    [Test]
-    private static Task Text_tokens_escapes_and_interpolation(CancellationToken cancellationToken)
+    internal static Task Text_tokens_escapes_and_interpolation(CancellationToken cancellationToken)
     {
         (string Label, string Source, Action<LexedFile> Verify)[] lexedSources =
         [

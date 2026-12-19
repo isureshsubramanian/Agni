@@ -24,34 +24,53 @@ internal static class IntentLineTests
     }
 
     [Test]
-    private static async Task A_public_function_with_an_intent_line_is_accepted(CancellationToken cancellationToken)
+    private static async Task Public_with_intent_and_private_functions_are_accepted(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Accepted(Intent("Works out the total price in cents.") + Total);
+        (string Label, string Source)[] rows =
+        [
+            ("public with intent", Intent("Works out the total price in cents.") + Total),
+            ("private", Total["pub ".Length..]),
+        ];
+        foreach (var (label, source) in rows)
+        {
+            try
+            {
+                Accepted(source);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test]
-    private static async Task A_function_that_is_not_public_needs_no_intent_line(CancellationToken cancellationToken)
+    private static async Task Misplaced_or_empty_intent_lines_are_rejected(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Accepted(Total["pub ".Length..]);
-    }
-
-    [Test]
-    private static async Task An_empty_comment_is_not_an_intent_line(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic missing = OnlyIntentError(Note + "   \n" + Total);
-        Check.Contains("has no intent line: the comment directly above it is empty.", missing.Message);
-    }
-
-    [Test]
-    private static async Task A_blank_line_between_the_comment_and_the_function_is_rejected(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic missing = OnlyIntentError(Intent("Works out the total price in cents.") + "\n" + Total);
-        Check.Contains("has no intent line: a blank line separates it from the comment above.", missing.Message);
-        Check.Equal(3, missing.Location.File.GetLine(missing.Location.Span.Start), "reported on the function's own line");
+        (string Label, string Source, string Message, int? Line)[] rows =
+        [
+            ("empty", Note + "   \n" + Total, "has no intent line: the comment directly above it is empty.", null),
+            ("blank line between", Intent("Works out the total price in cents.") + "\n" + Total, "has no intent line: a blank line separates it from the comment above.", 3),
+            ("code between", Intent("Gives one.") + "fn one() -> Int {\n    return 1\n}\n" + Total, "there is no comment directly above it", null),
+        ];
+        foreach (var (label, source, message, line) in rows)
+        {
+            try
+            {
+                Diagnostic missing = OnlyIntentError(source);
+                Check.Contains(message, missing.Message);
+                if (line is int expectedLine)
+                {
+                    Check.Equal(expectedLine, missing.Location.File.GetLine(missing.Location.Span.Start), "reported on the function's own line");
+                }
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test]
@@ -72,15 +91,6 @@ internal static class IntentLineTests
         string text = Total + "\npub fn tax_cents(total: Int) -> Int {\n    return total / 10\n}\n\n" + Intent("Adds the tax.") + "pub fn with_tax(total: Int) -> Int {\n    return total + tax_cents(total)\n}\n";
         Diagnostic[] missing = IntentErrors(text);
         Check.Equal("total_cents,tax_cents", string.Join(",", missing.Select(Underlined)), "the two without an intent line");
-    }
-
-    [Test]
-    private static async Task A_comment_two_lines_up_with_code_between_does_not_count(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        string text = Intent("Gives one.") + "fn one() -> Int {\n    return 1\n}\n" + Total;
-        Diagnostic missing = OnlyIntentError(text);
-        Check.Contains("there is no comment directly above it", missing.Message);
     }
 
     [Test]

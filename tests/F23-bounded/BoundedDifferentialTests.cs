@@ -25,7 +25,7 @@ internal static partial class BoundedDifferentialTests
         "ensures result > a - 100",
     ];
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task No_run_within_the_bound_stops_where_Proved_or_Bounded_was_claimed(CancellationToken cancellationToken)
     {
         var random = new Random(23);

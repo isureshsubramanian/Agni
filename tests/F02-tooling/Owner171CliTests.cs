@@ -8,8 +8,7 @@ internal static class Owner171CliTests
 {
     private const string ExtraWords = "Agni programs cannot read extra words yet.";
 
-    [Test(Smoke = true)]
-    private static async Task Fmt_check_reports_layout_and_leaves_files_alone(CancellationToken cancellationToken)
+    internal static async Task Fmt_check_reports_layout_and_leaves_files_alone(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
         [
@@ -129,8 +128,7 @@ internal static class Owner171CliTests
         }
     }
 
-    [Test]
-    private static async Task D166_check_option_is_listed_for_fmt_only(CancellationToken cancellationToken)
+    internal static async Task D166_check_option_is_listed_for_fmt_only(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("fmt-check-help");
         ProcessResult help = await kit.AgniAsync(cancellationToken, "fmt", "--help").ConfigureAwait(false);
@@ -198,8 +196,7 @@ internal static class Owner171CliTests
         }
     }
 
-    [Test]
-    private static async Task D169_run_in_json_of_a_file_with_errors_says_not_built(CancellationToken cancellationToken)
+    internal static async Task D169_run_in_json_of_a_file_with_errors_says_not_built(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("run-errors-json");
         await kit.CopySampleAsync("cli-type-error.agni", cancellationToken).ConfigureAwait(false);
@@ -214,8 +211,7 @@ internal static class Owner171CliTests
         Check.True(!root.TryGetProperty("output", out _), "nothing ran, so there is no program output");
     }
 
-    [Test(Smoke = true)]
-    private static async Task D171_debug_file_records_the_full_path_and_stop_message_keeps_the_typed_path(CancellationToken cancellationToken)
+    internal static async Task D171_debug_file_records_the_full_path_and_stop_message_keeps_the_typed_path(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("pdb-path");
         Directory.CreateDirectory(Path.Combine(kit.Folder, "shop"));

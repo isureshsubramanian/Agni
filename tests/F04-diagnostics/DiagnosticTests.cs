@@ -1,9 +1,10 @@
 using System.Reflection;
-using System.Text.RegularExpressions;
-using Agni.Obligations;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Agni.Diagnostics;
+using Agni.Obligations;
 using Agni.TestRunner;
+using Agni.Tests.Functions;
 
 namespace Agni.Tests.Diagnostics;
 
@@ -52,6 +53,17 @@ internal static class DiagnosticTests
         fixes: [new SuggestedFix("fix", [.. edits.Select(e => new TextEdit(At(file, e.Start, e.Length), e.Replacement))], machineSafe)]);
 
     [Test(Smoke = true)]
+    private static Task Diagnostic_text_rendering(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Header, source and fixes", Text_output_has_header_source_line_caret_and_fix),
+                ("Caret positions", Carets_follow_the_first_line_and_count_runes),
+                ("Fix wording", Fix_words_say_insert_delete_and_unsafe),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Text_output_has_header_source_line_caret_and_fix(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -67,7 +79,6 @@ internal static class DiagnosticTests
         Check.Equal(expected, DiagnosticText.Format(UnknownFoo()));
     }
 
-    [Test(Smoke = true)]
     private static async Task Carets_follow_the_first_line_and_count_runes(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -92,7 +103,6 @@ internal static class DiagnosticTests
         }
     }
 
-    [Test]
     private static async Task Fix_words_say_insert_delete_and_unsafe(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -105,6 +115,18 @@ internal static class DiagnosticTests
     }
 
     [Test(Smoke = true)]
+    private static Task Diagnostic_json_rendering(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Documented shape", Json_has_the_documented_shape),
+                ("Field order", Json_field_order_is_stable),
+                ("Empty lists and unusual text", Json_keeps_empty_lists_and_odd_text),
+                ("No diagnostics", Json_of_no_diagnostics_is_an_empty_list),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Json_has_the_documented_shape(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -139,7 +161,6 @@ internal static class DiagnosticTests
         Check.Equal("main.agni", edit.GetProperty("file").GetString(), "edit file");
     }
 
-    [Test]
     private static async Task Json_field_order_is_stable(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -153,7 +174,6 @@ internal static class DiagnosticTests
             d.GetProperty("fixes")[0].GetProperty("edits")[0].EnumerateObject().Select(p => p.Name));
     }
 
-    [Test]
     private static async Task Json_keeps_empty_lists_and_odd_text(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -169,7 +189,6 @@ internal static class DiagnosticTests
         Check.Equal(0, d.GetProperty("fixes").GetArrayLength(), "fixes");
     }
 
-    [Test]
     private static async Task Json_of_no_diagnostics_is_an_empty_list(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -189,6 +208,18 @@ internal static class DiagnosticTests
     }
 
     [Test(Smoke = true)]
+    private static Task Applying_diagnostic_edits(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Machine safety", Only_machine_safe_fixes_are_applied),
+                ("Edit ordering", Several_edits_apply_from_back_to_front_correctly),
+                ("Touching and repeated edits", Touching_edits_and_repeated_edits_are_fine),
+                ("Other files and stale text", Edits_for_other_files_or_old_text_are_handled),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Only_machine_safe_fixes_are_applied(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -207,7 +238,6 @@ internal static class DiagnosticTests
         }
     }
 
-    [Test]
     private static async Task Several_edits_apply_from_back_to_front_correctly(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -222,29 +252,30 @@ internal static class DiagnosticTests
     }
 
     [Test(Smoke = true)]
-    private static async Task Overlapping_edits_are_refused_with_a_reason(CancellationToken cancellationToken)
+    private static Task Rejecting_conflicting_diagnostic_edits(CancellationToken cancellationToken)
     {
-        await Task.Yield();
-        var file = new SourceFile("a.agni", "abcdef");
-        FixResult result = FixApplier.Apply(file, [WithEdits(file, true, (1, 3, "X")), WithEdits(file, true, (3, 2, "Y"))]);
-        Check.True(!result.Succeeded, "overlap must be refused");
-        Check.Equal(file.Text, result.Text, "nothing changes");
-        Check.Equal(0, result.AppliedFixes, "fixes");
-        Check.Contains("both change line 1, column 4", result.Problems[0]);
+        (string Label, string Text, (int Start, int Length, string Replacement) First,
+            (int Start, int Length, string Replacement) Second, string? ExpectedProblem)[] rows =
+        [
+            ("overlapping edits", "abcdef", (1, 3, "X"), (3, 2, "Y"), "both change line 1, column 4"),
+            ("competing insertions", "abc", (1, 0, "X"), (1, 0, "Y"), null),
+            ("insertion inside a replacement", "abc", (0, 3, "Z"), (1, 0, "Y"), null),
+        ];
+        FunctionRows.Run(rows, static row => row.Label, static row =>
+        {
+            var file = new SourceFile("a.agni", row.Text);
+            FixResult result = FixApplier.Apply(file, [WithEdits(file, true, row.First), WithEdits(file, true, row.Second)]);
+            Check.True(!result.Succeeded, "conflicting edits must be refused");
+            if (row.ExpectedProblem is string expectedProblem)
+            {
+                Check.Equal(file.Text, result.Text, "nothing changes");
+                Check.Equal(0, result.AppliedFixes, "fixes");
+                Check.Contains(expectedProblem, result.Problems[0]);
+            }
+        }, cancellationToken);
+        return Task.CompletedTask;
     }
 
-    [Test]
-    private static async Task Two_insertions_at_one_point_are_refused(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        var file = new SourceFile("a.agni", "abc");
-        FixResult result = FixApplier.Apply(file, [WithEdits(file, true, (1, 0, "X")), WithEdits(file, true, (1, 0, "Y"))]);
-        Check.True(!result.Succeeded, "the order would be a guess");
-        FixResult inside = FixApplier.Apply(file, [WithEdits(file, true, (0, 3, "Z")), WithEdits(file, true, (1, 0, "Y"))]);
-        Check.True(!inside.Succeeded, "insertion inside a replacement");
-    }
-
-    [Test]
     private static async Task Touching_edits_and_repeated_edits_are_fine(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -257,7 +288,6 @@ internal static class DiagnosticTests
         Check.Equal("A_Bc", result.Text, "text");
     }
 
-    [Test]
     private static async Task Edits_for_other_files_or_old_text_are_handled(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -274,6 +304,16 @@ internal static class DiagnosticTests
     }
 
     [Test]
+    private static Task Diagnostic_code_registry(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Registered codes", Registry_codes_are_unique_and_well_formed),
+                ("Problems detected", Registry_check_finds_every_kind_of_problem),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Registry_codes_are_unique_and_well_formed(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -283,7 +323,6 @@ internal static class DiagnosticTests
         Check.True(DiagnosticCodes.Find("AGNI9001") is null, "test code is not registered");
     }
 
-    [Test]
     private static async Task Registry_check_finds_every_kind_of_problem(CancellationToken cancellationToken)
     {
         await Task.Yield();

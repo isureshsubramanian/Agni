@@ -20,6 +20,27 @@ internal static class EditRunTests
     }
 
     [Test]
+    private static async Task Add_line_preserves_promise_order_and_layout(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("requires and ensures", Add_line_puts_requires_after_the_requires_lines_and_ensures_after_the_ensures_lines),
+            ("function without promises", Add_line_to_a_function_without_lines_moves_the_brace_to_its_own_line),
+            ("decreases", Decreases_goes_after_the_other_lines_of_a_loop_and_of_a_function),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task Add_line_puts_requires_after_the_requires_lines_and_ensures_after_the_ensures_lines(CancellationToken cancellationToken)
     {
         string folder = Folder("add-order");
@@ -31,7 +52,6 @@ internal static class EditRunTests
             withRequires.Replace("    ensures result <= high\n", "    ensures result <= high\n    ensures result >= low and result <= high\n", StringComparison.Ordinal));
     }
 
-    [Test]
     private static async Task Add_line_to_a_function_without_lines_moves_the_brace_to_its_own_line(CancellationToken cancellationToken)
     {
         EditRun run = await EditTextAsync("add-first", "fn twice(n: Int) -> Int {\n    return n * 2\n}\n", cancellationToken,
@@ -39,7 +59,6 @@ internal static class EditRunTests
         Edited(run, "fn twice(n: Int) -> Int\n    requires n >= 0 and n <= 1000\n{\n    return n * 2\n}\n");
     }
 
-    [Test]
     private static async Task Decreases_goes_after_the_other_lines_of_a_loop_and_of_a_function(CancellationToken cancellationToken)
     {
         const string Before = "fn count(n: Int) -> Int\n    requires n >= 0\n{\n    if n == 0 {\n        return 0\n    }\n    return count(n - 1)\n}\n";

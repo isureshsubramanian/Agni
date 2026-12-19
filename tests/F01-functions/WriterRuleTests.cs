@@ -8,6 +8,16 @@ namespace Agni.Tests.Functions;
 internal static class WriterRuleTests
 {
     [Test]
+    private static Task Writer_rules_and_output_files(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Types and methods", Writer_rules_for_types_methods_and_validation),
+                ("Metadata, debug files and configuration", WrittenFileTests.Written_assembly_metadata_debug_files_and_configuration),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Writer_rules_for_types_methods_and_validation(CancellationToken cancellationToken)
     {
         (string Label, string Input, Func<string, CancellationToken, Task> Verify)[] fixtures =

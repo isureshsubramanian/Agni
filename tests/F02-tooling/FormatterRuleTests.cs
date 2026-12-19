@@ -1,5 +1,6 @@
 using Agni.Syntax;
 using Agni.TestRunner;
+using Agni.Tests.Functions;
 using static Agni.Tests.Tooling.FormatterKit;
 
 namespace Agni.Tests.Tooling;
@@ -7,9 +8,8 @@ namespace Agni.Tests.Tooling;
 internal static class FormatterRuleTests
 {
     [Test]
-    private static async Task Formatter_lays_out_blocks_and_statements(CancellationToken cancellationToken)
+    private static Task Formatter_layouts(CancellationToken cancellationToken)
     {
-        await Task.Yield();
         (string Label, (string Expected, string Input)[] Cases)[] rows =
         [
             ("statement indentation",
@@ -43,16 +43,6 @@ internal static class FormatterRuleTests
                 ("fn f(x: Int) -> Int\n    requires x > 0\n    ensures result > 0\n{\n    return x\n}\n",
                     "fn f(x:Int)->Int requires x > 0\n      ensures result > 0 {\nreturn x\n}\n"),
             ]),
-        ];
-        CheckLayouts(rows, cancellationToken);
-    }
-
-    [Test]
-    private static async Task Formatter_normalizes_spacing_in_expressions_and_types(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        (string Label, (string Expected, string Input)[] Cases)[] rows =
-        [
             ("binary operators and separators",
             [
                 ("fn f(a: Int, b: Int) -> Int {\n    return a + b * 2 - a % 3\n}\n",
@@ -75,16 +65,6 @@ internal static class FormatterRuleTests
                 ("fn f(a: List<List<Int>>, b: Map<Text, Int>?) -> Result<Int, Text> {\n    return Ok(1)\n}\n",
                     "fn f(a : List < List < Int > >,b:Map<Text,Int> ?)->Result < Int,Text >{\nreturn Ok(1)\n}\n"),
             ]),
-        ];
-        CheckLayouts(rows, cancellationToken);
-    }
-
-    [Test]
-    private static async Task Formatter_normalizes_blank_lines_and_file_endings(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        (string Label, (string Expected, string Input)[] Cases)[] rows =
-        [
             ("blank lines between declarations",
             [
                 ("fn a() {}\n\nfn b() {}\n\ntest \"c\" {\n    assert true\n}\n",
@@ -118,25 +98,6 @@ internal static class FormatterRuleTests
                 (string.Empty,
                     "\n\n   \n"),
             ]),
-        ];
-        CheckLayouts(rows, cancellationToken);
-    }
-
-    [Test]
-    private static async Task Windows_line_ends_are_preserved(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        string formatted = Format("fn f() {\r\n    let a = 1\r\n\r\n    return\r\n}\r\n");
-        Check.Equal("fn f() {\r\n    let a = 1\r\n\r\n    return\r\n}\r\n", formatted, "formatted text");
-        Check.True(formatted.Contains('\r', StringComparison.Ordinal), "carriage returns preserved");
-    }
-
-    [Test]
-    private static async Task Formatter_lays_out_collection_items_and_parameters(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        (string Label, (string Expected, string Input)[] Cases)[] rows =
-        [
             ("single-line lists and calls",
             [
                 ("fn f() {\n    let a = [1, 2, 3]\n    let m = [\"a\": 1, \"b\": 2]\n    let e = [:]\n    g(a, h(m, e), 4)\n}\n",
@@ -159,16 +120,73 @@ internal static class FormatterRuleTests
                 ("fn f() {\n    let a = [1, 2]\n    g(a, 1)\n}\n",
                     "fn f() {\nlet a = [1, 2,]\ng(a, 1 ,)\n}\n"),
             ]),
+            ("operator break in parentheses",
+            [
+                ("fn main() {\n    let total = (first +\n        second)\n    show(total *\n        3)\n}\n",
+                    "fn main() {\n    let total = (first +\n        second)\n    show(total *\n        3)\n}\n"),
+            ]),
+            ("dot break in parentheses",
+            [
+                ("fn main() {\n    let b = (a\n        .to_float())\n}\n",
+                    "fn main() {\n    let b = (a\n        .to_float())\n}\n"),
+            ]),
+            ("operator and dot breaks",
+            [
+                ("fn f() {\n    let a = first +\n        second\n    let b = items\n        .filter(keep)\n        .count()\n}\n",
+                    "fn f() {\nlet a = first +\nsecond\nlet b = items\n.filter(keep)\n          .count()\n}\n"),
+            ]),
+            ("CRLF input",
+            [
+                ("fn main() {}\r\n",
+                    "fn main() {}\r\n"),
+            ]),
+            ("LF input",
+            [
+                ("fn main() {}\n",
+                    "fn main() {}\n"),
+            ]),
+            ("mixed majority CRLF",
+            [
+                ("fn main() {\r\n    return\r\n}\r\n",
+                    "fn main() {\r\nreturn\n}\r\n"),
+            ]),
+            ("mixed tie LF",
+            [
+                ("fn main() {\n    return\n}\n",
+                    "fn main() {\r\nreturn\n}"),
+            ]),
+            ("mixed majority LF",
+            [
+                ("fn main() {\n    return\n}\n",
+                    "fn main() {\nreturn\r\n}\n"),
+            ]),
+            ("interpolation spacing",
+            [
+                ("fn f() {\n    print(\"a {x} b {y + 1}\")\n}\n",
+                    "fn f() {\n    print(\"a {  x  } b {y+1}\")\n}\n"),
+            ]),
         ];
         CheckLayouts(rows, cancellationToken);
+        return Task.CompletedTask;
     }
 
     [Test]
-    private static async Task Text_holes_have_no_space_inside_the_braces(CancellationToken cancellationToken)
+    private static Task Formatter_preserves_source_details(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Windows line endings", Windows_line_ends_are_preserved),
+                ("Comment whitespace", FormatAndFilterTests.Comments_preserve_other_whitespace),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
+    private static async Task Windows_line_ends_are_preserved(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        string formatted = Format("fn f() {\n    print(\"a {  x  } b {y+1}\")\n}\n");
-        Check.Equal("fn f() {\n    print(\"a {x} b {y + 1}\")\n}\n", formatted, "formatted text");
+        string formatted = Format("fn f() {\r\n    let a = 1\r\n\r\n    return\r\n}\r\n");
+        Check.Equal("fn f() {\r\n    let a = 1\r\n\r\n    return\r\n}\r\n", formatted, "formatted text");
+        Check.True(formatted.Contains('\r', StringComparison.Ordinal), "carriage returns preserved");
     }
 
     [Test]

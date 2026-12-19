@@ -13,29 +13,38 @@ internal static class BrokenWithinBoundTests
     private const string Grow = "fn grow(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result != 6\n{\n    var t = 0\n    var left = n\n    while left > 0 {\n        left -= 1\n        t += 1\n    }\n    return t\n}\n";
 
     [Test(Smoke = true)]
-    private static async Task A_bug_inside_the_bound_is_Broken_with_real_inputs(CancellationToken cancellationToken)
+    private static async Task Bounded_verification_reports_failures_reachable_within_the_bound(CancellationToken cancellationToken)
     {
-        VerificationReport plain = await PlainAsync(PlusThree, cancellationToken).ConfigureAwait(false);
-        Check.True(!ProvedKit.Promise(plain, "plus_three", "ensures result != 7").IsBroken, "without the bound the bug is not found");
-        VerificationReport report = await VerifyAsync(PlusThree, 8, cancellationToken).ConfigureAwait(false);
-        PromiseVerdict verdict = IsBroken(report, "plus_three", "ensures result != 7", "x = 4");
-        Check.Equal("Agni stopped the program: plus_three broke its promise ensures result != 7 at f23.agni:9:5", verdict.Counterexample!.Stop, "the stop seen when it was run");
-        Check.Contains("found while following loops and recursive calls up to 8 times", verdict.Reason);
-    }
-
-    [Test]
-    private static async Task A_bug_in_a_recursive_function_is_found_within_the_depth(CancellationToken cancellationToken)
-    {
-        const string Source = "fn not_six(n: Int) -> Int\n    requires n >= 0\n    ensures result != 6\n{\n    if n == 0 {\n        return 0\n    }\n    return n + not_six(n - 1)\n}\n";
-        VerificationReport report = await VerifyAsync(Source, 5, cancellationToken).ConfigureAwait(false);
-        IsBroken(report, "not_six", "ensures result != 6", "n = 3");
-    }
-
-    [Test]
-    private static async Task A_bug_past_the_bound_is_not_reported_and_the_bound_is_stated(CancellationToken cancellationToken)
-    {
-        IsBounded(await VerifyAsync(Grow, 3, cancellationToken).ConfigureAwait(false), "grow", "ensures result != 6", 3);
-        IsBroken(await VerifyAsync(Grow, 8, cancellationToken).ConfigureAwait(false), "grow", "ensures result != 6", "n = 6");
+        const string NotSix = "fn not_six(n: Int) -> Int\n    requires n >= 0\n    ensures result != 6\n{\n    if n == 0 {\n        return 0\n    }\n    return n + not_six(n - 1)\n}\n";
+        (string Label, string Source, int? Bound, Action<VerificationReport> CheckReport)[] rows =
+        [
+            ("loop without a bound", PlusThree, null, static report =>
+                Check.True(!ProvedKit.Promise(report, "plus_three", "ensures result != 7").IsBroken, "without the bound the bug is not found")),
+            ("loop failure with replay", PlusThree, 8, static report =>
+            {
+                PromiseVerdict verdict = IsBroken(report, "plus_three", "ensures result != 7", "x = 4");
+                Check.Equal("Agni stopped the program: plus_three broke its promise ensures result != 7 at f23.agni:9:5", verdict.Counterexample!.Stop, "the stop seen when it was run");
+                Check.Contains("found while following loops and recursive calls up to 8 times", verdict.Reason);
+            }),
+            ("recursive failure", NotSix, 5, static report => IsBroken(report, "not_six", "ensures result != 6", "n = 3")),
+            ("failure beyond the smaller bound", Grow, 3, static report => IsBounded(report, "grow", "ensures result != 6", 3)),
+            ("failure within the larger bound", Grow, 8, static report => IsBroken(report, "grow", "ensures result != 6", "n = 6")),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                VerificationReport report = row.Bound is int bound
+                    ? await VerifyAsync(row.Source, bound, cancellationToken).ConfigureAwait(false)
+                    : await PlainAsync(row.Source, cancellationToken).ConfigureAwait(false);
+                row.CheckReport(report);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test]

@@ -10,29 +10,59 @@ internal static class LemmaCliTests
         "lemma l(n: Int)\n    requires n >= 0\n    ensures n * 2 == n + n\n{\n    if n > 3 {\n        let m = n - 1\n        ??\n    }\n}\n\nfn main() {\n    l(4)\n    print(\"done\")\n}\n";
 
     [Test(Smoke = true)]
-    private static async Task Verify_prints_the_sample_as_proved(CancellationToken cancellationToken)
+    private static async Task Verify_reports_lemma_proof_steps_in_text_and_JSON(CancellationToken cancellationToken)
     {
-        using CliKit kit = CliKit.Open("f22-verify");
-        await kit.WriteAsync("double.agni", await LemmaKit.SampleAsync("fast-equals-simple", cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "double.agni").ConfigureAwait(false);
-        Check.Equal(0, result.ExitCode, "exit code. " + result.Error);
-        Check.Contains("Proved    same_double  ensures slow_double(n) == n * 2\n", result.Output);
-        Check.Contains("Proved    fast_double  ensures result == slow_double(n)\n", result.Output);
-        Check.Contains("Proved    fast_double  lemma call same_double(n)\n", result.Output);
-        Check.Contains("2 of 2 proof steps proved", result.Output);
-    }
-
-    [Test(Smoke = true)]
-    private static async Task Verify_prints_the_goal_and_what_is_known_at_a_hole(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("f22-hole");
-        await kit.WriteAsync("hole.agni", Holed, cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "hole.agni").ConfigureAwait(false);
-        Check.Equal(0, result.ExitCode, "a hole does not fail the command. " + result.Error);
-        Check.Contains(
-            "not sure  l  hole ?? at line 7, column 9\n          goal: n * 2 == n + n\n          known: n >= 0\n          known: n > 3\n          known: m == n - 1\n",
-            result.Output);
-        Check.Contains("warning AGNI3184: Proof hole in lemma 'l'.", result.Output + result.Error);
+        (string Label, Func<CancellationToken, Task> CheckCase)[] scenarios =
+        [
+            ("proved sample", static async rowToken =>
+            {
+                using CliKit kit = CliKit.Open("f22-verify");
+                await kit.WriteAsync("double.agni", await LemmaKit.SampleAsync("fast-equals-simple", rowToken).ConfigureAwait(false), rowToken).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(rowToken, "verify", "double.agni").ConfigureAwait(false);
+                Check.Equal(0, result.ExitCode, "exit code. " + result.Error);
+                Check.Contains("Proved    same_double  ensures slow_double(n) == n * 2\n", result.Output);
+                Check.Contains("Proved    fast_double  ensures result == slow_double(n)\n", result.Output);
+                Check.Contains("Proved    fast_double  lemma call same_double(n)\n", result.Output);
+                Check.Contains("2 of 2 proof steps proved", result.Output);
+            }),
+            ("hole in text", static async rowToken =>
+            {
+                using CliKit kit = CliKit.Open("f22-hole");
+                await kit.WriteAsync("hole.agni", Holed, rowToken).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(rowToken, "verify", "hole.agni").ConfigureAwait(false);
+                Check.Equal(0, result.ExitCode, "a hole does not fail the command. " + result.Error);
+                Check.Contains(
+                    "not sure  l  hole ?? at line 7, column 9\n          goal: n * 2 == n + n\n          known: n >= 0\n          known: n > 3\n          known: m == n - 1\n",
+                    result.Output);
+                Check.Contains("warning AGNI3184: Proof hole in lemma 'l'.", result.Output + result.Error);
+            }),
+            ("proof steps in JSON", static async rowToken =>
+            {
+                using CliKit kit = CliKit.Open("f22-json");
+                await kit.WriteAsync("hole.agni", Holed, rowToken).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(rowToken, "verify", "hole.agni", "--json").ConfigureAwait(false);
+                Check.Equal(0, result.ExitCode, "exit code. " + result.Error);
+                using JsonDocument document = JsonDocument.Parse(result.Output);
+                JsonElement steps = document.RootElement.GetProperty("proofSteps");
+                JsonElement hole = steps.EnumerateArray().Single(static s => s.GetProperty("kind").GetString() == "hole");
+                Check.Equal("not sure", hole.GetProperty("verdict").GetString(), "verdict");
+                Check.Equal("n * 2 == n + n", hole.GetProperty("goal")[0].GetString(), "goal");
+                Check.Equal(3, hole.GetProperty("known").GetArrayLength(), "known facts");
+                Check.Equal(7, hole.GetProperty("line").GetInt32(), "line");
+            }),
+        ];
+        foreach (var row in scenarios)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await row.CheckCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test]
@@ -43,22 +73,6 @@ internal static class LemmaCliTests
         ProcessResult result = await kit.AgniAsync(cancellationToken, "run", "hole.agni").ConfigureAwait(false);
         Check.Equal(0, result.ExitCode, "exit code. " + result.Error);
         Check.Equal("done\n", result.Output, "output");
-    }
-
-    [Test]
-    private static async Task Verify_writes_proof_steps_to_json(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("f22-json");
-        await kit.WriteAsync("hole.agni", Holed, cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "hole.agni", "--json").ConfigureAwait(false);
-        Check.Equal(0, result.ExitCode, "exit code. " + result.Error);
-        using JsonDocument document = JsonDocument.Parse(result.Output);
-        JsonElement steps = document.RootElement.GetProperty("proofSteps");
-        JsonElement hole = steps.EnumerateArray().Single(static s => s.GetProperty("kind").GetString() == "hole");
-        Check.Equal("not sure", hole.GetProperty("verdict").GetString(), "verdict");
-        Check.Equal("n * 2 == n + n", hole.GetProperty("goal")[0].GetString(), "goal");
-        Check.Equal(3, hole.GetProperty("known").GetArrayLength(), "known facts");
-        Check.Equal(7, hole.GetProperty("line").GetInt32(), "line");
     }
 
     [Test(Smoke = true)]

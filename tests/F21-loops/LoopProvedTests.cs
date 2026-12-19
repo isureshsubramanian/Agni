@@ -13,26 +13,82 @@ internal static class LoopProvedTests
         "fn count_up(n: Int) -> Int\n    requires n >= 0 and n <= 1000\n    ensures result == n\n{\n    var i = 0\n    while i < n\n        invariant 0 <= i and i <= n\n        decreases n - i\n    {\n        i += 1\n    }\n    return i\n}\n";
 
     [Test(Smoke = true)]
-    private static async Task The_largest_value_sample_is_proved(CancellationToken cancellationToken)
+    private static async Task The_largest_value_sample_checks_quantified_promises(CancellationToken cancellationToken)
     {
-        VerificationReport report = LoopKit.Verify(await LoopKit.SampleAsync("largest", cancellationToken).ConfigureAwait(false), cancellationToken);
-        IsProved(report, "largest", "ensures forall v in values: v <= result");
-        IsProved(report, "largest", "ensures exists v in values: v == result");
-        LoopProved(report, "largest", "invariant forall v in values[0..i]: v <= best");
-        LoopProved(report, "largest", "decreases values.length - i");
-        EverythingProved(report);
-        EveryProofPassesTheKernel(report);
+        (string Label, Func<CancellationToken, Task> CheckCase)[] scenarios =
+        [
+            ("correct maximum", static async rowToken =>
+            {
+                VerificationReport report = LoopKit.Verify(await LoopKit.SampleAsync("largest", rowToken).ConfigureAwait(false), rowToken);
+                IsProved(report, "largest", "ensures forall v in values: v <= result");
+                IsProved(report, "largest", "ensures exists v in values: v == result");
+                LoopProved(report, "largest", "invariant forall v in values[0..i]: v <= best");
+                LoopProved(report, "largest", "decreases values.length - i");
+                EverythingProved(report);
+                EveryProofPassesTheKernel(report);
+            }),
+            ("strict upper bound", static async rowToken =>
+            {
+                VerificationReport report = LoopKit.Verify(
+                    (await LoopKit.SampleAsync("largest", rowToken).ConfigureAwait(false)).Replace("ensures forall v in values: v <= result", "ensures forall v in values: v < result", StringComparison.Ordinal),
+                    rowToken);
+                NotSure(report, "largest", "ensures forall v in values: v < result", "the prover found a case it could not rule out");
+            }),
+        ];
+        foreach (var row in scenarios)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await row.CheckCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test]
-    private static async Task The_loops_sample_is_proved_in_full(CancellationToken cancellationToken)
+    private static async Task The_loops_sample_proves_its_promises_and_passes_the_kernel(CancellationToken cancellationToken)
     {
-        VerificationReport report = LoopKit.Verify(await LoopKit.SampleAsync("proved", cancellationToken).ConfigureAwait(false), cancellationToken);
-        EverythingProved(report);
-        Check.Equal(9, report.Promises.Count, "promises in the sample");
-        Check.Equal(9, report.Loops.Count, "loop promises in the sample");
-        Check.True(report.Overflows.All(static o => o.Proved), "every overflow check is proved");
-        EveryProofPassesTheKernel(report);
+        (string Label, Func<CancellationToken, Task> CheckCase)[] scenarios =
+        [
+            ("sample verdicts", static async rowToken =>
+            {
+                VerificationReport report = LoopKit.Verify(await LoopKit.SampleAsync("proved", rowToken).ConfigureAwait(false), rowToken);
+                EverythingProved(report);
+                Check.Equal(9, report.Promises.Count, "promises in the sample");
+                Check.Equal(9, report.Loops.Count, "loop promises in the sample");
+                Check.True(report.Overflows.All(static o => o.Proved), "every overflow check is proved");
+                EveryProofPassesTheKernel(report);
+            }),
+            ("kernel replay", static async rowToken =>
+            {
+                VerificationReport report = LoopKit.Verify(await LoopKit.SampleAsync("proved", rowToken).ConfigureAwait(false), rowToken);
+                int quantified = 0;
+                foreach (ObligationResult result in report.Results.Where(static r => r.Proved))
+                {
+                    quantified += result.Certificate!.Contains(" inst ", StringComparison.Ordinal) || result.Certificate.Contains(" witness ", StringComparison.Ordinal) ? 1 : 0;
+                    KernelResult again = ProofKernel.Check(result.Obligation.Goal.Text, [.. result.Obligation.Assumptions.Select(static a => a.Text)], result.Certificate);
+                    Check.True(again.IsAccepted, again.Reason);
+                }
+
+                Check.True(quantified > 0, "some proofs use the existing inst and witness rules");
+            }),
+        ];
+        foreach (var row in scenarios)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await row.CheckCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test(Smoke = true)]
@@ -134,15 +190,6 @@ internal static class LoopProvedTests
         NotSure(report, "sum", "ensures result <= 5050", "a loop that has no invariant line");
     }
 
-    [Test(Smoke = true)]
-    private static async Task A_wrong_forall_promise_is_never_proved(CancellationToken cancellationToken)
-    {
-        VerificationReport report = LoopKit.Verify(
-            (await LoopKit.SampleAsync("largest", cancellationToken).ConfigureAwait(false)).Replace("ensures forall v in values: v <= result", "ensures forall v in values: v < result", StringComparison.Ordinal),
-            cancellationToken);
-        NotSure(report, "largest", "ensures forall v in values: v < result", "the prover found a case it could not rule out");
-    }
-
     [Test]
     private static async Task List_changes_are_followed(CancellationToken cancellationToken)
     {
@@ -176,21 +223,6 @@ internal static class LoopProvedTests
         await Task.Yield();
         VerificationReport report = LoopKit.Verify("fn first(xs: List<Int>) -> Int\n    ensures result == xs[0]\n{\n    return 0\n}\n", cancellationToken);
         NotSure(report, "first", "ensures result == xs[0]", "the prover found a case it could not rule out");
-    }
-
-    [Test]
-    private static async Task Every_loop_proof_is_accepted_by_the_kernel_again(CancellationToken cancellationToken)
-    {
-        VerificationReport report = LoopKit.Verify(await LoopKit.SampleAsync("proved", cancellationToken).ConfigureAwait(false), cancellationToken);
-        int quantified = 0;
-        foreach (ObligationResult result in report.Results.Where(static r => r.Proved))
-        {
-            quantified += result.Certificate!.Contains(" inst ", StringComparison.Ordinal) || result.Certificate.Contains(" witness ", StringComparison.Ordinal) ? 1 : 0;
-            KernelResult again = ProofKernel.Check(result.Obligation.Goal.Text, [.. result.Obligation.Assumptions.Select(static a => a.Text)], result.Certificate);
-            Check.True(again.IsAccepted, again.Reason);
-        }
-
-        Check.True(quantified > 0, "some proofs use the existing inst and witness rules");
     }
 
     [Test]

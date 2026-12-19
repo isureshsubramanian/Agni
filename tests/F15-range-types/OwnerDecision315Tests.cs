@@ -76,6 +76,21 @@ internal static class OwnerDecision315Tests
     private static string Stopped(Action action) => StopCapture.Stopped(action).Message;
 
     [Test]
+    private static async Task Dotnet_entry_checks_follow_nested_argument_types(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("record arguments", Public_functions_check_record_arguments_from_dotnet),
+            ("containers and plain values", Lists_optionals_choices_and_plain_values_are_checked_at_entry),
+            ("nested and recursive arguments", Nested_records_results_and_recursive_types_are_followed_at_any_depth),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static Task Public_functions_check_record_arguments_from_dotnet(CancellationToken cancellationToken) =>
         WithProgramAsync(
             program =>
@@ -96,6 +111,20 @@ internal static class OwnerDecision315Tests
             cancellationToken);
 
     [Test]
+    private static async Task Public_entry_checks_are_emitted_and_support_proofs(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("proved division", The_division_on_a_record_field_in_a_pub_function_is_proved),
+            ("public entry only", Only_pub_functions_get_entry_checks),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static async Task The_division_on_a_record_field_in_a_pub_function_is_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -104,7 +133,6 @@ internal static class OwnerDecision315Tests
         Check.True(divide.Proved, "100 / line.qty is proved from the rule of Qty: " + divide.Reason);
     }
 
-    [Test]
     private static Task Lists_optionals_choices_and_plain_values_are_checked_at_entry(CancellationToken cancellationToken) =>
         WithProgramAsync(
             program =>
@@ -132,6 +160,20 @@ internal static class OwnerDecision315Tests
             cancellationToken);
 
     [Test]
+    private static async Task Public_entry_checks_preserve_runtime_behavior(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("interpreter entry", The_interpreter_checks_pub_entry_the_same_way),
+            ("interpreter and compiled output", The_program_still_runs_the_same_both_ways),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static async Task The_interpreter_checks_pub_entry_the_same_way(CancellationToken cancellationToken)
     {
         CoreRunResult good = await CoreKit.CallAsync(Source, "count", [new CoreDataValue("Line", "Line", ["tea", 2L])], cancellationToken).ConfigureAwait(false);
@@ -143,7 +185,6 @@ internal static class OwnerDecision315Tests
         Check.Equal(CoreRunOutcome.Finished, hidden.Outcome, "a non-pub function has no entry check: Agni callers pass checked values. " + hidden.StopMessage);
     }
 
-    [Test]
     private static async Task Only_pub_functions_get_entry_checks(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -154,7 +195,6 @@ internal static class OwnerDecision315Tests
         Check.Equal(0, program.FindFunction("main")!.EntryChecks.Count, "main takes nothing");
     }
 
-    [Test]
     private static async Task Nested_records_results_and_recursive_types_are_followed_at_any_depth(CancellationToken cancellationToken)
     {
         string source =
@@ -178,7 +218,6 @@ internal static class OwnerDecision315Tests
         Check.Equal(CoreRunOutcome.Finished, err.Outcome, "Err passes. " + err.StopMessage);
     }
 
-    [Test]
     private static Task The_program_still_runs_the_same_both_ways(CancellationToken cancellationToken) =>
         BehaviourKit.SameAsInterpreterAsync(Name, Source, "2 50 2 3 4 5 2\n", 0, null, cancellationToken);
 }

@@ -58,6 +58,14 @@ internal static class BehaviourCheckTests
     }
 
     [Test(Smoke = true)]
+    private static Task Shift_counts_and_exit_codes_check_their_bounds(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("shift counts", Shift_counts_from_0_to_63_work_and_others_stop),
+                ("exit codes", Exit_codes_from_0_to_255_pass_and_others_stop),
+            ],
+            cancellationToken);
+
     private static Task Shift_counts_from_0_to_63_work_and_others_stop(CancellationToken cancellationToken)
     {
         StopCapture.NotStopped(static () =>
@@ -93,7 +101,6 @@ internal static class BehaviourCheckTests
         return Task.CompletedTask;
     }
 
-    [Test(Smoke = true)]
     private static Task Exit_codes_from_0_to_255_pass_and_others_stop(CancellationToken cancellationToken)
     {
         StopCapture.NotStopped(static () =>

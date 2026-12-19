@@ -8,7 +8,7 @@ namespace Agni.Tests.Functions;
 internal static class NamingRuleTests
 {
     [Test]
-    private static Task Capitalisation_in_names_and_rename_fixes(CancellationToken cancellationToken)
+    private static Task Naming_rules_and_fixes(CancellationToken cancellationToken)
     {
         (string Label, string Source, Func<string, CheckedFile> Read, Action<CheckedFile> Verify)[] checkedSources =
         [
@@ -41,6 +41,46 @@ internal static class NamingRuleTests
                 "let count = 1\nlet a_b = 2\nlet item2 = 3\nlet x_1 = 4\nprint(\"{count}{a_b}{item2}{x_1}\")",
                 CheckBody,
                 Accepted),
+            (
+                "D196 two underscores in a row are refused with a fix",
+                "let a__b = 1\nprint(\"{a__b}\")",
+                CheckBody,
+                static file =>
+                {
+                    Diagnostic d = Only(file, DiagnosticCodes.NameStyle);
+                    Check.Contains("Write 'a_b'", d.Message);
+                    Accepted(CheckText(ApplySafeFixes(file)));
+                }),
+            (
+                "D196 a leading underscore is refused with a fix",
+                "fn twice(_x: Int) -> Int {\n    return _x * 2\n}\n",
+                CheckText,
+                static file =>
+                {
+                    Diagnostic d = Only(file, DiagnosticCodes.NameStyle);
+                    Check.Contains("Write 'x'", d.Message);
+                    Accepted(CheckText(ApplySafeFixes(file)));
+                }),
+            (
+                "D196 functions and loop values are checked",
+                "fn total_() -> Int {\n    return 1\n}\nfn main() {\n    print(\"{total_()}\")\n}\n",
+                CheckText,
+                static function =>
+                {
+                    Check.Contains("Write 'total'", Only(function, DiagnosticCodes.NameStyle).Message);
+                    Accepted(CheckText(ApplySafeFixes(function)));
+                    CheckedFile loop = CheckBody("for i_ in 1..3 {\n    print(\"{i_}\")\n}");
+                    Check.Contains("Write 'i'", Only(loop, DiagnosticCodes.NameStyle).Message);
+                }),
+            (
+                "D196 a lone underscore keeps its meaning",
+                "let _ = 3",
+                CheckBody,
+                static file =>
+                {
+                    Accepted(file);
+                    Accepted(CheckBody("let a_b = 1\nprint(\"{a_b}\")"));
+                }),
         ];
         FunctionRows.Run(
             checkedSources,
@@ -61,6 +101,16 @@ internal static class NamingRuleTests
                     Check.True(!exported.Fixes.Single().IsMachineSafe, "a pub name is used by other files");
 
                     CheckedFile taken = CheckBody("let my_value = 1\nlet myValue = 2\nprint(\"{my_value}{myValue}\")");
+                    Diagnostic clash = taken.Diagnostics.Single(x => x.Code == DiagnosticCodes.NameStyle.Code);
+                    Check.True(!clash.Fixes.Single().IsMachineSafe, "the new name is already used");
+                }),
+            (
+                "D196 the fix is not safe when it cannot be trusted",
+                static () =>
+                {
+                    Diagnostic exported = RejectedWith(IntentLine + "pub fn count_() -> Int {\n    return 1\n}\n", DiagnosticCodes.NameStyle);
+                    Check.True(!exported.Fixes.Single().IsMachineSafe, "a pub name is used by other files");
+                    CheckedFile taken = CheckBody("let count = 1\nlet count_ = 2\nprint(\"{count}{count_}\")");
                     Diagnostic clash = taken.Diagnostics.Single(x => x.Code == DiagnosticCodes.NameStyle.Code);
                     Check.True(!clash.Fixes.Single().IsMachineSafe, "the new name is already used");
                 }),

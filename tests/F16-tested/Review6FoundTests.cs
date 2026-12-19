@@ -14,7 +14,7 @@ internal static class Review6FoundTests
         return path;
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_failing_input_is_shrunk_to_the_smallest_one_that_still_fails(CancellationToken cancellationToken)
     {
         GeneratedReport report = await RunAsync(
@@ -25,7 +25,7 @@ internal static class Review6FoundTests
         Check.Equal("below(1000)", broken.Call, "the saved call uses the shrunk input");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_shrunk_input_still_meets_the_requires_lines(CancellationToken cancellationToken)
     {
         GeneratedReport report = await RunAsync(
@@ -35,7 +35,7 @@ internal static class Review6FoundTests
         Check.Equal("5001", broken.FailingInput.Single().Text, "D-238: shrinking stops at the smallest input that meets requires x > 5000 and still fails");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task The_seed_option_changes_the_seed_and_is_shown(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("review6-seed");
@@ -45,7 +45,7 @@ internal static class Review6FoundTests
         Check.Contains("(seed 7, up to 100 inputs per function)", result.Output);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_function_that_reaches_dotnet_through_a_cycle_is_not_run(CancellationToken cancellationToken)
     {
         const string source =
@@ -60,7 +60,7 @@ internal static class Review6FoundTests
         Check.Contains(".NET", b.Reason);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_record_without_fields_is_written_without_brackets_in_the_saved_test(CancellationToken cancellationToken)
     {
         const string source =
@@ -70,7 +70,7 @@ internal static class Review6FoundTests
         Check.Equal("e(Empty)", broken.Call, "'Empty()' does not compile (AGNI2104), so the test cannot be saved");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_choice_whose_ending_case_has_more_fields_is_still_generated(CancellationToken cancellationToken)
     {
         const string source =
@@ -80,7 +80,7 @@ internal static class Review6FoundTests
         Survives(report, "depth");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_function_wrong_on_most_of_its_allowed_range_is_caught(CancellationToken cancellationToken)
     {
         const string source =
@@ -89,7 +89,7 @@ internal static class Review6FoundTests
         Caught(report, "same", "same broke its promise ensures result == total");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_saved_test_in_a_file_with_windows_line_endings_is_not_saved_twice(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("review6-crlf");
@@ -104,7 +104,7 @@ internal static class Review6FoundTests
         Check.True(!after.Contains("generated failing input 2", StringComparison.Ordinal), "the same test is saved twice: " + after);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_used_up_step_budget_is_not_saved_as_a_test_that_would_pass(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("review6-budget");
@@ -126,7 +126,7 @@ internal static class Review6FoundTests
         Check.True(!again.Output.Contains("PASS", StringComparison.Ordinal), "no saved test pretends to repeat the failure: " + again.Output);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_call_depth_stop_is_not_saved_as_a_test_that_would_pass(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("review6-depth");

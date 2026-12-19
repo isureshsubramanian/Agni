@@ -12,6 +12,20 @@ internal static class RangeCheckTests
     private const string Abs = "foreign \"System.Math\" {\n    fn Abs(n: Int) -> Int\n}\n\n";
 
     [Test(Smoke = true)]
+    private static async Task Foreign_bindings_enforce_range_conversion_rules(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("outside data", Outside_data_given_straight_to_a_range_type_is_an_unchecked_conversion),
+            ("foreign return type", A_binding_that_gives_back_a_range_type_is_refused),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static async Task Outside_data_given_straight_to_a_range_type_is_an_unchecked_conversion(CancellationToken cancellationToken)
     {
         NoErrors(await RangeKit.SampleAsync("shop", cancellationToken).ConfigureAwait(false));
@@ -39,7 +53,6 @@ internal static class RangeCheckTests
         }
     }
 
-    [Test(Smoke = true)]
     private static async Task A_binding_that_gives_back_a_range_type_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -52,7 +65,7 @@ internal static class RangeCheckTests
     }
 
     [Test]
-    private static async Task Invalid_range_type_uses_are_reported(CancellationToken cancellationToken)
+    private static async Task Invalid_range_type_declarations_and_uses_are_reported(CancellationToken cancellationToken)
     {
         string bump = "fn bump(mut n: Int) {\n    n += 1\n}\n\n";
         string grow = "fn grow(mut q: Quantity) {\n    q += 1\n}\n\n";
@@ -95,41 +108,6 @@ internal static class RangeCheckTests
                 Quantity + "fn main() {\n    let q: Quantity = \"five\"\n    print(\"{q}\")\n}\n", DiagnosticCodes.TypeMismatch,
                 IncludeWarnings: true,
                 Message: "'q' is declared as Quantity, but this is Text"),
-        ];
-
-        foreach (DiagnosticCase row in cases)
-        {
-            await Task.Yield();
-            cancellationToken.ThrowIfCancellationRequested();
-            row.CheckResult();
-        }
-    }
-
-    [Test(Smoke = true)]
-    private static async Task A_rule_follows_the_promise_rules(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic effect = RejectedWith(
-            "fn noisy(n: Int) -> Bool {\n    print(\"n is {n}\")\n    return n > 0\n}\n\ntype Odd = Int where noisy(value)\n",
-            DiagnosticCodes.PromiseHasSideEffect);
-        Check.Equal("noisy", Underlined(effect), "underlined");
-        Check.Contains("A type's rule can only call functions without side effects", effect.Message);
-        Diagnostic dotnet = OnlyError(Abs + "type Small = Int where Abs(value) < 10\n", DiagnosticCodes.PromiseHasSideEffect);
-        Check.Contains("A type's rule cannot call the .NET method 'Abs'", dotnet.Message);
-        Diagnostic number = RejectedWith("type Weird = Int where value + 1\n", DiagnosticCodes.TypeMismatch);
-        Check.Contains("The condition of 'where' must be a Bool", number.Message);
-        Diagnostic result = RejectedWith("type Odd = Int where result > 0\n", DiagnosticCodes.ResultOutsideEnsures);
-        Check.Contains("A type's rule is about 'value'", result.Message);
-        Diagnostic old = RejectedWith("type Odd = Int where old(value) > 0\n", DiagnosticCodes.OldOutsideEnsures);
-        Check.Equal("old", Underlined(old), "underlined");
-        RejectedWith("type Odd = Int where amount > 0\n", DiagnosticCodes.UnknownName);
-    }
-
-    [Test]
-    private static async Task Invalid_range_type_declarations_are_reported(CancellationToken cancellationToken)
-    {
-        DiagnosticCase[] cases =
-        [
             new("list base",
                 "type Few = List<Int> where value.length < 3\n", DiagnosticCodes.NotYetSupported,
                 IncludeWarnings: true,
@@ -170,6 +148,26 @@ internal static class RangeCheckTests
             cancellationToken.ThrowIfCancellationRequested();
             row.CheckResult();
         }
+    }
+
+    [Test(Smoke = true)]
+    private static async Task A_rule_follows_the_promise_rules(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Diagnostic effect = RejectedWith(
+            "fn noisy(n: Int) -> Bool {\n    print(\"n is {n}\")\n    return n > 0\n}\n\ntype Odd = Int where noisy(value)\n",
+            DiagnosticCodes.PromiseHasSideEffect);
+        Check.Equal("noisy", Underlined(effect), "underlined");
+        Check.Contains("A type's rule can only call functions without side effects", effect.Message);
+        Diagnostic dotnet = OnlyError(Abs + "type Small = Int where Abs(value) < 10\n", DiagnosticCodes.PromiseHasSideEffect);
+        Check.Contains("A type's rule cannot call the .NET method 'Abs'", dotnet.Message);
+        Diagnostic number = RejectedWith("type Weird = Int where value + 1\n", DiagnosticCodes.TypeMismatch);
+        Check.Contains("The condition of 'where' must be a Bool", number.Message);
+        Diagnostic result = RejectedWith("type Odd = Int where result > 0\n", DiagnosticCodes.ResultOutsideEnsures);
+        Check.Contains("A type's rule is about 'value'", result.Message);
+        Diagnostic old = RejectedWith("type Odd = Int where old(value) > 0\n", DiagnosticCodes.OldOutsideEnsures);
+        Check.Equal("old", Underlined(old), "underlined");
+        RejectedWith("type Odd = Int where amount > 0\n", DiagnosticCodes.UnknownName);
     }
 
     [Test]

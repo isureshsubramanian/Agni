@@ -70,6 +70,20 @@ internal static class OwnerDecision277Tests
     }
 
     [Test]
+    private static async Task Inferred_and_written_nested_types_keep_the_expected_rules(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("mixed inference", Mixed_values_infer_the_plain_type),
+            ("written nested type", A_written_nested_type_keeps_the_rule),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static async Task Mixed_values_infer_the_plain_type(CancellationToken cancellationToken)
     {
         DiagnosticCase[] cases =
@@ -101,7 +115,6 @@ internal static class OwnerDecision277Tests
         }
     }
 
-    [Test]
     private static Task A_written_nested_type_keeps_the_rule(CancellationToken cancellationToken) =>
         StopsAsync(
             "d278written",

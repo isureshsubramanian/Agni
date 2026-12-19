@@ -11,30 +11,48 @@ namespace Agni.Tests.Bounded;
 internal static class BoundedCliTests
 {
     [Test(Smoke = true)]
-    private static async Task Verify_bounded_states_the_bound_in_text(CancellationToken cancellationToken)
+    private static async Task Verify_reports_the_bound_in_text_and_JSON_when_requested(CancellationToken cancellationToken)
     {
-        using CliKit kit = CliKit.Open("f23-verify");
-        await kit.WriteAsync("countdown.agni", await BoundedKit.SampleAsync("countdown", cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "countdown.agni", "--bounded", "8").ConfigureAwait(false);
-        Check.Equal(0, result.ExitCode, "an unproved promise never fails the command (D-26). " + result.Error);
-        Check.Contains("countdown.agni: 1 of 2 promises proved, 1 bounded; 1 of 1 arithmetic check proved.\nBound: loops followed up to 8 times, recursive calls up to 8 deep.\n", result.Output);
-        Check.Contains("Bounded 8   count_down  ensures result == 0\n          no input breaks it while each loop runs at most 8 times;", result.Output);
-    }
-
-    [Test]
-    private static async Task Verify_bounded_json_carries_verdict_and_bound(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("f23-verify-json");
-        await kit.WriteAsync("countdown.agni", await BoundedKit.SampleAsync("countdown", cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "countdown.agni", "--bounded", "6", "--json").ConfigureAwait(false);
-        Check.Equal(0, result.ExitCode, "exit code");
-        using JsonDocument document = JsonDocument.Parse(result.Output);
-        Check.Equal(6, document.RootElement.GetProperty("bound").GetInt32(), "the bound of the run");
-        JsonElement ensures = document.RootElement.GetProperty("promises")[1];
-        Check.Equal("Bounded", ensures.GetProperty("verdict").GetString(), "verdict");
-        Check.Equal(6, ensures.GetProperty("bound").GetInt32(), "bound");
-        JsonElement requires = document.RootElement.GetProperty("promises")[0];
-        Check.True(!requires.TryGetProperty("bound", out _), "a Proved promise states no bound");
+        string source = await BoundedKit.SampleAsync("countdown", cancellationToken).ConfigureAwait(false);
+        (string Label, string Folder, string[] Options, Action<ProcessResult> CheckResult)[] rows =
+        [
+            ("bounded text", "f23-verify", ["--bounded", "8"], static result =>
+            {
+                Check.Equal(0, result.ExitCode, "an unproved promise never fails the command (D-26). " + result.Error);
+                Check.Contains("countdown.agni: 1 of 2 promises proved, 1 bounded; 1 of 1 arithmetic check proved.\nBound: loops followed up to 8 times, recursive calls up to 8 deep.\n", result.Output);
+                Check.Contains("Bounded 8   count_down  ensures result == 0\n          no input breaks it while each loop runs at most 8 times;", result.Output);
+            }),
+            ("bounded JSON", "f23-verify-json", ["--bounded", "6", "--json"], static result =>
+            {
+                Check.Equal(0, result.ExitCode, "exit code");
+                using JsonDocument document = JsonDocument.Parse(result.Output);
+                Check.Equal(6, document.RootElement.GetProperty("bound").GetInt32(), "the bound of the run");
+                JsonElement ensures = document.RootElement.GetProperty("promises")[1];
+                Check.Equal("Bounded", ensures.GetProperty("verdict").GetString(), "verdict");
+                Check.Equal(6, ensures.GetProperty("bound").GetInt32(), "bound");
+                JsonElement requires = document.RootElement.GetProperty("promises")[0];
+                Check.True(!requires.TryGetProperty("bound", out _), "a Proved promise states no bound");
+            }),
+            ("plain text", "f23-verify-plain", [], static result =>
+            {
+                Check.True(!result.Output.Contains("Bounded", StringComparison.Ordinal) && !result.Output.Contains("Bound:", StringComparison.Ordinal), "no bound without --bounded: " + result.Output);
+            }),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                using CliKit kit = CliKit.Open(row.Folder);
+                await kit.WriteAsync("countdown.agni", source, cancellationToken).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(cancellationToken, ["verify", "countdown.agni", .. row.Options]).ConfigureAwait(false);
+                row.CheckResult(result);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test]
@@ -63,15 +81,6 @@ internal static class BoundedCliTests
         string saved = await File.ReadAllTextAsync(Path.Combine(kit.Folder, "plus.agni"), cancellationToken).ConfigureAwait(false);
         Check.Contains("plus_three verify failing input", saved);
         Check.Contains("plus_three(4)", saved);
-    }
-
-    [Test]
-    private static async Task Verify_without_bounded_states_no_bound(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("f23-verify-plain");
-        await kit.WriteAsync("countdown.agni", await BoundedKit.SampleAsync("countdown", cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "countdown.agni").ConfigureAwait(false);
-        Check.True(!result.Output.Contains("Bounded", StringComparison.Ordinal) && !result.Output.Contains("Bound:", StringComparison.Ordinal), "no bound without --bounded: " + result.Output);
     }
 
     [Test]

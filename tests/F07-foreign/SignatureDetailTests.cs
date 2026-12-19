@@ -6,6 +6,15 @@ namespace Agni.Tests.Foreign;
 internal static class SignatureDetailTests
 {
     [Test(Smoke = true)]
+    private static Task Metadata_describes_signature_nullability(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("text and span returns", ReadAllText_never_returns_null_but_GetDirectoryName_may),
+                ("nullable value type", Nullable_value_type_is_a_generic_instance_shown_with_a_question_mark),
+                ("generic arguments", Nullability_inside_type_arguments_is_read),
+            ],
+            cancellationToken);
+
     private static async Task ReadAllText_never_returns_null_but_GetDirectoryName_may(CancellationToken cancellationToken)
     {
         IReadOnlyList<ForeignMember> readAllText = await ReferencePack.MembersAsync("System.IO.File", "ReadAllText", cancellationToken).ConfigureAwait(false);
@@ -19,6 +28,15 @@ internal static class SignatureDetailTests
     }
 
     [Test]
+    private static Task Metadata_describes_parameter_passing_and_usability(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("parameter passing", Nonstandard_parameter_passing_is_read_from_metadata),
+                ("params arrays and spans", Params_arrays_and_params_spans_are_marked),
+                ("pointers and function pointers", Pointers_and_function_pointers_are_marked_not_usable),
+            ],
+            cancellationToken);
+
     private static async Task Nonstandard_parameter_passing_is_read_from_metadata(CancellationToken cancellationToken)
     {
         (string Type, string Member, string Signature, int Index, ParameterPassing Passing)[] rows =
@@ -45,7 +63,6 @@ internal static class SignatureDetailTests
         Check.True(concat.Any(static m => m.Parameters.Any(static p => p.Passing == ParameterPassing.In)), "StringValues.Concat takes an in parameter");
     }
 
-    [Test]
     private static async Task Params_arrays_and_params_spans_are_marked(CancellationToken cancellationToken)
     {
         IReadOnlyList<ForeignMember> members = await ReferencePack.MembersAsync("System.IO.Path", "Combine", cancellationToken).ConfigureAwait(false);
@@ -55,7 +72,6 @@ internal static class SignatureDetailTests
         Check.Equal(2, members.Count(static m => m.Parameters.Any(static p => p.IsParams)), "params overloads");
     }
 
-    [Test]
     private static async Task Pointers_and_function_pointers_are_marked_not_usable(CancellationToken cancellationToken)
     {
         IReadOnlyList<ForeignMember> copy = await ReferencePack.MembersAsync("System.Buffer", "MemoryCopy", cancellationToken).ConfigureAwait(false);
@@ -75,7 +91,6 @@ internal static class SignatureDetailTests
         Check.Contains("mutable strings", obsolete!.Message!);
     }
 
-    [Test]
     private static async Task Nullable_value_type_is_a_generic_instance_shown_with_a_question_mark(CancellationToken cancellationToken)
     {
         IReadOnlyList<ForeignMember> compare = await ReferencePack.MembersAsync("System.Nullable", "Compare", cancellationToken).ConfigureAwait(false);
@@ -83,7 +98,6 @@ internal static class SignatureDetailTests
         Check.True(member.Parameters[0].Type is GenericInstanceType { IsNullableValueType: true, IsValueType: true }, "T? of a value type is Nullable<T>");
     }
 
-    [Test]
     private static async Task Nullability_inside_type_arguments_is_read(CancellationToken cancellationToken)
     {
         IReadOnlyList<ForeignMember> concat = await ReferencePack.MembersAsync("System.String", "Concat", cancellationToken).ConfigureAwait(false);

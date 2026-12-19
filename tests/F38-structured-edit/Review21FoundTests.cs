@@ -9,7 +9,7 @@ internal static class Review21FoundTests
     private const string Empty = "fn f() {}\n";
     private const string Promise = "fn f()\n    ensures true\n{}\n";
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Rename_keeps_the_quantified_use_bound_to_its_quantifier(CancellationToken cancellationToken)
     {
         const string Before = "fn f(xs: List<Int>) {\n    let x = 1\n    for i in 0..1\n"
@@ -20,7 +20,7 @@ internal static class Review21FoundTests
             "rename-local", "--fn", "f", "--name", "x", "--to", "y").ConfigureAwait(false), expected);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Rename_keeps_a_call_to_the_same_named_top_level_function(CancellationToken cancellationToken)
     {
         const string Before = "fn x() -> Int {\n    return 1\n}\n\nfn f() {\n    print(\"{x()}\")\n"
@@ -31,7 +31,7 @@ internal static class Review21FoundTests
             "rename-local", "--fn", "f", "--name", "x", "--to", "y").ConfigureAwait(false), expected);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Rename_can_use_the_spelling_of_a_named_argument(CancellationToken cancellationToken)
     {
         const string Before = "fn show(x: Int) {\n    print(\"{x}\")\n}\n\n"
@@ -42,7 +42,7 @@ internal static class Review21FoundTests
             "rename-local", "--fn", "f", "--name", "z", "--to", "x").ConfigureAwait(false), expected);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Remove_inline_promise_removes_its_end_of_line_note(CancellationToken cancellationToken)
     {
         string before = "fn f() ensures true " + new string('/', 2) + " old\n{}\n";
@@ -50,7 +50,7 @@ internal static class Review21FoundTests
             "remove-line", "--fn", "f", "--line", "1").ConfigureAwait(false), Empty);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Replace_line_keeps_the_existing_note_distinct_from_the_new_note(CancellationToken cancellationToken)
     {
         string mark = new('/', 2);
@@ -60,7 +60,7 @@ internal static class Review21FoundTests
             "replace-line", "--fn", "f", "--line", "1", "--text", $"ensures 1 == 1 {mark} new").ConfigureAwait(false), expected);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Add_line_accepts_a_trailing_comma_that_the_formatter_removes(CancellationToken cancellationToken)
     {
         Edited(await EditTextAsync("review21-line-comma", Empty, cancellationToken,
@@ -68,7 +68,7 @@ internal static class Review21FoundTests
             "fn f()\n    ensures [1].length == 1\n{}\n");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Replace_body_accepts_a_trailing_comma_that_the_formatter_removes(CancellationToken cancellationToken)
     {
         Edited(await EditTextAsync("review21-body-comma", Empty, cancellationToken,
@@ -76,7 +76,7 @@ internal static class Review21FoundTests
             "fn f() {\n    print(\"{[1].length}\")\n}\n");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Insert_function_accepts_a_trailing_comma_that_the_formatter_removes(CancellationToken cancellationToken)
     {
         Edited(await EditTextAsync("review21-function-comma", Empty, cancellationToken,
@@ -84,7 +84,7 @@ internal static class Review21FoundTests
             Empty + "\nfn g(n: Int) {}\n");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Duplicate_json_edit_names_are_a_usage_error(CancellationToken cancellationToken)
     {
         EditRun run = await EditTextAsync("review21-duplicate-edit", Empty, cancellationToken,
@@ -93,7 +93,7 @@ internal static class Review21FoundTests
         Check.Equal(ExitCodes.Usage, run.Code, run.Error + run.Output);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_fractional_json_line_number_is_a_usage_error(CancellationToken cancellationToken)
     {
         EditRun run = await EditTextAsync("review21-json-fraction", Promise, cancellationToken,
@@ -102,7 +102,7 @@ internal static class Review21FoundTests
         Check.Equal(ExitCodes.Usage, run.Code, run.Error + run.Output);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task An_unpaired_surrogate_in_json_is_a_usage_error(CancellationToken cancellationToken)
     {
         EditRun run = await EditTextAsync("review21-json-surrogate", Promise, cancellationToken,
@@ -111,7 +111,7 @@ internal static class Review21FoundTests
         Check.Equal(ExitCodes.Usage, run.Code, run.Error + run.Output);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task An_edit_that_leaves_check_errors_is_refused(CancellationToken cancellationToken)
     {
         const string Before = "fn f() {\n    print(missing)\n}\n\nfn g() {}\n";
@@ -121,7 +121,7 @@ internal static class Review21FoundTests
         Check.Contains("would leave errors that agni check would report, so it was not made: AGNI", run.Error);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_promise_change_is_refused_when_the_approval_baseline_is_unreadable(CancellationToken cancellationToken)
     {
         string path = await WriteAsync(Folder("review21-unreadable-lock"), Promise, cancellationToken).ConfigureAwait(false);
@@ -137,7 +137,7 @@ internal static class Review21FoundTests
         run.Refused("AGNI3046");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task An_edit_in_a_file_with_a_changed_type_rule_reports_the_same_lock_error_as_check(CancellationToken cancellationToken)
     {
         const string Approved = "type Percent = Int where value >= 0 and value <= 100\n\n" + Promise;
@@ -154,7 +154,7 @@ internal static class Review21FoundTests
         run.Refused("AGNI3040");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Dry_run_shows_when_formatting_adds_the_final_newline(CancellationToken cancellationToken)
     {
         EditRun run = await EditTextAsync("review21-dry-newline", Promise.TrimEnd('\n'), cancellationToken,

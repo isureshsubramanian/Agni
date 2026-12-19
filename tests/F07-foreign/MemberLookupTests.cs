@@ -7,6 +7,18 @@ namespace Agni.Tests.Foreign;
 internal static class MemberLookupTests
 {
     [Test(Smoke = true)]
+    private static Task Method_lookup_reports_overloads_types_and_refused_names(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("ReadAllText overloads", File_ReadAllText_has_two_described_overloads),
+                ("parameter type libraries", Parameter_types_carry_the_library_that_defines_them),
+                ("generic method", Generic_method_Enumerable_First_names_its_type_parameter),
+                ("nullable generic return", FirstOrDefault_may_return_nothing),
+                ("member lookup diagnostics", Member_lookup_reports_why_names_are_refused),
+                ("type namespace suggestion", Type_in_the_wrong_namespace_suggests_the_right_one),
+            ],
+            cancellationToken);
+
     private static async Task File_ReadAllText_has_two_described_overloads(CancellationToken cancellationToken)
     {
         IReadOnlyList<ForeignMember> members = await ReferencePack.MembersAsync("System.IO.File", "ReadAllText", cancellationToken).ConfigureAwait(false);
@@ -20,7 +32,6 @@ internal static class MemberLookupTests
         Check.True(members.All(static m => m.IsStatic && m.Kind == ForeignMemberKind.Method && m.Obsolete is null && m.IsUsable), "plain static methods");
     }
 
-    [Test]
     private static async Task Parameter_types_carry_the_library_that_defines_them(CancellationToken cancellationToken)
     {
         ReferenceSet references = await ReferencePack.OpenAsync(cancellationToken).ConfigureAwait(false);
@@ -33,7 +44,6 @@ internal static class MemberLookupTests
         Check.Equal(new PrimitiveType(System.Reflection.Metadata.PrimitiveTypeCode.String) { Nullability = Nullability.NotNull }, withEncoding.ReturnType);
     }
 
-    [Test(Smoke = true)]
     private static async Task Generic_method_Enumerable_First_names_its_type_parameter(CancellationToken cancellationToken)
     {
         IReadOnlyList<ForeignMember> members = await ReferencePack.MembersAsync("System.Linq.Enumerable", "First", cancellationToken).ConfigureAwait(false);
@@ -46,7 +56,6 @@ internal static class MemberLookupTests
         Check.Equal(Nullability.FollowsTypeArgument, first.ReturnType.Nullability);
     }
 
-    [Test]
     private static async Task FirstOrDefault_may_return_nothing(CancellationToken cancellationToken)
     {
         IReadOnlyList<ForeignMember> members = await ReferencePack.MembersAsync("System.Linq.Enumerable", "FirstOrDefault", cancellationToken).ConfigureAwait(false);
@@ -55,6 +64,15 @@ internal static class MemberLookupTests
     }
 
     [Test]
+    private static Task Public_properties_indexers_and_constructors_report_their_shapes(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("static property", Environment_NewLine_is_a_static_read_only_property),
+                ("instance property and indexer", Instance_property_and_indexer_are_described),
+                ("constructors", Constructors_are_found_with_their_parameters),
+            ],
+            cancellationToken);
+
     private static async Task Environment_NewLine_is_a_static_read_only_property(CancellationToken cancellationToken)
     {
         IReadOnlyList<ForeignMember> members = await ReferencePack.MembersAsync("System.Environment", "NewLine", cancellationToken).ConfigureAwait(false);
@@ -65,7 +83,6 @@ internal static class MemberLookupTests
         Check.Equal(Nullability.NotNull, newLine.ReturnType.Nullability);
     }
 
-    [Test]
     private static async Task Instance_property_and_indexer_are_described(CancellationToken cancellationToken)
     {
         IReadOnlyList<ForeignMember> length = await ReferencePack.MembersAsync("System.String", "Length", cancellationToken).ConfigureAwait(false);
@@ -76,7 +93,6 @@ internal static class MemberLookupTests
         Check.True(indexer.ReturnType is GenericParameterType { BelongsToMethod: false, Name: "T" }, "the indexer returns the type's own T");
     }
 
-    [Test]
     private static async Task Constructors_are_found_with_their_parameters(CancellationToken cancellationToken)
     {
         ReferenceSet references = await ReferencePack.OpenAsync(cancellationToken).ConfigureAwait(false);
@@ -88,7 +104,6 @@ internal static class MemberLookupTests
         ReferencePack.Single(result.Members, "new System.Text.StringBuilder(System.String? value)");
     }
 
-    [Test(Smoke = true)]
     private static async Task Member_lookup_reports_why_names_are_refused(CancellationToken cancellationToken)
     {
         (string Label, string Type, string Member, string? ExactProblem, string? ProblemPart, bool? EmptyMembers)[] rows =
@@ -122,7 +137,6 @@ internal static class MemberLookupTests
         }
     }
 
-    [Test]
     private static async Task Type_in_the_wrong_namespace_suggests_the_right_one(CancellationToken cancellationToken)
     {
         ReferenceSet references = await ReferencePack.OpenAsync(cancellationToken).ConfigureAwait(false);

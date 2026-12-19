@@ -14,18 +14,25 @@ internal static class BoundedSampleTests
         string source = await SampleAsync("countdown", cancellationToken).ConfigureAwait(false);
         VerificationReport plain = await PlainAsync(source, cancellationToken).ConfigureAwait(false);
         ProvedKit.NotSure(plain, "count_down", "ensures result == 0", "decreases");
-        PromiseVerdict verdict = IsBounded(await VerifyAsync(source, 8, cancellationToken).ConfigureAwait(false), "count_down", "ensures result == 0", 8);
-        Check.Contains("no input breaks it while each loop runs at most 8 times", verdict.Reason);
-    }
-
-    [Test]
-    private static async Task The_stated_bound_is_the_one_asked_for(CancellationToken cancellationToken)
-    {
-        string source = await SampleAsync("countdown", cancellationToken).ConfigureAwait(false);
-        foreach (int bound in (int[])[1, 3, 12])
+        (int Bound, string Reason)[] rows =
+        [
+            (8, "no input breaks it while each loop runs at most 8 times"),
+            (1, "at most 1 times"),
+            (3, "at most 3 times"),
+            (12, "at most 12 times"),
+        ];
+        foreach (var row in rows)
         {
-            PromiseVerdict verdict = IsBounded(await VerifyAsync(source, bound, cancellationToken).ConfigureAwait(false), "count_down", "ensures result == 0", bound);
-            Check.Contains("at most " + bound + " times", verdict.Reason);
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                PromiseVerdict verdict = IsBounded(await VerifyAsync(source, row.Bound, cancellationToken).ConfigureAwait(false), "count_down", "ensures result == 0", row.Bound);
+                Check.Contains(row.Reason, verdict.Reason);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"bound {row.Bound}: {failure.Message}", failure);
+            }
         }
     }
 
@@ -52,14 +59,45 @@ internal static class BoundedSampleTests
     }
 
     [Test(Smoke = true)]
-    private static async Task A_loop_shown_to_stop_within_the_bound_is_Proved(CancellationToken cancellationToken)
+    private static async Task Bounded_verification_keeps_or_establishes_unqualified_proofs(CancellationToken cancellationToken)
     {
-        string source = await SampleAsync("plus-three", cancellationToken).ConfigureAwait(false);
-        VerificationReport plain = await PlainAsync(source, cancellationToken).ConfigureAwait(false);
-        Check.True(!ProvedKit.Promise(plain, "plus_three", "ensures result == x + 3").Proved, "without --bounded the loop is not followed");
-        VerificationReport report = await VerifyAsync(source, 3, cancellationToken).ConfigureAwait(false);
-        ProvedKit.IsProved(report, "plus_three", "ensures result == x + 3");
-        ProvedKit.AllOverflowsProved(report, "plus_three");
+        (string Label, Func<CancellationToken, Task> CheckCase)[] scenarios =
+        [
+            ("fixed loop count", static async rowToken =>
+            {
+                string source = await SampleAsync("plus-three", rowToken).ConfigureAwait(false);
+                VerificationReport plain = await PlainAsync(source, rowToken).ConfigureAwait(false);
+                Check.True(!ProvedKit.Promise(plain, "plus_three", "ensures result == x + 3").Proved, "without --bounded the loop is not followed");
+                VerificationReport report = await VerifyAsync(source, 3, rowToken).ConfigureAwait(false);
+                ProvedKit.IsProved(report, "plus_three", "ensures result == x + 3");
+                ProvedKit.AllOverflowsProved(report, "plus_three");
+            }),
+            ("requires bounds the loop", static async rowToken =>
+            {
+                const string Source = "fn count(n: Int) -> Int\n    requires n >= 0 and n <= 5\n    ensures result == n\n{\n    var i = 0\n    while i < n {\n        i += 1\n    }\n    return i\n}\n";
+                ProvedKit.IsProved(await VerifyAsync(Source, 5, rowToken).ConfigureAwait(false), "count", "ensures result == n");
+                IsBounded(await VerifyAsync(Source, 4, rowToken).ConfigureAwait(false), "count", "ensures result == n", 4);
+            }),
+            ("unqualified proof wins", static async rowToken =>
+            {
+                const string Source = "fn fee(amount: Int) -> Int\n    requires amount >= 0 and amount <= 1000\n    ensures result > amount\n{\n    return amount + 25\n}\n";
+                VerificationReport report = await VerifyAsync(Source, 8, rowToken).ConfigureAwait(false);
+                ProvedKit.IsProved(report, "fee", "ensures result > amount");
+                Check.True(ProvedKit.Promise(report, "fee", "ensures result > amount").Bound is null, "a Proved promise states no bound");
+            }),
+        ];
+        foreach (var row in scenarios)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await row.CheckCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test]
@@ -70,23 +108,6 @@ internal static class BoundedSampleTests
         NotBounded(report, "plus_three", "ensures result == x + 3");
         Check.Contains("reached it with no input at all, so the bound says nothing about it", ProvedKit.Promise(report, "plus_three", "ensures result == x + 3").Reason);
         Check.Equal(1, ProvedKit.Overflows(report, "plus_three").Count(static o => o.IsBounded && o.Bound == 2), "t + 1 runs in the first 2 rounds and is Bounded");
-    }
-
-    [Test]
-    private static async Task A_loop_bounded_by_a_requires_is_Proved_when_the_bound_covers_it(CancellationToken cancellationToken)
-    {
-        const string Source = "fn count(n: Int) -> Int\n    requires n >= 0 and n <= 5\n    ensures result == n\n{\n    var i = 0\n    while i < n {\n        i += 1\n    }\n    return i\n}\n";
-        ProvedKit.IsProved(await VerifyAsync(Source, 5, cancellationToken).ConfigureAwait(false), "count", "ensures result == n");
-        IsBounded(await VerifyAsync(Source, 4, cancellationToken).ConfigureAwait(false), "count", "ensures result == n", 4);
-    }
-
-    [Test]
-    private static async Task Proved_wins_over_Bounded(CancellationToken cancellationToken)
-    {
-        const string Source = "fn fee(amount: Int) -> Int\n    requires amount >= 0 and amount <= 1000\n    ensures result > amount\n{\n    return amount + 25\n}\n";
-        VerificationReport report = await VerifyAsync(Source, 8, cancellationToken).ConfigureAwait(false);
-        ProvedKit.IsProved(report, "fee", "ensures result > amount");
-        Check.True(ProvedKit.Promise(report, "fee", "ensures result > amount").Bound is null, "a Proved promise states no bound");
     }
 
     [Test]

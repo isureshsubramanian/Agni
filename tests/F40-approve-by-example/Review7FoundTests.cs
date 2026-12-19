@@ -12,7 +12,7 @@ internal static class Review7FoundTests
         "type Small = Int where value >= 5 and value <= 9\n\n" + Intent("Doubles a small quantity.")
         + "pub fn twice(q: Small) -> Int\n    ensures result == q * 2\n{\n    return q * 2\n}\n";
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Example_inputs_keep_the_rule_of_a_range_typed_parameter(CancellationToken cancellationToken)
     {
         ExampleFunction twice = Only(await ExamplesAsync(Twice, cancellationToken).ConfigureAwait(false), "twice");
@@ -24,7 +24,7 @@ internal static class Review7FoundTests
         }
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_yes_to_an_example_with_a_range_typed_parameter_is_saved(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-r7range");
@@ -34,7 +34,7 @@ internal static class Review7FoundTests
         Check.Contains(("  SAVED       " + (await FullIdAsync(kit, "twice.agni", "twice-1", cancellationToken).ConfigureAwait(false)) + "  q = "), result.Output);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_function_that_gives_back_a_list_gets_examples_now_that_lists_compare_with_equals(CancellationToken cancellationToken)
     {
         string source = Intent("Counts up to n.")

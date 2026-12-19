@@ -6,51 +6,46 @@ namespace Agni.Tests.Functions;
 internal static class CoreTextTests
 {
     [Test]
-    private static Task Decimals_use_the_shortest_round_trip_form_with_a_point(CancellationToken cancellationToken)
+    private static Task Primitive_values_use_invariant_text(CancellationToken cancellationToken)
     {
-        (double Value, string Text)[] cases =
+        (string Text, Func<string> Format, double? Float)[] rows =
         [
-            (3.0, "3.0"),
-            (0.1, "0.1"),
-            (1.5e20, "1.5e20"),
-            (1e17, "1.0e17"),
-            (1e16, "10000000000000000.0"),
-            (1.5e-5, "1.5e-5"),
-            (-1.5e300, "-1.5e300"),
-            (1e15, "1000000000000000.0"),
-            (123456789012345680.0, "1.2345678901234568e17"),
-            (0.0001, "0.0001"),
-            (0.00001, "1.0e-5"),
-            (-2.5, "-2.5"),
-            (0.0, "0.0"),
-            (-0.0, "-0.0"),
-            (123.456, "123.456"),
-            (1.7976931348623157e308, "1.7976931348623157e308"),
-            (5e-324, "5.0e-324"),
-            (double.NaN, "NaN"),
-            (double.PositiveInfinity, "Infinity"),
-            (double.NegativeInfinity, "-Infinity"),
+            ("3.0", static () => CoreText.OfFloat(3.0), 3.0),
+            ("0.1", static () => CoreText.OfFloat(0.1), 0.1),
+            ("1.5e20", static () => CoreText.OfFloat(1.5e20), 1.5e20),
+            ("1.0e17", static () => CoreText.OfFloat(1e17), 1e17),
+            ("10000000000000000.0", static () => CoreText.OfFloat(1e16), 1e16),
+            ("1.5e-5", static () => CoreText.OfFloat(1.5e-5), 1.5e-5),
+            ("-1.5e300", static () => CoreText.OfFloat(-1.5e300), -1.5e300),
+            ("1000000000000000.0", static () => CoreText.OfFloat(1e15), 1e15),
+            ("1.2345678901234568e17", static () => CoreText.OfFloat(123456789012345680.0), 123456789012345680.0),
+            ("0.0001", static () => CoreText.OfFloat(0.0001), 0.0001),
+            ("1.0e-5", static () => CoreText.OfFloat(0.00001), 0.00001),
+            ("-2.5", static () => CoreText.OfFloat(-2.5), -2.5),
+            ("0.0", static () => CoreText.OfFloat(0.0), 0.0),
+            ("-0.0", static () => CoreText.OfFloat(-0.0), -0.0),
+            ("123.456", static () => CoreText.OfFloat(123.456), 123.456),
+            ("1.7976931348623157e308", static () => CoreText.OfFloat(1.7976931348623157e308), 1.7976931348623157e308),
+            ("5.0e-324", static () => CoreText.OfFloat(5e-324), 5e-324),
+            ("NaN", static () => CoreText.OfFloat(double.NaN), double.NaN),
+            ("Infinity", static () => CoreText.OfFloat(double.PositiveInfinity), double.PositiveInfinity),
+            ("-Infinity", static () => CoreText.OfFloat(double.NegativeInfinity), double.NegativeInfinity),
+            ("-9223372036854775808", static () => CoreText.OfInt(long.MinValue), null),
+            ("1000000", static () => CoreText.Of(1_000_000L, CoreType.IntType), null),
+            ("true", static () => CoreText.Of(true, CoreType.Bool), null),
+            ("false", static () => CoreText.OfBool(false), null),
+            ("255", static () => CoreText.Of((byte)255, CoreType.Byte), null),
         ];
-        foreach ((double value, string text) in cases)
+        foreach (var row in rows)
         {
-            Check.Equal(text, CoreText.OfFloat(value), $"text of {value:R}");
-            if (double.IsFinite(value))
+            cancellationToken.ThrowIfCancellationRequested();
+            Check.Equal(row.Text, row.Format(), $"formatted text for {row.Text}");
+            if (row.Float is double value && double.IsFinite(value))
             {
-                Check.Equal(value, double.Parse(text, System.Globalization.CultureInfo.InvariantCulture), $"{text} reads back");
+                Check.Equal(value, double.Parse(row.Text, System.Globalization.CultureInfo.InvariantCulture), $"{row.Text} reads back");
             }
         }
 
-        return Task.CompletedTask;
-    }
-
-    [Test]
-    private static Task Whole_numbers_bools_and_bytes_use_invariant_text(CancellationToken cancellationToken)
-    {
-        Check.Equal("-9223372036854775808", CoreText.OfInt(long.MinValue), "smallest Int");
-        Check.Equal("1000000", CoreText.Of(1_000_000L, CoreType.IntType), "no group separators");
-        Check.Equal("true", CoreText.Of(true, CoreType.Bool), "true");
-        Check.Equal("false", CoreText.OfBool(false), "false");
-        Check.Equal("255", CoreText.Of((byte)255, CoreType.Byte), "byte");
         return Task.CompletedTask;
     }
 }

@@ -124,31 +124,47 @@ internal static class UnprovedInvariantTests
     }
 
     [Test]
-    private static async Task An_unproved_outer_invariant_is_not_assumed_inside_a_nested_loop(CancellationToken cancellationToken)
+    private static async Task Nested_loops_keep_unproved_invariants_separate(CancellationToken cancellationToken)
     {
-        await Task.Yield();
-        VerificationReport report = LoopKit.Verify(Grid, cancellationToken);
-        Check.True(!Loop(report, "grid", "invariant total == 7").Proved, "the outer invariant is not proved");
-        LoopVerdict inner = Loop(report, "grid", "invariant total <= 7");
-        Check.True(!inner.Proved, "the inner invariant holds only while the outer one does");
-        Check.Equal(Relies("invariant total == 7", "grid"), inner.Reason, "named");
-        IsProved(report, "grid", "ensures result >= 0");
-        LoopProved(report, "grid", "decreases n - j");
-        Check.Equal(2, report.Loops.Count(static l => l.Promise.Text == "invariant total >= 0" && l.Proved), "both total >= 0 lines are proved");
-        EveryProofPassesTheKernel(report);
-    }
-
-    [Test]
-    private static async Task An_unproved_inner_invariant_does_not_sink_the_outer_promise(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        VerificationReport report = LoopKit.Verify(Rows, cancellationToken);
-        LoopFails(report, "rows", "invariant seen == 99", LoopFailure.Start, "fails at the start");
-        IsProved(report, "rows", "ensures result == n");
-        LoopProved(report, "rows", "invariant 0 <= i and i <= n");
-        LoopProved(report, "rows", "invariant 0 <= j and j <= 3");
-        Check.True(Overflows(report, "rows").Any(static o => !o.Proved && o.Reason.Contains("it relies on 'invariant seen == 99'", StringComparison.Ordinal)), "seen += 1 needs the invariant");
-        EveryProofPassesTheKernel(report);
+        (string Label, Func<CancellationToken, Task> CheckCase)[] scenarios =
+        [
+            ("unproved outer invariant", static async rowToken =>
+            {
+                await Task.Yield();
+                VerificationReport report = LoopKit.Verify(Grid, rowToken);
+                Check.True(!Loop(report, "grid", "invariant total == 7").Proved, "the outer invariant is not proved");
+                LoopVerdict inner = Loop(report, "grid", "invariant total <= 7");
+                Check.True(!inner.Proved, "the inner invariant holds only while the outer one does");
+                Check.Equal(Relies("invariant total == 7", "grid"), inner.Reason, "named");
+                IsProved(report, "grid", "ensures result >= 0");
+                LoopProved(report, "grid", "decreases n - j");
+                Check.Equal(2, report.Loops.Count(static l => l.Promise.Text == "invariant total >= 0" && l.Proved), "both total >= 0 lines are proved");
+                EveryProofPassesTheKernel(report);
+            }),
+            ("unproved inner invariant", static async rowToken =>
+            {
+                await Task.Yield();
+                VerificationReport report = LoopKit.Verify(Rows, rowToken);
+                LoopFails(report, "rows", "invariant seen == 99", LoopFailure.Start, "fails at the start");
+                IsProved(report, "rows", "ensures result == n");
+                LoopProved(report, "rows", "invariant 0 <= i and i <= n");
+                LoopProved(report, "rows", "invariant 0 <= j and j <= 3");
+                Check.True(Overflows(report, "rows").Any(static o => !o.Proved && o.Reason.Contains("it relies on 'invariant seen == 99'", StringComparison.Ordinal)), "seen += 1 needs the invariant");
+                EveryProofPassesTheKernel(report);
+            }),
+        ];
+        foreach (var row in scenarios)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await row.CheckCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test]

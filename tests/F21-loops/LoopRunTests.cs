@@ -16,23 +16,14 @@ internal static class LoopRunTests
         BehaviourKit.SameAsInterpreterAsync("f21" + name, source, expected, ProgramStop.ExitCode, "Agni stopped the program: " + stop, cancellationToken);
 
     [Test(Smoke = true)]
-    private static Task A_kept_invariant_lets_the_program_run(CancellationToken cancellationToken) =>
-        RunsAsync("kept", Count + "fn main() {\n    print(\"{count(3, 3)}\")\n}\n", "3\n", cancellationToken);
-
-    [Test(Smoke = true)]
-    private static Task A_broken_invariant_stops_the_program_and_names_the_line(CancellationToken cancellationToken) =>
-        StopsAsync(
-            "broken",
-            Count + "fn main() {\n    print(\"{count(2, 2)}\")\n    print(\"{count(5, 2)}\")\n}\n",
-            "2\n",
-            "a loop in count broke its promise invariant i <= top at f21broken.agni:4:9",
-            cancellationToken);
-
-    [Test]
     private static async Task Broken_loop_and_quantified_promises_stop_execution(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Output, string Stop)[] cases =
         [
+            ("broken",
+                Count + "fn main() {\n    print(\"{count(2, 2)}\")\n    print(\"{count(5, 2)}\")\n}\n",
+                "2\n",
+                "a loop in count broke its promise invariant i <= top at f21broken.agni:4:9"),
             ("start",
                 "fn count(n: Int) -> Int {\n    var i = 0\n    while i < n\n        invariant i >= 1\n    {\n        print(\"body\")\n        i += 1\n    }\n    return i\n}\n\nfn main() {\n    print(\"{count(2)}\")\n}\n",
                 string.Empty,
@@ -65,11 +56,12 @@ internal static class LoopRunTests
         }
     }
 
-    [Test]
+    [Test(Smoke = true)]
     private static async Task Valid_loop_and_function_promises_allow_execution(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Output)[] cases =
         [
+            ("kept", Count + "fn main() {\n    print(\"{count(3, 3)}\")\n}\n", "3\n"),
             ("list",
                 "fn total(xs: List<Int>) -> Int {\n    var sum = 0\n    var seen = 0\n    for x in xs\n        invariant seen <= xs.length\n    {\n        sum += x\n        seen += 1\n    }\n    return sum\n}\n\nfn main() {\n    print(\"{total([1, 2, 3])}\")\n}\n",
                 "6\n"),

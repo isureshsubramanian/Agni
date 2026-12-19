@@ -7,7 +7,7 @@ namespace Agni.Tests.Async;
 
 internal static class Review12FoundTests
 {
-    [Test]
+    [Test(FullGate = true)]
     private static Task A_chained_unwrap_after_await_reports_one_placement_error(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -20,7 +20,7 @@ internal static class Review12FoundTests
         return Task.CompletedTask;
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static Task An_async_mut_member_does_not_cascade_to_its_caller(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -30,7 +30,7 @@ internal static class Review12FoundTests
         return Task.CompletedTask;
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static Task An_unsupported_mut_return_type_does_not_require_a_return(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

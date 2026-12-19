@@ -18,6 +18,16 @@ internal static class Trial8KitTests
     }
 
     [Test(Smoke = true)]
+    private static Task Kit_documents_diagnostics_provability_and_layout(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("mistake codes", Every_code_in_the_mistakes_table_exists_and_the_trial_codes_are_listed),
+                ("feature-neutral wording", The_kit_files_name_no_feature_number),
+                ("provability guidance", The_design_for_provability_box_is_in_the_skill_file_and_points_to_the_full_list_in_proofs),
+                ("layout rules", The_layout_rules_name_every_declaration_and_show_two_type_lines),
+            ],
+            cancellationToken);
+
     private static async Task Every_code_in_the_mistakes_table_exists_and_the_trial_codes_are_listed(CancellationToken cancellationToken)
     {
         string errors = await KitFiles.ReadTextAsync(KitFiles.ErrorsPath, cancellationToken).ConfigureAwait(false);
@@ -36,7 +46,6 @@ internal static class Trial8KitTests
         }
     }
 
-    [Test(Smoke = true)]
     private static async Task The_kit_files_name_no_feature_number(CancellationToken cancellationToken)
     {
         var feature = new Regex(@"\bF[0-9]{2}\b", RegexOptions.None, TimeSpan.FromSeconds(1));
@@ -47,7 +56,6 @@ internal static class Trial8KitTests
         }
     }
 
-    [Test(Smoke = true)]
     private static async Task The_design_for_provability_box_is_in_the_skill_file_and_points_to_the_full_list_in_proofs(CancellationToken cancellationToken)
     {
         string skill = await SkillAsync(cancellationToken).ConfigureAwait(false);
@@ -64,7 +72,6 @@ internal static class Trial8KitTests
         Check.True(promises >= 0 && loops > promises, "loop promises follow the Promises section in PROOFS.md");
     }
 
-    [Test(Smoke = true)]
     private static async Task The_layout_rules_name_every_declaration_and_show_two_type_lines(CancellationToken cancellationToken)
     {
         string layout = Section(await SkillAsync(cancellationToken).ConfigureAwait(false), "### The standard layout");

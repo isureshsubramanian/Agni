@@ -9,7 +9,7 @@ namespace Agni.Tests.Async;
 
 internal static class Review5FoundTests
 {
-    [Test]
+    [Test(FullGate = true)]
     private static async Task An_unwrapped_text_failure_with_a_line_break_still_stops_with_one_line(CancellationToken cancellationToken)
     {
         const string Source = "async fn get() -> Result<Int, Text> {\n    return Err(\"one\\ntwo\")\n}\n\n"
@@ -32,7 +32,7 @@ internal static class Review5FoundTests
         Check.Equal(interpretedStop, run.Error, "the same stop both ways");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_stray_mut_after_await_gives_one_error_and_no_wrong_await_fix(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -46,7 +46,7 @@ internal static class Review5FoundTests
             "no machine-safe fix may insert a second 'await' into 'await mut a()'");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task An_absent_value_inside_a_type_refused_for_double_question_marks_gives_no_follow_on_error(CancellationToken cancellationToken)
     {
         await Task.Yield();

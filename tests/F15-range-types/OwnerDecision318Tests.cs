@@ -114,6 +114,21 @@ internal static class OwnerDecision318Tests
     }
 
     [Test]
+    private static async Task Entry_checks_distinguish_internal_and_external_calls(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("compiled internal call", An_agni_call_to_a_pub_function_skips_the_entry_checks_in_compiled_code),
+            ("interpreted internal calls", An_agni_call_in_a_loop_runs_no_entry_checks_in_the_interpreter),
+            ("interpreted external call", The_interpreter_still_checks_a_call_from_outside),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static Task An_agni_call_to_a_pub_function_skips_the_entry_checks_in_compiled_code(CancellationToken cancellationToken) =>
         WithProgramAsync(
             program =>
@@ -130,6 +145,21 @@ internal static class OwnerDecision318Tests
             cancellationToken);
 
     [Test]
+    private static async Task Public_wrappers_preserve_signatures_and_execution(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("public signature", The_pub_method_keeps_its_dotnet_signature_and_the_body_is_internal),
+            ("async task signature", An_async_pub_function_checks_dotnet_callers_and_keeps_its_task),
+            ("interpreter and compiled output", The_program_still_runs_the_same_both_ways),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static Task The_pub_method_keeps_its_dotnet_signature_and_the_body_is_internal(CancellationToken cancellationToken) =>
         WithProgramAsync(
             program =>
@@ -145,7 +175,6 @@ internal static class OwnerDecision318Tests
             },
             cancellationToken);
 
-    [Test]
     private static Task An_async_pub_function_checks_dotnet_callers_and_keeps_its_task(CancellationToken cancellationToken) =>
         WithProgramAsync(
             program =>
@@ -158,7 +187,6 @@ internal static class OwnerDecision318Tests
             },
             cancellationToken);
 
-    [Test]
     private static async Task An_agni_call_in_a_loop_runs_no_entry_checks_in_the_interpreter(CancellationToken cancellationToken)
     {
         CoreKit.Run checkedRun = await CoreKit.RunAsync(Looping("sum"), cancellationToken).ConfigureAwait(false);
@@ -169,7 +197,6 @@ internal static class OwnerDecision318Tests
         Check.Equal(quietRun.Result.Steps, checkedRun.Result.Steps, "calling the pub sum from Agni takes exactly the steps of the same function without pub");
     }
 
-    [Test]
     private static async Task The_interpreter_still_checks_a_call_from_outside(CancellationToken cancellationToken)
     {
         CoreRunResult bad = await CoreKit.CallAsync(Source, "count", [new CoreDataValue("Line", "Line", ["tea", 0L])], cancellationToken).ConfigureAwait(false);
@@ -178,6 +205,21 @@ internal static class OwnerDecision318Tests
     }
 
     [Test]
+    private static async Task Deep_entry_checks_do_not_call_other_check_helpers(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("compiled deep chain", A_chain_one_hundred_thousand_deep_from_dotnet_is_checked_without_overflow),
+            ("interpreted deep chain", A_chain_one_hundred_thousand_deep_is_checked_in_the_interpreter),
+            ("lowered helpers", The_check_helper_calls_no_other_check_helper),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static Task A_chain_one_hundred_thousand_deep_from_dotnet_is_checked_without_overflow(CancellationToken cancellationToken) =>
         WithProgramAsync(
             program =>
@@ -194,7 +236,6 @@ internal static class OwnerDecision318Tests
             },
             cancellationToken);
 
-    [Test]
     private static async Task A_chain_one_hundred_thousand_deep_is_checked_in_the_interpreter(CancellationToken cancellationToken)
     {
         CoreRunResult good = await CoreKit.CallAsync(Source, "first", [CoreChain(Deep, 5)], cancellationToken).ConfigureAwait(false);
@@ -204,7 +245,6 @@ internal static class OwnerDecision318Tests
         Check.Contains(StopAt("Small where value < 10", "o: Order", "core.agni")["Agni stopped the program: ".Length..].TrimEnd('\n'), bad.StopMessage ?? string.Empty);
     }
 
-    [Test]
     private static async Task The_check_helper_calls_no_other_check_helper(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -218,7 +258,6 @@ internal static class OwnerDecision318Tests
         }
     }
 
-    [Test]
     private static Task The_program_still_runs_the_same_both_ways(CancellationToken cancellationToken) =>
         BehaviourKit.SameAsInterpreterAsync(Name, Looping("sum"), "10500\n", 0, null, cancellationToken);
 }

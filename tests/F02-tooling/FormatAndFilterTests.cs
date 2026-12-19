@@ -1,56 +1,20 @@
 using System.Text.Json;
-using Agni.Tests.InLanguageTests;
 using Agni.TestRunner;
+using Agni.Tests.Functions;
+using Agni.Tests.InLanguageTests;
 
 namespace Agni.Tests.Tooling;
 
 internal static class FormatAndFilterTests
 {
-    [Test]
-    private static async Task Formatter_keeps_the_selected_line_ending(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        (string Label, (string Expected, string Input)[] Cases)[] rows =
-        [
-            ("CRLF input",
-            [
-                ("fn main() {}\r\n",
-                    "fn main() {}\r\n"),
-            ]),
-            ("LF input",
-            [
-                ("fn main() {}\n",
-                    "fn main() {}\n"),
-            ]),
-            ("mixed majority CRLF",
-            [
-                ("fn main() {\r\n    return\r\n}\r\n",
-                    "fn main() {\r\nreturn\n}\r\n"),
-            ]),
-            ("mixed tie LF",
-            [
-                ("fn main() {\n    return\n}\n",
-                    "fn main() {\r\nreturn\n}"),
-            ]),
-            ("mixed majority LF",
-            [
-                ("fn main() {\n    return\n}\n",
-                    "fn main() {\nreturn\r\n}\n"),
-            ]),
-        ];
-        FormatterKit.CheckLayouts(rows, cancellationToken);
-    }
-
-    [Test]
-    private static async Task Comments_preserve_other_whitespace(CancellationToken cancellationToken)
+    internal static async Task Comments_preserve_other_whitespace(CancellationToken cancellationToken)
     {
         await Task.Yield();
         cancellationToken.ThrowIfCancellationRequested();
         FormatterKit.Same("fn main() {} //  keep\ttext\u00a0\n", "fn main() {} //  keep\ttext\u00a0 \t\n");
     }
 
-    [Test]
-    private static async Task Formatting_is_idempotent(CancellationToken cancellationToken)
+    internal static async Task Formatting_is_idempotent(CancellationToken cancellationToken)
     {
         await Task.Yield();
         cancellationToken.ThrowIfCancellationRequested();
@@ -58,8 +22,7 @@ internal static class FormatAndFilterTests
         FormatterKit.Same(once, once);
     }
 
-    [Test]
-    private static async Task Check_preserves_crlf(CancellationToken cancellationToken)
+    internal static async Task Check_preserves_crlf(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("crlf-check");
         await File.WriteAllTextAsync(Path.Combine(kit.Folder, "input.agni"), "fn main() {}\r\n", cancellationToken).ConfigureAwait(false);
@@ -68,6 +31,16 @@ internal static class FormatAndFilterTests
     }
 
     [Test]
+    private static Task Test_filters_with_no_matches(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Bounded name list", Missing_filter_lists_twenty_names),
+                ("Empty file", Empty_file_filter_json_and_unfiltered_success),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Missing_filter_lists_twenty_names(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("missing-list");
@@ -82,7 +55,6 @@ internal static class FormatAndFilterTests
         Check.True(!result.Error.Contains("case20", StringComparison.Ordinal), "list bounded");
     }
 
-    [Test]
     private static async Task Empty_file_filter_json_and_unfiltered_success(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("empty-filter");

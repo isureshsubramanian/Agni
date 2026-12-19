@@ -23,48 +23,88 @@ internal static class AbsentCheckTests
     }
 
     [Test(Smoke = true)]
-    private static async Task An_unhandled_absent_value_is_rejected_with_a_suggested_fix(CancellationToken cancellationToken)
+    private static async Task Unhandled_optional_values_report_context_and_available_fixes(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Diagnostic error = RejectedWith(Find + "fn main() {\n    let n: Int = find(\"tea\")\n}\n", DiagnosticCodes.AbsentValueNotHandled);
-        Check.Equal("find(\"tea\")", Underlined(error), "underlined");
-        Check.Contains("may be absent (Int?)", error.Message);
-        Check.Equal(1, error.Fixes.Count, "one fix: the function gives nothing back, so '?' is not offered");
-        Check.Equal(".unwrap()", error.Fixes[0].Edits.Single().Replacement);
-        Check.True(!error.Fixes[0].IsMachineSafe, "unwrapping can stop the program, so a person decides");
-    }
-
-    [Test]
-    private static async Task An_absent_value_in_arithmetic_gives_one_error(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic error = RejectedWith(Find + "fn main() {\n    let m = (find(\"tea\") + 1) * 2 - 3\n    print(\"{m}\")\n}\n", DiagnosticCodes.AbsentValueNotHandled);
-        Check.Equal("find(\"tea\")", Underlined(error), "the first operand is named");
-    }
-
-    [Test]
-    private static async Task A_function_that_may_give_nothing_is_offered_the_question_mark(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic error = RejectedWith(Find + "fn twice(name: Text) -> Int? {\n    let n: Int = find(name)\n    return Some(n * 2)\n}\n", DiagnosticCodes.AbsentValueNotHandled);
-        Check.SameItems(["?", ".unwrap()"], error.Fixes.Select(f => f.Edits.Single().Replacement), "fixes");
+        (string Label, string Source, Action<Diagnostic>? CheckDetails)[] rows =
+        [
+            ("assignment in main",
+                Find + "fn main() {\n    let n: Int = find(\"tea\")\n}\n",
+                static error =>
+            {
+                Check.Equal("find(\"tea\")", Underlined(error), "underlined");
+                Check.Contains("may be absent (Int?)", error.Message);
+                Check.Equal(1, error.Fixes.Count, "one fix: the function gives nothing back, so '?' is not offered");
+                Check.Equal(".unwrap()", error.Fixes[0].Edits.Single().Replacement);
+                Check.True(!error.Fixes[0].IsMachineSafe, "unwrapping can stop the program, so a person decides");
+            }),
+            ("arithmetic operand",
+                Find + "fn main() {\n    let m = (find(\"tea\") + 1) * 2 - 3\n    print(\"{m}\")\n}\n",
+                static error =>
+            {
+                Check.Equal("find(\"tea\")", Underlined(error), "the first operand is named");
+            }),
+            ("optional-returning function",
+                Find + "fn twice(name: Text) -> Int? {\n    let n: Int = find(name)\n    return Some(n * 2)\n}\n",
+                static error =>
+            {
+                Check.SameItems(["?", ".unwrap()"], error.Fixes.Select(f => f.Edits.Single().Replacement), "fixes");
+            }),
+            ("optional condition",
+                "fn flag() -> Bool? {\n    return None\n}\n\nfn main() {\n    if flag() {\n        print(\"yes\")\n    }\n}\n",
+                null),
+            ("optional field read",
+                "record Item {\n    name: Text\n}\n\nfn find() -> Item? {\n    return None\n}\n\nfn main() {\n    print(find().name)\n}\n",
+                null),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                Diagnostic error = RejectedWith(row.Source, DiagnosticCodes.AbsentValueNotHandled);
+                row.CheckDetails?.Invoke(error);
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
     }
 
     [Test(Smoke = true)]
-    private static async Task An_ignored_result_is_rejected_with_a_suggested_fix(CancellationToken cancellationToken)
+    private static async Task Ignored_results_report_the_available_fixes(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Diagnostic error = RejectedWith(Save + "fn main() {\n    save(true)\n}\n", DiagnosticCodes.ResultIgnored);
-        Check.Equal("save(true)", Underlined(error), "underlined");
-        Check.Equal("let _ = ", error.Fixes.Single().Edits.Single().Replacement);
-    }
-
-    [Test]
-    private static async Task An_ignored_result_in_a_function_that_can_fail_the_same_way_is_offered_the_question_mark(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic error = RejectedWith(Save + "fn both() -> Result<Nothing, Text> {\n    save(true)\n    return Ok()\n}\n", DiagnosticCodes.ResultIgnored);
-        Check.SameItems(["?", "let _ = "], error.Fixes.Select(f => f.Edits.Single().Replacement), "fixes");
+        (string Label, string Source, Action<Diagnostic>? CheckDetails)[] rows =
+        [
+            ("ignored in main",
+                Save + "fn main() {\n    save(true)\n}\n",
+                static error =>
+            {
+                Check.Equal("save(true)", Underlined(error), "underlined");
+                Check.Equal("let _ = ", error.Fixes.Single().Edits.Single().Replacement);
+            }),
+            ("ignored in a Result function",
+                Save + "fn both() -> Result<Nothing, Text> {\n    save(true)\n    return Ok()\n}\n",
+                static error =>
+            {
+                Check.SameItems(["?", "let _ = "], error.Fixes.Select(f => f.Edits.Single().Replacement), "fixes");
+            }),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                Diagnostic error = RejectedWith(row.Source, DiagnosticCodes.ResultIgnored);
+                row.CheckDetails?.Invoke(error);
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
     }
 
     [Test]
@@ -192,13 +232,6 @@ internal static class AbsentCheckTests
     }
 
     [Test]
-    private static async Task A_condition_that_may_be_absent_is_rejected(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        _ = RejectedWith("fn flag() -> Bool? {\n    return None\n}\n\nfn main() {\n    if flag() {\n        print(\"yes\")\n    }\n}\n", DiagnosticCodes.AbsentValueNotHandled);
-    }
-
-    [Test]
     private static async Task A_mistake_inside_Some_gives_one_error(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -211,13 +244,5 @@ internal static class AbsentCheckTests
         await Task.Yield();
         CheckedFile file = CheckText("fn f() -> Nothing? {\n    return None\n}\n");
         Check.Equal(1, file.AllDiagnostics.Count(), "one error: " + Codes(file));
-    }
-
-    [Test]
-    private static async Task A_field_of_an_absent_value_cannot_be_read_directly(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        string text = "record Item {\n    name: Text\n}\n\nfn find() -> Item? {\n    return None\n}\n\nfn main() {\n    print(find().name)\n}\n";
-        _ = RejectedWith(text, DiagnosticCodes.AbsentValueNotHandled);
     }
 }

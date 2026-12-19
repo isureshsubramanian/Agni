@@ -7,8 +7,7 @@ internal static class Owner198BuildLibraryTests
 {
     private const string Library = "fn double(n: Int) -> Int {\n    return n * 2\n}\n";
 
-    [Test(Smoke = true)]
-    private static async Task Run_and_build_explain_why_a_library_is_not_a_program(CancellationToken cancellationToken)
+    internal static async Task Run_and_build_explain_why_a_library_is_not_a_program(CancellationToken cancellationToken)
     {
         (string Label, string Folder, string Command, string Error, bool CheckOutputs)[] rows =
         [
@@ -38,8 +37,7 @@ internal static class Owner198BuildLibraryTests
         }
     }
 
-    [Test]
-    private static async Task D197_build_json_carries_the_same_sentence(CancellationToken cancellationToken)
+    internal static async Task D197_build_json_carries_the_same_sentence(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("owner198-build-json");
         await kit.WriteAsync("lib.agni", Library, cancellationToken).ConfigureAwait(false);

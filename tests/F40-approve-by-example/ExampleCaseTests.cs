@@ -12,6 +12,26 @@ internal static class ExampleCaseTests
         "fn clamp(n: Int) -> Int\n    requires n >= 0 and n <= 50\n    ensures result >= 0 and result <= 10\n{\n    if n > 10 {\n        return 10\n    }\n    return n\n}\n";
 
     [Test(Smoke = true)]
+    private static async Task Generated_cases_are_valid_and_repeatable(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("requires and results", Cases_meet_the_requires_lines_and_show_the_result_the_code_gives),
+            ("repeatability", The_same_file_always_gives_the_same_cases),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task Cases_meet_the_requires_lines_and_show_the_result_the_code_gives(CancellationToken cancellationToken)
     {
         string text = await File.ReadAllTextAsync(SamplePath("examples-shop.agni"), cancellationToken).ConfigureAwait(false);
@@ -34,7 +54,6 @@ internal static class ExampleCaseTests
         Check.Equal(3, total.Cases.Select(static c => c.Result).Distinct(StringComparer.Ordinal).Count(), "different results are preferred");
     }
 
-    [Test]
     private static async Task The_same_file_always_gives_the_same_cases(CancellationToken cancellationToken)
     {
         IReadOnlyList<ExampleFunction> first = await ExamplesAsync(Clamp, cancellationToken).ConfigureAwait(false);
@@ -47,6 +66,26 @@ internal static class ExampleCaseTests
     }
 
     [Test]
+    private static async Task Shown_values_are_written_as_short_source(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("literal forms", Records_absent_values_and_text_are_written_as_code),
+            ("length limit", Every_shown_value_is_short),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task Records_absent_values_and_text_are_written_as_code(CancellationToken cancellationToken)
     {
         string text = await File.ReadAllTextAsync(SamplePath("examples-shop.agni"), cancellationToken).ConfigureAwait(false);
@@ -59,7 +98,38 @@ internal static class ExampleCaseTests
         Check.True(Only(functions, "greet").Cases.All(static c => c.Result.StartsWith("\"hi ", StringComparison.Ordinal)), "text is quoted");
     }
 
+    private static async Task Every_shown_value_is_short(CancellationToken cancellationToken)
+    {
+        string wide = "fn same(n: Int, s: Text) -> Text\n    ensures result == s\n{\n    return s\n}\n";
+        ExampleFunction same = Only(await ExamplesAsync(wide, cancellationToken).ConfigureAwait(false), "same");
+        Check.True(same.Cases.Count > 0, "cases found");
+        foreach (ExampleCase example in same.Cases)
+        {
+            Check.True(example.Inputs.All(static i => i.Text.Length <= ExampleCases.LongestValue) && example.Result.Length <= ExampleCases.LongestValue, example.Reading);
+        }
+    }
+
     [Test]
+    private static async Task Unconfirmed_or_broken_cases_are_omitted(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("unconfirmed results", Functions_whose_result_cannot_be_confirmed_get_no_cases_with_the_reason),
+            ("broken promises", Inputs_that_break_a_promise_are_never_offered_as_examples),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task Functions_whose_result_cannot_be_confirmed_get_no_cases_with_the_reason(CancellationToken cancellationToken)
     {
         string text = await File.ReadAllTextAsync(SamplePath("examples-none.agni"), cancellationToken).ConfigureAwait(false);
@@ -70,24 +140,11 @@ internal static class ExampleCaseTests
         Check.Equal(0, Only(functions, "bump").Cases.Count, "no cases for bump");
     }
 
-    [Test]
     private static async Task Inputs_that_break_a_promise_are_never_offered_as_examples(CancellationToken cancellationToken)
     {
         string broken = "fn wrong(n: Int) -> Int\n    requires n >= 0 and n <= 20\n    ensures result <= 5\n{\n    return n\n}\n";
         ExampleFunction wrong = Only(await ExamplesAsync(broken, cancellationToken).ConfigureAwait(false), "wrong");
         Check.True(wrong.Cases.Count > 0, "some inputs keep the promise");
         Check.True(wrong.Cases.All(static c => int.Parse(c.Result, System.Globalization.CultureInfo.InvariantCulture) <= 5), "a broken promise is F16's report, not an example");
-    }
-
-    [Test]
-    private static async Task Every_shown_value_is_short(CancellationToken cancellationToken)
-    {
-        string wide = "fn same(n: Int, s: Text) -> Text\n    ensures result == s\n{\n    return s\n}\n";
-        ExampleFunction same = Only(await ExamplesAsync(wide, cancellationToken).ConfigureAwait(false), "same");
-        Check.True(same.Cases.Count > 0, "cases found");
-        foreach (ExampleCase example in same.Cases)
-        {
-            Check.True(example.Inputs.All(static i => i.Text.Length <= ExampleCases.LongestValue) && example.Result.Length <= ExampleCases.LongestValue, example.Reading);
-        }
     }
 }

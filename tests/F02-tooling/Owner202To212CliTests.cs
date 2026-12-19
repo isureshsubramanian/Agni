@@ -187,8 +187,7 @@ internal static class Owner202To212CliTests
         File.Delete(path);
     }
 
-    [Test]
-    private static Task Help_names_exit_code_70_for_an_internal_error(CancellationToken cancellationToken)
+    internal static Task Help_names_exit_code_70_for_an_internal_error(CancellationToken cancellationToken)
     {
         Check.Contains("internal error", AgniCommandLine.TopHelp());
         return Task.CompletedTask;

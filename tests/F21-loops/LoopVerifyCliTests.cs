@@ -11,35 +11,48 @@ internal static class LoopVerifyCliTests
         + "fn main() {\n    print(\"{count(3)}\")\n}\n";
 
     [Test(Smoke = true)]
-    private static async Task Verify_lists_each_loop_promise_with_its_verdict(CancellationToken cancellationToken)
+    private static async Task Verify_lists_loop_promises_in_text_and_JSON(CancellationToken cancellationToken)
     {
-        using CliKit kit = CliKit.Open("f21-verify");
-        await kit.WriteAsync("count.agni", Counting, cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "count.agni").ConfigureAwait(false);
-        Check.Equal(1, result.ExitCode, "the run of the prover's case n = 6 stops at invariant i <= 5, so it is Broken and fails the command (D-376). " + result.Error);
-        Check.Contains("Proved    count  invariant 0 <= i and i <= n", result.Output);
-        Check.Contains("Broken    count  invariant i <= 5\n          is not kept when run with n = 6\n", result.Output);
-        Check.Contains("Proved    count  decreases n - i", result.Output);
-        Check.Contains("Proved    count  ensures result == n\n", result.Output);
-        Check.Contains("count.agni: 2 of 2 promises proved; 1 of 1 arithmetic check proved; 1 loop invariant broken.", result.Output);
-    }
-
-    [Test]
-    private static async Task Verify_writes_loop_promises_to_json(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("f21-verify-json");
-        await kit.WriteAsync("count.agni", Counting, cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "count.agni", "--json").ConfigureAwait(false);
-        Check.Equal(1, result.ExitCode, "exit code: invariant i <= 5 is Broken");
-        using JsonDocument document = JsonDocument.Parse(result.Output);
-        JsonElement loops = document.RootElement.GetProperty("loops");
-        Check.Equal(3, loops.GetArrayLength(), "loop promises");
-        JsonElement broken = loops[1];
-        Check.Equal("invariant", broken.GetProperty("kind").GetString(), "kind");
-        Check.Equal("invariant i <= 5", broken.GetProperty("text").GetString(), "text");
-        Check.Equal("not-kept", broken.GetProperty("fails").GetString(), "which part failed");
-        Check.Equal("decreases", loops[2].GetProperty("kind").GetString(), "kind of the last");
-        Check.True(!loops[2].TryGetProperty("fails", out _), "a proved line names no failure");
+        (string Label, string Folder, string[] Options, Action<ProcessResult> CheckResult)[] rows =
+        [
+            ("text", "f21-verify", [], static result =>
+            {
+                Check.Equal(1, result.ExitCode, "the run of the prover's case n = 6 stops at invariant i <= 5, so it is Broken and fails the command (D-376). " + result.Error);
+                Check.Contains("Proved    count  invariant 0 <= i and i <= n", result.Output);
+                Check.Contains("Broken    count  invariant i <= 5\n          is not kept when run with n = 6\n", result.Output);
+                Check.Contains("Proved    count  decreases n - i", result.Output);
+                Check.Contains("Proved    count  ensures result == n\n", result.Output);
+                Check.Contains("count.agni: 2 of 2 promises proved; 1 of 1 arithmetic check proved; 1 loop invariant broken.", result.Output);
+            }),
+            ("JSON", "f21-verify-json", ["--json"], static result =>
+            {
+                Check.Equal(1, result.ExitCode, "exit code: invariant i <= 5 is Broken");
+                using JsonDocument document = JsonDocument.Parse(result.Output);
+                JsonElement loops = document.RootElement.GetProperty("loops");
+                Check.Equal(3, loops.GetArrayLength(), "loop promises");
+                JsonElement broken = loops[1];
+                Check.Equal("invariant", broken.GetProperty("kind").GetString(), "kind");
+                Check.Equal("invariant i <= 5", broken.GetProperty("text").GetString(), "text");
+                Check.Equal("not-kept", broken.GetProperty("fails").GetString(), "which part failed");
+                Check.Equal("decreases", loops[2].GetProperty("kind").GetString(), "kind of the last");
+                Check.True(!loops[2].TryGetProperty("fails", out _), "a proved line names no failure");
+            }),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                using CliKit kit = CliKit.Open(row.Folder);
+                await kit.WriteAsync("count.agni", Counting, cancellationToken).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(cancellationToken, ["verify", "count.agni", .. row.Options]).ConfigureAwait(false);
+                row.CheckResult(result);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test]

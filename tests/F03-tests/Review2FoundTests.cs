@@ -5,7 +5,7 @@ namespace Agni.Tests.InLanguageTests;
 
 internal static class Review2FoundTests
 {
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Host_tracing_does_not_fail_a_passing_test(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("host-tracing");
@@ -26,7 +26,7 @@ internal static class Review2FoundTests
         Check.Contains("Result: 1 passed, 0 failed, 1 total", result.Output);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task D184_json_report_of_a_test_that_prints_a_lot_is_valid_json(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("review2-chatty");
@@ -38,7 +38,7 @@ internal static class Review2FoundTests
         Check.Equal("passed", doc.RootElement.GetProperty("status").GetString(), "status");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task D181_the_stop_message_of_a_failing_test_starts_on_its_own_line(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("review2-partial");

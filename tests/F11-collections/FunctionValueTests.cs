@@ -12,7 +12,7 @@ internal static class FunctionValueTests
     private const string Apply = "fn apply<T>(xs: List<T>, f: fn(T) -> T) -> List<T> {\n    var made: List<T> = []\n    for x in xs {\n        mut made.push(f(x))\n    }\n    return made\n}\n\n";
 
     [Test(Smoke = true)]
-    private static Task Inline_and_named_functions_can_be_called_as_values(CancellationToken cancellationToken)
+    private static Task Function_values_can_be_called_and_stored(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Output)[] rows =
         [
@@ -22,12 +22,17 @@ internal static class FunctionValueTests
             ("named",
                 "fn double(x: Int) -> Int {\n    return x * 2\n}\n\nfn twice(f: fn(Int) -> Int, x: Int) -> Int {\n    return f(f(x))\n}\n\n" + WithMain("    print(\"{twice(double, 3)}\")\n    let g: fn(Int) -> Int = double\n    print(\"{g(5)}\")"),
                 "12\n10\n"),
+            (
+                "stored",
+                "record Rule {\n    name: Text\n    check: fn(Int) -> Bool\n}\n\nfn positive(n: Int) -> Bool {\n    return n > 0\n}\n\n"
+                    + WithMain("    let rules = [Rule(name: \"pos\", check: positive), Rule(name: \"even\", check: fn(n: Int) -> Bool { n % 2 == 0 })]\n    for r in rules {\n        let rule = r.check\n        print(\"{r.name} {rule(4)} {rule(-3)}\")\n    }"),
+                "pos true false\neven true false\n"),
         ];
         return RunRowsAsync(rows, cancellationToken);
     }
 
     [Test(Smoke = true)]
-    private static Task Generic_calls_infer_types_for_function_values(CancellationToken cancellationToken)
+    private static Task Generic_calls_infer_types_for_collections_and_function_values(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Output)[] rows =
         [
@@ -37,6 +42,20 @@ internal static class FunctionValueTests
             ("genericvalue",
                 Apply + "fn same<T>(x: T) -> T {\n    return x\n}\n\n" + WithMain("    print(\"{apply([4, 5], same)}\")\n    let f: fn(Text) -> Text = same\n    print(f(\"ok\"))"),
                 "[4, 5]\nok\n"),
+            ("generic",
+                "record Point {\n    x: Int\n}\n\nfn first<T>(xs: List<T>) -> T? {\n    if xs.length == 0 {\n        return None\n    }\n    return Some(xs[0])\n}\n\n"
+                    + WithMain("    let none: List<Float> = []\n    print(\"{first([3, 4])} {first([\"a\"])} {first(none)}\")\n    let b: List<Byte> = [9]\n    print(\"{first(b)} {first([Point(x: 1)])}\")\n"
+                    + "    match first([[5, 6]]) {\n        Some(row) => print(\"{row.length} {row[1]}\")\n        None => print(\"none\")\n    }"),
+                "Some(3) Some(\"a\") None\nSome(9) Some(Point(x: 1))\n2 6\n"),
+            ("genericmut",
+                "fn append<T>(mut xs: List<T>, item: T) {\n    mut xs.push(item)\n}\n\nfn twice<T>(item: T) -> List<T> {\n    var xs: List<T> = []\n    append(mut xs, item)\n    append(mut xs, item)\n    return xs\n}\n\n"
+                    + "fn count<A, B>(xs: List<A>, ys: List<B>) -> Int {\n    return xs.length + ys.length\n}\n\n"
+                    + WithMain("    let words = twice(\"hi\")\n    var rows = twice([1])\n    var row = rows[0]\n    mut row.push(2)\n    print(\"{words.length} {words[1]} {rows[0].length} {row.length} {count([1.5], words)}\")"),
+                "2 hi 1 2 3\n"),
+            ("genericresult",
+                "fn at<T>(xs: List<T>, i: Int) -> Result<T, Text> {\n    if i < 0 or i >= xs.length {\n        return Err(\"no item {i}\")\n    }\n    return Ok(xs[i])\n}\n\n"
+                    + WithMain("    let words = [\"a\"]\n    print(\"{at([1, 2], 1)} {at(words, 3)}\")"),
+                "Ok(2) Err(\"no item 3\")\n"),
         ];
         return RunRowsAsync(rows, cancellationToken);
     }
@@ -60,15 +79,6 @@ internal static class FunctionValueTests
         return RunRowsAsync(rows, cancellationToken);
     }
 
-    [Test]
-    private static Task Function_values_can_be_kept_in_lists_and_records(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "stored",
-            "record Rule {\n    name: Text\n    check: fn(Int) -> Bool\n}\n\nfn positive(n: Int) -> Bool {\n    return n > 0\n}\n\n"
-                + WithMain("    let rules = [Rule(name: \"pos\", check: positive), Rule(name: \"even\", check: fn(n: Int) -> Bool { n % 2 == 0 })]\n    for r in rules {\n        let rule = r.check\n        print(\"{r.name} {rule(4)} {rule(-3)}\")\n    }"),
-            "pos true false\neven true false\n",
-            cancellationToken);
-
     [Test(Smoke = true)]
     private static async Task An_inline_function_cannot_reach_a_changeable_value_outside_it(CancellationToken cancellationToken)
     {
@@ -84,49 +94,67 @@ internal static class FunctionValueTests
     }
 
     [Test]
-    private static async Task A_function_value_is_called_with_the_right_arguments(CancellationToken cancellationToken)
+    private static async Task Function_values_require_supported_types_and_arguments(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        BodyRejectedWith("    let f = fn(x: Int) -> Int { x }\n    print(\"{f(\"a\")}\")", DiagnosticCodes.TypeMismatch);
-        BodyRejectedWith("    let f = fn(x: Int) -> Int { x }\n    print(\"{f(1, 2)}\")", DiagnosticCodes.WrongArgumentCount);
-        Diagnostic label = BodyRejectedWith("    let f = fn(x: Int) -> Int { x }\n    print(\"{f(x: 1)}\")", DiagnosticCodes.ArgumentNameMismatch);
-        Check.Contains("without labels", label.Message);
-        BodyRejectedWith("    let f: fn(Int) -> Int = fn(x: Text) -> Int { 1 }", DiagnosticCodes.TypeMismatch);
-        BodyRejectedWith("    let f = fn(x: Int) -> Int { \"a\" }", DiagnosticCodes.TypeMismatch);
-        BodyRejectedWith("    let n = 3\n    print(\"{n(1)}\")", DiagnosticCodes.NotAFunction);
-    }
+        (string Label, string Source, Action<string> CheckCase)[] rows =
+        [
+            ("call arguments",
+                "    let f = fn(x: Int) -> Int { x }\n    print(\"{f(\"a\")}\")",
+                static source =>
+                {
+                    BodyRejectedWith(source, DiagnosticCodes.TypeMismatch);
+                    BodyRejectedWith("    let f = fn(x: Int) -> Int { x }\n    print(\"{f(1, 2)}\")", DiagnosticCodes.WrongArgumentCount);
+                    Diagnostic label = BodyRejectedWith("    let f = fn(x: Int) -> Int { x }\n    print(\"{f(x: 1)}\")", DiagnosticCodes.ArgumentNameMismatch);
+                    Check.Contains("without labels", label.Message);
+                    BodyRejectedWith("    let f: fn(Int) -> Int = fn(x: Text) -> Int { 1 }", DiagnosticCodes.TypeMismatch);
+                    BodyRejectedWith("    let f = fn(x: Int) -> Int { \"a\" }", DiagnosticCodes.TypeMismatch);
+                    BodyRejectedWith("    let n = 3\n    print(\"{n(1)}\")", DiagnosticCodes.NotAFunction);
+                }),
+            ("unsupported function values",
+                "    let f = fn(mut x: Int) { print(\"{x}\") }",
+                static source =>
+                {
+                    Diagnostic mutParameter = BodyRejectedWith(source, DiagnosticCodes.NotYetSupported);
+                    Check.Contains("'mut' parameter", mutParameter.Message);
+                    BodyRejectedWith("    let f: fn(owned List<Int>) = fn(xs: List<Int>) { print(\"{xs}\") }", DiagnosticCodes.NotYetSupported);
+                    RejectedWith("fn grow(mut xs: List<Int>) {\n    mut xs.push(1)\n}\n\nfn main() {\n    let g = grow\n}\n", DiagnosticCodes.NotYetSupported);
+                    Diagnostic promised = RejectedWith("fn half(x: Int) -> Int\n    requires x > 0\n{\n    return x / 2\n}\n\nfn main() {\n    let g = half\n}\n", DiagnosticCodes.NotYetSupported);
+                    Check.Contains("'requires' promise", promised.Message);
+                    Diagnostic asyncValue = RejectedWith("""
+                        async fn work() {}
 
-    [Test]
-    private static async Task Undecided_kinds_of_function_value_are_refused_clearly(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic mutParameter = BodyRejectedWith("    let f = fn(mut x: Int) { print(\"{x}\") }", DiagnosticCodes.NotYetSupported);
-        Check.Contains("'mut' parameter", mutParameter.Message);
-        BodyRejectedWith("    let f: fn(owned List<Int>) = fn(xs: List<Int>) { print(\"{xs}\") }", DiagnosticCodes.NotYetSupported);
-        RejectedWith("fn grow(mut xs: List<Int>) {\n    mut xs.push(1)\n}\n\nfn main() {\n    let g = grow\n}\n", DiagnosticCodes.NotYetSupported);
-        Diagnostic promised = RejectedWith("fn half(x: Int) -> Int\n    requires x > 0\n{\n    return x / 2\n}\n\nfn main() {\n    let g = half\n}\n", DiagnosticCodes.NotYetSupported);
-        Check.Contains("'requires' promise", promised.Message);
-        Diagnostic asyncValue = RejectedWith("""
-            async fn work() {}
+                        fn replace(mut callback: fn()) {
+                            callback = work
+                        }
 
-            fn replace(mut callback: fn()) {
-                callback = work
+                        fn main() {}
+                        """, DiagnosticCodes.NotYetSupported);
+                    Check.Contains("async function", asyncValue.Message);
+                    BodyRejectedWith("    let f = print", DiagnosticCodes.NotYetSupported);
+                    RejectedWith("fn adder(n: Int) -> fn(Int) -> Int {\n    return fn(x: Int) -> Int { x + n }\n}\n\nfn main() {\n    print(\"{adder(1)(2)}\")\n}\n", DiagnosticCodes.NotYetSupported);
+                }),
+            ("generic function value type",
+                "fn same<T>(x: T) -> T {\n    return x\n}\n\nfn main() {\n    let f = same\n}\n",
+                static source =>
+                {
+                    Diagnostic unknown = RejectedWith(source, DiagnosticCodes.FunctionValueTypeNotKnown);
+                    Check.Equal("same", Underlined(unknown), "the name");
+                    Accepted(CheckText("fn same<T>(x: T) -> T {\n    return x\n}\n\nfn main() {\n    let f: fn(Int) -> Int = same\n    print(\"{f(1)}\")\n}\n"));
+                }),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                row.CheckCase(row.Source);
             }
-
-            fn main() {}
-            """, DiagnosticCodes.NotYetSupported);
-        Check.Contains("async function", asyncValue.Message);
-        BodyRejectedWith("    let f = print", DiagnosticCodes.NotYetSupported);
-        RejectedWith("fn adder(n: Int) -> fn(Int) -> Int {\n    return fn(x: Int) -> Int { x + n }\n}\n\nfn main() {\n    print(\"{adder(1)(2)}\")\n}\n", DiagnosticCodes.NotYetSupported);
-    }
-
-    [Test]
-    private static async Task A_generic_function_used_as_a_value_needs_a_written_function_type(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic unknown = RejectedWith("fn same<T>(x: T) -> T {\n    return x\n}\n\nfn main() {\n    let f = same\n}\n", DiagnosticCodes.FunctionValueTypeNotKnown);
-        Check.Equal("same", Underlined(unknown), "the name");
-        Accepted(CheckText("fn same<T>(x: T) -> T {\n    return x\n}\n\nfn main() {\n    let f: fn(Int) -> Int = same\n    print(\"{f(1)}\")\n}\n"));
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
     }
 
     [Test]

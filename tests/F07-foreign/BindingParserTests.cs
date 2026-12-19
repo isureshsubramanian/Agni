@@ -7,6 +7,14 @@ namespace Agni.Tests.Foreign;
 internal static class BindingParserTests
 {
     [Test(Smoke = true)]
+    private static Task Foreign_blocks_parse_and_format(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("parsed bindings", A_foreign_block_parses_into_its_bindings),
+                ("layout", The_formatter_lays_out_a_foreign_block),
+            ],
+            cancellationToken);
+
     private static async Task A_foreign_block_parses_into_its_bindings(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -19,7 +27,6 @@ internal static class BindingParserTests
         Check.SameItems(["ReadAllText", "Exists"], foreign.Bindings.Select(b => tree.TextOf(b.ChildTokens().First(t => t.Kind is TokenKind.Name or TokenKind.TypeName))));
     }
 
-    [Test]
     private static async Task The_formatter_lays_out_a_foreign_block(CancellationToken cancellationToken)
     {
         await Task.Yield();

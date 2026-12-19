@@ -21,43 +21,58 @@ internal static class RecordsCheckTests
     }
 
     [Test(Smoke = true)]
-    private static async Task A_missing_case_is_named_with_a_fix_that_adds_its_arm(CancellationToken cancellationToken)
+    private static async Task Matches_report_missing_and_unreachable_arms(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        string text = Shapes + "fn area(shape: Shape) -> Float {\n    return match shape {\n        Circle(r) => r\n        Dot => 0.0\n    }\n}\n";
-        Diagnostic missing = RejectedWith(text, DiagnosticCodes.MissingCase);
-        Check.Equal("This 'match' does not handle the case Square(_). Add an arm for it, or an 'else =>' arm.", missing.Message, "message");
-        Check.Equal("match", Underlined(missing), "underlined");
-        Check.Equal(1, missing.Fixes.Count, "one fix");
-        Check.True(!missing.Fixes[0].IsMachineSafe, "adding an arm needs a person to fill it in");
-    }
-
-    [Test]
-    private static async Task Several_missing_cases_and_nested_ones_are_all_named(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        string text = "choice Problem {\n    NotFound\n    TooBig(limit: Int)\n}\n\nchoice Answer {\n    Found(cents: Int)\n    Failed(problem: Problem)\n}\n\n"
-            + "fn f(a: Answer) -> Int {\n    return match a {\n        Failed(TooBig(_)) => 1\n    }\n}\n";
-        Diagnostic missing = RejectedWith(text, DiagnosticCodes.MissingCase);
-        Check.Equal("This 'match' does not handle the cases Found(_) and Failed(NotFound). Add an arm for each, or an 'else =>' arm.", missing.Message, "message");
-    }
-
-    [Test]
-    private static async Task A_match_on_numbers_or_text_needs_an_else_arm(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic missing = BodyRejectedWith("    let n = 2\n    match n {\n        1 => print(\"one\")\n        2 => print(\"two\")\n    }", DiagnosticCodes.MissingCase);
-        Check.True(missing.Message.Contains("'else =>'", StringComparison.Ordinal), missing.Message);
-        Accepted(CheckBody("    let flag = true\n    match flag {\n        true => print(\"y\")\n        false => print(\"n\")\n    }"));
-    }
-
-    [Test]
-    private static async Task An_arm_hidden_by_earlier_arms_is_an_error(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic never = RejectedWith(Shapes + "fn f(s: Shape) {\n    match s {\n        Circle(_) => print(\"a\")\n        else => print(\"b\")\n        Dot => print(\"c\")\n    }\n}\n", DiagnosticCodes.ArmNeverRuns);
-        Check.Equal("Dot", Underlined(never), "underlined");
-        RejectedWith(Shapes + "fn f(s: Shape) {\n    match s {\n        Circle(_) => print(\"a\")\n        Square(_) => print(\"b\")\n        Dot => print(\"c\")\n        else => print(\"d\")\n    }\n}\n", DiagnosticCodes.ArmNeverRuns);
+        (string Label, string Source, Action<string> CheckCase)[] rows =
+        [
+            ("missing choice arm",
+                Shapes + "fn area(shape: Shape) -> Float {\n    return match shape {\n        Circle(r) => r\n        Dot => 0.0\n    }\n}\n",
+                static source =>
+                {
+                    Diagnostic missing = RejectedWith(source, DiagnosticCodes.MissingCase);
+                    Check.Equal("This 'match' does not handle the case Square(_). Add an arm for it, or an 'else =>' arm.", missing.Message, "message");
+                    Check.Equal("match", Underlined(missing), "underlined");
+                    Check.Equal(1, missing.Fixes.Count, "one fix");
+                    Check.True(!missing.Fixes[0].IsMachineSafe, "adding an arm needs a person to fill it in");
+                }),
+            ("missing nested cases",
+                "choice Problem {\n    NotFound\n    TooBig(limit: Int)\n}\n\nchoice Answer {\n    Found(cents: Int)\n    Failed(problem: Problem)\n}\n\n"
+                + "fn f(a: Answer) -> Int {\n    return match a {\n        Failed(TooBig(_)) => 1\n    }\n}\n",
+                static source =>
+                {
+                    Diagnostic missing = RejectedWith(source, DiagnosticCodes.MissingCase);
+                    Check.Equal("This 'match' does not handle the cases Found(_) and Failed(NotFound). Add an arm for each, or an 'else =>' arm.", missing.Message, "message");
+                }),
+            ("missing fallback arm",
+                "    let n = 2\n    match n {\n        1 => print(\"one\")\n        2 => print(\"two\")\n    }",
+                static source =>
+                {
+                    Diagnostic missing = BodyRejectedWith(source, DiagnosticCodes.MissingCase);
+                    Check.True(missing.Message.Contains("'else =>'", StringComparison.Ordinal), missing.Message);
+                    Accepted(CheckBody("    let flag = true\n    match flag {\n        true => print(\"y\")\n        false => print(\"n\")\n    }"));
+                }),
+            ("unreachable arms",
+                Shapes + "fn f(s: Shape) {\n    match s {\n        Circle(_) => print(\"a\")\n        else => print(\"b\")\n        Dot => print(\"c\")\n    }\n}\n",
+                static source =>
+                {
+                    Diagnostic never = RejectedWith(source, DiagnosticCodes.ArmNeverRuns);
+                    Check.Equal("Dot", Underlined(never), "underlined");
+                    RejectedWith(Shapes + "fn f(s: Shape) {\n    match s {\n        Circle(_) => print(\"a\")\n        Square(_) => print(\"b\")\n        Dot => print(\"c\")\n        else => print(\"d\")\n    }\n}\n", DiagnosticCodes.ArmNeverRuns);
+                }),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                row.CheckCase(row.Source);
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
     }
 
     [Test(Smoke = true)]
@@ -147,20 +162,51 @@ internal static class RecordsCheckTests
     }
 
     [Test]
-    private static async Task A_pattern_gives_one_pattern_per_field(CancellationToken cancellationToken)
+    private static async Task Choice_patterns_validate_case_names_fields_and_bindings(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        CheckedFile file = CheckText(Shapes + "fn f(s: Shape) -> Float {\n    return match s {\n        Circle => 1.0\n        Square(a, b) => a\n        Dot => 0.0\n    }\n}\n");
-        Check.Equal("AGNI2106,AGNI2106", Codes(file), "codes");
-        Check.True(ApplySafeFixes(file).Contains("Circle(_) => 1.0", StringComparison.Ordinal), "fix adds the wildcard");
-    }
-
-    [Test]
-    private static async Task An_unknown_case_in_a_pattern_suggests_the_closest(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic unknown = RejectedWith(Shapes + "fn f(s: Shape) {\n    match s {\n        Circel(_) => print(\"a\")\n        else => print(\"b\")\n    }\n}\n", DiagnosticCodes.UnknownCase);
-        Check.True(unknown.Message.Contains("Did you mean 'Circle'?", StringComparison.Ordinal), unknown.Message);
+        (string Label, string Source, Action<string> CheckCase)[] rows =
+        [
+            ("pattern field count",
+                Shapes + "fn f(s: Shape) -> Float {\n    return match s {\n        Circle => 1.0\n        Square(a, b) => a\n        Dot => 0.0\n    }\n}\n",
+                static source =>
+                {
+                    CheckedFile file = CheckText(source);
+                    Check.Equal("AGNI2106,AGNI2106", Codes(file), "codes");
+                    Check.True(ApplySafeFixes(file).Contains("Circle(_) => 1.0", StringComparison.Ordinal), "fix adds the wildcard");
+                }),
+            ("unknown case spelling",
+                Shapes + "fn f(s: Shape) {\n    match s {\n        Circel(_) => print(\"a\")\n        else => print(\"b\")\n    }\n}\n",
+                static source =>
+                {
+                    Diagnostic unknown = RejectedWith(source, DiagnosticCodes.UnknownCase);
+                    Check.True(unknown.Message.Contains("Did you mean 'Circle'?", StringComparison.Ordinal), unknown.Message);
+                }),
+            ("different arm result types",
+                Shapes + "fn f(s: Shape) -> Float {\n    return match s {\n        Circle(r) => r\n        Square(_) => \"square\"\n        Dot => 0.0\n    }\n}\n",
+                static source =>
+                {
+                    RejectedWith(source, DiagnosticCodes.TypeMismatch);
+                }),
+            ("pattern name conflict",
+                Shapes + "fn f(s: Shape, r: Float) -> Float {\n    return match s {\n        Circle(r) => r\n        else => 0.0\n    }\n}\n",
+                static source =>
+                {
+                    RejectedWith(source, DiagnosticCodes.NameAlreadyUsed);
+                }),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                row.CheckCase(row.Source);
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
     }
 
     [Test]
@@ -180,13 +226,6 @@ internal static class RecordsCheckTests
     }
 
     [Test]
-    private static async Task Every_arm_of_a_match_value_gives_the_same_type(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        RejectedWith(Shapes + "fn f(s: Shape) -> Float {\n    return match s {\n        Circle(r) => r\n        Square(_) => \"square\"\n        Dot => 0.0\n    }\n}\n", DiagnosticCodes.TypeMismatch);
-    }
-
-    [Test]
     private static async Task Cases_without_fields_are_written_without_brackets(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -195,13 +234,6 @@ internal static class RecordsCheckTests
         Check.True(ApplySafeFixes(file).Contains("let d = Dot\n", StringComparison.Ordinal), "brackets removed");
         RejectedWith(Shapes + "fn main() {\n    let c = Circle\n    print(\"{c}\")\n}\n", DiagnosticCodes.FieldsNotGiven);
         RejectedWith(Shapes + "fn main() {\n    let c = Shape\n    print(\"{c}\")\n}\n", DiagnosticCodes.UnknownCase);
-    }
-
-    [Test]
-    private static async Task A_pattern_name_cannot_hide_another_name(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        RejectedWith(Shapes + "fn f(s: Shape, r: Float) -> Float {\n    return match s {\n        Circle(r) => r\n        else => 0.0\n    }\n}\n", DiagnosticCodes.NameAlreadyUsed);
     }
 
     [Test]

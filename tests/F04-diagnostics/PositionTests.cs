@@ -1,5 +1,6 @@
 using Agni.Diagnostics;
 using Agni.TestRunner;
+using Agni.Tests.Functions;
 
 namespace Agni.Tests.Diagnostics;
 
@@ -21,6 +22,16 @@ internal static class PositionTests
     }
 
     [Test(Smoke = true)]
+    private static Task Source_line_boundaries(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Line endings", Line_endings_set_line_counts_and_positions),
+                ("Empty file", Empty_file_has_one_empty_line),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Line_endings_set_line_counts_and_positions(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -62,7 +73,6 @@ internal static class PositionTests
         }
     }
 
-    [Test]
     private static async Task Empty_file_has_one_empty_line(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -76,6 +86,17 @@ internal static class PositionTests
     }
 
     [Test(Smoke = true)]
+    private static Task Source_position_lookup(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Runes and tabs", Columns_count_runes_and_tabs),
+                ("Out of bounds", Positions_outside_the_file_are_refused),
+                ("Many lines", Many_lines_are_found_by_the_line_table),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Columns_count_runes_and_tabs(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -112,7 +133,6 @@ internal static class PositionTests
         }
     }
 
-    [Test]
     private static async Task Positions_outside_the_file_are_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -135,7 +155,6 @@ internal static class PositionTests
         Check.True(threw, "offset past the end throws");
     }
 
-    [Test]
     private static async Task Many_lines_are_found_by_the_line_table(CancellationToken cancellationToken)
     {
         await Task.Yield();

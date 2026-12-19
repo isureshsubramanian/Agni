@@ -5,14 +5,23 @@ namespace Agni.Tests.Targets;
 
 internal static class TargetChoiceTests
 {
-    private static string OneProblem(Outcome<TargetProfile> outcome)
+    private static string OneProblem(Outcome<TargetProfile> outcome, string label = "target")
     {
-        Check.True(!outcome.Succeeded, "the target should have been rejected");
-        Check.Equal(1, outcome.Problems.Count, "number of problems");
+        Check.True(!outcome.Succeeded, label + ": should have been rejected");
+        Check.Equal(1, outcome.Problems.Count, label + ": number of problems");
         return outcome.Problems[0];
     }
 
     [Test(Smoke = true)]
+    private static Task Net11_can_be_selected_and_provides_runtime_async(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("explicit target", Net11_is_accepted_and_gives_its_profile),
+                ("case and whitespace", Surrounding_spaces_and_capital_letters_are_tolerated),
+                ("runtime async", Net11_provides_runtime_async),
+            ],
+            cancellationToken);
+
     private static Task Net11_is_accepted_and_gives_its_profile(CancellationToken cancellationToken)
     {
         Outcome<TargetProfile> outcome = TargetChoice.Choose("net11.0");
@@ -25,7 +34,6 @@ internal static class TargetChoiceTests
         return Task.CompletedTask;
     }
 
-    [Test]
     private static Task Surrounding_spaces_and_capital_letters_are_tolerated(CancellationToken cancellationToken)
     {
         Check.Equal("net11.0", TargetChoice.Choose("  NET11.0 ").Value.Moniker, "moniker");
@@ -41,48 +49,32 @@ internal static class TargetChoiceTests
     }
 
     [Test(Smoke = true)]
-    private static Task Older_target_is_rejected_with_the_minimum(CancellationToken cancellationToken)
+    private static Task Unsupported_and_malformed_targets_explain_the_problem(CancellationToken cancellationToken)
     {
-        string problem = OneProblem(TargetChoice.Choose("net8.0"));
-        Check.Equal("Agni supports net11.0. 'net8.0' is older than the minimum .NET 11.", problem, "message");
-        return Task.CompletedTask;
-    }
-
-    [Test(Smoke = true)]
-    private static Task Newer_target_is_rejected_until_it_is_released(CancellationToken cancellationToken)
-    {
-        string problem = OneProblem(TargetChoice.Choose("net12.0"));
-        Check.Equal("net12.0 is not supported yet; it is added when .NET 12 is released.", problem, "message");
-        return Task.CompletedTask;
-    }
-
-    [Test]
-    private static Task Malformed_targets_are_rejected_with_an_example(CancellationToken cancellationToken)
-    {
-        foreach (string text in new[] { "banana", "net", "net.0", "net11", "net11.1", "net-1.0", "netcoreapp3.1", "net011.0", "net11.0.0" })
+        const string EmptyMessage = "The target is empty. Write it like net11.0.";
+        string[] malformed = ["banana", "net", "net.0", "net11", "net11.1", "net-1.0", "netcoreapp3.1", "net011.0", "net11.0.0"];
+        (string Label, string? Target, string Message, bool Exact)[] rows =
+        [
+            ("older", "net8.0", "Agni supports net11.0. 'net8.0' is older than the minimum .NET 11.", true),
+            ("newer", "net12.0", "net12.0 is not supported yet; it is added when .NET 12 is released.", true),
+            .. malformed.Select(text => (text, (string?)text, "'" + text + "' is not a .NET target. Write it like net11.0.", true)),
+            ("empty", "", EmptyMessage, true),
+            ("missing", null, EmptyMessage, true),
+            ("overflowing major version", "net99999999999999999999.0", "is not a .NET target", false),
+        ];
+        foreach (var row in rows)
         {
-            Check.Equal(
-                "'" + text + "' is not a .NET target. Write it like net11.0.",
-                OneProblem(TargetChoice.Choose(text)),
-                "message for " + text);
+            string problem = OneProblem(TargetChoice.Choose(row.Target), row.Label);
+            if (row.Exact)
+            {
+                Check.Equal(row.Message, problem, row.Label);
+            }
+            else
+            {
+                Check.True(problem.Contains(row.Message, StringComparison.Ordinal), $"{row.Label}: expected '{row.Message}' in '{problem}'");
+            }
         }
 
-        return Task.CompletedTask;
-    }
-
-    [Test]
-    private static Task Empty_or_missing_target_is_rejected(CancellationToken cancellationToken)
-    {
-        Check.Equal("The target is empty. Write it like net11.0.", OneProblem(TargetChoice.Choose("")), "message for empty");
-        Check.Equal("The target is empty. Write it like net11.0.", OneProblem(TargetChoice.Choose(null)), "message for missing");
-        return Task.CompletedTask;
-    }
-
-    [Test]
-    private static Task A_huge_number_is_malformed_not_a_crash(CancellationToken cancellationToken)
-    {
-        string problem = OneProblem(TargetChoice.Choose("net99999999999999999999.0"));
-        Check.Contains("is not a .NET target", problem);
         return Task.CompletedTask;
     }
 
@@ -98,7 +90,6 @@ internal static class TargetChoiceTests
         return Task.CompletedTask;
     }
 
-    [Test(Smoke = true)]
     private static Task Net11_provides_runtime_async(CancellationToken cancellationToken)
     {
         TargetProfile net11 = TargetProfiles.Default;

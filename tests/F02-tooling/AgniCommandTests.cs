@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Agni.Cli;
 using Agni.TestRunner;
+using Agni.Tests.Functions;
 
 namespace Agni.Tests.Tooling;
 
@@ -18,6 +19,19 @@ internal static class AgniCommandTests
     }
 
     [Test(Smoke = true)]
+    private static Task Help_version_and_executable_command_line(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Help", Help_describes_the_command_line),
+                ("Command catalog", Command_catalog_matches_the_approved_list),
+                ("Version", Version_is_reported_in_text_and_json),
+                ("Executable entry point", Executable_reports_help_version_and_usage),
+                ("Help for internal error exit code", Owner202To212CliTests.Help_names_exit_code_70_for_an_internal_error),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Help_describes_the_command_line(CancellationToken cancellationToken)
     {
         (string Label, string[] Args, int ExitCode, Action<string, string>? CheckOutput)[] rows =
@@ -69,14 +83,12 @@ internal static class AgniCommandTests
         }
     }
 
-    [Test]
     private static async Task Command_catalog_matches_the_approved_list(CancellationToken cancellationToken)
     {
         await Task.Yield();
         Check.SameItems(CommandNames, CommandCatalog.All.Select(c => c.Name).ToList());
     }
 
-    [Test(Smoke = true)]
     private static async Task Version_is_reported_in_text_and_json(CancellationToken cancellationToken)
     {
         (string Label, string[] Args, int ExitCode, Action<string, string>? CheckOutput)[] rows =
@@ -109,6 +121,20 @@ internal static class AgniCommandTests
     }
 
     [Test(Smoke = true)]
+    private static Task Command_failures_and_cancellation(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Unavailable commands", Unavailable_commands_report_their_status),
+                ("Unknown commands", Unknown_commands_report_usage_errors),
+                ("Invalid options", Invalid_options_report_usage_errors),
+                ("Bad option values", Bad_option_values_are_explained),
+                ("Parser recovery", Parser_reports_problems_and_keeps_valid_arguments),
+                ("Cancellation", Command_reports_cancellation),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Unavailable_commands_report_their_status(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
@@ -196,7 +222,6 @@ internal static class AgniCommandTests
         }
     }
 
-    [Test(Smoke = true)]
     private static async Task Unknown_commands_report_usage_errors(CancellationToken cancellationToken)
     {
         (string Label, string[] Args, int ExitCode, Action<string, string>? CheckOutput)[] rows =
@@ -250,7 +275,6 @@ internal static class AgniCommandTests
         Check.True(CommandCatalog.Suggest("x") is null, "no suggestion for a short unrelated word");
     }
 
-    [Test]
     private static async Task Invalid_options_report_usage_errors(CancellationToken cancellationToken)
     {
         (string Label, string[] Args, int ExitCode, Action<string, string>? CheckOutput)[] rows =
@@ -287,7 +311,6 @@ internal static class AgniCommandTests
         }
     }
 
-    [Test]
     private static async Task Bad_option_values_are_explained(CancellationToken cancellationToken)
     {
         string[][] wrong =
@@ -307,7 +330,6 @@ internal static class AgniCommandTests
         }
     }
 
-    [Test]
     private static async Task Parser_reports_problems_and_keeps_valid_arguments(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
@@ -342,7 +364,6 @@ internal static class AgniCommandTests
         }
     }
 
-    [Test(Smoke = true)]
     private static async Task Command_reports_cancellation(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
@@ -379,7 +400,6 @@ internal static class AgniCommandTests
         }
     }
 
-    [Test]
     private static async Task Executable_reports_help_version_and_usage(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] rows =

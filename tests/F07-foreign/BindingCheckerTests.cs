@@ -8,6 +8,14 @@ namespace Agni.Tests.Foreign;
 internal static class BindingCheckerTests
 {
     [Test(Smoke = true)]
+    private static Task Dotnet_binding_checks_report_matches_and_offer_corrections(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("matched .NET methods", Matching_bindings_are_accepted_and_record_the_real_method),
+                ("name and signature diagnostics", Binding_name_and_signature_errors_include_guidance),
+            ],
+            cancellationToken);
+
     private static async Task Matching_bindings_are_accepted_and_record_the_real_method(CancellationToken cancellationToken)
     {
         string text = BindingKit.MathBlock
@@ -22,51 +30,25 @@ internal static class BindingCheckerTests
         Check.Equal(AgniType.Nothing, write.ReturnType);
     }
 
-    [Test(Smoke = true)]
-    private static async Task Missing_binding_names_suggest_corrections(CancellationToken cancellationToken)
+    private static async Task Binding_name_and_signature_errors_include_guidance(CancellationToken cancellationToken)
     {
-        (string Label, string Source, DiagnosticCodeInfo Code, string Message, string Replacement, bool? MachineSafe)[] rows =
+        (string Label, string Source, DiagnosticCodeInfo Code, string[] Messages, string? Replacement, bool? MachineSafe)[] rows =
         [
             ("type name case", "foreign \"System.math\" {\n    fn Max(a: Int, b: Int) -> Int\n}\n",
-                DiagnosticCodes.ForeignTypeNotFound, "System.Math", "\"System.Math\"", null),
+                DiagnosticCodes.ForeignTypeNotFound, ["System.Math"], "\"System.Math\"", null),
             ("misspelled member", "foreign \"System.Math\" {\n    fn Maxx(a: Int, b: Int) -> Int\n}\n",
-                DiagnosticCodes.ForeignMemberNotFound, "Did you mean 'Max'?", "Max", false),
-        ];
-        foreach (var row in rows)
-        {
-            try
-            {
-                Diagnostic diagnostic = await BindingKit.RejectedWithAsync(row.Source, row.Code, cancellationToken).ConfigureAwait(false);
-                Check.Contains(row.Message, diagnostic.Message);
-                Check.Equal(row.Replacement, diagnostic.Fixes!.Single().Edits.Single().Replacement);
-                if (row.MachineSafe is bool machineSafe)
-                {
-                    Check.Equal(machineSafe, diagnostic.Fixes!.Single().IsMachineSafe, "renaming a binding also needs its calls renamed");
-                }
-            }
-            catch (CheckFailedException exception)
-            {
-                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
-            }
-        }
-    }
-
-    [Test(Smoke = true)]
-    private static async Task Mismatched_binding_signatures_explain_the_expected_types(CancellationToken cancellationToken)
-    {
-        (string Label, string Source, DiagnosticCodeInfo Code, string[] Messages, string? Replacement)[] rows =
-        [
+                DiagnosticCodes.ForeignMemberNotFound, ["Did you mean 'Max'?"], "Max", false),
             ("mixed parameter types", "foreign \"System.Math\" {\n    fn Max(a: Int, b: Float) -> Int\n}\n",
                 DiagnosticCodes.ForeignNoMatchingOverload,
-                ["'fn Max(val1: Int, val2: Int) -> Int'", "other forms use .NET types that have no Agni type yet"], null),
+                ["'fn Max(val1: Int, val2: Int) -> Int'", "other forms use .NET types that have no Agni type yet"], null, null),
             ("single overload", "foreign \"System.IO.File\" {\n    fn Exists(path: Int) -> Bool\n}\n",
-                DiagnosticCodes.ForeignNoMatchingOverload, [], "Exists(path: Text) -> Bool"),
+                DiagnosticCodes.ForeignNoMatchingOverload, [], "Exists(path: Text) -> Bool", null),
             ("wrong result", "foreign \"System.Math\" {\n    fn Min(a: Int, b: Int) -> Float\n}\n",
-                DiagnosticCodes.ForeignReturnTypeWrong, ["gives back System.Int64, which is Int in Agni"], " -> Int"),
+                DiagnosticCodes.ForeignReturnTypeWrong, ["gives back System.Int64, which is Int in Agni"], " -> Int", null),
             ("void result", "foreign \"System.IO.File\" {\n    fn WriteAllText(path: Text, contents: Text) -> Bool\n}\n",
-                DiagnosticCodes.ForeignReturnTypeWrong, ["gives back nothing"], string.Empty),
+                DiagnosticCodes.ForeignReturnTypeWrong, ["gives back nothing"], string.Empty, null),
             ("nullable result", "foreign \"System.Environment\" {\n    fn GetEnvironmentVariable(name: Text) -> Text\n}\n",
-                DiagnosticCodes.ForeignResultMayBeAbsent, ["may give back no value"], "?"),
+                DiagnosticCodes.ForeignResultMayBeAbsent, ["may give back no value"], "?", null),
         ];
         foreach (var row in rows)
         {
@@ -82,6 +64,11 @@ internal static class BindingCheckerTests
                 {
                     Check.Equal(replacement, diagnostic.Fixes!.Single().Edits.Single().Replacement);
                 }
+
+                if (row.MachineSafe is bool machineSafe)
+                {
+                    Check.Equal(machineSafe, diagnostic.Fixes!.Single().IsMachineSafe, "renaming a binding also needs its calls renamed");
+                }
             }
             catch (CheckFailedException exception)
             {
@@ -91,13 +78,21 @@ internal static class BindingCheckerTests
     }
 
     [Test]
+    private static Task Agni_binding_declarations_report_shape_errors(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("foreign failure type", A_failure_type_other_than_ForeignError_is_AGNI2205),
+                ("duplicate name", Two_bindings_with_one_name_are_AGNI2206),
+                ("unsupported member shapes", Instance_methods_and_properties_wait_with_not_yet_supported_while_Int16_binds_as_Int),
+            ],
+            cancellationToken);
+
     private static async Task A_failure_type_other_than_ForeignError_is_AGNI2205(CancellationToken cancellationToken)
     {
         CheckedFile file = await BindingKit.CheckAsync("foreign \"System.IO.File\" {\n    fn ReadAllText(path: Text) -> Result<Text, Text>\n}\n", cancellationToken).ConfigureAwait(false);
         Check.SameItems([DiagnosticCodes.ForeignFailureType.Code], file.AllDiagnostics.Select(d => d.Code));
     }
 
-    [Test]
     private static async Task Two_bindings_with_one_name_are_AGNI2206(CancellationToken cancellationToken)
     {
         Diagnostic d = await BindingKit.RejectedWithAsync(
@@ -108,6 +103,14 @@ internal static class BindingCheckerTests
     }
 
     [Test]
+    private static Task Binding_calls_and_missing_reference_libraries_have_diagnostics(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("missing reference libraries", Without_reference_libraries_the_check_warns_AGNI2207),
+                ("binding call diagnostics", Calls_to_a_binding_are_checked_like_calls_to_functions),
+            ],
+            cancellationToken);
+
     private static async Task Without_reference_libraries_the_check_warns_AGNI2207(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -119,14 +122,12 @@ internal static class BindingCheckerTests
         Check.True(!file.Bindings.Single(b => b.MemberName == "Max").IsComparedWithDotnet, "not compared");
     }
 
-    [Test]
     private static async Task Calls_to_a_binding_are_checked_like_calls_to_functions(CancellationToken cancellationToken)
     {
         CheckedFile file = await BindingKit.CheckAsync(BindingKit.MathBlock + "fn main() {\n    let x = Max(1, 2.5)\n    Sqrt(2.0)\n}\n", cancellationToken).ConfigureAwait(false);
         Check.SameItems([DiagnosticCodes.IntAndFloatMixed.Code, DiagnosticCodes.UnusedResult.Code], file.AllDiagnostics.Select(d => d.Code));
     }
 
-    [Test]
     private static async Task Instance_methods_and_properties_wait_with_not_yet_supported_while_Int16_binds_as_Int(CancellationToken cancellationToken)
     {
         Diagnostic instance = await BindingKit.RejectedWithAsync("foreign \"System.String\" {\n    fn ToUpperInvariant() -> Text\n}\n", DiagnosticCodes.NotYetSupported, cancellationToken).ConfigureAwait(false);

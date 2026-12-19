@@ -7,6 +7,15 @@ namespace Agni.Tests.AgentKit;
 internal static class KitTextFileTests
 {
     [Test(Smoke = true)]
+    private static Task Kit_files_have_the_required_structure_and_links(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("file lengths", The_four_kit_files_exist_and_each_is_under_the_line_limit),
+                ("skill front matter and links", The_skill_file_keeps_its_front_matter_and_links_to_the_other_kit_files),
+                ("heading links", Every_link_between_the_kit_files_reaches_a_heading),
+            ],
+            cancellationToken);
+
     private static async Task The_four_kit_files_exist_and_each_is_under_the_line_limit(CancellationToken cancellationToken)
     {
         foreach (string path in KitFiles.TextPaths)
@@ -17,7 +26,6 @@ internal static class KitTextFileTests
         }
     }
 
-    [Test(Smoke = true)]
     private static async Task The_skill_file_keeps_its_front_matter_and_links_to_the_other_kit_files(CancellationToken cancellationToken)
     {
         string skill = await KitFiles.ReadTextAsync(KitFiles.SkillPath, cancellationToken).ConfigureAwait(false);
@@ -29,7 +37,6 @@ internal static class KitTextFileTests
         }
     }
 
-    [Test(Smoke = true)]
     private static async Task Every_link_between_the_kit_files_reaches_a_heading(CancellationToken cancellationToken)
     {
         var anchors = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);

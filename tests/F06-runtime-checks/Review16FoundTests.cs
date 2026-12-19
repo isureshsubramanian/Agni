@@ -44,19 +44,19 @@ internal static class Review16FoundTests
         }
         """;
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Set_add_works_when_a_record_in_the_file_has_its_own_add(CancellationToken cancellationToken)
     {
         await SameBothWaysAsync("review16-set-add", SetAddBesideRecordAdd, "Set([1, 2, 3]) Bag(n: 5)\n", cancellationToken).ConfigureAwait(false);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Set_remove_works_when_a_record_in_the_file_has_its_own_remove(CancellationToken cancellationToken)
     {
         await SameBothWaysAsync("review16-set-remove", SetRemoveBesideRecordRemove, "Set([2])\n", cancellationToken).ConfigureAwait(false);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Building_a_short_program_with_two_sets_and_bit_sums_finishes_within_forty_seconds(CancellationToken cancellationToken)
     {
         var lines = new List<string>
@@ -93,7 +93,7 @@ internal static class Review16FoundTests
         Check.True(finished, "a 37-line program should build well within forty seconds; proving which checks to drop took longer");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Building_sixty_bit_sums_beside_two_sets_takes_a_few_seconds(CancellationToken cancellationToken)
     {
         var lines = new List<string>
@@ -130,7 +130,7 @@ internal static class Review16FoundTests
         Check.True(finished, "a 67-line program should build within ten seconds; building gives the prover only a small budget (D-284)");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Building_stops_promptly_when_cancelled_during_a_long_proof(CancellationToken cancellationToken)
     {
         var lines = new List<string>

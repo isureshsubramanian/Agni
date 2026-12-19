@@ -18,6 +18,20 @@ internal static class SurvivingFunctionTests
         + "fn bump(mut x: Int)\n    requires x >= 0 and x < 1000\n    ensures x == old(x) + 1\n{\n    x += 1\n}\n";
 
     [Test(Smoke = true)]
+    private static async Task Correct_functions_survive_reproducibly(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("fixed seed", Correct_functions_survive_with_a_fixed_seed),
+            ("repeatability", The_same_seed_gives_the_same_answer),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static async Task Correct_functions_survive_with_a_fixed_seed(CancellationToken cancellationToken)
     {
         GeneratedReport report = await RunAsync(Correct, cancellationToken).ConfigureAwait(false);
@@ -30,7 +44,6 @@ internal static class SurvivingFunctionTests
         Check.Equal(FixedSeed, report.Seed, "seed");
     }
 
-    [Test]
     private static async Task The_same_seed_gives_the_same_answer(CancellationToken cancellationToken)
     {
         const string source = "fn pick(xs: List<Int>, at: Int) -> Int\n    ensures result < 50\n{\n    if at >= 0 and at < xs.length {\n        return xs[at]\n    }\n    return 0\n}\n";

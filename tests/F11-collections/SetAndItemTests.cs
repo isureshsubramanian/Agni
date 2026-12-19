@@ -7,15 +7,6 @@ namespace Agni.Tests.Collections;
 
 internal static class SetAndItemTests
 {
-    [Test(Smoke = true)]
-    private static Task A_set_is_made_from_a_list_and_answers_contains_and_length(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "sets",
-            WithMain("    let s = Set([3, 1, 3, 2, 1])\n    print(\"{s.length} {s.contains(2)} {s.contains(5)}\")\n    let words: Set<Text> = Set([\"tea\", \"tea\"])\n    print(\"{words.length} {words.contains(\"tea\")}\")\n"
-                + "    let none: List<Byte> = []\n    let empty = Set(none)\n    print(\"{empty.length}\")"),
-            "3 true false\n1 true\n0\n",
-            cancellationToken);
-
     [Test]
     private static async Task Making_a_set_needs_one_list_of_simple_items(CancellationToken cancellationToken)
     {
@@ -27,29 +18,6 @@ internal static class SetAndItemTests
         Check.Contains(".contains", other.Message);
         BodyRejectedWith("    let s = Set([1])\n    let n = s[0]", DiagnosticCodes.OperatorNotForType);
     }
-
-    [Test(Smoke = true)]
-    private static Task List_get_returns_an_option_and_copies_inner_lists(CancellationToken cancellationToken)
-    {
-        (string Label, string Source, string Output)[] rows =
-        [
-            ("listget",
-                WithMain("    let xs = [10, 20]\n    print(\"{xs.get(0)} {xs.get(1)} {xs.get(2)} {xs.get(-1)}\")\n    match xs.get(1) {\n        Some(v) => print(\"got {v}\")\n        None => print(\"none\")\n    }\n    let words = [\"a\"]\n    print(\"{words.get(0)}\")"),
-                "Some(10) Some(20) None None\ngot 20\nSome(\"a\")\n"),
-            ("getcopy",
-                WithMain("    let grid = [[1], [2]]\n    var inner = grid.get(0).unwrap()\n    mut inner.push(9)\n    print(\"{inner} {grid}\")"),
-                "[1, 9] [[1], [2]]\n"),
-        ];
-        return RunRowsAsync(rows, cancellationToken);
-    }
-
-    [Test(Smoke = true)]
-    private static Task Set_replaces_one_item_and_leaves_copies_alone(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "listset",
-            WithMain("    var xs = [1, 2, 3]\n    let before = xs\n    mut xs.set(1, 20)\n    mut xs.set(2, 30)\n    print(\"{xs} {before}\")"),
-            "[1, 20, 30] [1, 2, 3]\n",
-            cancellationToken);
 
     [Test]
     private static async Task Get_and_set_check_their_arguments_and_set_needs_mut(CancellationToken cancellationToken)

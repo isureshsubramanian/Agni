@@ -8,6 +8,27 @@ internal static class ExampleIdTests
 {
     private const string FileName = "examples-weak.agni";
     [Test]
+    private static async Task Example_ids_are_stable_and_match_across_formats(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("repeatability", Stable_ids),
+            ("hex suffix", Four_hex_digits),
+            ("text and JSON", Text_and_json_agree),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task Stable_ids(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-id-Stable_ids");
@@ -16,7 +37,6 @@ internal static class ExampleIdTests
         Check.Equal(id, await FullIdAsync(kit, FileName, "total_cents-1", cancellationToken).ConfigureAwait(false), "stable");
     }
 
-    [Test]
     private static async Task Four_hex_digits(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-id-Four_hex_digits");
@@ -25,7 +45,6 @@ internal static class ExampleIdTests
         Check.True(id[^4..].All(static c => char.IsAsciiHexDigitLower(c)), "hex");
     }
 
-    [Test]
     private static async Task Text_and_json_agree(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-id-Text_and_json_agree");
@@ -36,6 +55,26 @@ internal static class ExampleIdTests
     }
 
     [Test]
+    private static async Task Stale_example_answers_are_refused(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("text", Stale_answer_refused),
+            ("JSON", Stale_answer_has_its_own_code_and_status_errors),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task Stale_answer_refused(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-id-Stale_answer_refused");
@@ -49,7 +88,6 @@ internal static class ExampleIdTests
         Check.Equal(source.Replace("return quantity + price", "return quantity * price", StringComparison.Ordinal), await ReadAsync(kit, FileName, cancellationToken).ConfigureAwait(false), "nothing saved");
     }
 
-    [Test]
     private static async Task Stale_answer_has_its_own_code_and_status_errors(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-id-Stale_answer_has_its_own_code");
@@ -70,6 +108,26 @@ internal static class ExampleIdTests
     }
 
     [Test]
+    private static async Task Bare_example_ids_are_usage_errors(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("text", Bare_id_refused),
+            ("JSON", Bare_id_usage_error_in_json),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task Bare_id_refused(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-id-Bare_id_refused");
@@ -83,7 +141,6 @@ internal static class ExampleIdTests
         Check.Equal(source, await ReadAsync(kit, FileName, cancellationToken).ConfigureAwait(false), "nothing saved");
     }
 
-    [Test]
     private static async Task Bare_id_usage_error_in_json(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-id-Bare_id_usage_error_in_json");
@@ -95,6 +152,29 @@ internal static class ExampleIdTests
     }
 
     [Test]
+    private static async Task Disagreements_follow_the_approval_baseline(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("no baseline", No_without_baseline),
+            ("saved disagreement", No_remembered),
+            ("renewed approval", Approve_preserves_no),
+            ("changed result", Changed_result_asked_again),
+            ("repeated disagreement", Repeated_no_not_duplicated),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task No_without_baseline(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-id-No_without_baseline");
@@ -105,7 +185,6 @@ internal static class ExampleIdTests
         Check.True(!File.Exists(Path.Combine(kit.Folder, "examples-weak.baseline.json")), "no baseline created");
     }
 
-    [Test]
     private static async Task No_remembered(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-id-No_remembered");
@@ -118,7 +197,6 @@ internal static class ExampleIdTests
         Check.Contains("FLAGGED", shown.Output);
     }
 
-    [Test]
     private static async Task Approve_preserves_no(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-id-Approve_preserves_no");
@@ -132,7 +210,6 @@ internal static class ExampleIdTests
         Check.Contains("FLAGGED", shown.Output);
     }
 
-    [Test]
     private static async Task Changed_result_asked_again(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-id-Changed_result_asked_again");
@@ -145,7 +222,6 @@ internal static class ExampleIdTests
         Check.Contains("0 flagged, 3 waiting", shown.Output);
     }
 
-    [Test]
     private static async Task Repeated_no_not_duplicated(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-id-Repeated_no_not_duplicated");
@@ -158,5 +234,4 @@ internal static class ExampleIdTests
         Check.Contains("1 flagged, 2 waiting", shown.Output);
         Check.Contains("FLAGGED", shown.Output);
     }
-
 }

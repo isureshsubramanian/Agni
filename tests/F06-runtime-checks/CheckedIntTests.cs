@@ -15,116 +15,91 @@ internal static class CheckedIntTests
     }
 
     [Test(Smoke = true)]
-    private static Task Correct_results_pass_through_unchanged(CancellationToken cancellationToken)
+    private static Task Checked_arithmetic_returns_representable_results(CancellationToken cancellationToken)
     {
-        StopCapture.NotStopped(static () =>
+        (string Label, Func<long> Compute, long Expected)[] rows =
+        [
+            ("add", static () => CheckedInt.Add(40, 2, Here), 42L),
+            ("add to max", static () => CheckedInt.Add(long.MaxValue - 1, 1, Here), long.MaxValue),
+            ("add to min", static () => CheckedInt.Add(long.MinValue + 1, -1, Here), long.MinValue),
+            ("add min and max", static () => CheckedInt.Add(long.MinValue, long.MaxValue, Here), -1L),
+            ("subtract to min", static () => CheckedInt.Subtract(-1, long.MaxValue, Here), long.MinValue),
+            ("subtract to max", static () => CheckedInt.Subtract(0, long.MinValue + 1, Here), long.MaxValue),
+            ("subtract equal", static () => CheckedInt.Subtract(long.MinValue, long.MinValue, Here), 0L),
+            ("multiply min by 1", static () => CheckedInt.Multiply(long.MinValue, 1, Here), long.MinValue),
+            ("multiply max by 1", static () => CheckedInt.Multiply(long.MaxValue, 1, Here), long.MaxValue),
+            ("multiply min by 0", static () => CheckedInt.Multiply(long.MinValue, 0, Here), 0L),
+            ("multiply negatives", static () => CheckedInt.Multiply(-long.MaxValue, -1, Here), long.MaxValue),
+            ("multiply", static () => CheckedInt.Multiply(2, -3, Here), -6L),
+            ("divide rounds toward zero", static () => CheckedInt.Divide(-7, 2, Here), -3L),
+            ("remainder follows the left side", static () => CheckedInt.Remainder(-7, 2, Here), -1L),
+            ("divide by -1", static () => CheckedInt.Divide(long.MinValue + 1, -1, Here), long.MaxValue),
+            ("max remainder -1", static () => CheckedInt.Remainder(long.MaxValue, -1, Here), 0L),
+            ("min divided by 1", static () => CheckedInt.Divide(long.MinValue, 1, Here), long.MinValue),
+            ("zero divided", static () => CheckedInt.Divide(0, long.MinValue, Here), 0L),
+            ("D-211: the remainder fits, so it is 0", static () => CheckedInt.Remainder(long.MinValue, -1, Here), 0L),
+            ("any remainder by -1 is 0", static () => CheckedInt.Remainder(-5, -1, Here), 0L),
+            ("negate", static () => CheckedInt.Negate(5, Here), -5L),
+            ("negate zero", static () => CheckedInt.Negate(0, Here), 0L),
+            ("negate max", static () => CheckedInt.Negate(long.MaxValue, Here), long.MinValue + 1),
+            ("negate min+1", static () => CheckedInt.Negate(long.MinValue + 1, Here), long.MaxValue),
+        ];
+        foreach (var row in rows)
         {
-            Check.Equal(42L, CheckedInt.Add(40, 2, Here), "add");
-            Check.Equal(long.MaxValue, CheckedInt.Add(long.MaxValue - 1, 1, Here), "add to max");
-            Check.Equal(long.MinValue, CheckedInt.Add(long.MinValue + 1, -1, Here), "add to min");
-            Check.Equal(-1L, CheckedInt.Add(long.MinValue, long.MaxValue, Here), "add min and max");
-            Check.Equal(long.MinValue, CheckedInt.Subtract(-1, long.MaxValue, Here), "subtract to min");
-            Check.Equal(long.MaxValue, CheckedInt.Subtract(0, long.MinValue + 1, Here), "subtract to max");
-            Check.Equal(0L, CheckedInt.Subtract(long.MinValue, long.MinValue, Here), "subtract equal");
-            Check.Equal(long.MinValue, CheckedInt.Multiply(long.MinValue, 1, Here), "multiply min by 1");
-            Check.Equal(long.MaxValue, CheckedInt.Multiply(long.MaxValue, 1, Here), "multiply max by 1");
-            Check.Equal(0L, CheckedInt.Multiply(long.MinValue, 0, Here), "multiply min by 0");
-            Check.Equal(long.MaxValue, CheckedInt.Multiply(-long.MaxValue, -1, Here), "multiply negatives");
-            Check.Equal(-6L, CheckedInt.Multiply(2, -3, Here), "multiply");
-        });
+            try
+            {
+                StopCapture.NotStopped(() => Check.Equal(row.Expected, row.Compute()));
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
         return Task.CompletedTask;
     }
 
     [Test(Smoke = true)]
-    private static Task Add_overflow_stops_with_the_documented_message(CancellationToken cancellationToken)
+    private static Task Checked_arithmetic_stops_with_documented_messages(CancellationToken cancellationToken)
     {
-        Expect(static () => CheckedInt.Add(long.MaxValue, 1, Here),
-            "Agni stopped the program: whole-number overflow in 9223372036854775807 + 1 at pricing.agni:12:9");
-        Expect(static () => CheckedInt.Add(long.MinValue, -1, Here),
-            "Agni stopped the program: whole-number overflow in -9223372036854775808 + -1 at pricing.agni:12:9");
-        return Task.CompletedTask;
-    }
-
-    [Test]
-    private static Task Subtract_overflow_stops_at_both_ends(CancellationToken cancellationToken)
-    {
-        Expect(static () => CheckedInt.Subtract(long.MinValue, 1, Here),
-            "Agni stopped the program: whole-number overflow in -9223372036854775808 - 1 at pricing.agni:12:9");
-        Expect(static () => CheckedInt.Subtract(0, long.MinValue, Here),
-            "Agni stopped the program: whole-number overflow in 0 - -9223372036854775808 at pricing.agni:12:9");
-        Expect(static () => CheckedInt.Subtract(long.MaxValue, -1, Here),
-            "Agni stopped the program: whole-number overflow in 9223372036854775807 - -1 at pricing.agni:12:9");
-        return Task.CompletedTask;
-    }
-
-    [Test]
-    private static Task Multiply_overflow_stops_at_both_ends(CancellationToken cancellationToken)
-    {
-        Expect(static () => CheckedInt.Multiply(long.MaxValue, 2, Here),
-            "Agni stopped the program: whole-number overflow in 9223372036854775807 * 2 at pricing.agni:12:9");
-        Expect(static () => CheckedInt.Multiply(long.MinValue, -1, Here),
-            "Agni stopped the program: whole-number overflow in -9223372036854775808 * -1 at pricing.agni:12:9");
-        Expect(static () => CheckedInt.Multiply(4_294_967_296, 2_147_483_648, Here),
-            "Agni stopped the program: whole-number overflow in 4294967296 * 2147483648 at pricing.agni:12:9");
-        return Task.CompletedTask;
-    }
-
-    [Test]
-    private static Task Divide_and_remainder_give_correct_results(CancellationToken cancellationToken)
-    {
-        StopCapture.NotStopped(static () =>
+        (string Label, Action Compute, string Message)[] rows =
+        [
+            ("Add(long.MaxValue, 1)", static () => CheckedInt.Add(long.MaxValue, 1, Here),
+                "Agni stopped the program: whole-number overflow in 9223372036854775807 + 1 at pricing.agni:12:9"),
+            ("Add(long.MinValue, -1)", static () => CheckedInt.Add(long.MinValue, -1, Here),
+                "Agni stopped the program: whole-number overflow in -9223372036854775808 + -1 at pricing.agni:12:9"),
+            ("Subtract(long.MinValue, 1)", static () => CheckedInt.Subtract(long.MinValue, 1, Here),
+                "Agni stopped the program: whole-number overflow in -9223372036854775808 - 1 at pricing.agni:12:9"),
+            ("Subtract(0, long.MinValue)", static () => CheckedInt.Subtract(0, long.MinValue, Here),
+                "Agni stopped the program: whole-number overflow in 0 - -9223372036854775808 at pricing.agni:12:9"),
+            ("Subtract(long.MaxValue, -1)", static () => CheckedInt.Subtract(long.MaxValue, -1, Here),
+                "Agni stopped the program: whole-number overflow in 9223372036854775807 - -1 at pricing.agni:12:9"),
+            ("Multiply(long.MaxValue, 2)", static () => CheckedInt.Multiply(long.MaxValue, 2, Here),
+                "Agni stopped the program: whole-number overflow in 9223372036854775807 * 2 at pricing.agni:12:9"),
+            ("Multiply(long.MinValue, -1)", static () => CheckedInt.Multiply(long.MinValue, -1, Here),
+                "Agni stopped the program: whole-number overflow in -9223372036854775808 * -1 at pricing.agni:12:9"),
+            ("Multiply(4_294_967_296, 2_147_483_648)", static () => CheckedInt.Multiply(4_294_967_296, 2_147_483_648, Here),
+                "Agni stopped the program: whole-number overflow in 4294967296 * 2147483648 at pricing.agni:12:9"),
+            ("Divide(10, 0)", static () => CheckedInt.Divide(10, 0, Here),
+                "Agni stopped the program: division by zero in 10 / 0 at pricing.agni:12:9"),
+            ("Remainder(long.MinValue, 0)", static () => CheckedInt.Remainder(long.MinValue, 0, Here),
+                "Agni stopped the program: division by zero in -9223372036854775808 % 0 at pricing.agni:12:9"),
+            ("Divide(long.MinValue, -1)", static () => CheckedInt.Divide(long.MinValue, -1, Here),
+                "Agni stopped the program: whole-number overflow in -9223372036854775808 / -1 at pricing.agni:12:9"),
+            ("Negate(long.MinValue)", static () => CheckedInt.Negate(long.MinValue, Here),
+                "Agni stopped the program: whole-number overflow in -(-9223372036854775808) at pricing.agni:12:9"),
+        ];
+        foreach (var row in rows)
         {
-            Check.Equal(-3L, CheckedInt.Divide(-7, 2, Here), "divide rounds toward zero");
-            Check.Equal(-1L, CheckedInt.Remainder(-7, 2, Here), "remainder follows the left side");
-            Check.Equal(long.MaxValue, CheckedInt.Divide(long.MinValue + 1, -1, Here), "divide by -1");
-            Check.Equal(0L, CheckedInt.Remainder(long.MaxValue, -1, Here), "max remainder -1");
-            Check.Equal(long.MinValue, CheckedInt.Divide(long.MinValue, 1, Here), "min divided by 1");
-            Check.Equal(0L, CheckedInt.Divide(0, long.MinValue, Here), "zero divided");
-        });
-        return Task.CompletedTask;
-    }
+            try
+            {
+                Expect(row.Compute, row.Message);
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
 
-    [Test(Smoke = true)]
-    private static Task Division_by_zero_stops_with_the_documented_message(CancellationToken cancellationToken)
-    {
-        Expect(static () => CheckedInt.Divide(10, 0, Here),
-            "Agni stopped the program: division by zero in 10 / 0 at pricing.agni:12:9");
-        Expect(static () => CheckedInt.Remainder(long.MinValue, 0, Here),
-            "Agni stopped the program: division by zero in -9223372036854775808 % 0 at pricing.agni:12:9");
-        return Task.CompletedTask;
-    }
-
-    [Test]
-    private static Task Min_value_divided_by_minus_one_is_an_overflow(CancellationToken cancellationToken)
-    {
-        Expect(static () => CheckedInt.Divide(long.MinValue, -1, Here),
-            "Agni stopped the program: whole-number overflow in -9223372036854775808 / -1 at pricing.agni:12:9");
-        return Task.CompletedTask;
-    }
-
-    [Test]
-    private static Task Min_value_remainder_by_minus_one_is_zero(CancellationToken cancellationToken)
-    {
-        StopCapture.NotStopped(static () =>
-        {
-            Check.Equal(0L, CheckedInt.Remainder(long.MinValue, -1, Here), "D-211: the remainder fits, so it is 0");
-            Check.Equal(0L, CheckedInt.Remainder(-5, -1, Here), "any remainder by -1 is 0");
-        });
-        return Task.CompletedTask;
-    }
-
-    [Test]
-    private static Task Negate_works_and_stops_on_min_value(CancellationToken cancellationToken)
-    {
-        StopCapture.NotStopped(static () =>
-        {
-            Check.Equal(-5L, CheckedInt.Negate(5, Here), "negate");
-            Check.Equal(0L, CheckedInt.Negate(0, Here), "negate zero");
-            Check.Equal(long.MinValue + 1, CheckedInt.Negate(long.MaxValue, Here), "negate max");
-            Check.Equal(long.MaxValue, CheckedInt.Negate(long.MinValue + 1, Here), "negate min+1");
-        });
-        Expect(static () => CheckedInt.Negate(long.MinValue, Here),
-            "Agni stopped the program: whole-number overflow in -(-9223372036854775808) at pricing.agni:12:9");
         return Task.CompletedTask;
     }
 

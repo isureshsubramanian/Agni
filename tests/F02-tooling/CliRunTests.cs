@@ -2,12 +2,25 @@ using System.Diagnostics;
 using System.Text.Json;
 using Agni.Cli;
 using Agni.TestRunner;
+using Agni.Tests.Functions;
 
 namespace Agni.Tests.Tooling;
 
 internal static class CliRunTests
 {
     [Test(Smoke = true)]
+    private static Task Run_reports_outcomes(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Output and exit code", Run_reports_program_results_and_leaves_no_files),
+                ("Diagnostics and stops", Run_reports_diagnostics_and_program_stops),
+                ("JSON build failure", Owner171CliTests.D169_run_in_json_of_a_file_with_errors_says_not_built),
+                ("Paths in debug files and stops", Owner171CliTests.D171_debug_file_records_the_full_path_and_stop_message_keeps_the_typed_path),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Run_reports_program_results_and_leaves_no_files(CancellationToken cancellationToken)
     {
         (string Label, string Folder, string Sample, int ExitCode, string? Output, string? Error, bool ReadExpectedOutput, bool CheckFiles)[] rows =
@@ -55,7 +68,6 @@ internal static class CliRunTests
         }
     }
 
-    [Test]
     private static async Task Run_reports_diagnostics_and_program_stops(CancellationToken cancellationToken)
     {
         (string Label, string Folder, string Sample, string[] Args, int ExitCode, Func<ProcessResult, string>? DescribeExit, Action<CliKit, ProcessResult> CheckOutput)[] rows =

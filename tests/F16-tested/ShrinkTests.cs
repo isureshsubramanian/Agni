@@ -17,6 +17,20 @@ internal static class ShrinkTests
     }
 
     [Test(Smoke = true)]
+    private static async Task Whole_number_inputs_shrink_to_the_failure_boundary(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("positive boundary", A_failing_whole_number_is_shrunk_to_the_smallest_that_still_fails),
+            ("negative and overflow boundaries", A_negative_failure_is_shrunk_toward_zero_and_overflow_edges_stay),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static async Task A_failing_whole_number_is_shrunk_to_the_smallest_that_still_fails(CancellationToken cancellationToken)
     {
         const string source = "fn small(x: Int) -> Int\n    ensures result < 50\n{\n    return x\n}\n";
@@ -28,7 +42,6 @@ internal static class ShrinkTests
         }
     }
 
-    [Test]
     private static async Task A_negative_failure_is_shrunk_toward_zero_and_overflow_edges_stay(CancellationToken cancellationToken)
     {
         GeneratedFunctionReport negative = await BrokenAsync(
@@ -40,30 +53,38 @@ internal static class ShrinkTests
     }
 
     [Test]
-    private static async Task A_failing_list_is_shrunk_to_fewer_and_smaller_items(CancellationToken cancellationToken)
+    private static async Task Collection_and_record_inputs_shrink_their_contents(CancellationToken cancellationToken)
     {
-        const string longer = "fn few(xs: List<Int>) -> Int\n    ensures result < 3\n{\n    return xs.length\n}\n";
-        GeneratedFunctionReport lists = await BrokenAsync(longer, "few", cancellationToken).ConfigureAwait(false);
-        Check.Equal("[0, 0, 0]", lists.FailingInput.Single().Text, "three items of zero");
-    }
+        (string Name, string Source, Action<string> CheckInput)[] cases =
+        [
+            ("few",
+                "fn few(xs: List<Int>) -> Int\n    ensures result < 3\n{\n    return xs.length\n}\n",
+                static text => Check.Equal("[0, 0, 0]", text, "three items of zero")),
+            ("short",
+                "fn short(t: Text) -> Text\n    ensures result == \"\"\n{\n    return t\n}\n",
+                static text => Check.Equal("\"a\"", text, "one letter")),
+            ("cost",
+                "record Item {\n    price: Int\n    count: Int\n}\n\nfn cost(item: Item) -> Int\n    ensures result < 20\n{\n    return item.price + item.count\n}\n",
+                static text =>
+                {
+                    Check.True(text is "Item(price: 20, count: 0)" or "Item(price: 0, count: 20)" || text.StartsWith("Item(price: ", StringComparison.Ordinal), "a record: " + text);
+                    string[] numbers = [.. text.Split(['(', ')', ',', ':', ' '], StringSplitOptions.RemoveEmptyEntries).Where(static t => char.IsAsciiDigit(t[0]) || t[0] == '-')];
+                    Check.Equal(20L, numbers.Sum(static n => long.Parse(n, System.Globalization.CultureInfo.InvariantCulture)), "no field can be lowered any more: " + text);
+                }),
+        ];
 
-    [Test]
-    private static async Task A_failing_text_is_shrunk_to_a_shorter_one(CancellationToken cancellationToken)
-    {
-        GeneratedFunctionReport broken = await BrokenAsync(
-            "fn short(t: Text) -> Text\n    ensures result == \"\"\n{\n    return t\n}\n", "short", cancellationToken).ConfigureAwait(false);
-        Check.Equal("\"a\"", broken.FailingInput.Single().Text, "one letter");
-    }
-
-    [Test]
-    private static async Task A_failing_record_is_shrunk_field_by_field(CancellationToken cancellationToken)
-    {
-        const string source = "record Item {\n    price: Int\n    count: Int\n}\n\nfn cost(item: Item) -> Int\n    ensures result < 20\n{\n    return item.price + item.count\n}\n";
-        GeneratedFunctionReport broken = await BrokenAsync(source, "cost", cancellationToken).ConfigureAwait(false);
-        string text = broken.FailingInput.Single().Text;
-        Check.True(text is "Item(price: 20, count: 0)" or "Item(price: 0, count: 20)" || text.StartsWith("Item(price: ", StringComparison.Ordinal), "a record: " + text);
-        string[] numbers = [.. text.Split(['(', ')', ',', ':', ' '], StringSplitOptions.RemoveEmptyEntries).Where(static t => char.IsAsciiDigit(t[0]) || t[0] == '-')];
-        Check.Equal(20L, numbers.Sum(static n => long.Parse(n, System.Globalization.CultureInfo.InvariantCulture)), "no field can be lowered any more: " + text);
+        foreach (var row in cases)
+        {
+            try
+            {
+                GeneratedFunctionReport broken = await BrokenAsync(row.Source, row.Name, cancellationToken).ConfigureAwait(false);
+                row.CheckInput(broken.FailingInput.Single().Text);
+            }
+            catch (Exception error) when (error is CheckFailedException or InvalidOperationException)
+            {
+                throw new CheckFailedException(row.Name + ": " + error.Message, error);
+            }
+        }
     }
 
     [Test]

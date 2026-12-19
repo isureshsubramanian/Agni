@@ -7,6 +7,18 @@ namespace Agni.Tests.Functions;
 internal static class ParserExpressionTests
 {
     [Test]
+    private static Task Parser_syntax_forms(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Expressions", Expression_precedence_shapes_and_diagnostics),
+                ("Statements", ParserStatementTests.Statement_shapes_and_diagnostics),
+                ("Declarations", ParserItemTests.Top_level_items_and_diagnostics),
+                ("Trailing commas and declaration boundaries", RulesParserTests.Trailing_commas_and_declaration_line_boundaries),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static Task Expression_precedence_shapes_and_diagnostics(CancellationToken cancellationToken)
     {
         (string Label, (string Source, string Shape)[] Expressions)[] precedence =

@@ -7,29 +7,37 @@ namespace Agni.Tests.Records;
 internal static class RecordsRunTests
 {
     [Test(Smoke = true)]
-    private static Task Records_are_built_read_copied_compared_and_printed_the_same_both_ways(CancellationToken cancellationToken) =>
-        RecordsKit.SampleRunsAsync(
-            "order",
-            "Line(name: \"tea\", cents: 250) Line(name: \"tea\", cents: 300)\ntea 250 750\nfalse true true\n",
-            cancellationToken);
-
-    [Test(Smoke = true)]
-    private static Task Choices_and_match_give_the_same_answers_both_ways(CancellationToken cancellationToken) =>
-        RecordsKit.SampleRunsAsync(
-            "shapes",
-            "Rect(width: 2.0, height: 3.0) 6.0 rectangle\nCircle(radius: 1.0) 3.0 square\nDot 0.0 dot true false\n",
-            cancellationToken);
+    private static async Task Record_and_choice_samples_run_the_same_both_ways(CancellationToken cancellationToken)
+    {
+        (string Label, string Output)[] rows =
+        [
+            (
+                "order",
+                "Line(name: \"tea\", cents: 250) Line(name: \"tea\", cents: 300)\ntea 250 750\nfalse true true\n"),
+            (
+                "shapes",
+                "Rect(width: 2.0, height: 3.0) 6.0 rectangle\nCircle(radius: 1.0) 3.0 square\nDot 0.0 dot true false\n"),
+            (
+                "nested",
+                "Order(item: \"say \\\"hi\\\"\", answer: Failed(problem: NotFound(name: \"tea\")))\n"
+                + "free, costs 5, no tea\nno name given, too big\nnone one minus one many\ntrue false\nyes\n"),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await RecordsKit.SampleRunsAsync(row.Label, row.Output, cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
+    }
 
     [Test]
-    private static Task Nested_patterns_fixed_values_and_else_arms_work_both_ways(CancellationToken cancellationToken) =>
-        RecordsKit.SampleRunsAsync(
-            "nested",
-            "Order(item: \"say \\\"hi\\\"\", answer: Failed(problem: NotFound(name: \"tea\")))\n"
-            + "free, costs 5, no tea\nno name given, too big\nnone one minus one many\ntrue false\nyes\n",
-            cancellationToken);
-
-    [Test]
-    private static async Task Record_updates_preserve_value_copies(CancellationToken cancellationToken)
+    private static async Task Records_preserve_copies_and_compare_and_print_their_fields(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Output)[] rows =
         [
@@ -44,23 +52,32 @@ internal static class RecordsRunTests
                 "record Counter {\n    count: Int\n}\n\nfn bump(counter: Counter) -> Counter {\n    var changed = counter\n    changed.count += 1\n    return changed\n}\n\n"
                 + "fn main() {\n    let start = Counter(count: 1)\n    let next = bump(start)\n    print(\"{start.count} {next.count}\")\n}\n",
                 "1 2\n"),
+            (
+                "equality",
+                "record Reading {\n    amount: Float\n    unit: Text\n}\n\nchoice Light {\n    Red\n    Green\n}\n\n"
+                + "fn main() {\n    let nan = 0.0 / 0.0\n    let a = Reading(amount: nan, unit: \"C\")\n    let b = Reading(amount: 1.5, unit: \"C\")\n"
+                + "    print(\"{a == a} {b == Reading(amount: 1.5, unit: \"C\")} {b == Reading(amount: 1.5, unit: \"F\")}\")\n"
+                + "    print(\"{Red == Red} {Red == Green} {Red != Green}\")\n}\n",
+                "false true false\ntrue false true\n"),
+            (
+                "quoted",
+                "record Note {\n    text: Text\n    flag: Bool\n}\n\nfn main() {\n"
+                + "    let note = Note(text: \"tab\\there \\{x\\} \\\\ end\\n\", flag: true)\n    print(\"{note}\")\n}\n",
+                "Note(text: \"tab\\there \\{x\\} \\\\ end\\n\", flag: true)\n"),
         ];
         foreach (var row in rows)
         {
-            await RecordsKit.RunsAsync(row.Label, row.Source, row.Output, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await RecordsKit.RunsAsync(row.Label, row.Source, row.Output, cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
         }
     }
-
-    [Test]
-    private static Task Equality_compares_every_field_and_a_float_nan_is_never_equal(CancellationToken cancellationToken) =>
-        RecordsKit.RunsAsync(
-            "equality",
-            "record Reading {\n    amount: Float\n    unit: Text\n}\n\nchoice Light {\n    Red\n    Green\n}\n\n"
-            + "fn main() {\n    let nan = 0.0 / 0.0\n    let a = Reading(amount: nan, unit: \"C\")\n    let b = Reading(amount: 1.5, unit: \"C\")\n"
-            + "    print(\"{a == a} {b == Reading(amount: 1.5, unit: \"C\")} {b == Reading(amount: 1.5, unit: \"F\")}\")\n"
-            + "    print(\"{Red == Red} {Red == Green} {Red != Green}\")\n}\n",
-            "false true false\ntrue false true\n",
-            cancellationToken);
 
     [Test]
     private static async Task Match_arms_control_execution(CancellationToken cancellationToken)
@@ -85,15 +102,6 @@ internal static class RecordsRunTests
             await RecordsKit.RunsAsync(row.Label, row.Source, row.Output, cancellationToken).ConfigureAwait(false);
         }
     }
-
-    [Test]
-    private static Task Text_fields_print_quoted_with_escapes(CancellationToken cancellationToken) =>
-        RecordsKit.RunsAsync(
-            "quoted",
-            "record Note {\n    text: Text\n    flag: Bool\n}\n\nfn main() {\n"
-            + "    let note = Note(text: \"tab\\there \\{x\\} \\\\ end\\n\", flag: true)\n    print(\"{note}\")\n}\n",
-            "Note(text: \"tab\\there \\{x\\} \\\\ end\\n\", flag: true)\n",
-            cancellationToken);
 
     [Test]
     private static async Task Interpreter_values_and_core_form_show_cases_and_fields(CancellationToken cancellationToken)

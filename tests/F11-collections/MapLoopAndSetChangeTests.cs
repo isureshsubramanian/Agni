@@ -24,20 +24,6 @@ internal static class MapLoopAndSetChangeTests
     }
 
     [Test]
-    private static Task Adding_and_removing_set_items_preserves_first_seen_order(CancellationToken cancellationToken)
-    {
-        (string Label, string Source, string Output)[] rows =
-        [
-            ("add", WithMain("var s = Set([1])\nmut s.add(2)\nprint(\"{s}\")"), "Set([1, 2])\n"),
-            ("duplicate", WithMain("var s = Set([1])\nmut s.add(1)\nprint(\"{s}\")"), "Set([1])\n"),
-            ("remove", WithMain("var s = Set([1, 2])\nmut s.remove(1)\nprint(\"{s}\")"), "Set([2])\n"),
-            ("missing", WithMain("var s = Set([1])\nmut s.remove(2)\nprint(\"{s}\")"), "Set([1])\n"),
-            ("readd", WithMain("var s = Set([1, 2])\nmut s.remove(1)\nmut s.add(1)\nprint(\"{s}\")"), "Set([2, 1])\n"),
-        ];
-        return RunRowsAsync(rows, cancellationToken);
-    }
-
-    [Test]
     private static Task Sets_and_their_copies_keep_independent_values(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Output)[] rows =
@@ -50,29 +36,6 @@ internal static class MapLoopAndSetChangeTests
                 "2 false true false\n"),
         ];
         return RunRowsAsync(rows, cancellationToken);
-    }
-
-    [Test]
-    private static async Task Loop_binding_shape_must_match_the_collection(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        (string Label, string Body, DiagnosticCodeInfo Code)[] rows =
-        [
-            ("PairList", "for (k, v) in [1] { print(\"{k} {v}\") }", DiagnosticCodes.CannotLoopOver),
-            ("OneName", "for k in [1: 2] { print(\"{k}\") }", DiagnosticCodes.NotYetSupported),
-        ];
-        foreach (var row in rows)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                BodyRejectedWith(row.Body, row.Code);
-            }
-            catch (CheckFailedException exception)
-            {
-                throw new CheckFailedException($"[{row.Label}] {exception.Message}", exception);
-            }
-        }
     }
 
     [Test]

@@ -6,7 +6,7 @@ namespace Agni.Tests.RangeTypes;
 internal static class RangeStopTests
 {
     [Test(Smoke = true)]
-    private static async Task Invalid_values_stop_at_bindings_and_arguments(CancellationToken cancellationToken)
+    private static async Task Invalid_range_values_stop_at_the_conversion_site(CancellationToken cancellationToken)
     {
         (string Name, string Source, string Output, string Stop)[] cases =
         [
@@ -18,19 +18,6 @@ internal static class RangeStopTests
                 Quantity + "fn cost(q: Quantity) -> Int {\n    return q * 2\n}\n\nfn main() {\n    print(\"{cost(500)}\")\n    print(\"{cost(@500 * 3)}\")\n}\n",
                 "1000\n",
                 DoesNotFit("Quantity", Rule)),
-        ];
-
-        foreach (var row in cases)
-        {
-            await StopsAsync(row.Name, row.Source, row.Output, row.Stop, cancellationToken).ConfigureAwait(false);
-        }
-    }
-
-    [Test]
-    private static async Task Invalid_values_stop_at_changes_returns_and_fields(CancellationToken cancellationToken)
-    {
-        (string Name, string Source, string Output, string Stop)[] cases =
-        [
             ("compound",
                 Quantity + "fn main() {\n    var q: Quantity = 999\n    q += 1\n    print(\"{q}\")\n    @q += 1\n    print(\"never\")\n}\n",
                 "1000\n",
@@ -51,7 +38,7 @@ internal static class RangeStopTests
 
         foreach (var row in cases)
         {
-            await StopsAsync(row.Name, row.Source, row.Output, row.Stop, cancellationToken).ConfigureAwait(false);
+            await TestRows.RunAsync(row.Name, token => StopsAsync(row.Name, row.Source, row.Output, row.Stop, token), cancellationToken).ConfigureAwait(false);
         }
     }
 }

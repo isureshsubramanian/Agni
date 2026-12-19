@@ -15,6 +15,20 @@ internal static class OwnerDecision290Tests
     private const string Name = "type Name = Text where value != \"\"\n\nfn rename(mut n: Name) {\n    n = \"bo\"\n}\n\n";
 
     [Test]
+    private static async Task Inferred_variables_follow_the_rules_that_can_be_decided(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("inferred types", Inferred_type_depends_on_whether_the_rule_can_be_decided),
+            ("runtime assignments", Assignments_in_inferred_variables_run_with_the_inferred_type),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static async Task Inferred_type_depends_on_whether_the_rule_can_be_decided(CancellationToken cancellationToken)
     {
         const string Word = "fn filled(t: Text) -> Bool {\n    if t == \"\" {\n        return false\n    }\n    return true\n}\n\ntype Word = Text where filled(value)\n\nfn redo(mut w: Word) {\n    w = \"x\"\n}\n\n";
@@ -45,7 +59,6 @@ internal static class OwnerDecision290Tests
         }
     }
 
-    [Test]
     private static async Task Assignments_in_inferred_variables_run_with_the_inferred_type(CancellationToken cancellationToken)
     {
         (string Name, string Source, string Output)[] cases =

@@ -95,6 +95,14 @@ internal static class EveryVersionTests
     }
 
     [Test(Smoke = true)]
+    private static Task Every_profile_runs_the_kit_examples_and_target_samples(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("kit examples", Kit_examples_behave_the_same_on_every_version),
+                ("target samples", Own_samples_behave_the_same_on_every_version),
+            ],
+            cancellationToken);
+
     private static Task Kit_examples_behave_the_same_on_every_version(CancellationToken cancellationToken)
     {
         string folder = Path.Combine(KitFiles.SkillFolder, "examples");
@@ -103,7 +111,6 @@ internal static class EveryVersionTests
         return CheckFolderAsync(folder, examples.Select(e => e.Name), cancellationToken);
     }
 
-    [Test]
     private static Task Own_samples_behave_the_same_on_every_version(CancellationToken cancellationToken)
     {
         Check.SameItems(
@@ -137,6 +144,14 @@ internal static class EveryVersionTests
     }
 
     [Test(Smoke = true)]
+    private static Task Emitted_artifacts_identify_the_target_profile(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("runtime configuration", Runtimeconfig_names_the_profile_framework_version),
+                ("debug file and reference metadata", Debug_file_is_present_and_the_program_points_at_the_profile_libraries),
+            ],
+            cancellationToken);
+
     private static async Task Runtimeconfig_names_the_profile_framework_version(CancellationToken cancellationToken)
     {
         foreach (TargetProfile profile in TargetProfiles.All)
@@ -164,7 +179,6 @@ internal static class EveryVersionTests
         }
     }
 
-    [Test(Smoke = true)]
     private static async Task Debug_file_is_present_and_the_program_points_at_the_profile_libraries(CancellationToken cancellationToken)
     {
         foreach (TargetProfile profile in TargetProfiles.All)

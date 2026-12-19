@@ -7,96 +7,51 @@ namespace Agni.Tests.AgentKit;
 internal static class AgentKitTests
 {
     [Test(Smoke = true)]
-    private static Task Example_hello_runs_and_matches_its_output(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("hello", cancellationToken);
+    private static Task Basic_greeting_examples_match_their_recordings(CancellationToken cancellationToken) =>
+        ExamplesMatchRecordingsAsync(["hello", "greeting"], cancellationToken);
+
+    private static async Task ExamplesMatchRecordingsAsync(string[] names, CancellationToken cancellationToken)
+    {
+        foreach (string name in names)
+        {
+            try
+            {
+                await KitFiles.RunMatchesRecordingAsync(name, cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{name}: {exception.Message}", exception);
+            }
+        }
+    }
 
     [Test]
-    private static Task Example_greeting_runs_and_matches_its_output(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("greeting", cancellationToken);
+    private static Task Branching_and_loop_examples_match_their_recordings(CancellationToken cancellationToken) =>
+        ExamplesMatchRecordingsAsync(["fizz_buzz", "collatz", "largest", "sum_to"], cancellationToken);
 
     [Test]
-    private static Task Example_fizz_buzz_runs_and_matches_its_output(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("fizz_buzz", cancellationToken);
-
-    [Test]
-    private static Task Example_factorial_runs_and_matches_its_output(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("factorial", cancellationToken);
-
-    [Test]
-    private static Task Example_gcd_runs_and_matches_its_output(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("gcd", cancellationToken);
-
-    [Test]
-    private static Task Example_primes_runs_and_matches_its_output(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("primes", cancellationToken);
+    private static Task Numeric_examples_match_their_recordings(CancellationToken cancellationToken) =>
+        ExamplesMatchRecordingsAsync(["factorial", "gcd", "primes", "maths"], cancellationToken);
 
     [Test(Smoke = true)]
-    private static Task Example_temperature_runs_and_matches_its_output(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("temperature", cancellationToken);
+    private static Task Conversion_examples_match_their_recordings(CancellationToken cancellationToken) =>
+        ExamplesMatchRecordingsAsync(["temperature", "quantities", "bits"], cancellationToken);
 
     [Test]
-    private static Task Example_bits_runs_and_matches_its_output(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("bits", cancellationToken);
+    private static Task Collection_examples_match_their_recordings(CancellationToken cancellationToken) =>
+        ExamplesMatchRecordingsAsync(["grades", "lookup", "shopping"], cancellationToken);
 
     [Test]
-    private static Task Example_grades_runs_and_matches_its_output(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("grades", cancellationToken);
+    private static Task Effects_examples_match_their_recordings(CancellationToken cancellationToken) =>
+        ExamplesMatchRecordingsAsync(["ignore_result", "ownership", "waiting"], cancellationToken);
 
     [Test]
-    private static Task Example_collatz_runs_and_matches_its_output(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("collatz", cancellationToken);
+    private static Task Exit_and_contract_examples_match_their_recordings(CancellationToken cancellationToken) =>
+        ExamplesMatchRecordingsAsync(["exit_code", "stopped", "promises"], cancellationToken);
 
     [Test]
-    private static Task Example_ignore_result_runs_and_matches_its_output(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("ignore_result", cancellationToken);
-
-    [Test]
-    private static Task Example_maths_runs_and_matches_its_output(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("maths", cancellationToken);
-
-    [Test]
-    private static Task Example_lookup_runs_and_matches_its_output(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("lookup", cancellationToken);
-
-    [Test]
-    private static Task Example_exit_code_gives_its_recorded_exit_code(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("exit_code", cancellationToken);
-
-    [Test]
-    private static Task Example_ownership_runs_and_matches_its_output(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("ownership", cancellationToken);
-
-    [Test]
-    private static Task Example_waiting_runs_and_matches_its_output(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("waiting", cancellationToken);
-
-    [Test]
-    private static Task Example_shopping_runs_and_matches_its_output(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("shopping", cancellationToken);
-
-    [Test]
-    private static Task Example_stopped_stops_with_the_assert_message_and_70(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("stopped", cancellationToken);
-
-    [Test]
-    private static Task Example_promises_keeps_two_promises_then_stops_on_a_broken_requires(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("promises", cancellationToken);
-
-    [Test]
-    private static Task Example_quantities_converts_outside_text_into_a_range_type(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("quantities", cancellationToken);
-
-    [Test]
-    private static Task Example_largest_keeps_its_loop_promises(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("largest", cancellationToken);
-
-    [Test]
-    private static Task Example_sum_to_runs_a_function_that_calls_itself(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("sum_to", cancellationToken);
-
-    [Test]
-    private static Task Example_doubling_ignores_its_lemma_and_calc_when_run(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("doubling", cancellationToken);
+    private static Task Verified_examples_match_their_recordings(CancellationToken cancellationToken) =>
+        ExamplesMatchRecordingsAsync(["doubling", "sum_list"], cancellationToken);
 
     [Test]
     private static async Task Example_doubling_proves_the_fast_version_equals_the_slow_one(CancellationToken cancellationToken)
@@ -107,10 +62,6 @@ internal static class AgentKitTests
         Check.Contains("Proved    fast_double  ensures result == slow_double(n)", result.Output);
         Check.Contains("3 of 3 proof steps proved", result.Output);
     }
-
-    [Test]
-    private static Task Example_sum_list_adds_up_a_list_and_pays_through_a_mut_parameter(CancellationToken cancellationToken) =>
-        KitFiles.RunMatchesRecordingAsync("sum_list", cancellationToken);
 
     [Test]
     private static async Task Example_sum_list_proves_every_promise_and_every_arithmetic_check(CancellationToken cancellationToken)
@@ -184,6 +135,15 @@ internal static class AgentKitTests
     }
 
     [Test(Smoke = true)]
+    private static Task Published_grammar_matches_the_compiler_and_examples(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("reserved words", The_grammar_is_well_formed_and_reserves_the_compiler_words),
+                ("kit examples", The_grammar_accepts_every_example),
+                ("compiler agreement", The_compiler_and_the_grammar_agree_on_every_sample_and_example),
+            ],
+            cancellationToken);
+
     private static async Task The_grammar_is_well_formed_and_reserves_the_compiler_words(CancellationToken cancellationToken)
     {
         string text = await File.ReadAllTextAsync(KitFiles.GrammarPath, cancellationToken).ConfigureAwait(false);
@@ -195,7 +155,6 @@ internal static class AgentKitTests
         Check.SameItems([.. TokenFacts.ReservedWords, .. TokenFacts.BuiltInNames], words, "reserved words in the grammar");
     }
 
-    [Test(Smoke = true)]
     private static async Task The_grammar_accepts_every_example(CancellationToken cancellationToken)
     {
         GrammarReader reader = KitFiles.Grammar();
@@ -257,7 +216,6 @@ internal static class AgentKitTests
         }
     }
 
-    [Test(Smoke = true)]
     private static async Task The_compiler_and_the_grammar_agree_on_every_sample_and_example(CancellationToken cancellationToken)
     {
         GrammarReader reader = KitFiles.Grammar();

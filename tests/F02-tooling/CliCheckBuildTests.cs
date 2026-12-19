@@ -1,11 +1,24 @@
 using System.Text.Json;
 using Agni.TestRunner;
+using Agni.Tests.Functions;
 
 namespace Agni.Tests.Tooling;
 
 internal static class CliCheckBuildTests
 {
     [Test(Smoke = true)]
+    private static Task Check_and_build_single_files(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Check results", Check_reports_success_and_diagnostics),
+                ("Build results", Build_writes_outputs_only_for_a_valid_program),
+                ("Library status", Owner184LibraryTests.Check_reports_library_status_and_diagnostics),
+                ("Invalid main declarations", Owner184LibraryTests.D183_two_mains_and_a_wrong_main_stay_errors_in_check),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Check_reports_success_and_diagnostics(CancellationToken cancellationToken)
     {
         (string Label, string Folder, string Sample, string[] Args, int ExitCode, Func<ProcessResult, string>? DescribeExit, Action<CliKit, ProcessResult> CheckOutput)[] rows =
@@ -65,7 +78,6 @@ internal static class CliCheckBuildTests
         }
     }
 
-    [Test(Smoke = true)]
     private static async Task Build_writes_outputs_only_for_a_valid_program(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
@@ -133,7 +145,18 @@ internal static class CliCheckBuildTests
         }
     }
 
-    [Test]
+    [Test(Smoke = true)]
+    private static Task Check_and_build_command_forms(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Missing or invalid files", A_missing_file_or_a_file_that_is_not_agni_is_a_usage_error),
+                ("Unavailable commands", Commands_that_are_not_built_still_answer_3),
+                ("Help for built commands", Help_of_a_built_command_says_what_works),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task A_missing_file_or_a_file_that_is_not_agni_is_a_usage_error(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("usage");
@@ -151,7 +174,6 @@ internal static class CliCheckBuildTests
         Check.SameItems(["notes.txt"], kit.FileNames(), "nothing written");
     }
 
-    [Test(Smoke = true)]
     private static async Task Commands_that_are_not_built_still_answer_3(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("not-built");
@@ -177,7 +199,6 @@ internal static class CliCheckBuildTests
         Check.True(!Directory.Exists(Path.Combine(kit.Folder, "bin")), "nothing built");
     }
 
-    [Test]
     private static async Task Help_of_a_built_command_says_what_works(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("help");

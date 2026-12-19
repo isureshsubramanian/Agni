@@ -12,6 +12,21 @@ internal static class RangeWrittenTests
     private const string Line = "record Line {\n    quantity: Quantity\n}\n\n";
 
     [Test(Smoke = true)]
+    private static async Task Written_values_are_checked_statically_when_possible(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("invalid written number", A_written_number_that_breaks_the_rule_is_refused_before_running),
+            ("base types and nested values", Written_values_are_checked_across_base_types_and_inside_data),
+            ("lowered runtime checks", Lowering_keeps_a_runtime_check_only_when_a_written_value_cannot_be_decided),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static async Task A_written_number_that_breaks_the_rule_is_refused_before_running(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -25,7 +40,6 @@ internal static class RangeWrittenTests
         NoErrors(Quantity + "fn main() {\n    let a: Quantity = 1\n    let b: Quantity = 1000\n    print(\"{a + b}\")\n}\n");
     }
 
-    [Test]
     private static async Task Written_values_are_checked_across_base_types_and_inside_data(CancellationToken cancellationToken)
     {
         DiagnosticCase[] cases =
@@ -69,7 +83,6 @@ internal static class RangeWrittenTests
         }
     }
 
-    [Test]
     private static async Task Lowering_keeps_a_runtime_check_only_when_a_written_value_cannot_be_decided(CancellationToken cancellationToken)
     {
         const string SingleReturn = "fn positive(n: Int) -> Bool {\n    return n > 0\n}\n\ntype Pos = Int where positive(value)\n\n";

@@ -14,8 +14,7 @@ internal static class LexerSampleTests
         return text.ReplaceLineEndings("\n").TrimEnd('\n');
     }
 
-    [Test]
-    private static async Task Model_c_lexing(CancellationToken cancellationToken)
+    internal static async Task Model_c_lexing(CancellationToken cancellationToken)
     {
         (string Label, string Input, Func<string, CancellationToken, Task> Verify)[] fixtures =
         [

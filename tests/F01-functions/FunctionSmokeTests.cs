@@ -5,6 +5,16 @@ namespace Agni.Tests.Functions;
 internal static class FunctionSmokeTests
 {
     [Test(Smoke = true)]
+    private static Task Lexer_smoke_rows(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Tokens and text", Lexer_tokens_and_text),
+                ("Line boundaries and samples", Lexer_line_boundaries_and_samples),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Lexer_tokens_and_text(CancellationToken cancellationToken)
     {
         await LexerTokenTests.CheckSmokeRowsAsync(cancellationToken).ConfigureAwait(false);
@@ -12,7 +22,6 @@ internal static class FunctionSmokeTests
         await RulesLexerTests.CheckSmokeRowsAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    [Test(Smoke = true)]
     private static async Task Lexer_line_boundaries_and_samples(CancellationToken cancellationToken)
     {
         await LexerLineTests.CheckSmokeRowsAsync(cancellationToken).ConfigureAwait(false);
@@ -69,12 +78,21 @@ internal static class FunctionSmokeTests
     }
 
     [Test(Smoke = true)]
+    private static Task Compiler_execution_smoke_rows(CancellationToken cancellationToken) =>
+        FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
+            [
+                ("Program output", Compiled_program_output),
+                ("Stops and interpreter parity", Compiled_stops_and_interpreter_parity),
+            ],
+            static row => row.Label,
+            static (row, token) => row.Verify(token),
+            cancellationToken);
+
     private static async Task Compiled_program_output(CancellationToken cancellationToken)
     {
         await CodeGenRunTests.CheckSmokeRowsAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    [Test(Smoke = true)]
     private static async Task Compiled_stops_and_interpreter_parity(CancellationToken cancellationToken)
     {
         await CodeGenStopTests.CheckSmokeRowsAsync(cancellationToken).ConfigureAwait(false);

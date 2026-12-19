@@ -24,6 +24,30 @@ internal static class PropertyUseTests
     }
 
     [Test(Smoke = true)]
+    private static async Task Interpreted_properties_return_answers_and_enforce_promises(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("integer answers", The_properties_give_the_right_answers_when_interpreted),
+            ("broken integer promise", A_broken_property_promise_stops_the_program),
+            ("mixed item types", PropertyAnyTypeTests.Items_of_any_type_give_the_right_answers_when_interpreted),
+            ("broken same-items promise", PropertyAnyTypeTests.A_broken_text_promise_stops_the_program),
+            ("text order", PropertyTextTests.Is_sorted_on_texts_uses_character_code_order_when_interpreted),
+            ("broken text order", PropertyTextTests.A_broken_text_order_stops_the_program_at_run_time),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task The_properties_give_the_right_answers_when_interpreted(CancellationToken cancellationToken)
     {
         CoreKit.Run run = await CoreKit.RunAsync(Checks, cancellationToken, path: "f42.agni").ConfigureAwait(false);
@@ -31,17 +55,6 @@ internal static class PropertyUseTests
         Check.Equal(ExpectedChecks, run.Output, "output");
     }
 
-    [Test]
-    private static async Task The_properties_give_the_right_answers_when_compiled(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("f42-run");
-        await kit.WriteAsync("checks.agni", Checks, cancellationToken).ConfigureAwait(false);
-        ProcessResult run = await kit.AgniAsync(cancellationToken, "run", "checks.agni").ConfigureAwait(false);
-        Check.Equal(0, run.ExitCode, "exit code. " + run.Error);
-        Check.Equal(ExpectedChecks, run.Output, "output");
-    }
-
-    [Test]
     private static async Task A_broken_property_promise_stops_the_program(CancellationToken cancellationToken)
     {
         CoreKit.Run run = await CoreKit.RunAsync(
@@ -49,6 +62,37 @@ internal static class PropertyUseTests
             cancellationToken,
             path: "f42.agni").ConfigureAwait(false);
         CoreKit.StoppedWith(run, "Agni stopped the program: keep broke its promise ensures is_sorted(result) at f42.agni:4:5");
+    }
+
+    [Test]
+    private static async Task Compiled_properties_return_the_expected_answers(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("integers", The_properties_give_the_right_answers_when_compiled),
+            ("mixed item types", PropertyAnyTypeTests.Items_of_any_type_give_the_right_answers_when_compiled),
+            ("text order", PropertyTextTests.Is_sorted_on_texts_gives_the_same_answers_when_compiled),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
+    private static async Task The_properties_give_the_right_answers_when_compiled(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f42-run");
+        await kit.WriteAsync("checks.agni", Checks, cancellationToken).ConfigureAwait(false);
+        ProcessResult run = await kit.AgniAsync(cancellationToken, "run", "checks.agni").ConfigureAwait(false);
+        Check.Equal(0, run.ExitCode, "exit code. " + run.Error);
+        Check.Equal(ExpectedChecks, run.Output, "output");
     }
 
     [Test]
@@ -60,6 +104,26 @@ internal static class PropertyUseTests
     }
 
     [Test]
+    private static async Task Properties_are_checked_when_binding_promises_and_names(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("reserved property name", A_function_may_not_take_the_name_of_a_property),
+            ("text list promise", Is_sorted_takes_a_list_of_texts_in_a_promise),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task A_function_may_not_take_the_name_of_a_property(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -67,7 +131,6 @@ internal static class PropertyUseTests
         Check.Contains("'same_items' is the name of a built-in function", error.Message);
     }
 
-    [Test]
     private static async Task Is_sorted_takes_a_list_of_texts_in_a_promise(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -85,6 +148,26 @@ internal static class PropertyUseTests
     }
 
     [Test(Smoke = true)]
+    private static async Task Contract_sheets_render_properties_in_plain_words(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("sort sample", The_contract_sheet_reads_the_sort_promise_in_plain_words),
+            ("each property", Each_property_has_its_own_plain_reading),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task The_contract_sheet_reads_the_sort_promise_in_plain_words(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -94,7 +177,6 @@ internal static class PropertyUseTests
             "reading");
     }
 
-    [Test]
     private static async Task Each_property_has_its_own_plain_reading(CancellationToken cancellationToken)
     {
         await Task.Yield();

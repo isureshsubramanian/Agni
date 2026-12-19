@@ -17,26 +17,14 @@ internal static class PropertyAnyTypeTests
 
     private const string Line = "record Line {\n    name: Text\n    qty: Int\n}\n\n";
 
-    [Test(Smoke = true)]
-    private static async Task Items_of_any_type_give_the_right_answers_when_interpreted(CancellationToken cancellationToken)
+    internal static async Task Items_of_any_type_give_the_right_answers_when_interpreted(CancellationToken cancellationToken)
     {
         CoreKit.Run run = await CoreKit.RunAsync(await PropertyKit.SampleAsync("any-type", cancellationToken).ConfigureAwait(false), cancellationToken, path: "f42.agni").ConfigureAwait(false);
         CoreKit.Finished(run);
         Check.Equal(ExpectedAnswers, run.Output, "output");
     }
 
-    [Test]
-    private static async Task Items_of_any_type_give_the_right_answers_when_compiled(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("f42-any-type");
-        await kit.WriteAsync("checks.agni", await PropertyKit.SampleAsync("any-type", cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
-        ProcessResult run = await kit.AgniAsync(cancellationToken, "run", "checks.agni").ConfigureAwait(false);
-        Check.Equal(0, run.ExitCode, "exit code. " + run.Error);
-        Check.Equal(ExpectedAnswers, run.Output, "output");
-    }
-
-    [Test]
-    private static async Task A_broken_text_promise_stops_the_program(CancellationToken cancellationToken)
+    internal static async Task A_broken_text_promise_stops_the_program(CancellationToken cancellationToken)
     {
         CoreKit.Run run = await CoreKit.RunAsync(
             "fn drop(values: List<Text>) -> List<Text>\n    ensures same_items(result, values)\n{\n    return values[1..values.length]\n}\n\nfn main() {\n    print(\"{drop([\"a\", \"b\"])}\")\n}\n",
@@ -45,16 +33,23 @@ internal static class PropertyAnyTypeTests
         CoreKit.StoppedWith(run, "Agni stopped the program: drop broke its promise ensures same_items(result, values) at f42.agni:4:5");
     }
 
-    [Test(Smoke = true)]
-    private static async Task A_sort_of_bytes_is_proved_like_the_whole_number_sort(CancellationToken cancellationToken)
+    internal static async Task Items_of_any_type_give_the_right_answers_when_compiled(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f42-any-type");
+        await kit.WriteAsync("checks.agni", await PropertyKit.SampleAsync("any-type", cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+        ProcessResult run = await kit.AgniAsync(cancellationToken, "run", "checks.agni").ConfigureAwait(false);
+        Check.Equal(0, run.ExitCode, "exit code. " + run.Error);
+        Check.Equal(ExpectedAnswers, run.Output, "output");
+    }
+
+    internal static async Task A_sort_of_bytes_is_proved_like_the_whole_number_sort(CancellationToken cancellationToken)
     {
         VerificationReport report = Verify(await PropertyKit.SampleAsync("byte-sort", cancellationToken).ConfigureAwait(false), cancellationToken);
         IsProved(report, "insertion_sort", "ensures is_sorted(result) and same_items(result, values)");
         EverythingProved(report);
     }
 
-    [Test]
-    private static async Task A_sort_of_a_range_type_is_proved(CancellationToken cancellationToken)
+    internal static async Task A_sort_of_a_range_type_is_proved(CancellationToken cancellationToken)
     {
         string sample = await PropertyKit.SampleAsync("insertion-sort", cancellationToken).ConfigureAwait(false);
         string scores = "type Score = Int where value >= 0 and value <= 100\n\n"
@@ -65,6 +60,26 @@ internal static class PropertyAnyTypeTests
     }
 
     [Test]
+    private static async Task Properties_of_unchanged_lists_are_proved(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("same records or texts", Giving_back_a_list_of_records_or_texts_keeps_the_same_items),
+            ("sorted decimals", A_sorted_list_of_decimals_passed_on_stays_sorted),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task Giving_back_a_list_of_records_or_texts_keeps_the_same_items(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -76,7 +91,6 @@ internal static class PropertyAnyTypeTests
         IsProved(report, "keep_names", "ensures same_items(values, result)");
     }
 
-    [Test]
     private static async Task A_sorted_list_of_decimals_passed_on_stays_sorted(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -88,7 +102,29 @@ internal static class PropertyAnyTypeTests
         IsProved(report, "keep", "requires is_sorted(values)");
     }
 
-    [Test]
+    [Test(Smoke = true)]
+    private static async Task Proof_limits_for_other_item_types_are_reported(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("decimal order", An_unfollowed_item_type_is_never_proved_for_a_wrong_promise),
+            ("text swaps", Swapping_two_texts_is_not_sure_and_says_why),
+            ("reasons by type", Each_not_sure_reason_names_its_own_item_type),
+            ("text sort", PropertyTextTests.A_sort_of_texts_stays_not_sure_and_is_never_proved),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
+    }
+
     private static async Task An_unfollowed_item_type_is_never_proved_for_a_wrong_promise(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -101,7 +137,6 @@ internal static class PropertyAnyTypeTests
         NotProved(report, "low", "requires is_sorted(values) and values.length > 0");
     }
 
-    [Test]
     private static async Task Swapping_two_texts_is_not_sure_and_says_why(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -114,7 +149,6 @@ internal static class PropertyAnyTypeTests
         Check.Contains(Limits.OtherItems, verdict.Reason);
     }
 
-    [Test]
     private static async Task Each_not_sure_reason_names_its_own_item_type(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -127,37 +161,29 @@ internal static class PropertyAnyTypeTests
     }
 
     [Test(Smoke = true)]
-    private static async Task A_lost_text_or_record_is_broken_with_real_inputs(CancellationToken cancellationToken)
+    private static async Task Property_calls_check_their_input_types(CancellationToken cancellationToken)
     {
-        VerificationReport report = await ReplayAsync(await PropertyKit.SampleAsync("any-type-broken", cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
-        IsBroken(report, "lose_name", "ensures same_items(result, values)");
-        IsBroken(report, "lose_line", "ensures same_items(result, values)");
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("unordered types", Is_sorted_refuses_items_without_an_order_and_names_the_allowed_types),
+            ("type parameters", Items_of_a_type_parameter_are_refused),
+            ("incompatible types", Same_items_refuses_lists_of_different_item_types_and_non_lists),
+            ("list type inferred", A_written_list_takes_its_item_type_from_the_other_list),
+            ("ordering diagnostic", PropertyTextTests.Lists_without_an_order_are_still_refused),
+        ];
+        foreach (var (label, checkCase) in rows)
+        {
+            try
+            {
+                await checkCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{label}: {failure.Message}", failure);
+            }
+        }
     }
 
-    [Test]
-    private static async Task An_added_true_or_false_is_broken_with_real_inputs(CancellationToken cancellationToken)
-    {
-        VerificationReport report = await ReplayAsync(await PropertyKit.SampleAsync("any-type-broken", cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
-        IsBroken(report, "add_flag", "ensures same_items(result, values)");
-    }
-
-    [Test]
-    private static async Task Misordered_decimals_and_bytes_are_broken_with_real_inputs(CancellationToken cancellationToken)
-    {
-        VerificationReport report = await ReplayAsync(await PropertyKit.SampleAsync("any-type-broken", cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
-        IsBroken(report, "keep_prices", "ensures is_sorted(result)");
-        IsBroken(report, "misorder_bytes", "ensures is_sorted(result) and same_items(result, [a, b])");
-        Check.Contains("a = 1, b = 0", ProvedKit.Promise(report, "misorder_bytes", "ensures is_sorted(result) and same_items(result, [a, b])").Counterexample!.Shown);
-    }
-
-    [Test]
-    private static async Task Another_list_of_texts_is_broken_with_real_inputs(CancellationToken cancellationToken)
-    {
-        VerificationReport report = await ReplayAsync(await PropertyKit.SampleAsync("any-type-broken", cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
-        IsBroken(report, "other_names", "ensures same_items(values, result)");
-    }
-
-    [Test(Smoke = true)]
     private static async Task Is_sorted_refuses_items_without_an_order_and_names_the_allowed_types(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -170,7 +196,6 @@ internal static class PropertyAnyTypeTests
         }
     }
 
-    [Test]
     private static async Task Items_of_a_type_parameter_are_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -180,7 +205,6 @@ internal static class PropertyAnyTypeTests
         Check.Contains("comparing values of a type parameter is not decided yet", same.Message);
     }
 
-    [Test]
     private static async Task Same_items_refuses_lists_of_different_item_types_and_non_lists(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -190,7 +214,6 @@ internal static class PropertyAnyTypeTests
         Check.Contains("'is_sorted' takes a list", single.Message);
     }
 
-    [Test]
     private static async Task A_written_list_takes_its_item_type_from_the_other_list(CancellationToken cancellationToken)
     {
         await Task.Yield();
