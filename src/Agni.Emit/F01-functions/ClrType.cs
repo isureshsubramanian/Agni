@@ -187,6 +187,13 @@ public sealed class ClrType : IEquatable<ClrType>
         return new ClrType(ClrTypeKind.Defined, key, name: name);
     }
 
+    public static ClrType Runtime(string namespaceName, string name)
+    {
+        ArgumentNullException.ThrowIfNull(namespaceName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        return new ClrType(ClrTypeKind.Named, namespaceName + "." + name, namespaceName: namespaceName, name: name);
+    }
+
     public static ClrType Unsupported(string description) => new(ClrTypeKind.Unsupported, "?" + description);
 
     public ClrType Substitute(IReadOnlyList<ClrType> typeArguments)

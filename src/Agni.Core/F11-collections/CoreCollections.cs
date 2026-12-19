@@ -1,0 +1,94 @@
+using Agni.Diagnostics;
+using Agni.Semantics;
+using Agni.Syntax;
+
+namespace Agni.Core;
+
+public static class CoreCollectionNames
+{
+    public const string ContainsPrefix = "$contains$";
+
+    public static string ContainsFunction(CoreType list)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        return ContainsPrefix + list.Arguments[0].Name;
+    }
+
+    public static bool HoldsUndecided(CoreType type, IReadOnlyDictionary<string, CoreDataType> types)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(types);
+        return Holds(type, types, new HashSet<string>(StringComparer.Ordinal));
+    }
+
+    private static bool Holds(CoreType type, IReadOnlyDictionary<string, CoreDataType> types, HashSet<string> seen)
+    {
+        if (type.IsCollection || type.Kind == CoreTypeKind.TypeParameter)
+        {
+            return true;
+        }
+
+        if (!type.IsData || !seen.Add(type.Name))
+        {
+            return false;
+        }
+
+        if (type.Arguments.Any(a => Holds(a, types, seen)))
+        {
+            return true;
+        }
+
+        return types.TryGetValue(type.Name, out CoreDataType? data)
+            && data.Cases.SelectMany(c => c.Fields).Any(f => Holds(f.Type, types, seen));
+    }
+}
+
+public static partial class CoreLowering
+{
+    private static IEnumerable<CoreFunction> ContainsHelpers(CheckedFile file)
+    {
+        var made = new Dictionary<string, CoreType>(StringComparer.Ordinal);
+        foreach (SyntaxNode call in file.Tree.Root.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.CallExpression))
+        {
+            if (file.SymbolOf(call) is FunctionSymbol { Collection: CollectionOperation.ListContains }
+                && call.ChildNodes().FirstOrDefault() is { Kind: SyntaxKind.FieldAccessExpression } callee
+                && callee.ChildNodes().FirstOrDefault(n => SyntaxFacts.IsExpression(n.Kind)) is { } target)
+            {
+                CoreType list = TypeOf(file.TypeOf(target));
+                made.TryAdd(CoreCollectionNames.ContainsFunction(list), list);
+            }
+        }
+
+        return made.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => ContainsHelper(p.Key, p.Value));
+    }
+
+    private static CoreFunction ContainsHelper(string name, CoreType list)
+    {
+        TextSpan at = default;
+        CoreType item = list.Arguments[0];
+        var items = new CoreLocal(0, "items", list, CoreLocalKind.Parameter, at);
+        var wanted = new CoreLocal(1, "item", item, CoreLocalKind.Parameter, at);
+        var index = new CoreLocal(2, "index", CoreType.IntType, CoreLocalKind.Var, at);
+        var count = new CoreLocal(3, "count", CoreType.IntType, CoreLocalKind.Var, at);
+        var current = new CorePrimitive(CoreOperation.ListGet, [new CoreRead(items, at), new CoreRead(index, at)], item, at);
+        CoreExpression same = item.IsData
+            ? new CoreCall(CoreDataNames.EqualsFunction(item.Name), [current, new CoreRead(wanted, at)], CoreType.Bool, at)
+            : new CorePrimitive(CoreOperation.Equal, [current, new CoreRead(wanted, at)], CoreType.Bool, at);
+        var found = new CoreIf(same, [new CoreJump(CoreJumpKind.Return, null, new CoreConstant(CoreType.Bool, true, at), at)], [], at);
+        var loop = new CoreLoop(
+            0,
+            [],
+            new CorePrimitive(CoreOperation.Less, [new CoreRead(index, at), new CoreRead(count, at)], CoreType.Bool, at),
+            [found],
+            [new CoreSet(index, new CorePrimitive(CoreOperation.AddInt, [new CoreRead(index, at), new CoreConstant(CoreType.IntType, 1L, at)], CoreType.IntType, at), at)],
+            at);
+        List<CoreStatement> body =
+        [
+            new CoreSet(index, new CoreConstant(CoreType.IntType, 0L, at), at),
+            new CoreSet(count, new CorePrimitive(CoreOperation.ListLength, [new CoreRead(items, at)], CoreType.IntType, at), at),
+            loop,
+            new CoreJump(CoreJumpKind.Return, null, new CoreConstant(CoreType.Bool, false, at), at),
+        ];
+        return new CoreFunction(name, CoreFunctionKind.Function, false, [items, wanted], CoreType.Bool, [items, wanted, index, count], body, at, at);
+    }
+}

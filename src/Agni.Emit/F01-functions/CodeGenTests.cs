@@ -48,7 +48,9 @@ public static class CodeGenTests
         foreach (CoreFunction function in program.Functions)
         {
             NamedParameter[] parameters = [.. function.Parameters.Select(static p => new NamedParameter(p.Name, CodeGenBody.ParameterType(p)))];
-            methods.Add(function.Name, AsyncCode.DefineFunction(type, catalog, function, parameters));
+            MethodWriter method = AsyncCode.DefineFunction(type, catalog, function, parameters);
+            method.GenericParameterNames = [.. function.TypeParameters.Select(static t => t.Name)];
+            methods.Add(function.Name, method);
         }
 
         var tests = new List<MethodWriter>();
@@ -57,13 +59,14 @@ public static class CodeGenTests
             tests.Add(type.DefineMethod("$test" + SelectorFor(i), ClrType.Void, []));
         }
 
-        Outcome<IReadOnlyDictionary<string, MethodWriter>> wrappers = ForeignWrappers.Define(program, catalog, library.Value, type, data);
+        var runtime = new RuntimeData(catalog, data);
+        Outcome<IReadOnlyDictionary<string, MethodWriter>> wrappers = ForeignWrappers.Define(program, catalog, library.Value, type, runtime);
         if (!wrappers.Succeeded)
         {
             return Outcome.Failed<ProgramWriter>(string.Join(" ", wrappers.Problems));
         }
 
-        var context = new CodeGenContext(program, document, library.Value, methods) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog };
+        var context = new CodeGenContext(program, document, library.Value, methods) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog, Runtime = runtime };
         foreach (CoreFunction function in program.Functions)
         {
             new CodeGenBody(context, function, methods[function.Name]).Write();

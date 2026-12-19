@@ -10,7 +10,9 @@ public sealed record CoreDataType(string Name, bool IsChoice, bool IsPublic, IRe
 {
     public CoreDataOrigin Origin { get; init; } = CoreDataOrigin.Declared;
 
-    public CoreType Type => CoreType.Data(IsChoice ? CoreTypeKind.Choice : CoreTypeKind.Record, Name);
+    public IReadOnlyList<CoreType> TypeArguments { get; init; } = [];
+
+    public CoreType Type => CoreType.Data(IsChoice ? CoreTypeKind.Choice : CoreTypeKind.Record, Name, TypeArguments);
 
     public CoreCase? FindCase(string name) => Cases.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal));
 }

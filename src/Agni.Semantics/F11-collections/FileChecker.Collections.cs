@@ -1,0 +1,321 @@
+using Agni.Diagnostics;
+using Agni.Syntax;
+
+namespace Agni.Semantics;
+
+internal sealed partial class FileChecker
+{
+    private AgniType CheckListLiteral(SyntaxNode list, AgniType? expected)
+    {
+        SyntaxNode[] items = [.. TreeReader.Expressions(list)];
+        if (expected is { IsError: true })
+        {
+            CheckQuietly(items);
+            return AgniType.Error;
+        }
+
+        if (items.Length == 0)
+        {
+            if (expected is { Kind: TypeKind.List })
+            {
+                return expected;
+            }
+
+            if (expected is { Kind: TypeKind.Map })
+            {
+                Report(
+                    DiagnosticCodes.TypeMismatch,
+                    list.Span,
+                    $"A {expected} is expected here, and an empty map is written [:]; [] is an empty list.",
+                    fixes: [new SuggestedFix("Write '[:]'", [new TextEdit(Location(list.Span), "[:]")], isMachineSafe: true)]);
+                return AgniType.Error;
+            }
+
+            if (expected is null)
+            {
+                Report(
+                    DiagnosticCodes.CollectionTypeNotKnown,
+                    list.Span,
+                    "Agni cannot tell what kind of items this empty list holds. Write the type where the list is kept, as in 'var names: List<Text> = []'.");
+                return AgniType.Error;
+            }
+
+            Report(DiagnosticCodes.TypeMismatch, list.Span, $"{Capitalised(WithArticle(expected))} is expected here, but this is an empty list.");
+            return AgniType.Error;
+        }
+
+        if (expected is not null && expected.Kind != TypeKind.List)
+        {
+            if (expected.Kind == TypeKind.Option && expected.Element is { Kind: TypeKind.List } inner)
+            {
+                expected = inner;
+            }
+            else
+            {
+                AgniType made = CheckListLiteral(list, null);
+                if (!made.IsError)
+                {
+                    ExpectType(expected, made, list, $"{Capitalised(WithArticle(expected))} is expected here");
+                }
+
+                return AgniType.Error;
+            }
+        }
+
+        AgniType? element = expected?.Element;
+        bool broken = false;
+        foreach (SyntaxNode item in items)
+        {
+            AgniType type = CheckValue(item, element);
+            if (type.IsError)
+            {
+                broken = true;
+                continue;
+            }
+
+            if (element is null)
+            {
+                element = type;
+                continue;
+            }
+
+            if (!ExpectType(element, type, item, $"This list holds {element} items"))
+            {
+                broken = true;
+            }
+        }
+
+        return element is null || broken ? AgniType.Error : CollectionTypes.ListOf(element);
+    }
+
+    private AgniType CheckMapLiteral(SyntaxNode map, AgniType? expected)
+    {
+        SyntaxNode[] entries = [.. map.ChildNodes().Where(n => n.Kind == SyntaxKind.MapEntry)];
+        if (expected is { IsError: true })
+        {
+            foreach (SyntaxNode entry in entries)
+            {
+                CheckQuietly([.. TreeReader.Expressions(entry)]);
+            }
+
+            return AgniType.Error;
+        }
+
+        if (expected is { Kind: TypeKind.Option, Element.Kind: TypeKind.Map })
+        {
+            expected = expected.Element;
+        }
+
+        if (entries.Length == 0)
+        {
+            if (expected is { Kind: TypeKind.Map })
+            {
+                return expected;
+            }
+
+            if (expected is { Kind: TypeKind.List })
+            {
+                Report(
+                    DiagnosticCodes.TypeMismatch,
+                    map.Span,
+                    $"A {expected} is expected here, and an empty list is written []; [:] is an empty map.",
+                    fixes: [new SuggestedFix("Write '[]'", [new TextEdit(Location(map.Span), "[]")], isMachineSafe: true)]);
+                return AgniType.Error;
+            }
+
+            if (expected is null)
+            {
+                Report(
+                    DiagnosticCodes.CollectionTypeNotKnown,
+                    map.Span,
+                    "Agni cannot tell what keys and values this empty map holds. Write the type where the map is kept, as in 'var prices: Map<Text, Int> = [:]'.");
+                return AgniType.Error;
+            }
+
+            Report(DiagnosticCodes.TypeMismatch, map.Span, $"{Capitalised(WithArticle(expected))} is expected here, but this is an empty map.");
+            return AgniType.Error;
+        }
+
+        if (expected is not null && expected.Kind != TypeKind.Map)
+        {
+            AgniType made = CheckMapLiteral(map, null);
+            if (!made.IsError)
+            {
+                ExpectType(expected, made, map, $"{Capitalised(WithArticle(expected))} is expected here");
+            }
+
+            return AgniType.Error;
+        }
+
+        AgniType? key = expected?.Key;
+        AgniType? value = expected?.Element;
+        bool broken = false;
+        foreach (SyntaxNode entry in entries)
+        {
+            SyntaxNode[] parts = [.. TreeReader.Expressions(entry)];
+            if (parts.Length != 2)
+            {
+                CheckQuietly(parts);
+                broken = true;
+                continue;
+            }
+
+            broken |= !CheckEntryPart(parts[0], ref key, "keys");
+            broken |= !CheckEntryPart(parts[1], ref value, "values");
+        }
+
+        if (broken || key is null || value is null)
+        {
+            return AgniType.Error;
+        }
+
+        if (!CollectionTypes.IsKeyType(key))
+        {
+            ReportNotYetSupported(entries[0].Span, $"A map whose keys are {key} (keys may be Int, Text, Byte or Bool; which other types may be keys is not decided yet) is");
+            return AgniType.Error;
+        }
+
+        return CollectionTypes.MapOf(key, value);
+    }
+
+    private bool CheckEntryPart(SyntaxNode part, ref AgniType? slot, string role)
+    {
+        AgniType type = CheckValue(part, slot);
+        if (type.IsError)
+        {
+            return false;
+        }
+
+        if (slot is null)
+        {
+            slot = type;
+            return true;
+        }
+
+        return ExpectType(slot, type, part, $"The {role} of this map are {slot}");
+    }
+
+    private void CheckQuietly(IEnumerable<SyntaxNode> expressions)
+    {
+        foreach (SyntaxNode expression in expressions)
+        {
+            CheckValue(expression);
+        }
+    }
+
+    private AgniType CheckIndex(SyntaxNode expression)
+    {
+        SyntaxNode[] parts = [.. TreeReader.Expressions(expression)];
+        if (parts.Length != 2 || parts.Any(TreeReader.IsAlreadyReported))
+        {
+            CheckQuietly(parts.Where(p => !TreeReader.IsAlreadyReported(p)));
+            return AgniType.Error;
+        }
+
+        SyntaxNode target = parts[0];
+        SyntaxNode index = parts[1];
+        SyntaxNode range = TreeReader.Unwrap(index);
+        bool isRange = range.Kind == SyntaxKind.BinaryExpression && TreeReader.OperatorToken(range) is { Kind: TokenKind.DotDot };
+        AgniType targetType = CheckValue(target);
+        if (isRange)
+        {
+            foreach (SyntaxNode end in TreeReader.Expressions(range))
+            {
+                ExpectType(AgniType.IntType, CheckValue(end), end, "The ends of a range are Int");
+            }
+
+            _types[range] = AgniType.Error;
+        }
+        else
+        {
+            AgniType indexType = CheckValue(index);
+            if (targetType.Kind == TypeKind.List)
+            {
+                ExpectType(AgniType.IntType, indexType, index, "A list index is an Int");
+            }
+        }
+
+        if (targetType.IsError || ReportUnhandledOperand(target, targetType, "Reading an item with '[ ]'"))
+        {
+            return AgniType.Error;
+        }
+
+        if (targetType.Kind == TypeKind.Map)
+        {
+            ReportNotYetSupported(expression.Span, "Reading a map with '[ ]' (use '.get(key)', which gives an absent value when the key is missing) is");
+            return AgniType.Error;
+        }
+
+        if (targetType.Kind != TypeKind.List)
+        {
+            SyntaxToken open = expression.ChildToken(TokenKind.OpenBracket)!;
+            Report(DiagnosticCodes.OperatorNotForType, open.Span, $"'[ ]' reads an item of a list; this is {WithArticle(targetType)}.");
+            return AgniType.Error;
+        }
+
+        return isRange ? targetType : targetType.Element!;
+    }
+
+    private AgniType CheckCollectionField(SyntaxNode expression, SyntaxToken nameToken, AgniType targetType)
+    {
+        string name = TextOf(nameToken);
+        if (string.Equals(name, CollectionTypes.LengthName, StringComparison.Ordinal))
+        {
+            return AgniType.IntType;
+        }
+
+        string message = CollectionTypes.FindMethod(targetType, name) is not null
+            ? $"'{name}' is a function of {WithArticle(targetType)}; call it with brackets: '.{name}(...)'."
+            : $"{Capitalised(WithArticle(targetType))} has nothing named '{name}'. It has {CollectionTypes.MethodList(targetType)}.";
+        Report(DiagnosticCodes.UnknownField, nameToken.Span, message);
+        return AgniType.Error;
+    }
+
+    private AgniType CheckCollectionCall(SyntaxNode call, SyntaxNode receiver, SyntaxToken nameToken, SyntaxNode[] arguments, AgniType receiverType)
+    {
+        string name = TextOf(nameToken);
+        SyntaxNode? argumentList = call.ChildNode(SyntaxKind.ArgumentList);
+        if (string.Equals(name, CollectionTypes.LengthName, StringComparison.Ordinal))
+        {
+            Report(
+                DiagnosticCodes.NotAFunction,
+                argumentList?.Span ?? nameToken.Span,
+                $"'length' is the number of items, read without brackets: '{TextOf(receiver)}.length'.",
+                fixes: argumentList is null ? null : [new SuggestedFix("Remove the brackets", [new TextEdit(Location(argumentList.Span), string.Empty)], isMachineSafe: arguments.Length == 0)]);
+            CheckArgumentsQuietly(arguments);
+            return AgniType.Error;
+        }
+
+        FunctionSymbol? method = CollectionTypes.FindMethod(receiverType, name);
+        if (method is null)
+        {
+            if (receiverType.Kind == TypeKind.List && name is "get" or "set")
+            {
+                ReportNotYetSupported(nameToken.Span, $"'.{name}()' on a list (what it does on a list is not decided yet; read an item with 'list[i]') is");
+            }
+            else
+            {
+                Report(DiagnosticCodes.UnknownName, nameToken.Span, $"{Capitalised(WithArticle(receiverType))} has no function '{name}'. It has {CollectionTypes.MethodList(receiverType)}.");
+            }
+
+            CheckArgumentsQuietly(arguments);
+            return AgniType.Error;
+        }
+
+        _symbols[call] = method;
+        if (call.ChildNodes().FirstOrDefault() is { } callee)
+        {
+            _symbols[callee] = method;
+        }
+
+        CheckMutMemberCall(call, method);
+        CheckArguments(call, method, arguments, argumentList);
+        if (method.Collection == CollectionOperation.ListContains && CollectionTypes.HoldsUndecided(receiverType.Element!))
+        {
+            ReportNotYetSupported(nameToken.Span, $"'.contains()' on a list of {receiverType.Element} (it needs '==' on the items, and comparing lists, maps and values of a type parameter is not decided yet) is");
+            return AgniType.Error;
+        }
+
+        return method.ReturnType;
+    }
+}

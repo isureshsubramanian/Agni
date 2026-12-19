@@ -166,17 +166,25 @@ internal sealed partial class MetadataEmitter
     {
         switch (instruction)
         {
+            case NewDataInstruction { Case.IsRuntime: true } made:
+                encoder.OpCode(ILOpCode.Newobj);
+                encoder.Token(MemberReference(made.Case.Constructor!));
+                return true;
             case NewDataInstruction made:
                 encoder.OpCode(ILOpCode.Newobj);
                 encoder.Token(_constructorRows[made.Case]);
                 return true;
             case IsCaseInstruction test:
                 encoder.OpCode(ILOpCode.Isinst);
-                encoder.Token(DataTypeHandle(test.Case.Type.Key));
+                encoder.Token(test.Case.IsRuntime ? TypeHandle(test.Case.Type) : DataTypeHandle(test.Case.Type.Key));
                 return true;
             case CastCaseInstruction cast:
                 encoder.OpCode(ILOpCode.Castclass);
-                encoder.Token(DataTypeHandle(cast.Case.Type.Key));
+                encoder.Token(cast.Case.IsRuntime ? TypeHandle(cast.Case.Type) : DataTypeHandle(cast.Case.Type.Key));
+                return true;
+            case LoadFieldInstruction { Case.IsRuntime: true } read:
+                encoder.OpCode(ILOpCode.Callvirt);
+                encoder.Token(MemberReference(read.Case.Getters[read.Field]));
                 return true;
             case LoadFieldInstruction read:
                 encoder.OpCode(ILOpCode.Ldfld);

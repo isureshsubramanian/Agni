@@ -42,6 +42,18 @@ public enum CoreOperation
     Print,
 
     QuoteText,
+
+    ListMake,
+    ListLength,
+    ListGet,
+    ListSlice,
+    ListPush,
+
+    MapMake,
+    MapLength,
+    MapGet,
+    MapSet,
+    MapContains,
 }
 
 public static class CoreOperations
@@ -49,7 +61,7 @@ public static class CoreOperations
     public static bool CanStop(CoreOperation operation) => operation is
         CoreOperation.AddInt or CoreOperation.SubtractInt or CoreOperation.MultiplyInt
         or CoreOperation.DivideInt or CoreOperation.RemainderInt or CoreOperation.NegateInt
-        or CoreOperation.RoundToInt;
+        or CoreOperation.RoundToInt or CoreOperation.ListGet or CoreOperation.ListSlice;
 
     public static bool HasEffect(CoreOperation operation) => operation == CoreOperation.Print;
 
@@ -57,8 +69,9 @@ public static class CoreOperations
     {
         CoreOperation.NegateInt or CoreOperation.BitNot or CoreOperation.NegateFloat or CoreOperation.Not
             or CoreOperation.IntToFloat or CoreOperation.RoundToInt or CoreOperation.ByteToInt or CoreOperation.TextOf or CoreOperation.Print
-            or CoreOperation.QuoteText => 1,
-        CoreOperation.Concat => -1,
+            or CoreOperation.QuoteText or CoreOperation.ListLength or CoreOperation.MapLength => 1,
+        CoreOperation.Concat or CoreOperation.ListMake or CoreOperation.MapMake => -1,
+        CoreOperation.ListSlice or CoreOperation.MapSet => 3,
         _ => 2,
     };
 

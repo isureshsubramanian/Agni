@@ -71,6 +71,10 @@ internal static class AgentKitTests
         KitFiles.RunMatchesRecordingAsync("waiting", cancellationToken);
 
     [Test]
+    private static Task Example_shopping_runs_and_matches_its_output(CancellationToken cancellationToken) =>
+        KitFiles.RunMatchesRecordingAsync("shopping", cancellationToken);
+
+    [Test]
     private static Task Example_stopped_stops_with_the_assert_message_and_70(CancellationToken cancellationToken) =>
         KitFiles.RunMatchesRecordingAsync("stopped", cancellationToken);
 
@@ -85,7 +89,7 @@ internal static class AgentKitTests
         string[] covered =
         [
             "bits", "collatz", "exit_code", "factorial", "fizz_buzz", "gcd", "grades", "greeting", "hello",
-            "ignore_result", "lookup", "maths", "ownership", "primes", "promises", "stopped", "temperature", "waiting",
+            "ignore_result", "lookup", "maths", "ownership", "primes", "promises", "shopping", "stopped", "temperature", "waiting",
         ];
         Check.SameItems(covered, KitFiles.Examples().Select(e => e.Name), "examples with a run test");
         foreach (Example example in KitFiles.Examples())

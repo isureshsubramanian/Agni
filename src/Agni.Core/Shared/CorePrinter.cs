@@ -22,7 +22,9 @@ public static partial class CorePrinter
     {
         ArgumentNullException.ThrowIfNull(function);
         var text = new StringBuilder();
-        string head = function.Kind == CoreFunctionKind.Test ? "test \"" + function.Name + "\"" : (function.IsAsync ? "async fn " : "fn ") + function.Name;
+        string head = function.Kind == CoreFunctionKind.Test ? "test \"" + function.Name + "\""
+            : (function.IsAsync ? "async fn " : "fn ") + function.Name
+                + (function.TypeParameters.Count > 0 ? "<" + string.Join(", ", function.TypeParameters.Select(static t => t.Name)) + ">" : "");
         text.Append(head).Append('(')
             .AppendJoin(", ", function.Parameters.Select(ParameterText))
             .Append(") -> ").Append(function.ReturnType).Append('\n');
@@ -155,6 +157,11 @@ public static partial class CorePrinter
                 break;
             case CoreCall call:
                 text.Append("(call ").Append(call.Function);
+                if (call.TypeArguments.Count > 0)
+                {
+                    text.Append('<').AppendJoin(", ", call.TypeArguments.Select(static t => t.Name)).Append('>');
+                }
+
                 foreach (CoreExpression argument in call.Arguments)
                 {
                     text.Append(' ');

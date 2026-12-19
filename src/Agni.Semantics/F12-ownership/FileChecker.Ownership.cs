@@ -181,13 +181,14 @@ internal sealed partial class FileChecker
             ];
         }
 
+        string what = function.IsBuiltIn ? $"'.{function.Name}()' changes '{receiverText}' in place" : $"'{function.Name}' is a 'mut fn': it changes '{receiverText}'";
         Report(
             DiagnosticCodes.MutMissingAtCall,
             call.Span,
             fixes is null
-                ? $"'{function.Name}' is a 'mut fn': it changes '{receiverText}'. A call that changes a value is written on a line of its own with 'mut' in front: 'mut {TextOf(call)}'."
-                : $"'{function.Name}' is a 'mut fn': it changes '{receiverText}', so the call says so: 'mut {TextOf(call)}'.",
-            [Related(function.NameSpan, "the 'mut fn' is declared here")],
+                ? $"{what}. A call that changes a value is written on a line of its own with 'mut' in front: 'mut {TextOf(call)}'."
+                : $"{what}, so the call says so: 'mut {TextOf(call)}'.",
+            function.IsBuiltIn ? null : [Related(function.NameSpan, "the 'mut fn' is declared here")],
             fixes);
     }
 

@@ -23,6 +23,12 @@ public enum TypeKind
     Option,
 
     Result,
+
+    List,
+
+    Map,
+
+    TypeParameter,
 }
 
 public sealed class AgniType
@@ -54,6 +60,12 @@ public sealed class AgniType
     public AgniType? Element { get; private set; }
 
     public AgniType? Failure { get; private set; }
+
+    public AgniType? Key { get; private set; }
+
+    public int Position { get; private set; }
+
+    public bool IsCollection => Kind is TypeKind.List or TypeKind.Map;
 
     public bool IsBuiltInData => Kind is TypeKind.Option or TypeKind.Result || ReferenceEquals(this, BuiltInTypes.ForeignError);
 
@@ -92,6 +104,18 @@ public sealed class AgniType
 
     internal static AgniType ForBuiltIn(TypeKind kind, string name, AgniType? element, AgniType? failure) =>
         new(kind, name) { Element = element, Failure = failure };
+
+    internal static AgniType ForCollection(TypeKind kind, string name, AgniType? key, AgniType element) =>
+        kind is TypeKind.List or TypeKind.Map
+            ? new AgniType(kind, name) { Key = key, Element = element }
+            : throw new ArgumentOutOfRangeException(nameof(kind), "Only lists and maps are made this way.");
+
+    public static AgniType ForTypeParameter(string name, int position)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentOutOfRangeException.ThrowIfNegative(position);
+        return new AgniType(TypeKind.TypeParameter, name) { Position = position };
+    }
 
     public override string ToString() => Name;
 }

@@ -1,7 +1,7 @@
-fn first(values: List<Int>) -> Int {
-    return 0
+fn largest<T: Ordered>(values: List<T>) -> T {
+    return values[0]
 }
 
 fn main() {
-    print("generic types are not available yet")
+    print("limits on a type parameter are not available yet")
 }

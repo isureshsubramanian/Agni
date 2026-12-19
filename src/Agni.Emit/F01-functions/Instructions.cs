@@ -29,7 +29,10 @@ internal sealed record BranchInstruction(ILOpCode Operation, CodeLabel Target) :
 
 internal sealed record MarkInstruction(CodeLabel Label) : Instruction;
 
-internal sealed record CallOwnInstruction(MethodWriter Target) : Instruction;
+internal sealed record CallOwnInstruction(MethodWriter Target) : Instruction
+{
+    public IReadOnlyList<ClrType> TypeArguments { get; init; } = [];
+}
 
 internal sealed record CallExternalInstruction(ILOpCode Operation, MethodTarget Target) : Instruction;
 

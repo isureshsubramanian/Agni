@@ -23,14 +23,12 @@ internal sealed partial class CodeGenBody
             case CoreGetField read:
                 WriteExpression(read.Value);
                 _method.LoadField(CaseOf(read.Value.Type, read.Case), read.Field);
+                MarkShared(read.Type);
                 break;
             default:
                 throw new InvalidOperationException("The code generator does not know the core expression " + expression.GetType().Name + ".");
         }
     }
 
-    private DataCaseWriter CaseOf(CoreType type, string caseName) =>
-        _context.Data.TryGetValue(type.Name, out DataTypeWriter? data)
-            ? data.Case(caseName)
-            : throw new InvalidOperationException("The code generator does not know the type " + type.Name + ".");
+    private DataCaseWriter CaseOf(CoreType type, string caseName) => _context.Runtime.Case(type, caseName);
 }

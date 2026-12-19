@@ -44,6 +44,7 @@ internal sealed partial class FunctionLowerer
         {
             IsAsync = function.IsAsync,
             Promises = Describe(_file, function, function.Name),
+            TypeParameters = [.. function.TypeParameters.Select(CoreLowering.TypeOf)],
         };
     }
 

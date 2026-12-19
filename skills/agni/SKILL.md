@@ -438,6 +438,48 @@ fn main() {
   could ever be made.
 - Records or choices with type parameters are not available yet.
 
+## Lists, maps and generic functions
+
+```agni
+fn first<T>(values: List<T>) -> T? {      // T is any type; each call fills it in
+    if values.length == 0 {
+        return None
+    }
+    return Some(values[0])
+}
+
+fn main() {
+    var prices = [250, 120]                 // a List<Int>
+    mut prices.push(90)                     // changing a list says 'mut', like a mut fn
+    let cheap = prices[1..3]                // items 1 and 2: a new list
+    var stock: Map<Text, Int> = [:]         // an empty map needs its type written
+    mut stock.set("tea", 3)
+    print("{prices[0]} {cheap.length} {stock.contains("tea")} {stock.get("tea")} {first(prices)}")
+}
+```
+
+- `List<Item>` holds items of one type, in order: `[1, 2, 3]`, or `[]` where the type is written
+  (`var names: List<Text> = []`). `xs[i]` reads an item (the first is `xs[0]`); `xs[a..b]` is a
+  new list of the items from `a` up to, not including, `b`. `xs.length` is the number of items
+  (no brackets). `mut xs.push(item)` adds an item at the end; `xs.contains(item)` is a Bool.
+- `Map<Key, Value>` finds a value by its key: `["tea": 4, "cake": 5]`, or `[:]` where the type is
+  written. `m.get(key)` gives a `Value?` (`None` when the key is missing); `mut m.set(key, value)`
+  adds or replaces; `m.contains(key)` and `m.length`. Keys are Int, Text, Byte or Bool.
+- A list or map written over several lines puts one item per line, with a comma after each,
+  the last included.
+- **Lists and maps are values.** `let saved = basket` is a copy: later changes to `basket` never
+  show in `saved`, and a function never changes a list you pass it, unless the parameter is `mut`.
+  Agni shares one list between the two until one of them changes it; that change then copies it
+  once, and `agni check` shows a note (`AGNI2903`) on that line. To avoid the copy, change the list
+  before sharing it.
+- A written number becomes a Byte inside a `List<Byte>` or a `Map<..., Byte>`.
+- A **generic function** names its type parameters in `< >` after its name: `fn first<T>(values: List<T>) -> T?`.
+  A call never writes the types: `first(prices)` learns `T` from its arguments, so every type
+  parameter must appear in a parameter's type. A value of type `T` can be stored, passed on, put in
+  lists and given back, but not compared, printed or used with operators yet.
+- Reading past the end stops the program: `list index out of range in a list of 3 items with
+  index 10`; a slice outside the list stops the same way, `with range 1..5`.
+
 ## Changing data: `mut`, `owned`, `frozen`
 
 Values are frozen by default: a parameter or a `let` never changes, and passing a value on never lets
@@ -535,8 +577,10 @@ Agni stopped the program: percent_of broke its promise ensures result >= 0 and r
 | `x.round()` | Float to the nearest Int, halves away from zero |
 | `b.to_int()` | Byte to Int |
 
-There is nothing else of Agni's own today: no `.length`, no text functions, no input. Files and
-more are reached only through `foreign`.
+Lists and maps have their own: `xs.length`, `xs[i]`, `xs[a..b]`, `mut xs.push(item)`,
+`xs.contains(item)`, `m.get(key)`, `mut m.set(key, value)`, `m.contains(key)`, `m.length` (see
+"Lists, maps and generic functions"). There is nothing else of Agni's own today: no text
+functions, no input. Files and more are reached only through `foreign`.
 
 ## Tests
 
@@ -563,7 +607,8 @@ Agni stopped the program: assert failed in n % 2 == 0 at stopped.agni:3:5
 ```
 
 The reasons are: `whole-number overflow`, `division by zero` (Int only), `shift count out of
-range`, `decimal does not fit in a whole number` (from `.round()`), `assert failed` and
+range`, `decimal does not fit in a whole number` (from `.round()`), `list index out of range`
+(from `xs[i]` and `xs[a..b]`), `assert failed` and
 `exit code out of range` (from `fn main() -> Int`), a broken promise (`the caller broke the
 promise ...` or `... broke its promise ...`, see Promises), and for `foreign` calls `a .NET method
 failed`, `a .NET method gave back no value` and `number too big for .NET`. A Float divided by zero does not stop:
@@ -668,15 +713,22 @@ same program gives the same bytes on Windows, macOS and Linux.
 | `AGNI2801` | `result` outside `ensures`, or in a function that gives nothing back | move it into an `ensures` line |
 | `AGNI2802` | `old(...)` outside `ensures`, or inside another `old(...)` | use it only in `ensures` |
 | `AGNI2803` | `return` or `?` inside a promise | use `match` |
+| `AGNI2900` | `[]` or `[:]` where its type is not known | write the type: `var names: List<Text> = []` |
+| `AGNI2901` | the wrong types in `< >`: `Map<Text>`, `List`, `Int<Text>` | `List<Item>`, `Map<Key, Value>` |
+| `AGNI2902` | a call of a generic function where no argument tells a type parameter | pass an argument whose type names it |
+| `AGNI2903` | a note, not an error: this line copies a list or map that was shared | change it before sharing it, if the copy matters |
 
 ## Not available yet
 
 These are designed and will come, but the compiler refuses them today. Do not write them:
 
 - `T?` parameters in a `foreign` line; a `mut fn` that gives back a value
-- lists `[1, 2]`, maps, sets, `list[i]`, slices, `.length`, `.push`, `.get`, `.set`, `.contains`
-- `owned` in front of a field or of a `mut` parameter, generics `<T>`, `interface`,
-  `type ... where`
+- sets (`Set<T>`), `for` over a list, `m[key]` on a map, `.get` and `.set` on a list, `==` on
+  lists and maps, printing a whole list or map, map keys other than Int, Text, Byte and Bool
+- limits on a type parameter (`<T: Ordered>`), generic functions inside a record, generic records
+  and choices, writing the types at a call (`first<Int>(xs)`), `==`, `<` and printing on a value of
+  a type parameter
+- `owned` in front of a field or of a `mut` parameter, `interface`, `type ... where`
 - `use` and modules (and so `pub`), .NET objects (methods on them, properties, creating them)
 - `await` inside a test, a `mut` parameter on an `async fn`, `async mut fn`, and binding .NET
   methods that take a `CancellationToken`
@@ -732,6 +784,7 @@ tests pass `agni test`, and all are in the standard layout.
 | `ownership.agni` | `mut` and `owned` parameters, a `mut fn`, `frozen`, and the markers at the call |
 | `waiting.agni` | `async fn`, `await`, an `async` .NET binding, and a failure passed on across an `await` |
 | `promises.agni` | `requires`, `ensures`, `result`, `old(...)`, and a broken promise stopping the program |
+| `shopping.agni` | lists, maps, `[i]`, `[a..b]`, `.push`, `.set`, `.get`, `.contains`, a generic function |
 
 `grammar.ebnf` is the exact grammar of what the compiler accepts today. When this file and the
 grammar seem to differ, the grammar and `agni check` decide.

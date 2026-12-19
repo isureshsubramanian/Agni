@@ -13,7 +13,7 @@ internal static class ForeignWrappers
     private static ClrType Int32 => ClrType.ExitCode;
 
     public static Outcome<IReadOnlyDictionary<string, MethodWriter>> Define(
-        CoreProgram program, ReferenceCatalog catalog, CodeGenLibrary library, ClassWriter type, IReadOnlyDictionary<string, DataTypeWriter> data)
+        CoreProgram program, ReferenceCatalog catalog, CodeGenLibrary library, ClassWriter type, RuntimeData data)
     {
         var wrappers = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
         IReadOnlyList<CoreForeignTarget> targets = CoreForeignTargets.Of(program);
@@ -240,14 +240,11 @@ internal static class ForeignWrappers
         MethodTarget NotAbsent,
         MethodTarget ToInt32,
         MethodTarget ErrorKind,
-        IReadOnlyDictionary<string, DataTypeWriter> Data)
+        RuntimeData Data)
     {
         public ReferenceCatalog? Catalog { get; init; }
 
-        public DataCaseWriter Case(CoreType type, string caseName) =>
-            Data.TryGetValue(type.Name, out DataTypeWriter? data)
-                ? data.Case(caseName)
-                : throw new InvalidOperationException("The code generator does not know the type " + type.Name + ".");
+        public DataCaseWriter Case(CoreType type, string caseName) => Data.Case(type, caseName);
     }
 
     private static void LoadLocation(MethodWriter writer, int first, CodeGenLibrary library)

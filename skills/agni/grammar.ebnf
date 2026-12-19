@@ -3,7 +3,8 @@
    Agni today has functions, tests, foreign bindings to stand-alone .NET methods, the types Int, Float, Bool, Text and Byte,
    let / var, if / else, while, for over a range, assert and print, and (from Milestone 2) records, choices and match,
    and changing data safely with mut, owned and frozen, and absent values and failures as values:
-   T?, Some / None, Result<T, E>, Ok / Err, ? and .unwrap(), and waiting with async and await;
+   T?, Some / None, Result<T, E>, Ok / Err, ? and .unwrap(), waiting with async and await,
+   and lists, maps and generic functions: List<T>, Map<K, V>, [1, 2], ["a": 1], xs[i], xs[a..b], fn first<T>;
    and (from Milestone 3) promises: requires and ensures lines with result and old(...), checked
    while the program runs.
    Everything else in the language is designed but not built yet; see the list at the end.
@@ -48,7 +49,12 @@
      types must agree; Int and Float never mix; every name is declared before use and means one
      thing inside a function; a value that is computed must be used, or thrown away with let _ = ;
      a function with -> Type ends with return, or with an if or match whose every branch returns;
-     every type name is Int, Float, Bool, Text, Byte, ForeignError or a record or choice of the file;
+     every type name is Int, Float, Bool, Text, Byte, ForeignError, a record or choice of the file, or a type
+     parameter of the function; List takes one type in < > and Map two, and nothing else takes any; a map key is
+     Int, Text, Byte or Bool; all items of a list, and all keys and all values of a map, have one type, and an
+     empty [] or [:] stands where its type is written; a generic function learns each type parameter from its
+     arguments; a list index is an Int; a list or map changes only through mut xs.push(item) and mut m.set(k, v);
+     a >> that closes two lists of types counts as two >;
      a value that may be absent (T?) or may be a failure (Result) is handled with match, ? or .unwrap()
      before it is used, and a Result is never left unused; ? is written only where the function gives
      back the same kind of T? or Result; None, Ok and Err are written where their type is known;
@@ -143,7 +149,8 @@ GOES_ON_BEFORE = "else" | "{" | "." | "requires" | "ensures" | "invariant" | "de
 file          = { item NL } ;
 item          = function | test | foreign | record | choice ;
 
-function      = [ "pub" ] [ "async" ] "fn" NAME "(" [ parameters ] ")" [ "->" type ] { promise } block ;
+function      = [ "pub" ] [ "async" ] "fn" NAME [ type_params ] "(" [ parameters ] ")" [ "->" type ] { promise } block ;
+type_params   = "<" TYPENAME { "," TYPENAME } [ "," ] ">" ;
 
 (* Promises sit between the function's first line and its {, one per line; requires and ensures
    continue the line before them (GOES_ON_BEFORE), so no NL separates them. result and old(...)
@@ -151,7 +158,8 @@ function      = [ "pub" ] [ "async" ] "fn" NAME "(" [ parameters ] ")" [ "->" ty
 promise       = ( "requires" | "ensures" ) expr ;
 parameters    = parameter { "," parameter } [ "," ] ;
 parameter     = [ "mut" | "owned" ] NAME ":" type ;
-type          = ( "Result" "<" type "," type ">" | TYPENAME ) [ "?" ] ;
+type          = ( "Result" "<" type "," type ">" | "List" "<" type ">" | "Map" "<" type "," type ">"
+                | TYPENAME ) [ "?" ] ;
 
 test          = "test" TEXT block ;
 
@@ -206,14 +214,20 @@ shift         = sum { ( "<<" | ">>" ) sum } ;
 sum           = product { ( "+" | "-" ) product } ;
 product       = unary { ( "*" | "/" | "%" ) unary } ;
 unary         = ( "-" | "~" | "frozen" ) unary | awaited | postfix ;
-postfix       = primary { access | "?" } ;
+postfix       = primary { access | "?" | "[" bit_or [ ".." bit_or ] "]" } ;
 access        = "." NAME [ "(" [ arguments ] ")" ] ;
 
 (* await waits for the call right after it; a ? after the call applies to the waited value:
    await read(path)? is (await read(path))? . *)
 awaited       = "await" primary { access } { "?" { access } } ;
 primary       = INT | FLOAT | TEXT | "true" | "false" | call | NAME | TYPENAME | "(" expr ")" | if | match
-              | "result" | "old" "(" expr ")" ;
+              | map | list | "result" | "old" "(" expr ")" ;
+
+(* [1, 2, 3] is a list; ["tea": 4, "cake": 5] is a map; [] and [:] are empty. xs[i] reads one item
+   (the first is xs[0]); xs[a..b] is a new list of the items from a up to, not including, b. *)
+list          = "[" [ expr { "," expr } [ "," ] ] "]" ;
+map           = "[" ( ":" | entry { "," entry } [ "," ] ) "]" ;
+entry         = expr ":" expr ;
 
 call          = ( NAME | TYPENAME ) "(" [ arguments ] ")" ;
 arguments     = argument { "," argument } [ "," ] ;
@@ -232,8 +246,9 @@ pattern       = "_" | NAME | [ "-" ] INT | TEXT | "true" | "false"
    The words below are reserved and designed, but the compiler refuses them today with
    error AGNI1108 ("not yet supported"). They are deliberately not part of the rules above.
      .unwrap() on a Result, ? on a parameter of a foreign line, a mut fn that gives back a value, generic records or choices,
-     lists [1, 2], maps ["a": 1], List, Map, Set, indexing a[i], slices a[1..3],
-     owned in front of a field or a mut parameter, generics <T>, interface, type ... where,
+     Set, for over a list, reading a map with m[k], .get and .set on a list, == on lists and maps, printing a whole list or map,
+     generic functions inside a record, limits on a type parameter such as <T: Ordered>, == and printing on a value of a type parameter,
+     owned in front of a field or a mut parameter, interface, type ... where,
      use and modules, methods and properties of .NET objects, creating .NET objects, await in a test, requires on main,
      promises on a foreign line, invariant / decreases, forall / exists, value, lemma, calc, refines, keeper, parallel, with, yield,
      functions as values. *)

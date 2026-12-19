@@ -1,0 +1,47 @@
+// Lists, maps and a generic function.
+record Item {
+    name: Text
+    cents: Int
+}
+
+// T stands for any type; each call fills it in from its argument.
+fn first<T>(values: List<T>) -> T? {
+    if values.length == 0 {
+        return None
+    }
+    return Some(values[0])
+}
+
+fn total(items: List<Item>) -> Int {
+    var sum = 0
+    for i in 0..items.length {
+        sum += items[i].cents
+    }
+    return sum
+}
+
+fn main() {
+    var basket: List<Item> = []
+    mut basket.push(Item(name: "tea", cents: 250))
+    mut basket.push(Item(name: "cake", cents: 400))
+    let saved = basket
+    print("{basket.length} items, {total(basket)} cents")
+
+    var stock = ["tea": 3, "cake": 0]
+    mut stock.set("bun", 12)
+    match stock.get("cake") {
+        Some(count) => print("cake in stock: {count}")
+        None => print("no cake")
+    }
+    print("{stock.contains("pie")} {stock.length}")
+
+    let scores: List<Float> = [9.5, 7.0, 8.25]
+    let top = scores[0..2]
+    print("{top.length} {scores.contains(7.0)} {first(top)} {first(saved)}")
+    let empty: List<Byte> = []
+    print("{first(empty)}")
+}
+
+test "the total adds every item" {
+    assert total([Item(name: "a", cents: 1), Item(name: "b", cents: 2)]) == 3
+}

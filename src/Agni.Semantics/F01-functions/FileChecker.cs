@@ -71,7 +71,7 @@ internal sealed partial class FileChecker
 
         RenameBySymbol();
         AddLabelRenames();
-        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Bindings = _bindings, DataTypes = [.. _dataTypes.Values] };
+        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Bindings = _bindings, DataTypes = [.. _dataTypes.Values], TypeArguments = _typeArguments };
     }
 
     private void CollectUnsupportedTypeNames()
@@ -117,10 +117,8 @@ internal sealed partial class FileChecker
             ReportMutFunctionOutsideRecord(mutKeyword);
         }
 
-        if (node.ChildNode(SyntaxKind.GenericParameterList) is { } generics && !_broken.Contains(generics))
-        {
-            ReportNotYetSupported(generics.Span, "Generic functions are");
-        }
+        List<AgniType> typeParameters = DeclareTypeParameters(node);
+        _typeParameters = typeParameters;
 
         var parameters = new List<ParameterSymbol>();
         SyntaxNode? parameterList = node.ChildNode(SyntaxKind.ParameterList);
@@ -157,6 +155,7 @@ internal sealed partial class FileChecker
             CheckAsyncMainShape(isAsync, returnType, returnTypeNode);
         }
 
+        _typeParameters = [];
         var function = new FunctionSymbol(
             name,
             parameters,
@@ -166,6 +165,7 @@ internal sealed partial class FileChecker
             nameToken?.Span ?? node.Span)
         {
             IsAsync = isAsync,
+            TypeParameters = typeParameters,
         };
         _symbols[node] = function;
         bool headerBroken = IsHeaderBroken(node, parameterList, returnTypeNode);
@@ -198,7 +198,7 @@ internal sealed partial class FileChecker
 
         if (TreeReader.Block(node) is { } body)
         {
-            bodies.Add((body, new BodyContext(function.Name, headerBroken ? AgniType.Error : returnType, IsTest: false, node, nameToken) { HeaderBroken = headerBroken, IsAsync = isAsync }, parameters));
+            bodies.Add((body, new BodyContext(function.Name, headerBroken ? AgniType.Error : returnType, IsTest: false, node, nameToken) { HeaderBroken = headerBroken, IsAsync = isAsync, TypeParameters = typeParameters }, parameters));
         }
     }
 
@@ -318,6 +318,11 @@ internal sealed partial class FileChecker
 
     private AgniType ResolvePlainType(SyntaxNode typeReference, SyntaxToken nameToken, string name)
     {
+        if (ResolveF11Type(typeReference, nameToken, name) is { } f11Type)
+        {
+            return f11Type;
+        }
+
         if (typeReference.ChildNode(SyntaxKind.TypeArgumentList) is not null || LaterFeatureTypes.Contains(name))
         {
             ReportNotYetSupported(typeReference.Span, $"The type '{_tree.TextOf(typeReference)}' is");
@@ -427,5 +432,7 @@ internal sealed partial class FileChecker
         public bool HeaderBroken { get; init; }
 
         public bool IsAsync { get; init; }
+
+        public IReadOnlyList<AgniType> TypeParameters { get; init; } = [];
     }
 }

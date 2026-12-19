@@ -124,6 +124,12 @@ public sealed class FunctionSymbol : Symbol
     public bool ChangesOwner { get; init; }
 
     public bool IsAsync { get; init; }
+
+    public IReadOnlyList<AgniType> TypeParameters { get; init; } = [];
+
+    public bool IsGeneric => TypeParameters.Count > 0;
+
+    public CollectionOperation Collection { get; init; }
 }
 
 public sealed class TestSymbol : Symbol

@@ -267,10 +267,16 @@ internal sealed partial class FileChecker
     private void DeclareMember(DataTypeSymbol owner, SyntaxNode node, List<(SyntaxNode, BodyContext, IReadOnlyList<ParameterSymbol>)> bodies)
     {
         SyntaxToken? nameToken = TreeReader.NameToken(node);
+        List<AgniType> typeParameters = [];
         if (node.ChildNode(SyntaxKind.GenericParameterList) is { } generics)
         {
-            ReportNotYetSupported(generics.Span, "Generic functions are");
+            ReportNotYetSupported(generics.Span, "Generic functions inside a record are");
+            int before = _diagnostics.Count;
+            typeParameters = DeclareTypeParameters(node);
+            _diagnostics.RemoveRange(before, _diagnostics.Count - before);
         }
+
+        _typeParameters = typeParameters;
 
         var parameters = new List<ParameterSymbol>();
         SyntaxNode? parameterList = node.ChildNode(SyntaxKind.ParameterList);
@@ -299,6 +305,7 @@ internal sealed partial class FileChecker
             CheckNameStyle(nameToken, "a function", node, node.Span.Start, safeToRename: false);
         }
 
+        _typeParameters = [];
         bool changesOwner = TreeReader.Has(node, TokenKind.MutKeyword);
         if (changesOwner)
         {
@@ -339,7 +346,7 @@ internal sealed partial class FileChecker
 
         if (TreeReader.Block(node) is { } body)
         {
-            bodies.Add((body, new BodyContext(name, returnType, IsTest: false, node, nameToken) { Owner = owner, IsAsync = isAsync }, parameters));
+            bodies.Add((body, new BodyContext(name, returnType, IsTest: false, node, nameToken) { Owner = owner, IsAsync = isAsync, TypeParameters = typeParameters }, parameters));
         }
     }
 
@@ -582,6 +589,11 @@ internal sealed partial class FileChecker
         if (ReportUnhandledOperand(target, targetType, $"Reading the field '{name}'"))
         {
             return AgniType.Error;
+        }
+
+        if (targetType.IsCollection)
+        {
+            return CheckCollectionField(expression, nameToken, targetType);
         }
 
         if (targetType.Kind == TypeKind.Choice)

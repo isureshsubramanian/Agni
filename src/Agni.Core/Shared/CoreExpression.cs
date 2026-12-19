@@ -12,7 +12,10 @@ public sealed record CorePrimitive(CoreOperation Operation, IReadOnlyList<CoreEx
     : CoreExpression(Type, Span);
 
 public sealed record CoreCall(string Function, IReadOnlyList<CoreExpression> Arguments, CoreType Type, TextSpan Span)
-    : CoreExpression(Type, Span);
+    : CoreExpression(Type, Span)
+{
+    public IReadOnlyList<CoreType> TypeArguments { get; init; } = [];
+}
 
 public sealed record CoreChoose(CoreExpression Condition, CoreExpression WhenTrue, CoreExpression WhenFalse, TextSpan Span)
     : CoreExpression(WhenTrue.Type, Span);

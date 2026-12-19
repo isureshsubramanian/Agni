@@ -158,7 +158,7 @@ internal sealed partial class CodeGenBody
             case CoreJumpKind.Return:
                 if (jump.Value is not null)
                 {
-                    WriteExpression(jump.Value);
+                    WriteOperand(jump.Value, IsQuietReturn(jump.Value));
                 }
 
                 _method.Return();
@@ -245,17 +245,13 @@ internal sealed partial class CodeGenBody
                 break;
             case CoreRead read:
                 Load(read.Local);
+                MarkShared(read.Local.Type);
                 break;
             case CoreRef reference:
                 WriteReference(reference);
                 break;
             case CoreCall call:
-                foreach (CoreExpression argument in call.Arguments)
-                {
-                    WriteExpression(argument);
-                }
-
-                _method.Call(_context.Methods[call.Function]);
+                WriteCall(call);
                 break;
             case CoreChoose choose:
             {
@@ -324,6 +320,11 @@ internal sealed partial class CodeGenBody
 
     private void WritePrimitive(CorePrimitive primitive)
     {
+        if (WriteCollection(primitive, quietFirst: false))
+        {
+            return;
+        }
+
         foreach (CoreExpression argument in primitive.Arguments)
         {
             WriteExpression(argument);

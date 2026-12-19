@@ -708,6 +708,33 @@ public static class DiagnosticCodes
         + "'return' and '?' (which gives a failure or an absent value back to the caller) are not allowed inside "
         + "'requires' or 'ensures'. Use 'match' to look inside a value that may be absent or a failure.");
 
+    public static readonly DiagnosticCodeInfo CollectionTypeNotKnown = new(
+        "AGNI2900",
+        "Kind of items not known",
+        "An empty list [] or an empty map [:] says nothing about what it will hold, so Agni needs the type written "
+        + "where the value is kept, as in 'var names: List<Text> = []' or 'var prices: Map<Text, Int> = [:]'.");
+
+    public static readonly DiagnosticCodeInfo TypeArgumentsShape = new(
+        "AGNI2901",
+        "Wrong types in < >",
+        "A list is written List<Item>, with one type in < >, and a map Map<Key, Value>, with two. Other types, such as "
+        + "Int, a record or a type parameter like T, take nothing in < >. Write the type with the right number of types.");
+
+    public static readonly DiagnosticCodeInfo TypeParameterNotKnown = new(
+        "AGNI2902",
+        "Type parameter not known at the call",
+        "A generic function such as 'fn first<T>(xs: List<T>) -> T?' learns what T is from the arguments of each call. "
+        + "Here no argument tells what one of its type parameters is. Give an argument whose type names it, for example "
+        + "a list with a written type: 'let empty: List<Int> = []' and then 'first(empty)'.");
+
+    public static readonly DiagnosticCodeInfo CollectionCopied = new(
+        "AGNI2903",
+        "This line copies a collection",
+        "A note, not an error. Lists and maps behave as values: a copy never sees later changes to the original. Agni "
+        + "shares one collection between two holders until one of them changes it; then that change first copies the "
+        + "whole collection. This line changes a list or map that was shared before, so it copies it. To avoid the copy, "
+        + "change the collection before sharing it, or hand it over with 'owned'.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -816,6 +843,10 @@ public static class DiagnosticCodes
         ResultOutsideEnsures,
         OldOutsideEnsures,
         PromiseLeaves,
+        CollectionTypeNotKnown,
+        TypeArgumentsShape,
+        TypeParameterNotKnown,
+        CollectionCopied,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

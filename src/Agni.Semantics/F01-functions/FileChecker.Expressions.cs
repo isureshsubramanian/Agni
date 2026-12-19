@@ -72,16 +72,15 @@ internal sealed partial class FileChecker
             case SyntaxKind.IfExpression:
                 return CheckIfValue(expression, expected);
             case SyntaxKind.ListExpression:
+                return CheckListLiteral(expression, expected);
             case SyntaxKind.MapExpression:
-                ReportNotYetSupported(expression.Span, "Lists and maps are");
-                return AgniType.Error;
+                return CheckMapLiteral(expression, expected);
             case SyntaxKind.FieldAccessExpression:
                 return CheckFieldRead(expression);
             case SyntaxKind.MatchExpression:
                 return CheckMatchValue(expression, expected);
             case SyntaxKind.IndexExpression:
-                ReportNotYetSupported(expression.Span, "Reading an element with '[ ]' is");
-                return AgniType.Error;
+                return CheckIndex(expression);
             case SyntaxKind.TryExpression:
                 return CheckTryInPromise(expression) ?? CheckTry(expression);
             case SyntaxKind.OldExpression:
@@ -110,7 +109,11 @@ internal sealed partial class FileChecker
             }
 
             AgniType type = CheckValue(inserted);
-            if (!type.IsError && !type.CanBeInsertedInText)
+            if (!type.IsError && CollectionTypes.HoldsUndecided(type))
+            {
+                ReportNotYetSupported(inserted.Span, $"Inserting {WithArticle(type)} into a text (how lists, maps and values of a type parameter print is not decided yet) is");
+            }
+            else if (!type.IsError && !type.CanBeInsertedInText)
             {
                 Report(
                     DiagnosticCodes.TypeMismatch,
@@ -347,6 +350,12 @@ internal sealed partial class FileChecker
         if (leftType == AgniType.Nothing)
         {
             Report(DiagnosticCodes.OperatorNotForType, op.Span, $"'{TextOf(op)}' cannot compare Nothing values.");
+            return;
+        }
+
+        if (CollectionTypes.HoldsUndecided(leftType))
+        {
+            ReportNotYetSupported(op.Span, $"Comparing two values of type {leftType} with '{TextOf(op)}' (comparing lists and maps, and values of a type parameter, is not decided yet) is");
         }
     }
 
@@ -632,6 +641,12 @@ internal sealed partial class FileChecker
         }
 
         CheckAwaitedCall(call, function);
+
+        if (function.IsGeneric)
+        {
+            return CheckGenericArguments(call, function, arguments, argumentList, token);
+        }
+
         CheckArguments(call, function, arguments, argumentList);
         return function.ReturnType;
     }
@@ -775,18 +790,47 @@ internal sealed partial class FileChecker
             return CheckUnwrap(call, callee, receiver, nameToken, arguments);
         }
 
+        AgniType? known = null;
+        if (CollectionTypes.IsMethodName(name) || string.Equals(name, CollectionTypes.LengthName, StringComparison.Ordinal))
+        {
+            known = CheckValue(receiver);
+            if (known.IsCollection)
+            {
+                return CheckCollectionCall(call, receiver, nameToken, arguments, known);
+            }
+        }
+
         if (!BuiltIns.IsMethodName(name) && IsMemberFunctionName(name))
         {
-            return CheckMemberCall(call, nameToken, arguments, CheckValue(receiver));
+            return CheckMemberCall(call, nameToken, arguments, known ?? CheckValue(receiver));
         }
 
         if (!BuiltIns.IsMethodName(name))
         {
+            known ??= CheckValue(receiver);
+            if (known.IsCollection)
+            {
+                return CheckCollectionCall(call, receiver, nameToken, arguments, known);
+            }
+
+            if (known is { IsError: true })
+            {
+                CheckArgumentsQuietly(arguments);
+                return AgniType.Error;
+            }
+
+            if (known is { Kind: TypeKind.TypeParameter })
+            {
+                ReportNotYetSupported(nameToken.Span, $"Calling '.{name}()' on a value of the type parameter {known} (it can be any type; limiting it to an interface comes later) is");
+                CheckArgumentsQuietly(arguments);
+                return AgniType.Error;
+            }
+
             ReportNotYetSupported(callee.Span, $"Calling '.{name}()' on a value is");
             return AgniType.Error;
         }
 
-        AgniType receiverType = CheckValue(receiver);
+        AgniType receiverType = known ?? CheckValue(receiver);
         if (receiverType.IsData)
         {
             return CheckMemberCall(call, nameToken, arguments, receiverType);

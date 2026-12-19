@@ -13,13 +13,13 @@ internal sealed partial class CodeGenBody
     {
         if (set.Local.Kind != CoreLocalKind.MutParameter)
         {
-            WriteExpression(set.Value);
+            WriteSetValue(set);
             Store(set.Local);
             return;
         }
 
         _method.LoadArgument(set.Local.Index);
-        WriteExpression(set.Value);
+        WriteSetValue(set);
         _method.StoreIndirect(CodeGenerator.ClrTypeOf(set.Local.Type));
     }
 

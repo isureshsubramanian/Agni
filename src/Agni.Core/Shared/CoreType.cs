@@ -17,6 +17,12 @@ public enum CoreTypeKind
     Record,
 
     Choice,
+
+    List,
+
+    Map,
+
+    TypeParameter,
 }
 
 public sealed record CoreType
@@ -41,6 +47,12 @@ public sealed record CoreType
 
     public CoreTypeKind Kind { get; }
 
+    public IReadOnlyList<CoreType> Arguments { get; private init; } = [];
+
+    public int Position { get; private init; }
+
+    public bool IsCollection => Kind is CoreTypeKind.List or CoreTypeKind.Map;
+
     public bool IsData => Kind is CoreTypeKind.Record or CoreTypeKind.Choice;
 
     public string Name { get; }
@@ -52,6 +64,39 @@ public sealed record CoreType
             ? new CoreType(kind, name)
             : throw new ArgumentOutOfRangeException(nameof(kind), "Only records and choices are made by name.");
     }
+
+    public static CoreType Data(CoreTypeKind kind, string name, IReadOnlyList<CoreType> arguments)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        return Data(kind, name) with { Arguments = [.. arguments] };
+    }
+
+    public static CoreType ListOf(CoreType item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return new CoreType(CoreTypeKind.List, "List<" + item.Name + ">") { Arguments = [item] };
+    }
+
+    public static CoreType MapOf(CoreType key, CoreType value)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(value);
+        return new CoreType(CoreTypeKind.Map, "Map<" + key.Name + ", " + value.Name + ">") { Arguments = [key, value] };
+    }
+
+    public static CoreType Parameter(string name, int position)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentOutOfRangeException.ThrowIfNegative(position);
+        return new CoreType(CoreTypeKind.TypeParameter, name) { Position = position };
+    }
+
+    public bool HoldsTypeParameter => Kind == CoreTypeKind.TypeParameter || Arguments.Any(static a => a.HoldsTypeParameter);
+
+    public bool Equals(CoreType? other) =>
+        other is not null && Kind == other.Kind && Position == other.Position && string.Equals(Name, other.Name, StringComparison.Ordinal);
+
+    public override int GetHashCode() => HashCode.Combine(Kind, Position, StringComparer.Ordinal.GetHashCode(Name));
 
     public override string ToString() => Name;
 }

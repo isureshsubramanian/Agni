@@ -14,6 +14,14 @@ internal sealed class DataTypeWriter
         Type = DataTypes.ClrTypeOf(name);
     }
 
+    internal DataTypeWriter(string name, ClrType type)
+    {
+        Enclosing = null!;
+        Name = name;
+        IsChoice = true;
+        Type = type;
+    }
+
     public ClassWriter Enclosing { get; }
 
     public string Name { get; }
@@ -27,6 +35,13 @@ internal sealed class DataTypeWriter
     public DataCaseWriter Case(string name) =>
         _cases.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal))
         ?? throw new InvalidOperationException("The type " + Name + " has no case " + name + ".");
+
+    internal DataCaseWriter AddRuntime(string name, ClrType type, IReadOnlyList<NamedParameter> fields, MethodTarget constructor, IReadOnlyList<MethodTarget> getters)
+    {
+        var made = new DataCaseWriter(this, name, type, fields) { Constructor = constructor, Getters = getters };
+        _cases.Add(made);
+        return made;
+    }
 
     internal DataCaseWriter Add(string name, IReadOnlyList<NamedParameter> fields)
     {
@@ -53,6 +68,12 @@ internal sealed class DataCaseWriter
     public ClrType Type { get; }
 
     public IReadOnlyList<NamedParameter> Fields { get; }
+
+    public MethodTarget? Constructor { get; init; }
+
+    public IReadOnlyList<MethodTarget> Getters { get; init; } = [];
+
+    public bool IsRuntime => Constructor is not null;
 }
 
 internal sealed record NewDataInstruction(DataCaseWriter Case) : Instruction;
@@ -76,7 +97,7 @@ internal static class DataTypes
     public static IReadOnlyDictionary<string, DataTypeWriter> Define(ProgramWriter writer, ClassWriter enclosing, CoreProgram program)
     {
         var defined = new Dictionary<string, DataTypeWriter>(StringComparer.Ordinal);
-        foreach (CoreDataType type in program.DataTypes)
+        foreach (CoreDataType type in program.DataTypes.Where(static t => t.Origin is not (CoreDataOrigin.Option or CoreDataOrigin.Result)))
         {
             DataTypeWriter data = writer.DefineDataType(enclosing, type.Name, type.IsChoice);
             foreach (CoreCase made in type.Cases)

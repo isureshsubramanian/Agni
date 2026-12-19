@@ -29,14 +29,14 @@ public static class CoreBuiltInData
     public static CoreType OptionType(CoreType element)
     {
         ArgumentNullException.ThrowIfNull(element);
-        return CoreType.Data(CoreTypeKind.Choice, OptionPrefix + element.Name);
+        return CoreType.Data(CoreTypeKind.Choice, OptionPrefix + element.Name, [element]);
     }
 
     public static CoreType ResultType(CoreType success, CoreType failure)
     {
         ArgumentNullException.ThrowIfNull(success);
         ArgumentNullException.ThrowIfNull(failure);
-        return CoreType.Data(CoreTypeKind.Choice, ResultPrefix + success.Name + "$" + failure.Name);
+        return CoreType.Data(CoreTypeKind.Choice, ResultPrefix + success.Name + "$" + failure.Name, [success, failure]);
     }
 
     public static CoreDataType? Describe(AgniType type)
@@ -53,7 +53,7 @@ public static class CoreBuiltInData
                     IsPublic: true,
                     [new CoreCase(BuiltInTypes.Some, 0, [new CoreField(BuiltInTypes.ValueField, element)]), new CoreCase(BuiltInTypes.None, 1, [])],
                     nowhere)
-                { Origin = CoreDataOrigin.Option };
+                { Origin = CoreDataOrigin.Option, TypeArguments = [element] };
             case TypeKind.Result:
                 CoreType success = CoreLowering.TypeOf(type.Element!);
                 CoreType failure = CoreLowering.TypeOf(type.Failure!);
@@ -64,7 +64,7 @@ public static class CoreBuiltInData
                     IsPublic: true,
                     [new CoreCase(BuiltInTypes.Ok, 0, kept), new CoreCase(BuiltInTypes.Err, 1, [new CoreField(BuiltInTypes.ErrorField, failure)])],
                     nowhere)
-                { Origin = CoreDataOrigin.Result };
+                { Origin = CoreDataOrigin.Result, TypeArguments = [success, failure] };
             case TypeKind.Record when ReferenceEquals(type, BuiltInTypes.ForeignError):
                 return new CoreDataType(
                     ForeignErrorName,
@@ -76,6 +76,18 @@ public static class CoreBuiltInData
             default:
                 return null;
         }
+    }
+
+    public static bool IsOption(CoreType type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        return type.Kind == CoreTypeKind.Choice && type.Name.StartsWith(OptionPrefix, StringComparison.Ordinal);
+    }
+
+    public static bool IsResult(CoreType type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        return type.Kind == CoreTypeKind.Choice && type.Name.StartsWith(ResultPrefix, StringComparison.Ordinal);
     }
 
     public static IReadOnlyList<CoreDataType> InUse(CheckedFile file)

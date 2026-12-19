@@ -14,6 +14,7 @@ internal sealed partial class FileChecker
     private void CheckBody(SyntaxNode body, BodyContext context, IReadOnlyList<ParameterSymbol> parameters)
     {
         _body = context;
+        _typeParameters = context.TypeParameters;
         _scope = new Scope(ScopeKind.Function, _fileScope);
         DeclareOwnerFields(context);
         foreach (ParameterSymbol parameter in parameters)
@@ -42,9 +43,11 @@ internal sealed partial class FileChecker
         }
 
         CheckOwnershipFlow(body);
+        NoteCollectionCopies(body);
 
         _scope = _fileScope;
         _body = null;
+        _typeParameters = [];
         _finalStatementOfValueFunction = null;
     }
 

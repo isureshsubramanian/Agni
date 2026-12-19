@@ -1,0 +1,82 @@
+using System.Globalization;
+
+namespace Agni.Runtime;
+
+public sealed class AgniList<T>
+{
+    private T[] _items;
+    private int _count;
+    private bool _shared;
+
+    public AgniList(long capacity)
+    {
+        _items = capacity <= 0 ? [] : new T[checked((int)capacity)];
+    }
+
+    private AgniList(T[] items, int count)
+    {
+        _items = items;
+        _count = count;
+    }
+
+    public long Length => _count;
+
+    public bool IsShared => _shared;
+
+    public AgniList<T> Add(T item)
+    {
+        Append(item);
+        return this;
+    }
+
+    public T Get(long index, SourceLocation location) => _items[CheckedAccess.Index(index, _count, location)];
+
+    public T ItemAt(int index) =>
+        (uint)index < (uint)_count ? _items[index] : throw new ArgumentOutOfRangeException(nameof(index));
+
+    public AgniList<T> Slice(long start, long end, SourceLocation location)
+    {
+        if (start < 0 || end < start || end > _count)
+        {
+            CheckedSlice.Fail(start, end, _count, location);
+        }
+
+        int length = (int)(end - start);
+        var items = new T[length];
+        Array.Copy(_items, (int)start, items, 0, length);
+        return new AgniList<T>(items, length);
+    }
+
+    public AgniList<T> Push(T item)
+    {
+        AgniList<T> target = _shared ? Copy(_count + 1) : this;
+        target.Append(item);
+        return target;
+    }
+
+    public AgniList<T> Share()
+    {
+        _shared = true;
+        return this;
+    }
+
+    public override string ToString() =>
+        "[" + string.Join(", ", _items.Take(_count).Select(static item => Convert.ToString(item, CultureInfo.InvariantCulture))) + "]";
+
+    private AgniList<T> Copy(int capacity)
+    {
+        var items = new T[Math.Max(capacity, 4)];
+        Array.Copy(_items, items, _count);
+        return new AgniList<T>(items, _count);
+    }
+
+    private void Append(T item)
+    {
+        if (_count == _items.Length)
+        {
+            Array.Resize(ref _items, Math.Max(4, _items.Length * 2));
+        }
+
+        _items[_count++] = item;
+    }
+}

@@ -143,7 +143,7 @@ internal sealed partial class MetadataEmitter
 
         var signature = new BlobBuilder();
         new BlobEncoder(signature)
-            .MethodSignature(SignatureCallingConvention.Default, 0, isInstanceMethod: false)
+            .MethodSignature(SignatureCallingConvention.Default, method.GenericParameterNames.Count, isInstanceMethod: false)
             .Parameters(method.Parameters.Count, out ReturnTypeEncoder returns, out ParametersEncoder parameters);
         EncodeReturn(returns, method.ReturnType);
         foreach (NamedParameter parameter in method.Parameters)
@@ -164,6 +164,10 @@ internal sealed partial class MetadataEmitter
             _metadata.GetOrAddBlob(signature),
             bodyOffset,
             firstParameter);
+        for (int i = 0; i < method.GenericParameterNames.Count; i++)
+        {
+            _metadata.AddGenericParameter(_ownMethods[method], GenericParameterAttributes.None, _metadata.GetOrAddString(method.GenericParameterNames[i]), i);
+        }
 
         _pdb.AddMethodDebugInformation(
             method.Document is null ? default : MetadataTokens.DocumentHandle(method.Document.Row),
@@ -233,6 +237,9 @@ internal sealed partial class MetadataEmitter
                     break;
                 case MarkInstruction mark:
                     encoder.MarkLabel(LabelFor(mark.Label));
+                    break;
+                case CallOwnInstruction { TypeArguments.Count: > 0 } call:
+                    encoder.Call(MethodSpecification(_ownMethods[call.Target], call.TypeArguments));
                     break;
                 case CallOwnInstruction call:
                     encoder.Call(_ownMethods[call.Target]);
@@ -434,11 +441,15 @@ internal sealed partial class MetadataEmitter
         }
 
         EntityHandle handle;
-        if (type.Kind == ClrTypeKind.GenericInstance)
+        if (type.Kind is ClrTypeKind.GenericInstance or ClrTypeKind.GenericMethodParameter or ClrTypeKind.GenericTypeParameter)
         {
             var blob = new BlobBuilder();
             EncodeType(new BlobEncoder(blob).TypeSpecificationSignature(), type);
             handle = _metadata.AddTypeSpecification(_metadata.GetOrAddBlob(blob));
+        }
+        else if (type.Kind == ClrTypeKind.Named && type.Library is null)
+        {
+            handle = TypeReference(type.Key, type.Namespace, type.Name);
         }
         else if (type.Kind == ClrTypeKind.Named)
         {

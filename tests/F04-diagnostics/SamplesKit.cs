@@ -118,7 +118,13 @@ internal static class SamplesKit
         ["AGNI2801"] = (2, 14, "result"),
         ["AGNI2802"] = (2, 14, "old"),
         ["AGNI2803"] = (6, 24, "?"),
+        ["AGNI2900"] = (2, 17, "[]"),
+        ["AGNI2901"] = (2, 17, "Map<Text>"),
+        ["AGNI2902"] = (6, 17, "make"),
+        ["AGNI2903"] = (4, 9, "orders.push(3)"),
     };
+
+    public static readonly string[] NoteCodes = ["AGNI2903"];
 
     public static string Folder => Path.Combine(Repo.Root, "tests", "F04-diagnostics", "Samples");
 

@@ -50,6 +50,9 @@ public static partial class CoreLowering
         TypeKind.Choice => CoreType.Data(CoreTypeKind.Choice, type.Name),
         TypeKind.Option => CoreBuiltInData.OptionType(TypeOf(type.Element!)),
         TypeKind.Result => CoreBuiltInData.ResultType(TypeOf(type.Element!), TypeOf(type.Failure!)),
+        TypeKind.List => CoreType.ListOf(TypeOf(type.Element!)),
+        TypeKind.Map => CoreType.MapOf(TypeOf(type.Key!), TypeOf(type.Element!)),
+        TypeKind.TypeParameter => CoreType.Parameter(type.Name, type.Position),
         _ => throw new ArgumentException($"The type {type} has no core form.", nameof(type)),
     };
 }

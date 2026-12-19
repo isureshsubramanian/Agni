@@ -16,7 +16,8 @@ internal static class SamplesTests
             string code = SamplesKit.CodeOf(name);
             string text = await SamplesKit.ReadSampleAsync(name, cancellationToken).ConfigureAwait(false);
             ProcessResult result = await SamplesKit.AgniOnCopyAsync(kit, name, text, cancellationToken, "--json").ConfigureAwait(false);
-            Check.Equal(1, result.ExitCode, name + " exit code");
+            bool onlyNote = DiagnosticCodes.Find(code) is { } found && SamplesKit.NoteCodes.Contains(found.Code, StringComparer.Ordinal);
+            Check.Equal(onlyNote ? 0 : 1, result.ExitCode, name + " exit code");
             Check.Equal(string.Empty, result.Error, name + " standard error");
             string expected = (await File.ReadAllTextAsync(SamplesKit.ExpectedPath(name), cancellationToken).ConfigureAwait(false)).ReplaceLineEndings("\n");
             Check.Equal(expected, result.Output, name + " json");

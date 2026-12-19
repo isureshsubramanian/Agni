@@ -63,16 +63,19 @@ public static class CodeGenerator
         foreach (CoreFunction function in program.Functions)
         {
             NamedParameter[] parameters = [.. function.Parameters.Select(static p => new NamedParameter(p.Name, CodeGenBody.ParameterType(p)))];
-            methods.Add(function.Name, AsyncCode.DefineFunction(type, catalog, function, parameters));
+            MethodWriter method = AsyncCode.DefineFunction(type, catalog, function, parameters);
+            method.GenericParameterNames = [.. function.TypeParameters.Select(static t => t.Name)];
+            methods.Add(function.Name, method);
         }
 
-        Outcome<IReadOnlyDictionary<string, MethodWriter>> wrappers = ForeignWrappers.Define(program, catalog, library.Value, type, data);
+        var runtime = new RuntimeData(catalog, data);
+        Outcome<IReadOnlyDictionary<string, MethodWriter>> wrappers = ForeignWrappers.Define(program, catalog, library.Value, type, runtime);
         if (!wrappers.Succeeded)
         {
             return Outcome.Failed<ProgramWriter>(string.Join(" ", wrappers.Problems));
         }
 
-        var context = new CodeGenContext(program, document, library.Value, methods) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog };
+        var context = new CodeGenContext(program, document, library.Value, methods) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog, Runtime = runtime };
         foreach (CoreFunction function in program.Functions)
         {
             new CodeGenBody(context, function, methods[function.Name]).Write();
@@ -117,7 +120,12 @@ public static class CodeGenerator
         CoreTypeKind.Bool => ClrType.AgniBool,
         CoreTypeKind.Text => ClrType.AgniText,
         CoreTypeKind.Byte => ClrType.AgniByte,
+        CoreTypeKind.Choice when CoreBuiltInData.IsOption(type) => RuntimeData.OptionOf(type),
+        CoreTypeKind.Choice when CoreBuiltInData.IsResult(type) => RuntimeData.ResultOf(type),
         CoreTypeKind.Record or CoreTypeKind.Choice => DataTypes.ClrTypeOf(type),
+        CoreTypeKind.List => RuntimeData.Generic("AgniList", ClrTypeOf(type.Arguments[0])),
+        CoreTypeKind.Map => RuntimeData.Generic("AgniMap", ClrTypeOf(type.Arguments[0]), ClrTypeOf(type.Arguments[1])),
+        CoreTypeKind.TypeParameter => ClrType.MethodParameter(type.Position),
         _ => ClrType.Void,
     };
 }
@@ -133,4 +141,6 @@ internal sealed record CodeGenContext(
     public IReadOnlyDictionary<string, DataTypeWriter> Data { get; init; } = new Dictionary<string, DataTypeWriter>(StringComparer.Ordinal);
 
     public ReferenceCatalog? Catalog { get; init; }
+
+    public RuntimeData Runtime { get; init; } = null!;
 }

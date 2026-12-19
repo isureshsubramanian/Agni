@@ -42,8 +42,16 @@ internal sealed partial class FunctionLowerer
                 return LowerCall(expression, into);
             case SyntaxKind.IfExpression:
                 return LowerIfValue(expression, into);
+            case SyntaxKind.FieldAccessExpression when _file.SymbolOf(expression) is not FieldSymbol:
+                return LowerLength(expression, into);
             case SyntaxKind.FieldAccessExpression:
                 return LowerFieldRead(expression, into);
+            case SyntaxKind.ListExpression:
+                return LowerList(expression, into);
+            case SyntaxKind.MapExpression:
+                return LowerMap(expression, into);
+            case SyntaxKind.IndexExpression:
+                return LowerIndex(expression, into);
             case SyntaxKind.MatchExpression:
                 return LowerMatchValue(expression, into);
             case SyntaxKind.OldExpression:
@@ -235,12 +243,17 @@ internal sealed partial class FunctionLowerer
             return LowerUnwrapResult(call, new FieldAccessSyntax(syntax.Callee), into);
         }
 
+        if (function.Collection != CollectionOperation.None)
+        {
+            return LowerCollectionCall(call, function, into);
+        }
+
         if (function == BuiltIns.Unwrap)
         {
             return LowerUnwrap(call, new FieldAccessSyntax(syntax.Callee), into);
         }
 
-        CoreType type = CoreLowering.TypeOf(function.ReturnType);
+        CoreType type = function.IsGeneric ? TypeOf(call) : CoreLowering.TypeOf(function.ReturnType);
         if (syntax.Callee.Kind == SyntaxKind.FieldAccessExpression)
         {
             var access = new FieldAccessSyntax(syntax.Callee);
@@ -278,7 +291,8 @@ internal sealed partial class FunctionLowerer
         }
 
         arguments = CheckRequires(function, function.Name, arguments, call.Span, into);
-        return FinishCall(new CoreCall(function.Name, arguments, type, call.Span), writeBacks, into);
+        CoreType[] typeArguments = [.. _file.TypeArgumentsOf(call).Select(CoreLowering.TypeOf)];
+        return FinishCall(new CoreCall(function.Name, arguments, type, call.Span) { TypeArguments = typeArguments }, writeBacks, into);
     }
 
     private CoreExpression LowerIfValue(SyntaxNode ifExpression, List<CoreStatement> into)

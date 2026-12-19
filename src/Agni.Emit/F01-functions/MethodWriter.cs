@@ -112,6 +112,8 @@ public sealed partial class MethodWriter
 
     public IReadOnlyList<LocalSlot> Locals => _locals;
 
+    public IReadOnlyList<string> GenericParameterNames { get; internal set; } = [];
+
     public int MaxStack { get; private set; }
 
     internal IReadOnlyList<Instruction> Instructions => _instructions;
@@ -314,6 +316,19 @@ public sealed partial class MethodWriter
 
         Track(target.Parameters.Count, target.ReturnType.IsVoid ? 0 : 1);
         _instructions.Add(new CallOwnInstruction(target));
+    }
+
+    internal void Call(MethodWriter target, IReadOnlyList<ClrType> typeArguments)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(typeArguments);
+        if (typeArguments.Count != target.GenericParameterNames.Count)
+        {
+            throw new ArgumentException("The method " + target.Name + " takes " + target.GenericParameterNames.Count + " type arguments.", nameof(typeArguments));
+        }
+
+        Track(target.Parameters.Count, target.ReturnType.IsVoid ? 0 : 1);
+        _instructions.Add(new CallOwnInstruction(target) { TypeArguments = [.. typeArguments] });
     }
 
     public void Call(MethodTarget target)

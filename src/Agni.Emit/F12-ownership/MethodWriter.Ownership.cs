@@ -4,6 +4,8 @@ namespace Agni.Emit;
 
 internal sealed record ArgumentAddressInstruction(int Index) : Instruction;
 
+internal sealed record TypedIndirectInstruction(ClrType Type, bool Store) : Instruction;
+
 public sealed partial class MethodWriter
 {
     public void LoadArgumentAddress(int index)
@@ -17,6 +19,12 @@ public sealed partial class MethodWriter
     {
         ArgumentNullException.ThrowIfNull(type);
         Track(1, 1);
+        if (type.Kind == ClrTypeKind.GenericMethodParameter)
+        {
+            _instructions.Add(new TypedIndirectInstruction(type, Store: false));
+            return;
+        }
+
         _instructions.Add(new PlainInstruction(IndirectOperation(type, store: false)));
     }
 
@@ -24,12 +32,18 @@ public sealed partial class MethodWriter
     {
         ArgumentNullException.ThrowIfNull(type);
         Track(2, 0);
+        if (type.Kind == ClrTypeKind.GenericMethodParameter)
+        {
+            _instructions.Add(new TypedIndirectInstruction(type, Store: true));
+            return;
+        }
+
         _instructions.Add(new PlainInstruction(IndirectOperation(type, store: true)));
     }
 
     private static ILOpCode IndirectOperation(ClrType type, bool store)
     {
-        if (type.Kind == ClrTypeKind.Defined || type.Equals(ClrType.AgniText))
+        if (type.Kind is ClrTypeKind.Defined or ClrTypeKind.GenericInstance || type.Equals(ClrType.AgniText))
         {
             return store ? ILOpCode.Stind_ref : ILOpCode.Ldind_ref;
         }

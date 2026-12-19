@@ -23,11 +23,19 @@ public static partial class CoreLowering
             functions.AddRange(PromiseHelpers(file, member.Function, member.Owner, member.QualifiedName));
         }
 
+        var byName = types.ToDictionary(t => t.Name, StringComparer.Ordinal);
         foreach (CoreDataType type in types)
         {
+            if (CoreCollectionNames.HoldsUndecided(type.Type, byName))
+            {
+                continue;
+            }
+
             functions.Add(EqualsHelper(type));
             functions.Add(TextHelper(type));
         }
+
+        functions.AddRange(ContainsHelpers(file));
 
         return new CoreProgram(file.Tree.File, functions, tests) { DataTypes = types };
     }

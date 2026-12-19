@@ -291,7 +291,7 @@ internal sealed partial class CoreMachine
             case CoreOperation.QuoteText:
                 return DataText.Quote((string)a[0]!);
             default:
-                throw new NotSupportedException($"Unknown core operation {primitive.Operation}.");
+                return ApplyCollection(primitive, a);
         }
     }
 

@@ -1,0 +1,4 @@
+fn main() {
+    let seen: Set<Int> = [250, 120]
+    print("sets are not available yet")
+}

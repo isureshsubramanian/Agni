@@ -1,0 +1,4 @@
+fn main() {
+    let prices: Map<Text> = [:]
+    print("{prices.length}")
+}

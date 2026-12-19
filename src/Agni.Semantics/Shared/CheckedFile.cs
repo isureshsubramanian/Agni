@@ -43,6 +43,15 @@ public sealed class CheckedFile
 
     public IReadOnlyList<ForeignBinding> Bindings { get; init; } = [];
 
+    public IReadOnlyDictionary<SyntaxNode, IReadOnlyList<AgniType>> TypeArguments { get; init; } =
+        new Dictionary<SyntaxNode, IReadOnlyList<AgniType>>(ReferenceEqualityComparer.Instance);
+
+    public IReadOnlyList<AgniType> TypeArgumentsOf(SyntaxNode call)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        return TypeArguments.TryGetValue(call, out IReadOnlyList<AgniType>? found) ? found : [];
+    }
+
     public IReadOnlyList<Diagnostic> Diagnostics { get; }
 
     public bool HasErrors =>
@@ -70,6 +79,11 @@ public sealed class CheckedFile
             if (type.Failure is { } failure)
             {
                 Add(failure);
+            }
+
+            if (type.Key is { } key)
+            {
+                Add(key);
             }
 
             foreach (FieldSymbol field in type.Data?.Cases.SelectMany(c => c.Fields) ?? [])
