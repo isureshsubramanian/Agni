@@ -71,7 +71,7 @@ internal static class ProvedProductTests
         IReadOnlyList<OverflowVerdict> overflows = Overflows(report, "scale");
         Check.Equal(1, overflows.Count, "one multiplication");
         Check.True(!overflows[0].Proved, "q * p may overflow when p is large");
-        Check.Contains("F24", overflows[0].Reason);
+        Check.Contains("non-linear arithmetic, which Agni cannot prove yet", overflows[0].Reason);
     }
 
     [Test]

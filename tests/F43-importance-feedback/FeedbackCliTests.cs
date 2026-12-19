@@ -226,7 +226,7 @@ internal static class FeedbackCliTests
         using CliKit kit = CliKit.Open("f43-help");
         ProcessResult help = await kit.AgniAsync(cancellationToken, "audit", "--help").ConfigureAwait(false);
         Check.Equal(0, help.ExitCode, "help");
-        Check.Contains("Status: works on one .agni file; the rest arrives with feature F33.", help.Output);
+        Check.Contains("Status: works on one .agni file; the rest is not built yet.", help.Output);
         Check.Contains("Never clear a flag yourself: only a person does, with --clear.", help.Output);
         ProcessResult run = await kit.AgniAsync(cancellationToken, "run", "--help").ConfigureAwait(false);
         Check.Contains("that promise is flagged for re-review in it until a person clears it with --clear <function>.", run.Output);

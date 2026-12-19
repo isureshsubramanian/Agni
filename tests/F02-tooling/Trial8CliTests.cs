@@ -1,0 +1,85 @@
+using Agni.Cli;
+using Agni.TestRunner;
+
+namespace Agni.Tests.Tooling;
+
+internal static class Trial8CliTests
+{
+    private const string TwoTypes =
+        "type Copies = Int where value >= 0 and value <= 1000\ntype Day = Int where value >= 0 and value <= 100000\n\nfn main() {\n    print(\"hi\")\n}\n";
+
+    [Test]
+    private static async Task Fmt_check_names_the_first_line_that_differs(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("fmt-check-first-line");
+        await kit.WriteAsync("types.agni", TwoTypes, cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "fmt", "--check", "types.agni").ConfigureAwait(false);
+        Check.Equal(1, result.ExitCode, "exit code");
+        Check.Equal(string.Empty, result.Output, "standard output");
+        Check.Equal(
+            "types.agni is not in the standard layout. Run 'agni fmt types.agni' to rewrite it.\n"
+            + "types.agni:2: first line that differs from the standard layout:\n"
+            + "  file has:     'type Day = Int where value >= 0 and value <= 100000'\n"
+            + "  layout wants: (an empty line)\n",
+            result.Error,
+            "standard error");
+    }
+
+    [Test]
+    private static async Task Fmt_check_json_is_unchanged_by_the_first_line(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("fmt-check-first-line-json");
+        await kit.WriteAsync("types.agni", TwoTypes, cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "fmt", "--check", "types.agni", "--json").ConfigureAwait(false);
+        Check.Equal(1, result.ExitCode, "exit code");
+        Check.Contains("\"needs-formatting\"", result.Output);
+        Check.DoesNotContain("layout wants", result.Output);
+    }
+
+    [Test]
+    private static async Task The_first_difference_covers_the_end_of_the_file_line_endings_and_a_byte_order_mark(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Check.Equal(
+            "a.agni:3: first line that differs from the standard layout:\n  file has:     (the end of the file)\n  layout wants: 'fn b() {}'",
+            LayoutDifference.First("a.agni", "fn a() {}\n\n", "fn a() {}\n\nfn b() {}", byteOrderMark: false),
+            "end of the file");
+        Check.Equal(
+            "a.agni:1: this line ends differently from the others; the standard layout uses one kind of line ending.",
+            LayoutDifference.First("a.agni", "fn a() {}\r\n", "fn a() {}\n", byteOrderMark: false),
+            "line ending");
+        Check.Equal(
+            "a.agni:1: the last line needs a line break at its end.",
+            LayoutDifference.First("a.agni", "fn a() {}", "fn a() {}\n", byteOrderMark: false),
+            "last line break");
+        Check.Equal(
+            "a.agni:1: the file starts with a byte order mark, which the standard layout leaves out.",
+            LayoutDifference.First("a.agni", "fn a() {}\n", "fn a() {}\n", byteOrderMark: true),
+            "byte order mark");
+    }
+
+    [Test]
+    private static async Task Check_with_a_broken_promise_says_to_run_verify_for_the_inputs(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("check-broken-hint");
+        await kit.WriteAsync("less.agni", "fn less(n: Int) -> Int\n    ensures result > n\n{\n    return n - 1\n}\n\nfn main() {\n    print(\"{less(3)}\")\n}\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "check", "less.agni").ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, "exit code");
+        Check.Contains("less.agni: no errors.\n", result.Output);
+        Check.Contains(
+            "Promises: 0 of 1 promise proved, 1 broken; 0 of 1 arithmetic check proved, 1 broken. agni verify gives the reasons.\n"
+            + "Run 'agni verify less.agni' to see the inputs that break them.\n",
+            result.Output);
+    }
+
+    [Test]
+    private static async Task Check_without_a_broken_promise_adds_no_verify_line(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("check-proved-no-hint");
+        await kit.WriteAsync("more.agni", "fn more(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result > n\n{\n    return n + 1\n}\n\nfn main() {\n    print(\"{more(3)}\")\n}\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "check", "more.agni").ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, "exit code");
+        Check.Contains("Promises: 2 of 2 promises proved; 1 of 1 arithmetic check proved. agni verify gives the reasons.\n", result.Output);
+        Check.DoesNotContain("to see the inputs", result.Output);
+    }
+}

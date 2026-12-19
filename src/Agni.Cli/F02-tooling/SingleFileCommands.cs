@@ -172,14 +172,14 @@ internal static class SingleFileCommands
 
         bool failed = HasErrors(diagnostics, problems);
         int code = failed ? ExitCodes.Failures : ExitCodes.Success;
-        string? proofs = failed ? null : await ProofCountsAsync(checkedFile, cancellationToken).ConfigureAwait(false);
+        (string Counts, bool Broken)? proofs = failed ? null : await ProofCountsAsync(checkedFile, cancellationToken).ConfigureAwait(false);
         if (json)
         {
             await WriteJsonAsync(output, "check", source.Path, failed ? "errors" : "checked", code, diagnostics, problems, w =>
             {
                 if (proofs is not null)
                 {
-                    w.WriteString("proofs", proofs);
+                    w.WriteString("proofs", proofs.Value.Counts);
                 }
             }, cancellationToken).ConfigureAwait(false);
             return code;
@@ -189,13 +189,17 @@ internal static class SingleFileCommands
         await (failed ? error : output).WriteLineAsync(Summary(source.Path, diagnostics, problems).AsMemory(), cancellationToken).ConfigureAwait(false);
         if (proofs is not null)
         {
-            await output.WriteLineAsync(("Promises: " + proofs + " agni verify gives the reasons.").AsMemory(), cancellationToken).ConfigureAwait(false);
+            await output.WriteLineAsync(("Promises: " + proofs.Value.Counts + " agni verify gives the reasons.").AsMemory(), cancellationToken).ConfigureAwait(false);
+            if (proofs.Value.Broken)
+            {
+                await output.WriteLineAsync($"Run 'agni verify {source.Path}' to see the inputs that break them.".AsMemory(), cancellationToken).ConfigureAwait(false);
+            }
         }
 
         return code;
     }
 
-    private static async Task<string?> ProofCountsAsync(CheckedFile checkedFile, CancellationToken cancellationToken)
+    private static async Task<(string Counts, bool Broken)?> ProofCountsAsync(CheckedFile checkedFile, CancellationToken cancellationToken)
     {
         CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
         if (!program.Functions.Concat(program.Lemmas).Any(static f => f.Promises.Count > 0))
@@ -204,7 +208,7 @@ internal static class SingleFileCommands
         }
 
         VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: false, cancellationToken).ConfigureAwait(false);
-        return VerifyCommand.Counts(report);
+        return (VerifyCommand.Counts(report), report.Promises.Any(static p => p.IsBroken) || report.Overflows.Any(static o => o.IsBroken));
     }
 
     private static async Task<int> BuildAsync(SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
@@ -379,6 +383,11 @@ internal static class SingleFileCommands
                 ? $"{source.Path} is already in the standard layout."
                 : $"{source.Path} is not in the standard layout. Run 'agni fmt {source.Path}' to rewrite it.";
         await (inLayout ? output : error).WriteLineAsync(message.AsMemory(), cancellationToken).ConfigureAwait(false);
+        if (result.IsFormatted && !inLayout)
+        {
+            await error.WriteLineAsync(LayoutDifference.First(source.Path, source.Text, result.Text, source.HasByteOrderMark).AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
         return code;
     }
 

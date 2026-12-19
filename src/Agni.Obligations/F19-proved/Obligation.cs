@@ -49,11 +49,13 @@ public sealed record ObligationSet(IReadOnlyList<Obligation> Obligations, IReadO
 
 public static class Limits
 {
-    public const string NonLinear = "it multiplies two values that are both unknown, and known limits on both (from range types, requires, loop facts or invariants) were not enough; other proofs about such products need non-linear arithmetic, which comes with F24";
+    public const string NonLinear = "it multiplies two values that are both unknown; a product is proved only from known limits on both values (from range types, requires, loop facts or invariants), and here those limits do not settle it; other facts about products need non-linear arithmetic, which Agni cannot prove yet";
 
-    public const string Bits = "it uses bit operations or shifts, which the prover handles from F24";
+    public const string TwoProducts = "it compares two products of values that are both unknown; known limits on both values bound each product on its own, but comparing two products needs non-linear arithmetic, which Agni cannot prove yet";
 
-    public const string DecimalsAndText = "it depends on decimals or text, which the prover handles from F25";
+    public const string Bits = "it uses bit operations or shifts, which Agni cannot prove yet";
+
+    public const string DecimalsAndText = "it depends on decimals or text, which Agni cannot prove yet";
 
     public const string FunctionValue = "it depends on what a call through a function value returns, and the prover cannot see which function will be passed, so it knows nothing about the result (such a call may also not finish, D-273)";
 
@@ -123,6 +125,14 @@ public static class Limits
 
     public const string NoReturn = "no return of the function could be checked";
 
-    public static bool IsValueLimit(string limit) => limit is NonLinear or Bits or DecimalsAndText or FunctionValue or Collections or Division
+    public static string? Sharpen(string? limit, Formula goal)
+    {
+        ArgumentNullException.ThrowIfNull(goal);
+        return limit is NonLinear && Logic.TermsOf(goal).Where(Logic.IsProduct).Select(static t => t.Text).Distinct(StringComparer.Ordinal).Skip(1).Any()
+            ? TwoProducts
+            : limit;
+    }
+
+    public static bool IsValueLimit(string limit) => limit is NonLinear or TwoProducts or Bits or DecimalsAndText or FunctionValue or Collections or Division
         or Foreign or TooLarge or SetChanged or ListLookup or Captured;
 }

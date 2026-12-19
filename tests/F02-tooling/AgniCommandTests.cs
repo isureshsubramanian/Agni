@@ -67,7 +67,7 @@ internal static class AgniCommandTests
     }
 
     [Test]
-    private static async Task Command_help_names_options_and_feature(CancellationToken cancellationToken)
+    private static async Task Command_help_names_options_and_no_feature_number(CancellationToken cancellationToken)
     {
         (int code, string output, _) = await RunAsync(cancellationToken, "test", "--help").ConfigureAwait(false);
         Check.Equal(ExitCodes.Success, code, "exit code");
@@ -75,7 +75,8 @@ internal static class AgniCommandTests
         Check.Contains("--changed", output);
         Check.Contains("--generated", output);
         Check.Contains("--json", output);
-        Check.Contains("F03", output);
+        Check.Contains("Status: works on one .agni file; the rest is not built yet.", output);
+        Check.DoesNotContain("F03", output);
     }
 
     [Test]
@@ -104,7 +105,8 @@ internal static class AgniCommandTests
             (int code, string output, string error) = await RunAsync(cancellationToken, name).ConfigureAwait(false);
             Check.Equal(ExitCodes.NotBuiltYet, code, name + " exit code");
             Check.Equal(string.Empty, output, name + " standard output");
-            Check.Contains($"'agni {name}' is not built yet. It arrives with feature {feature}.", error);
+            Check.Contains($"'agni {name}' is not built yet.", error);
+            Check.True(!error.Contains(feature, StringComparison.Ordinal), name + " names no feature number");
         }
     }
 

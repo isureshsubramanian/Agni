@@ -41,7 +41,7 @@ agni test double.agni     runs the test "doubles"
 ## The rules of writing
 
 - **A statement ends at the end of its line.** Never write `;`. Two statements never share a
-  line, and two declarations (`fn`, `test`) never share a line.
+  line, and two declarations never share a line.
 - A statement may go on to the next line only when the line ends with an operator or a comma
   (`+`, `and`, `=`, `,` and the like), or while a `(` is still open. A line that starts with
   `else` belongs to the `}` before it.
@@ -71,8 +71,23 @@ layout from the start, so `agni fmt --check` passes:
 - `agni fmt` removes trailing spaces and tabs from comments and preserves all other comment text.
 
 - Indent by 4 spaces. A `{` stays on the line that opens the block; `}` gets its own line.
-- One blank line between declarations. Inside a function, at most one blank line in a row, and
-  none right after `{` or right before `}`.
+- **Declarations** are the items at the top of a file: `type`, `record`, `choice`, `fn` (with or
+  without `pub` or `async` in front), `lemma`, `test` and `foreign`. Exactly one blank line goes
+  between two declarations, even two `type` lines in a row:
+
+```agni
+type Copies = Int where value >= 0 and value <= 1000
+
+type Day = Int where value >= 0 and value <= 100000
+```
+
+- `use` lines at the top of a file are the one exception: they stand together with no blank line
+  between them, and one blank line follows the last of them.
+- Inside a function, at most one blank line in a row, and none right after `{` or right before `}`.
+- When `agni fmt --check` fails, it prints the first line that differs from the standard layout:
+  `file.agni:2: first line that differs from the standard layout:` then `file has:` (the line as
+  written) and `layout wants:` (`(an empty line)` here). Run `agni fmt file.agni` to fix the whole
+  file.
 - An empty block is `{}` on the same line: `fn later() {}`.
 - One space around `->`, `=>`, `=`, binary operators and after commas; `0..n` and `-x` have no
   space; `not x` has one.
@@ -632,6 +647,28 @@ Agni stopped the program: percent_of broke its promise ensures result >= 0 and r
   set or a range `a..b`; `exists v in values: v == best` when it holds for at least one. They are
   written only in a promise (`AGNI3140`), and go through a list, a set or a range (`AGNI3141`).
 
+### Design for provability
+
+Read this before you choose your records and lists. `agni verify` cannot follow these yet; a
+promise that needs them stays `not sure` (the full list is under
+"What `agni verify` cannot prove yet" near the end of this file):
+
+- **Fields of records inside a list or set.** `forall l in loans: l.due_day < today` over a
+  `List<Loan>`, or an invariant about it, stays `not sure`. If you want a fact about the items
+  proved, keep it in a `List<Int>` (such as a list of due days); whole-number items are followed.
+- **Comparing two products.** `early * rate <= late * rate` stays `not sure` even when every value
+  has limits, and so does the distributive law (`a * c + b * c == (a + b) * c`). One product is
+  fine when both sides have known limits (range types or `requires`): `quantity * price` is proved
+  to fit and to lie between the limits. Do the step that only grows on values that are already
+  multiplied: prove "a bigger raw amount never gives a smaller capped amount" with `raw` and
+  `raw + extra`, not with `days * rate` and `(days + more) * rate`.
+- **A promise that calls a function with a `requires`.** When an `ensures` (or a lemma's `ensures`)
+  calls a helper that has its own `requires`, that `requires` stays `not sure`, so
+  `--all-proved` fails. Give helpers used in promises no `requires`; put the condition in an
+  `ensures` instead: `ensures not (raw >= 0 and cap >= 0) or result >= 0`.
+
+A `not sure` here is never a bug report: the promise is still checked every time the program runs.
+
 ### Loop promises: `invariant` and `decreases`
 
 ```agni
@@ -675,7 +712,10 @@ fn largest(values: List<Int>) -> Int
 - The value a `for` loop takes is not written in its invariants (`AGNI3144`); use a range loop
   `for i in 0..xs.length` and `xs[0..i]` for "the items so far".
 - `agni verify` reports each invariant and `decreases` line: Proved, or not sure with the reason:
-  it fails at the start, it is not kept, or it does not shrink. A promise that relies on an
+  it fails at the start, it is not kept, or it does not shrink. When the prover cannot follow
+  something the invariant uses (such as fields of records inside a list), the reason says that
+  first: "it depends on fields of records inside a list or set, which the prover does not follow
+  yet, so it was not checked when the loop is first reached". A promise that relies on an
   invariant that is not proved is not proved either. A loop that changes a value and has no
   invariant leaves the promises that depend on it not sure; a `while` loop or a function that calls
   itself without `decreases` leaves every `ensures` not sure.
@@ -724,7 +764,9 @@ fn fast_double(n: Int) -> Int
 - `agni verify` lists each proof step after the arithmetic checks: `lemma call same_double(n)`,
   `calc on line 29, column 5, step 1: n * 2 == n + n`, an `assert` in a lemma, and each hole.
   A wrong step is named by its position. A promise that relies on a step that is not proved (a
-  wrong lemma, a hole, a calc step that does not hold) is `not sure`. A lemma is never run, so a
+  wrong lemma, a hole, a calc step that does not hold) is `not sure`, and its reason names the
+  first step that is not proved once ("it relies on the lemma call wrong(n) on line 16, column 5,
+  which is not proved"); the reason why that step is not proved is on the step's own line. A lemma is never run, so a
   wrong one is `not sure`, never `Broken`.
 - Lemmas, `calc` and `??` do nothing when the program runs; `agni run` and `agni build` skip them.
 - A file whose name ends in `.proof.agni` holds proof-only code: lemmas and plain functions, no
@@ -866,7 +908,7 @@ same program gives the same bytes on Windows, macOS and Linux.
 
 | Command | What it does |
 |---|---|
-| `agni check file.agni` | finds mistakes; changes nothing |
+| `agni check file.agni` | finds mistakes; changes nothing; when the file has promises it also prints the counts (`Promises: 3 of 4 promises proved, 1 broken; ...`), and when one is broken a line saying to run `agni verify file.agni` to see the inputs that break it |
 | `agni run file.agni` | compiles and runs `main` |
 | `agni test file.agni` | runs every test |
 | `agni test file.agni part` | runs the tests whose name contains `part` (capital letters count) |
@@ -876,7 +918,7 @@ same program gives the same bytes on Windows, macOS and Linux.
 | `agni verify file.agni --bounded 8` | (n from 1 to 1,000) also follows every loop up to 8 times and recursive calls up to 8 deep: a promise true on all those paths is `Bounded 8` (true only for inputs within that bound); a bug on one of them is `Broken` with real inputs |
 | `agni verify file.agni --all-proved` | the same list, but exits 1 unless everything is `Proved`: `not sure`, `no caller yet`, `Bounded` and `Broken` all fail it; works with `--bounded`, `--compiled`, `--save` and `--json` |
 | `agni fmt file.agni` | rewrites the file in the standard layout |
-| `agni fmt --check file.agni` | changes nothing; fails when the file is not in the standard layout |
+| `agni fmt --check file.agni` | changes nothing; fails when the file is not in the standard layout and prints the first line that differs (`file.agni:2:`, what the file has, what the layout wants) |
 | `agni build file.agni` | writes the program into a `bin` folder next to the file |
 | `agni contracts file.agni` | the contract sheet: every function's first line and promises, each with a plain reading, every `foreign` binding, and the type facts (below); no code inside the functions |
 | `agni contracts file.agni --examples` | up to 3 example cases per function with an `ensures` line, each with an id such as `total-1-a3f9`, for a person to confirm (see below) |
@@ -1077,7 +1119,8 @@ and never edit or delete an approved example; make the code give the approved re
 | `AGNI2023` | `let _ = ` in front of something that gives nothing | remove `let _ = ` |
 | `AGNI2024` | a parameter, `let` or `var` declared as `Nothing` | give it a real type, or remove it |
 | `AGNI2110` | a function named like a function of a record in the same file | rename one of them |
-| `AGNI2111` | a record that holds itself in a field | remove the field |
+| `AGNI2100` | a field name that the record does not have, such as `book.title` | use one of the fields the message lists; check the spelling |
+| `AGNI2111` | a record that holds itself in a field | remove the field, or make it optional (`next: Node?`) |
 | `AGNI1109` | brackets, blocks or patterns nested inside each other more than about 100 levels (long sums and `else if` chains are fine) | move the inner part into a `let` or a helper function |
 | `AGNI1104` | `x++`, `x--`, `&&`, `\|\|` | `x += 1`, `x -= 1`, `and`, `or` |
 | `AGNI1102` | `result`, `value`, `old`, `true` or `false` used as a name | choose another name, such as `outcome` or `amount` |
@@ -1122,6 +1165,7 @@ and never edit or delete an approved example; make the code give the approved re
 | `AGNI3001` | a `foreign` line that gives back a range type | bind it with the plain type |
 | `AGNI3002` | `Quantity(5)` on a range type | give the plain value, or `Quantity.from(5)` |
 | `AGNI3003` | a function of a range type other than `from` | `Quantity.from(n)` |
+| `AGNI3004` | a written value that breaks a range type's rule, such as `copies: 1001` for `Copies` | write a value that keeps the rule, or `Copies.from(n)` and handle the `Err` |
 | `AGNI3010` | a range rule that no value meets, such as `value > 5 and value < 3` | correct the rule |
 | `AGNI3081` | an `--answer` id for an example that changed since it was shown | run `--examples` again; a person answers the new ids |
 | `AGNI3140` | `forall` or `exists` outside a promise | write a loop, or move it into a promise |
@@ -1144,9 +1188,10 @@ arithmetic check is still checked every time the program runs.
   way: `item.quantity * item.price_cents`). Negative limits work too (`a` from -50 to 20 times `b`
   from -3 to 7 lies from -350 to 150). When one side has no upper or lower limit
   (`requires q >= 0 and q <= 1000 and p >= 0` for `q * p`), the `*` stays `not sure` with "it
-  multiplies two values that are both unknown, and known limits on both ... were not enough; other
-  proofs about such products need non-linear arithmetic, which comes with F24". Fix it by giving
-  both sides limits (a range type or a `requires`). Items read from a list of records keep their
+  multiplies two values that are both unknown; a product is proved only from known limits on both
+  values ... and here those limits do not settle it; other facts about products need non-linear
+  arithmetic, which Agni cannot prove yet". Fix it by giving both sides limits (a range type or a
+  `requires`). Items read from a list of records keep their
   fields' range types, so `items[i].quantity * items[i].price_cents` and `item.quantity *
   item.price_cents` in `for item in items` are Proved the same way. A running sum over such a list
   needs a bound on the length and an invariant that bounds the sum, e.g. `requires items.length <=
@@ -1155,6 +1200,16 @@ arithmetic check is still checked every time the program runs.
   The run-time check of an unproved product stays, so a real overflow still stops the program
   (`whole-number overflow in 5000000000 * 5000000000`). Multiplying by a written number
   (`n * 2`, `1000 * n`) is always fine.
+- **Which products work.** Proved: one product whose two sides both have known limits, bounded
+  by those limits (`ensures result >= 0 and result <= 100000000000000` for `quantity * price`), and
+  any product with a written number (`n * 2`). Not proved yet, even when every value has limits:
+  comparing two products (`early * rate <= late * rate` from `early <= late`), and the
+  distributive law (`early * rate + (late - early) * rate == late * rate`), also as `calc` steps.
+  These say "it compares two products of values that are both unknown; ... comparing two products
+  needs non-linear arithmetic, which Agni cannot prove yet". Work around it by doing the step that
+  only grows on values that are already multiplied: write the lemma over `raw` and `raw + extra`
+  and call it with the products worked out, instead of over `days * rate` and
+  `(days + more) * rate`.
 - **A bug next to a product that is not Proved shows only as `not sure`, never `Broken`.** When a
   `*` stays `not sure` (one side has no limits), the prover stops there, so a wrong `- 1` beside it
   is reported as `not sure` too. Here `agni test` is the guard: write a test with a worked-out answer
@@ -1180,7 +1235,8 @@ arithmetic check is still checked every time the program runs.
   and those calls are not checked against it yet" when a promise calls the function. Its calls
   from other functions and from `test` blocks are still checked. The `requires` is still
   checked when the program runs. A function with a `requires` cannot be used as a value yet
-  (`apply(double, 5)` is refused with `AGNI1108`).
+  (`apply(double, 5)` is refused with `AGNI1108`). So give a helper that promises call no
+  `requires`, and put the condition in an `ensures` instead (see "Design for provability").
 - **Maps** are not followed: a promise about a map, or about items of a list that are not whole
   numbers, is `not sure` ("which the prover does not follow yet"). Write the promise on a whole
   number you compute from it.
@@ -1213,7 +1269,7 @@ arithmetic check is still checked every time the program runs.
   item breaks a range rule is never reported (it says "breaks the rule of Percent ... in an item
   of xs"). Maps are not built.
 - **`Float` and `Text`**: a promise or arithmetic check that depends on a `Float` or a `Text` is
-  `not sure` ("it depends on decimals or text, which the prover handles from F25"). Promises may
+  `not sure` ("it depends on decimals or text, which Agni cannot prove yet"). Promises may
   read `xs.length`, `m.length`, `s.length`, `xs[i]`, `xs[a..b]`, `.contains(...)`, `.get(...)` and a
   record's fields (`account.balance`). `.length` of a `Text` is refused everywhere, in promises and
   in code (`AGNI1108`).

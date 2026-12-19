@@ -144,6 +144,16 @@ public static class LoopVerdicts
     {
         bool call = failed.Obligation.Span != promise.Span;
         string at = call ? " at the call on " + Verifier.Where(program, failed.Obligation.Span) : string.Empty;
+        if (failed.Obligation.Limitation is { } cause && failed.Counterexample is null
+            && failed.Obligation.Kind is ObligationKind.InvariantStart or ObligationKind.InvariantKept)
+        {
+            string rest = failed.Reason.StartsWith(cause, StringComparison.Ordinal) ? failed.Reason[cause.Length..] : string.Empty;
+            string when = failed.Obligation.Kind == ObligationKind.InvariantStart
+                ? ", so it was not checked when the loop is first reached"
+                : ", so it was not checked after one more time round the loop";
+            return cause + when + rest;
+        }
+
         string what = failed.Obligation.Kind switch
         {
             ObligationKind.InvariantStart => "fails at the start: it may be false when the loop is first reached",

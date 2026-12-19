@@ -95,9 +95,9 @@ public static class ProofSteps
 
                 foreach (CoreProof step in result.Obligation.ReliesOn)
                 {
-                    if (judge.Status(step) is { } why)
+                    if (judge.Status(step) is not null)
                     {
-                        results[i] = result with { Proved = false, Reason = "it relies on " + judge.Describe(step) + ", which is not proved: " + why, Certificate = null };
+                        results[i] = result with { Proved = false, Reason = "it relies on " + judge.Describe(judge.Root(step)) + ", which is not proved", Certificate = null };
                         changed = true;
                         break;
                     }
@@ -159,6 +159,20 @@ public static class ProofSteps
                 CoreProofKind.Assert => "'" + step.Text + "' on " + where,
                 _ => "the lemma call " + step.Text + " on " + where,
             };
+        }
+
+        public CoreProof Root(CoreProof step)
+        {
+            var seen = new HashSet<CoreProof>(ReferenceEqualityComparer.Instance) { step };
+            CoreProof root = step;
+            while (Own(root).Where(static r => !r.Proved).SelectMany(static r => r.Obligation.ReliesOn)
+                .FirstOrDefault(s => !seen.Contains(s) && Status(s) is not null) is { } deeper)
+            {
+                seen.Add(deeper);
+                root = deeper;
+            }
+
+            return root;
         }
 
         public string? Status(CoreProof step)

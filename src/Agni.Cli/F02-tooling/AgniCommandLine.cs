@@ -77,7 +77,7 @@ public static class AgniCommandLine
             return code;
         }
 
-        string message = $"'agni {command.Name}' is not built yet. It arrives with feature {command.Feature}.";
+        string message = $"'agni {command.Name}' is not built yet.";
         if (SingleFileCommands.IsBuilt(command.Name))
         {
             message += $" Today it works on one file, as in 'agni {command.Name} hello.agni'.";
@@ -222,8 +222,8 @@ public static class AgniCommandLine
         text.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  {CommandCatalog.Json.Name,-18} {CommandCatalog.Json.Description}");
         text.AppendLine();
         text.AppendLine(SingleFileCommands.IsBuilt(command.Name)
-            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Status: works on one .agni file; the rest arrives with feature {command.Feature}.")
-            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Status: not built yet; it arrives with feature {command.Feature}."));
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Status: works on one .agni file; the rest is not built yet.")
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Status: not built yet."));
         string? detail = SingleFileCommands.Detail(command.Name);
         if (detail is not null)
         {

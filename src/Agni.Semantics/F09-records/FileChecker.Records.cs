@@ -807,8 +807,8 @@ internal sealed partial class FileChecker
 
                 TextSpan at = field.Declaration?.ChildNode(SyntaxKind.TypeReference)?.Span ?? field.NameSpan;
                 string message = path.Count == 1
-                    ? $"The record '{record.Name}' holds another '{record.Name}' in its field '{field.Name}', so making one needs another one first, without end. No value of '{record.Name}' could ever be made. Remove the field; optional values ('{record.Name}?') arrive with F10."
-                    : $"The record '{record.Name}' holds itself through its field '{field.Name}': {record.Name} holds {string.Join(", which holds ", path.Select(p => p.Name))}. Making one needs another one first, without end, so no value of '{record.Name}' could ever be made. Remove one of these fields; optional values arrive with F10.";
+                    ? $"The record '{record.Name}' holds another '{record.Name}' in its field '{field.Name}', so making one needs another one first, without end. No value of '{record.Name}' could ever be made. Remove the field, or make it optional ('{record.Name}?')."
+                    : $"The record '{record.Name}' holds itself through its field '{field.Name}': {record.Name} holds {string.Join(", which holds ", path.Select(p => p.Name))}. Making one needs another one first, without end, so no value of '{record.Name}' could ever be made. Remove one of these fields, or make one of them optional with '?'.";
                 Report(DiagnosticCodes.RecordContainsItself, at, message);
                 break;
             }

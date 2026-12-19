@@ -238,7 +238,7 @@ internal sealed partial class FileChecker
 
     private AgniType ReportAbsentParameter(SyntaxNode typeReference)
     {
-        ReportNotYetSupported(typeReference.Span, "A binding's parameter that may be absent ('?', which arrives with F10) is");
+        ReportNotYetSupported(typeReference.Span, "A binding's parameter that may be absent ('?') is");
         return AgniType.Error;
     }
 

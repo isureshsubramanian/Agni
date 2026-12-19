@@ -28,7 +28,7 @@ internal static class NotSureTests
         IReadOnlyList<OverflowVerdict> overflows = Overflows(report, "area");
         Check.Equal(1, overflows.Count, "one multiplication");
         Check.True(!overflows[0].Proved, "w * h is not proved to fit");
-        Check.Contains("non-linear arithmetic, which comes with F24", overflows[0].Reason);
+        Check.Contains("non-linear arithmetic, which Agni cannot prove yet", overflows[0].Reason);
         EveryProofPassesTheKernel(report);
     }
 
@@ -81,8 +81,8 @@ internal static class NotSureTests
         VerificationReport report = Verify(
             "fn half(x: Float) -> Float\n    ensures result == x / 2.0\n{\n    return x / 2.0\n}\n\nfn hello(name: Text) -> Text\n    ensures result != name\n{\n    return \"hello {name}\"\n}\n",
             cancellationToken);
-        NotSure(report, "half", "ensures result == x / 2.0", "F25");
-        NotSure(report, "hello", "ensures result != name", "F25");
+        NotSure(report, "half", "ensures result == x / 2.0", "decimals or text, which Agni cannot prove yet");
+        NotSure(report, "hello", "ensures result != name", "decimals or text, which Agni cannot prove yet");
     }
 
     [Test]

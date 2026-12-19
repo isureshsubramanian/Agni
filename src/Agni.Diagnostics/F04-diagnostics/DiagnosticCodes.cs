@@ -472,8 +472,7 @@ public static class DiagnosticCodes
         "A record contains itself",
         "A record value holds a value for every field. When a field holds the record itself, directly or through "
         + "other records, making one value needs another one first, without end, so no value of it could ever be made. "
-        + "Remove the field, or hold a choice that has a case without it. Optional values ('Node?'), the usual way to "
-        + "end such a chain, arrive with F10.");
+        + "Remove the field, make it optional ('Node?'), or hold a choice that has a case without it.");
 
     public static readonly DiagnosticCodeInfo ForeignTypeNotFound = new(
         "AGNI2200",

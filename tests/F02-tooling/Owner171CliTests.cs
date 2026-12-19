@@ -34,7 +34,10 @@ internal static class Owner171CliTests
         Check.Equal(1, result.ExitCode, "exit code");
         Check.Equal(string.Empty, result.Output, "standard output");
         Check.Equal(
-            "formatter-messy-basic.agni is not in the standard layout. Run 'agni fmt formatter-messy-basic.agni' to rewrite it.\n",
+            "formatter-messy-basic.agni is not in the standard layout. Run 'agni fmt formatter-messy-basic.agni' to rewrite it.\n"
+            + "formatter-messy-basic.agni:1: the spaces at the start or end of this line differ from the standard layout:\n"
+            + "  file has:     '// header comment   '\n"
+            + "  layout wants: '// header comment'\n",
             result.Error,
             "standard error");
         byte[] after = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
