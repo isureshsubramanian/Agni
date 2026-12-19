@@ -1,0 +1,17 @@
+fn main() {
+    let shapes: List<Shape> = [
+            Circle(radius: 1.0),   // round
+        Rectangle(width: 2.0,
+ height: 3.0)
+    ]
+    let total = total_area(
+    shapes
+    )
+    let total2 = first +
+        second
+    let chain = items
+        .filter(keep)
+        .count()
+    let empty = Thing()
+    let e2 = []
+}

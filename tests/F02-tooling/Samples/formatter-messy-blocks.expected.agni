@@ -1,0 +1,37 @@
+fn f(x: Int) -> Int
+    requires x > 0
+    ensures  result > 0
+{
+    while x > 0
+        invariant x >= 0
+        decreases x
+    {
+        x -= 1
+    }
+    if x > 1 {
+        return 1
+    } else if x > 0 { // check
+        return 2
+    } else {
+        // nothing
+    }
+    return 0
+}
+
+choice Shape {
+    Circle(radius: Float)
+      Square(side: Float)
+}
+
+fn g() {}
+
+test "t" {
+    assert 1 == 1
+}
+
+fn h() {
+    return match x {
+        A => 1
+          B => 2
+    }
+}
