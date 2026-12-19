@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Agni.Algebra/Agni.Algebra.csproj" />
     <Project Path="src/Agni.Cli/Agni.Cli.csproj" />
     <Project Path="src/Agni.Core/Agni.Core.csproj" />
     <Project Path="src/Agni.Diagnostics/Agni.Diagnostics.csproj" />

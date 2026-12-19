@@ -8,6 +8,7 @@
     <!-- Fixture projects are separate programs that the tests start. Their source is not part of this project. -->
     <Compile Remove="_fixtures/**" />
     <ProjectReference Include="../src/Agni.TestRunner/Agni.TestRunner.csproj" />
+    <ProjectReference Include="../src/Agni.Algebra/Agni.Algebra.csproj" />
     <ProjectReference Include="../src/Agni.Diagnostics/Agni.Diagnostics.csproj" />
     <ProjectReference Include="../src/Agni.Cli/Agni.Cli.csproj" />
     <ProjectReference Include="../src/Agni.Core/Agni.Core.csproj" />
