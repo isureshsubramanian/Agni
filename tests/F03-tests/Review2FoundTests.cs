@@ -6,6 +6,27 @@ namespace Agni.Tests.InLanguageTests;
 internal static class Review2FoundTests
 {
     [Test]
+    private static async Task Host_tracing_does_not_fail_a_passing_test(CancellationToken cancellationToken)
+    {
+        using TestKit kit = TestKit.Open("host-tracing");
+        await kit.CopySampleAsync("test-library.agni", cancellationToken).ConfigureAwait(false);
+        var environment = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["DOTNET_HOST_TRACE"] = "1",
+            ["DOTNET_HOST_TRACE_VERBOSITY"] = "3",
+            ["DOTNET_HOST_TRACEFILE"] = null,
+        };
+
+        ProcessResult result = await kit.AgniWithAsync(environment, cancellationToken,
+            "test", "test-library.agni", "squares two").ConfigureAwait(false);
+
+        Check.Contains("Tracing enabled", result.Error);
+        Check.Equal(0, result.ExitCode, "exit code with .NET host tracing enabled");
+        Check.Contains("PASS  squares two", result.Output);
+        Check.Contains("Result: 1 passed, 0 failed, 1 total", result.Output);
+    }
+
+    [Test]
     private static async Task D184_json_report_of_a_test_that_prints_a_lot_is_valid_json(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("review2-chatty");

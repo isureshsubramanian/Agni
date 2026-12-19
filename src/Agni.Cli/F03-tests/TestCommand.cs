@@ -388,7 +388,7 @@ internal static class TestCommand
             string output = Normalize(printed);
             return code switch
             {
-                0 when error.Length == 0 => new TestOutcome(name, OutcomeKind.Passed, watch.Elapsed, output, string.Empty),
+                0 => new TestOutcome(name, OutcomeKind.Passed, watch.Elapsed, output, string.Empty),
                 Agni.Runtime.ProgramStop.ExitCode => new TestOutcome(name, OutcomeKind.Failed, watch.Elapsed, output, error),
                 _ => new TestOutcome(name, OutcomeKind.Failed, watch.Elapsed, output,
                     string.Create(CultureInfo.InvariantCulture, $"The test ended unexpectedly with exit code {code}.\n") + error),
