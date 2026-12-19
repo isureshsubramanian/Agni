@@ -1,0 +1,4 @@
+// The smallest program: it starts at main and prints one line.
+fn main() {
+    print("Hello from Agni!")
+}

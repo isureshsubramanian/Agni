@@ -1,0 +1,32 @@
+// An if that gives a value: the last line of each block is the value.
+fn grade(score: Int) -> Text {
+    let letter = if score >= 90 {
+        "A"
+    } else if score >= 75 {
+        "B"
+    } else if score >= 50 {
+        "C"
+    } else {
+        "F"
+    }
+    return letter
+}
+
+fn is_passing(score: Int) -> Bool {
+    return score >= 50 and score <= 100
+}
+
+fn main() {
+    for score in 45..47 {
+        print("{score}: {grade(score)}, passing {is_passing(score)}")
+    }
+    let best = 93
+    print("{best}: {grade(best)}, passing {is_passing(best)}")
+}
+
+test "grade boundaries" {
+    assert grade(90) == "A"
+    assert grade(89) == "B"
+    assert grade(50) == "C"
+    assert grade(49) == "F"
+}

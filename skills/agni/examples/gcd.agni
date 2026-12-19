@@ -1,0 +1,30 @@
+// Euclid's method with a while loop and a changing var.
+fn gcd(first: Int, second: Int) -> Int {
+    var a = first
+    var b = second
+    while b != 0 {
+        let rest = a % b
+        a = b
+        b = rest
+    }
+    return a
+}
+
+fn lcm(a: Int, b: Int) -> Int {
+    return a / gcd(a, b) * b
+}
+
+fn main() {
+    print("gcd(84, 36) = {gcd(84, 36)}")
+    print("lcm(4, 6) = {lcm(4, 6)}")
+}
+
+test "greatest common divisor" {
+    assert gcd(84, 36) == 12
+    assert gcd(17, 5) == 1
+    assert gcd(0, 9) == 9
+}
+
+test "least common multiple" {
+    assert lcm(4, 6) == 12
+}

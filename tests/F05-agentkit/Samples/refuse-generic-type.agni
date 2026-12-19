@@ -1,0 +1,7 @@
+fn first(values: List<Int>) -> Int {
+    return 0
+}
+
+fn main() {
+    print("generic types are not available yet")
+}

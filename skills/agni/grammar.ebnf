@@ -1,0 +1,174 @@
+(* The Agni grammar: exactly what the compiler accepts today (Milestone 1).
+
+   Agni today has functions, tests, the types Int, Float, Bool, Text and Byte,
+   let / var, if / else, while, for over a range, assert and print.
+   Everything else in the language is designed but not built yet; see the list at the end.
+
+   How to read this file
+     rule = definition ;    defines a rule
+     "x"  or  'x'           exactly the characters x
+     a b                    a, then b
+     a | b                  a or b
+     [ a ]                  a, or nothing
+     { a }                  a, repeated zero or more times
+     ( a )                  grouping
+     a - b                  a, but not when the same characters are also a b
+                            (- binds tighter than "a b", so write  X = Y - Z ;  with Y a rule)
+     "a" .. "z"             any one character from a to z
+     ? any character ?      any one character
+     ? tab ?  ? line feed ?  ? carriage return ?   that one invisible character
+     ? expr ?               (inside TEXT only) words and symbols that together form one expr
+
+   Rules named in CAPITALS work on characters: they say how a file is cut into tokens
+   (words, numbers, texts and symbols). Rules named in lower case work on tokens.
+
+   Cutting a file into tokens
+     A byte order mark at the very start of the file is ignored.
+     SPACE, LINE_BREAK and COMMENT separate tokens and are otherwise ignored.
+     At each point the longest TOKEN is taken. When two kinds of TOKEN are equally long,
+     the one listed first in TOKEN wins, so "for" is a reserved word and not a NAME.
+
+   Where a statement ends: the token NL
+     There are no semicolons. NL ("new line") is not a character; it is the end of a statement.
+     A line break gives an NL when all four of these hold:
+       1. the line holds at least one token;
+       2. no ( or [ opened earlier is still open; an open { does not count;
+       3. the last token of the line is not a GOES_ON_AFTER, such as + , = ( { and or not;
+       4. the first token of the next line is not a GOES_ON_BEFORE, such as else { .
+     The end of the file always gives an NL.
+     So a long expression may break after an operator or a comma, and "} else {" may also be
+     written with else on the next line.
+
+   Rules this grammar does not show (the checker enforces them, each with an error code)
+     types must agree; Int and Float never mix; every name is declared before use and means one
+     thing inside a function; a value that is computed must be used, or thrown away with let _ = ;
+     a function with -> Type ends with return; a program has exactly one main, written
+     fn main() or fn main() -> Int; a test name has no {inserted values} and is used once;
+     whole numbers fit in 64 bits; a \u{...} escape names a real character (at most 10FFFF).
+     The layout (spaces, blank lines, indentation) is fixed by "agni fmt", not by this grammar. *)
+
+
+(* ---------- Tokens: characters ---------- *)
+
+TOKEN          = RESERVED | NAME | TYPENAME | FLOAT | INT | TEXT | SYMBOL | "_" ;
+
+SPACE          = " " | ? tab ? ;
+LINE_BREAK     = ? carriage return ? ? line feed ? | ? line feed ? | ? carriage return ? ;
+COMMENT        = "//" { ? any character ? - LINE_BREAK } ;
+
+LOWER          = "a" .. "z" ;
+UPPER          = "A" .. "Z" ;
+DIGIT          = "0" .. "9" ;
+HEX_DIGIT      = DIGIT | "a" .. "f" | "A" .. "F" ;
+BINARY_DIGIT   = "0" | "1" ;
+
+(* The 43 reserved words and the 5 built-in names. None of them can be a NAME. *)
+RESERVED       = "fn" | "let" | "var" | "record" | "choice" | "interface" | "type" | "use" | "pub"
+               | "test" | "foreign" | "keeper" | "lemma"
+               | "if" | "else" | "match" | "for" | "in" | "while" | "return" | "break" | "continue"
+               | "yield"
+               | "and" | "or" | "not"
+               | "requires" | "ensures" | "invariant" | "decreases" | "forall" | "exists" | "assert"
+               | "where" | "calc" | "refines"
+               | "mut" | "owned" | "frozen" | "with" | "parallel"
+               | "async" | "await"
+               | "true" | "false" | "result" | "old" | "value" ;
+
+(* Functions, parameters and values: lower_case_with_underscores. A lone _ is not a name. *)
+NAME           = WORD - RESERVED - "_" ;
+WORD           = ( LOWER | "_" ) { LOWER | DIGIT | "_" } ;
+
+(* Types start with a capital letter: Int, Float, Bool, Text, Byte. *)
+TYPENAME       = UPPER { UPPER | LOWER | DIGIT } ;
+
+(* Whole numbers: 0, 42, 1_000_000, 0xFF, 0b1010. No leading zeros (007), small x and b only.
+   An underscore stands between two digits. *)
+INT            = WHOLE
+               | "0x" HEX_DIGIT { [ "_" ] HEX_DIGIT }
+               | "0b" BINARY_DIGIT { [ "_" ] BINARY_DIGIT } ;
+WHOLE          = "0" | "1" .. "9" { [ "_" ] DIGIT } ;
+DIGITS         = DIGIT { [ "_" ] DIGIT } ;
+
+(* Decimals always have a point with digits on both sides: 3.14, 0.5, 1.5e20, 2.0e-3.
+   The exponent uses a small e and has no plus sign. *)
+FLOAT          = WHOLE "." DIGITS [ "e" [ "-" ] DIGITS ] ;
+
+(* Text sits on one line, in double quotes. {expr} inserts a value: "total {cents}". *)
+TEXT           = '"' { TEXT_CHARACTER | ESCAPE | INSERT } '"' ;
+TEXT_CHARACTER = ? any character ? - ( '"' | "\" | "{" | LINE_BREAK ) ;
+ESCAPE         = "\" ( '"' | "\" | "n" | "t" | "{" | "}" | "u{" HEX_DIGIT [ HEX_DIGIT [ HEX_DIGIT
+                 [ HEX_DIGIT [ HEX_DIGIT [ HEX_DIGIT ] ] ] ] ] "}" ) ;
+INSERT         = "{" ? expr ? "}" ;
+
+SYMBOL         = "->" | "=>" | "==" | "!=" | "<=" | ">=" | "<<" | ">>" | ".."
+               | "+=" | "-=" | "*=" | "/=" | "%="
+               | "+" | "-" | "*" | "/" | "%" | "<" | ">" | "=" | "&" | "|" | "^" | "~"
+               | "." | ":" | "," | "?" | "(" | ")" | "[" | "]" | "{" | "}" ;
+
+(* A line that ends with one of these goes on to the next line. *)
+GOES_ON_AFTER  = SYMBOL - ( "?" | ")" | "]" | "}" ) | "and" | "or" | "not" ;
+
+(* A line that starts with one of these continues the line before it. *)
+GOES_ON_BEFORE = "else" | "{" | "." | "requires" | "ensures" | "invariant" | "decreases" ;
+
+
+(* ---------- The program: tokens ---------- *)
+
+file          = { item NL } ;
+item          = function | test ;
+
+function      = [ "pub" ] "fn" NAME "(" [ parameters ] ")" [ "->" type ] block ;
+parameters    = parameter { "," parameter } [ "," ] ;
+parameter     = NAME ":" type ;
+type          = "Int" | "Float" | "Bool" | "Text" | "Byte" ;
+
+test          = "test" TEXT block ;
+
+block         = "{" [ statement { NL statement } [ NL ] ] "}" ;
+
+(* An expr on a line of its own is a call such as print("hi"), an if, or the value that ends
+   the block of an if that gives a value. *)
+statement     = let | var | assignment | return | "break" | "continue" | assert
+              | while | for | expr ;
+let           = "let" ( NAME | "_" ) [ ":" type ] "=" expr ;
+var           = "var" NAME [ ":" type ] "=" expr ;
+assignment    = NAME ( "=" | "+=" | "-=" | "*=" | "/=" | "%=" ) expr ;
+return        = "return" [ expr ] ;
+assert        = "assert" expr ;
+while         = "while" expr block ;
+for           = "for" ( NAME | "_" ) "in" range block ;
+range         = bit_or ".." bit_or ;
+
+(* Expressions, from the loosest to the tightest binding. Comparisons do not chain:
+   write a < b and b < c. Bit operators bind tighter than comparisons. *)
+expr          = or_expr ;
+or_expr       = and_expr { "or" and_expr } ;
+and_expr      = not_expr { "and" not_expr } ;
+not_expr      = "not" not_expr | compare ;
+compare       = bit_or [ ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) bit_or ] ;
+bit_or        = bit_xor { "|" bit_xor } ;
+bit_xor       = bit_and { "^" bit_and } ;
+bit_and       = shift { "&" shift } ;
+shift         = sum { ( "<<" | ">>" ) sum } ;
+sum           = product { ( "+" | "-" ) product } ;
+product       = unary { ( "*" | "/" | "%" ) unary } ;
+unary         = ( "-" | "~" ) unary | postfix ;
+postfix       = primary { "." NAME "(" ")" } ;
+primary       = INT | FLOAT | TEXT | "true" | "false" | call | NAME | "(" expr ")" | if ;
+
+call          = NAME "(" [ arguments ] ")" ;
+arguments     = argument { "," argument } [ "," ] ;
+argument      = [ NAME ":" ] expr ;
+
+if            = "if" expr block { "else" "if" expr block } [ "else" block ] ;
+
+
+(* ---------- Not available yet ----------
+   The words below are reserved and designed, but the compiler refuses them today with
+   error AGNI1108 ("not yet supported"). They are deliberately not part of the rules above.
+     record, choice, match, Some / None, Ok / Err, T?, Result, Nothing in Result, ?
+     lists [1, 2], maps ["a": 1], List, Map, Set, indexing a[i], slices a[1..3], fields a.b,
+     mut / owned parameters and mut calls, generics <T>, interface, type ... where,
+     use and modules, foreign, async / await, requires / ensures / invariant / decreases,
+     forall / exists, old, result, value, lemma, calc, refines, keeper, parallel, with, yield,
+     frozen, functions as values. *)

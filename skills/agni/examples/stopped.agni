@@ -1,0 +1,11 @@
+// A failed assert outside a test stops the program with exit code 70.
+fn checked_half(n: Int) -> Int {
+    assert n % 2 == 0
+    return n / 2
+}
+
+fn main() {
+    print("half of 10 is {checked_half(10)}")
+    print("half of 7 is {checked_half(7)}")
+    print("this line is never reached")
+}

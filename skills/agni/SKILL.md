@@ -1,0 +1,371 @@
+---
+name: agni
+description: Write, check, run, test and format programs in Agni, a new programming language for .NET (files ending in .agni). Use when asked to write or fix Agni code or to use the agni command.
+---
+
+# Writing Agni
+
+Agni is a new language for .NET. You have not seen it before, so do not guess: write only what
+this file, `grammar.ebnf` and the programs in `examples/` show. If something is not here, it is
+not available today, even if another language has it. Agni is kept small on purpose: there is
+one way to write each thing.
+
+This kit describes the compiler as it is **today**. Many parts of Agni are designed but not built
+yet; they are listed under "Not available yet". The compiler refuses them with error `AGNI1108`.
+
+## A first program
+
+```agni
+// Doubles a number.
+fn double(n: Int) -> Int {
+    return n * 2
+}
+
+fn main() {
+    let total = double(21)
+    var count = 0
+    count += 1
+    print("total is {total}, count is {count}")
+}
+
+test "doubles" {
+    assert double(2) == 4
+}
+```
+
+```
+agni run double.agni      prints: total is 42, count is 1
+agni test double.agni     runs the test "doubles"
+```
+
+## The rules of writing
+
+- **A statement ends at the end of its line.** Never write `;`. Two statements never share a
+  line, and two declarations (`fn`, `test`) never share a line.
+- A statement may go on to the next line only when the line ends with an operator or a comma
+  (`+`, `and`, `=`, `,` and the like), or while a `(` is still open. A line that starts with
+  `else` belongs to the `}` before it.
+- **Comments** start with `//` and run to the end of the line. There is no other kind.
+- **Names:** functions, parameters and values are `lower_case_with_underscores`, using only `a`
+  to `z`, digits and `_`. Types start with a capital letter: `Int`, `Float`, `Bool`, `Text`,
+  `Byte`. A name in the wrong style is an error.
+- Inside one function a name means one thing: you cannot declare the same name twice, not even
+  in an inner block. Use a new name.
+- Braces are always written: `if ready { ... }`. No parentheses are needed around a condition.
+- Logic is written in words: `and`, `or`, `not`.
+- The order of functions in a file does not matter.
+
+### The standard layout
+
+`agni fmt file.agni` puts a file in the one standard layout; there are no options. Write in that
+layout from the start, so `agni fmt --check` passes:
+
+- Indent by 4 spaces. A `{` stays on the line that opens the block; `}` gets its own line.
+- One blank line between declarations. Inside a function, at most one blank line in a row, and
+  none right after `{` or right before `}`.
+- An empty block is `{}` on the same line: `fn later() {}`.
+- One space around `->`, `=>`, `=`, binary operators and after commas; `0..n` and `-x` have no
+  space; `not x` has one.
+- A block is spread over lines. The only one-line blocks are the two sides of an `if` that gives
+  a value: `let y = if a { 1 } else { 2 }`.
+- Long lines are never wrapped for you. If you break a line after an operator, indent the next
+  line 4 more.
+- Items written one per line get a comma after the last item; items on one line do not.
+- Comments are kept as written.
+
+## Values and types
+
+| Type | Values | Notes |
+|---|---|---|
+| `Int` | `0`, `42`, `-7`, `1_000_000`, `0xFF`, `0b1010` | 64-bit whole number |
+| `Float` | `3.14`, `0.5`, `1.5e20`, `2.0e-3` | 64-bit decimal number |
+| `Bool` | `true`, `false` | |
+| `Text` | `"hello {name}"` | one line, double quotes |
+| `Byte` | | see below |
+
+- **Numbers have one spelling each.** A decimal always has digits on both sides of its point
+  (`1.0`, not `1.` or `.5`), and an exponent is a small `e` after a point (`1.0e3`, not `1e3`,
+  `1.0E3` or `1.0e+3`). Hex and binary start with a small `0x` or `0b`. A whole number never
+  starts with `0` followed by more digits (`7`, not `007`). `_` may stand between two digits.
+- **Text** is written in double quotes on one line. `{expression}` inside a text inserts a
+  value: `"{count} items"`. Int, Float, Bool, Text and Byte values can be inserted. There is
+  **no `+` for text**: join texts by inserting them, `"{first}{second}"`.
+- Escapes inside text: `\"`, `\\`, `\n` (new line), `\t` (tab), `\{` and `\}` (braces),
+  `\u{1F600}` (any character by its number). A plain `}` needs no escape.
+- **Int and Float never mix.** `1 + 2.0` is an error. Convert on purpose:
+  `n.to_float()` turns an Int into a Float; `x.round()` turns a Float into the nearest Int,
+  halves going away from zero (`2.5` gives `3`, `-2.5` gives `-3`).
+- `/` on two Ints divides and drops the fraction toward zero (`-7 / 2` is `-3`); `%` is the
+  remainder. On Floats, `/` is ordinary division.
+- Two Floats may be compared with `==`, but decimals are often off by a tiny amount:
+  `0.1 + 0.2 == 0.3` is `false`.
+- **How values print:** a Float always shows a point: `3.0`, `0.1`, `21.666666666666668`. Very
+  small or very large Floats use the `e` form: `1.0e-5`, `1.5e20`. Special Floats print as `NaN`,
+  `Infinity` and `-Infinity`. Bools print as `true` and `false`.
+- Texts can be compared with `==` and `!=` only, not with `<` or `>`.
+- **Byte** can be the type of a parameter or a result, can be compared and inserted into text,
+  and `b.to_int()` turns it into an Int. A Byte has no arithmetic and no bit operators: convert
+  it first. Today no Agni code can make a Byte value (`n.to_byte()` arrives with failure values),
+  so do not plan programs around Bytes yet.
+
+### Operators, tightest first
+
+| Operators | Works on |
+|---|---|
+| `-x` `~x` | negate (Int, Float); flip all bits (Int) |
+| `.to_float()` `.round()` `.to_int()` | the conversions above |
+| `*` `/` `%` | two Ints or two Floats |
+| `+` `-` | two Ints or two Floats |
+| `<<` `>>` | Int; the shift count must be 0 to 63 |
+| `&`, then `^`, then `\|` | two Ints |
+| `==` `!=` `<` `<=` `>` `>=` | two values of the same type; comparisons do not chain |
+| `not` | Bool |
+| `and`, then `or` | Bool |
+
+Bit operators bind tighter than comparisons, so `flags & 1 == 0` means `(flags & 1) == 0`.
+Write `a < b and b < c`, never `a < b < c`.
+
+## Statements
+
+```agni
+let price = 250                  // a value that never changes
+let label: Text = "tea"          // a type may be written; usually it is not needed
+var count = 0                    // a variable that may change
+count = count + 1
+count += 1                       // also -=  *=  /=  %=
+let _ = save_total(count)        // throw a result away on purpose
+```
+
+- A computed result must be used. A call whose result is not used is an error; when you really
+  do not need it, write `let _ = ` in front. Never write `let _ = ` in front of a call that
+  gives nothing back, such as `print(...)`.
+- Only a `var` can be changed. Parameters never change.
+
+### if, while, for
+
+```agni
+if n > 0 and n < 10 {
+    print("small")
+} else if n == 0 {
+    print("zero")
+} else {
+    print("other")
+}
+
+let sign = if n >= 0 { "plus" } else { "minus" }   // an if that gives a value needs an else
+
+while count < 10 {
+    count += 1
+}
+
+for i in 0..10 {        // 0, 1, ... 9: the end is not included
+    print("{i}")
+}
+
+for _ in 0..3 {         // _ when the loop value is not needed
+    print("hi")
+}
+```
+
+- An `if` gives a value when the last line of each of its blocks is a value.
+- `for` loops over a range `a..b` only. A range cannot be used anywhere else today.
+- `break` leaves the loop; `continue` goes to the next lap. Both work only inside a loop.
+
+## Functions
+
+```agni
+fn area(width: Int, height: Int) -> Int {
+    return width * height
+}
+
+fn greet(name: Text) {
+    print("Hello, {name}")
+}
+```
+
+- `-> Type` says what the function gives back. A function with no `->` gives nothing back; never
+  write `-> Nothing`.
+- A function with `-> Type` must end with `return value`. An `if` with an `else` in which every
+  block ends with `return` also counts.
+- In a function that gives nothing back, `return` alone leaves early. Do not write
+  `return say_hello()` there; call `say_hello()` on its own line, then `return`.
+- Arguments may be named, but in the declared order: `area(width: 3, height: 4)`.
+- A function calls itself the ordinary way. Very deep self-calls crash the program, so prefer a
+  loop when the depth can be large.
+- No two functions share a name, and no function may be called `print`.
+
+### main
+
+A program starts at `main`, which has one of these two shapes:
+
+```agni
+fn main() {
+    print("exit code 0")
+}
+```
+
+```agni
+fn main() -> Int {
+    return 3                     // the program's exit code, 0 to 255
+}
+```
+
+A program has exactly one `main`. A file with no `main` is a library: `agni check` checks it and
+`agni test` runs its tests, but `agni run` and `agni build` need a `main` today.
+
+## Built-in functions
+
+| Name | What it does |
+|---|---|
+| `print(text)` | writes one line; gives nothing back |
+| `n.to_float()` | Int to Float |
+| `x.round()` | Float to the nearest Int, halves away from zero |
+| `b.to_int()` | Byte to Int |
+
+There is nothing else today: no `.length`, no text functions, no input, no files.
+
+## Tests
+
+```agni
+test "squares a negative number" {
+    assert square(-3) == 9
+}
+```
+
+- A test has a fixed name in double quotes (no `{inserted values}`), and no two tests in a file
+  share a name.
+- `assert condition` fails the test when the condition is false. Outside a test, a failed
+  `assert` stops the program.
+- Tests sit in the same file as the code, usually at the end.
+
+## When a program stops
+
+Some mistakes can only be seen while the program runs. Agni then stops the program, prints one
+line on the error output and exits with code 70:
+
+```
+Agni stopped the program: assert failed in n % 2 == 0 at stopped.agni:3:5
+```
+
+The reasons are: `whole-number overflow`, `division by zero` (Int only), `shift count out of
+range`, `decimal does not fit in a whole number` (from `.round()`), `assert failed` and
+`exit code out of range` (from `fn main() -> Int`). A Float divided by zero does not stop:
+`1.0 / 0.0` is `Infinity`.
+
+## The agni command
+
+| Command | What it does |
+|---|---|
+| `agni check file.agni` | finds mistakes; changes nothing |
+| `agni run file.agni` | compiles and runs `main` |
+| `agni test file.agni` | runs every test |
+| `agni test file.agni part` | runs the tests whose name contains `part` (capital letters count) |
+| `agni test file.agni --time-limit 30s` | changes the time limit for the whole run (`30s`, `5m`; default 10 minutes) |
+| `agni fmt file.agni` | rewrites the file in the standard layout |
+| `agni fmt --check file.agni` | changes nothing; fails when the file is not in the standard layout |
+| `agni build file.agni` | writes the program into a `bin` folder next to the file |
+
+- Give exactly one `.agni` file. Programs cannot read extra words after the file name yet, so
+  `agni run greet.agni Ana` is refused.
+- Exit codes of `agni`: `0` success; `1` the file has mistakes, a test failed, or a layout check
+  failed; `2` the command was used wrongly; `3` this command is not built yet; `130` stopped with
+  Ctrl+C. `agni run` gives the program's own exit code, and `70` when Agni stopped it.
+- `agni test` on a file with no tests succeeds and says so. A name filter that matches no test
+  fails, so a typing slip is never taken for success. A test that never ends is stopped by the time
+  limit (10 minutes for the whole run unless `--time-limit` says otherwise), and the run fails
+  naming that test. A passing test's printed lines are hidden; a failing test's are shown.
+- Add `--json` to any command for one machine-readable answer. Its `"status"` tells what happened:
+  - `check`: `checked` or `errors`
+  - `run`: `ran` (the program's printed lines are in `"output"` and `"error"`), or `not-built`
+    when the file has mistakes and nothing ran
+  - `test`: `passed`, `failed`, `timed-out`, or `not-built`
+  - `fmt`: `formatted`, `unchanged` or `not-formatted`; with `--check`: `unchanged`,
+    `needs-formatting` or `not-formatted`
+  - a command that is not built yet: `not-available`
+- Every mistake has a code such as `AGNI2005`, a position (`file.agni:6:5`), a plain message and
+  often a suggested fix. In `--json` the fixes are exact text edits. A fix marked
+  **machine-safe** can be applied as it is; read any other fix before applying it.
+
+### The mistakes you will meet most
+
+| Code | Mistake | What to do |
+|---|---|---|
+| `AGNI1002` | `;` at the end of a line | delete it |
+| `AGNI1110` | two statements on one line | one statement per line |
+| `AGNI1107` | `a < b < c` | `a < b and b < c` |
+| `AGNI1108` | a feature that is not available yet | rewrite with what is available |
+| `AGNI1009` `AGNI1011` | number spelled wrongly, `007` | use the one spelling |
+| `AGNI2001` | unknown name | check the spelling; declare it first |
+| `AGNI2004` | a name declared twice in one function | choose a new name |
+| `AGNI2005` | a value of the wrong type | make the types agree |
+| `AGNI2006` | Int and Float mixed | `.to_float()` or `.round()` |
+| `AGNI2007` | operator does not fit the type, such as `+` on text | insert values into text instead |
+| `AGNI2008` | changing a `let` value or a parameter | declare it with `var` |
+| `AGNI2011` | a function with `-> Type` can end without `return` | end with `return` |
+| `AGNI2012` | a result is not used | use it, or write `let _ = ` |
+| `AGNI2013` | an `if` that gives a value has no `else` | add the `else` |
+| `AGNI2016` | a name in the wrong style | `lower_case_with_underscores` |
+| `AGNI2017` | `main` has the wrong shape | `fn main()` or `fn main() -> Int` |
+| `AGNI2018` | `-> Nothing` written | remove it |
+| `AGNI2022` | using the result of something that gives nothing | call it on its own line |
+| `AGNI2023` | `let _ = ` in front of something that gives nothing | remove `let _ = ` |
+
+## Not available yet
+
+These are designed and will come, but the compiler refuses them today. Do not write them:
+
+- records, choices and `match`; `Some`/`None`, `Ok`/`Err`, `T?`, `Result`, `?`, `.unwrap()`
+- lists `[1, 2]`, maps, sets, `list[i]`, slices, `.length`, `.push`, `.get`, `.set`, `.contains`
+- reading fields with `.`, `mut` and `owned` parameters and calls, generics `<T>`, `interface`,
+  `type ... where`
+- `use` and modules (and so `pub`), `foreign` calls into .NET, `async`/`await`
+- promises: `requires`, `ensures`, `invariant`, `decreases`, `forall`, `exists`, `old`,
+  `result`, `value`; and `lemma`, `calc`, `refines`
+- `keeper`, `parallel`, `with`, `yield`, `frozen`, functions passed as values
+- text functions such as `compare_text`, reading input, files
+
+## Habits to drop
+
+Agni does not have these at all. Use the right column.
+
+| Not in Agni | Write instead |
+|---|---|
+| `;` at the end of a line | nothing |
+| `&&` `\|\|` `!` | `and` `or` `not` |
+| `cond ? a : b` | `if cond { a } else { b }` |
+| `x++` `x--` | `x += 1` `x -= 1` |
+| `"a" + "b"`, `$"..."`, `f"..."`, `format(...)` | `"{a}{b}"` |
+| silent number conversion | `.to_float()`, `.round()` |
+| `null`, `nil` | (later: `T?` with `Some` and `None`) |
+| exceptions, `try`, `catch`, `throw` | (later: `Result`, `Ok`, `Err`, `?`) |
+| classes, inheritance, `this`, `self` | (later: records, choices, interfaces) |
+| two functions with one name | a different name for each |
+| your own operators, macros, reflection | ordinary functions |
+| global variables, threads, locks, pointers | not in Agni |
+| `/* ... */` comments | `//` on each line |
+| `camelCase` or `PascalCase` function names | `snake_case` |
+
+## Examples
+
+Every program in `examples/` is checked: it compiles, runs and prints exactly its `.out` file
+(and exits with its `.exit` code and writes its `.err` text, where those files exist). Those with
+tests pass `agni test`, and all are in the standard layout.
+
+| File | Shows |
+|---|---|
+| `hello.agni` | the smallest program |
+| `greeting.agni` | text, inserted values, escapes, named arguments, an `if` that gives a value |
+| `fizz_buzz.agni` | `for` over a range, `if` / `else if` / `else` |
+| `factorial.agni` | a function that calls itself, and the same with `while` |
+| `gcd.agni` | `while` with `var` values |
+| `primes.agni` | `Bool` results, `break`, `continue` |
+| `temperature.agni` | `Float`, `.to_float()`, `.round()`, how decimals print |
+| `bits.agni` | hex and binary numbers, bit operators |
+| `grades.agni` | an `if` over several lines that gives a value |
+| `collatz.agni` | a loop that calls a function with its own loop, `for _ in` |
+| `ignore_result.agni` | using a result, and `let _ = ` |
+| `exit_code.agni` | `fn main() -> Int` and the exit code |
+| `stopped.agni` | a failed `assert` stopping a program with exit code 70 |
+
+`grammar.ebnf` is the exact grammar of what the compiler accepts today. When this file and the
+grammar seem to differ, the grammar and `agni check` decide.

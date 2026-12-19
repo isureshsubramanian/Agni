@@ -1,0 +1,9 @@
+fn main() {
+    let name = "Ana"
+    print("plain text")
+    print("")
+    print("hello {name}, {1 + 2} and {if name == "Ana" { "yes" } else { "no" }}")
+    print("escapes: \" \\ \n \t \{ \} \u{41} \u{1F600}")
+    print("a plain closing brace } is fine")
+    print("inserted text: {"inner {name}"}")
+}

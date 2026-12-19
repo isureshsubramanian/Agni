@@ -27,6 +27,7 @@
     "src/Agni.Core/Shared": ["F01-functions"],
     "tests/Agni.Tests.csproj": ["*"],
     "tests/Program.cs": ["*"],
+    "skills": ["F05-agentkit"],
     "tests/_fixtures": ["P0-foundation"]
   }
 }

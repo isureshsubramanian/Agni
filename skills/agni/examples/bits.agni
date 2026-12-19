@@ -1,0 +1,23 @@
+// Hex and binary numbers, and bit operators on Int.
+fn low_byte(n: Int) -> Int {
+    return n & 0xFF
+}
+
+fn flag_is_set(flags: Int, bit: Int) -> Bool {
+    return flags & (1 << bit) != 0
+}
+
+fn main() {
+    let flags = 0b1010
+    print("flags = {flags}")
+    print("bit 1 set: {flag_is_set(flags, 1)}")
+    print("bit 2 set: {flag_is_set(flags, 2)}")
+    print("low byte of 0x1234 = {low_byte(0x1234)}")
+    print("or {0b0101 | 0b0011}, xor {0b0101 ^ 0b0011}, not {~0}")
+    print("shift {1 << 10} and {1_024 >> 3}")
+}
+
+test "low byte keeps the last eight bits" {
+    assert low_byte(0x1234) == 0x34
+    assert low_byte(255) == 255
+}

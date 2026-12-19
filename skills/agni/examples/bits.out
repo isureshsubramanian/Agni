@@ -1,0 +1,6 @@
+flags = 10
+bit 1 set: true
+bit 2 set: false
+low byte of 0x1234 = 52
+or 7, xor 6, not -1
+shift 1024 and 128

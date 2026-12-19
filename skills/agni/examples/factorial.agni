@@ -1,0 +1,35 @@
+// The same result two ways: a function that calls itself, and a while loop.
+fn factorial(n: Int) -> Int {
+    if n <= 1 {
+        return 1
+    }
+    return n * factorial(n - 1)
+}
+
+fn factorial_loop(n: Int) -> Int {
+    var product = 1
+    var i = 2
+    while i <= n {
+        product *= i
+        i += 1
+    }
+    return product
+}
+
+fn main() {
+    for n in 0..6 {
+        print("{n}! = {factorial(n)}")
+    }
+    print("20! = {factorial_loop(20)}")
+}
+
+test "both ways agree" {
+    for n in 0..15 {
+        assert factorial(n) == factorial_loop(n)
+    }
+}
+
+test "known values" {
+    assert factorial(0) == 1
+    assert factorial(5) == 120
+}

@@ -1,0 +1,6 @@
+fn first() {} fn second() {}
+
+fn main() {
+    first()
+    second()
+}

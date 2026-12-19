@@ -1,0 +1,4 @@
+fn main() {
+    let prices = [250, 120]
+    print("{prices[0]}")
+}

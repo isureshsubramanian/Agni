@@ -1,0 +1,5 @@
+print("hello")
+
+fn main() {
+    print("world")
+}
