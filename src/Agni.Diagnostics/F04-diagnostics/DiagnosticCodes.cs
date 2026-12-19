@@ -119,7 +119,7 @@ public static class DiagnosticCodes
         "AGNI1108",
         "Not yet supported in this version",
         "This part of the language is designed but is not built in this version of the compiler yet. "
-        + "The parser kept the text unchanged and carried on with the rest of the file.");
+        + "Agni kept the text unchanged and carried on checking the rest of the file.");
 
     public static readonly DiagnosticCodeInfo NestingTooDeep = new(
         "AGNI1109",
@@ -160,6 +160,110 @@ public static class DiagnosticCodes
         "'pub' makes a declaration visible to other files. It does not apply to this kind of declaration. "
         + "Remove 'pub'.");
 
+    public static readonly DiagnosticCodeInfo UnknownName = new(
+        "AGNI2001",
+        "Unknown name",
+        "This name is not declared anywhere the code can see it: not as a function in this file, a parameter,"
+        + " or a 'let' or 'var' earlier in this block or an enclosing one. Check the spelling, or declare it "
+        + "first. When one declared name is very close, the fix replaces it.");
+
+    public static readonly DiagnosticCodeInfo UnknownType = new(
+        "AGNI2002",
+        "Unknown type",
+        "This type name is not known. The built-in types are Int, Float, Bool, Text, Byte and Nothing. Type "
+        + "names start with a capital letter. Check the spelling.");
+
+    public static readonly DiagnosticCodeInfo FunctionDeclaredTwice = new(
+        "AGNI2003",
+        "Function declared twice",
+        "Two functions in a file may not share a name, and a function may not take the name of a built-in "
+        + "such as print. Agni has no overloading, so every call names exactly one function. Rename one of "
+        + "them.");
+
+    public static readonly DiagnosticCodeInfo NameAlreadyUsed = new(
+        "AGNI2004",
+        "Name already used",
+        "Inside one function a name can mean only one thing. A parameter, 'let', 'var' or loop value may not "
+        + "reuse a name that is already visible there, including the name of a function. Choose a different "
+        + "name.");
+
+    public static readonly DiagnosticCodeInfo TypeMismatch = new(
+        "AGNI2005",
+        "Type mismatch",
+        "A value of one type is used where another type is needed, for example Text passed to a parameter of "
+        + "type Int, or an 'if' condition that is not a Bool. Agni never converts a value to another type by "
+        + "itself. Change the value or the declared type so that they agree.");
+
+    public static readonly DiagnosticCodeInfo IntAndFloatMixed = new(
+        "AGNI2006",
+        "Int and Float mixed",
+        "Whole numbers (Int) and decimal numbers (Float) are never mixed or converted silently, because that "
+        + "can lose precision without anyone noticing. Write the conversion out: '.to_float()' turns an Int "
+        + "into a Float, and '.round()' turns a Float into the nearest Int.");
+
+    public static readonly DiagnosticCodeInfo OperatorNotForType = new(
+        "AGNI2007",
+        "Operator does not apply to this type",
+        "This operator does not work on values of this type. '+ - * / %' work on two Ints or two Floats; "
+        + "'and', 'or' and 'not' work on Bools; '< <= > >=' compare numbers. Text is joined by inserting "
+        + "values, as in \"{a}{b}\", not with '+'.");
+
+    public static readonly DiagnosticCodeInfo CannotChange = new(
+        "AGNI2008",
+        "This value cannot be changed",
+        "Only a variable declared with 'var' can be given a new value with '=', '+=' and the like. A 'let' "
+        + "value, a parameter, a loop value and a function never change. Declare the value with 'var' if it "
+        + "must change.");
+
+    public static readonly DiagnosticCodeInfo WrongArgumentCount = new(
+        "AGNI2009",
+        "Wrong number of arguments",
+        "A call must give exactly one value for each parameter of the function, in order. Add or remove "
+        + "arguments.");
+
+    public static readonly DiagnosticCodeInfo NotAFunction = new(
+        "AGNI2010",
+        "Not a function",
+        "Only a function can be called with '( )'. This name is a value, not a function.");
+
+    public static readonly DiagnosticCodeInfo MissingReturn = new(
+        "AGNI2011",
+        "Missing return",
+        "A function that says it gives back a value ('-> Type') must end with 'return'. An 'if' with an "
+        + "'else' in which every branch ends with 'return' also counts. Here the end of the function can be "
+        + "reached without one.");
+
+    public static readonly DiagnosticCodeInfo UnusedResult = new(
+        "AGNI2012",
+        "Unused result",
+        "This line computes a value and then throws it away. A call whose function gives back a value must "
+        + "use that value, for example by storing it with 'let' or passing it on. Only calls that give back "
+        + "Nothing stand alone.");
+
+    public static readonly DiagnosticCodeInfo IfWithoutElseHasNoValue = new(
+        "AGNI2013",
+        "'if' without 'else' gives no value",
+        "An 'if' used as a value must have an 'else', so that there is a value whichever way the condition "
+        + "goes. Add an 'else' block whose last line is the other value.");
+
+    public static readonly DiagnosticCodeInfo OutsideLoop = new(
+        "AGNI2014",
+        "'break' or 'continue' outside a loop",
+        "'break' and 'continue' only work inside a 'while' or 'for' loop. Remove it, or use 'return' to leave"
+        + " the function.");
+
+    public static readonly DiagnosticCodeInfo ArgumentNameMismatch = new(
+        "AGNI2015",
+        "Argument name does not match",
+        "An argument written with a name, as in 'f(count: 3)', must use the name of the parameter in that "
+        + "position. Use the parameter's name, or leave the name out.");
+
+    public static readonly DiagnosticCodeInfo NameStyle = new(
+        "AGNI2016",
+        "Name written in the wrong style",
+        "Functions, parameters and values are named lower_case_with_underscores, and only types start with a "
+        + "capital letter, so a reader can tell them apart at a glance. Rename it, for example 'Total' to 'total'.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -188,6 +292,22 @@ public static class DiagnosticCodes
         UseLineAfterDeclaration,
         CannotAssign,
         PubNotAllowed,
+        UnknownName,
+        UnknownType,
+        FunctionDeclaredTwice,
+        NameAlreadyUsed,
+        TypeMismatch,
+        IntAndFloatMixed,
+        OperatorNotForType,
+        CannotChange,
+        WrongArgumentCount,
+        NotAFunction,
+        MissingReturn,
+        UnusedResult,
+        IfWithoutElseHasNoValue,
+        OutsideLoop,
+        ArgumentNameMismatch,
+        NameStyle,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

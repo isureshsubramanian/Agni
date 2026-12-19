@@ -1,0 +1,710 @@
+using Agni.Diagnostics;
+using Agni.Syntax;
+
+namespace Agni.Semantics;
+
+internal sealed partial class FileChecker
+{
+    private AgniType CheckValue(SyntaxNode expression) =>
+        expression.Kind == SyntaxKind.IfExpression ? Record(expression, CheckIfValue(expression)) : CheckExpression(expression);
+
+    private AgniType Record(SyntaxNode expression, AgniType type)
+    {
+        _types[expression] = type;
+        return type;
+    }
+
+    private AgniType CheckExpression(SyntaxNode expression) => Record(expression, Compute(expression));
+
+    private AgniType Compute(SyntaxNode expression)
+    {
+        switch (expression.Kind)
+        {
+            case SyntaxKind.LiteralExpression:
+                return LiteralType(expression);
+            case SyntaxKind.TextExpression:
+                CheckTextHoles(expression);
+                return AgniType.Text;
+            case SyntaxKind.NameExpression:
+                return CheckName(expression);
+            case SyntaxKind.ParenthesizedExpression:
+                return TreeReader.FirstExpression(expression) is { } inner ? CheckValue(inner) : AgniType.Error;
+            case SyntaxKind.BinaryExpression:
+                return CheckBinary(expression);
+            case SyntaxKind.UnaryExpression:
+                return CheckUnary(expression);
+            case SyntaxKind.CallExpression:
+                return CheckCall(expression);
+            case SyntaxKind.IfExpression:
+                return CheckIfValue(expression);
+            case SyntaxKind.ListExpression:
+            case SyntaxKind.MapExpression:
+                ReportNotYetSupported(expression.Span, "Lists and maps are");
+                return AgniType.Error;
+            case SyntaxKind.FieldAccessExpression:
+                ReportNotYetSupported(expression.Span, "Reading a field or property with '.' is");
+                return AgniType.Error;
+            case SyntaxKind.IndexExpression:
+                ReportNotYetSupported(expression.Span, "Reading an element with '[ ]' is");
+                return AgniType.Error;
+            case SyntaxKind.TryExpression:
+                ReportNotYetSupported(expression.Span, "Passing a failure on with '?' is");
+                return AgniType.Error;
+            default:
+                return AgniType.Error;
+        }
+    }
+
+    private static AgniType LiteralType(SyntaxNode literal) => literal.ChildTokens().FirstOrDefault()?.Kind switch
+    {
+        TokenKind.IntegerLiteral => AgniType.IntType,
+        TokenKind.FloatLiteral => AgniType.FloatType,
+        TokenKind.TextLiteral => AgniType.Text,
+        TokenKind.TrueKeyword or TokenKind.FalseKeyword => AgniType.Bool,
+        _ => AgniType.Error,
+    };
+
+    private void CheckTextHoles(SyntaxNode text)
+    {
+        foreach (SyntaxNode hole in text.ChildNodes().Where(n => n.Kind == SyntaxKind.TextHole))
+        {
+            if (TreeReader.FirstExpression(hole) is not { } inserted)
+            {
+                continue;
+            }
+
+            AgniType type = CheckValue(inserted);
+            if (!type.IsError && !type.CanBeInsertedInText)
+            {
+                Report(
+                    DiagnosticCodes.TypeMismatch,
+                    inserted.Span,
+                    $"A {type} cannot be inserted into a text; only Int, Float, Bool, Text and Byte values can.");
+            }
+        }
+    }
+
+    private AgniType CheckName(SyntaxNode expression)
+    {
+        SyntaxToken? token = expression.ChildTokens().FirstOrDefault();
+        if (token is null || token.IsMissing)
+        {
+            return AgniType.Error;
+        }
+
+        string name = TextOf(token);
+        switch (token.Kind)
+        {
+            case TokenKind.ResultKeyword:
+            case TokenKind.ValueKeyword:
+                ReportNotYetSupported(token.Span, $"'{name}', which belongs in promises and type rules, is");
+                return AgniType.Error;
+            case TokenKind.TypeName when _scope.Lookup(name) is null:
+                ReportNotYetSupported(token.Span, $"'{name}' names a type or a case. Records, choices, Some, None, Ok and Err are");
+                return AgniType.Error;
+            default:
+                break;
+        }
+
+        Symbol? symbol = _scope.Lookup(name);
+        if (symbol is null)
+        {
+            ReportUnknownName(token, wantFunction: false);
+            return AgniType.Error;
+        }
+
+        _symbols[expression] = symbol;
+        if (symbol is FunctionSymbol)
+        {
+            ReportNotYetSupported(token.Span, $"Using the function '{name}' as a value, without calling it, is");
+            return AgniType.Error;
+        }
+
+        return symbol.Type;
+    }
+
+    private void ReportUnknownName(SyntaxToken token, bool wantFunction)
+    {
+        string name = TextOf(token);
+        IEnumerable<Symbol> visible = _scope.VisibleSymbols().Where(s => (s is FunctionSymbol) == wantFunction);
+        IReadOnlyList<string> closest = NameDistance.Closest(name, visible.Select(s => s.Name));
+        string message = wantFunction ? $"There is no function named '{name}'." : $"The name '{name}' is not known here.";
+        SuggestedFix? fix = null;
+        if (closest.Count == 1)
+        {
+            message += $" Did you mean '{closest[0]}'?";
+            fix = new SuggestedFix(
+                $"Use '{closest[0]}'",
+                [new TextEdit(Location(token.Span), closest[0])],
+                isMachineSafe: NameDistance.Between(name, closest[0]) <= 1);
+        }
+        else if (closest.Count > 1)
+        {
+            message += $" Close names: {string.Join(", ", closest.Select(c => $"'{c}'"))}.";
+        }
+
+        Report(DiagnosticCodes.UnknownName, token.Span, message, fixes: fix is null ? null : [fix]);
+    }
+
+    private AgniType CheckUnary(SyntaxNode expression)
+    {
+        SyntaxToken? op = expression.ChildTokens().FirstOrDefault();
+        SyntaxNode? operand = TreeReader.FirstExpression(expression);
+        if (op is null || operand is null)
+        {
+            return AgniType.Error;
+        }
+
+        if (op.Kind is TokenKind.AwaitKeyword or TokenKind.FrozenKeyword)
+        {
+            ReportNotYetSupported(op.Span, $"'{TextOf(op)}' is");
+            return AgniType.Error;
+        }
+
+        AgniType type = CheckValue(operand);
+        if (type.IsError)
+        {
+            return op.Kind == TokenKind.NotKeyword ? AgniType.Bool : AgniType.Error;
+        }
+
+        switch (op.Kind)
+        {
+            case TokenKind.NotKeyword when type == AgniType.Bool:
+            case TokenKind.Minus when type.IsNumber:
+            case TokenKind.Tilde when type == AgniType.IntType:
+                return type;
+            case TokenKind.Minus or TokenKind.Tilde when type == AgniType.Byte:
+                ReportNotYetSupported(op.Span, "Arithmetic on Byte values is");
+                return AgniType.Error;
+            default:
+                string needs = op.Kind switch
+                {
+                    TokenKind.NotKeyword => "a Bool",
+                    TokenKind.Minus => "an Int or a Float",
+                    _ => "an Int",
+                };
+                Report(
+                    DiagnosticCodes.OperatorNotForType,
+                    op.Span,
+                    $"'{TextOf(op)}' works on {needs}; this is {type}.");
+                return op.Kind == TokenKind.NotKeyword ? AgniType.Bool : AgniType.Error;
+        }
+    }
+
+    private AgniType CheckBinary(SyntaxNode expression)
+    {
+        SyntaxToken? op = TreeReader.OperatorToken(expression);
+        SyntaxNode[] operands = [.. TreeReader.Expressions(expression)];
+        if (op is null || operands.Length != 2)
+        {
+            foreach (SyntaxNode operand in operands)
+            {
+                CheckValue(operand);
+            }
+
+            return AgniType.Error;
+        }
+
+        SyntaxNode left = operands[0];
+        SyntaxNode right = operands[1];
+        if (op.Kind == TokenKind.DotDot)
+        {
+            ReportNotYetSupported(expression.Span, "A range 'a..b' anywhere but in 'for x in a..b' is");
+            return AgniType.Error;
+        }
+
+        AgniType leftType = CheckValue(left);
+        AgniType rightType = CheckValue(right);
+        switch (op.Kind)
+        {
+            case TokenKind.AndKeyword:
+            case TokenKind.OrKeyword:
+                RequireBool(op, left, leftType);
+                RequireBool(op, right, rightType);
+                return AgniType.Bool;
+            case TokenKind.EqualEqual:
+            case TokenKind.BangEqual:
+                CheckEquality(op, left, leftType, right, rightType);
+                return AgniType.Bool;
+            case TokenKind.Less:
+            case TokenKind.LessEqual:
+            case TokenKind.Greater:
+            case TokenKind.GreaterEqual:
+                CheckOrdering(op, left, leftType, right, rightType);
+                return AgniType.Bool;
+            case TokenKind.Ampersand:
+            case TokenKind.Bar:
+            case TokenKind.Caret:
+            case TokenKind.LessLess:
+            case TokenKind.GreaterGreater:
+                return CheckBits(op, leftType, rightType);
+            default:
+                return CheckArithmetic(op, left, leftType, right, rightType);
+        }
+    }
+
+    private void RequireBool(SyntaxToken op, SyntaxNode operand, AgniType type)
+    {
+        if (!type.IsError && type != AgniType.Bool)
+        {
+            Report(
+                DiagnosticCodes.OperatorNotForType,
+                operand.Span,
+                $"'{TextOf(op)}' joins two Bool values (true or false); this is {type}.");
+        }
+    }
+
+    private void CheckEquality(SyntaxToken op, SyntaxNode left, AgniType leftType, SyntaxNode right, AgniType rightType)
+    {
+        if (leftType.IsError || rightType.IsError)
+        {
+            return;
+        }
+
+        if (IsIntFloatPair(leftType, rightType))
+        {
+            ReportMixedOperands(op, left, leftType, right);
+            return;
+        }
+
+        if (leftType != rightType)
+        {
+            Report(
+                DiagnosticCodes.TypeMismatch,
+                op.Span,
+                $"'{TextOf(op)}' compares two values of the same type; here the left is {leftType} and the right is {rightType}.");
+            return;
+        }
+
+        if (leftType == AgniType.Nothing)
+        {
+            Report(DiagnosticCodes.OperatorNotForType, op.Span, $"'{TextOf(op)}' cannot compare Nothing values.");
+        }
+    }
+
+    private void CheckOrdering(SyntaxToken op, SyntaxNode left, AgniType leftType, SyntaxNode right, AgniType rightType)
+    {
+        if (leftType.IsError || rightType.IsError)
+        {
+            return;
+        }
+
+        if (IsIntFloatPair(leftType, rightType))
+        {
+            ReportMixedOperands(op, left, leftType, right);
+            return;
+        }
+
+        if (leftType == rightType && leftType.Kind is TypeKind.IntType or TypeKind.FloatType or TypeKind.Byte)
+        {
+            return;
+        }
+
+        if (leftType == rightType && leftType == AgniType.Text)
+        {
+            ReportNotYetSupported(op.Span, "Putting texts in order with '<', '<=', '>' or '>=' is");
+            return;
+        }
+
+        Report(
+            DiagnosticCodes.OperatorNotForType,
+            op.Span,
+            $"'{TextOf(op)}' compares two numbers of the same type; here the left is {leftType} and the right is {rightType}.");
+    }
+
+    private AgniType CheckBits(SyntaxToken op, AgniType leftType, AgniType rightType)
+    {
+        if (leftType.IsError || rightType.IsError)
+        {
+            return AgniType.Error;
+        }
+
+        if (leftType == AgniType.IntType && rightType == AgniType.IntType)
+        {
+            return AgniType.IntType;
+        }
+
+        if (leftType == AgniType.Byte || rightType == AgniType.Byte)
+        {
+            ReportNotYetSupported(op.Span, "Bit operators on Byte values are");
+            return AgniType.Error;
+        }
+
+        string hint = leftType == AgniType.Bool && rightType == AgniType.Bool
+            ? " For true and false, use 'and', 'or' and 'not'."
+            : string.Empty;
+        Report(
+            DiagnosticCodes.OperatorNotForType,
+            op.Span,
+            $"'{TextOf(op)}' works on two Ints; here the left is {leftType} and the right is {rightType}.{hint}");
+        return AgniType.Error;
+    }
+
+    private AgniType CheckArithmetic(SyntaxToken op, SyntaxNode left, AgniType leftType, SyntaxNode right, AgniType rightType)
+    {
+        if (leftType.IsError || rightType.IsError)
+        {
+            return AgniType.Error;
+        }
+
+        string symbol = ArithmeticSymbol(op.Kind);
+        if (leftType == rightType && leftType.IsNumber)
+        {
+            return leftType;
+        }
+
+        if (IsIntFloatPair(leftType, rightType))
+        {
+            ReportMixedOperands(op, left, leftType, right);
+            return AgniType.Error;
+        }
+
+        if (leftType == AgniType.Byte || rightType == AgniType.Byte)
+        {
+            ReportNotYetSupported(op.Span, "Arithmetic on Byte values is");
+            return AgniType.Error;
+        }
+
+        string hint = symbol == "+" && (leftType == AgniType.Text || rightType == AgniType.Text)
+            ? " Text is not joined with '+'; insert the values into one text instead, as in \"{first}{second}\"."
+            : string.Empty;
+        Report(
+            DiagnosticCodes.OperatorNotForType,
+            op.Span,
+            $"'{symbol}' works on two Ints or two Floats; here the left is {leftType} and the right is {rightType}.{hint}");
+        return AgniType.Error;
+    }
+
+    private static string ArithmeticSymbol(TokenKind kind) => kind switch
+    {
+        TokenKind.Plus or TokenKind.PlusEqual => "+",
+        TokenKind.Minus or TokenKind.MinusEqual => "-",
+        TokenKind.Star or TokenKind.StarEqual => "*",
+        TokenKind.Slash or TokenKind.SlashEqual => "/",
+        _ => "%",
+    };
+
+    private static bool IsIntFloatPair(AgniType a, AgniType b) =>
+        (a == AgniType.IntType && b == AgniType.FloatType) || (a == AgniType.FloatType && b == AgniType.IntType);
+
+    private void ReportMixedOperands(SyntaxToken op, SyntaxNode left, AgniType leftType, SyntaxNode right)
+    {
+        SyntaxNode intSide = leftType == AgniType.IntType ? left : right;
+        SyntaxNode floatSide = leftType == AgniType.IntType ? right : left;
+        Report(
+            DiagnosticCodes.IntAndFloatMixed,
+            op.Span,
+            $"'{TextOf(op)}' has an Int on one side and a Float on the other. Agni never converts between them by itself; write the conversion out.",
+            [Related(intSide.Span, "this is the Int"), Related(floatSide.Span, "this is the Float")],
+            [ConversionFix(intSide, "to_float"), ConversionFix(floatSide, "round")]);
+    }
+
+    private SuggestedFix ConversionFix(SyntaxNode value, string method)
+    {
+        string text = TextOf(value);
+        string title = method == "to_float"
+            ? $"Turn the Int into a Float: {Converted(value, text, method)}"
+            : $"Round the Float to the nearest Int: {Converted(value, text, method)}";
+        TextEdit[] edits = TreeReader.IsSimpleOperand(value)
+            ? [new TextEdit(Location(new TextSpan(value.Span.End, 0)), $".{method}()")]
+            : [new TextEdit(Location(new TextSpan(value.Span.Start, 0)), "("), new TextEdit(Location(new TextSpan(value.Span.End, 0)), $").{method}()")];
+        return new SuggestedFix(title, edits, isMachineSafe: false);
+    }
+
+    private static string Converted(SyntaxNode value, string text, string method) =>
+        TreeReader.IsSimpleOperand(value) ? $"{text}.{method}()" : $"({text}).{method}()";
+
+    private void ExpectType(AgniType expected, AgniType actual, SyntaxNode value, string context)
+    {
+        if (expected.IsError || actual.IsError || expected == actual)
+        {
+            return;
+        }
+
+        if (IsIntFloatPair(expected, actual))
+        {
+            Report(
+                DiagnosticCodes.IntAndFloatMixed,
+                value.Span,
+                $"{context}, but this is {actual}. Agni never converts between Int and Float by itself; write the conversion out.",
+                fixes: [ConversionFix(value, actual == AgniType.IntType ? "to_float" : "round")]);
+            return;
+        }
+
+        Report(DiagnosticCodes.TypeMismatch, value.Span, $"{context}, but this is {actual}.");
+    }
+
+    private AgniType CheckCall(SyntaxNode call)
+    {
+        SyntaxNode? callee = call.ChildNodes().FirstOrDefault();
+        SyntaxNode? argumentList = call.ChildNode(SyntaxKind.ArgumentList);
+        SyntaxNode[] arguments = argumentList is null ? [] : [.. argumentList.ChildNodes().Where(n => n.Kind == SyntaxKind.Argument)];
+        if (callee is null || TreeReader.IsAlreadyReported(callee))
+        {
+            return AgniType.Error;
+        }
+
+        if (callee.Kind == SyntaxKind.FieldAccessExpression)
+        {
+            return CheckMethodCall(call, callee, arguments);
+        }
+
+        if (callee.Kind != SyntaxKind.NameExpression)
+        {
+            ReportNotYetSupported(callee.Span, "Calling something other than a named function is");
+            return AgniType.Error;
+        }
+
+        SyntaxToken? token = callee.ChildTokens().FirstOrDefault();
+        if (token is null || token.IsMissing)
+        {
+            CheckArgumentsQuietly(arguments);
+            return AgniType.Error;
+        }
+
+        if (token.Kind != TokenKind.Name && _scope.Lookup(TextOf(token)) is null)
+        {
+            ReportNotYetSupported(call.Span, $"Making a value with '{TextOf(token)}(...)' (records, choices, Some, Ok and Err) is");
+            return AgniType.Error;
+        }
+
+        string name = TextOf(token);
+        Symbol? symbol = _scope.Lookup(name);
+        if (symbol is null)
+        {
+            ReportUnknownName(token, wantFunction: true);
+            CheckArgumentsQuietly(arguments);
+            return AgniType.Error;
+        }
+
+        _symbols[callee] = symbol;
+        if (symbol is not FunctionSymbol function)
+        {
+            Report(
+                DiagnosticCodes.NotAFunction,
+                token.Span,
+                $"'{name}' is a {Describe(symbol)} of type {symbol.Type}, not a function, so it cannot be called.",
+                symbol.Declaration is null ? null : [Related(symbol.NameSpan, "declared here")]);
+            CheckArgumentsQuietly(arguments);
+            return AgniType.Error;
+        }
+
+        _symbols[call] = function;
+        CheckArguments(call, function, arguments, argumentList);
+        return function.ReturnType;
+    }
+
+    private static string Describe(Symbol symbol) => symbol.Kind switch
+    {
+        SymbolKind.Parameter => "parameter",
+        SymbolKind.VarVariable => "variable",
+        SymbolKind.LoopValue => "loop value",
+        _ => "value",
+    };
+
+    private void CheckArgumentsQuietly(IEnumerable<SyntaxNode> arguments)
+    {
+        foreach (SyntaxNode argument in arguments)
+        {
+            if (TreeReader.FirstExpression(argument) is { } value)
+            {
+                CheckValue(value);
+            }
+        }
+    }
+
+    private void CheckArguments(SyntaxNode call, FunctionSymbol function, SyntaxNode[] arguments, SyntaxNode? argumentList)
+    {
+        if (arguments.Length != function.Parameters.Count)
+        {
+            int count = function.Parameters.Count;
+            string wants = count switch
+            {
+                0 => "no arguments",
+                1 => "1 argument",
+                _ => $"{count} arguments",
+            };
+            Report(
+                DiagnosticCodes.WrongArgumentCount,
+                (argumentList ?? call).Span,
+                $"'{function.Name}' takes {wants} ({string.Join(", ", function.Parameters.Select(p => $"{p.Name}: {p.Type}"))}), but this call gives {arguments.Length}.",
+                function.IsBuiltIn ? null : [Related(function.NameSpan, "the function is declared here")]);
+        }
+
+        for (int i = 0; i < arguments.Length; i++)
+        {
+            SyntaxNode argument = arguments[i];
+            SyntaxNode? value = TreeReader.FirstExpression(argument);
+            AgniType type = value is null ? AgniType.Error : CheckValue(value);
+            if (i >= function.Parameters.Count || value is null)
+            {
+                continue;
+            }
+
+            ParameterSymbol parameter = function.Parameters[i];
+            CheckArgumentLabel(argument, parameter, function);
+            ExpectType(parameter.Type, type, value, $"Parameter '{parameter.Name}' of '{function.Name}' is {parameter.Type}");
+        }
+    }
+
+    private void CheckArgumentLabel(SyntaxNode argument, ParameterSymbol parameter, FunctionSymbol function)
+    {
+        SyntaxToken? label = argument.ChildTokens().FirstOrDefault(t => t.Kind is TokenKind.Name or TokenKind.TypeName);
+        if (label is null || label.IsMissing || argument.ChildToken(TokenKind.Colon) is null)
+        {
+            return;
+        }
+
+        if (string.Equals(TextOf(label), parameter.Name, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        Report(
+            DiagnosticCodes.ArgumentNameMismatch,
+            label.Span,
+            $"This argument is labelled '{TextOf(label)}', but the parameter of '{function.Name}' in this position is '{parameter.Name}'.",
+            fixes: [new SuggestedFix($"Use the label '{parameter.Name}'", [new TextEdit(Location(label.Span), parameter.Name)], isMachineSafe: true)]);
+    }
+
+    private AgniType CheckMethodCall(SyntaxNode call, SyntaxNode callee, SyntaxNode[] arguments)
+    {
+        SyntaxNode? receiver = TreeReader.FirstExpression(callee);
+        SyntaxToken? nameToken = callee.ChildTokens().LastOrDefault(t => t.Kind is TokenKind.Name or TokenKind.TypeName);
+        if (receiver is null || nameToken is null || nameToken.IsMissing)
+        {
+            return AgniType.Error;
+        }
+
+        string name = TextOf(nameToken);
+        if (!BuiltIns.IsMethodName(name))
+        {
+            ReportNotYetSupported(callee.Span, $"Calling '.{name}()' on a value is");
+            return AgniType.Error;
+        }
+
+        AgniType receiverType = CheckValue(receiver);
+        if (receiverType.IsError)
+        {
+            CheckArgumentsQuietly(arguments);
+            return AgniType.Error;
+        }
+
+        FunctionSymbol? method = BuiltIns.FindMethod(name, receiverType);
+        if (method is null)
+        {
+            FunctionSymbol any = BuiltIns.Methods.First(m => string.Equals(m.Name, name, StringComparison.Ordinal));
+            Report(
+                DiagnosticCodes.TypeMismatch,
+                nameToken.Span,
+                $"'.{name}()' works on {any.Parameters[0].Type}; this value is {receiverType}.");
+            CheckArgumentsQuietly(arguments);
+            return AgniType.Error;
+        }
+
+        _symbols[callee] = method;
+        _symbols[call] = method;
+        if (arguments.Length != 0)
+        {
+            Report(
+                DiagnosticCodes.WrongArgumentCount,
+                call.ChildNode(SyntaxKind.ArgumentList)?.Span ?? call.Span,
+                $"'.{name}()' takes no arguments, but this call gives {arguments.Length}.");
+            CheckArgumentsQuietly(arguments);
+        }
+
+        return method.ReturnType;
+    }
+
+    private AgniType CheckIfValue(SyntaxNode ifExpression)
+    {
+        foreach (SyntaxNode condition in Conditions(ifExpression))
+        {
+            CheckCondition(condition, "if");
+        }
+
+        var branches = new List<(AgniType Type, SyntaxNode? Value)>();
+        foreach (SyntaxNode block in BranchBlocks(ifExpression))
+        {
+            if (block.Kind != SyntaxKind.Block)
+            {
+                branches.Add((AgniType.Error, null));
+                continue;
+            }
+
+            (AgniType? type, SyntaxNode? value) = CheckValueBlock(block);
+            if (type is not null)
+            {
+                branches.Add((type, value));
+            }
+        }
+
+        if (ifExpression.ChildNode(SyntaxKind.ElseClause) is null)
+        {
+            SyntaxToken keyword = ifExpression.FirstToken;
+            Report(
+                DiagnosticCodes.IfWithoutElseHasNoValue,
+                keyword.Span,
+                "This 'if' is used as a value but has no 'else', so there is no value when the condition is false. Add an 'else' block.");
+            return AgniType.Error;
+        }
+
+        if (branches.Count == 0)
+        {
+            return AgniType.Error;
+        }
+
+        AgniType result = branches.FirstOrDefault(b => !b.Type.IsError).Type ?? AgniType.Error;
+        if (result.IsError)
+        {
+            return AgniType.Error;
+        }
+
+        foreach ((AgniType type, SyntaxNode? value) in branches)
+        {
+            if (type.IsError || type == result)
+            {
+                continue;
+            }
+
+            SyntaxNode at = value ?? ifExpression;
+            ExpectType(result, type, at, $"The first branch of this 'if' gives {result}, so every branch must");
+            return AgniType.Error;
+        }
+
+        return result;
+    }
+
+    private (AgniType? Type, SyntaxNode? Value) CheckValueBlock(SyntaxNode block)
+    {
+        Scope outer = _scope;
+        _scope = new Scope(ScopeKind.Block, outer);
+        SyntaxNode[] statements = [.. TreeReader.Statements(block)];
+        for (int i = 0; i < statements.Length - 1; i++)
+        {
+            CheckStatement(statements[i]);
+        }
+
+        (AgniType? Type, SyntaxNode? Value) result = (AgniType.Nothing, null);
+        if (statements.Length > 0)
+        {
+            SyntaxNode last = statements[^1];
+            if (last.Kind == SyntaxKind.ExpressionStatement && TreeReader.FirstExpression(last) is { } value)
+            {
+                result = TreeReader.IsAlreadyReported(value) ? (AgniType.Error, value) : (CheckValue(value), value);
+            }
+            else
+            {
+                CheckStatement(last);
+                if (last.Kind is SyntaxKind.ReturnStatement or SyntaxKind.BreakStatement or SyntaxKind.ContinueStatement
+                    or SyntaxKind.NotYetSupported or SyntaxKind.SkippedTokens)
+                {
+                    result = (null, null);
+                }
+            }
+        }
+
+        _scope = outer;
+        return result;
+    }
+}

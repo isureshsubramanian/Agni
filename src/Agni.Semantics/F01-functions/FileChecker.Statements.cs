@@ -1,0 +1,545 @@
+using Agni.Diagnostics;
+using Agni.Syntax;
+
+namespace Agni.Semantics;
+
+internal sealed partial class FileChecker
+{
+    private SyntaxNode? _finalStatementOfValueFunction;
+
+    private void CheckBody(SyntaxNode body, BodyContext context, IReadOnlyList<ParameterSymbol> parameters)
+    {
+        _body = context;
+        _scope = new Scope(ScopeKind.Function, _fileScope);
+        foreach (ParameterSymbol parameter in parameters)
+        {
+            DeclareLocal(parameter);
+        }
+
+        bool needsReturn = !context.IsTest && context.ReturnType.Kind is not (TypeKind.Nothing or TypeKind.Error);
+        _finalStatementOfValueFunction = null;
+        if (needsReturn && body.Kind == SyntaxKind.Block && TreeReader.LastStatement(body) is { Kind: SyntaxKind.ExpressionStatement } last
+            && TreeReader.FirstExpression(last) is { Kind: not SyntaxKind.IfExpression })
+        {
+            _finalStatementOfValueFunction = last;
+        }
+
+        if (body.Kind == SyntaxKind.Block)
+        {
+            CheckStatements(body);
+        }
+
+        if (needsReturn && !EndsWithReturn(body))
+        {
+            ReportMissingReturn(body, context);
+        }
+
+        _scope = _fileScope;
+        _body = null;
+        _finalStatementOfValueFunction = null;
+    }
+
+    private void ReportMissingReturn(SyntaxNode body, BodyContext context)
+    {
+        TextSpan at = context.NameToken is { IsMissing: false } name ? name.Span : context.Declaration.FirstToken.Span;
+        var related = new List<RelatedLocation>();
+        if (body.LastToken is { IsMissing: false, Kind: TokenKind.CloseBrace } close)
+        {
+            related.Add(Related(close.Span, "the function can reach its end here without 'return'"));
+        }
+
+        var fixes = new List<SuggestedFix>();
+        if (_finalStatementOfValueFunction is { } last && TreeReader.FirstExpression(last) is { } value
+            && TypeOfRecorded(value) == context.ReturnType)
+        {
+            fixes.Add(new SuggestedFix(
+                "Add 'return' in front of the last line",
+                [new TextEdit(Location(new TextSpan(last.Span.Start, 0)), "return ")],
+                isMachineSafe: true));
+        }
+
+        Report(
+            DiagnosticCodes.MissingReturn,
+            at,
+            $"Function '{context.Name}' says it gives back {context.ReturnType}, but it can reach its end without 'return'.",
+            related,
+            fixes);
+    }
+
+    private AgniType TypeOfRecorded(SyntaxNode expression) =>
+        _types.TryGetValue(expression, out AgniType? type) ? type : AgniType.Error;
+
+    private static bool EndsWithReturn(SyntaxNode? block)
+    {
+        if (block is null || block.Kind != SyntaxKind.Block)
+        {
+            return true;
+        }
+
+        SyntaxNode? last = TreeReader.LastStatement(block);
+        if (last is null)
+        {
+            return false;
+        }
+
+        switch (last.Kind)
+        {
+            case SyntaxKind.ReturnStatement:
+            case SyntaxKind.NotYetSupported:
+            case SyntaxKind.SkippedTokens:
+                return true;
+            case SyntaxKind.ExpressionStatement:
+                SyntaxNode? expression = TreeReader.FirstExpression(last);
+                if (expression is null || TreeReader.IsAlreadyReported(expression))
+                {
+                    return true;
+                }
+
+                return expression.Kind == SyntaxKind.IfExpression && IfAlwaysReturns(expression);
+            default:
+                return false;
+        }
+    }
+
+    private static bool IfAlwaysReturns(SyntaxNode ifExpression)
+    {
+        if (ifExpression.ChildNode(SyntaxKind.ElseClause) is null)
+        {
+            return false;
+        }
+
+        foreach (SyntaxNode block in BranchBlocks(ifExpression))
+        {
+            if (!EndsWithReturn(block))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static IEnumerable<SyntaxNode> BranchBlocks(SyntaxNode ifExpression)
+    {
+        if (ifExpression.ChildNode(SyntaxKind.Block) is { } thenBlock)
+        {
+            yield return thenBlock;
+        }
+
+        foreach (SyntaxNode clause in ifExpression.ChildNodes().Where(n => n.Kind is SyntaxKind.ElseIfClause or SyntaxKind.ElseClause))
+        {
+            if (TreeReader.Block(clause) is { } block)
+            {
+                yield return block;
+            }
+        }
+    }
+
+    private void DeclareLocal(Symbol symbol)
+    {
+        if (symbol.Name.Length == 0)
+        {
+            return;
+        }
+
+        if (_scope.LookupInsideFunction(symbol.Name) is { } earlier)
+        {
+            Report(
+                DiagnosticCodes.NameAlreadyUsed,
+                symbol.NameSpan,
+                $"'{symbol.Name}' is already used in this function; inside one function a name can mean only one thing. Choose a different name.",
+                earlier.NameSpan.IsEmpty && earlier.Declaration is null ? null : [Related(earlier.NameSpan, "it is first declared here")]);
+        }
+        else if (_fileScope.Lookup(symbol.Name) is FunctionSymbol function)
+        {
+            Report(
+                DiagnosticCodes.NameAlreadyUsed,
+                symbol.NameSpan,
+                function.IsBuiltIn
+                    ? $"'{symbol.Name}' is the name of a built-in function; choose a different name."
+                    : $"'{symbol.Name}' is already the name of a function in this file; choose a different name.",
+                function.IsBuiltIn ? null : [Related(function.NameSpan, "the function is declared here")]);
+        }
+
+        _scope.TryDeclare(symbol);
+    }
+
+    private void CheckStatements(SyntaxNode block)
+    {
+        Scope outer = _scope;
+        _scope = new Scope(ScopeKind.Block, outer);
+        foreach (SyntaxNode statement in TreeReader.Statements(block))
+        {
+            CheckStatement(statement);
+        }
+
+        _scope = outer;
+    }
+
+    private void CheckStatement(SyntaxNode statement)
+    {
+        switch (statement.Kind)
+        {
+            case SyntaxKind.LetStatement:
+                CheckBinding(statement, SymbolKind.LetValue);
+                break;
+            case SyntaxKind.VarStatement:
+                CheckBinding(statement, SymbolKind.VarVariable);
+                break;
+            case SyntaxKind.AssignmentStatement:
+                CheckAssignment(statement);
+                break;
+            case SyntaxKind.ReturnStatement:
+                CheckReturn(statement);
+                break;
+            case SyntaxKind.BreakStatement:
+            case SyntaxKind.ContinueStatement:
+                if (_body is { LoopDepth: 0 })
+                {
+                    Report(
+                        DiagnosticCodes.OutsideLoop,
+                        statement.Span,
+                        $"'{TextOf(statement.FirstToken)}' can only be used inside a 'while' or 'for' loop.");
+                }
+
+                break;
+            case SyntaxKind.AssertStatement:
+                CheckCondition(TreeReader.FirstExpression(statement), "assert");
+                break;
+            case SyntaxKind.WhileStatement:
+                CheckCondition(TreeReader.FirstExpression(statement), "while");
+                CheckLoopBody(TreeReader.Block(statement), null);
+                break;
+            case SyntaxKind.ForStatement:
+                CheckFor(statement);
+                break;
+            case SyntaxKind.MutCallStatement:
+                ReportNotYetSupported(statement.Span, "Calls that change a value, marked with 'mut', are");
+                break;
+            case SyntaxKind.ExpressionStatement:
+                CheckExpressionStatement(statement);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void CheckExpressionStatement(SyntaxNode statement)
+    {
+        SyntaxNode? expression = TreeReader.FirstExpression(statement);
+        if (expression is null || TreeReader.IsAlreadyReported(expression))
+        {
+            return;
+        }
+
+        if (expression.Kind == SyntaxKind.IfExpression)
+        {
+            CheckIfStatement(expression);
+            return;
+        }
+
+        AgniType type = CheckExpression(expression);
+        if (type.Kind is TypeKind.Nothing or TypeKind.Error || statement == _finalStatementOfValueFunction)
+        {
+            return;
+        }
+
+        SyntaxNode inner = TreeReader.Unwrap(expression);
+        string message = inner.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(inner, out Symbol? called)
+            ? $"The result of '{called.Name}' ({type}) is not used. Store it with 'let', pass it on, or call a function that gives back Nothing."
+            : $"This line computes a value ({type}) and then throws it away.";
+        Report(DiagnosticCodes.UnusedResult, expression.Span, message);
+    }
+
+    private void CheckBinding(SyntaxNode statement, SymbolKind kind)
+    {
+        if (statement.ChildNode(SyntaxKind.LetNameList) is { } names)
+        {
+            ReportNotYetSupported(names.Span, "Taking a value apart with 'let (a, b) = ...' is");
+            return;
+        }
+
+        SyntaxToken? nameToken = TreeReader.NameToken(statement);
+        AgniType? declared = statement.ChildNode(SyntaxKind.TypeAnnotation)?.ChildNode(SyntaxKind.TypeReference) is { } typeReference
+            ? ResolveType(typeReference)
+            : null;
+        SyntaxNode? value = TreeReader.FirstExpression(statement);
+        AgniType valueType = value is null ? AgniType.Error : CheckValue(value);
+        if (declared is not null && value is not null)
+        {
+            ExpectType(declared, valueType, value, $"'{(nameToken is null ? "this value" : TextOf(nameToken))}' is declared as {declared}");
+        }
+
+        if (nameToken is null || nameToken.IsMissing)
+        {
+            return;
+        }
+
+        CheckNameStyle(nameToken, kind == SymbolKind.LetValue ? "a 'let' value" : "a 'var' variable");
+
+        var symbol = new LocalSymbol(TextOf(nameToken), kind, declared ?? valueType, statement, nameToken.Span);
+        _symbols[statement] = symbol;
+        DeclareLocal(symbol);
+    }
+
+    private void CheckAssignment(SyntaxNode statement)
+    {
+        SyntaxNode? target = statement.ChildNodes().FirstOrDefault();
+        SyntaxToken? op = statement.ChildTokens().FirstOrDefault(t => t.Kind is TokenKind.Equal or TokenKind.PlusEqual
+            or TokenKind.MinusEqual or TokenKind.StarEqual or TokenKind.SlashEqual or TokenKind.PercentEqual);
+        SyntaxNode? value = statement.ChildNodes().Skip(1).FirstOrDefault(n => TreeReader.IsExpression(n.Kind));
+        if (target is null || op is null)
+        {
+            return;
+        }
+
+        SyntaxNode place = TreeReader.Unwrap(target);
+        if (place.Kind is SyntaxKind.FieldAccessExpression or SyntaxKind.IndexExpression)
+        {
+            ReportNotYetSupported(place.Span, "Changing a field or an element is");
+            return;
+        }
+
+        if (place.Kind != SyntaxKind.NameExpression)
+        {
+            if (value is not null)
+            {
+                CheckValue(value);
+            }
+
+            return;
+        }
+
+        AgniType valueType = value is null ? AgniType.Error : CheckValue(value);
+        Symbol? symbol = place.ChildTokens().FirstOrDefault() is { IsMissing: false, Kind: TokenKind.Name } nameToken
+            ? _scope.Lookup(TextOf(nameToken))
+            : null;
+        if (symbol is null)
+        {
+            CheckExpression(place);
+            return;
+        }
+
+        _symbols[place] = symbol;
+        AgniType targetType = Record(place, symbol is FunctionSymbol ? AgniType.Error : symbol.Type);
+        if (!symbol.IsAssignable)
+        {
+            ReportCannotChange(place, symbol);
+            return;
+        }
+
+        if (value is null)
+        {
+            return;
+        }
+
+        if (op.Kind == TokenKind.Equal)
+        {
+            ExpectType(targetType, valueType, value, $"'{symbol.Name}' holds {targetType}");
+            return;
+        }
+
+        AgniType result = CheckArithmetic(op, place, targetType, value, valueType);
+        if (!result.IsError && result != targetType)
+        {
+            ExpectType(targetType, result, value, $"'{symbol.Name}' holds {targetType}");
+        }
+    }
+
+    private void ReportCannotChange(SyntaxNode place, Symbol symbol)
+    {
+        string what = symbol.Kind switch
+        {
+            SymbolKind.LetValue => $"'{symbol.Name}' is declared with 'let', so it cannot be changed. Declare it with 'var' if it must change.",
+            SymbolKind.Parameter => $"'{symbol.Name}' is a parameter, and parameters cannot be given a new value. Copy it into a 'var' first.",
+            SymbolKind.LoopValue => $"'{symbol.Name}' is the value of a 'for' loop and cannot be changed. Use a 'var' declared before the loop.",
+            _ => $"'{symbol.Name}' is a function, not a variable, so it cannot be given a new value.",
+        };
+        var fixes = new List<SuggestedFix>();
+        var related = new List<RelatedLocation>();
+        if (symbol.Declaration is not null && symbol.Kind != SymbolKind.Function)
+        {
+            related.Add(Related(symbol.NameSpan, "declared here"));
+        }
+
+        if (symbol is { Kind: SymbolKind.LetValue, Declaration: { } letStatement }
+            && TreeReader.FirstTokenOf(letStatement, TokenKind.LetKeyword) is { IsMissing: false } letKeyword)
+        {
+            fixes.Add(new SuggestedFix(
+                $"Declare '{symbol.Name}' with 'var'",
+                [new TextEdit(Location(letKeyword.Span), "var")],
+                isMachineSafe: true));
+        }
+
+        Report(DiagnosticCodes.CannotChange, place.Span, what, related, fixes);
+    }
+
+    private void CheckReturn(SyntaxNode statement)
+    {
+        if (_body is null)
+        {
+            return;
+        }
+
+        SyntaxNode? value = TreeReader.FirstExpression(statement);
+        AgniType expected = _body.ReturnType;
+        if (value is null)
+        {
+            if (expected.Kind is not (TypeKind.Nothing or TypeKind.Error))
+            {
+                Report(
+                    DiagnosticCodes.TypeMismatch,
+                    statement.Span,
+                    $"Function '{_body.Name}' gives back {expected}, so 'return' needs a value of type {expected}.");
+            }
+
+            return;
+        }
+
+        AgniType actual = CheckValue(value);
+        if (expected.Kind == TypeKind.Nothing)
+        {
+            if (actual.Kind is not (TypeKind.Nothing or TypeKind.Error))
+            {
+                string owner = _body.IsTest ? "A test" : $"Function '{_body.Name}'";
+                Report(
+                    DiagnosticCodes.TypeMismatch,
+                    value.Span,
+                    $"{owner} gives nothing back (it has no '-> Type'), but this 'return' gives a {actual}.");
+            }
+
+            return;
+        }
+
+        ExpectType(expected, actual, value, $"Function '{_body.Name}' gives back {expected}");
+    }
+
+    private void CheckCondition(SyntaxNode? condition, string keyword)
+    {
+        if (condition is null)
+        {
+            return;
+        }
+
+        AgniType type = CheckValue(condition);
+        if (!type.IsError && type != AgniType.Bool)
+        {
+            Report(
+                DiagnosticCodes.TypeMismatch,
+                condition.Span,
+                $"The condition of '{keyword}' must be a Bool (true or false); this is {type}.");
+        }
+    }
+
+    private void CheckFor(SyntaxNode statement)
+    {
+        SyntaxToken? nameToken = TreeReader.NameToken(statement);
+        SyntaxNode? source = TreeReader.FirstExpression(statement);
+        AgniType itemType = AgniType.Error;
+        if (source is not null)
+        {
+            SyntaxNode range = TreeReader.Unwrap(source);
+            if (range.Kind == SyntaxKind.BinaryExpression && TreeReader.OperatorToken(range) is { Kind: TokenKind.DotDot })
+            {
+                foreach (SyntaxNode end in TreeReader.Expressions(range))
+                {
+                    AgniType endType = CheckValue(end);
+                    ExpectType(AgniType.IntType, endType, end, "The ends of a range are Int");
+                }
+
+                _types[range] = AgniType.Error;
+                itemType = AgniType.IntType;
+            }
+            else
+            {
+                AgniType sourceType = CheckValue(source);
+                if (!sourceType.IsError)
+                {
+                    ReportNotYetSupported(source.Span, "'for' over anything but a range 'a..b' (such as a list) is");
+                }
+            }
+        }
+
+        if (nameToken is { IsMissing: false })
+        {
+            CheckNameStyle(nameToken, "a loop value");
+        }
+
+        LocalSymbol? loopValue = nameToken is { IsMissing: false }
+            ? new LocalSymbol(TextOf(nameToken), SymbolKind.LoopValue, itemType, statement, nameToken.Span)
+            : null;
+        if (loopValue is not null)
+        {
+            _symbols[statement] = loopValue;
+        }
+
+        CheckLoopBody(TreeReader.Block(statement), loopValue);
+    }
+
+    private void CheckLoopBody(SyntaxNode? body, LocalSymbol? loopValue)
+    {
+        if (body is null || body.Kind != SyntaxKind.Block || _body is null)
+        {
+            return;
+        }
+
+        Scope outer = _scope;
+        _scope = new Scope(ScopeKind.Block, outer);
+        if (loopValue is not null)
+        {
+            DeclareLocal(loopValue);
+        }
+
+        _body.LoopDepth++;
+        CheckStatements(body);
+        _body.LoopDepth--;
+        _scope = outer;
+    }
+
+    private void CheckIfStatement(SyntaxNode ifExpression)
+    {
+        foreach (SyntaxNode condition in Conditions(ifExpression))
+        {
+            CheckCondition(condition, "if");
+        }
+
+        foreach (SyntaxNode block in BranchBlocks(ifExpression))
+        {
+            if (block.Kind == SyntaxKind.Block)
+            {
+                CheckStatements(block);
+            }
+        }
+
+        _types[ifExpression] = AgniType.Nothing;
+    }
+
+    private static IEnumerable<SyntaxNode> Conditions(SyntaxNode ifExpression)
+    {
+        if (TreeReader.FirstExpression(ifExpression) is { } first)
+        {
+            yield return first;
+        }
+
+        foreach (SyntaxNode clause in ifExpression.ChildNodes().Where(n => n.Kind == SyntaxKind.ElseIfClause))
+        {
+            if (TreeReader.FirstExpression(clause) is { } condition)
+            {
+                yield return condition;
+            }
+        }
+    }
+
+    private void CheckNameStyle(SyntaxToken nameToken, string what)
+    {
+        if (nameToken.IsMissing || nameToken.Kind != TokenKind.TypeName)
+        {
+            return;
+        }
+
+        Report(
+            DiagnosticCodes.NameStyle,
+            nameToken.Span,
+            $"'{TextOf(nameToken)}' is {what} but starts with a capital letter. Capitalised names are kept for types; functions and values are written lower_case_with_underscores.");
+    }
+}

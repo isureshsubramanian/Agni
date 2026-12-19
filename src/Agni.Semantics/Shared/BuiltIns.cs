@@ -1,0 +1,48 @@
+using Agni.Diagnostics;
+
+namespace Agni.Semantics;
+
+public static class BuiltIns
+{
+    public static FunctionSymbol Print { get; } = new(
+        "print",
+        [new ParameterSymbol("text", AgniType.Text, ParameterMarker.None, null, default)],
+        AgniType.Nothing,
+        isPublic: true,
+        declaration: null,
+        nameSpan: default,
+        isBuiltIn: true);
+
+    public static FunctionSymbol ToFloat { get; } = Method("to_float", AgniType.IntType, AgniType.FloatType);
+
+    public static FunctionSymbol Round { get; } = Method("round", AgniType.FloatType, AgniType.IntType);
+
+    public static IReadOnlyList<FunctionSymbol> Functions { get; } = [Print];
+
+    public static IReadOnlyList<FunctionSymbol> Methods { get; } = [ToFloat, Round];
+
+    public static FunctionSymbol? FindMethod(string name, AgniType receiver)
+    {
+        ArgumentNullException.ThrowIfNull(receiver);
+        foreach (FunctionSymbol method in Methods)
+        {
+            if (string.Equals(method.Name, name, StringComparison.Ordinal) && method.Parameters[0].Type == receiver)
+            {
+                return method;
+            }
+        }
+
+        return null;
+    }
+
+    public static bool IsMethodName(string name) => Methods.Any(m => string.Equals(m.Name, name, StringComparison.Ordinal));
+
+    private static FunctionSymbol Method(string name, AgniType receiver, AgniType result) => new(
+        name,
+        [new ParameterSymbol("receiver", receiver, ParameterMarker.None, null, default(TextSpan))],
+        result,
+        isPublic: true,
+        declaration: null,
+        nameSpan: default,
+        isBuiltIn: true);
+}
