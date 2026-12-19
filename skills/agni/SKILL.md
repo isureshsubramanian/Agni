@@ -784,7 +784,7 @@ fn fast_double(n: Int) -> Int
 
 ### Named properties: `is_sorted` and `same_items`
 
-Two standard properties say common things about lists of whole numbers in one word each. They
+Two standard properties say common things about lists in one word each. They
 are always there (no `use`), work in promises, loop promises and ordinary code, and
 `agni verify` knows what they mean:
 
@@ -827,15 +827,21 @@ fn insertion_sort(values: List<Int>) -> List<Int>
 }
 ```
 
-- Both take `List<Int>` only, and a slice such as `xs[0..i]` works. A list of another item type
-  is a type error (`AGNI2005`). No function of your own may be named `is_sorted` or `same_items`
-  (`AGNI2003`).
+- `is_sorted` takes a list of Int, Byte or Float (or a range type of these), ordered as `<=`
+  orders them; a list of Text, Bool, records, choices or `T?` has no order (`AGNI2005`).
+  `same_items` takes two lists of the same item type with `==` (records field by field); a
+  `List<T>` inside a generic function is refused (`AGNI1108`). A slice such as `xs[0..i]` works.
+  No function of your own may be named `is_sorted` or `same_items` (`AGNI2003`).
+- The prover follows the items of `List<Int>`, `List<Byte>` and lists of their range types: the
+  same sort over `List<Byte>` is Proved. For other item types it knows only that a list has the
+  same items as itself, that a list of at most one item is in order, and that `same_items` gives
+  equal lengths; anything more is `not sure` ("items of a list or set that are not whole numbers").
 - The prover knows: a list given back unchanged, swapped with `mut xs.set`, copied item by item
   with `mut made.push(...)`, or written out as `[a, b]` keeps track of its items; `same_items`
   gives equal lengths; `is_sorted` gives `xs[i] <= xs[j]` for any `i <= j`. Pushing an item no
   smaller than every item keeps a list in order.
-- A function that loses, adds or misorders an item is `Broken` when its inputs are whole numbers
-  (`fails when run with a = 0, b = -1`). Finding a breaking list input is not available yet.
+- A function that loses, adds or misorders an item is `Broken` with real inputs, lists included
+  (`fails when run with values = [""]`), for any item type Agni can build.
 - When the program runs, `same_items` compares counts (time grows with the square of the length).
 
 ## Range types: `type ... where`
@@ -920,8 +926,8 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
 | `n.to_float()` | Int to Float |
 | `x.round()` | Float to the nearest Int, halves away from zero |
 | `b.to_int()` | Byte to Int |
-| `is_sorted(xs)` | true when the `List<Int>` is in order, smallest first (see "Named properties") |
-| `same_items(a, b)` | true when two `List<Int>` hold the same items the same number of times |
+| `is_sorted(xs)` | true when a list of Int, Byte or Float is in order, smallest first (see "Named properties") |
+| `same_items(a, b)` | true when two lists hold the same items (by `==`) the same number of times |
 
 Lists, maps and sets have their own: `xs.length`, `xs[i]`, `xs[a..b]`, `mut xs.push(item)`,
 `xs.contains(item)`, `xs.get(i)`, `mut xs.set(i, item)`, `m.get(key)`, `mut m.set(key, value)`,

@@ -8,10 +8,11 @@ public static class CoreNamedProperties
 {
     public const string Prefix = "$property$";
 
-    public static string FunctionName(string property)
+    public static string FunctionName(string property, CoreType item)
     {
         ArgumentNullException.ThrowIfNull(property);
-        return Prefix + property;
+        ArgumentNullException.ThrowIfNull(item);
+        return Prefix + property + "$" + item.Name;
     }
 
     public static bool IsProperty(string functionName)
@@ -23,41 +24,52 @@ public static class CoreNamedProperties
     public static string? PropertyOf(string functionName)
     {
         ArgumentNullException.ThrowIfNull(functionName);
-        return IsProperty(functionName) ? functionName[Prefix.Length..] : null;
+        if (!IsProperty(functionName))
+        {
+            return null;
+        }
+
+        string rest = functionName[Prefix.Length..];
+        int end = rest.IndexOf('$', StringComparison.Ordinal);
+        return end < 0 ? rest : rest[..end];
     }
 }
 
 public static partial class CoreLowering
 {
-    private static readonly CoreType IntList = CoreType.ListOf(CoreType.IntType);
-
-    private static IEnumerable<CoreFunction> PropertyHelpers(CheckedFile file)
+    private static List<CoreFunction> PropertyHelpers(CheckedFile file)
     {
-        var used = new SortedSet<string>(StringComparer.Ordinal);
+        var used = new SortedDictionary<string, CoreFunction>(StringComparer.Ordinal);
         foreach (SyntaxNode call in file.Tree.Root.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.CallExpression))
         {
-            if (file.SymbolOf(call) is FunctionSymbol function && NamedProperties.IsProperty(function))
+            if (file.SymbolOf(call) is not FunctionSymbol function || !NamedProperties.IsProperty(function)
+                || new CallSyntax(call).Arguments.Take(1).ToArray() is not [var first]
+                || file.TypeOf(first.Value) is not { Kind: TypeKind.List } list)
             {
-                used.Add(function.Name);
+                continue;
+            }
+
+            CoreType item = TypeOf(list.Element!);
+            string name = CoreNamedProperties.FunctionName(function.Name, item);
+            if (!used.ContainsKey(name))
+            {
+                used.Add(name, string.Equals(function.Name, NamedProperties.IsSortedName, StringComparison.Ordinal) ? IsSortedHelper(name, item) : SameItemsHelper(name, item));
             }
         }
 
-        foreach (string name in used)
-        {
-            yield return string.Equals(name, NamedProperties.IsSortedName, StringComparison.Ordinal) ? IsSortedHelper() : SameItemsHelper();
-        }
+        return [.. used.Values];
     }
 
-    private static CoreFunction IsSortedHelper()
+    private static CoreFunction IsSortedHelper(string name, CoreType item)
     {
         TextSpan at = default;
-        var values = new CoreLocal(0, "values", IntList, CoreLocalKind.Parameter, at);
+        var values = new CoreLocal(0, "values", CoreType.ListOf(item), CoreLocalKind.Parameter, at);
         var index = new CoreLocal(1, "index", CoreType.IntType, CoreLocalKind.Var, at);
         var count = new CoreLocal(2, "count", CoreType.IntType, CoreLocalKind.Var, at);
-        CoreExpression previous = Item(values, Minus(new CoreRead(index, at), at), at);
-        CoreExpression current = Item(values, new CoreRead(index, at), at);
+        CoreExpression previous = Item(values, item, Minus(new CoreRead(index, at), at), at);
+        CoreExpression current = Item(values, item, new CoreRead(index, at), at);
         var unordered = new CoreIf(
-            new CorePrimitive(CoreOperation.Greater, [previous, current], CoreType.Bool, at),
+            new CorePrimitive(CoreOperation.Not, [new CorePrimitive(CoreOperation.LessEqual, [previous, current], CoreType.Bool, at)], CoreType.Bool, at),
             [ReturnBool(false, at)],
             [],
             at);
@@ -68,38 +80,45 @@ public static partial class CoreLowering
             Walk(index, count, [unordered], at),
             ReturnBool(true, at),
         ];
-        return new CoreFunction(CoreNamedProperties.FunctionName(NamedProperties.IsSortedName), CoreFunctionKind.Function, false, [values], CoreType.Bool, [values, index, count], body, at, at);
+        return new CoreFunction(name, CoreFunctionKind.Function, false, [values], CoreType.Bool, [values, index, count], body, at, at);
     }
 
-    private static CoreFunction SameItemsHelper()
+    private static CoreFunction SameItemsHelper(string name, CoreType item)
     {
         TextSpan at = default;
-        var first = new CoreLocal(0, "first", IntList, CoreLocalKind.Parameter, at);
-        var second = new CoreLocal(1, "second", IntList, CoreLocalKind.Parameter, at);
+        CoreType listType = CoreType.ListOf(item);
+        var first = new CoreLocal(0, "first", listType, CoreLocalKind.Parameter, at);
+        var second = new CoreLocal(1, "second", listType, CoreLocalKind.Parameter, at);
         var index = new CoreLocal(2, "index", CoreType.IntType, CoreLocalKind.Var, at);
         var count = new CoreLocal(3, "count", CoreType.IntType, CoreLocalKind.Var, at);
         var inner = new CoreLocal(4, "inner", CoreType.IntType, CoreLocalKind.Var, at);
         var inFirst = new CoreLocal(5, "in_first", CoreType.IntType, CoreLocalKind.Var, at);
         var inSecond = new CoreLocal(6, "in_second", CoreType.IntType, CoreLocalKind.Var, at);
-        var wanted = new CoreLocal(7, "wanted", CoreType.IntType, CoreLocalKind.Var, at);
+        var wanted = new CoreLocal(7, "wanted", item, CoreLocalKind.Var, at);
         CoreStatement CountIn(CoreLocal list, CoreLocal tally) => new CoreIf(
-            new CorePrimitive(CoreOperation.Equal, [Item(list, new CoreRead(inner, at), at), new CoreRead(wanted, at)], CoreType.Bool, at),
+            Same(item, Item(list, item, new CoreRead(inner, at), at), new CoreRead(wanted, at), at),
             [new CoreSet(tally, new CorePrimitive(CoreOperation.AddInt, [new CoreRead(tally, at), Int(1, at)], CoreType.IntType, at), at)],
             [],
             at);
-        List<CoreStatement> each =
-        [
-            new CoreSet(wanted, Item(first, new CoreRead(index, at), at), at),
-            new CoreSet(inFirst, Int(0, at), at),
-            new CoreSet(inSecond, Int(0, at), at),
-            new CoreSet(inner, Int(0, at), at),
-            Walk(inner, count, [CountIn(first, inFirst), CountIn(second, inSecond)], at),
-            new CoreIf(
-                new CorePrimitive(CoreOperation.NotEqual, [new CoreRead(inFirst, at), new CoreRead(inSecond, at)], CoreType.Bool, at),
-                [ReturnBool(false, at)],
-                [],
-                at),
-        ];
+        IEnumerable<CoreStatement> Pass(CoreLocal source)
+        {
+            List<CoreStatement> each =
+            [
+                new CoreSet(wanted, Item(source, item, new CoreRead(index, at), at), at),
+                new CoreSet(inFirst, Int(0, at), at),
+                new CoreSet(inSecond, Int(0, at), at),
+                new CoreSet(inner, Int(0, at), at),
+                Walk(inner, count, [CountIn(first, inFirst), CountIn(second, inSecond)], at),
+                new CoreIf(
+                    new CorePrimitive(CoreOperation.NotEqual, [new CoreRead(inFirst, at), new CoreRead(inSecond, at)], CoreType.Bool, at),
+                    [ReturnBool(false, at)],
+                    [],
+                    at),
+            ];
+            yield return new CoreSet(index, Int(0, at), at);
+            yield return Walk(index, count, each, at);
+        }
+
         List<CoreStatement> body =
         [
             new CoreIf(
@@ -111,13 +130,13 @@ public static partial class CoreLowering
                 [ReturnBool(false, at)],
                 [],
                 at),
-            new CoreSet(index, Int(0, at), at),
             new CoreSet(count, new CorePrimitive(CoreOperation.ListLength, [new CoreRead(first, at)], CoreType.IntType, at), at),
-            Walk(index, count, each, at),
+            .. Pass(first),
+            .. Pass(second),
             ReturnBool(true, at),
         ];
         return new CoreFunction(
-            CoreNamedProperties.FunctionName(NamedProperties.SameItemsName),
+            name,
             CoreFunctionKind.Function,
             false,
             [first, second],
@@ -128,8 +147,8 @@ public static partial class CoreLowering
             at);
     }
 
-    private static CorePrimitive Item(CoreLocal list, CoreExpression index, TextSpan at) =>
-        new(CoreOperation.ListGet, [new CoreRead(list, at), index], CoreType.IntType, at);
+    private static CorePrimitive Item(CoreLocal list, CoreType item, CoreExpression index, TextSpan at) =>
+        new(CoreOperation.ListGet, [new CoreRead(list, at), index], item, at);
 
     private static CorePrimitive Minus(CoreExpression value, TextSpan at) =>
         new(CoreOperation.SubtractInt, [value, Int(1, at)], CoreType.IntType, at);

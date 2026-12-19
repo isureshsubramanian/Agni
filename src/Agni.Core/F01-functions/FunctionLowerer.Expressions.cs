@@ -297,7 +297,7 @@ internal sealed partial class FunctionLowerer
 
         if (NamedProperties.IsProperty(function))
         {
-            return new CoreCall(CoreNamedProperties.FunctionName(function.Name), arguments, CoreType.Bool, call.Span);
+            return new CoreCall(CoreNamedProperties.FunctionName(function.Name, arguments[0].Type.Arguments[0]), arguments, CoreType.Bool, call.Span);
         }
 
         if (function.IsBuiltIn)

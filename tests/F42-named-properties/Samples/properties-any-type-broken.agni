@@ -1,0 +1,52 @@
+record Line {
+    name: Text
+    qty: Int
+}
+
+fn lose_name(values: List<Text>) -> List<Text>
+    ensures same_items(result, values)
+{
+    if values.length == 0 {
+        return values
+    }
+    return values[1..values.length]
+}
+
+fn lose_line(values: List<Line>) -> List<Line>
+    ensures same_items(result, values)
+{
+    if values.length == 0 {
+        return values
+    }
+    return values[1..values.length]
+}
+
+fn add_flag(values: List<Bool>) -> List<Bool>
+    ensures same_items(result, values)
+{
+    var flags = values
+    mut flags.push(true)
+    return flags
+}
+
+fn keep_prices(values: List<Float>) -> List<Float>
+    ensures is_sorted(result)
+{
+    return values
+}
+
+fn misorder_bytes(a: Byte, b: Byte) -> List<Byte>
+    ensures is_sorted(result) and same_items(result, [a, b])
+{
+    return [a, b]
+}
+
+fn other_names(values: List<Text>, others: List<Text>) -> List<Text>
+    ensures same_items(values, result)
+{
+    return others
+}
+
+fn main() {
+    print("{lose_name([])} {misorder_bytes(1, 2)}")
+}

@@ -12,7 +12,9 @@ internal sealed partial class Walker
 
     private readonly HashSet<string> oneRules = new(StringComparer.Ordinal);
 
-    private bool CountsUsed => countsUsed ??= program.FindFunction(CoreNamedProperties.FunctionName(PropertyFacts.SameItems)) is not null;
+    private readonly Dictionary<string, Formula> unfollowed = new(StringComparer.Ordinal);
+
+    private bool CountsUsed => countsUsed ??= program.Functions.Any(static f => string.Equals(CoreNamedProperties.PropertyOf(f.Name), PropertyFacts.SameItems, StringComparison.Ordinal));
 
     private BoolSym? NamedProperty(string property, List<Sym> values, PathState path)
     {
@@ -22,7 +24,9 @@ internal sealed partial class Walker
                 if (!list.HasNumbers)
                 {
                     path.Note(ItemsLimit(list.Element));
-                    return null;
+                    BoolSym ordered = Unfollowed(PropertyFacts.IsSorted + " " + list.Key);
+                    path.Assume(Formula.IfThen(Formula.AtMost(list.Length, Term.Number(BigInteger.One)), ordered.Formula));
+                    return ordered;
                 }
 
                 if (list.Written is int count && count <= WrittenLists.MostItems && Logic.Value(list.Start) == BigInteger.Zero)
@@ -34,8 +38,16 @@ internal sealed partial class Walker
             case PropertyFacts.SameItems when values is [ListSym first, ListSym second]:
                 if (!first.HasNumbers || !second.HasNumbers)
                 {
+                    if (string.Equals(first.Key, second.Key, StringComparison.Ordinal))
+                    {
+                        return new BoolSym(Formula.True);
+                    }
+
                     path.Note(ItemsLimit(first.HasNumbers ? second.Element : first.Element));
-                    return null;
+                    BoolSym same = Unfollowed(PropertyFacts.SameItems + " " + first.Key + " " + second.Key);
+                    path.Assume(Formula.IfThen(same.Formula, Formula.Equal(first.Length, second.Length)));
+                    path.Assume(Formula.IfThen(Formula.Both(Formula.Equal(first.Length, Zero), Formula.Equal(second.Length, Zero)), same.Formula));
+                    return same;
                 }
 
                 CountSteps(first, path);
@@ -45,6 +57,17 @@ internal sealed partial class Walker
                 path.Note(Limits.Unknown);
                 return null;
         }
+    }
+
+    private BoolSym Unfollowed(string key)
+    {
+        if (!unfollowed.TryGetValue(key, out Formula? made))
+        {
+            made = Formula.Name(names.Fresh("p_property"));
+            unfollowed.Add(key, made);
+        }
+
+        return new BoolSym(made);
     }
 
     private void CountSteps(ListSym list, PathState path)

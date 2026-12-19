@@ -150,7 +150,7 @@ public static class Verifier
             foreach (Obligation obligation in obligations)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                string key = obligation.Goal.Text + "\n" + string.Join("\n", obligation.Assumptions.Select(static a => a.Text));
+                string key = obligation.Limitation + "\n" + obligation.Goal.Text + "\n" + string.Join("\n", obligation.Assumptions.Select(static a => a.Text));
                 if (!cache.TryGetValue(key, out ObligationResult? known))
                 {
                     if (Skipped(obligation, effort) is { } reason)

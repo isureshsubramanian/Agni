@@ -68,7 +68,7 @@ internal static class PropertyUseTests
     }
 
     [Test]
-    private static async Task A_property_takes_only_lists_of_whole_numbers(CancellationToken cancellationToken)
+    private static async Task Is_sorted_takes_no_list_of_texts(CancellationToken cancellationToken)
     {
         await Task.Yield();
         Diagnostic error = RejectedWith(

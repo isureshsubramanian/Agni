@@ -1,0 +1,27 @@
+record Line {
+    name: Text
+    qty: Int
+}
+
+choice Shape {
+    Dot
+    Circle(radius: Int)
+}
+
+fn main() {
+    let a = Line(name: "a", qty: 1)
+    let b = Line(name: "b", qty: 2)
+    let a2 = Line(name: "a", qty: 1)
+    let some: Int? = Some(3)
+    let none: Int? = None
+    let bytes: List<Byte> = [1, 2, 200]
+    let zero = 0.0
+    let nan = zero / zero
+    print("{same_items(["x", "y", "x"], ["x", "x", "y"])} {same_items(["x", "y"], ["y", "y"])} {same_items(["x"], ["X"])}")
+    print("{same_items([true, false], [false, true])} {same_items([true, true], [true, false])}")
+    print("{same_items([a, b, a], [b, a2, a])} {same_items([a, b], [a, a])}")
+    print("{same_items([Dot, Circle(radius: 2)], [Circle(radius: 2), Dot])} {same_items([Dot, Circle(radius: 2)], [Circle(radius: 3), Dot])}")
+    print("{same_items([some, none], [none, some])} {same_items([[1, 2], [3]], [[3], [1, 2]])} {same_items([[1, 2]], [[2, 1]])}")
+    print("{is_sorted([1.5, 2.0, 2.0])} {is_sorted([2.0, 1.0])} {is_sorted(bytes)} {same_items(bytes, [200, 1, 2])}")
+    print("{is_sorted([nan])} {is_sorted([1.0, nan])} {same_items([nan], [nan])} {same_items([nan], [1.0])} {same_items([0.0], [-0.0])}")
+}

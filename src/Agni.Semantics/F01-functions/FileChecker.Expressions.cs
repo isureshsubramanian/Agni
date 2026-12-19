@@ -753,6 +753,11 @@ internal sealed partial class FileChecker
 
         CheckAwaitedCall(call, function);
 
+        if (NamedProperties.IsProperty(function))
+        {
+            return CheckPropertyCall(call, function, arguments, argumentList);
+        }
+
         if (function.IsGeneric)
         {
             return CheckGenericArguments(call, function, arguments, argumentList, token);
