@@ -11,7 +11,7 @@ not available today, even if another language has it. Agni is kept small on purp
 one way to write each thing.
 
 This kit describes the compiler as it is **today**. Many parts of Agni are designed but not built
-yet; they are listed under "Not available yet". The compiler refuses them with error `AGNI1108`.
+yet; they are listed under "Not available yet". The compiler refuses them with diagnostics such as `AGNI1108`.
 
 ## A first program
 
@@ -64,8 +64,11 @@ agni test double.agni     runs the test "doubles"
 
 ### The standard layout
 
-`agni fmt file.agni` puts a file in the one standard layout; there are no options. Write in that
+`agni fmt file.agni` puts a file in the one standard layout; there are no layout options. Write in that
 layout from the start, so `agni fmt --check` passes:
+
+- `agni fmt` preserves CRLF or LF; mixed endings use the majority, with LF on a tie.
+- `agni fmt` removes trailing spaces and tabs from comments and preserves all other comment text.
 
 - Indent by 4 spaces. A `{` stays on the line that opens the block; `}` gets its own line.
 - One blank line between declarations. Inside a function, at most one blank line in a row, and
@@ -187,9 +190,12 @@ for _ in 0..3 {         // _ when the loop value is not needed
 ```
 
 - An `if` gives a value when the last line of each of its blocks is a value.
-- `for` loops over a range `a..b` only. A range cannot be used anywhere else today. Either end
+- `for` loops over ranges, lists, sets and maps. Ranges also work in quantifiers and list slices. Either end
   may be any Int expression: `for i in 1..n + 1` (spaces around `+`, none around `..`).
 - `break` leaves the loop; `continue` goes to the next lap. Both work only inside a loop.
+
+A leading `use things` line is accepted by single-file `check` and `run`. This alone does not
+show that the named module is loaded.
 
 ## Functions
 
@@ -279,8 +285,8 @@ fn main() {
 
 A function that may pause while it waits for something slow (a .NET method that finishes later,
 such as a timer) is written `async fn`. Every call of it is written with `await` in front, so a
-reader sees each place where the program can pause. Only an `async fn` can use `await`, so the
-caller is `async` too, up to `async fn main()`.
+reader sees each place where the program can pause. An `async fn` or a test can use `await`. A calling function is
+`async` too, up to `async fn main()`.
 
 ```agni
 foreign "System.Threading.Tasks.Task" {
@@ -468,6 +474,7 @@ fn main() {
 - `Map<Key, Value>` finds a value by its key: `["tea": 4, "cake": 5]`, or `[:]` where the type is
   written. `m.get(key)` gives a `Value?` (`None` when the key is missing); `mut m.set(key, value)`
   adds or replaces; `m.contains(key)` and `m.length`. Keys are Int, Text, Byte or Bool.
+- List items supply context for sibling empty lists and None: `[[], [9]]`, `[None, Some(1)]`.
 - A list or map written over several lines puts one item per line, with a comma after each,
   the last included.
 - **Lists and maps are values.** `let saved = basket` is a copy: later changes to `basket` never
@@ -485,16 +492,17 @@ fn main() {
 - `xs.get(i)` gives an `Item?`: `Some(item)`, or `None` when `i` is outside the list; it never
   stops. `mut xs.set(i, item)` replaces one item and stops like `xs[i]` when `i` is outside.
 - `for item in xs { ... }` goes through a list in order. The loop works on the list as it was when
-  the loop started, even if the body changes `xs`. A loop over a map is not available yet: loop
-  over a list of its keys instead.
+  the loop started, even if the body changes `xs`.
+- Loop over a map with `for (key, count) in m`, in first-added key order. One name alone is refused.
 - `==` and `!=` compare lists item by item, maps key by key (in any order) and sets item by item
   (in any order); nested lists, maps and records holding them work too. Printing shows
   `[1, 2, 3]`, `["tea", "cake"]`, `["tea": 4]`, `[]` and `[:]`; text items are in quotes, as in a
   record. A map prints its keys in the order they were first added.
 - A **set** holds each item once: `let s = Set(xs)` makes a `Set<Item>` from a list. It has
   `s.contains(item)` and `s.length`, and `for item in s` goes through it in the order the items
-  first appeared in the list. A set never changes, and cannot be printed yet. Items are Int, Text,
-  Byte or Bool.
+  first appeared in the list. Items are Int, Text, Byte or Bool. Sets print as `Set([1, 2])`.
+  Change a set with `mut s.add(x)` and `mut s.remove(x)`. Adding an existing item or removing
+  a missing one changes nothing.
 
 ## Function values
 
@@ -685,8 +693,9 @@ fn total_cents(quantity: Quantity, unit_cents: Int) -> Int {
   `return n * 2` from a function that gives back a `Quantity`, a field, `Some(9)`, a list item,
   `q += 1`. A value that is already a `Quantity` is never checked again. A value written
   directly in the code that breaks the rule (`let q: Quantity = 0`) is refused before the
-  program runs (`AGNI3004`); one that fits needs no check. A rule that cannot be worked out
-  before running (it calls a function with a loop) is checked while the program runs. A value
+  program runs (`AGNI3004`); one that fits needs no check. Rules must not overflow or divide by zero. Put guards first: `value != 0 and 10 / value > 1`.
+  Helpers must be simple and crash-free: avoid loops, recursion, indexing, unwrap, assertions
+  and failing promises. Unsafe helper calls are refused (`AGNI3009`). A value
   that breaks the rule while running stops the program, pointing at the value:
 
 ```
@@ -723,7 +732,7 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
 
 Lists, maps and sets have their own: `xs.length`, `xs[i]`, `xs[a..b]`, `mut xs.push(item)`,
 `xs.contains(item)`, `xs.get(i)`, `mut xs.set(i, item)`, `m.get(key)`, `mut m.set(key, value)`,
-`m.contains(key)`, `m.length`, `Set(xs)`, `s.contains(item)`, `s.length` (see
+`m.contains(key)`, `m.length`, `Set(xs)`, `s.contains(item)`, `s.length`, `mut s.add(item)`, `mut s.remove(item)` (see
 "Lists, maps and generic functions"). There is nothing else of Agni's own today: no text
 functions, no input. Files and more are reached only through `foreign`.
 
@@ -768,6 +777,8 @@ same program gives the same bytes on Windows, macOS and Linux.
 
 ## The agni command
 
+- `agni test file.agni part` fails with exit 1 if no name matches, including empty files; lists at most 20 names then "and N more", with JSON error code 2 (usage). Without a filter, an empty file still succeeds.
+
 | Command | What it does |
 |---|---|
 | `agni check file.agni` | finds mistakes; changes nothing |
@@ -790,7 +801,7 @@ same program gives the same bytes on Windows, macOS and Linux.
   Ctrl+C. `agni run` gives the program's own exit code, and `70` when Agni stopped it.
 - If `agni` itself has a bug, it prints one line, `agni has a bug (internal error): <reason>.
   Please report it.`, plus the file where the details were saved, and exits with `70`.
-- `agni test` on a file with no tests succeeds and says so. A name filter that matches no test
+- `agni test` on a file with no tests succeeds and says so. On a file that has tests, a name filter that matches none
   fails, so a typing slip is never taken for success. A test that never ends is stopped by the time
   limit (10 minutes for the whole run unless `--time-limit` says otherwise), and the run fails
   naming that test. A passing test's printed lines are hidden; a failing test's are shown.
@@ -807,7 +818,9 @@ same program gives the same bytes on Windows, macOS and Linux.
   then `it overflows when run with quantity = 3037000500` and the stop message. Fix the code or
   tighten a `requires`; do not weaken the promise to make it pass. A `not sure` line may say that
   candidate inputs were run and did not fail. Unproved and broken promises are still checked every
-  time the program runs, so `agni verify` exits with 0; `agni check` counts them on its
+  time the program runs. `agni verify` exits with 1 if anything is Broken, otherwise 0.
+  Agents may use Broken inputs to fix code. Use `--save` only when asked; it confirms inputs
+  in compiled tests and saves confirmed failures as tests. `agni check` counts promises on its
   `Promises:` line and the contract sheet shows the breaking inputs under the promise.
 - Add `--json` to any command for one machine-readable answer. Its `"status"` tells what happened:
   - `check`: `checked` or `errors`
@@ -840,16 +853,16 @@ A person may list functions as important in the baseline (`"important": ["withdr
 important function needs two different names recorded by people with `--approve --by <name>`;
 fewer than two names is refused (`AGNI3100`), and a listed name with no function is refused (`AGNI3101`). When a broken
 promise stops `agni run`, that promise is flagged for re-review in the baseline (`"reReview"`), and
-`agni audit file.agni` lists every flag. Only a person clears a flag, by approving with
-`agni contracts --approve`. Never edit the important list or the flags, and never approve or
-clear a flag yourself; fix the code and tell the person what waits for re-review.
+`agni audit file.agni` lists every flag. Only a person clears a flag with
+`agni contracts file.agni --clear <function>`. Open flags block `--approve`. Never edit the important list or the flags, and never approve or
+clear a flag yourself; never pass `--by` or `--clear`; fix the code and tell the person what waits for re-review.
 
 Every `pub fn` needs an intent line: one plain sentence in a `//` comment on the line directly
 above it, such as `// Works out the total price in cents.` Without it the file is refused
 (`AGNI3080`); a blank line between the comment and the function does not count.
 
-`agni contracts file.agni --examples` asks a person about concrete cases: `total-1  quantity = 3,
-price = 250 gives 750: correct?`. The person answers with `--answer total-1-a3f9=yes,total-2-b421=no`. A
+`agni contracts file.agni --examples` asks a person about concrete cases: `total-1-a3f9  quantity = 3,
+price = 250 gives 750: correct?`. Copy the full `name-N-hhhh` ID, including its four lowercase hexadecimal fingerprint characters. The person answers with `--answer total-1-a3f9=yes,total-2-b421=no`. A
 yes is saved at the end of the file as an ordinary test named `<function> approved example <n>`,
 so `agni test` repeats it. A no is flagged with the case shown: the promise allows a result the
 person says is wrong. An approved example that no longer holds is reported as `FAILING`, and
@@ -938,15 +951,13 @@ and never edit or delete an approved example; make the code give the approved re
 These are designed and will come, but the compiler refuses them today. Do not write them:
 
 - `T?` parameters in a `foreign` line; a `mut fn` that gives back a value
-- changing a set, printing a set, set items or map keys other than Int, Text, Byte and Bool,
-  `for` over a map, `m[key]` on a map
+- set items or map keys other than Int, Text, Byte and Bool; `m[key]` on a map
 - limits on a type parameter (`<T: Ordered>`), generic functions inside a record, generic records
   and choices, writing the types at a call (`first<Int>(xs)`), `==`, `<` and printing on a value of
   a type parameter
 - `owned` in front of a field or of a `mut` parameter, `interface`, a `type` line without `where`
-- `use` and modules (`pub fn` is accepted and needs an intent line, but no other file can use it yet), .NET objects (methods on them, properties, creating them)
-- `await` inside a test, a `mut` parameter on an `async fn`, `async mut fn`, and binding .NET
-  methods that take a `CancellationToken`
+- .NET objects (methods on them, properties, creating them)
+- async limits listed under "Waiting: `async` and `await`"
 - `requires` on `main`, `decreases` on a `for` loop, `forall` / `exists` over a map, `value` outside a type's rule, promises on
   `foreign` lines; and `lemma`, `calc`, `refines`
 - `keeper`, `parallel`, `with`, `yield`; the function value limits listed under "Function values"
@@ -1006,20 +1017,3 @@ tests pass `agni test`, and all are in the standard layout.
 `grammar.ebnf` is the exact grammar of what the compiler accepts today. When this file and the
 grammar seem to differ, the grammar and `agni check` decide.
 
-AI agents never pass `--by` and never approve. Only people approve.
-
-Range rules must not overflow or divide by zero. Put guards first in an and chain, such as value != 0 and 10 / value > 1, or bound value before multiplication.
-
-Sets print as `Set([1, 2])`, with distinct items in first-added order.
-
-Loop over a map with `for (key, value) in m` (keys in the order they were added; one name alone is refused). Change a set with `mut s.add(x)` and `mut s.remove(x)`; adding an item already there or removing a missing one changes nothing.
-
-List items can supply context for sibling empty lists and None, as in `[[], [9]]` and `[None, Some(1)]`.
-
-Agents never pass `--clear`; only people clear re-review flags after re-reading the promises.
-
-Example IDs use `name-N-hhhh`; copy the full ID from --examples, including its four lowercase hexadecimal fingerprint characters.
-
-Agents may run agni verify and use Broken inputs to fix code. Use --save only when asked.
-
-Functions used in range rules must be simple and crash-free: guard whole-number arithmetic, avoid loops, recursion, indexing, unwrap, assertions and failing promises, and call only crash-free helpers. AGNI3009 reports unsafe helper calls.

@@ -107,4 +107,88 @@ internal static class RuleCallTests
         await Task.Yield();
         NoErrors("fn helper(n: Float) -> Bool { return n / 0.0 > 1.0 }\ntype Valid = Float where helper(value)\n");
     }
+    [Test]
+    private static async Task GuardedShift(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        cancellationToken.ThrowIfCancellationRequested();
+        NoErrors("fn helper(n: Int) -> Bool { return n >= 0 and n <= 63 and n << n == 0 }\ntype Valid = Int where helper(value)\n");
+    }
+    [Test]
+    private static async Task RightShift(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        cancellationToken.ThrowIfCancellationRequested();
+        OnlyError("fn helper(n: Int) -> Bool { return n >> n == 0 }\ntype Valid = Int where helper(value)\n", DiagnosticCodes.RangeRuleCallMayStop);
+    }
+    [Test]
+    private static async Task LeftShift(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        cancellationToken.ThrowIfCancellationRequested();
+        OnlyError("fn helper(n: Int) -> Bool { return n << n == 0 }\ntype Valid = Int where helper(value)\n", DiagnosticCodes.RangeRuleCallMayStop);
+    }
+    [Test]
+    private static async Task WrittenShiftZero(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        cancellationToken.ThrowIfCancellationRequested();
+        NoErrors("fn helper(n: Int) -> Bool { return n << 0 == 0 }\ntype Valid = Int where helper(value)\n");
+    }
+    [Test]
+    private static async Task WrittenShiftMax(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        cancellationToken.ThrowIfCancellationRequested();
+        NoErrors("fn helper(n: Int) -> Bool { return n >> 63 == 0 }\ntype Valid = Int where helper(value)\n");
+    }
+    [Test]
+    private static async Task NegativeShift(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        cancellationToken.ThrowIfCancellationRequested();
+        OnlyError("fn helper(n: Int) -> Bool { return n << -1 == 0 }\ntype Valid = Int where helper(value)\n", DiagnosticCodes.RangeRuleCallMayStop);
+    }
+    [Test]
+    private static async Task TooLargeShift(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        cancellationToken.ThrowIfCancellationRequested();
+        OnlyError("fn helper(n: Int) -> Bool { return n >> 64 == 0 }\ntype Valid = Int where helper(value)\n", DiagnosticCodes.RangeRuleCallMayStop);
+    }
+    [Test]
+    private static async Task LateShiftGuard(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        cancellationToken.ThrowIfCancellationRequested();
+        OnlyError("fn helper(n: Int) -> Bool { return n << n == 0 and n >= 0 and n <= 63 }\ntype Valid = Int where helper(value)\n", DiagnosticCodes.RangeRuleCallMayStop);
+    }
+    [Test]
+    private static async Task WrittenRemainder(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        cancellationToken.ThrowIfCancellationRequested();
+        NoErrors("fn helper(n: Int) -> Bool { return n % 3 == 0 }\ntype Valid = Int where helper(value)\n");
+    }
+    [Test]
+    private static async Task VariableRemainder(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        cancellationToken.ThrowIfCancellationRequested();
+        OnlyError("fn helper(n: Int) -> Bool { return 10 % n == 0 }\ntype Valid = Int where helper(value)\n", DiagnosticCodes.RangeRuleCallMayStop);
+    }
+    [Test]
+    private static async Task NegativeOneRemainder(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        cancellationToken.ThrowIfCancellationRequested();
+        NoErrors("fn helper(n: Int) -> Bool { return n % -1 == 0 }\ntype Valid = Int where helper(value)\n");
+    }
+    [Test]
+    private static async Task NegativeOneDivision(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        cancellationToken.ThrowIfCancellationRequested();
+        OnlyError("fn helper(n: Int) -> Bool { return n / -1 == 0 }\ntype Valid = Int where helper(value)\n", DiagnosticCodes.RangeRuleCallMayStop);
+    }
 }

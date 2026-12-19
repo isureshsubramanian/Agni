@@ -390,6 +390,12 @@ public sealed partial class Parser
             return new SyntaxNode(SyntaxKind.AssignmentStatement, [target, op, ParseExpression()]);
         }
 
+        if (target is SyntaxNode { Kind: SyntaxKind.NameExpression } && IsExpressionStart(Kind) && !NextTokenOnNewLine())
+        {
+            SyntaxNode rest = SkipRestOfLine(DiagnosticCodes.ExpectedEndOfLine, "A statement ends at the end of its line; check the statement keyword.");
+            return new SyntaxNode(SyntaxKind.SkippedTokens, [target, rest]);
+        }
+
         return new SyntaxNode(SyntaxKind.ExpressionStatement, [target]);
     }
 

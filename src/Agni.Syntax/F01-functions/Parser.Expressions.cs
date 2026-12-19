@@ -396,7 +396,14 @@ public sealed partial class Parser
                     unknown.Add(Take());
                 }
 
-                unknown.Add(SyntaxToken.Missing(TokenKind.Name, MissingPosition()));
+                if (IsExpressionStart(Kind))
+                {
+                    unknown.Add(ParseExpression());
+                }
+                else
+                {
+                    unknown.Add(SyntaxToken.Missing(TokenKind.Name, MissingPosition()));
+                }
                 return new SyntaxNode(SyntaxKind.SkippedTokens, unknown);
             default:
                 int position = MissingPosition();

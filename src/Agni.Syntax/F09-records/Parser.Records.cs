@@ -248,6 +248,10 @@ public sealed partial class Parser
         {
             SyntaxToken open = Take();
             var fields = new List<SyntaxElement> { open };
+            if (Kind == TokenKind.CloseParen)
+            {
+                Report(DiagnosticCodes.ExpectedCase, Current.Span, "A case with parentheses needs at least one field.");
+            }
             ParseSeparated(fields, TokenKind.CloseParen, ParseField, kind => kind is TokenKind.Name or TokenKind.TypeName || TokenFacts.IsKeyword(kind));
             fields.Add(Expect(TokenKind.CloseParen, open));
             children.Add(new SyntaxNode(SyntaxKind.FieldList, fields));

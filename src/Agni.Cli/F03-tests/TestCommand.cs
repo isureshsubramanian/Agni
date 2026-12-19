@@ -57,7 +57,7 @@ internal static class TestCommand
                 await SingleFileCommands.WriteDiagnosticsAsync(error, build.Diagnostics, build.Problems, cancellationToken).ConfigureAwait(false);
             }
 
-            if (build.TestNames.Count == 0)
+            if (build.TestNames.Count == 0 && filter is null)
             {
                 return await ReportEmptyAsync(source.Path, filter, build, "no-tests", ExitCodes.Success,
                     $"{source.Path} has no tests, so nothing ran. Write one as 'test \"name\" {{ assert ... }}'.",
@@ -68,7 +68,17 @@ internal static class TestCommand
                 .Where(i => filter is null || build.TestNames[i].Contains(filter, StringComparison.Ordinal))];
             if (selected.Length == 0)
             {
-                string names = string.Join(", ", build.TestNames.Select(static n => $"\"{n}\""));
+                string names = string.Join(", ", build.TestNames.Take(20).Select(static n => $"\"{n}\""));
+                if (build.TestNames.Count > 20)
+                {
+                    names += $", and {build.TestNames.Count - 20} more";
+                }
+
+                if (names.Length == 0)
+                {
+                    names = "(none)";
+                }
+
                 return await ReportEmptyAsync(source.Path, filter, build, "no-match", ExitCodes.Failures,
                     $"No test name in {source.Path} contains '{filter}', so nothing ran. Its tests are: {names}.",
                     input.Json, output, error, cancellationToken).ConfigureAwait(false);
@@ -232,6 +242,11 @@ internal static class TestCommand
             {
                 WriteFilter(w, filter);
                 w.WriteString("message", message);
+                if (status == "no-match")
+                {
+                    w.WriteNumber("code", ExitCodes.Usage);
+                }
+
                 WriteCounts(w, 0, 0, 0, 0, build.TestNames.Count, 0);
                 w.WriteStartArray("tests");
                 w.WriteEndArray();

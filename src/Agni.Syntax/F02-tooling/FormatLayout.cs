@@ -39,6 +39,7 @@ internal sealed class FormatLayout
     private sealed record Gap(string? EndOfLineComment, List<string?> Lines, bool HasBreak);
 
     private readonly string _text;
+    private readonly string _newline;
     private readonly StringBuilder _out = new();
     private readonly List<Frame> _frames = [];
     private int _level;
@@ -47,7 +48,28 @@ internal sealed class FormatLayout
     private bool _lastWasComma;
     private bool _previousTopLevelWasUse;
 
-    private FormatLayout(string text) => _text = text;
+    private FormatLayout(string text)
+    {
+        _text = text;
+        int crlf = 0;
+        int lf = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '\n')
+            {
+                if (i > 0 && text[i - 1] == '\r')
+                {
+                    crlf++;
+                }
+                else
+                {
+                    lf++;
+                }
+            }
+        }
+
+        _newline = crlf > lf ? "\r\n" : "\n";
+    }
 
     public static string Run(string text, IReadOnlyList<FormatItem> items)
     {
@@ -59,8 +81,8 @@ internal sealed class FormatLayout
             layout.Place(item);
         }
 
-        string result = layout._out.ToString().TrimEnd('\n', ' ');
-        return result.Length == 0 ? string.Empty : result + "\n";
+        string result = layout._out.ToString().TrimEnd('\r', '\n', ' ');
+        return result.Length == 0 ? string.Empty : result + layout._newline;
     }
 
     private Frame? Top => _frames.Count > 0 ? _frames[^1] : null;
@@ -209,7 +231,7 @@ internal sealed class FormatLayout
                 _out.Append(' ').Append(gap.EndOfLineComment);
             }
 
-            _out.Append('\n');
+            _out.Append(_newline);
         }
 
         int indent = start switch
@@ -230,7 +252,7 @@ internal sealed class FormatLayout
         int wanted = LeadingBlankLines(item, start, leading, leading < gap.Lines.Count);
         for (int i = 0; i < wanted; i++)
         {
-            _out.Append('\n');
+            _out.Append(_newline);
         }
 
         bool blankPending = false;
@@ -246,18 +268,18 @@ internal sealed class FormatLayout
 
             if (blankPending && allowInner)
             {
-                _out.Append('\n');
+                _out.Append(_newline);
             }
 
             blankPending = false;
             AppendIndent(commentIndent);
-            _out.Append(line).Append('\n');
+            _out.Append(line).Append(_newline);
             wroteComment = true;
         }
 
         if (blankPending && allowTrailing && wroteComment)
         {
-            _out.Append('\n');
+            _out.Append(_newline);
         }
 
         if (start != LineStart.EndOfFile)
@@ -336,8 +358,8 @@ internal sealed class FormatLayout
 
     private void AppendIndent(int level) => _out.Append(' ', level * IndentWidth);
 
-    private static string Normalized(string text) =>
-        text.Contains('\r', StringComparison.Ordinal) ? text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n') : text;
+    private string Normalized(string text) =>
+        text.Contains('\r', StringComparison.Ordinal) ? text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Replace("\n", _newline, StringComparison.Ordinal) : text.Replace("\n", _newline, StringComparison.Ordinal);
 
     private Gap ReadGap(int start, int end, bool hasPrevious)
     {
@@ -349,7 +371,7 @@ internal sealed class FormatLayout
         {
             if (piece.Kind == TriviaKind.Comment)
             {
-                segment = _text.Substring(piece.Span.Start, piece.Span.Length).TrimEnd();
+                segment = _text.Substring(piece.Span.Start, piece.Span.Length).TrimEnd(' ', '\t');
             }
             else if (piece.Kind == TriviaKind.LineBreak)
             {

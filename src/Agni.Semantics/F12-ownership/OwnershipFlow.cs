@@ -239,6 +239,11 @@ internal sealed class OwnershipFlow
         FunctionSymbol? function = _symbols.TryGetValue(call, out Symbol? found) ? found as FunctionSymbol : null;
         var changes = new List<Place>();
         FlowState? current = state;
+        if (callee is { Kind: SyntaxKind.NameExpression })
+        {
+            Use(callee, state);
+        }
+
         if (callee is { Kind: SyntaxKind.NameExpression } && function is { ChangesOwner: true } && current is not null)
         {
             foreach (FrozenPlace frozenField in current.Frozen.Keys.Where(k => k.Root is FieldSymbol).ToList())
@@ -285,6 +290,14 @@ internal sealed class OwnershipFlow
                 CheckOverlap(changes, new Place(handed, name, []), value.Span);
                 CheckInsideChange(new Place(handed, name, []), value.Span, outer, handOver: true);
                 current.Moved.TryAdd(handed, arguments[i].Span);
+            }
+        }
+
+        if (current is not null)
+        {
+            foreach (Place changed in changes)
+            {
+                CheckChange(changed.Root, changed.Path, changed.RootNode.Span, current);
             }
         }
 

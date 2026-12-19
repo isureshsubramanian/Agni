@@ -117,11 +117,13 @@ internal sealed partial class FileChecker
         bool compared = false;
         IReadOnlyList<bool>? narrowedParameters = null;
         bool narrowedReturn = false;
+        ComparedMethod? selected = null;
         ForeignWait wait = ForeignWait.Task;
         bool leavesOutCancel = false;
         if (usable && location is not null && typeName is not null && name.Length > 0)
         {
             ComparedMethod? matched = CompareWithDotnet(typeName, nameToken!, header, parameters, declared, parameterList, returnTypeNode, isAsync);
+            selected = matched;
             libraryName = matched?.Library;
             compared = matched is not null;
             narrowedParameters = matched?.NarrowedParameters;
@@ -158,6 +160,8 @@ internal sealed partial class FileChecker
         {
             Wait = isAsync ? wait : ForeignWait.None,
             PassesNoCancel = leavesOutCancel,
+            ClrParameters = selected?.ClrParameters,
+            ClrReturn = selected?.ClrReturn,
         };
         var function = new FunctionSymbol(
             name,
@@ -384,7 +388,9 @@ internal sealed partial class FileChecker
             [.. exactFits.Select(f => f == ParameterFit.Narrowed)],
             ForeignTypes.Of(ForeignWaits.Result(exact.ReturnType)).Narrowed,
             wait,
-            ForeignTypes.Bound(exact).Count < exact.Parameters.Length);
+            ForeignTypes.Bound(exact).Count < exact.Parameters.Length,
+            [.. ForeignTypes.Bound(exact).Select(p => ForeignTypes.Of(p.Type).DotnetName)],
+            ForeignTypes.Of(ForeignWaits.Result(exact.ReturnType)).DotnetName);
     }
 
     private static (ForeignMember? Member, ParameterFit[] Fits) ChooseOverload(
@@ -631,7 +637,7 @@ internal sealed partial class FileChecker
         _ => BuiltInTypes.ResultOf(BuiltInTypes.OptionOf(declared.Type), BuiltInTypes.ForeignError),
     };
 
-    private sealed record ComparedMethod(string Library, IReadOnlyList<bool> NarrowedParameters, bool NarrowedReturn, ForeignWait Wait, bool LeavesOutCancel);
+    private sealed record ComparedMethod(string Library, IReadOnlyList<bool> NarrowedParameters, bool NarrowedReturn, ForeignWait Wait, bool LeavesOutCancel, IReadOnlyList<string> ClrParameters, string ClrReturn);
 
     private sealed record BindingReturn(AgniType Type, ForeignReturnForm Form, SyntaxNode? TypeNode);
 }

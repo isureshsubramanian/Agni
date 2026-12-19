@@ -12,6 +12,8 @@ internal static class ForeignWrappers
 
     private const string CancelName = "System.Threading.CancellationToken";
 
+    private static ClrType IntegerType(string? name) => ClrType.FromPrimitive(Enum.Parse<PrimitiveTypeCode>((name ?? "System.Int32").Split('.')[^1]));
+
     private static ClrType Int32 => ClrType.ExitCode;
 
     public static Outcome<IReadOnlyDictionary<string, MethodWriter>> Define(
@@ -80,7 +82,7 @@ internal static class ForeignWrappers
             return Outcome.Failed<MethodTarget>(string.Join(" ", owner.Problems));
         }
 
-        List<ClrType> parameters = [.. target.ParameterTypes.Select((p, i) => target.IsNarrowed(i) ? Int32 : CodeGenerator.ClrTypeOf(p))];
+        List<ClrType> parameters = [.. target.ParameterTypes.Select((p, i) => target.IsNarrowed(i) ? IntegerType(target.ClrParameters?[i]) : CodeGenerator.ClrTypeOf(p))];
         if (target.PassesNoCancel)
         {
             Outcome<ClrType> cancel = catalog.FindType(CancelName);
@@ -98,7 +100,7 @@ internal static class ForeignWrappers
             return method;
         }
 
-        ClrType answer = target.NarrowedReturn ? Int32 : CodeGenerator.ClrTypeOf(target.ReturnType);
+        ClrType answer = target.NarrowedReturn ? IntegerType(target.ClrReturn) : CodeGenerator.ClrTypeOf(target.ReturnType);
         ClrType wanted = target.Wait == CoreWait.None ? answer : AsyncCode.WaitTypeOf(catalog, target.Wait, answer);
         if (!method.Value.IsStatic || !method.Value.ReturnType.Equals(wanted))
         {
@@ -137,12 +139,12 @@ internal static class ForeignWrappers
                 continue;
             }
 
-            LocalSlot slot = writer.DeclareLocal(Int32, null);
+            LocalSlot slot = writer.DeclareLocal(IntegerType(target.ClrParameters?[i]), null);
             writer.LoadArgument(i);
             writer.LoadText(target.FullMemberName);
             writer.LoadInt32(i + 1);
             LoadLocation(writer, at, library);
-            writer.Call(helpers.ToInt32);
+            writer.Call(helpers.Catalog!.FindMethod(helpers.Catalog.FindType(ChecksType).Value, "To" + (target.ClrParameters?[i] ?? "System.Int32").Split('.')[^1], [ClrType.AgniInt, ClrType.AgniText, Int32, library.SourceLocation]).Value);
             writer.StoreLocal(slot);
             converted[i] = slot;
         }
@@ -173,14 +175,14 @@ internal static class ForeignWrappers
         writer.Call(method);
         if (target.Wait != CoreWait.None)
         {
-            AsyncCode.WriteWait(writer, helpers.Catalog!, target.Wait, target.NarrowedReturn ? Int32 : rawType);
+            AsyncCode.WriteWait(writer, helpers.Catalog!, target.Wait, target.NarrowedReturn ? IntegerType(target.ClrReturn) : rawType);
         }
 
         if (raw is not null)
         {
             if (target.NarrowedReturn)
             {
-                writer.Emit(ILOpCode.Conv_i8);
+                writer.Emit(target.ClrReturn == "System.UInt32" ? ILOpCode.Conv_u8 : ILOpCode.Conv_i8);
             }
 
             writer.StoreLocal(raw);

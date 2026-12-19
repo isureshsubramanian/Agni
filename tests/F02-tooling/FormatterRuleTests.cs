@@ -98,12 +98,12 @@ internal static class FormatterRuleTests
     }
 
     [Test]
-    private static async Task Windows_line_ends_become_line_feeds(CancellationToken cancellationToken)
+    private static async Task Windows_line_ends_are_preserved(CancellationToken cancellationToken)
     {
         await Task.Yield();
         string formatted = Format("fn f() {\r\n    let a = 1\r\n\r\n    return\r\n}\r\n");
-        Check.Equal("fn f() {\n    let a = 1\n\n    return\n}\n", formatted, "formatted text");
-        Check.True(!formatted.Contains('\r', StringComparison.Ordinal), "no carriage return left");
+        Check.Equal("fn f() {\r\n    let a = 1\r\n\r\n    return\r\n}\r\n", formatted, "formatted text");
+        Check.True(formatted.Contains('\r', StringComparison.Ordinal), "carriage returns preserved");
     }
 
     [Test]

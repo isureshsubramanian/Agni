@@ -25,11 +25,11 @@ internal static class ForeignInvoker
             }
 
             long whole = (long)arguments[i]!;
-            if (!ForeignChecks.FitsInt32(whole))
+            if (!ForeignChecks.FitsInteger(whole, target.ClrParameters?[i] ?? "System.Int32"))
             {
                 return new ForeignOutcome(
                     null,
-                    ProgramStop.Format(StopKind.ForeignNumberTooBig, program.Locate(call.Span), ForeignChecks.TooBigDetails(target.FullMemberName, i + 1)));
+                    ProgramStop.Format(StopKind.ForeignNumberTooBig, program.Locate(call.Span), ForeignChecks.IntegerDetails(target.FullMemberName, i + 1, target.ClrParameters?[i] ?? "System.Int32")));
             }
 
             if (ReferenceEquals(passed, arguments))
@@ -37,7 +37,7 @@ internal static class ForeignInvoker
                 passed = (object?[])arguments.Clone();
             }
 
-            passed[i] = (int)whole;
+            passed[i] = Convert.ChangeType(whole, Type.GetType(target.ClrParameters?[i] ?? "System.Int32", throwOnError: true)!, CultureInfo.InvariantCulture);
         }
 
         if (target.PassesNoCancel)
@@ -81,7 +81,7 @@ internal static class ForeignInvoker
                 ProgramStop.Format(StopKind.ForeignGaveAbsent, program.Locate(call.Span), ForeignChecks.AbsentDetails(target.FullMemberName)));
         }
 
-        object? kept = target.NarrowedReturn ? (long)(int)value! : value;
+        object? kept = target.NarrowedReturn ? Convert.ToInt64(value, CultureInfo.InvariantCulture) : value;
         return new ForeignOutcome(Shaped(call, kept), null);
     }
 
@@ -131,14 +131,14 @@ internal static class ForeignInvoker
                 $"The reference interpreter cannot find the .NET type '{target.TypeName}' in the .NET it runs on, so it cannot call {target.Key}. Build and run the program instead.");
         }
 
-        Type[] parameters = [.. target.ParameterTypes.Select((p, i) => target.IsNarrowed(i) ? typeof(int) : ClrTypeOf(p))];
+        Type[] parameters = [.. target.ParameterTypes.Select((p, i) => target.IsNarrowed(i) ? Type.GetType(target.ClrParameters?[i] ?? "System.Int32", throwOnError: true)! : ClrTypeOf(p))];
         if (target.PassesNoCancel)
         {
             parameters = [.. parameters, typeof(CancellationToken)];
         }
 
         MethodInfo? method = type.GetMethod(target.MemberName, BindingFlags.Public | BindingFlags.Static, parameters);
-        Type answer = target.NarrowedReturn ? typeof(int) : ClrTypeOf(target.ReturnType);
+        Type answer = target.NarrowedReturn ? Type.GetType(target.ClrReturn ?? "System.Int32", throwOnError: true)! : ClrTypeOf(target.ReturnType);
         if (method is null || method.ReturnType != ForeignWaiting.Returned(answer, target.Wait))
         {
             throw new InvalidOperationException(

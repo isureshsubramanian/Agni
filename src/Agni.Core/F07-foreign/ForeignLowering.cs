@@ -18,6 +18,8 @@ internal static class ForeignLowering
             binding.NarrowedParameters,
             binding.NarrowedReturn)
         {
+            ClrParameters = binding.ClrParameters,
+            ClrReturn = binding.ClrReturn,
             Shape = ShapeOf(binding.ReturnForm),
             PassesNoCancel = binding.PassesNoCancel,
             Wait = binding.Wait switch

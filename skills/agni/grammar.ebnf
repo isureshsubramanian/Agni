@@ -5,7 +5,7 @@
    and changing data safely with mut, owned and frozen, and absent values and failures as values:
    T?, Some / None, Result<T, E>, Ok / Err, ? and .unwrap(), waiting with async and await,
    and lists, maps and generic functions: List<T>, Map<K, V>, [1, 2], ["a": 1], xs[i], xs[a..b], fn first<T>,
-   for over a list or a set, sets made with Set(xs), and function values: fn(x: Int) -> Int { x * 2 };
+   for over a list, set or map, sets made with Set(xs), changed with mut .add/.remove and printed, and function values: fn(x: Int) -> Int { x * 2 };
    and (from Milestone 3) promises: requires and ensures lines with result and old(...), checked
    while the program runs, and range types: type Quantity = Int where value >= 1 and value <= 1000,
    whose rule is checked wherever a plain value becomes one, with Quantity.from(n) giving a Result.
@@ -160,7 +160,8 @@ GOES_ON_BEFORE = "else" | "{" | "." | "requires" | "ensures" | "invariant" | "de
 
 (* ---------- The program: tokens ---------- *)
 
-file          = { item NL } ;
+file          = { use_line NL } { item NL } ;
+use_line      = "use" ( NAME | "package" TEXT ) ;
 item          = function | test | foreign | record | choice | range_type ;
 
 (* type Quantity = Int where value >= 1 and value <= 1000 gives a kind of value its rule once.
@@ -227,8 +228,9 @@ return        = "return" [ expr ] ;
 assert        = "assert" expr ;
 while         = "while" expr { loop_promise } block ;
 (* for x in xs goes through a list in order, or a set in the order its items first appeared in
-   the list it was made from. The loop works on the list as it was when the loop started. *)
-for           = "for" ( NAME | "_" | map_loop_binding ) "in" ( range | expr ) { loop_promise } block ;
+   the list it was made from. A map loop uses (key, count), in first-added key order.
+   The loop works on the collection as it was when the loop started. *)
+for           = "for" ( NAME | "_" | map_loop_binding ) "in" expr { loop_promise } block ;
 mut_call      = "mut" postfix ;
 range         = bit_or ".." bit_or ;
 
@@ -238,7 +240,8 @@ expr          = or_expr ;
 or_expr       = and_expr { "or" and_expr } ;
 and_expr      = not_expr { "and" not_expr } ;
 not_expr      = "not" not_expr | compare ;
-compare       = bit_or [ ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) bit_or ] ;
+compare       = range_expr [ ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) range_expr ] ;
+range_expr    = bit_or [ ".." bit_or ] ;
 bit_or        = bit_xor { "|" bit_xor } ;
 bit_xor       = bit_and { "^" bit_and } ;
 bit_and       = shift { "&" shift } ;
@@ -258,7 +261,7 @@ primary       = INT | FLOAT | TEXT | "true" | "false" | call | NAME | TYPENAME |
 (* forall v in values: v <= best is true when the condition holds for every item; exists ... when
    it holds for at least one. It goes through a range a..b, a list or a set, and is written only
    in a promise (requires, ensures, invariant). *)
-quantifier    = ( "forall" | "exists" ) NAME "in" ( range | expr ) ":" expr ;
+quantifier    = ( "forall" | "exists" ) NAME "in" expr ":" expr ;
 
 (* An inline function: fn(x: Int) -> Int { x * 2 }. The last line of its block is the value it
    gives back (return also works). It may read let values and parameters around it, never a var,
@@ -286,16 +289,16 @@ pattern       = "_" | NAME | [ "-" ] INT | TEXT | "true" | "false"
 
 (* ---------- Not available yet ----------
    The words below are reserved and designed, but the compiler refuses them today with
-   error AGNI1108 ("not yet supported"). They are deliberately not part of the rules above.
-     .unwrap() on a Result, ? on a parameter of a foreign line, a mut fn that gives back a value, generic records or choices,
-     changing a set, set methods other than .contains and .length, printing a set, for over a map, reading a map with m[k],
+   an error (often AGNI1108, "not yet supported"). They are deliberately not part of the rules above.
+     ? on a parameter of a foreign line, a mut fn that gives back a value, generic records or choices,
+     set methods other than .contains, .length, mut .add and mut .remove, reading a map with m[k],
      mut or owned in a function value or function type, a var captured by an inline function, calling a function value
      that is not a plain name (make()(3), r.f(3)), passing a function with requires, a built-in, foreign or async function as a value,
      == and printing on function values, calling a function value inside a promise,
      generic functions inside a record, limits on a type parameter such as <T: Ordered>, == and printing on a value of a type parameter,
      owned in front of a field or a mut parameter, interface, a type line without where, a range type over another
      type than Int, Float, Text or Byte,
-     use and modules, methods and properties of .NET objects, creating .NET objects,
+     methods and properties of .NET objects, creating .NET objects,
      decreases on a for loop, forall / exists over a map, lemma, calc, refines, keeper, parallel, with, yield. *)
 
 map_loop_binding = "(" ( NAME | "_" ) "," ( NAME | "_" ) ")" ;

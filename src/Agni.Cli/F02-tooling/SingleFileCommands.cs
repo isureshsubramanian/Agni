@@ -13,7 +13,7 @@ namespace Agni.Cli;
 
 internal static class SingleFileCommands
 {
-    private static readonly UTF8Encoding Utf8NoMark = new(false);
+    private static readonly UTF8Encoding Utf8NoMark = new(false, true);
 
     public const string ExtraWordsRefused = "Agni programs cannot read extra words yet.";
 
@@ -103,7 +103,15 @@ internal static class SingleFileCommands
                 .ConfigureAwait(false);
         }
 
-        var source = new SourceInput(path, bytes);
+        SourceInput source;
+        try
+        {
+            source = new SourceInput(path, bytes);
+        }
+        catch (DecoderFallbackException)
+        {
+            return await AgniCommandLine.ReportUsageAsync(["The input file is not valid UTF-8."], input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
         if (command.Name is "run" or "build" && await DeepWork.RunAsync(() => HasNoMain(source), cancellationToken).ConfigureAwait(false))
         {
             return await RefuseLibraryAsync(command.Name, source.Path, input.Json, output, error, cancellationToken).ConfigureAwait(false);
@@ -316,7 +324,7 @@ internal static class SingleFileCommands
         {
             if (json)
             {
-                await WriteFormatJsonAsync(output, source.Path, "not-formatted", false, ExitCodes.Failures, result.Reason, cancellationToken).ConfigureAwait(false);
+                await WriteFormatJsonAsync(output, source.Path, "not-formatted", false, ExitCodes.Failures, result.Reason, result.Diagnostics, cancellationToken).ConfigureAwait(false);
             }
             else
             {
@@ -329,12 +337,19 @@ internal static class SingleFileCommands
         bool changed = source.HasByteOrderMark || !string.Equals(result.Text, source.Text, StringComparison.Ordinal);
         if (changed)
         {
-            await File.WriteAllTextAsync(source.Path, result.Text, Utf8NoMark, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await File.WriteAllTextAsync(source.Path, result.Text, Utf8NoMark, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return await AgniCommandLine.ReportUsageAsync(["The formatted file could not be written."], json, output, error, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         if (json)
         {
-            await WriteFormatJsonAsync(output, source.Path, changed ? "formatted" : "unchanged", changed, ExitCodes.Success, null, cancellationToken)
+            await WriteFormatJsonAsync(output, source.Path, changed ? "formatted" : "unchanged", changed, ExitCodes.Success, null, [], cancellationToken)
                 .ConfigureAwait(false);
         }
         else
@@ -354,7 +369,7 @@ internal static class SingleFileCommands
         string status = !result.IsFormatted ? "not-formatted" : inLayout ? "unchanged" : "needs-formatting";
         if (json)
         {
-            await WriteFormatJsonAsync(output, source.Path, status, false, code, result.IsFormatted ? null : result.Reason, cancellationToken).ConfigureAwait(false);
+            await WriteFormatJsonAsync(output, source.Path, status, false, code, result.IsFormatted ? null : result.Reason, result.Diagnostics, cancellationToken).ConfigureAwait(false);
             return code;
         }
 
@@ -486,6 +501,7 @@ internal static class SingleFileCommands
         bool changed,
         int exitCode,
         string? reason,
+        IReadOnlyList<Diagnostic> diagnostics,
         CancellationToken cancellationToken)
     {
         string json = AgniCommandLine.Json("fmt", w =>
@@ -496,6 +512,13 @@ internal static class SingleFileCommands
             w.WriteBoolean("changed", changed);
             w.WriteNumber("exitCode", exitCode);
             w.WriteNumber("formatVersion", DiagnosticJson.FormatVersion);
+            w.WriteStartArray("diagnostics");
+            foreach (Diagnostic diagnostic in diagnostics)
+            {
+                DiagnosticJson.WriteDiagnostic(w, diagnostic);
+            }
+
+            w.WriteEndArray();
             if (reason is not null)
             {
                 w.WriteString("reason", reason);

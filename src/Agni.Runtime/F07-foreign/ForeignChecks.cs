@@ -25,6 +25,60 @@ public static class ForeignChecks
         return (int)value;
     }
 
+    public static short ToInt16(long value, string member, int argument, SourceLocation location)
+    {
+        if (!FitsInteger(value, "System.Int16"))
+        {
+            ProgramStop.Stop(StopKind.ForeignNumberTooBig, location, IntegerDetails(member, argument, "System.Int16"));
+        }
+
+        return (short)value;
+    }
+
+    public static sbyte ToSByte(long value, string member, int argument, SourceLocation location)
+    {
+        if (!FitsInteger(value, "System.SByte"))
+        {
+            ProgramStop.Stop(StopKind.ForeignNumberTooBig, location, IntegerDetails(member, argument, "System.SByte"));
+        }
+
+        return (sbyte)value;
+    }
+
+    public static ushort ToUInt16(long value, string member, int argument, SourceLocation location)
+    {
+        if (!FitsInteger(value, "System.UInt16"))
+        {
+            ProgramStop.Stop(StopKind.ForeignNumberTooBig, location, IntegerDetails(member, argument, "System.UInt16"));
+        }
+
+        return (ushort)value;
+    }
+
+    public static uint ToUInt32(long value, string member, int argument, SourceLocation location)
+    {
+        if (!FitsInteger(value, "System.UInt32"))
+        {
+            ProgramStop.Stop(StopKind.ForeignNumberTooBig, location, IntegerDetails(member, argument, "System.UInt32"));
+        }
+
+        return (uint)value;
+    }
+
+    private static (long Min, long Max) Bounds(string type) => type switch
+    {
+        "System.Int16" => (short.MinValue, short.MaxValue),
+        "System.SByte" => (sbyte.MinValue, sbyte.MaxValue),
+        "System.UInt16" => (ushort.MinValue, ushort.MaxValue),
+        "System.UInt32" => (uint.MinValue, uint.MaxValue),
+        _ => (int.MinValue, int.MaxValue),
+    };
+
+    public static bool FitsInteger(long value, string type) => value >= Bounds(type).Min && value <= Bounds(type).Max;
+
+    public static string IntegerDetails(string member, int argument, string type) =>
+        FormattableString.Invariant($"{member} (argument {argument} must be from {Bounds(type).Min} to {Bounds(type).Max})");
+
     public static bool FitsInt32(long value) => value >= int.MinValue && value <= int.MaxValue;
 
     public static string TooBigDetails(string member, int argument)

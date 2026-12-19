@@ -27,6 +27,10 @@ public sealed record ForeignBinding(
 {
     public ForeignWait Wait { get; init; }
 
+    public IReadOnlyList<string>? ClrParameters { get; init; }
+
+    public string? ClrReturn { get; init; }
+
     public bool PassesNoCancel { get; init; }
 
     public bool NeedsAbsentValues => ReturnForm is ForeignReturnForm.MayBeAbsent or ForeignReturnForm.ResultMayBeAbsent;
@@ -40,7 +44,7 @@ public sealed record ForeignBinding(
     public string FullMemberName => TypeName + "." + MemberName;
 
     public string Describe() =>
-        FullMemberName + "(" + string.Join(", ", ParameterTypes.Select((t, i) => IsNarrowed(i) ? "System.Int32" : ForeignTypes.ClrName(t) ?? t.Name)) + ")";
+        FullMemberName + "(" + string.Join(", ", ParameterTypes.Select((t, i) => IsNarrowed(i) ? ClrParameters?[i] ?? "System.Int32" : ForeignTypes.ClrName(t) ?? t.Name)) + ")";
 
     public bool Equals(ForeignBinding? other) =>
         other is not null
@@ -49,6 +53,7 @@ public sealed record ForeignBinding(
         && ReturnForm == other.ReturnForm
         && string.Equals(LibraryName, other.LibraryName, StringComparison.Ordinal)
         && IsComparedWithDotnet == other.IsComparedWithDotnet
+        && ClrReturn == other.ClrReturn
         && NarrowedReturn == other.NarrowedReturn
         && Wait == other.Wait
         && PassesNoCancel == other.PassesNoCancel

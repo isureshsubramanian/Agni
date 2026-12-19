@@ -27,6 +27,10 @@ public sealed record CoreForeignTarget(
 
     public CoreWait Wait { get; init; }
 
+    public IReadOnlyList<string>? ClrParameters { get; init; }
+
+    public string? ClrReturn { get; init; }
+
     public bool PassesNoCancel { get; init; }
 
     public CoreType GivesBack => Shape switch
@@ -46,7 +50,7 @@ public sealed record CoreForeignTarget(
     public string FullMemberName => TypeName + "." + MemberName;
 
     public string Key =>
-        FullMemberName + "(" + string.Join(", ", ParameterTypes.Select((p, i) => IsNarrowed(i) ? "Int32" : p.Name)) + ") -> " + (NarrowedReturn ? "Int32" : ReturnType.Name)
+        FullMemberName + "(" + string.Join(", ", ParameterTypes.Select((p, i) => IsNarrowed(i) ? ClrParameters?[i].Split('.')[^1] ?? "Int32" : p.Name)) + ") -> " + (NarrowedReturn ? ClrReturn?.Split('.')[^1] ?? "Int32" : ReturnType.Name)
         + (Shape == CoreForeignShape.Plain ? string.Empty : " as " + Shape)
         + (Wait == CoreWait.None ? string.Empty : " after " + Wait)
         + (PassesNoCancel ? " without cancelling" : string.Empty);

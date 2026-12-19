@@ -29,7 +29,7 @@ public static class ForeignTypes
     public static AgniType? FromPrimitive(PrimitiveTypeCode code) => code switch
     {
         PrimitiveTypeCode.Int64 => AgniType.IntType,
-        PrimitiveTypeCode.Int32 => AgniType.IntType,
+        PrimitiveTypeCode.Int32 or PrimitiveTypeCode.Int16 or PrimitiveTypeCode.SByte or PrimitiveTypeCode.UInt16 or PrimitiveTypeCode.UInt32 => AgniType.IntType,
         PrimitiveTypeCode.Double => AgniType.FloatType,
         PrimitiveTypeCode.Boolean => AgniType.Bool,
         PrimitiveTypeCode.String => AgniType.Text,
@@ -46,7 +46,7 @@ public static class ForeignTypes
             case PrimitiveType primitive:
                 AgniType? agni = FromPrimitive(primitive.Code);
                 bool reference = primitive.Code is PrimitiveTypeCode.String or PrimitiveTypeCode.Object;
-                return new ForeignValueType(agni, reference && type.Nullability != Nullability.NotNull, primitive.ClrName, primitive.Code == PrimitiveTypeCode.Int32);
+                return new ForeignValueType(agni, reference && type.Nullability != Nullability.NotNull, primitive.ClrName, primitive.Code is PrimitiveTypeCode.Int32 or PrimitiveTypeCode.Int16 or PrimitiveTypeCode.SByte or PrimitiveTypeCode.UInt16 or PrimitiveTypeCode.UInt32);
             case GenericInstanceType { IsNullableValueType: true } nullable:
                 ForeignValueType inner = Of(nullable.Arguments[0]);
                 return inner with { MayBeAbsent = true, DotnetName = type.Describe() };
@@ -69,7 +69,7 @@ public static class ForeignTypes
             return ParameterFit.None;
         }
 
-        return primitive.Code == PrimitiveTypeCode.Int32 ? ParameterFit.Narrowed : ParameterFit.Exact;
+        return primitive.Code is PrimitiveTypeCode.Int32 or PrimitiveTypeCode.Int16 or PrimitiveTypeCode.SByte or PrimitiveTypeCode.UInt16 or PrimitiveTypeCode.UInt32 ? ParameterFit.Narrowed : ParameterFit.Exact;
     }
 
     public static bool EndsWithOptionalCancel(ForeignMember member)

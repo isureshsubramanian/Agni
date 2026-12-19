@@ -5,6 +5,8 @@ namespace Agni.Syntax;
 
 public sealed record FormatResult(string Text, string? Reason)
 {
+    public IReadOnlyList<Diagnostic> Diagnostics { get; init; } = [];
+
     public bool IsFormatted => Reason is null;
 }
 
@@ -19,7 +21,7 @@ public static class Formatter
         string? problem = FindProblem(tree);
         if (problem is not null)
         {
-            return new FormatResult(source, problem);
+            return new FormatResult(source, problem) { Diagnostics = tree.Diagnostics };
         }
 
         List<FormatItem> items = FormatPlanner.Plan(tree);

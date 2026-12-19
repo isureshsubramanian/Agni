@@ -69,6 +69,7 @@ public sealed partial class MethodWriter
         [ILOpCode.Ldelem_ref] = (2, 1),
         [ILOpCode.Stelem_ref] = (3, 0),
         [ILOpCode.Conv_i8] = (1, 1),
+        [ILOpCode.Conv_u8] = (1, 1),
         [ILOpCode.Conv_r8] = (1, 1),
         [ILOpCode.Conv_ovf_i4] = (1, 1),
         [ILOpCode.Conv_ovf_i8] = (1, 1),

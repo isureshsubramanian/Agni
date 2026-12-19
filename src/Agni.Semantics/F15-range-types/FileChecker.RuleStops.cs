@@ -39,15 +39,19 @@ internal sealed partial class FileChecker
                 TokenKind.Plus => a.Low + b.Low >= min && a.High + b.High <= max,
                 TokenKind.Minus => a.Low - b.High >= min && a.High - b.Low <= max,
                 TokenKind.Star => new[] { a.Low * b.Low, a.Low * b.High, a.High * b.Low, a.High * b.High }.All(n => n >= min && n <= max),
-                TokenKind.Slash or TokenKind.Percent => (b.Low > 0 || b.High < 0 || RuleExcludes(binary.Right, 0, guards))
+                TokenKind.Percent => b.Low > 0 || b.High < 0 || RuleExcludes(binary.Right, 0, guards),
+                TokenKind.LessLess or TokenKind.GreaterGreater => b.Low >= 0 && b.High <= 63,
+                TokenKind.Slash => (b.Low > 0 || b.High < 0 || RuleExcludes(binary.Right, 0, guards))
                     && (a.Low > long.MinValue || b.Low > -1 || b.High < -1 || RuleExcludes(binary.Left, long.MinValue, guards) || RuleExcludes(binary.Right, -1, guards)),
                 _ => true,
             };
             if (!safe)
             {
                 string guard = binary.Operator.Kind is TokenKind.Slash or TokenKind.Percent
-                    ? $"{Formatter.OneLine(_tree, binary.Right)} != 0" + (a.Low == long.MinValue ? $" and {Formatter.OneLine(_tree, binary.Left)} != -9223372036854775808" : "")
-                    : "value >= 0 and value <= 1";
+                    ? $"{Formatter.OneLine(_tree, binary.Right)} != 0" + (binary.Operator.Kind == TokenKind.Slash && a.Low == long.MinValue ? $" and {Formatter.OneLine(_tree, binary.Left)} != -9223372036854775808" : "")
+                    : binary.Operator.Kind is TokenKind.LessLess or TokenKind.GreaterGreater
+                        ? $"{Formatter.OneLine(_tree, binary.Right)} >= 0 and {Formatter.OneLine(_tree, binary.Right)} <= 63"
+                        : "value >= 0 and value <= 1";
                 if (stopped is null) ReportRuleStop(binary.Operator, range, guard);
                 else stopped(binary.Operator, guard);
             }
@@ -87,7 +91,7 @@ internal sealed partial class FileChecker
 
     private void ReportRuleStop(SyntaxToken operation, RangeTypeSymbol range, string guard) =>
         Report(DiagnosticCodes.RangeRuleMayStop, operation.Span,
-            $"This operation in the rule of {range.Name} could overflow or divide by zero and stop the program. Add an earlier guard, as in '{guard} and ({range.RuleText})'.",
+            $"This operation in the rule of {range.Name} could { (operation.Kind is TokenKind.LessLess or TokenKind.GreaterGreater ? "use an out-of-range shift count" : "overflow or divide by zero") } and stop the program. Add an earlier guard, as in '{guard} and ({range.RuleText})'.",
             fixes: [new SuggestedFix("Add a guard before the rule", [new TextEdit(Location(range.Rule.Span), $"{guard} and ({range.RuleText})")], isMachineSafe: false)]);
 
     private static void AddRuleGuards(SyntaxNode node, List<SyntaxNode> guards)
