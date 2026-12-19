@@ -6,7 +6,7 @@ namespace Agni.Tests.Tooling;
 
 internal static class Review10FoundTests
 {
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Unknown_character_does_not_cascade_into_boolean_type_error(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -15,7 +15,7 @@ internal static class Review10FoundTests
         Check.Equal(1, file.AllDiagnostics.Count(d => d.Severity == Severity.Error), "one error for one inserted character");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Misspelled_assert_produces_one_error(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -24,7 +24,7 @@ internal static class Review10FoundTests
         Check.Equal(1, file.AllDiagnostics.Count(d => d.Severity == Severity.Error), "one error for one keyword typo");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Empty_case_parentheses_are_rejected(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -33,7 +33,7 @@ internal static class Review10FoundTests
     }
 
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Nearby_parser_recovery(CancellationToken cancellationToken)
     {
         await Task.Yield();

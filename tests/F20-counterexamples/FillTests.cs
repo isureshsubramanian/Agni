@@ -29,24 +29,113 @@ internal static class FillTests
         """;
 
     [Test]
-    private static async Task A_record_parameter_is_filled_with_text_and_a_valid_range_field(CancellationToken cancellationToken)
+    private static async Task Composite_fills_find_and_show_the_breaking_input(CancellationToken cancellationToken)
     {
-        VerificationReport report = await VerifyAsync(
-            OpaquePrice
-            + """
-            record Delivery {
-                sku: Text
-                price: Price
-            }
+        (string Label, string Source, string Function, string Promise, string Inputs)[] cases =
+        [
+            ("record with text and a ranged field",
+                OpaquePrice
+                + """
+                record Delivery {
+                    sku: Text
+                    price: Price
+                }
 
-            fn receive(delivery: Delivery) -> Int
-                ensures result > 100
+                fn receive(delivery: Delivery) -> Int
+                    ensures result > 100
+                {
+                    return delivery.price
+                }
+                """,
+                "receive", "ensures result > 100", """delivery = Delivery(sku: "", price: 1)"""),
+            ("upper range edge",
+                OpaquePrice
+                + """
+                fn cheap(items: List<Item>) -> Int
+                    requires items.length == 1
+                    ensures result < 50
+                {
+                    return items[0].price
+                }
+                """,
+                "cheap", "ensures result < 50", "items = [Item(price: 100)]"),
+            ("requires missed by simple fill",
+                """
+                record Item {
+                    price: Int
+                }
+
+                fn bought(items: List<Item>) -> Int
+                    requires items.length == 1
+                    requires items[0].price >= 1
+                    ensures result < 1
+                {
+                    return items[0].price
+                }
+                """,
+                "bought", "ensures result < 1", "items = [Item(price: 1)]"),
+            ("later choice case",
+                """
+                choice Mark {
+                    Low(n: Int)
+                    High(n: Int)
+                }
+
+                fn weight(items: List<Mark>) -> Int
+                    requires items.length == 1
+                    ensures result < 0
+                {
+                    match items[0] {
+                        Low(n) => return -1
+                        High(n) => return 1
+                    }
+                }
+                """,
+                "weight", "ensures result < 0", "items = [High(n: -1)]"),
+            ("distinct large set items",
+                """
+                fn biggest(s: Set<Int>) -> Int
+                    requires s.length == 2
+                    ensures result < 100
+                {
+                    var most = 0
+                    for x in s {
+                        if x > most {
+                            most = x
+                        }
+                    }
+                    return most
+                }
+                """,
+                "biggest", "ensures result < 100", "s = Set([9223372036854775807, 0])"),
+            ("first fill already breaks",
+                """
+                record Item {
+                    price: Int
+                }
+
+                fn zero_price(items: List<Item>) -> Int
+                    requires items.length == 2
+                    ensures result != 0
+                {
+                    return items[1].price
+                }
+                """,
+                "zero_price", "ensures result != 0", "items = [Item(price: 0), Item(price: 0)]"),
+        ];
+        foreach (var row in cases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
             {
-                return delivery.price
+                VerificationReport report = await VerifyAsync(row.Source, cancellationToken).ConfigureAwait(false);
+                IsBroken(report, row.Function, row.Promise, row.Inputs);
             }
-            """, cancellationToken).ConfigureAwait(false);
-
-        IsBroken(report, "receive", "ensures result > 100", """delivery = Delivery(sku: "", price: 1)""");
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test]
@@ -112,23 +201,6 @@ internal static class FillTests
     }
 
     [Test]
-    private static async Task A_price_that_is_only_wrong_when_large_but_in_range_is_found_at_the_high_edge(CancellationToken cancellationToken)
-    {
-        VerificationReport report = await VerifyAsync(
-            OpaquePrice
-            + """
-            fn cheap(items: List<Item>) -> Int
-                requires items.length == 1
-                ensures result < 50
-            {
-                return items[0].price
-            }
-            """,
-            cancellationToken).ConfigureAwait(false);
-        IsBroken(report, "cheap", "ensures result < 50", "items = [Item(price: 100)]");
-    }
-
-    [Test]
     private static async Task A_promise_that_holds_is_never_broken_with_any_fill_and_says_how_many_were_tried(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifyAsync(
@@ -170,73 +242,6 @@ internal static class FillTests
     }
 
     [Test]
-    private static async Task A_fill_that_meets_a_requires_the_simple_fill_missed_is_tried(CancellationToken cancellationToken)
-    {
-        VerificationReport report = await VerifyAsync(
-            """
-            record Item {
-                price: Int
-            }
-
-            fn bought(items: List<Item>) -> Int
-                requires items.length == 1
-                requires items[0].price >= 1
-                ensures result < 1
-            {
-                return items[0].price
-            }
-            """,
-            cancellationToken).ConfigureAwait(false);
-        IsBroken(report, "bought", "ensures result < 1", "items = [Item(price: 1)]");
-    }
-
-    [Test]
-    private static async Task A_later_case_of_a_choice_is_tried_as_a_fill(CancellationToken cancellationToken)
-    {
-        VerificationReport report = await VerifyAsync(
-            """
-            choice Mark {
-                Low(n: Int)
-                High(n: Int)
-            }
-
-            fn weight(items: List<Mark>) -> Int
-                requires items.length == 1
-                ensures result < 0
-            {
-                match items[0] {
-                    Low(n) => return -1
-                    High(n) => return 1
-                }
-            }
-            """,
-            cancellationToken).ConfigureAwait(false);
-        IsBroken(report, "weight", "ensures result < 0", "items = [High(n: -1)]");
-    }
-
-    [Test]
-    private static async Task A_set_is_filled_with_different_large_items_when_the_simple_fill_holds(CancellationToken cancellationToken)
-    {
-        VerificationReport report = await VerifyAsync(
-            """
-            fn biggest(s: Set<Int>) -> Int
-                requires s.length == 2
-                ensures result < 100
-            {
-                var most = 0
-                for x in s {
-                    if x > most {
-                        most = x
-                    }
-                }
-                return most
-            }
-            """,
-            cancellationToken).ConfigureAwait(false);
-        IsBroken(report, "biggest", "ensures result < 100", "s = Set([9223372036854775807, 0])");
-    }
-
-    [Test]
     private static async Task The_run_budget_is_respected_and_first_fills_are_never_starved(CancellationToken cancellationToken)
     {
         const int functions = 40;
@@ -275,25 +280,5 @@ internal static class FillTests
         Check.Equal(0, limited, "no first fill was starved by the extra fills");
         Check.True(runs <= Counterexamples.MostReplays, "the runs counted " + runs + " are within the budget of " + Counterexamples.MostReplays);
         Check.True(runs > functions, "extra fills used some of the leftover budget: " + runs);
-    }
-
-    [Test]
-    private static async Task A_case_that_broke_with_the_first_fill_shows_the_first_fill(CancellationToken cancellationToken)
-    {
-        VerificationReport report = await VerifyAsync(
-            """
-            record Item {
-                price: Int
-            }
-
-            fn zero_price(items: List<Item>) -> Int
-                requires items.length == 2
-                ensures result != 0
-            {
-                return items[1].price
-            }
-            """,
-            cancellationToken).ConfigureAwait(false);
-        IsBroken(report, "zero_price", "ensures result != 0", "items = [Item(price: 0), Item(price: 0)]");
     }
 }

@@ -7,7 +7,7 @@ namespace Agni.Tests.Collections;
 
 internal static class Review7FoundTests
 {
-    [Test]
+    [Test(FullGate = true)]
     private static async Task The_fix_offered_for_None_given_to_a_function_type_is_a_type_Agni_accepts(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -21,7 +21,7 @@ internal static class Review7FoundTests
             "the hint names a type ending in '??', which AGNI2407 refuses:\n" + twice.Message);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_bracketed_function_type_is_one_error_not_two(CancellationToken cancellationToken)
     {
         await Task.Yield();

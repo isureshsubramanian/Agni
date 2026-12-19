@@ -4,7 +4,7 @@ namespace Agni.Tests.Tooling;
 
 internal static class Review3FoundTests
 {
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Formatter_keeps_a_break_after_an_operator_inside_parentheses(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -12,7 +12,7 @@ internal static class Review3FoundTests
         FormatterKit.Same(Input, Input);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Formatter_keeps_a_break_before_a_dot_inside_parentheses(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -20,7 +20,7 @@ internal static class Review3FoundTests
         FormatterKit.Same(Input, Input);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Agni_run_passes_the_program_output_on_as_utf8_with_line_feeds(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review3-run-bytes");

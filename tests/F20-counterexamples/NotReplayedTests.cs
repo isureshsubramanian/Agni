@@ -19,12 +19,33 @@ internal static class NotReplayedTests
     }
 
     [Test]
-    private static async Task A_candidate_inside_a_loop_that_does_not_fail_stays_not_sure(CancellationToken cancellationToken)
+    private static async Task Unconfirmed_function_candidates_stay_not_sure(CancellationToken cancellationToken)
     {
-        VerificationReport report = await VerifyAsync(
-            "fn count(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n\n{\n    var left = n\n    var i = 0\n    while left > 0 {\n        left -= 1\n        i += 1\n    }\n    return i\n}\n",
-            cancellationToken).ConfigureAwait(false);
-        NotSure(report, "count", "ensures result == n", "say what stays true with 'invariant'; the candidate inputs n = 1 were run and it finished without breaking it");
+        (string Label, string Source, string Function, string Promise, string Reason)[] cases =
+        [
+            ("candidate in a loop",
+                "fn count(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n\n{\n    var left = n\n    var i = 0\n    while left > 0 {\n        left -= 1\n        i += 1\n    }\n    return i\n}\n",
+                "count", "ensures result == n", "say what stays true with 'invariant'; the candidate inputs n = 1 were run and it finished without breaking it"),
+            ("foreign call",
+                "foreign \"System.Math\" {\n    fn Abs(number: Int) -> Int\n}\n\nfn size(x: Int) -> Int\n    requires x > -100 and x < 100\n    ensures result >= 0\n{\n    return Abs(x)\n}\n",
+                "size", "ensures result >= 0", "the candidate inputs were not run, because the function calls .NET"),
+            ("callee promise holds",
+                "fn pick(n: Int) -> Int\n    requires n >= 0 and n <= 10\n    ensures result >= 0\n{\n    return n\n}\n\nfn wrap(n: Int) -> Int\n    requires n >= 0 and n <= 10\n    ensures result <= 10\n{\n    return pick(n)\n}\n",
+                "wrap", "ensures result <= 10", "were run and it finished without breaking it"),
+        ];
+        foreach (var row in cases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                VerificationReport report = await VerifyAsync(row.Source, cancellationToken).ConfigureAwait(false);
+                NotSure(report, row.Function, row.Promise, row.Reason);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test]
@@ -38,15 +59,6 @@ internal static class NotReplayedTests
             "type Quantity = Int where value >= 1\n\nfn units(q: Quantity) -> Int\n    ensures result >= 1\n{\n    return q\n}\n",
             cancellationToken).ConfigureAwait(false);
         Check.True(ProvedKit.Promise(plain, "units", "ensures result >= 1").Proved, "a rule the prover can read is assumed inside the function (D-258)");
-    }
-
-    [Test]
-    private static async Task A_function_that_calls_dotnet_is_not_run(CancellationToken cancellationToken)
-    {
-        VerificationReport report = await VerifyAsync(
-            "foreign \"System.Math\" {\n    fn Abs(number: Int) -> Int\n}\n\nfn size(x: Int) -> Int\n    requires x > -100 and x < 100\n    ensures result >= 0\n{\n    return Abs(x)\n}\n",
-            cancellationToken).ConfigureAwait(false);
-        NotSure(report, "size", "ensures result >= 0", "the candidate inputs were not run, because the function calls .NET");
     }
 
     [Test]
@@ -75,15 +87,6 @@ internal static class NotReplayedTests
             await ProvedKit.SampleAsync("shop", cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
         NoneBroken(report);
         Check.True(report.Promises.All(static p => p.Proved), "every promise of the shop sample is still Proved");
-    }
-
-    [Test]
-    private static async Task A_promise_only_its_callee_could_break_waits_for_a_real_failure(CancellationToken cancellationToken)
-    {
-        VerificationReport report = await VerifyAsync(
-            "fn pick(n: Int) -> Int\n    requires n >= 0 and n <= 10\n    ensures result >= 0\n{\n    return n\n}\n\nfn wrap(n: Int) -> Int\n    requires n >= 0 and n <= 10\n    ensures result <= 10\n{\n    return pick(n)\n}\n",
-            cancellationToken).ConfigureAwait(false);
-        NotSure(report, "wrap", "ensures result <= 10", "were run and it finished without breaking it");
     }
 
     [Test]

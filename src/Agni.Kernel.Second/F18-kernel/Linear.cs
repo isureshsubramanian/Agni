@@ -4,29 +4,6 @@ namespace Agni.Kernel.Second;
 
 internal sealed class Linear
 {
-    private sealed class AtomComparer : IEqualityComparer<Node>
-    {
-        public bool Equals(Node? x, Node? y) => x is null ? y is null : y is not null && Node.Identical(x, y);
-        public int GetHashCode(Node obj)
-        {
-            HashCode hash = new();
-            Stack<Node> pending = new();
-            pending.Push(obj);
-            while (pending.TryPop(out Node? node))
-            {
-                hash.Add(node.Kind, StringComparer.Ordinal);
-                hash.Add(node.Name, StringComparer.Ordinal);
-                hash.Add(node.Value);
-                hash.Add(node.Children.Length);
-                foreach (Node child in node.Children)
-                {
-                    pending.Push(child);
-                }
-            }
-            return hash.ToHashCode();
-        }
-    }
-
     private readonly Dictionary<Node, BigInteger> coefficients = new(new AtomComparer());
     private BigInteger constant;
 
@@ -69,7 +46,7 @@ internal sealed class Linear
         }
     }
 
-    private static Linear Normalize(Node term)
+    private static Linear Normalize(Node term, HashSet<Node> boundedProducts)
     {
         Stack<(Node Node, bool Finish)> pending = new();
         Stack<Linear> values = new();
@@ -78,7 +55,7 @@ internal sealed class Linear
         {
             Node node = item.Node;
             Linear value;
-            if (node.Kind is "+" or "-" or "*")
+            if (node.Kind is "+" or "-" || (node.Kind == "*" && !boundedProducts.Contains(node)))
             {
                 if (!item.Finish)
                 {
@@ -126,13 +103,13 @@ internal sealed class Linear
         return values.Pop();
     }
 
-    private static (Linear Value, bool Equality) Literal(Node formula)
+    private static (Linear Value, bool Equality) Literal(Node formula, HashSet<Node> boundedProducts)
     {
         bool negated = formula.Kind == "not";
         Node comparison = negated ? formula.Children[0] : formula;
         Reader.Require(comparison.Kind is "<=" or "<" || (!negated && comparison.Kind == "="), "Not a linear literal.");
-        Linear left = Normalize(comparison.Children[0]);
-        Linear right = Normalize(comparison.Children[1]);
+        Linear left = Normalize(comparison.Children[0], boundedProducts);
+        Linear right = Normalize(comparison.Children[1], boundedProducts);
         Linear value = new();
         value.Add(negated ? right : left, BigInteger.One, false);
         value.Add(negated ? left : right, BigInteger.MinusOne, false);
@@ -144,12 +121,12 @@ internal sealed class Linear
         return (value, comparison.Kind == "=");
     }
 
-    internal static bool Verify(List<(Node Premise, BigInteger Factor)> premises, Node result, ref BigInteger work)
+    internal static bool Verify(List<(Node Premise, BigInteger Factor)> premises, Node result, HashSet<Node> boundedProducts, ref BigInteger work)
     {
         List<(Linear Value, BigInteger Factor)> normalized = [];
         foreach (var pair in premises)
         {
-            var literal = Literal(pair.Premise);
+            var literal = Literal(pair.Premise, boundedProducts);
             Reader.Require(!pair.Factor.IsZero && (literal.Equality || pair.Factor.Sign > 0), "Invalid linear factor.");
             work += BigInteger.One + literal.Value.coefficients.Count;
             Reader.Require(work <= 200_000, "Linear work limit exceeded.");
@@ -165,7 +142,7 @@ internal sealed class Linear
         {
             return sum.coefficients.Count == 0 && sum.constant.Sign > 0;
         }
-        var conclusion = Literal(result);
+        var conclusion = Literal(result, boundedProducts);
         if (conclusion.Equality || conclusion.Value.coefficients.Count != sum.coefficients.Count)
         {
             return false;

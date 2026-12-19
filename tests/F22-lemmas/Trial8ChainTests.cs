@@ -10,7 +10,7 @@ internal static class Trial8ChainTests
 
     private const string Fines = "type Rate = Int where value >= 0 and value <= 1000\n\nlemma later_costs_more(early: Int, late: Int, rate: Rate)\n    requires early >= 0 and early <= 100000\n    requires early <= late and late <= 100000\n    ensures early * rate <= late * rate\n{\n    calc { early * rate <= late * rate }\n}\n\nfn capped(raw: Int, cap: Int) -> Int\n    requires raw >= 0 and cap >= 0\n    ensures result <= raw and result <= cap\n{\n    if raw > cap {\n        return cap\n    }\n    return raw\n}\n\nlemma capped_never_shrinks(small: Int, big: Int, cap: Int)\n    requires small <= big\n    requires small >= 0 and cap >= 0\n    ensures capped(small, cap) <= capped(big, cap)\n{\n    calc { capped(small, cap) <= small <= big }\n}\n\nfn fine(days_late: Int, rate: Rate, cap: Int) -> Int\n    requires days_late >= 0 and days_late <= 100000\n    requires cap >= 0 and cap <= 100000000\n    ensures result >= 0 and result <= cap\n{\n    return capped(days_late * rate, cap)\n}\n\nfn fine_for_later(days_late: Int, extra: Int, rate: Rate, cap: Int) -> Int\n    requires days_late >= 0 and days_late <= 100000\n    requires extra >= 0 and extra <= 100000\n    requires cap >= 0 and cap <= 100000000\n    ensures result >= 0\n{\n    capped_never_shrinks(days_late * rate, (days_late + extra) * rate, cap)\n    return capped((days_late + extra) * rate, cap)\n}\n\nfn main() {\n    print(\"{fine(5, 25, 100)} {fine_for_later(5, 3, 25, 1000)}\")\n}\n";
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_promise_that_relies_on_an_unproved_lemma_call_names_it_once(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -22,7 +22,7 @@ internal static class Trial8ChainTests
         Check.Contains("the lemma wrong is not proved itself", Step(report, "f", "wrong(n)").Reason);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Promises_on_other_functions_name_the_root_lemma_call_without_its_reason(CancellationToken cancellationToken)
     {
         await Task.Yield();

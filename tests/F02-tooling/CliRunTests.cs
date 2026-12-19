@@ -8,75 +8,91 @@ namespace Agni.Tests.Tooling;
 internal static class CliRunTests
 {
     [Test(Smoke = true)]
-    private static async Task Run_prints_the_program_output_and_exits_0(CancellationToken cancellationToken)
+    private static async Task Run_reports_program_results_and_leaves_no_files(CancellationToken cancellationToken)
     {
-        using CliKit kit = CliKit.Open("run-ok");
-        await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
-        string sample = await File.ReadAllTextAsync(CliKit.SamplePath("cli-hello.agni"), cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "run", "cli-hello.agni").ConfigureAwait(false);
-        Check.Equal(0, result.ExitCode, "exit code: " + result.Error);
-        Check.Equal(string.Join("\n", CliKit.ExpectedLines(sample)) + "\n", result.Output, "standard output");
-        Check.Equal(string.Empty, result.Error, "standard error");
-    }
+        (string Label, string Folder, string Sample, int ExitCode, string? Output, string? Error, bool ReadExpectedOutput, bool CheckFiles)[] rows =
+        [
+            ("hello output", "run-ok", "cli-hello.agni", 0, null, string.Empty, true, false),
+            ("main return value", "run-exit", "cli-exit-code.agni", 7, "leaving with 7\n", null, false, false),
+            ("runtime stop", "run-stop", "cli-stop.agni", 70, "before\n",
+                "Agni stopped the program: division by zero in 7 / 0 at cli-stop.agni:7:15\n", false, false),
+            ("no output files", "run-clean", "cli-hello.agni", 0, null, null, false, true),
+        ];
+        foreach (var row in rows)
+        {
+            try
+            {
+                using CliKit kit = CliKit.Open(row.Folder);
+                await kit.CopySampleAsync(row.Sample, cancellationToken).ConfigureAwait(false);
+                string? expectedOutput = row.Output;
+                if (row.ReadExpectedOutput)
+                {
+                    string sample = await File.ReadAllTextAsync(CliKit.SamplePath(row.Sample), cancellationToken).ConfigureAwait(false);
+                    expectedOutput = string.Join("\n", CliKit.ExpectedLines(sample)) + "\n";
+                }
 
-    [Test(Smoke = true)]
-    private static async Task Run_returns_the_number_main_gives_back(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("run-exit");
-        await kit.CopySampleAsync("cli-exit-code.agni", cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "run", "cli-exit-code.agni").ConfigureAwait(false);
-        Check.Equal(7, result.ExitCode, "exit code");
-        Check.Equal("leaving with 7\n", result.Output, "standard output");
-    }
+                ProcessResult result = await kit.AgniAsync(cancellationToken, "run", row.Sample).ConfigureAwait(false);
+                Check.Equal(row.ExitCode, result.ExitCode, "exit code: " + result.Error);
+                if (expectedOutput is not null)
+                {
+                    Check.Equal(expectedOutput, result.Output, "standard output");
+                }
 
-    [Test(Smoke = true)]
-    private static async Task Run_of_a_stopped_program_gives_70_and_the_exact_stop_message(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("run-stop");
-        await kit.CopySampleAsync("cli-stop.agni", cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "run", "cli-stop.agni").ConfigureAwait(false);
-        Check.Equal(70, result.ExitCode, "exit code");
-        Check.Equal("before\n", result.Output, "standard output");
-        Check.Equal("Agni stopped the program: division by zero in 7 / 0 at cli-stop.agni:7:15\n", result.Error, "standard error");
-    }
+                if (row.Error is not null)
+                {
+                    Check.Equal(row.Error, result.Error, "standard error");
+                }
 
-    [Test]
-    private static async Task Run_of_a_file_with_errors_exits_1_and_runs_nothing(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("run-errors");
-        await kit.CopySampleAsync("cli-type-error.agni", cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "run", "cli-type-error.agni").ConfigureAwait(false);
-        Check.Equal(1, result.ExitCode, "exit code");
-        Check.Equal(string.Empty, result.Output, "standard output");
-        Check.Contains("error AGNI2005", result.Error);
-        Check.Contains("cli-type-error.agni: 1 error.", result.Error);
-    }
-
-    [Test]
-    private static async Task Run_leaves_no_files_beside_the_source(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("run-clean");
-        await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "run", "cli-hello.agni").ConfigureAwait(false);
-        Check.Equal(0, result.ExitCode, "exit code");
-        Check.SameItems(["cli-hello.agni"], kit.FileNames(), "files beside the source");
+                if (row.CheckFiles)
+                {
+                    Check.SameItems([row.Sample], kit.FileNames(), "files beside the source");
+                }
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test]
-    private static async Task Run_in_json_reports_the_output_and_the_exit_code(CancellationToken cancellationToken)
+    private static async Task Run_reports_diagnostics_and_program_stops(CancellationToken cancellationToken)
     {
-        using CliKit kit = CliKit.Open("run-json");
-        await kit.CopySampleAsync("cli-stop.agni", cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "run", "cli-stop.agni", "--json").ConfigureAwait(false);
-        Check.Equal(70, result.ExitCode, "exit code");
-        Check.Equal(string.Empty, result.Error, "standard error");
-        using JsonDocument doc = JsonDocument.Parse(result.Output);
-        JsonElement root = doc.RootElement;
-        Check.Equal("run", root.GetProperty("command").GetString(), "command");
-        Check.Equal("ran", root.GetProperty("status").GetString(), "status");
-        Check.Equal(70, root.GetProperty("exitCode").GetInt32(), "exitCode");
-        Check.Equal("before\n", root.GetProperty("output").GetString()!.ReplaceLineEndings("\n"), "output");
-        Check.Contains("Agni stopped the program: division by zero", root.GetProperty("error").GetString()!);
+        (string Label, string Folder, string Sample, string[] Args, int ExitCode, Func<ProcessResult, string>? DescribeExit, Action<CliKit, ProcessResult> CheckOutput)[] rows =
+        [
+            ("run of a file with errors exits 1 and runs nothing", "run-errors", "cli-type-error.agni", ["run", "cli-type-error.agni"], 1, null, static (_, result) =>
+            {
+                Check.Equal(string.Empty, result.Output, "standard output");
+                Check.Contains("error AGNI2005", result.Error);
+                Check.Contains("cli-type-error.agni: 1 error.", result.Error);
+            }),
+            ("run in json reports the output and the exit code", "run-json", "cli-stop.agni", ["run", "cli-stop.agni", "--json"], 70, null, static (_, result) =>
+            {
+                Check.Equal(string.Empty, result.Error, "standard error");
+                using JsonDocument doc = JsonDocument.Parse(result.Output);
+                JsonElement root = doc.RootElement;
+                Check.Equal("run", root.GetProperty("command").GetString(), "command");
+                Check.Equal("ran", root.GetProperty("status").GetString(), "status");
+                Check.Equal(70, root.GetProperty("exitCode").GetInt32(), "exitCode");
+                Check.Equal("before\n", root.GetProperty("output").GetString()!.ReplaceLineEndings("\n"), "output");
+                Check.Contains("Agni stopped the program: division by zero", root.GetProperty("error").GetString()!);
+            }),
+        ];
+        foreach (var row in rows)
+        {
+            try
+            {
+                using CliKit kit = CliKit.Open(row.Folder);
+                await kit.CopySampleAsync(row.Sample, cancellationToken).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(cancellationToken, row.Args).ConfigureAwait(false);
+                Check.Equal(row.ExitCode, result.ExitCode, row.DescribeExit?.Invoke(result) ?? "exit code");
+                row.CheckOutput(kit, result);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test]

@@ -5,7 +5,7 @@ namespace Agni.Tests.Ownership;
 
 internal static class Review5GuardTests
 {
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_variable_given_back_the_value_it_handed_over_is_still_allowed(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -13,7 +13,7 @@ internal static class Review5GuardTests
             "fn takei(owned n: Int) -> Int {\n    return n * 10\n}\n\nfn main() {\n    var x = 2\n    x = takei(owned x)\n    print(\"{x}\")\n}\n"));
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Frozen_on_a_parameter_that_can_change_still_counts(CancellationToken cancellationToken)
     {
         await Task.Yield();

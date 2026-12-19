@@ -5,7 +5,7 @@ namespace Agni.Tests.Ownership;
 
 internal static class Review22FoundTests
 {
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Function_values_can_be_read_and_written_through_mut_parameters(CancellationToken cancellationToken)
     {
         (string Name, string Source, string Output)[] cases =

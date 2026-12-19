@@ -31,67 +31,49 @@ internal static class BrokenTests
     }
 
     [Test]
-    private static async Task A_lower_bound_gives_the_first_value_past_it(CancellationToken cancellationToken)
+    private static async Task Broken_ensures_report_the_replayed_inputs(CancellationToken cancellationToken)
     {
-        VerificationReport report = await VerifyAsync(
-            "fn fee(amount: Int) -> Int\n    requires amount > 1_000_000 and amount < 2_000_000\n    ensures result < 1_000_000\n{\n    return amount\n}\n",
-            cancellationToken).ConfigureAwait(false);
-        IsBroken(report, "fee", "ensures result < 1_000_000", "amount = 1000001");
-    }
-
-    [Test]
-    private static async Task A_broken_ensures_on_one_branch_names_both_inputs(CancellationToken cancellationToken)
-    {
-        VerificationReport report = await VerifyAsync(
-            "fn step(up: Bool, n: Int) -> Int\n    requires n >= 0 and n <= 10\n    ensures result <= 10\n{\n    if up {\n        return n + 1\n    }\n    return n\n}\n",
-            cancellationToken).ConfigureAwait(false);
-        PromiseVerdict verdict = IsBroken(report, "step", "ensures result <= 10", "up = true, n = 10");
-        Check.Contains("at f20.agni:6:9", verdict.Counterexample!.Stop);
-    }
-
-    [Test]
-    private static async Task A_record_input_is_written_as_an_Agni_value(CancellationToken cancellationToken)
-    {
-        VerificationReport report = await VerifyAsync(
-            "record Line {\n    quantity: Int\n    cents: Int\n}\n\nfn line_total(line: Line) -> Int\n    requires line.quantity >= 0 and line.quantity <= 10\n    requires line.cents >= 0 and line.cents <= 1000\n    ensures result <= 1000\n{\n    return line.quantity + line.cents\n}\n",
-            cancellationToken).ConfigureAwait(false);
-        IsBroken(report, "line_total", "ensures result <= 1000", "line = Line(quantity: 1, cents: 1000)");
-    }
-
-    [Test]
-    private static async Task A_choice_input_names_its_case(CancellationToken cancellationToken)
-    {
-        VerificationReport report = await VerifyAsync(
-            "choice Discount {\n    NoDiscount\n    Fixed(cents: Int)\n}\n\nfn discount_cents(discount: Discount, price: Int) -> Int\n    requires price >= 0 and price <= 1_000_000\n    ensures result >= 0\n{\n    match discount {\n        NoDiscount => return 0\n        Fixed(cents) => return cents\n    }\n}\n",
-            cancellationToken).ConfigureAwait(false);
-        IsBroken(report, "discount_cents", "ensures result >= 0", "discount = Fixed(cents: -1), price = 0");
-    }
-
-    [Test]
-    private static async Task A_byte_input_stays_within_0_to_255(CancellationToken cancellationToken)
-    {
-        VerificationReport report = await VerifyAsync(
-            "fn small(b: Byte) -> Int\n    ensures result < 200\n{\n    return b.to_int()\n}\n",
-            cancellationToken).ConfigureAwait(false);
-        IsBroken(report, "small", "ensures result < 200", "b = 200");
-    }
-
-    [Test]
-    private static async Task A_mut_parameter_is_broken_by_its_starting_value(CancellationToken cancellationToken)
-    {
-        VerificationReport report = await VerifyAsync(
-            "fn keep(mut total: Int)\n    requires total >= 0 and total <= 100\n    ensures total > 0\n{\n    total = total + 0\n}\n",
-            cancellationToken).ConfigureAwait(false);
-        IsBroken(report, "keep", "ensures total > 0", "total = 0");
-    }
-
-    [Test]
-    private static async Task A_call_judged_by_an_exact_promise_is_broken(CancellationToken cancellationToken)
-    {
-        VerificationReport report = await VerifyAsync(
-            "fn twice(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n + n\n{\n    return n + n\n}\n\nfn grow(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result > n\n{\n    return twice(n)\n}\n",
-            cancellationToken).ConfigureAwait(false);
-        IsBroken(report, "grow", "ensures result > n", "n = 0");
+        (string Label, string Source, string Function, string Promise, string Inputs, string? StopFragment)[] cases =
+        [
+            ("strict lower bound",
+                "fn fee(amount: Int) -> Int\n    requires amount > 1_000_000 and amount < 2_000_000\n    ensures result < 1_000_000\n{\n    return amount\n}\n",
+                "fee", "ensures result < 1_000_000", "amount = 1000001", null),
+            ("branch with two inputs",
+                "fn step(up: Bool, n: Int) -> Int\n    requires n >= 0 and n <= 10\n    ensures result <= 10\n{\n    if up {\n        return n + 1\n    }\n    return n\n}\n",
+                "step", "ensures result <= 10", "up = true, n = 10", "at f20.agni:6:9"),
+            ("record",
+                "record Line {\n    quantity: Int\n    cents: Int\n}\n\nfn line_total(line: Line) -> Int\n    requires line.quantity >= 0 and line.quantity <= 10\n    requires line.cents >= 0 and line.cents <= 1000\n    ensures result <= 1000\n{\n    return line.quantity + line.cents\n}\n",
+                "line_total", "ensures result <= 1000", "line = Line(quantity: 1, cents: 1000)", null),
+            ("choice",
+                "choice Discount {\n    NoDiscount\n    Fixed(cents: Int)\n}\n\nfn discount_cents(discount: Discount, price: Int) -> Int\n    requires price >= 0 and price <= 1_000_000\n    ensures result >= 0\n{\n    match discount {\n        NoDiscount => return 0\n        Fixed(cents) => return cents\n    }\n}\n",
+                "discount_cents", "ensures result >= 0", "discount = Fixed(cents: -1), price = 0", null),
+            ("byte",
+                "fn small(b: Byte) -> Int\n    ensures result < 200\n{\n    return b.to_int()\n}\n",
+                "small", "ensures result < 200", "b = 200", null),
+            ("mutable parameter",
+                "fn keep(mut total: Int)\n    requires total >= 0 and total <= 100\n    ensures total > 0\n{\n    total = total + 0\n}\n",
+                "keep", "ensures total > 0", "total = 0", null),
+            ("exact callee promise",
+                "fn twice(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n + n\n{\n    return n + n\n}\n\nfn grow(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result > n\n{\n    return twice(n)\n}\n",
+                "grow", "ensures result > n", "n = 0", null),
+        ];
+        foreach (var row in cases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                VerificationReport report = await VerifyAsync(row.Source, cancellationToken).ConfigureAwait(false);
+                PromiseVerdict verdict = IsBroken(report, row.Function, row.Promise, row.Inputs);
+                if (row.StopFragment is string stop)
+                {
+                    Check.Contains(stop, verdict.Counterexample!.Stop);
+                }
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test(Smoke = true)]
@@ -107,42 +89,43 @@ internal static class BrokenTests
         Check.Contains("the call on line 11, column 12 in pay fails when run with balance = 0", verdict.Reason);
     }
 
-    [Test]
-    private static async Task Addition_overflow_is_broken(CancellationToken cancellationToken)
+    [Test(Smoke = true)]
+    private static async Task Integer_operations_replay_overflow(CancellationToken cancellationToken)
     {
-        VerificationReport report = await VerifyAsync("fn add(a: Int, b: Int) -> Int {\n    return a + b\n}\n", cancellationToken).ConfigureAwait(false);
-        OverflowIsBroken(report, "add", "a = -1, b = -9223372036854775808");
-        Check.Equal(0, report.ProvedSafe.Count, "a broken overflow check stays in the program");
-    }
-
-    [Test]
-    private static async Task Subtraction_overflow_is_broken(CancellationToken cancellationToken)
-    {
-        VerificationReport report = await VerifyAsync(
-            "fn before(n: Int) -> Int\n    requires n <= 0\n{\n    return n - 1\n}\n", cancellationToken).ConfigureAwait(false);
-        OverflowIsBroken(report, "before", "n = -9223372036854775808");
-    }
-
-    [Test]
-    private static async Task Negation_overflow_is_broken(CancellationToken cancellationToken)
-    {
-        VerificationReport report = await VerifyAsync("fn flip(n: Int) -> Int {\n    return -n\n}\n", cancellationToken).ConfigureAwait(false);
-        OverflowIsBroken(report, "flip", "n = -9223372036854775808");
-    }
-
-    [Test]
-    private static async Task Division_overflow_is_broken(CancellationToken cancellationToken)
-    {
-        VerificationReport report = await VerifyAsync(
-            "fn halve(n: Int, d: Int) -> Int\n    requires d == -1\n{\n    return n / d\n}\n", cancellationToken).ConfigureAwait(false);
-        OverflowIsBroken(report, "halve", "n = -9223372036854775808, d = -1");
-    }
-
-    [Test]
-    private static async Task Multiplying_by_a_fixed_number_overflows_at_its_boundary(CancellationToken cancellationToken)
-    {
-        VerificationReport report = await VerifyAsync(
-            "fn cents(euros: Int) -> Int\n    requires euros >= 0\n{\n    return euros * 100\n}\n", cancellationToken).ConfigureAwait(false);
-        OverflowIsBroken(report, "cents", "euros = 92233720368547759");
+        (string Label, string Source, string Function, string Inputs, int? ProvedSafeCount)[] cases =
+        [
+            ("addition",
+                "fn add(a: Int, b: Int) -> Int {\n    return a + b\n}\n",
+                "add", "a = -1, b = -9223372036854775808", 0),
+            ("subtraction",
+                "fn before(n: Int) -> Int\n    requires n <= 0\n{\n    return n - 1\n}\n",
+                "before", "n = -9223372036854775808", null),
+            ("negation",
+                "fn flip(n: Int) -> Int {\n    return -n\n}\n",
+                "flip", "n = -9223372036854775808", null),
+            ("division",
+                "fn halve(n: Int, d: Int) -> Int\n    requires d == -1\n{\n    return n / d\n}\n",
+                "halve", "n = -9223372036854775808, d = -1", null),
+            ("multiplication",
+                "fn cents(euros: Int) -> Int\n    requires euros >= 0\n{\n    return euros * 100\n}\n",
+                "cents", "euros = 92233720368547759", null),
+        ];
+        foreach (var row in cases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                VerificationReport report = await VerifyAsync(row.Source, cancellationToken).ConfigureAwait(false);
+                OverflowIsBroken(report, row.Function, row.Inputs);
+                if (row.ProvedSafeCount is int count)
+                {
+                    Check.Equal(count, report.ProvedSafe.Count, "a broken overflow check stays in the program");
+                }
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 }

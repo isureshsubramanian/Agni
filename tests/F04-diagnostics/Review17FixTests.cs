@@ -13,7 +13,7 @@ internal static class Review17FixTests
     private static void NoMachineSafeFix(CheckedFile file) =>
         Check.True(file.AllDiagnostics.All(d => d.Fixes.All(f => !f.IsMachineSafe)), "only a suggested fix:\n" + DiagnosticText.Format(file.AllDiagnostics));
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_misspelled_function_declaration_is_one_error_at_the_declaration(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -26,7 +26,7 @@ internal static class Review17FixTests
         Accepted(CheckText(ApplySafeFixes(file)));
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_misspelled_parameter_used_the_same_way_everywhere_is_one_error_at_the_parameter(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -38,7 +38,7 @@ internal static class Review17FixTests
         Accepted(CheckText(fixedText));
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_declaration_used_once_under_another_name_keeps_the_error_at_the_use(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -46,7 +46,7 @@ internal static class Review17FixTests
         Check.Equal("helpr", Underlined(d));
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task An_unknown_name_used_several_times_is_reported_once(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -54,7 +54,7 @@ internal static class Review17FixTests
         Check.Contains("'nothing_here'", d.Message);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_single_equals_in_a_condition_suggests_double_equals_without_fixing_it(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -65,7 +65,7 @@ internal static class Review17FixTests
         NoMachineSafeFix(file);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_comparison_on_its_own_line_suggests_an_assignment(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -75,7 +75,7 @@ internal static class Review17FixTests
         Check.Equal("=", d.Fixes[0].Edits.Single().Replacement, "the first suggestion writes '=' (D-286)");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_value_left_at_the_end_of_an_if_suggests_return(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -85,7 +85,7 @@ internal static class Review17FixTests
         NoMachineSafeFix(file);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Reordering_labelled_arguments_that_call_functions_is_only_suggested(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -94,7 +94,7 @@ internal static class Review17FixTests
         Check.True(!d.Fixes.Single().IsMachineSafe, "moving a call changes the order things happen in");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_missing_bracket_with_two_possible_places_is_only_suggested(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -112,7 +112,7 @@ internal static class Review17FixTests
         }
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Frozen_on_a_let_that_must_become_var_is_not_removed(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -122,7 +122,7 @@ internal static class Review17FixTests
         Check.Contains("frozen b", fixedText);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Header_and_brace_mistakes_give_one_error_each(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -133,7 +133,7 @@ internal static class Review17FixTests
         OneError(CheckText("fn clamp(n: Int, low: Int) -> Int\n    ensures result >= low low\n{\n    return n\n}\n\nfn main() {\n    print(\"{clamp(1, 0)}\")\n}\n"));
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Keyword_typos_suggest_the_keyword_and_hide_follow_on_errors(CancellationToken cancellationToken)
     {
         await Task.Yield();

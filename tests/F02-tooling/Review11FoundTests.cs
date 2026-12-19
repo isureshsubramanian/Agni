@@ -5,7 +5,7 @@ namespace Agni.Tests.Tooling;
 
 internal static class Review11FoundTests
 {
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Invalid_utf8_is_refused(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review11-utf8");
@@ -17,7 +17,7 @@ internal static class Review11FoundTests
         Check.True(result.ExitCode is 1 or 2, "Invalid UTF-8 must be refused, not silently replaced.");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Read_only_formatting_is_a_usage_error(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review11-readonly");
@@ -35,7 +35,7 @@ internal static class Review11FoundTests
         }
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Formatter_errors_have_structured_diagnostics(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review11-json");
@@ -46,7 +46,7 @@ internal static class Review11FoundTests
         Check.Equal(1, diagnostics.GetArrayLength());
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Invalid_utf8_format_preserves_bytes(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review11-invalid-format");
@@ -59,7 +59,7 @@ internal static class Review11FoundTests
         Check.True(bytes.SequenceEqual(after), "Invalid bytes must remain untouched.");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Format_check_errors_have_codes(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review11-check-json");
@@ -69,7 +69,7 @@ internal static class Review11FoundTests
         Check.Equal("AGNI1104", document.RootElement.GetProperty("diagnostics")[0].GetProperty("code").GetString());
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Read_only_format_keeps_source(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review11-preserve");

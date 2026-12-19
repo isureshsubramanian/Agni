@@ -19,19 +19,19 @@ internal static class Review12NearbyTests
         Check.Equal(1, report.Tested, "valid range inputs are tested");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static Task Generated_map_values_keep_their_range_rules(CancellationToken cancellationToken) =>
         NeverBrokenAsync(Positive + "fn f(m: Map<Int, Positive>, k: Int) -> Int\n    ensures result >= 1\n{\n    return match m.get(k) {\n        Some(x) => x\n        None => 1\n    }\n}\n", cancellationToken);
 
-    [Test]
+    [Test(FullGate = true)]
     private static Task Generated_record_fields_holding_range_lists_keep_their_rules(CancellationToken cancellationToken) =>
         NeverBrokenAsync(Positive + "record Bag {\n    xs: List<Positive>\n}\n\nfn f(b: Bag) -> Bool\n    ensures forall x in b.xs: x >= 1\n{\n    return true\n}\n", cancellationToken);
 
-    [Test]
+    [Test(FullGate = true)]
     private static Task Generated_nested_lists_keep_the_rule_of_the_innermost_items(CancellationToken cancellationToken) =>
         NeverBrokenAsync(Positive + "fn f(xs: List<List<Positive>>) -> Bool\n    ensures forall row in xs: forall x in row: x >= 1\n{\n    return true\n}\n", cancellationToken);
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_test_with_the_same_body_still_counts_as_saved(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f17-review12-saved");
@@ -46,7 +46,7 @@ internal static class Review12NearbyTests
         Check.Equal(1, CoreKit.Lower(after).Tests.Count, "one saved test");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task An_approved_example_in_a_CRLF_file_keeps_CRLF_line_endings(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f17-review12-crlf-kept");
@@ -62,7 +62,7 @@ internal static class Review12NearbyTests
         Check.True(!after.Replace("\r\n", string.Empty, StringComparison.Ordinal).Contains('\n', StringComparison.Ordinal), "every line still ends with CRLF");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task An_outdated_example_id_without_json_still_explains_on_the_error_stream(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f17-review12-text");

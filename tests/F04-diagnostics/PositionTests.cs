@@ -5,7 +5,7 @@ namespace Agni.Tests.Diagnostics;
 
 internal static class PositionTests
 {
-    private static void Round_trips(SourceFile file)
+    private static void Round_trips(SourceFile file, string label)
     {
         for (int offset = 0; offset <= file.Text.Length; offset++)
         {
@@ -15,37 +15,51 @@ internal static class PositionTests
             bool insideCrLf = offset > 0 && offset < file.Text.Length && file.Text[offset] == '\n' && file.Text[offset - 1] == '\r';
             if (!insidePair && !insideCrLf)
             {
-                Check.Equal(offset, back, $"offset {offset} at {position}");
+                Check.Equal(offset, back, $"{label}: offset {offset} at {position}");
             }
         }
     }
 
     [Test(Smoke = true)]
-    private static async Task Lines_end_at_lf_crlf_and_cr(CancellationToken cancellationToken)
+    private static async Task Line_endings_set_line_counts_and_positions(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        var file = new SourceFile("a.agni", "ab\ncd\r\nef\rgh");
-        Check.Equal(4, file.LineCount, "lines");
-        Check.SameItems(["ab", "cd", "ef", "gh"], Enumerable.Range(1, 4).Select(file.GetLineText));
-        Check.Equal(new LinePosition(1, 1), file.GetPosition(0));
-        Check.Equal(new LinePosition(1, 3), file.GetPosition(2), "the line end belongs to its line");
-        Check.Equal(new LinePosition(2, 1), file.GetPosition(3));
-        Check.Equal(new LinePosition(2, 3), file.GetPosition(5), "at the \\r");
-        Check.Equal(new LinePosition(2, 3), file.GetPosition(6), "between \\r and \\n");
-        Check.Equal(new LinePosition(3, 1), file.GetPosition(7));
-        Check.Equal(new LinePosition(4, 1), file.GetPosition(10), "after a lone \\r");
-        Check.Equal(new LinePosition(4, 3), file.GetPosition(12), "end of text");
-        Round_trips(file);
-    }
+        (string Label, string Path, string Text, int LineCount, (int Offset, int Line, int Column)[] Positions,
+            string[]? AllLines, int? EmptyLine, bool RoundTrip)[] cases =
+        [
+            ("mixed LF, CRLF and CR", "a.agni", "ab\ncd\r\nef\rgh", 4,
+                [(0, 1, 1), (2, 1, 3), (3, 2, 1), (5, 2, 3), (6, 2, 3), (7, 3, 1), (10, 4, 1), (12, 4, 3)],
+                ["ab", "cd", "ef", "gh"], null, true),
+            ("consecutive CRLFs", "a.agni", "x\r\n\r\ny", 3, [(5, 3, 1)], null, 2, false),
+            ("without final newline", "a.agni", "one\ntwo", 2, [(7, 2, 4)], null, null, true),
+            ("with final newline", "b.agni", "one\ntwo\n", 3, [(8, 3, 1)], null, 3, true),
+        ];
+        foreach (var row in cases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var file = new SourceFile(row.Path, row.Text);
+            Check.Equal(row.LineCount, file.LineCount, $"{row.Label}: line count");
+            if (row.AllLines is not null)
+            {
+                Check.SameItems(row.AllLines, Enumerable.Range(1, row.LineCount).Select(file.GetLineText), row.Label);
+            }
 
-    [Test]
-    private static async Task Crlf_is_one_line_end_not_two(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        var file = new SourceFile("a.agni", "x\r\n\r\ny");
-        Check.Equal(3, file.LineCount, "lines");
-        Check.Equal(string.Empty, file.GetLineText(2), "blank middle line");
-        Check.Equal(new LinePosition(3, 1), file.GetPosition(5));
+            foreach (var position in row.Positions)
+            {
+                Check.Equal(new LinePosition(position.Line, position.Column), file.GetPosition(position.Offset),
+                    $"{row.Label}: offset {position.Offset}");
+            }
+
+            if (row.EmptyLine is int line)
+            {
+                Check.Equal(string.Empty, file.GetLineText(line), $"{row.Label}: empty line {line}");
+            }
+
+            if (row.RoundTrip)
+            {
+                Round_trips(file, row.Label);
+            }
+        }
     }
 
     [Test]
@@ -61,63 +75,41 @@ internal static class PositionTests
         Check.True(!file.TryGetOffset(new LinePosition(2, 1), out _), "no line 2");
     }
 
-    [Test]
-    private static async Task Last_line_with_and_without_newline(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        var without = new SourceFile("a.agni", "one\ntwo");
-        Check.Equal(2, without.LineCount, "without final newline");
-        Check.Equal(new LinePosition(2, 4), without.GetPosition(7), "end of text");
-        Round_trips(without);
-
-        var with = new SourceFile("b.agni", "one\ntwo\n");
-        Check.Equal(3, with.LineCount, "a final newline starts an empty last line");
-        Check.Equal(new LinePosition(3, 1), with.GetPosition(8), "end of text");
-        Check.Equal(string.Empty, with.GetLineText(3), "empty last line");
-        Round_trips(with);
-    }
-
-    [Test]
-    private static async Task Non_ascii_letters_are_one_column_each(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        var file = new SourceFile("a.agni", "café = \"நன்றி\"\nx");
-        Check.Equal(new LinePosition(1, 5), file.GetPosition(4), "after é");
-        Check.Equal(new LinePosition(1, 9), file.GetPosition(8), "first Tamil letter");
-        Check.Equal(new LinePosition(1, 14), file.GetPosition(13), "closing quote: each rune is one column");
-        Check.Equal(new LinePosition(2, 1), file.GetPosition(15));
-        Round_trips(file);
-    }
-
     [Test(Smoke = true)]
-    private static async Task Emoji_is_one_column_though_two_code_units(CancellationToken cancellationToken)
+    private static async Task Columns_count_runes_and_tabs(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        var file = new SourceFile("a.agni", "a🔥b");
-        Check.Equal(4, file.Text.Length, "code units");
-        Check.Equal(new LinePosition(1, 2), file.GetPosition(1), "the emoji");
-        Check.Equal(new LinePosition(1, 2), file.GetPosition(2), "inside the pair reports the pair");
-        Check.Equal(new LinePosition(1, 3), file.GetPosition(3), "the b");
-        Check.Equal(3, file.GetOffset(new LinePosition(1, 3)), "back to b");
-        Check.Equal(1, file.ColumnsOnFirstLine(new TextSpan(1, 2)), "emoji width");
-        Round_trips(file);
-    }
+        (string Label, string Text, (int Offset, int Line, int Column)[] Positions, bool RoundTrip,
+            (int CodeUnits, LinePosition Position, int Offset, TextSpan Span, int Width)? SurrogatePair)[] cases =
+        [
+            ("non-ASCII letters", "café = \"நன்றி\"\nx", [(4, 1, 5), (8, 1, 9), (13, 1, 14), (15, 2, 1)], true, null),
+            ("emoji", "a🔥b", [(1, 1, 2), (2, 1, 2), (3, 1, 3)], true,
+                (4, new LinePosition(1, 3), 3, new TextSpan(1, 2), 1)),
+            ("tabs", "\t\tx", [(2, 1, 3)], false, null),
+            ("unpaired surrogate", "a\uD800b", [(2, 1, 3)], true, null),
+        ];
+        foreach (var row in cases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var file = new SourceFile("a.agni", row.Text);
+            foreach (var position in row.Positions)
+            {
+                Check.Equal(new LinePosition(position.Line, position.Column), file.GetPosition(position.Offset),
+                    $"{row.Label}: offset {position.Offset}");
+            }
 
-    [Test]
-    private static async Task Tab_is_one_column(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        var file = new SourceFile("a.agni", "\t\tx");
-        Check.Equal(new LinePosition(1, 3), file.GetPosition(2));
-    }
+            if (row.SurrogatePair is { } pair)
+            {
+                Check.Equal(pair.CodeUnits, file.Text.Length, $"{row.Label}: code units");
+                Check.Equal(pair.Offset, file.GetOffset(pair.Position), $"{row.Label}: offset at {pair.Position}");
+                Check.Equal(pair.Width, file.ColumnsOnFirstLine(pair.Span), $"{row.Label}: width");
+            }
 
-    [Test]
-    private static async Task Unpaired_surrogate_counts_as_one_column(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        var file = new SourceFile("a.agni", "a\uD800b");
-        Check.Equal(new LinePosition(1, 3), file.GetPosition(2));
-        Round_trips(file);
+            if (row.RoundTrip)
+            {
+                Round_trips(file, row.Label);
+            }
+        }
     }
 
     [Test]

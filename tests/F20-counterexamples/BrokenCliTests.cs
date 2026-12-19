@@ -79,4 +79,39 @@ internal static class BrokenCliTests
         Check.Equal(1, result.ExitCode, "the test with the counterexample fails. " + result.Output + result.Error);
         Check.Contains("less broke its promise ensures result > amount at shop.agni:12:5", result.Output + result.Error);
     }
+
+    [Test]
+    private static async Task Saving_fixed_counterexamples_confirms_them_without_editing_source(CancellationToken cancellationToken)
+    {
+        (string Label, string Source, string Folder, string File, string Output)[] cases =
+        [
+            ("fixed call",
+                "fn root_floor(n: Int) -> Int\n    requires n >= 0\n{\n    return n / 2\n}\n\n" + "fn main() {\n    print(\"{root_floor(-1)}\")\n}\n",
+                "d287-fixed-call", "root.agni", "Broken    root_floor  requires n >= 0\n          the call on line 8, column 13 in main fails when main() is run\n          Agni stopped the program: the caller broke the promise requires n >= 0 of root_floor at root.agni:8:13\n"),
+            ("main overflow",
+                "fn main() {\n    let big = 4_000_000_000\n    print(\"{big * big}\")\n}\n",
+                "d289-main-overflow", "big.agni", "it overflows when main() is run\n          Agni stopped the program: whole-number overflow in 4000000000 * 4000000000 at big.agni:3:17\n"),
+            ("test block",
+                "fn g(x: Int) -> Int\n    requires x >= 0\n{\n    return x\n}\n\nfn main() {\n    print(\"{g(1)}\")\n}\n\n" + "test \"uses g\" {\n    let y = g(-1)\n    assert y == -1\n}\n",
+                "d270-test-block", "guard.agni", "Broken    g  requires x >= 0\n          the call on line 12, column 13 in test \"uses g\" fails when the test is run\n          Agni stopped the program: the caller broke the promise requires x >= 0 of g at guard.agni:12:13\n"),
+        ];
+        foreach (var row in cases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                using CliKit kit = CliKit.Open(row.Folder);
+                await kit.WriteAsync(row.File, row.Source, cancellationToken).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", row.File, "--save").ConfigureAwait(false);
+                Check.Equal(1, result.ExitCode, "Broken fails verify. " + result.Error);
+                Check.Contains(row.Output, result.Output);
+                Check.Contains("Compiled confirmation:", result.Output);
+                Check.Equal(row.Source, await File.ReadAllTextAsync(Path.Combine(kit.Folder, row.File), cancellationToken).ConfigureAwait(false), "the file is unchanged");
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
+    }
 }

@@ -5,18 +5,27 @@ namespace Agni.Tests.Tooling;
 internal static class FormatterBreakTests
 {
     [Test]
-    private static async Task Formatter_keeps_a_break_after_an_operator_inside_parentheses(CancellationToken cancellationToken)
+    private static async Task Formatter_preserves_continuation_breaks(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        const string Input = "fn main() {\n    let total = (first +\n        second)\n    show(total *\n        3)\n}\n";
-        FormatterKit.Same(Input, Input);
-    }
-
-    [Test]
-    private static async Task Formatter_keeps_a_break_before_a_dot_inside_parentheses(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        const string Input = "fn main() {\n    let b = (a\n        .to_float())\n}\n";
-        FormatterKit.Same(Input, Input);
+        (string Label, (string Expected, string Input)[] Cases)[] rows =
+        [
+            ("operator break in parentheses",
+            [
+                ("fn main() {\n    let total = (first +\n        second)\n    show(total *\n        3)\n}\n",
+                    "fn main() {\n    let total = (first +\n        second)\n    show(total *\n        3)\n}\n"),
+            ]),
+            ("dot break in parentheses",
+            [
+                ("fn main() {\n    let b = (a\n        .to_float())\n}\n",
+                    "fn main() {\n    let b = (a\n        .to_float())\n}\n"),
+            ]),
+            ("operator and dot breaks",
+            [
+                ("fn f() {\n    let a = first +\n        second\n    let b = items\n        .filter(keep)\n        .count()\n}\n",
+                    "fn f() {\nlet a = first +\nsecond\nlet b = items\n.filter(keep)\n          .count()\n}\n"),
+            ]),
+        ];
+        FormatterKit.CheckLayouts(rows, cancellationToken);
     }
 }

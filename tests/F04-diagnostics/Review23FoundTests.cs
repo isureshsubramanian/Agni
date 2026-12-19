@@ -59,7 +59,7 @@ internal static class Review23FoundTests
         Check.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Assignment_in_a_loop_promise_is_one_comparison_error(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -76,7 +76,7 @@ internal static class Review23FoundTests
             DiagnosticCodes.UnexpectedToken);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_missing_inner_brace_does_not_make_the_outer_return_unreachable(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -93,7 +93,7 @@ internal static class Review23FoundTests
             DiagnosticCodes.MissingClosingBracket);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_missing_match_opener_does_not_report_each_arm(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -110,7 +110,7 @@ internal static class Review23FoundTests
             DiagnosticCodes.MissingToken);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_missing_pattern_opener_does_not_offer_a_case_rename(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -128,7 +128,7 @@ internal static class Review23FoundTests
             DiagnosticCodes.MissingToken);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_safe_call_closer_preserves_the_question_mark_on_the_call(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -146,7 +146,7 @@ internal static class Review23FoundTests
             DiagnosticCodes.MissingClosingBracket, expectedLine: 5, expectedColumn: 16, repairedText: "let n = f(1)?");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_safe_call_closer_preserves_the_receiver_of_unwrap(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -163,7 +163,7 @@ internal static class Review23FoundTests
             DiagnosticCodes.MissingClosingBracket, expectedLine: 5, expectedColumn: 15, repairedText: "return f(1).unwrap()");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_safe_constructor_closer_preserves_the_next_list_element(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -181,7 +181,7 @@ internal static class Review23FoundTests
             DiagnosticCodes.MissingClosingBracket, expectedLine: 5, expectedColumn: 21, repairedText: "[R(n: 1), R(n: 2)]");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task An_extra_argument_does_not_also_report_a_type_mismatch(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -195,7 +195,7 @@ internal static class Review23FoundTests
             DiagnosticCodes.WrongArgumentCount);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task An_extra_record_argument_is_one_error_and_has_no_incomplete_safe_fix(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -213,7 +213,7 @@ internal static class Review23FoundTests
             DiagnosticCodes.FieldsNotGiven);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_stray_else_before_a_binding_does_not_lose_the_binding(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -231,7 +231,7 @@ internal static class Review23FoundTests
         }
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_missing_return_before_if_does_not_report_unused_arm_values(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -249,7 +249,7 @@ internal static class Review23FoundTests
             DiagnosticCodes.MissingReturn, expectedLine: 2);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_safe_quote_fix_preserves_the_following_argument(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -266,7 +266,7 @@ internal static class Review23FoundTests
             DiagnosticCodes.TextNotClosed, repairedText: "f(\"x\", 1)");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_field_declaration_typo_is_reported_at_the_field_only(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -287,7 +287,7 @@ internal static class Review23FoundTests
             DiagnosticCodes.UnknownName, expectedLine: 2);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_misspelled_choice_keyword_does_not_lose_its_cases(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -303,7 +303,7 @@ internal static class Review23FoundTests
             DiagnosticCodes.ExpectedItem);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_missing_match_arm_does_not_make_following_code_unreachable(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -321,7 +321,7 @@ internal static class Review23FoundTests
             DiagnosticCodes.MissingCase);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_missing_return_points_to_the_expression_that_needs_it(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -335,7 +335,7 @@ internal static class Review23FoundTests
             DiagnosticCodes.MissingReturn, expectedLine: 2);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_parameter_typo_is_reported_at_the_declaration_with_one_fix(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -352,7 +352,7 @@ internal static class Review23FoundTests
             DiagnosticCodes.UnknownName, expectedLine: 1);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task An_unknown_callee_does_not_report_its_contextually_typed_empty_list(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -369,7 +369,7 @@ internal static class Review23FoundTests
             DiagnosticCodes.UnknownName);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Swapped_arguments_keep_the_ownership_marker_with_its_value(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -387,7 +387,7 @@ internal static class Review23FoundTests
             DiagnosticCodes.TypeMismatch, expectedLine: 6, expectedColumn: 7, repairedText: "f(0, owned xs)");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_wrong_list_annotation_is_one_error_at_the_list_type(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -402,7 +402,7 @@ internal static class Review23FoundTests
             DiagnosticCodes.TypeMismatch, expectedLine: 2, expectedColumn: 18);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_number_spelling_fix_after_a_dot_does_not_leave_bad_syntax(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -417,7 +417,7 @@ internal static class Review23FoundTests
             DiagnosticCodes.MalformedNumber);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_misspelled_loop_quantifier_does_not_lose_the_loop_body(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

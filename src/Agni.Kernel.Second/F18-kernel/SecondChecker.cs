@@ -30,6 +30,8 @@ public static class SecondChecker
         private readonly List<int> scopes = [];
         private readonly HashSet<int> openScopes = [];
         private readonly List<Node> hypotheses = [];
+        private readonly HashSet<Node> boundedProducts = new(new AtomComparer());
+        private readonly PolynomialWork polynomialWork = new();
         private BigInteger linearWork;
         private Node goal = Node.Make("false");
 
@@ -99,13 +101,61 @@ public static class SecondChecker
             string rule = reader.Take();
             List<int> references = [];
             List<(Node Premise, BigInteger Factor)> linearPremises = [];
+            List<(Node Premise, Node Factor)> polynomialPremises = [];
+            int width = 0;
+            int start = 0;
             BigInteger index = BigInteger.Zero;
             Node? term = null;
+            Node? otherTerm = null;
             switch (rule)
             {
                 case "div":
                     term = reader.ReadNode(true);
                     index = Reader.Integer(reader.Take());
+                    break;
+                case "bits":
+                    term = reader.ReadNode(true);
+                    otherTerm = reader.ReadNode(true);
+                    width = Factor(reader, 1, 64);
+                    break;
+                case "mask":
+                case "shift":
+                    term = reader.ReadNode(true);
+                    width = Factor(reader, rule == "mask" ? 1 : 0, 63);
+                    break;
+                case "field":
+                    term = reader.ReadNode(true);
+                    start = Factor(reader, 1, 62);
+                    width = Factor(reader, start + 1, 63);
+                    break;
+                case "sq":
+                case "eval":
+                    term = reader.ReadNode(true);
+                    break;
+                case "divt":
+                    references.Add(Reference(reader, step));
+                    term = reader.ReadNode(true);
+                    break;
+                case "mulbound":
+                    for (int i = 0; i < 4; i++)
+                    {
+                        references.Add(Reference(reader, step));
+                    }
+                    break;
+                case "cases":
+                    while (references.Count < 6 && reader.Peek != ":")
+                    {
+                        references.Add(Reference(reader, step));
+                    }
+                    Reader.Require(references.Count is 2 or 4 or 6, "Invalid number of cases references.");
+                    break;
+                case "plin":
+                    do
+                    {
+                        int reference = Reference(reader, step);
+                        polynomialPremises.Add((steps[reference - 1].Formula, reader.ReadNode(true)));
+                    }
+                    while (reader.Peek != ":");
                     break;
                 case "hyp":
                     index = Reader.Integer(reader.Take());
@@ -119,6 +169,7 @@ public static class SecondChecker
                     references.Add(Reference(reader, step, false));
                     references.Add(Reference(reader, step));
                     break;
+                case "mul":
                 case "contra":
                 case "and-intro":
                 case "or-elim":
@@ -248,13 +299,60 @@ public static class SecondChecker
                             Node.Make("<", a.Children[0].Children[1], a.Children[0].Children[0])));
                     break;
                 case "lin":
-                    valid = Linear.Verify(linearPremises, result, ref linearWork);
+                    valid = Linear.Verify(linearPremises, result, boundedProducts, ref linearWork);
+                    break;
+                case "mulbound":
+                    linearWork += 4;
+                    Reader.Require(linearWork <= 200_000, "Linear work limit exceeded.");
+                    valid = Node.Identical(result, ArithmeticFacts.ProductBounds(a, b,
+                        steps[references[2] - 1].Formula, steps[references[3] - 1].Formula, out Node product));
+                    if (valid)
+                    {
+                        boundedProducts.Add(product);
+                    }
+                    break;
+                case "plin":
+                    valid = new Polynomial(polynomialWork).Verify(polynomialPremises, result);
+                    break;
+                case "mul":
+                    valid = Node.Identical(result, ArithmeticFacts.ProductSign(a, b));
+                    break;
+                case "sq":
+                    valid = Node.Identical(result, ArithmeticFacts.Square(term!));
+                    break;
+                case "divt":
+                    valid = Node.Identical(result, ArithmeticFacts.TermDivision(a, term!));
+                    break;
+                case "bits":
+                    valid = Node.Identical(result, ArithmeticFacts.Bits(term!, otherTerm!, width));
+                    break;
+                case "mask":
+                    valid = Node.Identical(result, ArithmeticFacts.Mask(term!, width));
+                    break;
+                case "field":
+                    valid = Node.Identical(result, ArithmeticFacts.Field(term!, start, width));
+                    break;
+                case "shift":
+                    valid = Node.Identical(result, ArithmeticFacts.Shift(term!, width));
+                    break;
+                case "eval":
+                    valid = Evaluation.ClosedTerm(term!, result, polynomialWork);
+                    break;
+                case "cases":
+                    valid = Evaluation.Cases(references.ConvertAll(reference => steps[reference - 1].Formula), result, polynomialWork);
                     break;
                 default:
                     throw new InvalidProofException("Unknown rule.");
             }
             Reader.Require(valid, "Rule condition does not hold.");
             steps.Add((result, scopes.Count == 0 ? 0 : scopes[^1]));
+        }
+
+        private static int Factor(Reader reader, int minimum, int maximum)
+        {
+            BigInteger value = Reader.Integer(reader.Take());
+            Reader.Require(value >= minimum && value <= maximum, "Factor is out of range.");
+            return (int)value;
         }
 
         private static Node DivisionFact(Node term, BigInteger divisor)

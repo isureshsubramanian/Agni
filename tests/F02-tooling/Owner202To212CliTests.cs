@@ -58,41 +58,55 @@ internal static class Owner202To212CliTests
     }
 
     [Test]
-    private static async Task Agni_writes_its_own_output_as_utf8_with_line_feeds(CancellationToken cancellationToken)
+    private static async Task Cli_output_preserves_the_expected_bytes(CancellationToken cancellationToken)
     {
-        using CliKit kit = CliKit.Open("d202-own-output");
-        (int code, byte[] output, _) = await RawAsync(kit.Folder, null, cancellationToken, "--help").ConfigureAwait(false);
-        Check.Equal(0, code, "exit code");
-        IsPlainUtf8(output, "agni --help");
-        Check.True(output.Length > 0 && output[^1] == (byte)'\n', "the help ends with a line feed");
+        (string Label, string Folder, string[] Args, int ExitCode, string? Source, Action<byte[], byte[]> CheckBytes)[] rows =
+        [
+            ("Agni help", "d202-own-output", ["--help"], 0, null, static (output, _) =>
+            {
+                IsPlainUtf8(output, "agni --help");
+                Check.True(output.Length > 0 && output[^1] == (byte)'\n', "the help ends with a line feed");
+            }),
+            ("program output", "d202-run-bytes", ["run", "bytes.agni"], 0,
+                "fn main() {\n    print(\"caf\u00e9 \u2713 \u0928\u092e\u0938\u094d\u0924\u0947\")\n    print(\"two\")\n}\n",
+                static (output, _) =>
+                {
+                    Check.Equal(
+                        Convert.ToHexString(new UTF8Encoding(false).GetBytes("caf\u00e9 \u2713 \u0928\u092e\u0938\u094d\u0924\u0947\ntwo\n")),
+                        Convert.ToHexString(output),
+                        "the exact bytes of the program's output (D-201, D-202)");
+                }),
+            ("program stop", "d202-run-stop", ["run", "stop.agni"], 70,
+                "fn main() {\n    let total = 0\n    assert total > 0\n}\n",
+                static (output, error) =>
+                {
+                    Check.Equal(0, output.Length, "nothing on standard output");
+                    IsPlainUtf8(error, "the stop message");
+                    Check.Equal("Agni stopped the program: assert failed in total > 0 at stop.agni:3:5\n", Encoding.UTF8.GetString(error), "standard error");
+                }),
+        ];
+        foreach (var row in rows)
+        {
+            try
+            {
+                using CliKit kit = CliKit.Open(row.Folder);
+                if (row.Source is string source)
+                {
+                    await kit.WriteAsync(row.Args[1], source, cancellationToken).ConfigureAwait(false);
+                }
+
+                (int code, byte[] output, byte[] error) = await RawAsync(kit.Folder, null, cancellationToken, row.Args).ConfigureAwait(false);
+                Check.Equal(row.ExitCode, code, "exit code. " + Encoding.UTF8.GetString(error));
+                row.CheckBytes(output, error);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 
-    [Test]
-    private static async Task Agni_run_passes_the_program_bytes_on_unchanged(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("d202-run-bytes");
-        await kit.WriteAsync("bytes.agni", "fn main() {\n    print(\"caf\u00e9 \u2713 \u0928\u092e\u0938\u094d\u0924\u0947\")\n    print(\"two\")\n}\n", cancellationToken).ConfigureAwait(false);
-        (int code, byte[] output, byte[] error) = await RawAsync(kit.Folder, null, cancellationToken, "run", "bytes.agni").ConfigureAwait(false);
-        Check.Equal(0, code, "exit code. " + Encoding.UTF8.GetString(error));
-        Check.Equal(
-            Convert.ToHexString(new UTF8Encoding(false).GetBytes("caf\u00e9 \u2713 \u0928\u092e\u0938\u094d\u0924\u0947\ntwo\n")),
-            Convert.ToHexString(output),
-            "the exact bytes of the program's output (D-201, D-202)");
-    }
-
-    [Test]
-    private static async Task Agni_run_passes_a_stop_message_on_as_one_utf8_line(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("d202-run-stop");
-        await kit.WriteAsync("stop.agni", "fn main() {\n    let total = 0\n    assert total > 0\n}\n", cancellationToken).ConfigureAwait(false);
-        (int code, byte[] output, byte[] error) = await RawAsync(kit.Folder, null, cancellationToken, "run", "stop.agni").ConfigureAwait(false);
-        Check.Equal(70, code, "exit code");
-        Check.Equal(0, output.Length, "nothing on standard output");
-        IsPlainUtf8(error, "the stop message");
-        Check.Equal("Agni stopped the program: assert failed in total > 0 at stop.agni:3:5\n", Encoding.UTF8.GetString(error), "standard error");
-    }
-
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Internal_error_gives_one_plain_line_saves_the_details_and_exits_70(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("d203-internal-error");
@@ -127,7 +141,7 @@ internal static class Owner202To212CliTests
         }
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Internal_error_with_json_gives_one_valid_json_answer(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("d203-internal-error-json");
@@ -159,7 +173,7 @@ internal static class Owner202To212CliTests
         }
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Internal_error_before_a_command_is_known_still_answers_plainly(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("d203-internal-error-early");

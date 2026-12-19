@@ -5,7 +5,7 @@ namespace Agni.Tests.Tooling;
 
 internal static class ReviewCliMessageTests
 {
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_folder_named_like_an_agni_file_is_a_usage_error(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review-folder-agni");
@@ -19,7 +19,7 @@ internal static class ReviewCliMessageTests
         }
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Fmt_check_json_carries_the_format_version(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review-fmt-version");
@@ -31,7 +31,7 @@ internal static class ReviewCliMessageTests
         Check.True(!doc.RootElement.TryGetProperty("firstDifference", out _), "unchanged file has no difference");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Build_and_test_refuse_a_file_named_like_a_dotnet_library(CancellationToken cancellationToken)
     {
         foreach (string name in new[] { "mscorlib", "netstandard", "System.Runtime", "system" })
@@ -49,7 +49,7 @@ internal static class ReviewCliMessageTests
         }
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Run_of_many_prefix_operators_ends_cleanly(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review-prefixes");
@@ -60,7 +60,7 @@ internal static class ReviewCliMessageTests
         Check.Equal("true\n", result.Output.ReplaceLineEndings("\n"), "5000 'not' in a row give back the same value (D-206)");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task D206_a_ten_thousand_term_sum_and_a_two_thousand_branch_else_if_compile_and_run(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review-long-chains");

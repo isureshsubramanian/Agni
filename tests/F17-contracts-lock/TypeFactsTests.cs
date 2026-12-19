@@ -40,39 +40,49 @@ internal static class TypeFactsTests
     }
 
     [Test]
-    private static async Task Only_types_reachable_from_functions_on_the_sheet_are_listed(CancellationToken cancellationToken)
+    private static async Task Type_facts_follow_types_reachable_from_checked_functions(CancellationToken cancellationToken)
     {
         await Task.Yield();
         string unused = "type Spare = Int where value >= 1 and value <= 2\n\nrecord Crate {\n    spare: Spare\n}\n\n";
-        Check.SameItems(
-            ["Item: quantity is from 0 to 1,000,000", "Item: price is from 0 to 100,000,000"],
-            Readings(CheckedSheet(unused + Types + LineValue)),
-            "Percent, Spare and Crate are not used by a function");
-        Check.Equal(0, CheckedSheet(Types).TypeFacts.Count, "no function, no type facts");
-        Check.Equal(0, Sheet(Types + LineValue).TypeFacts.Count, "a sheet built without the checked program has none");
-    }
-
-    [Test]
-    private static async Task Types_inside_lists_options_and_nested_records_are_reached(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        string source = Types + "record Order {\n    lines: List<Item>\n    discount: Percent?\n}\n\nfn count_lines(order: Order) -> Int {\n    return 1\n}\n\n"
+        string nested = Types + "record Order {\n    lines: List<Item>\n    discount: Percent?\n}\n\nfn count_lines(order: Order) -> Int {\n    return 1\n}\n\n"
             + "fn first(items: List<Percent>) -> Int {\n    return 0\n}\n";
-        Check.SameItems(
-            ["Percent is from 0 to 100", "Item: quantity is from 0 to 1,000,000", "Item: price is from 0 to 100,000,000"],
-            Readings(CheckedSheet(source)),
-            "found through a list field, an option field and a list of ranges");
-    }
-
-    [Test]
-    private static async Task A_range_over_a_range_reads_both_rules_and_a_member_function_reaches_its_record(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        string source = "type Level = Int where value >= 1 and value <= 10\ntype Low = Level where value <= 3\n\nrecord Dial {\n    setting: Low\n\n"
+        string rangeChain = "type Level = Int where value >= 1 and value <= 10\ntype Low = Level where value <= 3\n\nrecord Dial {\n    setting: Low\n\n"
             + "    mut fn reset()\n        ensures setting == 1\n    {\n        setting = 1\n    }\n}\n";
-        ContractSheet sheet = CheckedSheet(source);
-        Check.SameItems(["Dial: setting is from 1 to 10 and setting is at most 3"], Readings(sheet), "both rules, base rule first");
-        Check.Equal("Low: Int where value >= 1 and value <= 10 where value <= 3", sheet.TypeFacts[0].Text, "the whole chain is locked");
+        (string Label, string Source, bool UseCheckedProgram, string[] Readings, string? RuleText)[] rows =
+        [
+            ("unused types", unused + Types + LineValue, true,
+                ["Item: quantity is from 0 to 1,000,000", "Item: price is from 0 to 100,000,000"], null),
+            ("no functions", Types, true, [], null),
+            ("unchecked sheet", Types + LineValue, false, [], null),
+            ("nested list and option fields", nested, true,
+                ["Percent is from 0 to 100", "Item: quantity is from 0 to 1,000,000", "Item: price is from 0 to 100,000,000"], null),
+            ("range chain reached by member", rangeChain, true,
+                ["Dial: setting is from 1 to 10 and setting is at most 3"], "Low: Int where value >= 1 and value <= 10 where value <= 3"),
+        ];
+        foreach (var row in rows)
+        {
+            try
+            {
+                ContractSheet sheet = row.UseCheckedProgram ? CheckedSheet(row.Source) : Sheet(row.Source);
+                if (row.Readings.Length == 0)
+                {
+                    Check.Equal(0, sheet.TypeFacts.Count, "no type facts");
+                }
+                else
+                {
+                    Check.SameItems(row.Readings, Readings(sheet), "type fact readings");
+                }
+
+                if (row.RuleText is not null)
+                {
+                    Check.Equal(row.RuleText, sheet.TypeFacts[0].Text, "the whole chain is locked");
+                }
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
     }
 
     [Test(Smoke = true)]

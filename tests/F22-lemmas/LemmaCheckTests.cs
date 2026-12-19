@@ -36,12 +36,32 @@ internal static class LemmaCheckTests
     }
 
     [Test]
-    private static async Task A_lemma_result_stored_in_a_let_is_one_error(CancellationToken cancellationToken)
+    private static async Task Lemma_calls_in_bindings_and_inline_functions_are_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Diagnostic error = RejectedWith(Pos + "fn main() {\n    let y = pos(3)\n    print(\"done\")\n}\n", DiagnosticCodes.LemmaCallPlace);
-        Check.Equal("pos(3)", Underlined(error), "underlined");
-        RejectedWith(Pos + "fn main() {\n    let _ = pos(3)\n}\n", DiagnosticCodes.LemmaCallPlace);
+        (string Name, string Source, string UnderlinedCall, string? DiscardSource)[] rows =
+        [
+            ("binding", Pos + "fn main() {\n    let y = pos(3)\n    print(\"done\")\n}\n", "pos(3)",
+             Pos + "fn main() {\n    let _ = pos(3)\n}\n"),
+            ("inline function", Pos + "fn main() {\n    let g = fn(x: Int) -> Int {\n        pos(x)\n        return x\n    }\n    print(\"{g(1)}\")\n}\n", "pos(x)", null),
+        ];
+
+        foreach (var (name, source, underlinedCall, discardSource) in rows)
+        {
+            try
+            {
+                Diagnostic error = RejectedWith(source, DiagnosticCodes.LemmaCallPlace);
+                Check.Equal(underlinedCall, Underlined(error), "underlined");
+                if (discardSource is not null)
+                {
+                    RejectedWith(discardSource, DiagnosticCodes.LemmaCallPlace);
+                }
+            }
+            catch (CheckFailedException error)
+            {
+                throw new CheckFailedException($"{name}: {error.Message}", error);
+            }
+        }
     }
 
     [Test]
@@ -50,16 +70,6 @@ internal static class LemmaCheckTests
         await Task.Yield();
         CheckedFile file = CheckText(Pos + "fn f(n: Int) -> Int\n    requires n > 0\n    ensures result >= 1 and pos(n)\n{\n    return n\n}\n");
         Check.True(file.AllDiagnostics.Any(static d => d.Code == DiagnosticCodes.LemmaCallPlace.Code), "AGNI3180 is reported: " + Codes(file));
-    }
-
-    [Test]
-    private static async Task A_lemma_inside_an_inline_function_is_refused(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        Diagnostic error = RejectedWith(
-            Pos + "fn main() {\n    let g = fn(x: Int) -> Int {\n        pos(x)\n        return x\n    }\n    print(\"{g(1)}\")\n}\n",
-            DiagnosticCodes.LemmaCallPlace);
-        Check.Equal("pos(x)", Underlined(error), "underlined");
     }
 
     [Test]

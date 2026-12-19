@@ -67,25 +67,29 @@ internal static class DiagnosticTests
         Check.Equal(expected, DiagnosticText.Format(UnknownFoo()));
     }
 
-    [Test]
-    private static async Task Caret_keeps_tabs_and_counts_runes(CancellationToken cancellationToken)
+    [Test(Smoke = true)]
+    private static async Task Carets_follow_the_first_line_and_count_runes(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        var file = new SourceFile("t.agni", "\t🔥 é bad");
-        var diagnostic = new Diagnostic(TestCode, Severity.Note, "n", At(file, 6, 3));
-        string text = DiagnosticText.Format(diagnostic);
-        Check.Contains("t.agni:1:6: note AGNI9001: n\n", text);
-        Check.Contains("    | \t    ^^^\n", text);
-    }
-
-    [Test]
-    private static async Task Point_span_and_multi_line_span_underline_the_first_line(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        var point = new Diagnostic(TestCode, Severity.Warning, "w", At(Main, 14, 0));
-        Check.Contains("    | " + new string(' ', 14) + "^\n", DiagnosticText.Format(point));
-        var across = new Diagnostic(TestCode, Severity.Warning, "w", At(Main, 12, 8));
-        Check.Contains("    | " + new string(' ', 12) + "^^\n", DiagnosticText.Format(across));
+        var tabbed = new SourceFile("t.agni", "\t🔥 é bad");
+        (string Label, Diagnostic Diagnostic, string[] ExpectedParts)[] cases =
+        [
+            ("tab and emoji", new Diagnostic(TestCode, Severity.Note, "n", At(tabbed, 6, 3)),
+                ["t.agni:1:6: note AGNI9001: n\n", "    | \t    ^^^\n"]),
+            ("point span", new Diagnostic(TestCode, Severity.Warning, "w", At(Main, 14, 0)),
+                ["    | " + new string(' ', 14) + "^\n"]),
+            ("multiline span", new Diagnostic(TestCode, Severity.Warning, "w", At(Main, 12, 8)),
+                ["    | " + new string(' ', 12) + "^^\n"]),
+        ];
+        foreach (var row in cases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string text = DiagnosticText.Format(row.Diagnostic);
+            foreach (string part in row.ExpectedParts)
+            {
+                Check.True(text.Contains(part, StringComparison.Ordinal), $"{row.Label}: expected to find <{part}> in:\n{text}");
+            }
+        }
     }
 
     [Test]
@@ -184,24 +188,23 @@ internal static class DiagnosticTests
         Check.True(Throws(() => new SuggestedFix("t", [], true)), "fix with no edits");
     }
 
-    [Test]
-    private static async Task Machine_safe_fix_is_applied(CancellationToken cancellationToken)
+    [Test(Smoke = true)]
+    private static async Task Only_machine_safe_fixes_are_applied(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        FixResult result = FixApplier.Apply(Main, [UnknownFoo()]);
-        Check.True(result.Succeeded, string.Join(" ", result.Problems));
-        Check.Equal("let x = food(1)\nlet y = 2\n", result.Text, "text");
-        Check.Equal(1, result.AppliedFixes, "fixes");
-    }
-
-    [Test]
-    private static async Task Fix_needing_a_person_is_not_applied(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        FixResult result = FixApplier.Apply(Main, [UnknownFoo(machineSafe: false)]);
-        Check.True(result.Succeeded, "nothing to refuse");
-        Check.Equal(Main.Text, result.Text, "unchanged");
-        Check.Equal(0, result.AppliedFixes, "fixes");
+        (string Label, bool MachineSafe, string Text, int AppliedFixes)[] cases =
+        [
+            ("machine-safe", true, "let x = food(1)\nlet y = 2\n", 1),
+            ("needs a person", false, Main.Text, 0),
+        ];
+        foreach (var row in cases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            FixResult result = FixApplier.Apply(Main, [UnknownFoo(machineSafe: row.MachineSafe)]);
+            Check.True(result.Succeeded, $"{row.Label}: {string.Join(" ", result.Problems)}");
+            Check.Equal(row.Text, result.Text, $"{row.Label}: text");
+            Check.Equal(row.AppliedFixes, result.AppliedFixes, $"{row.Label}: fixes");
+        }
     }
 
     [Test]

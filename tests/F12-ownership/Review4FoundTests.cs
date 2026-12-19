@@ -12,7 +12,7 @@ internal static class Review4FoundTests
 
     private const string Point = "record P {\n    a: Int\n}\n\n";
 
-    [Test]
+    [Test(FullGate = true)]
     private static Task A_field_assignment_keeps_every_change_its_value_made_through_mut(CancellationToken cancellationToken) =>
         RunsAsync(
             "r4fieldorder",
@@ -21,7 +21,7 @@ internal static class Review4FoundTests
             "P(c: 101, a: 5)\nP(c: 201, a: 10)\n",
             cancellationToken);
 
-    [Test]
+    [Test(FullGate = true)]
     private static Task A_nested_field_assignment_keeps_changes_to_the_other_fields(CancellationToken cancellationToken) =>
         RunsAsync(
             "r4nestedfield",
@@ -30,7 +30,7 @@ internal static class Review4FoundTests
             "P(a: 101, c: S(y: 2, x: 5))\nP(a: 101, c: S(y: 102, x: 10))\n",
             cancellationToken);
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_field_passed_with_mut_and_changed_again_in_a_later_argument_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -40,7 +40,7 @@ internal static class Review4FoundTests
             DiagnosticCodes.TwoChangesAtOnce);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_mut_fn_on_a_field_changed_again_in_its_argument_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -50,7 +50,7 @@ internal static class Review4FoundTests
             DiagnosticCodes.TwoChangesAtOnce);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_variable_changed_twice_in_one_call_or_assignment_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -62,7 +62,7 @@ internal static class Review4FoundTests
         }
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Changing_a_field_after_freezing_it_is_rejected(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -78,7 +78,7 @@ internal static class Review4FoundTests
         Accepted(other);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Frozen_without_effect_is_rejected_with_a_safe_fix(CancellationToken cancellationToken)
     {
         await Task.Yield();

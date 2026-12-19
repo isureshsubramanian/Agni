@@ -22,25 +22,43 @@ internal static class LemmaCircleTests
     }
 
     [Test]
-    private static async Task A_call_around_the_circle_that_does_not_shrink_is_named(CancellationToken cancellationToken)
+    private static async Task A_circle_with_an_unproved_decrease_leaves_its_promises_not_sure(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        VerificationReport report = Verify(EvenOdd.Replace("return even(n - 1)", "return even(n)", StringComparison.Ordinal), cancellationToken);
-        LoopVerdict odd = Decreases(report, "odd");
-        Check.True(!odd.Proved, "decreases n in odd is not proved");
-        Check.Equal(LoopFailure.Shrink, odd.Failure, "which part failed");
-        Check.Contains("does not shrink: it may not get smaller at the call on line 20", odd.Reason);
-        NotSure(report, "odd", "ensures result or not result", "does not shrink");
-        NotSure(report, "even", "ensures result or not result", "it calls itself through odd, whose 'decreases n' does not shrink");
-    }
+        const string MissingDecreases = "every function in that circle needs a decreases line";
+        const string Ensures = "ensures result or not result";
+        (string Name, string Source, string OddReason, string EvenReason, string? ShrinkReason)[] rows =
+        [
+            ("call does not shrink",
+             EvenOdd.Replace("return even(n - 1)", "return even(n)", StringComparison.Ordinal),
+             "does not shrink", "it calls itself through odd, whose 'decreases n' does not shrink",
+             "does not shrink: it may not get smaller at the call on line 20"),
+            ("missing decreases line",
+             EvenOdd.Replace("    ensures result or not result\n    decreases n\n{\n    if n == 0 {\n        return false", "    ensures result or not result\n{\n    if n == 0 {\n        return false", StringComparison.Ordinal),
+             MissingDecreases, MissingDecreases, null),
+        ];
 
-    [Test]
-    private static async Task A_circle_with_a_function_without_decreases_is_not_sure(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        VerificationReport report = Verify(EvenOdd.Replace("    ensures result or not result\n    decreases n\n{\n    if n == 0 {\n        return false", "    ensures result or not result\n{\n    if n == 0 {\n        return false", StringComparison.Ordinal), cancellationToken);
-        NotSure(report, "even", "ensures result or not result", "every function in that circle needs a decreases line");
-        NotSure(report, "odd", "ensures result or not result", "every function in that circle needs a decreases line");
+        foreach (var (name, source, oddReason, evenReason, shrinkReason) in rows)
+        {
+            try
+            {
+                VerificationReport report = Verify(source, cancellationToken);
+                if (shrinkReason is not null)
+                {
+                    LoopVerdict odd = Decreases(report, "odd");
+                    Check.True(!odd.Proved, "decreases n in odd is not proved");
+                    Check.Equal(LoopFailure.Shrink, odd.Failure, "which part failed");
+                    Check.Contains(shrinkReason, odd.Reason);
+                }
+
+                NotSure(report, "odd", Ensures, oddReason);
+                NotSure(report, "even", Ensures, evenReason);
+            }
+            catch (CheckFailedException error)
+            {
+                throw new CheckFailedException($"{name}: {error.Message}", error);
+            }
+        }
     }
 
     [Test]

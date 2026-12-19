@@ -7,52 +7,76 @@ namespace Agni.Tests.Replayed;
 internal static class BrokenUseTests
 {
     [Test]
-    private static Task Broken_exits_one(CancellationToken cancellationToken) =>
-        RunAsync("", true, false, false, cancellationToken);
+    private static async Task Verify_reports_exit_and_preserves_source(CancellationToken cancellationToken)
+    {
+        (string Label, string Options, bool Broken, bool Twice, bool Crlf)[] cases =
+        [
+            ("broken", "", true, false, false),
+            ("proved", "", false, false, false),
+            ("compiled", "--compiled", true, false, false),
+            ("plain CRLF", "", true, false, true),
+            ("compiled CRLF", "--compiled", true, false, true),
+        ];
+        foreach (var row in cases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await RunAsync(row.Options, row.Broken, row.Twice, row.Crlf, cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
+    }
 
     [Test]
-    private static Task Proved_exits_zero(CancellationToken cancellationToken) =>
-        RunAsync("", false, false, false, cancellationToken);
+    private static async Task Saving_a_counterexample_respects_existing_source(CancellationToken cancellationToken)
+    {
+        (string Label, string Options, bool Broken, bool Twice, bool Crlf)[] cases =
+        [
+            ("add a test", "--save", true, false, false),
+            ("save twice", "--save", true, true, false),
+            ("CRLF", "--save", true, false, true),
+            ("proved", "--save", false, false, false),
+        ];
+        foreach (var row in cases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await RunAsync(row.Options, row.Broken, row.Twice, row.Crlf, cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
+    }
 
     [Test]
-    private static Task Compiled_confirms(CancellationToken cancellationToken) =>
-        RunAsync("--compiled", true, false, false, cancellationToken);
-
-    [Test]
-    private static Task Save_writes_test(CancellationToken cancellationToken) =>
-        RunAsync("--save", true, false, false, cancellationToken);
-
-    [Test]
-    private static Task Save_is_idempotent(CancellationToken cancellationToken) =>
-        RunAsync("--save", true, true, false, cancellationToken);
-
-    [Test]
-    private static Task Save_preserves_crlf(CancellationToken cancellationToken) =>
-        RunAsync("--save", true, false, true, cancellationToken);
-
-    [Test]
-    private static Task Default_keeps_source(CancellationToken cancellationToken) =>
-        RunAsync("", true, false, true, cancellationToken);
-
-    [Test]
-    private static Task Compiled_keeps_source(CancellationToken cancellationToken) =>
-        RunAsync("--compiled", true, false, true, cancellationToken);
-
-    [Test]
-    private static Task Json_broken(CancellationToken cancellationToken) =>
-        RunAsync("--json", true, false, false, cancellationToken);
-
-    [Test]
-    private static Task Json_compiled(CancellationToken cancellationToken) =>
-        RunAsync("--json --compiled", true, false, false, cancellationToken);
-
-    [Test]
-    private static Task Json_saved(CancellationToken cancellationToken) =>
-        RunAsync("--json --save", true, false, false, cancellationToken);
-
-    [Test]
-    private static Task Save_proved_keeps_source(CancellationToken cancellationToken) =>
-        RunAsync("--save", false, false, false, cancellationToken);
+    private static async Task Json_reports_the_verdict_and_exit_code(CancellationToken cancellationToken)
+    {
+        (string Label, string Options, bool Broken, bool Twice, bool Crlf)[] cases =
+        [
+            ("plain", "--json", true, false, false),
+            ("compiled", "--json --compiled", true, false, false),
+            ("saved", "--json --save", true, false, false),
+        ];
+        foreach (var row in cases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await RunAsync(row.Options, row.Broken, row.Twice, row.Crlf, cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
+    }
 
     [Test]
     private static async Task Not_sure_exits_zero(CancellationToken cancellationToken)

@@ -4,7 +4,7 @@ namespace Agni.Tests.Tooling;
 
 internal static class ReviewFoundTests
 {
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Run_of_a_long_sum_ends_cleanly_without_a_stack_overflow(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review-long-sum");
@@ -15,7 +15,7 @@ internal static class ReviewFoundTests
         Check.True(result.ExitCode is 0 or 1, "agni run ends with 0 or 1, not a crash; it gave " + result.ExitCode);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Run_of_a_long_else_if_chain_ends_cleanly_without_a_stack_overflow(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("review-else-if");
@@ -32,7 +32,7 @@ internal static class ReviewFoundTests
         Check.True(result.ExitCode is 0 or 1, "agni run ends with 0 or 1, not a crash; it gave " + result.ExitCode);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Run_of_a_file_named_like_a_dotnet_library_does_not_crash(CancellationToken cancellationToken)
     {
         foreach (string name in new[] { "System", "Agni.Runtime", "System.Console" })
@@ -47,7 +47,7 @@ internal static class ReviewFoundTests
         }
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Formatter_keeps_a_line_break_after_greater_than_and_shift_right(CancellationToken cancellationToken)
     {
         await Task.Yield();

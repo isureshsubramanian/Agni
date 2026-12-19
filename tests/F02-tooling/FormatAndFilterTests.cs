@@ -7,43 +7,38 @@ namespace Agni.Tests.Tooling;
 internal static class FormatAndFilterTests
 {
     [Test]
-    private static async Task CrLf_kept(CancellationToken cancellationToken)
+    private static async Task Formatter_keeps_the_selected_line_ending(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        FormatterKit.Same("fn main() {}\r\n", "fn main() {}\r\n");
-    }
-
-    [Test]
-    private static async Task Lf_kept(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        FormatterKit.Same("fn main() {}\n", "fn main() {}\n");
-    }
-
-    [Test]
-    private static async Task Mixed_majority_crlf(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        FormatterKit.Same("fn main() {\r\n    return\r\n}\r\n", "fn main() {\r\nreturn\n}\r\n");
-    }
-
-    [Test]
-    private static async Task Mixed_tie_lf(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        FormatterKit.Same("fn main() {\n    return\n}\n", "fn main() {\r\nreturn\n}");
-    }
-
-    [Test]
-    private static async Task Mixed_majority_lf(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        FormatterKit.Same("fn main() {\n    return\n}\n", "fn main() {\nreturn\r\n}\n");
+        (string Label, (string Expected, string Input)[] Cases)[] rows =
+        [
+            ("CRLF input",
+            [
+                ("fn main() {}\r\n",
+                    "fn main() {}\r\n"),
+            ]),
+            ("LF input",
+            [
+                ("fn main() {}\n",
+                    "fn main() {}\n"),
+            ]),
+            ("mixed majority CRLF",
+            [
+                ("fn main() {\r\n    return\r\n}\r\n",
+                    "fn main() {\r\nreturn\n}\r\n"),
+            ]),
+            ("mixed tie LF",
+            [
+                ("fn main() {\n    return\n}\n",
+                    "fn main() {\r\nreturn\n}"),
+            ]),
+            ("mixed majority LF",
+            [
+                ("fn main() {\n    return\n}\n",
+                    "fn main() {\nreturn\r\n}\n"),
+            ]),
+        ];
+        FormatterKit.CheckLayouts(rows, cancellationToken);
     }
 
     [Test]

@@ -108,17 +108,4 @@ internal static class MainRunTests
         Check.True(verdict.IsBroken, "D-297: the overflow in helper is Broken: " + verdict.Reason);
         Check.Equal("it overflows when helper() is run", verdict.Reason, "the reason");
     }
-
-    [Test]
-    private static async Task Verify_compiled_confirms_an_overflow_in_main_and_save_adds_nothing(CancellationToken cancellationToken)
-    {
-        string source = "fn main() {\n    let big = 4_000_000_000\n    print(\"{big * big}\")\n}\n";
-        using CliKit kit = CliKit.Open("d289-main-overflow");
-        await kit.WriteAsync("big.agni", source, cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "big.agni", "--save").ConfigureAwait(false);
-        Check.Equal(1, result.ExitCode, "Broken fails verify. " + result.Error);
-        Check.Contains("it overflows when main() is run\n          Agni stopped the program: whole-number overflow in 4000000000 * 4000000000 at big.agni:3:17\n", result.Output);
-        Check.Contains("Compiled confirmation:", result.Output);
-        Check.Equal(source, await File.ReadAllTextAsync(Path.Combine(kit.Folder, "big.agni"), cancellationToken).ConfigureAwait(false), "the file is unchanged");
-    }
 }

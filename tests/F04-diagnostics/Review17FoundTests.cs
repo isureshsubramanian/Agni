@@ -21,7 +21,7 @@ internal static class Review17FoundTests
     private static void NoMachineSafeFix(CheckedFile file, string because) =>
         Check.True(file.AllDiagnostics.All(d => d.Fixes.All(f => !f.IsMachineSafe)), because + ":\n" + DiagnosticText.Format(file.AllDiagnostics));
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_misspelled_record_name_at_a_construction_is_an_unknown_name_with_a_suggestion_not_AGNI1108(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -30,7 +30,7 @@ internal static class Review17FoundTests
         Check.Contains("Did you mean 'Point'?", d.Message);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_variable_written_with_a_capital_letter_is_an_unknown_name_with_a_suggestion_not_AGNI1108(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -38,7 +38,7 @@ internal static class Review17FoundTests
         Check.Contains("Did you mean 'total'?", d.Message);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_misspelled_range_type_name_suggests_the_range_type(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -48,7 +48,7 @@ internal static class Review17FoundTests
         Check.Contains("Did you mean 'Small'?", d.Message);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_value_left_without_return_inside_an_if_is_not_machine_fixed_into_let_underscore(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -57,7 +57,7 @@ internal static class Review17FoundTests
         NoMachineSafeFix(file, "'let _ = ' silently throws away the value the function should give back; the likely fix is 'return'");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_comparison_written_where_an_assignment_was_meant_is_not_machine_fixed_into_let_underscore(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -66,7 +66,7 @@ internal static class Review17FoundTests
         NoMachineSafeFix(file, "'let _ = total == 0' changes nothing; '=' was meant");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Labelled_arguments_in_the_wrong_order_give_one_error_and_the_fix_keeps_each_value_with_its_label(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -76,7 +76,7 @@ internal static class Review17FoundTests
         Check.Contains("area(width: 4, height: 5)", fixedText);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task The_machine_safe_closing_quote_fix_gives_a_program_that_compiles(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -85,7 +85,7 @@ internal static class Review17FoundTests
         Accepted(CheckText(ApplyAllSafeFixes(file)));
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_round_bracket_closed_with_a_brace_gives_one_error_and_a_safe_fix_that_compiles(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -97,7 +97,7 @@ internal static class Review17FoundTests
         }
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_brace_that_closes_main_too_early_gives_one_error(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -105,7 +105,7 @@ internal static class Review17FoundTests
         OneError(file);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_fat_arrow_before_the_return_type_gives_no_follow_on_errors_at_the_calls(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -113,7 +113,7 @@ internal static class Review17FoundTests
         OneError(file);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_misspelled_fn_keyword_gives_one_error_and_no_unknown_function_at_the_calls(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -122,7 +122,7 @@ internal static class Review17FoundTests
         Check.Contains("'fn'", file.AllDiagnostics.First().Message);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_single_equals_in_assert_gives_one_error(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -131,14 +131,14 @@ internal static class Review17FoundTests
         Check.Contains("==", file.AllDiagnostics.First().Message);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Old_outside_ensures_gives_no_follow_on_error_about_its_inner_value(CancellationToken cancellationToken)
     {
         await Task.Yield();
         RejectedWith("fn find(n: Int) -> Int? {\n    if n > 0 {\n        return Some(n)\n    }\n    return old(None)\n}\n\nfn main() {\n    print(\"{find(1)}\")\n}\n", DiagnosticCodes.OldOutsideEnsures);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_misspelled_ensures_is_one_error_at_the_word_with_a_suggestion(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -149,7 +149,7 @@ internal static class Review17FoundTests
         Check.Contains("'ensures'", d.Message);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_record_function_that_changes_a_field_without_mut_gives_one_error_with_the_mut_fn_fix(CancellationToken cancellationToken)
     {
         await Task.Yield();

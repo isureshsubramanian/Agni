@@ -9,114 +9,124 @@ internal static class Owner171CliTests
     private const string ExtraWords = "Agni programs cannot read extra words yet.";
 
     [Test(Smoke = true)]
-    private static async Task D166_fmt_check_passes_a_file_in_layout_and_changes_nothing(CancellationToken cancellationToken)
+    private static async Task Fmt_check_reports_layout_and_leaves_files_alone(CancellationToken cancellationToken)
     {
-        using CliKit kit = CliKit.Open("fmt-check-same");
-        string path = await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
-        byte[] before = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
-        DateTime written = File.GetLastWriteTimeUtc(path);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "fmt", "cli-hello.agni", "--check").ConfigureAwait(false);
-        Check.Equal(0, result.ExitCode, "exit code: " + result.Error);
-        Check.Equal("cli-hello.agni is already in the standard layout.\n", result.Output, "standard output");
-        Check.Equal(string.Empty, result.Error, "standard error");
-        byte[] after = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
-        Check.True(before.AsSpan().SequenceEqual(after), "same bytes");
-        Check.Equal(written, File.GetLastWriteTimeUtc(path), "file not rewritten");
-    }
-
-    [Test(Smoke = true)]
-    private static async Task D166_fmt_check_fails_a_messy_file_names_it_and_changes_nothing(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("fmt-check-messy");
-        string path = await kit.CopySampleAsync("formatter-messy-basic.agni", cancellationToken).ConfigureAwait(false);
-        byte[] before = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "fmt", "--check", "formatter-messy-basic.agni").ConfigureAwait(false);
-        Check.Equal(1, result.ExitCode, "exit code");
-        Check.Equal(string.Empty, result.Output, "standard output");
-        Check.Equal(
-            "formatter-messy-basic.agni is not in the standard layout. Run 'agni fmt formatter-messy-basic.agni' to rewrite it.\n"
-            + "formatter-messy-basic.agni:1: the spaces at the start or end of this line differ from the standard layout:\n"
-            + "  file has:     '// header comment   '\n"
-            + "  layout wants: '// header comment'\n",
-            result.Error,
-            "standard error");
-        byte[] after = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
-        Check.True(before.AsSpan().SequenceEqual(after), "same bytes");
-    }
-
-    [Test]
-    private static async Task D166_fmt_check_of_a_broken_file_gives_1_and_the_reason(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("fmt-check-broken");
-        string path = await kit.CopySampleAsync("cli-broken.agni", cancellationToken).ConfigureAwait(false);
-        byte[] before = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "fmt", "cli-broken.agni", "--check").ConfigureAwait(false);
-        Check.Equal(1, result.ExitCode, "exit code");
-        Check.Contains("cli-broken.agni could not be checked. The file has 1 syntax error (first: AGNI1103 at line 3:", result.Error);
-        byte[] after = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
-        Check.True(before.AsSpan().SequenceEqual(after), "same bytes");
-    }
-
-    [Test]
-    private static async Task D166_fmt_check_counts_a_byte_order_mark_as_out_of_layout(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("fmt-check-bom");
-        string path = Path.Combine(kit.Folder, "marked.agni");
-        byte[] marked = [0xEF, 0xBB, 0xBF, .. "fn main() {\n    print(\"x\")\n}\n"u8.ToArray()];
-        await File.WriteAllBytesAsync(path, marked, cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "fmt", "marked.agni", "--check").ConfigureAwait(false);
-        Check.Equal(1, result.ExitCode, "exit code");
-        byte[] after = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
-        Check.True(marked.AsSpan().SequenceEqual(after), "mark kept: --check changes nothing");
-
-        ProcessResult json = await kit.AgniAsync(cancellationToken, "fmt", "marked.agni", "--check", "--json").ConfigureAwait(false);
-        Check.Equal(1, json.ExitCode, "JSON exit code");
-        using JsonDocument document = JsonDocument.Parse(json.Output);
-        JsonElement difference = document.RootElement.GetProperty("firstDifference");
-        Check.Equal(1, difference.GetProperty("line").GetInt32(), "BOM line");
-        Check.Equal("\uFEFFfn main() {", difference.GetProperty("fileHas").GetString(), "line with BOM");
-        Check.Equal("fn main() {", difference.GetProperty("layoutWants").GetString(), "line without BOM");
-    }
-
-    [Test]
-    private static async Task D166_fmt_check_in_json_gives_the_status(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("fmt-check-json");
-        await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
-        await kit.WriteAsync("tidy.agni", "fn   main( ){\nprint(\"x\")\n}\n", cancellationToken).ConfigureAwait(false);
-        await kit.WriteAsync("last.agni", "fn main() {\n    print(\"x\")\n}", cancellationToken).ConfigureAwait(false);
-        await kit.CopySampleAsync("cli-broken.agni", cancellationToken).ConfigureAwait(false);
-
-        (string File, int Code, string Status, int? Line, string? FileHas, string? LayoutWants)[] cases =
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
         [
-            ("cli-hello.agni", 0, "unchanged", null, null, null),
-            ("tidy.agni", 1, "needs-formatting", 1, "fn   main( ){", "fn main() {"),
-            ("last.agni", 1, "needs-formatting", 3, "}", "}\n"),
-            ("cli-broken.agni", 1, "not-formatted", null, null, null),
-        ];
-        foreach ((string file, int code, string status, int? line, string? fileHas, string? layoutWants) in cases)
-        {
-            ProcessResult result = await kit.AgniAsync(cancellationToken, "fmt", file, "--check", "--json").ConfigureAwait(false);
-            Check.Equal(code, result.ExitCode, file + " exit code");
-            Check.Equal(string.Empty, result.Error, file + " standard error");
-            using JsonDocument doc = JsonDocument.Parse(result.Output);
-            JsonElement root = doc.RootElement;
-            Check.Equal("fmt", root.GetProperty("command").GetString(), "command");
-            Check.Equal(status, root.GetProperty("status").GetString(), file + " status");
-            Check.Equal(code == 0, root.GetProperty("ok").GetBoolean(), file + " ok");
-            Check.True(!root.GetProperty("changed").GetBoolean(), file + " changed nothing");
-            Check.Equal(code, root.GetProperty("exitCode").GetInt32(), file + " exitCode");
-            Check.Equal(line.HasValue, root.TryGetProperty("firstDifference", out JsonElement difference), file + " difference presence");
-            if (line is int expectedLine)
+            ("d166 fmt check passes a file in layout and changes nothing", static async cancellationToken =>
             {
-                Check.Equal(file, difference.GetProperty("file").GetString(), file + " difference file");
-                Check.Equal(expectedLine, difference.GetProperty("line").GetInt32(), file + " difference line");
-                Check.Equal(fileHas, difference.GetProperty("fileHas").GetString(), file + " existing line");
-                Check.Equal(layoutWants, difference.GetProperty("layoutWants").GetString(), file + " expected line");
+                using CliKit kit = CliKit.Open("fmt-check-same");
+                string path = await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
+                byte[] before = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+                DateTime written = File.GetLastWriteTimeUtc(path);
+                ProcessResult result = await kit.AgniAsync(cancellationToken, "fmt", "cli-hello.agni", "--check").ConfigureAwait(false);
+                Check.Equal(0, result.ExitCode, "exit code: " + result.Error);
+                Check.Equal("cli-hello.agni is already in the standard layout.\n", result.Output, "standard output");
+                Check.Equal(string.Empty, result.Error, "standard error");
+                byte[] after = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+                Check.True(before.AsSpan().SequenceEqual(after), "same bytes");
+                Check.Equal(written, File.GetLastWriteTimeUtc(path), "file not rewritten");
+            }),
+            ("d166 fmt check fails a messy file names it and changes nothing", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("fmt-check-messy");
+                string path = await kit.CopySampleAsync("formatter-messy-basic.agni", cancellationToken).ConfigureAwait(false);
+                byte[] before = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(cancellationToken, "fmt", "--check", "formatter-messy-basic.agni").ConfigureAwait(false);
+                Check.Equal(1, result.ExitCode, "exit code");
+                Check.Equal(string.Empty, result.Output, "standard output");
+                Check.Equal(
+                    "formatter-messy-basic.agni is not in the standard layout. Run 'agni fmt formatter-messy-basic.agni' to rewrite it.\n"
+                    + "formatter-messy-basic.agni:1: the spaces at the start or end of this line differ from the standard layout:\n"
+                    + "  file has:     '// header comment   '\n"
+                    + "  layout wants: '// header comment'\n",
+                    result.Error,
+                    "standard error");
+                byte[] after = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+                Check.True(before.AsSpan().SequenceEqual(after), "same bytes");
+            }),
+            ("d166 fmt check of a broken file gives 1 and the reason", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("fmt-check-broken");
+                string path = await kit.CopySampleAsync("cli-broken.agni", cancellationToken).ConfigureAwait(false);
+                byte[] before = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(cancellationToken, "fmt", "cli-broken.agni", "--check").ConfigureAwait(false);
+                Check.Equal(1, result.ExitCode, "exit code");
+                Check.Contains("cli-broken.agni could not be checked. The file has 1 syntax error (first: AGNI1103 at line 3:", result.Error);
+                byte[] after = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+                Check.True(before.AsSpan().SequenceEqual(after), "same bytes");
+            }),
+            ("d166 fmt check counts a byte order mark as out of layout", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("fmt-check-bom");
+                string path = Path.Combine(kit.Folder, "marked.agni");
+                byte[] marked = [0xEF, 0xBB, 0xBF, .. "fn main() {\n    print(\"x\")\n}\n"u8.ToArray()];
+                await File.WriteAllBytesAsync(path, marked, cancellationToken).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(cancellationToken, "fmt", "marked.agni", "--check").ConfigureAwait(false);
+                Check.Equal(1, result.ExitCode, "exit code");
+                byte[] after = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+                Check.True(marked.AsSpan().SequenceEqual(after), "mark kept: --check changes nothing");
+
+                ProcessResult json = await kit.AgniAsync(cancellationToken, "fmt", "marked.agni", "--check", "--json").ConfigureAwait(false);
+                Check.Equal(1, json.ExitCode, "JSON exit code");
+                using JsonDocument document = JsonDocument.Parse(json.Output);
+                JsonElement difference = document.RootElement.GetProperty("firstDifference");
+                Check.Equal(1, difference.GetProperty("line").GetInt32(), "BOM line");
+                Check.Equal("\uFEFFfn main() {", difference.GetProperty("fileHas").GetString(), "line with BOM");
+                Check.Equal("fn main() {", difference.GetProperty("layoutWants").GetString(), "line without BOM");
+            }),
+            ("d166 fmt check in json gives the status", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("fmt-check-json");
+                await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
+                await kit.WriteAsync("tidy.agni", "fn   main( ){\nprint(\"x\")\n}\n", cancellationToken).ConfigureAwait(false);
+                await kit.WriteAsync("last.agni", "fn main() {\n    print(\"x\")\n}", cancellationToken).ConfigureAwait(false);
+                await kit.CopySampleAsync("cli-broken.agni", cancellationToken).ConfigureAwait(false);
+
+                (string File, int Code, string Status, int? Line, string? FileHas, string? LayoutWants)[] cases =
+                [
+                    ("cli-hello.agni", 0, "unchanged", null, null, null),
+                    ("tidy.agni", 1, "needs-formatting", 1, "fn   main( ){", "fn main() {"),
+                    ("last.agni", 1, "needs-formatting", 3, "}", "}\n"),
+                    ("cli-broken.agni", 1, "not-formatted", null, null, null),
+                ];
+                foreach ((string file, int code, string status, int? line, string? fileHas, string? layoutWants) in cases)
+                {
+                    ProcessResult result = await kit.AgniAsync(cancellationToken, "fmt", file, "--check", "--json").ConfigureAwait(false);
+                    Check.Equal(code, result.ExitCode, file + " exit code");
+                    Check.Equal(string.Empty, result.Error, file + " standard error");
+                    using JsonDocument doc = JsonDocument.Parse(result.Output);
+                    JsonElement root = doc.RootElement;
+                    Check.Equal("fmt", root.GetProperty("command").GetString(), "command");
+                    Check.Equal(status, root.GetProperty("status").GetString(), file + " status");
+                    Check.Equal(code == 0, root.GetProperty("ok").GetBoolean(), file + " ok");
+                    Check.True(!root.GetProperty("changed").GetBoolean(), file + " changed nothing");
+                    Check.Equal(code, root.GetProperty("exitCode").GetInt32(), file + " exitCode");
+                    Check.Equal(line.HasValue, root.TryGetProperty("firstDifference", out JsonElement difference), file + " difference presence");
+                    if (line is int expectedLine)
+                    {
+                        Check.Equal(file, difference.GetProperty("file").GetString(), file + " difference file");
+                        Check.Equal(expectedLine, difference.GetProperty("line").GetInt32(), file + " difference line");
+                        Check.Equal(fileHas, difference.GetProperty("fileHas").GetString(), file + " existing line");
+                        Check.Equal(layoutWants, difference.GetProperty("layoutWants").GetString(), file + " expected line");
+                    }
+                }
+
+                Check.Equal("fn   main( ){\nprint(\"x\")\n}\n", await File.ReadAllTextAsync(Path.Combine(kit.Folder, "tidy.agni"), cancellationToken).ConfigureAwait(false), "tidy.agni untouched");
+            }),
+        ];
+        foreach (var row in rows)
+        {
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await row.CheckCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
             }
         }
-
-        Check.Equal("fn   main( ){\nprint(\"x\")\n}\n", await File.ReadAllTextAsync(Path.Combine(kit.Folder, "tidy.agni"), cancellationToken).ConfigureAwait(false), "tidy.agni untouched");
     }
 
     [Test]
@@ -135,41 +145,57 @@ internal static class Owner171CliTests
     }
 
     [Test(Smoke = true)]
-    private static async Task D168_run_refuses_extra_words_and_runs_nothing(CancellationToken cancellationToken)
+    private static async Task Single_file_commands_refuse_extra_words(CancellationToken cancellationToken)
     {
-        using CliKit kit = CliKit.Open("run-extra");
-        await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "run", "cli-hello.agni", "Ana").ConfigureAwait(false);
-        Check.Equal(2, result.ExitCode, "usage error");
-        Check.Equal(string.Empty, result.Output, "nothing ran");
-        Check.Equal("'agni run' takes one .agni file and nothing after it, but 'Ana' came after 'cli-hello.agni'. " + ExtraWords + "\n", result.Error, "standard error");
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("d168 run refuses extra words and runs nothing", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("run-extra");
+                await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(cancellationToken, "run", "cli-hello.agni", "Ana").ConfigureAwait(false);
+                Check.Equal(2, result.ExitCode, "usage error");
+                Check.Equal(string.Empty, result.Output, "nothing ran");
+                Check.Equal("'agni run' takes one .agni file and nothing after it, but 'Ana' came after 'cli-hello.agni'. " + ExtraWords + "\n", result.Error, "standard error");
 
-        ProcessResult json = await kit.AgniAsync(cancellationToken, "run", "cli-hello.agni", "Ana", "Bo", "--json").ConfigureAwait(false);
-        Check.Equal(2, json.ExitCode, "usage error in json");
-        using JsonDocument doc = JsonDocument.Parse(json.Output);
-        Check.Equal("usage-error", doc.RootElement.GetProperty("status").GetString(), "status");
-        string problem = doc.RootElement.GetProperty("problems")[0].GetString()!;
-        Check.Contains("'Ana' 'Bo' came after", problem);
-        Check.Contains(ExtraWords, problem);
-    }
+                ProcessResult json = await kit.AgniAsync(cancellationToken, "run", "cli-hello.agni", "Ana", "Bo", "--json").ConfigureAwait(false);
+                Check.Equal(2, json.ExitCode, "usage error in json");
+                using JsonDocument doc = JsonDocument.Parse(json.Output);
+                Check.Equal("usage-error", doc.RootElement.GetProperty("status").GetString(), "status");
+                string problem = doc.RootElement.GetProperty("problems")[0].GetString()!;
+                Check.Contains("'Ana' 'Bo' came after", problem);
+                Check.Contains(ExtraWords, problem);
+            }),
+            ("d168 check build and fmt refuse extra words too", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("extra-words");
+                await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
+                foreach (string command in new[] { "check", "build", "fmt" })
+                {
+                    ProcessResult result = await kit.AgniAsync(cancellationToken, command, "cli-hello.agni", "extra").ConfigureAwait(false);
+                    Check.Equal(2, result.ExitCode, command + " exit code");
+                    Check.Contains($"'agni {command}' takes one .agni file and nothing after it, but 'extra' came after 'cli-hello.agni'.", result.Error);
+                    Check.True(!result.Error.Contains(ExtraWords, StringComparison.Ordinal), command + " does not mention programs");
+                }
 
-    [Test]
-    private static async Task D168_check_build_and_fmt_refuse_extra_words_too(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("extra-words");
-        await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
-        foreach (string command in new[] { "check", "build", "fmt" })
+                Check.SameItems(["cli-hello.agni"], kit.FileNames(), "nothing written");
+                ProcessResult help = await kit.AgniAsync(cancellationToken, "run", "--help").ConfigureAwait(false);
+                Check.Contains("Usage: agni run <file.agni> [options]", help.Output);
+                Check.Contains(ExtraWords, help.Output);
+            }),
+        ];
+        foreach (var row in rows)
         {
-            ProcessResult result = await kit.AgniAsync(cancellationToken, command, "cli-hello.agni", "extra").ConfigureAwait(false);
-            Check.Equal(2, result.ExitCode, command + " exit code");
-            Check.Contains($"'agni {command}' takes one .agni file and nothing after it, but 'extra' came after 'cli-hello.agni'.", result.Error);
-            Check.True(!result.Error.Contains(ExtraWords, StringComparison.Ordinal), command + " does not mention programs");
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await row.CheckCase(cancellationToken).ConfigureAwait(false);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
         }
-
-        Check.SameItems(["cli-hello.agni"], kit.FileNames(), "nothing written");
-        ProcessResult help = await kit.AgniAsync(cancellationToken, "run", "--help").ConfigureAwait(false);
-        Check.Contains("Usage: agni run <file.agni> [options]", help.Output);
-        Check.Contains(ExtraWords, help.Output);
     }
 
     [Test]

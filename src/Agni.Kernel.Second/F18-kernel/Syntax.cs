@@ -13,6 +13,8 @@ internal sealed class Node(string kind, string name, BigInteger value, bool term
     internal bool Term { get; } = term;
     internal Node[] Children { get; } = children;
     internal static Node Make(string kind, params Node[] children) => new(kind, "", BigInteger.Zero, false, children);
+    internal static Node Operation(string kind, Node left, Node right) => new(kind, "", BigInteger.Zero, true, left, right);
+    internal static Node Integer(BigInteger value) => new("integer", "", value, true);
     internal static Node Variable(string name) => new("name", name, BigInteger.Zero, true);
 
     internal static bool SameHead(Node a, Node b) => a.Kind == b.Kind && a.Name == b.Name &&
@@ -120,7 +122,9 @@ internal sealed class Reader
         }
         return word is not ("true" or "false" or "not" or "and" or "or" or "implies" or
             "forall" or "exists" or "hyp" or "goal" or "assume" or "close" or "contra" or
-            "notnot" or "inst" or "witness" or "alpha" or "refl" or "subst" or "neq" or "lin" or "agni" or "div");
+            "notnot" or "inst" or "witness" or "alpha" or "refl" or "subst" or "neq" or "lin" or "agni" or "div" or
+            "mulbound" or "plin" or "mul" or "sq" or "divt" or "bits" or "mask" or "field" or
+            "shift" or "eval" or "cases" or "band" or "bor" or "bxor" or "shl" or "shr");
     }
     internal static BigInteger Integer(string word)
     {
@@ -174,7 +178,7 @@ internal sealed class Reader
                 int count;
                 bool childTerm;
                 string kind = head;
-                if (expectedTerm && head is "+" or "-" or "*" or "/" or "%")
+                if (expectedTerm && head is "+" or "-" or "*" or "/" or "%" or "band" or "bor" or "bxor" or "shl" or "shr")
                 {
                     count = 2;
                     childTerm = true;
@@ -249,5 +253,28 @@ internal sealed class Reader
                 node = new Node(frame.Kind, frame.Name, BigInteger.Zero, frame.Term, [.. frame.Children]);
             }
         }
+    }
+}
+
+internal sealed class AtomComparer : IEqualityComparer<Node>
+{
+    public bool Equals(Node? x, Node? y) => x is null ? y is null : y is not null && Node.Identical(x, y);
+    public int GetHashCode(Node obj)
+    {
+        HashCode hash = new();
+        Stack<Node> pending = new();
+        pending.Push(obj);
+        while (pending.TryPop(out Node? node))
+        {
+            hash.Add(node.Kind, StringComparer.Ordinal);
+            hash.Add(node.Name, StringComparer.Ordinal);
+            hash.Add(node.Value);
+            hash.Add(node.Children.Length);
+            foreach (Node child in node.Children)
+            {
+                pending.Push(child);
+            }
+        }
+        return hash.ToHashCode();
     }
 }

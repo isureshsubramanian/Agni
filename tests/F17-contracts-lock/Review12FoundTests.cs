@@ -11,7 +11,7 @@ internal static class Review12FoundTests
 {
     private const string Identity = "fn f(n: Int) -> Int\n    ensures result == n\n{\n    return n\n}\n";
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Generated_inputs_preserve_list_element_range_rules(CancellationToken cancellationToken)
     {
         const string source = "type Positive = Int where value >= 1\nfn f(xs: List<Positive>) -> Bool\n    ensures forall x in xs: x >= 1\n{\n    return true\n}\n";
@@ -20,7 +20,7 @@ internal static class Review12FoundTests
         Check.Equal(1, report.Tested, "valid range inputs are tested");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Equivalence_grouping_remains_visible_in_plain_readings(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -35,7 +35,7 @@ internal static class Review12FoundTests
             "different promises must read differently: " + Sheet(left).Functions[0].Reading);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_function_body_does_not_count_as_a_saved_generated_test(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f17-review12-body");
@@ -46,7 +46,7 @@ internal static class Review12FoundTests
         Check.Equal(1, replay.ExitCode, "the generated failure must be saved and repeat; " + generated.Output + replay.Output);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task An_approved_example_is_not_duplicated_after_CRLF_conversion(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f17-review12-crlf");
@@ -65,7 +65,7 @@ internal static class Review12FoundTests
         Check.Equal(1, CoreKit.Lower(after).Tests.Count, "one approval should remain one ordinary test across line endings");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task An_outdated_example_id_still_returns_JSON(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f17-review12-json");

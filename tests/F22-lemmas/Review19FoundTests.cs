@@ -68,7 +68,7 @@ internal static class Review19FoundTests
         Check.True(!verdict.Proved, $"{operation} in {function} is not Proved: {why}");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_calc_step_that_fails_inside_a_loop_does_not_prove_a_product_after_the_loop(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -76,7 +76,7 @@ internal static class Review19FoundTests
         NotProved(report, "t", CoreOperation.MultiplyInt, "w * w overflows for a = 3037000500; the loop fact w == 0 was taken from a loop body whose calc step i == 5 does not hold");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static Task A_built_program_keeps_the_check_of_a_product_after_a_loop_with_a_failing_calc_step(CancellationToken cancellationToken) =>
         CodeGenKit.StopsAsync(
             "r19calcloop",
@@ -85,7 +85,7 @@ internal static class Review19FoundTests
             "Agni stopped the program: whole-number overflow in 3037000500 * 3037000500 at r19calcloop.agni:7:14",
             cancellationToken);
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_lemma_with_a_hole_called_inside_a_loop_does_not_prove_a_product_after_the_loop(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -93,7 +93,7 @@ internal static class Review19FoundTests
         NotProved(report, "t", CoreOperation.MultiplyInt, "w * w overflows for a = 3037000500; the loop fact w == 0 came from a body that relies on an unfinished lemma");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static Task A_built_program_keeps_the_check_of_a_product_after_a_loop_that_calls_an_unproved_lemma(CancellationToken cancellationToken) =>
         CodeGenKit.StopsAsync(
             "r19holeloop",
@@ -102,7 +102,7 @@ internal static class Review19FoundTests
             "Agni stopped the program: whole-number overflow in 3037000500 * 3037000500 at r19holeloop.agni:13:14",
             cancellationToken);
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Opening_a_function_in_a_calc_does_not_assume_that_its_asserts_hold(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -110,7 +110,7 @@ internal static class Review19FoundTests
         NotProved(report, "inv", CoreOperation.DivideInt, "g is never run by the calc, so its assert n > 100 tells nothing about x; inv(0) divides by zero");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_lemma_that_calls_a_function_without_meeting_its_requires_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -119,7 +119,7 @@ internal static class Review19FoundTests
         NotProved(report, "inv", CoreOperation.DivideInt, "inv(0) divides by zero");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_lemma_that_uses_a_broken_ensures_of_a_function_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -128,7 +128,7 @@ internal static class Review19FoundTests
         NotProved(report, "inv", CoreOperation.DivideInt, "inv(0) divides by zero");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_calc_that_uses_a_broken_ensures_of_a_function_does_not_prove_later_code(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -136,7 +136,7 @@ internal static class Review19FoundTests
         NotProved(report, "inv", CoreOperation.DivideInt, "the calc opens f and also trusts its Broken ensures result > 100, so it concludes x > 100; inv(0) divides by zero");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_call_inside_a_calc_does_not_make_real_arithmetic_safe(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -144,7 +144,7 @@ internal static class Review19FoundTests
         NotProved(report, "twice", CoreOperation.AddInt, "proof arithmetic is maths (D-20, D-303); dbl(n) is never called, so its result being a whole number says nothing about n + n; twice(4611686018427387904) overflows");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_lemma_about_a_call_does_not_make_real_arithmetic_safe(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -152,7 +152,7 @@ internal static class Review19FoundTests
         NotProved(report, "twice", CoreOperation.AddInt, "slow(n) == n + n is maths; slow is never called, so n + n may still overflow for n = 4611686018427387904");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_lemma_argument_that_overflows_is_not_taken_as_a_whole_number(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -160,7 +160,7 @@ internal static class Review19FoundTests
         NotProved(report, "t", CoreOperation.AddInt, "fits(x + 1) passes the maths value x + 1, which may be above the largest Int, while fits was proved assuming its parameter is a 64-bit Int; t(9223372036854775807) overflows");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_lemma_argument_that_breaks_the_range_rule_of_its_parameter_is_not_accepted(CancellationToken cancellationToken)
     {
         await Task.Yield();

@@ -28,14 +28,32 @@ internal static class OwnershipRunTests
             cancellationToken);
 
     [Test]
-    private static Task Every_simple_type_can_be_changed_through_a_mut_parameter(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "simple",
-            "fn change(mut n: Int, mut x: Float, mut flag: Bool, mut word: Text, mut b: Byte) {\n    n += 1\n    x *= 2.0\n    flag = not flag\n    word = \"{word}!\"\n    b = 7\n}\n\n"
-            + "fn main() {\n    var n = 1\n    var x = 1.5\n    var flag = false\n    var word = \"hi\"\n    var b: Byte = 1\n"
-            + "    change(mut n, mut x, mut flag, mut word, mut b)\n    print(\"{n} {x} {flag} {word} {b}\")\n}\n",
-            "2 3.0 true hi! 7\n",
-            cancellationToken);
+    private static async Task Mut_parameters_write_back_through_calls(CancellationToken cancellationToken)
+    {
+        (string Name, string Source, string Output)[] rows =
+        [
+            ("simple",
+             "fn change(mut n: Int, mut x: Float, mut flag: Bool, mut word: Text, mut b: Byte) {\n    n += 1\n    x *= 2.0\n    flag = not flag\n    word = \"{word}!\"\n    b = 7\n}\n\n"
+             + "fn main() {\n    var n = 1\n    var x = 1.5\n    var flag = false\n    var word = \"hi\"\n    var b: Byte = 1\n"
+             + "    change(mut n, mut x, mut flag, mut word, mut b)\n    print(\"{n} {x} {flag} {word} {b}\")\n}\n",
+             "2 3.0 true hi! 7\n"),
+            ("chain",
+             "fn inner(mut n: Int) {\n    n += 1\n}\n\nfn outer(mut n: Int) {\n    inner(mut n)\n    inner(mut n)\n    n *= 10\n}\n\n"
+             + "fn main() {\n    var n = 1\n    outer(mut n)\n    print(\"{n}\")\n}\n",
+             "30\n"),
+            ("passon",
+             Order + "fn add_line(mut order: Order, cents: Int) {\n    order.total += cents\n}\n\n"
+             + "fn twice(mut order: Order) {\n    mut order.add(1)\n    add_line(mut order, 10)\n}\n\n"
+             + "fn finish(owned order: Order) -> Int {\n    twice(mut order)\n    add_line(mut order, 100)\n    return order.total\n}\n\n"
+             + "fn main() {\n    var order = Order(total: 0, note: \"\")\n    twice(mut order)\n    print(\"{order.total} {finish(owned order)}\")\n}\n",
+             "11 122\n"),
+        ];
+
+        foreach (var (name, program, output) in rows)
+        {
+            await RunsAsync(name, program, output, cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     [Test(Smoke = true)]
     private static Task A_mut_fn_changes_the_record_it_is_called_on(CancellationToken cancellationToken) =>
@@ -46,50 +64,34 @@ internal static class OwnershipRunTests
             cancellationToken);
 
     [Test]
-    private static Task A_mut_fn_can_change_a_field_of_a_field(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "nested",
-            "record Customer {\n    name: Text\n}\n\nrecord Order {\n    customer: Customer\n\n    mut fn rename(name: Text) {\n        customer.name = name\n    }\n}\n\n"
-            + "fn main() {\n    var order = Order(customer: Customer(name: \"ana\"))\n    mut order.rename(\"bo\")\n    print(\"{order}\")\n}\n",
-            "Order(customer: Customer(name: \"bo\"))\n",
-            cancellationToken);
+    private static async Task Mut_calls_write_back_to_record_fields(CancellationToken cancellationToken)
+    {
+        (string Name, string Source, string Output)[] rows =
+        [
+            ("nested",
+             "record Customer {\n    name: Text\n}\n\nrecord Order {\n    customer: Customer\n\n    mut fn rename(name: Text) {\n        customer.name = name\n    }\n}\n\n"
+             + "fn main() {\n    var order = Order(customer: Customer(name: \"ana\"))\n    mut order.rename(\"bo\")\n    print(\"{order}\")\n}\n",
+             "Order(customer: Customer(name: \"bo\"))\n"),
+            ("fieldarg",
+             "record Inner {\n    count: Int\n}\n\nrecord Outer {\n    inner: Inner\n    label: Text\n}\n\n"
+             + "fn bump(mut count: Int) {\n    count += 1\n}\n\nfn tag(mut inner: Inner) {\n    inner.count *= 10\n}\n\n"
+             + "fn main() {\n    var outer = Outer(inner: Inner(count: 1), label: \"x\")\n    bump(mut outer.inner.count)\n    tag(mut outer.inner)\n    print(\"{outer}\")\n}\n",
+             "Outer(inner: Inner(count: 20), label: \"x\")\n"),
+            ("fieldrecv",
+             "record Counter {\n    count: Int\n\n    mut fn bump() {\n        count += 1\n    }\n}\n\nrecord Pair {\n    left: Counter\n    right: Counter\n}\n\n"
+             + "fn main() {\n    var pair = Pair(left: Counter(count: 0), right: Counter(count: 5))\n    mut pair.left.bump()\n    mut pair.left.bump()\n    mut pair.right.bump()\n    print(\"{pair}\")\n}\n",
+             "Pair(left: Counter(count: 2), right: Counter(count: 6))\n"),
+            ("selffield",
+             "fn double(mut n: Int) {\n    n *= 2\n}\n\nrecord Box {\n    size: Int\n\n    mut fn grow() {\n        double(mut size)\n        size += 1\n    }\n}\n\n"
+             + "fn main() {\n    var box = Box(size: 3)\n    mut box.grow()\n    print(\"{box.size}\")\n}\n",
+             "7\n"),
+        ];
 
-    [Test]
-    private static Task A_field_passed_with_mut_is_written_back_into_its_record(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "fieldarg",
-            "record Inner {\n    count: Int\n}\n\nrecord Outer {\n    inner: Inner\n    label: Text\n}\n\n"
-            + "fn bump(mut count: Int) {\n    count += 1\n}\n\nfn tag(mut inner: Inner) {\n    inner.count *= 10\n}\n\n"
-            + "fn main() {\n    var outer = Outer(inner: Inner(count: 1), label: \"x\")\n    bump(mut outer.inner.count)\n    tag(mut outer.inner)\n    print(\"{outer}\")\n}\n",
-            "Outer(inner: Inner(count: 20), label: \"x\")\n",
-            cancellationToken);
-
-    [Test]
-    private static Task A_mut_fn_called_on_a_field_changes_that_field_only(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "fieldrecv",
-            "record Counter {\n    count: Int\n\n    mut fn bump() {\n        count += 1\n    }\n}\n\nrecord Pair {\n    left: Counter\n    right: Counter\n}\n\n"
-            + "fn main() {\n    var pair = Pair(left: Counter(count: 0), right: Counter(count: 5))\n    mut pair.left.bump()\n    mut pair.left.bump()\n    mut pair.right.bump()\n    print(\"{pair}\")\n}\n",
-            "Pair(left: Counter(count: 2), right: Counter(count: 6))\n",
-            cancellationToken);
-
-    [Test]
-    private static Task A_mut_parameter_can_be_passed_on_with_mut(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "chain",
-            "fn inner(mut n: Int) {\n    n += 1\n}\n\nfn outer(mut n: Int) {\n    inner(mut n)\n    inner(mut n)\n    n *= 10\n}\n\n"
-            + "fn main() {\n    var n = 1\n    outer(mut n)\n    print(\"{n}\")\n}\n",
-            "30\n",
-            cancellationToken);
-
-    [Test]
-    private static Task A_mut_fn_can_pass_one_of_its_fields_on_with_mut(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "selffield",
-            "fn double(mut n: Int) {\n    n *= 2\n}\n\nrecord Box {\n    size: Int\n\n    mut fn grow() {\n        double(mut size)\n        size += 1\n    }\n}\n\n"
-            + "fn main() {\n    var box = Box(size: 3)\n    mut box.grow()\n    print(\"{box.size}\")\n}\n",
-            "7\n",
-            cancellationToken);
+        foreach (var (name, program, output) in rows)
+        {
+            await RunsAsync(name, program, output, cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     [Test]
     private static Task Values_not_passed_with_mut_are_never_changed(CancellationToken cancellationToken) =>
@@ -117,43 +119,30 @@ internal static class OwnershipRunTests
             cancellationToken);
 
     [Test]
-    private static Task Changes_inside_a_loop_add_up(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "loop",
-            WithMain("    var order = Order(total: 0, note: \"\")\n    for i in 1..5 {\n        add_line(mut order, i)\n        mut order.add(1)\n    }\n    print(\"{order.total}\")"),
-            "14\n",
-            cancellationToken);
+    private static async Task Mut_calls_follow_expression_and_control_flow_order(CancellationToken cancellationToken)
+    {
+        (string Name, string Source, string Output)[] rows =
+        [
+            ("loop",
+             WithMain("    var order = Order(total: 0, note: \"\")\n    for i in 1..5 {\n        add_line(mut order, i)\n        mut order.add(1)\n    }\n    print(\"{order.total}\")"),
+             "14\n"),
+            ("valued",
+             "record Stock {\n    count: Int\n}\n\nfn take(mut count: Int) -> Int {\n    count -= 1\n    return count\n}\n\n"
+             + "fn main() {\n    var stock = Stock(count: 3)\n    let left = take(mut stock.count) + take(mut stock.count)\n    print(\"{left} {stock.count}\")\n}\n",
+             "3 1\n"),
+            ("ifvalue",
+             "record Stock {\n    count: Int\n    spare: Int\n}\n\nfn take(mut count: Int) -> Int {\n    count -= 1\n    return count\n}\n\n"
+             + "fn main() {\n    var stock = Stock(count: 5, spare: 9)\n    var n = 0\n    for i in 0..3 {\n"
+             + "        n += if i == 1 {\n            let left = take(mut stock.spare)\n            left * 100\n        } else {\n            take(mut stock.count)\n        }\n    }\n"
+             + "    print(\"{n} {stock}\")\n}\n",
+             "807 Stock(count: 3, spare: 8)\n"),
+        ];
 
-    [Test]
-    private static Task A_call_that_changes_a_field_and_gives_a_value_runs_once_in_order(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "valued",
-            "record Stock {\n    count: Int\n}\n\nfn take(mut count: Int) -> Int {\n    count -= 1\n    return count\n}\n\n"
-            + "fn main() {\n    var stock = Stock(count: 3)\n    let left = take(mut stock.count) + take(mut stock.count)\n    print(\"{left} {stock.count}\")\n}\n",
-            "3 1\n",
-            cancellationToken);
-
-    [Test]
-    private static Task Owned_and_mut_parameters_can_be_changed_again_with_mut(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "passon",
-            Order + "fn add_line(mut order: Order, cents: Int) {\n    order.total += cents\n}\n\n"
-            + "fn twice(mut order: Order) {\n    mut order.add(1)\n    add_line(mut order, 10)\n}\n\n"
-            + "fn finish(owned order: Order) -> Int {\n    twice(mut order)\n    add_line(mut order, 100)\n    return order.total\n}\n\n"
-            + "fn main() {\n    var order = Order(total: 0, note: \"\")\n    twice(mut order)\n    print(\"{order.total} {finish(owned order)}\")\n}\n",
-            "11 122\n",
-            cancellationToken);
-
-    [Test]
-    private static Task A_change_inside_an_if_value_happens_only_on_the_branch_taken(CancellationToken cancellationToken) =>
-        RunsAsync(
-            "ifvalue",
-            "record Stock {\n    count: Int\n    spare: Int\n}\n\nfn take(mut count: Int) -> Int {\n    count -= 1\n    return count\n}\n\n"
-            + "fn main() {\n    var stock = Stock(count: 5, spare: 9)\n    var n = 0\n    for i in 0..3 {\n"
-            + "        n += if i == 1 {\n            let left = take(mut stock.spare)\n            left * 100\n        } else {\n            take(mut stock.count)\n        }\n    }\n"
-            + "    print(\"{n} {stock}\")\n}\n",
-            "807 Stock(count: 3, spare: 8)\n",
-            cancellationToken);
+        foreach (var (name, program, output) in rows)
+        {
+            await RunsAsync(name, program, output, cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     [Test]
     private static Task A_stop_inside_a_mut_function_reads_the_same_both_ways(CancellationToken cancellationToken) =>

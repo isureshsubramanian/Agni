@@ -20,24 +20,32 @@ internal static class LockTests
     }
 
     [Test(Smoke = true)]
-    private static async Task A_weakened_ensures_is_refused_naming_the_approved_and_the_new_text(CancellationToken cancellationToken)
+    private static async Task Changed_promises_are_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        string weaker = Clamp.Replace("ensures result >= low and result <= high", "ensures result >= low", StringComparison.Ordinal);
-        Diagnostic error = Only(Locked(Clamp, weaker), DiagnosticCodes.PromiseChangedSinceApproval);
-        Check.Equal("ensures result >= low", Underlined(error), "underlined");
-        Check.Contains("it was 'ensures result >= low and result <= high' and is now 'ensures result >= low'", error.Message);
-        Check.Contains("may guarantee less", error.Message);
-    }
-
-    [Test(Smoke = true)]
-    private static async Task A_strengthened_requires_is_refused(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        string stronger = Clamp.Replace("requires low <= high", "requires low < high", StringComparison.Ordinal);
-        Diagnostic error = Only(Locked(Clamp, stronger), DiagnosticCodes.PromiseChangedSinceApproval);
-        Check.Equal("requires low < high", Underlined(error), "underlined");
-        Check.Contains("may ask more of every caller", error.Message);
+        (string Label, string Approved, string Changed, string[] Messages)[] rows =
+        [
+            ("weaker ensures", "ensures result >= low and result <= high", "ensures result >= low",
+                ["it was 'ensures result >= low and result <= high' and is now 'ensures result >= low'", "may guarantee less"]),
+            ("stronger requires", "requires low <= high", "requires low < high", ["may ask more of every caller"]),
+        ];
+        foreach (var row in rows)
+        {
+            try
+            {
+                string changed = Clamp.Replace(row.Approved, row.Changed, StringComparison.Ordinal);
+                Diagnostic error = Only(Locked(Clamp, changed), DiagnosticCodes.PromiseChangedSinceApproval);
+                Check.Equal(row.Changed, Underlined(error), "underlined");
+                foreach (string message in row.Messages)
+                {
+                    Check.Contains(message, error.Message);
+                }
+            }
+            catch (CheckFailedException exception)
+            {
+                throw new CheckFailedException($"{row.Label}: {exception.Message}", exception);
+            }
+        }
     }
 
     [Test]

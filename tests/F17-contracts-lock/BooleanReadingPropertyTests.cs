@@ -139,7 +139,7 @@ internal static class BooleanReadingPropertyTests
     private static string Program(string promise) =>
         "fn f(a: Bool, b: Bool, c: Bool, d: Bool, n: Int, low: Int) -> Bool\n    ensures " + promise + "\n{\n    return true\n}\n";
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Different_boolean_promises_with_equivalences_never_read_the_same(CancellationToken cancellationToken)
     {
         await Task.Yield();

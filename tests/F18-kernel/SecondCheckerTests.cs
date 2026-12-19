@@ -10,6 +10,8 @@ internal static class SecondCheckerTests
 
     public const string TypeName = "Agni.Kernel.Second.SecondChecker";
 
+    private static readonly string[] Folders = [CertificateCases.Folder, CertificateCases.Version3Folder, CertificateCases.Version4Folder];
+
     [Test(Smoke = true)]
     private static async Task Kernel_gives_the_expected_verdict_on_every_shared_certificate(CancellationToken cancellationToken)
     {
@@ -25,32 +27,40 @@ internal static class SecondCheckerTests
     private static async Task Every_shared_certificate_has_its_expectation(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        string[] certificates = [.. Directory.EnumerateFiles(CertificateCases.Folder, "*.cert").Select(Path.GetFileNameWithoutExtension).Order(StringComparer.Ordinal)!];
-        string[] expectations = [.. Directory.EnumerateFiles(CertificateCases.Folder, "*.expect").Select(Path.GetFileNameWithoutExtension).Order(StringComparer.Ordinal)!];
-        Check.SameItems(certificates, expectations, "certificate files and expectation files");
-        string[] others = [.. Directory.EnumerateFiles(CertificateCases.Folder)
-            .Select(Path.GetFileName)
-            .Where(static f => !f!.EndsWith(".cert", StringComparison.Ordinal) && !f.EndsWith(".expect", StringComparison.Ordinal))!];
-        Check.SameItems([], others, "other files in the shared set");
+        foreach (string folder in Folders)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string[] certificates = [.. Directory.EnumerateFiles(folder, "*.cert").Select(Path.GetFileNameWithoutExtension).Order(StringComparer.Ordinal)!];
+            string[] expectations = [.. Directory.EnumerateFiles(folder, "*.expect").Select(Path.GetFileNameWithoutExtension).Order(StringComparer.Ordinal)!];
+            Check.SameItems(certificates, expectations, $"certificate files and expectation files in {folder}");
+            string[] others = [.. Directory.EnumerateFiles(folder)
+                .Select(Path.GetFileName)
+                .Where(static f => !f!.EndsWith(".cert", StringComparison.Ordinal) && !f.EndsWith(".expect", StringComparison.Ordinal))!];
+            Check.SameItems([], others, $"other files in {folder}");
+        }
     }
 
     [Test(Smoke = true)]
     private static async Task Second_checker_agrees_on_every_shared_certificate(CancellationToken cancellationToken)
     {
         Func<CertificateCase, (bool Accepted, int Step)> second = FindSecondChecker();
-        IReadOnlyList<CertificateCase> all = await CertificateCases.LoadAllAsync(cancellationToken).ConfigureAwait(false);
         var disagreements = new List<string>();
-        foreach (CertificateCase test in all)
+        foreach (string folder in Folders)
         {
-            KernelResult kernel = CertificateCases.Run(test);
-            (bool accepted, int step) = second(test);
-            if (accepted != kernel.IsAccepted || step != kernel.Step)
+            IReadOnlyList<CertificateCase> cases = await CertificateCases.LoadAllAsync(folder, cancellationToken).ConfigureAwait(false);
+            Check.True(cases.Count > 0, $"No certificates found in {folder}");
+            foreach (CertificateCase test in cases)
             {
-                disagreements.Add($"{test.Name}: kernel {kernel.Verdict} at step {kernel.Step}, second checker {(accepted ? "Accepted" : "Refused")} at step {step}");
+                cancellationToken.ThrowIfCancellationRequested();
+                (bool accepted, int step) = second(test);
+                if (accepted != test.Accepted || step != test.Step)
+                {
+                    disagreements.Add($"{Path.GetFileName(folder)}/{test.Name}: expected accepted={test.Accepted} at step {test.Step}, second checker accepted={accepted} at step {step}");
+                }
             }
         }
 
-        Check.SameItems([], disagreements, "disagreements between the kernel and the second checker");
+        Check.SameItems([], disagreements, "disagreements between the expectations and the second checker");
     }
 
     [Test(FullGate = true)]

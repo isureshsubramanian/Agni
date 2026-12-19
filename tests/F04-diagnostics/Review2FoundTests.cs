@@ -7,7 +7,7 @@ namespace Agni.Tests.Diagnostics;
 
 internal static class Review2FoundTests
 {
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_machine_safe_parameter_rename_also_renames_the_named_arguments(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -17,7 +17,7 @@ internal static class Review2FoundTests
         Accepted(CheckText(fixedText));
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task D172_let_underscore_in_front_of_an_if_that_gives_nothing_is_AGNI2023_with_a_safe_fix(CancellationToken cancellationToken)
     {
         await Task.Yield();

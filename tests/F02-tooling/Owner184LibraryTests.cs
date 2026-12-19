@@ -8,59 +8,74 @@ internal static class Owner184LibraryTests
     private const string Library = "fn double(n: Int) -> Int {\n    return n * 2\n}\n";
 
     [Test(Smoke = true)]
-    private static async Task D183_check_accepts_a_file_without_main(CancellationToken cancellationToken)
+    private static async Task Check_reports_library_status_and_diagnostics(CancellationToken cancellationToken)
     {
-        using CliKit kit = CliKit.Open("library-check");
-        await kit.WriteAsync("lib.agni", Library, cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "check", "lib.agni").ConfigureAwait(false);
-        Check.Equal(0, result.ExitCode, "exit code: " + result.Error);
-        Check.Equal("lib.agni: no errors.\n", result.Output, "standard output");
-        Check.Equal(string.Empty, result.Error, "standard error");
-    }
-
-    [Test]
-    private static async Task D183_check_json_accepts_a_file_without_main(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("library-check-json");
-        await kit.WriteAsync("lib.agni", Library, cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "check", "lib.agni", "--json").ConfigureAwait(false);
-        Check.Equal(0, result.ExitCode, "exit code");
-        using JsonDocument doc = JsonDocument.Parse(result.Output);
-        Check.Equal("checked", doc.RootElement.GetProperty("status").GetString(), "status");
-        Check.Equal(0, doc.RootElement.GetProperty("problems").GetArrayLength(), "problems");
-    }
-
-    [Test(Smoke = true)]
-    private static async Task D183_check_still_reports_real_errors_in_a_library(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("library-check-error");
-        await kit.WriteAsync("lib.agni", "fn bad() -> Int {\n    return \"x\"\n}\n", cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "check", "lib.agni").ConfigureAwait(false);
-        Check.Equal(1, result.ExitCode, "exit code");
-        Check.Contains("1 error", result.Error);
-        Check.DoesNotContain("no main", result.Error);
-    }
-
-    [Test(Smoke = true)]
-    private static async Task D183_run_refuses_a_file_without_main(CancellationToken cancellationToken)
-    {
-        using CliKit kit = CliKit.Open("library-run");
-        await kit.WriteAsync("lib.agni", Library, cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "run", "lib.agni").ConfigureAwait(false);
-        Check.Equal(1, result.ExitCode, "exit code");
-        Check.Equal(string.Empty, result.Output, "standard output");
-        Check.Equal("lib.agni has no main, so there is nothing to run.\n", result.Error, "standard error");
+        (string Label, string Folder, string Source, string[] Args, int ExitCode, Action<ProcessResult> CheckReport)[] rows =
+        [
+            ("valid library", "library-check", Library, ["check", "lib.agni"], 0, static result =>
+            {
+                Check.Equal("lib.agni: no errors.\n", result.Output, "standard output");
+                Check.Equal(string.Empty, result.Error, "standard error");
+            }),
+            ("valid library JSON", "library-check-json", Library, ["check", "lib.agni", "--json"], 0, static result =>
+            {
+                using JsonDocument doc = JsonDocument.Parse(result.Output);
+                Check.Equal("checked", doc.RootElement.GetProperty("status").GetString(), "status");
+                Check.Equal(0, doc.RootElement.GetProperty("problems").GetArrayLength(), "problems");
+            }),
+            ("library diagnostic", "library-check-error", "fn bad() -> Int {\n    return \"x\"\n}\n", ["check", "lib.agni"], 1,
+                static result =>
+                {
+                    Check.Contains("1 error", result.Error);
+                    Check.DoesNotContain("no main", result.Error);
+                }),
+        ];
+        foreach (var row in rows)
+        {
+            try
+            {
+                using CliKit kit = CliKit.Open(row.Folder);
+                await kit.WriteAsync("lib.agni", row.Source, cancellationToken).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(cancellationToken, row.Args).ConfigureAwait(false);
+                Check.Equal(row.ExitCode, result.ExitCode, "exit code: " + result.Error);
+                row.CheckReport(result);
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test(Smoke = true)]
-    private static async Task D183_build_refuses_a_file_without_main_and_writes_nothing(CancellationToken cancellationToken)
+    private static async Task Run_and_build_refuse_libraries(CancellationToken cancellationToken)
     {
-        using CliKit kit = CliKit.Open("library-build");
-        await kit.WriteAsync("lib.agni", Library, cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "build", "lib.agni").ConfigureAwait(false);
-        Check.Equal(1, result.ExitCode, "exit code");
-        Check.Equal("lib.agni has no main, so there is no program to build. Use agni check or agni test for a library.\n", result.Error, "standard error");
-        Check.Equal(1, kit.FileNames().Length, "no bin folder");
+        (string Label, string Command, string Error, bool CheckFiles)[] rows =
+        [
+            ("run library", "run", "lib.agni has no main, so there is nothing to run.\n", false),
+            ("build library", "build",
+                "lib.agni has no main, so there is no program to build. Use agni check or agni test for a library.\n", true),
+        ];
+        foreach (var row in rows)
+        {
+            try
+            {
+                using CliKit kit = CliKit.Open("library-" + row.Command);
+                await kit.WriteAsync("lib.agni", Library, cancellationToken).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(cancellationToken, row.Command, "lib.agni").ConfigureAwait(false);
+                Check.Equal(1, result.ExitCode, "exit code");
+                Check.Equal(string.Empty, result.Output, "standard output");
+                Check.Equal(row.Error, result.Error, "standard error");
+                if (row.CheckFiles)
+                {
+                    Check.Equal(1, kit.FileNames().Length, "no bin folder");
+                }
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
     }
 
     [Test]

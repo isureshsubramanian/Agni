@@ -18,6 +18,28 @@ internal static class FormatterKit
 
     public static void Same(string expected, string input) => Check.Equal(expected, Format(input), "formatted text");
 
+    public static void CheckLayouts(
+        (string Label, (string Expected, string Input)[] Cases)[] rows,
+        CancellationToken cancellationToken)
+    {
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            for (int index = 0; index < row.Cases.Length; index++)
+            {
+                (string expected, string input) = row.Cases[index];
+                try
+                {
+                    Same(expected, input);
+                }
+                catch (CheckFailedException failure)
+                {
+                    throw new CheckFailedException($"{row.Label}, case {index + 1}: {failure.Message}", failure);
+                }
+            }
+        }
+    }
+
     public static string SamplePath(string name) => Path.Combine(Repo.Root, "tests", "F02-tooling", "Samples", name);
 
     public static Task<string> ReadSampleAsync(string name, CancellationToken cancellationToken) =>

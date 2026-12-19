@@ -11,7 +11,7 @@ internal static class Review6FoundTests
     private const string Subtract =
         "fn sub(a: Int, b: Int) -> Int\n    requires a >= b\n    ensures result >= 0\n{\n    return a - b\n}\n";
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Swapping_parameter_names_under_an_unchanged_promise_is_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -27,7 +27,7 @@ internal static class Review6FoundTests
             "the changed header is reported as a changed promise: " + string.Join("; ", found.Select(static d => d.Code + " " + d.Message)));
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task An_unchanged_header_and_promise_still_pass_the_lock(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -35,7 +35,7 @@ internal static class Review6FoundTests
         Check.Equal(0, found.Count, "only the body changed: " + string.Join("; ", found.Select(static d => d.Message)));
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Not_before_and_reads_differently_from_not_of_the_whole_and(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -46,7 +46,7 @@ internal static class Review6FoundTests
             "two different promises read the same: '" + onlyFirst + "'");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Brackets_around_or_inside_and_are_kept_in_the_reading(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -57,7 +57,7 @@ internal static class Review6FoundTests
             "two different promises read the same: '" + grouped + "'");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task An_implication_joined_with_and_does_not_read_as_if_then_both(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -68,7 +68,7 @@ internal static class Review6FoundTests
             "two different promises read the same: '" + grouped + "'");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Old_of_a_sum_reads_differently_from_a_sum_with_old_on_one_side(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -79,7 +79,7 @@ internal static class Review6FoundTests
             "two different promises read the same: '" + whole + "'");
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Contracts_approve_writes_the_baseline_and_shows_what_changed(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f17-review6-approve");
@@ -90,7 +90,7 @@ internal static class Review6FoundTests
         Check.Contains("requires n >= 0", approved.Output);
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task A_baseline_counting_an_accepted_lower_verdict_can_be_read(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -184,7 +184,7 @@ internal static class Review6FoundTests
         return needed || random.Next(3) == 0 ? "(" + text + ")" : text;
     }
 
-    [Test]
+    [Test(FullGate = true)]
     private static async Task Different_random_promises_never_read_the_same(CancellationToken cancellationToken)
     {
         await Task.Yield();
