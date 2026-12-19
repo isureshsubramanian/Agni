@@ -91,6 +91,9 @@ internal sealed partial class FileChecker
             }
         }
 
+        ReportLetsChangedInSeveralPlaces();
+        ReportChangedParameterLists();
+
         return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Bindings = _bindings, DataTypes = [.. _dataTypes.Values], TypeArguments = _typeArguments, RangeTypes = [.. _rangeTypes.Values.OrderBy(r => r.Declaration!.Span.Start)], RangeChecks = _rangeChecks, RangeCheckedAbove = _rangeCheckedAbove, RangeConversions = _rangeConversions, Captures = _captures, SnapshotLoops = _snapshotLoops };
     }
 

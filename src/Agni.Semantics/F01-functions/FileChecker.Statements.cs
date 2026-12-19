@@ -320,7 +320,6 @@ internal sealed partial class FileChecker
 
         SyntaxNode inner = WithoutAwait(TreeReader.Unwrap(expression));
         var fixes = new List<SuggestedFix>();
-        bool keepsTheCall = false;
         string message;
         if (ComparisonMeantAsAssignment(inner) is { } equals)
         {
@@ -337,11 +336,18 @@ internal sealed partial class FileChecker
             message = inner.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(inner, out Symbol? called)
                 ? $"The result of '{called.Name}' ({type}) is not used. Store it with 'let', pass it on, or call a function that gives back Nothing."
                 : $"This line computes a value ({type}) and then throws it away.";
-            message += " To ignore it on purpose, write 'let _ = ' in front.";
-            keepsTheCall = inner.Kind == SyntaxKind.CallExpression;
+            if (CanBeReturned(type))
+            {
+                message += " To give it back, write 'return' in front; to ignore it on purpose, write 'let _ = ' in front.";
+                fixes.Add(new SuggestedFix("Give it back: write 'return' in front", [new TextEdit(Location(new TextSpan(statement.Span.Start, 0)), "return ")], isMachineSafe: false));
+            }
+            else
+            {
+                message += " To ignore it on purpose, write 'let _ = ' in front.";
+            }
         }
 
-        fixes.Add(new SuggestedFix("Ignore the result on purpose: write 'let _ = ' in front", [new TextEdit(Location(new TextSpan(statement.Span.Start, 0)), "let _ = ")], isMachineSafe: keepsTheCall));
+        fixes.Add(new SuggestedFix("Ignore the result on purpose: write 'let _ = ' in front", [new TextEdit(Location(new TextSpan(statement.Span.Start, 0)), "let _ = ")], isMachineSafe: false));
         Report(DiagnosticCodes.UnusedResult, expression.Span, message, fixes: fixes);
     }
 
@@ -357,11 +363,15 @@ internal sealed partial class FileChecker
         return _symbols.TryGetValue(target, out Symbol? symbol) && symbol.Kind == SymbolKind.VarVariable ? equals : null;
     }
 
-    private bool IsValueMeantToBeReturned(SyntaxNode statement, AgniType type) =>
+    private bool CanBeReturned(AgniType type) =>
         _body is { IsTest: false } body
         && !body.ReturnType.IsError
         && body.ReturnType.Kind != TypeKind.Nothing
-        && type == body.ReturnType
+        && type == body.ReturnType;
+
+    private bool IsValueMeantToBeReturned(SyntaxNode statement, AgniType type) =>
+        CanBeReturned(type)
+        && _body is { } body
         && _currentBlock is { } block
         && block != TreeReader.Block(body.Declaration)
         && TreeReader.LastStatement(block) == statement;
@@ -591,6 +601,12 @@ internal sealed partial class FileChecker
 
         if (symbol.Kind == SymbolKind.LetValue)
         {
+            if (_letChanges.TryGetValue(symbol, out LetChanges? earlier))
+            {
+                earlier.Others.Add(place.Span);
+                return;
+            }
+
             _letsThatChange.Add(symbol);
         }
 
@@ -619,6 +635,10 @@ internal sealed partial class FileChecker
         }
 
         Report(DiagnosticCodes.CannotChange, place.Span, what, related, fixes);
+        if (symbol.Kind == SymbolKind.LetValue)
+        {
+            _letChanges[symbol] = new LetChanges(_diagnostics[^1]);
+        }
     }
 
     private void ReportFieldChangedOutsideMutFn(SyntaxNode place, Symbol field, BodyContext owner, FunctionSymbol function)

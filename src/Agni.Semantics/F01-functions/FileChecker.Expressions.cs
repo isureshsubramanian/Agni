@@ -826,6 +826,12 @@ internal sealed partial class FileChecker
                 (argumentList ?? call).Span,
                 $"'{function.Name}' takes {wants} ({string.Join(", ", function.Parameters.Select(p => $"{p.Name}: {p.Type}"))}), but this call gives {arguments.Length}.",
                 function.IsBuiltIn ? null : [Related(function.NameSpan, "the function is declared here")]);
+            NoteWrongArgumentCount(function, call, arguments.Length);
+            if (function.IsGeneric)
+            {
+                CheckArgumentsQuietly(arguments);
+                return;
+            }
         }
 
         if (LabelledOutOfOrder(function, arguments) is { } order)
@@ -847,11 +853,19 @@ internal sealed partial class FileChecker
             return;
         }
 
+        var types = new AgniType[arguments.Length];
+        for (int i = 0; i < arguments.Length; i++)
+        {
+            SyntaxNode? value = TreeReader.FirstExpression(arguments[i]);
+            types[i] = value is null ? AgniType.Error : CheckValue(value, i < function.Parameters.Count ? function.Parameters[i].Type : null);
+        }
+
+        (int First, int Second)? swapped = SwappedArguments(function, arguments, types, argumentList ?? call);
         for (int i = 0; i < arguments.Length; i++)
         {
             SyntaxNode argument = arguments[i];
             SyntaxNode? value = TreeReader.FirstExpression(argument);
-            AgniType type = value is null ? AgniType.Error : CheckValue(value, i < function.Parameters.Count ? function.Parameters[i].Type : null);
+            AgniType type = types[i];
             if (i >= function.Parameters.Count || value is null)
             {
                 continue;
@@ -859,6 +873,11 @@ internal sealed partial class FileChecker
 
             ParameterSymbol parameter = function.Parameters[i];
             CheckArgumentLabel(argument, parameter, function);
+            if (swapped is { } pair && (pair.First == i || pair.Second == i))
+            {
+                continue;
+            }
+
             if (ReportMutRangeArgument(argument, type, parameter, function, value))
             {
                 continue;

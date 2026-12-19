@@ -303,7 +303,8 @@ public static class DiagnosticCodes
         "This line computes a value and then throws it away. A call whose function gives back a value must "
         + "use that value, for example by storing it with 'let' or passing it on. Only calls that give back "
         + "Nothing stand alone. To ignore a result on purpose, write 'let _ = ' in front, as in "
-        + "'let _ = save(file)'; the fix does this.");
+        + "'let _ = save(file)'. Often 'return' was meant instead, so both are only suggested, never applied by "
+        + "themselves.");
 
     public static readonly DiagnosticCodeInfo IfWithoutElseHasNoValue = new(
         "AGNI2013",

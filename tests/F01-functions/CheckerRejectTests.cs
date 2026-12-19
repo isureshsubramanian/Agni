@@ -144,7 +144,7 @@ internal static class CheckerRejectTests
         Check.Equal("double(4)", Underlined(d));
         Check.Contains("The result of 'double' (Int) is not used", d.Message);
         Check.Equal("let _ = ", d.Fixes.Single().Edits.Single().Replacement, "the fix writes 'let _ = ' in front");
-        Check.True(d.Fixes.Single().IsMachineSafe, "ignoring the result on purpose is a safe fix");
+        Check.True(!d.Fixes.Single().IsMachineSafe, "'let _ = ' is only suggested; 'return' or something else may be meant (D-294)");
     }
 
     [Test]
@@ -179,7 +179,7 @@ internal static class CheckerRejectTests
     {
         await Task.Yield();
         CheckedFile file = CheckBody("let count = 0\ncount = 1\ncount += 2");
-        Check.Equal("AGNI2008,AGNI2008", Codes(file));
+        Check.Equal("AGNI2008", Codes(file), "a let changed in two places is one error at the first change (D-295)");
         Check.True(file.Diagnostics[0].Fixes.Single().IsMachineSafe, "let to var is safe");
         Accepted(CheckText(ApplySafeFixes(file)));
     }

@@ -85,9 +85,8 @@ internal static class RulesCheckerTests
         CheckedFile file = CheckText("fn double(n: Int) -> Int {\n    return n * 2\n}\nfn main() {\n    double(4)\n}\n");
         Diagnostic d = Only(file, DiagnosticCodes.UnusedResult);
         Check.Contains("let _ = ", d.Message);
-        string fixedText = ApplySafeFixes(file);
-        Check.Contains("    let _ = double(4)\n", fixedText);
-        Accepted(CheckText(fixedText));
+        Check.True(d.Fixes.All(f => !f.IsMachineSafe), "'let _ = ' is a suggestion, never applied by itself (D-294)");
+        Check.Equal("let _ = ", d.Fixes.Single().Edits.Single().Replacement, "the suggestion writes 'let _ = ' in front");
     }
 
     [Test]
