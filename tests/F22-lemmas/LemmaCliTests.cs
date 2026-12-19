@@ -1,0 +1,76 @@
+using System.Text.Json;
+using Agni.Tests.Tooling;
+using Agni.TestRunner;
+
+namespace Agni.Tests.Lemmas;
+
+internal static class LemmaCliTests
+{
+    private const string Holed =
+        "lemma l(n: Int)\n    requires n >= 0\n    ensures n * 2 == n + n\n{\n    if n > 3 {\n        let m = n - 1\n        ??\n    }\n}\n\nfn main() {\n    l(4)\n    print(\"done\")\n}\n";
+
+    [Test(Smoke = true)]
+    private static async Task Verify_prints_the_sample_as_proved(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f22-verify");
+        await kit.WriteAsync("double.agni", await LemmaKit.SampleAsync("fast-equals-simple", cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "double.agni").ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, "exit code. " + result.Error);
+        Check.Contains("Proved    same_double  ensures slow_double(n) == n * 2\n", result.Output);
+        Check.Contains("Proved    fast_double  ensures result == slow_double(n)\n", result.Output);
+        Check.Contains("Proved    fast_double  lemma call same_double(n)\n", result.Output);
+        Check.Contains("2 of 2 proof steps proved", result.Output);
+    }
+
+    [Test(Smoke = true)]
+    private static async Task Verify_prints_the_goal_and_what_is_known_at_a_hole(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f22-hole");
+        await kit.WriteAsync("hole.agni", Holed, cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "hole.agni").ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, "a hole does not fail the command. " + result.Error);
+        Check.Contains(
+            "not sure  l  hole ?? at line 7, column 9\n          goal: n * 2 == n + n\n          known: n >= 0\n          known: n > 3\n          known: m == n - 1\n",
+            result.Output);
+        Check.Contains("warning AGNI3184: Proof hole in lemma 'l'.", result.Output + result.Error);
+    }
+
+    [Test]
+    private static async Task Running_a_file_with_a_hole_prints_its_output(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f22-hole-run");
+        await kit.WriteAsync("hole.agni", Holed, cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "run", "hole.agni").ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, "exit code. " + result.Error);
+        Check.Equal("done\n", result.Output, "output");
+    }
+
+    [Test]
+    private static async Task Verify_writes_proof_steps_to_json(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f22-json");
+        await kit.WriteAsync("hole.agni", Holed, cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "hole.agni", "--json").ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, "exit code. " + result.Error);
+        using JsonDocument document = JsonDocument.Parse(result.Output);
+        JsonElement steps = document.RootElement.GetProperty("proofSteps");
+        JsonElement hole = steps.EnumerateArray().Single(static s => s.GetProperty("kind").GetString() == "hole");
+        Check.Equal("not sure", hole.GetProperty("verdict").GetString(), "verdict");
+        Check.Equal("n * 2 == n + n", hole.GetProperty("goal")[0].GetString(), "goal");
+        Check.Equal(3, hole.GetProperty("known").GetArrayLength(), "known facts");
+        Check.Equal(7, hole.GetProperty("line").GetInt32(), "line");
+    }
+
+    [Test(Smoke = true)]
+    private static async Task Code_that_runs_cannot_use_a_proof_file(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f22-proof-file");
+        await kit.WriteAsync("sums.proof.agni", "lemma twice(n: Int)\n    ensures n * 2 == n + n\n{\n}\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("app.agni", "use sums\n\nfn main() {\n    print(\"hi\")\n}\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "check", "app.agni").ConfigureAwait(false);
+        Check.Equal(1, result.ExitCode, "exit code");
+        Check.Contains("error AGNI3187: 'sums' is the proof file sums.proof.agni", result.Output + result.Error);
+        ProcessResult proof = await kit.AgniAsync(cancellationToken, "check", "sums.proof.agni").ConfigureAwait(false);
+        Check.Equal(0, proof.ExitCode, "the proof file checks on its own. " + proof.Output);
+    }
+}

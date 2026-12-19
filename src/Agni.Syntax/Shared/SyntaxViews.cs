@@ -69,6 +69,8 @@ public readonly record struct FunctionSyntax
 
     public bool IsMutating => Node.ChildToken(TokenKind.MutKeyword) is not null;
 
+    public bool IsLemma => Node.ChildToken(TokenKind.LemmaKeyword) is not null;
+
     public SyntaxToken Name => Node.ChildTokens().First(t => t.Kind is TokenKind.Name or TokenKind.TypeName || (t.IsMissing && t.Kind == TokenKind.Name));
 
     public SyntaxNode? GenericParameters => Node.ChildNode(SyntaxKind.GenericParameterList);

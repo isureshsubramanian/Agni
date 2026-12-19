@@ -49,6 +49,8 @@ public sealed record VerificationReport(
 
     public IReadOnlyList<FunctionSummary> Tests { get; init; } = [];
 
+    public IReadOnlyList<ProofStepVerdict> ProofSteps { get; init; } = [];
+
     public IReadOnlySet<CoreExpression> ProvedSafe
     {
         get
@@ -99,12 +101,14 @@ public static class Verifier
     public static VerificationReport Verify(CoreProgram program, Action<ProofProgress>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
+        program = Obligations.ProofSteps.View(program);
         return ProveAll(program, RangeHints.Generate(program, ProofEffort.Full, null, cancellationToken), ProofEffort.Full, cancellationToken, progress);
     }
 
     public static VerificationReport Verify(CoreProgram program, int stepBudget, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
+        program = Obligations.ProofSteps.View(program);
         var effort = ProofEffort.Full with { StepBudget = stepBudget };
         return ProveAll(program, RangeHints.Generate(program, effort, null, cancellationToken), effort, cancellationToken);
     }
@@ -112,6 +116,7 @@ public static class Verifier
     public static VerificationReport VerifyForBuild(CoreProgram program, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
+        program = Obligations.ProofSteps.View(program);
         return ProveAll(program, RangeHints.Generate(program, ProofEffort.Build, null, cancellationToken), ProofEffort.Build, cancellationToken);
     }
 
@@ -122,6 +127,7 @@ public static class Verifier
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(set);
+        program = Obligations.ProofSteps.View(program);
         var results = new List<ObligationResult>();
         var cache = new Dictionary<string, ObligationResult>(StringComparer.Ordinal);
         long work = 0;
@@ -152,8 +158,9 @@ public static class Verifier
             progress?.Invoke(new ProofProgress(results.Count, set.Obligations.Count));
         }
 
+        (results, List<ProofStepVerdict> steps) = Obligations.ProofSteps.Settle(program, set, results);
         List<LoopVerdict> loops = LoopVerdicts.Judge(program, set, results);
-        return new VerificationReport(Promises(program, set.Functions, set.Tests, results, loops), Overflows(results), results) { Functions = set.Functions, Loops = loops, Tests = set.Tests };
+        return new VerificationReport(Promises(program, set.Functions, set.Tests, results, loops), Overflows(results), results) { Functions = set.Functions, Loops = loops, Tests = set.Tests, ProofSteps = steps };
     }
 
     public static VerificationReport Rebuild(CoreProgram program, VerificationReport report, IReadOnlyList<ObligationResult> results)
@@ -161,8 +168,9 @@ public static class Verifier
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(report);
         ArgumentNullException.ThrowIfNull(results);
+        program = Obligations.ProofSteps.View(program);
         List<ObligationResult> all = [.. results];
-        return new VerificationReport(Promises(program, report.Functions, report.Tests, all, [.. report.Loops]), Overflows(all), all) { Functions = report.Functions, Loops = report.Loops, Tests = report.Tests };
+        return new VerificationReport(Promises(program, report.Functions, report.Tests, all, [.. report.Loops]), Overflows(all), all) { Functions = report.Functions, Loops = report.Loops, Tests = report.Tests, ProofSteps = report.ProofSteps };
     }
 
     public static ObligationResult Prove(Obligation obligation, int stepBudget) =>

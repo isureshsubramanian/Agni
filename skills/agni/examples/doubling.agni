@@ -1,0 +1,39 @@
+// Doubles a number the slow way, adding 2 once for each step down to 0.
+fn slow_double(n: Int) -> Int
+    requires n >= 0 and n <= 1000
+    ensures result <= 2 * n
+    decreases n
+{
+    if n == 0 {
+        return 0
+    }
+    return slow_double(n - 1) + 2
+}
+
+lemma same_double(n: Int)
+    requires n >= 0 and n <= 1000
+    ensures slow_double(n) == n * 2
+    decreases n
+{
+    if n > 0 {
+        same_double(n - 1)
+    }
+}
+
+// Doubles a number in one step, and gives the same answer as slow_double.
+fn fast_double(n: Int) -> Int
+    requires n >= 0 and n <= 1000
+    ensures result == slow_double(n)
+{
+    same_double(n)
+    calc { n * 2 == n + n }
+    return n + n
+}
+
+fn main() {
+    print("{fast_double(21)} {slow_double(21)}")
+}
+
+test "fast and slow agree" {
+    assert fast_double(7) == slow_double(7)
+}

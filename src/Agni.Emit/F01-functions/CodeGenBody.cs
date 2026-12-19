@@ -88,6 +88,8 @@ internal sealed partial class CodeGenBody
             case CoreCheck check:
                 WriteCheck(check);
                 break;
+            case CoreProof:
+                break;
             default:
                 throw new InvalidOperationException("The code generator does not know the core statement " + statement.GetType().Name + ".");
         }

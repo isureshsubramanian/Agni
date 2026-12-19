@@ -314,6 +314,9 @@ internal sealed partial class Walker
                 case CoreJump { Kind: CoreJumpKind.Return, Value: { } value } when top:
                     returned = Eval(value, scope, path, promise: true);
                     return true;
+                case CoreCheck { Kind: CoreCheckKind.Requires } check when guards is not null:
+                    guards.Add(Truth(check.Condition, scope, path, promise: true));
+                    break;
                 default:
                     path.Note(Limits.NestedPromise);
                     return false;

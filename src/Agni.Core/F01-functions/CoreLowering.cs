@@ -18,12 +18,17 @@ public static partial class CoreLowering
         }
 
         var functions = new List<CoreFunction>();
+        var lemmas = new List<CoreFunction>();
         var tests = new List<CoreFunction>();
         var lifted = new LiftedFunctions();
         foreach (SyntaxNode item in file.Tree.Root.ChildNodes())
         {
             switch (item.Kind)
             {
+                case SyntaxKind.FunctionDeclaration when file.SymbolOf(item) is FunctionSymbol lemma && ProofCode.IsLemma(lemma):
+                    lemmas.Add(new FunctionLowerer(file, lifted).LowerFunction(item, lemma) with { IsLemma = true });
+                    lemmas.AddRange(PromiseHelpers(file, lemma, null, lemma.Name));
+                    break;
                 case SyntaxKind.FunctionDeclaration when file.SymbolOf(item) is FunctionSymbol function:
                     functions.Add(new FunctionLowerer(file, lifted).LowerFunction(item, function));
                     functions.AddRange(PromiseHelpers(file, function, null, function.Name));
@@ -41,7 +46,7 @@ public static partial class CoreLowering
             functions.Add(new FunctionLowerer(file, lifted).LowerRuleHelper(range));
         }
 
-        return WithData(file, functions, tests, lifted) with { RangeTypes = [.. file.RangeTypes.Select(FunctionLowerer.DescribeRange)] };
+        return WithData(file, functions, tests, lifted) with { RangeTypes = [.. file.RangeTypes.Select(FunctionLowerer.DescribeRange)], Lemmas = lemmas };
     }
 
     internal static CoreRangeShape? RangeShapeOf(AgniType type)

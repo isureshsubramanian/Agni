@@ -31,6 +31,7 @@ public static class BoundedVerifier
         ArgumentNullException.ThrowIfNull(program);
         ArgumentOutOfRangeException.ThrowIfLessThan(bound, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(bound, LargestBound);
+        program = ProofSteps.View(program);
         var facts = new ProgramFacts(program);
         var obligations = new List<Obligation>();
         var summaries = new List<FunctionSummary>();
@@ -172,7 +173,7 @@ public static class BoundedVerifier
         }
 
         List<ObligationResult> results = [.. plain.Results, .. bounded.Report.Results.Where(static r => r.Counterexample is not null)];
-        return new VerificationReport(promises, overflows, results) { Functions = plain.Functions, Loops = plain.Loops };
+        return new VerificationReport(promises, overflows, results) { Functions = plain.Functions, Loops = plain.Loops, ProofSteps = plain.ProofSteps };
     }
 
     private static bool Untried(string reason) =>

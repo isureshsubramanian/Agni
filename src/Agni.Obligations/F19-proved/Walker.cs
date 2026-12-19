@@ -13,6 +13,7 @@ public static class ObligationGenerator
     public static ObligationSet Generate(CoreProgram program)
     {
         ArgumentNullException.ThrowIfNull(program);
+        program = ProofSteps.View(program);
         var facts = new ProgramFacts(program);
         var obligations = new List<Obligation>();
         var functions = new List<FunctionSummary>();
@@ -49,7 +50,7 @@ public static class ObligationGenerator
             if (walker.Walk())
             {
                 string caller = "test \"" + test.Name + "\"";
-                obligations.AddRange(walker.Found.Where(static o => o.Kind == ObligationKind.Requires).Select(o => o with { Function = caller, Test = test.Name }));
+                obligations.AddRange(walker.Found.Where(static o => o.Kind is ObligationKind.Requires or ObligationKind.ProofStep).Select(o => o with { Function = caller, Test = test.Name }));
                 tests.Add(new FunctionSummary(test.Name, null, null));
             }
             else
@@ -152,7 +153,13 @@ internal sealed partial class Walker
                 entryMeasure = InlineTerm(shrinking.Helper, arguments, path);
             }
 
+            if (function.IsLemma)
+            {
+                Inputs = [];
+            }
+
             Run(path, new Continuation(new SequenceFrame(function.Body, 0), null));
+            SettleMarkers();
             return true;
         }
         catch (TooManyPaths)
@@ -214,6 +221,9 @@ internal sealed partial class Walker
                 case WalkFrame extra:
                     next = Step(extra, path, next);
                     break;
+                case ProofEndFrame done:
+                    next = EndProof(done, path, next.Tail);
+                    break;
                 default:
                     return;
             }
@@ -259,6 +269,8 @@ internal sealed partial class Walker
             case CoreCheck check:
                 Check(check, path);
                 return next;
+            case CoreProof proof:
+                return StartProof(proof, path, next);
             default:
                 path.Note(Limits.Unknown);
                 return next;
@@ -334,7 +346,7 @@ internal sealed partial class Walker
 
     private void PromiseArithmetic(CorePrimitive primitive, List<Sym> values, Term? value, PathState path)
     {
-        if (checking is not { } site)
+        if (checking is not { } site || Proving(path))
         {
             return;
         }
@@ -368,6 +380,11 @@ internal sealed partial class Walker
 
     private void Overflow(CorePrimitive primitive, Term value, PathState path)
     {
+        if (Proving(path))
+        {
+            return;
+        }
+
         string? limit = LimitOf([value], path, division: true);
         Formula range = Ranges.Int(value);
         Found.Add(new Obligation(function.Name, ObligationKind.Overflow, null, primitive, primitive.Span, range, path.Facts, limit)

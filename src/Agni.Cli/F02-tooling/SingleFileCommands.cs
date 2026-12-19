@@ -198,7 +198,7 @@ internal static class SingleFileCommands
     private static async Task<string?> ProofCountsAsync(CheckedFile checkedFile, CancellationToken cancellationToken)
     {
         CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
-        if (!program.Functions.Any(static f => f.Promises.Count > 0))
+        if (!program.Functions.Concat(program.Lemmas).Any(static f => f.Promises.Count > 0))
         {
             return null;
         }

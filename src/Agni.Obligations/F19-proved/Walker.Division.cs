@@ -8,7 +8,7 @@ internal sealed partial class Walker
 {
     private void DivisorNotZero(CorePrimitive primitive, Term divisor, PathState path)
     {
-        if (divisor.IsNumber && !divisor.Value.IsZero)
+        if ((divisor.IsNumber && !divisor.Value.IsZero) || Proving(path))
         {
             return;
         }
@@ -22,6 +22,11 @@ internal sealed partial class Walker
     {
         Term dividend = AsTerm(values[0], path);
         Term divisor = AsTerm(values[1], path);
+        if (Proving(path))
+        {
+            return;
+        }
+
         DivisorNotZero(primitive, divisor, path);
         if (divisor.IsNumber)
         {

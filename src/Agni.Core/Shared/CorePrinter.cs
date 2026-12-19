@@ -128,6 +128,10 @@ public static partial class CorePrinter
                 Expression(text, check.Condition);
                 text.Append('\n');
                 break;
+            case CoreProof proof:
+                text.Append("proof ").Append(proof.Kind.ToString().ToLowerInvariant()).Append(' ').Append(proof.Text).Append('\n');
+                Statements(text, proof.Steps, depth + 1);
+                break;
             default:
                 throw new ArgumentException($"Unknown core statement {statement.GetType().Name}.", nameof(statement));
         }

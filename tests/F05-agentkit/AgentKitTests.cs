@@ -95,6 +95,20 @@ internal static class AgentKitTests
         KitFiles.RunMatchesRecordingAsync("sum_to", cancellationToken);
 
     [Test]
+    private static Task Example_doubling_ignores_its_lemma_and_calc_when_run(CancellationToken cancellationToken) =>
+        KitFiles.RunMatchesRecordingAsync("doubling", cancellationToken);
+
+    [Test]
+    private static async Task Example_doubling_proves_the_fast_version_equals_the_slow_one(CancellationToken cancellationToken)
+    {
+        ProcessResult result = await KitFiles.AgniAsync(KitFiles.ExampleNamed("doubling"), cancellationToken, "verify").ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, "agni verify exit code; " + result.Output + result.Error);
+        Check.Contains("Proved    same_double  ensures slow_double(n) == n * 2", result.Output);
+        Check.Contains("Proved    fast_double  ensures result == slow_double(n)", result.Output);
+        Check.Contains("3 of 3 proof steps proved", result.Output);
+    }
+
+    [Test]
     private static Task Example_sum_list_adds_up_a_list_and_pays_through_a_mut_parameter(CancellationToken cancellationToken) =>
         KitFiles.RunMatchesRecordingAsync("sum_list", cancellationToken);
 
@@ -126,7 +140,7 @@ internal static class AgentKitTests
         await Task.Yield();
         string[] covered =
         [
-            "bits", "collatz", "exit_code", "factorial", "fizz_buzz", "gcd", "grades", "greeting", "hello",
+            "bits", "collatz", "doubling", "exit_code", "factorial", "fizz_buzz", "gcd", "grades", "greeting", "hello",
             "ignore_result", "largest", "lookup", "maths", "ownership", "primes", "promises", "quantities", "shopping", "stopped", "sum_list", "sum_to", "temperature", "waiting",
         ];
         Check.SameItems(covered, KitFiles.Examples().Select(e => e.Name), "examples with a run test");

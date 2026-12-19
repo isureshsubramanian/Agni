@@ -271,9 +271,9 @@ public sealed partial class Parser
             case TokenKind.WithKeyword:
                 return ParseNotYetSupportedStatement("'with' blocks are");
             case TokenKind.CalcKeyword:
-                return ParseNotYetSupportedStatement("'calc' proof chains are");
+                return ParseCalc();
             case TokenKind.Question:
-                return ParseNotYetSupportedStatement("The '?' proof hole is");
+                return ParseHole();
             case TokenKind.OpenBrace:
                 return ParseStrayBlock();
             default:

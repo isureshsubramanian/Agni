@@ -1,0 +1,358 @@
+using System.Globalization;
+using Agni.Core;
+
+namespace Agni.Obligations;
+
+public enum ProofStepKind
+{
+    LemmaCall,
+
+    CalcStep,
+
+    Assert,
+
+    Hole,
+}
+
+public sealed record ProofStepVerdict(string Function, CoreProof Step, ProofStepKind Kind, int Position, string Text, bool Proved, string Reason)
+{
+    public Diagnostics.TextSpan Span { get; init; }
+}
+
+public static class ProofSteps
+{
+    public const string HoleLeft = "the proof is not finished: a hole ?? is left here";
+
+    public static CoreProgram View(CoreProgram program)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        return program.Lemmas.Count == 0 ? program : program with { Functions = [.. program.Functions, .. program.Lemmas], Lemmas = [] };
+    }
+
+    public static IEnumerable<CoreExpression> Parts(CoreProof proof)
+    {
+        ArgumentNullException.ThrowIfNull(proof);
+        foreach (CoreProofGoal goal in proof.Goals)
+        {
+            yield return goal.Condition;
+        }
+
+        if (proof.Conclusion is { } conclusion)
+        {
+            yield return conclusion;
+        }
+    }
+
+    internal static (List<ObligationResult> Results, List<ProofStepVerdict> Verdicts) Settle(CoreProgram program, ObligationSet set, IReadOnlyList<ObligationResult> found)
+    {
+        var owners = new List<(string Function, CoreProof Step)>();
+        foreach (CoreFunction function in program.Functions)
+        {
+            owners.AddRange(CoreWalk.Statements(function.Body).OfType<CoreProof>().Select(p => (function.Name, p)));
+        }
+
+        foreach (CoreFunction test in program.Tests)
+        {
+            owners.AddRange(CoreWalk.Statements(test.Body).OfType<CoreProof>().Select(p => ("test \"" + test.Name + "\"", p)));
+        }
+
+        var results = new List<ObligationResult>(found);
+        if (owners.Count == 0)
+        {
+            return (results, []);
+        }
+
+        var judge = new StepJudge(program, set, owners);
+        for (int i = 0; i < results.Count; i++)
+        {
+            if (!results[i].Proved && results[i].Obligation.ReliesOn.FirstOrDefault(static s => s.Kind == CoreProofKind.Hole) is { } hole)
+            {
+                results[i] = results[i] with { Reason = "it relies on " + judge.Describe(hole) + ", so the proof is not finished" };
+            }
+        }
+
+        bool changed = true;
+        while (changed)
+        {
+            changed = false;
+            judge.Reset(results);
+            for (int i = 0; i < results.Count; i++)
+            {
+                if (results[i].Proved && judge.Endless(results[i].Obligation.Function) is { } endless)
+                {
+                    results[i] = results[i] with { Proved = false, Reason = "the lemma uses " + endless + ", which may not finish, so facts about it cannot be trusted", Certificate = null };
+                    changed = true;
+                }
+            }
+
+            for (int i = 0; i < results.Count; i++)
+            {
+                ObligationResult result = results[i];
+                if (!result.Proved || result.Obligation.ReliesOn.Count == 0)
+                {
+                    continue;
+                }
+
+                foreach (CoreProof step in result.Obligation.ReliesOn)
+                {
+                    if (judge.Status(step) is { } why)
+                    {
+                        results[i] = result with { Proved = false, Reason = "it relies on " + judge.Describe(step) + ", which is not proved: " + why, Certificate = null };
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        judge.Reset(results);
+        return (results, judge.Verdicts());
+    }
+
+    private sealed class StepJudge
+    {
+        private readonly CoreProgram program;
+
+        private readonly ObligationSet set;
+
+        private readonly List<(string Function, CoreProof Step)> owners;
+
+        private readonly ProgramFacts facts;
+
+        private readonly Dictionary<CoreProof, string> ownerOf = new(ReferenceEqualityComparer.Instance);
+
+        private readonly Dictionary<CoreProof, string?> status = new(ReferenceEqualityComparer.Instance);
+
+        private readonly Dictionary<string, string?> lemmas = new(StringComparer.Ordinal);
+
+        private IReadOnlyList<ObligationResult> results = [];
+
+        public StepJudge(CoreProgram program, ObligationSet set, List<(string Function, CoreProof Step)> owners)
+        {
+            this.program = program;
+            this.set = set;
+            this.owners = owners;
+            facts = new ProgramFacts(program);
+            foreach ((string function, CoreProof step) in owners)
+            {
+                ownerOf[step] = function;
+            }
+        }
+
+        public void Reset(IReadOnlyList<ObligationResult> now)
+        {
+            results = now;
+            status.Clear();
+            lemmas.Clear();
+        }
+
+        public string? Endless(string function) =>
+            facts.Find(function) is { IsLemma: true } ? facts.MayNotFinish(function, Finishes) : null;
+
+        public string Describe(CoreProof step)
+        {
+            string where = Verifier.Where(program, step.Span);
+            return step.Kind switch
+            {
+                CoreProofKind.Hole => "the proof hole ?? on " + where,
+                CoreProofKind.Calc => "the calc chain on " + where,
+                CoreProofKind.Assert => "'" + step.Text + "' on " + where,
+                _ => "the lemma call " + step.Text + " on " + where,
+            };
+        }
+
+        public string? Status(CoreProof step)
+        {
+            if (status.TryGetValue(step, out string? known))
+            {
+                return known;
+            }
+
+            status[step] = "it depends on itself";
+            string? why = Compute(step);
+            status[step] = why;
+            return why;
+        }
+
+        private string? Compute(CoreProof step)
+        {
+            if (step.Kind == CoreProofKind.Hole)
+            {
+                return HoleLeft;
+            }
+
+            string owner = ownerOf.GetValueOrDefault(step) ?? string.Empty;
+            if (Crowded(owner) is { } crowded)
+            {
+                return crowded;
+            }
+
+            foreach (ObligationResult result in Own(step))
+            {
+                if (!result.Proved)
+                {
+                    return result.Obligation.Kind == ObligationKind.Requires
+                        ? "its 'requires' is not shown at this call: " + result.Reason
+                        : result.Reason;
+                }
+            }
+
+            if (step.Kind == CoreProofKind.LemmaCall && step.Lemma is { } lemma && !string.Equals(lemma, owner, StringComparison.Ordinal))
+            {
+                if (Lemma(lemma) is { } weak)
+                {
+                    return "the lemma " + lemma + " is not proved itself: " + weak;
+                }
+            }
+
+            foreach (CoreCall call in Calls(step))
+            {
+                if (facts.Find(call.Function) is { IsLemma: false } callee && !CoreWalk.IsPromiseHelper(callee.Name) && !CoreDataNames.IsHelper(callee.Name)
+                    && (!Finishes(callee) || facts.MayNotFinish(callee.Name, Finishes) is not null))
+                {
+                    return "it uses " + callee.Name + ", which may not finish";
+                }
+            }
+
+            return null;
+        }
+
+        private string? Crowded(string owner)
+        {
+            FunctionSummary? summary = set.Functions.Concat(set.Tests).FirstOrDefault(f => string.Equals(f.Name, owner, StringComparison.Ordinal)
+                || string.Equals("test \"" + f.Name + "\"", owner, StringComparison.Ordinal));
+            return summary?.TooComplex;
+        }
+
+        private IEnumerable<ObligationResult> Own(CoreProof step) =>
+            results.Where(r => ReferenceEquals(r.Obligation.Proof, step));
+
+        private static IEnumerable<CoreCall> Calls(CoreProof step) =>
+            CoreWalk.Expressions(step.Steps).Concat(Parts(step).SelectMany(CoreWalk.Within)).OfType<CoreCall>();
+
+        private string? Lemma(string name)
+        {
+            if (lemmas.TryGetValue(name, out string? known))
+            {
+                return known;
+            }
+
+            lemmas[name] = "it depends on itself through other lemmas";
+            string? why = ComputeLemma(name);
+            lemmas[name] = why;
+            return why;
+        }
+
+        private string? ComputeLemma(string name)
+        {
+            if (facts.Find(name) is not { } lemma)
+            {
+                return "it was not found";
+            }
+
+            if (Crowded(name) is { } crowded)
+            {
+                return crowded;
+            }
+
+            if (Termination.Open(lemma, facts) is { } open)
+            {
+                return open;
+            }
+
+            if (LoopVerdicts.Unfinished(program, name, results) is { } unfinished)
+            {
+                return unfinished;
+            }
+
+            foreach (ObligationResult result in results.Where(r => r.Obligation.Kind == ObligationKind.Ensures && string.Equals(r.Obligation.Function, name, StringComparison.Ordinal)))
+            {
+                if (!result.Proved)
+                {
+                    return result.Reason;
+                }
+            }
+
+            return facts.MayNotFinish(name, Finishes) is { } endless ? Limits.CalleeMayNotFinish + " (" + endless + ")" : null;
+        }
+
+        private bool Finishes(CoreFunction callee)
+        {
+            if (Termination.Open(callee, facts) is not null)
+            {
+                return false;
+            }
+
+            if (set.Functions.FirstOrDefault(f => string.Equals(f.Name, callee.Name, StringComparison.Ordinal)) is { } summary)
+            {
+                return summary.TooComplex is null && LoopVerdicts.Unfinished(program, callee.Name, results) is null;
+            }
+
+            return !CoreWalk.Statements(callee.Body).Any(static s => s is CoreLoop { Quantifier: null }) && !facts.CallsItself(callee.Name);
+        }
+
+        public List<ProofStepVerdict> Verdicts()
+        {
+            var verdicts = new List<ProofStepVerdict>();
+            foreach ((string function, CoreProof step) in owners)
+            {
+                switch (step.Kind)
+                {
+                    case CoreProofKind.Calc:
+                    {
+                        string? shared = Shared(step, function);
+                        for (int i = 0; i < step.Goals.Count; i++)
+                        {
+                            CoreProofGoal goal = step.Goals[i];
+                            ObligationResult? failed = Own(step).FirstOrDefault(r => r.Obligation.Span == goal.Span && !r.Proved);
+                            string? why = failed?.Reason ?? shared;
+                            verdicts.Add(new ProofStepVerdict(function, step, ProofStepKind.CalcStep, i + 1, "calc on " + Verifier.Where(program, step.Span) + ", step " + (i + 1).ToString(CultureInfo.InvariantCulture) + ": " + goal.Text, why is null, why ?? Verifier.ProvedReason) { Span = goal.Span });
+                        }
+
+                        break;
+                    }
+
+                    default:
+                    {
+                        string? why = Status(step);
+                        ProofStepKind kind = step.Kind switch
+                        {
+                            CoreProofKind.Hole => ProofStepKind.Hole,
+                            CoreProofKind.Assert => ProofStepKind.Assert,
+                            _ => ProofStepKind.LemmaCall,
+                        };
+                        string text = step.Kind switch
+                        {
+                            CoreProofKind.Hole => "hole ?? at " + Verifier.Where(program, step.Span),
+                            CoreProofKind.LemmaCall => "lemma call " + step.Text,
+                            _ => step.Text,
+                        };
+                        verdicts.Add(new ProofStepVerdict(function, step, kind, 0, text, why is null, why ?? Verifier.ProvedReason) { Span = step.Span });
+                        break;
+                    }
+                }
+            }
+
+            return verdicts;
+        }
+
+        private string? Shared(CoreProof step, string owner)
+        {
+            if (Crowded(owner) is { } crowded)
+            {
+                return crowded;
+            }
+
+            foreach (CoreCall call in Calls(step))
+            {
+                if (facts.Find(call.Function) is { IsLemma: false } callee && !CoreWalk.IsPromiseHelper(callee.Name) && !CoreDataNames.IsHelper(callee.Name)
+                    && (!Finishes(callee) || facts.MayNotFinish(callee.Name, Finishes) is not null))
+                {
+                    return "it uses " + callee.Name + ", which may not finish";
+                }
+            }
+
+            return Own(step).FirstOrDefault(r => !r.Proved && r.Obligation.Kind != ObligationKind.ProofStep) is { } other ? other.Reason : null;
+        }
+    }
+}

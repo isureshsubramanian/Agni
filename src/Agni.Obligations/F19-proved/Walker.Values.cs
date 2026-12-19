@@ -554,6 +554,7 @@ internal sealed partial class Walker
         }
 
         FollowRecursion(callee, values, result, changes, path);
+        Unfold(callee, values, result, changes, path);
         if (remember)
         {
             path.Memo = path.Memo.SetItem(key, result);

@@ -14,6 +14,7 @@ public enum ObligationKind
     DecreasesBounded,
     DecreasesShrinks,
     DivisorNotZero,
+    ProofStep,
 }
 
 public sealed record Obligation(
@@ -33,6 +34,10 @@ public sealed record Obligation(
     public string? Test { get; init; }
 
     public bool Beyond { get; init; }
+
+    public CoreProof? Proof { get; init; }
+
+    public IReadOnlyList<CoreProof> ReliesOn { get; init; } = [];
 }
 
 public sealed record FunctionSummary(string Name, string? MayNotFinish, string? TooComplex);

@@ -77,6 +77,7 @@ internal sealed class ForeignReach
         CoreLoop loop => loop.Before.Any(s => Statement(s, calls)) | Expression(loop.Condition, calls) | loop.Body.Any(s => Statement(s, calls)) | loop.Next.Any(s => Statement(s, calls)),
         CoreJump jump => jump.Value is not null && Expression(jump.Value, calls),
         CoreCheck check => Expression(check.Condition, calls),
+        CoreProof => false,
         _ => true,
     };
 

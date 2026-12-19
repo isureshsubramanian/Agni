@@ -988,6 +988,62 @@ public static class DiagnosticCodes
         + "has no value yet, so it cannot name that value. Say what is true of the items in another way, or loop over "
         + "a range of positions ('for i in 0..items.length'), whose number the invariant may use.");
 
+    public static readonly DiagnosticCodeInfo LemmaCallPlace = new(
+        "AGNI3180",
+        "A lemma is called as a step of its own",
+        "A lemma is a proved fact, not a function: it gives back nothing and never runs. Call it on a line of its own, "
+        + "as in 'sum_formula(n - 1)', inside a function or another lemma; from that line on, its 'ensures' is known for "
+        + "those values. It cannot be used as a value, inside a promise or a range rule, or passed as a function value.");
+
+    public static readonly DiagnosticCodeInfo LemmaBodyStep = new(
+        "AGNI3181",
+        "A lemma holds proof steps only",
+        "The body of a lemma is a proof, which never runs. It may hold 'let' values, 'if' and 'match' to split cases, "
+        + "'assert', 'calc' chains, '??' holes and calls of lemmas. Changing a 'var', loops and calls that do something, "
+        + "such as print, belong in a function.");
+
+    public static readonly DiagnosticCodeInfo LemmaHeader = new(
+        "AGNI3182",
+        "A lemma header like a function's",
+        "A lemma is written 'lemma name(n: Int) requires ... ensures ... { ... }'. It gives back nothing, so it has no "
+        + "'-> Type'; it is proof-only, so it is not 'pub' or 'async', has no type parameters and no 'mut' or 'owned' "
+        + "parameters. Remove the part that is not allowed.");
+
+    public static readonly DiagnosticCodeInfo CalcStep = new(
+        "AGNI3183",
+        "A 'calc' chain that cannot be read",
+        "A 'calc' chain lists whole-number values joined by '==', '<', '<=', '>' or '>=', as in "
+        + "'calc { (a + b) * 2 == a * 2 + b * 2 == 2 * a + 2 * b }'. Each step is proved on its own, and the first value "
+        + "compared with the last becomes known. Going up ('<', '<=') and down ('>', '>=') cannot be mixed in one chain, "
+        + "and '!=' is not a step.");
+
+    public static readonly DiagnosticCodeInfo ProofHole = new(
+        "AGNI3184",
+        "A proof hole",
+        "'??' marks a place where a proof is not finished. The message shows what is still to be proved there (the goal) "
+        + "and what is known at that point. A function or lemma with a hole is never Proved; replace the hole with the "
+        + "missing steps, such as a lemma call, an 'assert' or a 'calc' chain.");
+
+    public static readonly DiagnosticCodeInfo HoleSpelling = new(
+        "AGNI3185",
+        "A proof hole is written '??'",
+        "A single '?' passes a missing value or a failure on to the caller. A proof hole, which shows the goal at that "
+        + "point, is written with two question marks: '??'.");
+
+    public static readonly DiagnosticCodeInfo ProofFileContent = new(
+        "AGNI3186",
+        "Something that runs, in a proof file",
+        "A file whose name ends in '.proof.agni' holds proof-only code: lemmas, and the functions and types they talk "
+        + "about. It never runs, so it has no 'main', no 'test' blocks and no 'foreign' lines. Move those to an ordinary "
+        + ".agni file.");
+
+    public static readonly DiagnosticCodeInfo DependsOnProofFile = new(
+        "AGNI3187",
+        "Ordinary code depends on a proof file",
+        "Code that runs and carries promises cannot depend on a '.proof.agni' file, so proofs can be changed or removed "
+        + "without changing what the program does. A proof file may use ordinary files, never the other way round. "
+        + "Move the lemma this file needs into it, or remove the 'use' line.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -1136,6 +1192,14 @@ public static class DiagnosticCodes
         DecreasesTwice,
         DecreasesOnFor,
         LoopValueInInvariant,
+        LemmaCallPlace,
+        LemmaBodyStep,
+        LemmaHeader,
+        CalcStep,
+        ProofHole,
+        HoleSpelling,
+        ProofFileContent,
+        DependsOnProofFile,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

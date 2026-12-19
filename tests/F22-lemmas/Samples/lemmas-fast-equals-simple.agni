@@ -1,0 +1,31 @@
+fn slow_double(n: Int) -> Int
+    requires n >= 0
+    decreases n
+{
+    if n == 0 {
+        return 0
+    }
+    return slow_double(n - 1) + 2
+}
+
+lemma same_double(n: Int)
+    requires n >= 0
+    ensures slow_double(n) == n * 2
+    decreases n
+{
+    if n > 0 {
+        same_double(n - 1)
+    }
+}
+
+fn fast_double(n: Int) -> Int
+    requires n >= 0 and n <= 1_000_000
+    ensures result == slow_double(n)
+{
+    same_double(n)
+    return n * 2
+}
+
+fn main() {
+    print("{fast_double(21)} {slow_double(21)}")
+}

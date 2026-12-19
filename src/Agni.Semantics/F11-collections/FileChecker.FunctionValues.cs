@@ -134,7 +134,7 @@ internal sealed partial class FileChecker
             : function.Parameters.Any(p => p.Marker != ParameterMarker.None) ? $"Using '{name}', which has a 'mut' or 'owned' parameter, as a value (function types with 'mut' or 'owned' parameters are not decided yet) is"
             : HasRequires(function) ? $"Using '{name}', which has a 'requires' promise, as a value (where its promise would be checked for a call through a function value is not decided yet) is"
             : null;
-        if (undecided is not null)
+        if (undecided is not null && !ProofCode.IsLemma(function))
         {
             ReportNotYetSupported(token.Span, undecided);
             return AgniType.Error;

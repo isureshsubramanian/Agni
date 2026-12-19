@@ -1,0 +1,10 @@
+lemma double_is_sum(n: Int)
+    requires n >= 0
+    ensures n * 2 == n + n
+{
+    ??
+}
+
+fn main() {
+    double_is_sum(4)
+}

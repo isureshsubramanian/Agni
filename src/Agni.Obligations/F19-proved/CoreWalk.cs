@@ -13,6 +13,7 @@ internal static class CoreWalk
             {
                 CoreIf choice => Statements(choice.Then.Concat(choice.Else)),
                 CoreLoop loop => Statements(loop.Before.Concat(loop.Body).Concat(loop.Next)),
+                CoreProof proof => Statements(proof.Steps),
                 _ => [],
             };
             foreach (CoreStatement nested in inner)
@@ -26,6 +27,16 @@ internal static class CoreWalk
     {
         foreach (CoreStatement statement in Statements(statements))
         {
+            if (statement is CoreProof proof)
+            {
+                foreach (CoreExpression part in ProofSteps.Parts(proof).SelectMany(Within))
+                {
+                    yield return part;
+                }
+
+                continue;
+            }
+
             CoreExpression? top = statement switch
             {
                 CoreSet set => set.Value,

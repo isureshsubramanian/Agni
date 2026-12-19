@@ -30,6 +30,8 @@ public sealed record CoreFunction(
     public string? ReturnRange { get; init; }
 
     public CoreLoopPromise? Decreases { get; init; }
+
+    public bool IsLemma { get; init; }
 }
 
 public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> Functions, IReadOnlyList<CoreFunction> Tests)
@@ -37,6 +39,8 @@ public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> 
     public IReadOnlyList<CoreDataType> DataTypes { get; init; } = [];
 
     public IReadOnlyList<CoreRangeType> RangeTypes { get; init; } = [];
+
+    public IReadOnlyList<CoreFunction> Lemmas { get; init; } = [];
     public IReadOnlySet<CoreExpression> ProvedSafe { get; init; } = new HashSet<CoreExpression>(ReferenceEqualityComparer.Instance);
 
     public CoreDataType? FindDataType(string name) =>

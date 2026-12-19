@@ -162,7 +162,7 @@ GOES_ON_BEFORE = "else" | "{" | "." | "requires" | "ensures" | "invariant" | "de
 
 file          = { use_line NL } { item NL } ;
 use_line      = "use" ( NAME | "package" TEXT ) ;
-item          = function | test | foreign | record | choice | range_type ;
+item          = function | lemma | test | foreign | record | choice | range_type ;
 
 (* type Quantity = Int where value >= 1 and value <= 1000 gives a kind of value its rule once.
    Quantity.from(n) gives Ok(n) when n keeps the rule and Err(message) when it does not. *)
@@ -170,6 +170,14 @@ range_type    = [ "pub" ] "type" TYPENAME "=" ( "Int" | "Float" | "Text" | "Byte
 
 function      = [ "pub" ] [ "async" ] "fn" NAME [ type_params ] "(" [ parameters ] ")" [ "->" type ] { promise } [ decreases ] block ;
 type_params   = "<" TYPENAME { "," TYPENAME } [ "," ] ">" ;
+
+(* A lemma is a proof that never runs: agni verify proves its ensures from its requires once, and a
+   call on a line of its own, such as same_double(n), adds its ensures as a fact after its requires
+   is proved at the call. It gives back nothing and is not pub. Its block holds only let, if,
+   match, assert, calc, ?? and lemma calls; a lemma that calls itself has a decreases line. A file
+   whose name ends in .proof.agni holds proof-only code: no main, no test, no foreign; a file that
+   runs does not use it. *)
+lemma         = "lemma" NAME "(" [ parameters ] ")" { promise } [ decreases ] block ;
 
 (* Promises sit between the function's first line and its {, one per line; requires and ensures
    continue the line before them (GOES_ON_BEFORE), so no NL separates them. result and old(...)
@@ -220,7 +228,7 @@ block         = "{" [ statement { NL statement } [ NL ] ] "}" ;
 (* An expr on a line of its own is a call such as print("hi"), an if, or the value that ends
    the block of an if that gives a value. *)
 statement     = let | var | assignment | return | "break" | "continue" | assert
-              | while | for | mut_call | expr ;
+              | while | for | mut_call | calc | hole | expr ;
 let           = "let" ( NAME | "_" ) [ ":" type ] "=" expr ;
 var           = "var" NAME [ ":" type ] "=" expr ;
 assignment    = NAME { "." NAME } ( "=" | "+=" | "-=" | "*=" | "/=" | "%=" ) expr ;
@@ -232,6 +240,15 @@ while         = "while" expr { loop_promise } block ;
    The loop works on the collection as it was when the loop started. *)
 for           = "for" ( NAME | "_" | map_loop_binding ) "in" expr { loop_promise } block ;
 mut_call      = "mut" postfix ;
+
+(* calc { a == b <= c } proves each step (a == b, then b <= c) on its own, then gives the fact from
+   the first to the last term (a <= c). The steps all use == and either < and <= or > and >=;
+   a term may start a new line. Terms are whole numbers. It never runs. *)
+calc          = "calc" "{" [ NL ] bit_or { [ NL ] ( "==" | "<" | "<=" | ">" | ">=" ) bit_or } [ NL ] "}" ;
+
+(* ?? is a proof hole: agni check and agni verify print what is still to prove there and what is
+   known; the promise it stands in for stays not sure. It never runs. *)
+hole          = "?" "?" ;
 range         = bit_or ".." bit_or ;
 
 (* Expressions, from the loosest to the tightest binding. Comparisons do not chain:
@@ -299,6 +316,6 @@ pattern       = "_" | NAME | [ "-" ] INT | TEXT | "true" | "false"
      owned in front of a field or a mut parameter, interface, a type line without where, a range type over another
      type than Int, Float, Text or Byte,
      methods and properties of .NET objects, creating .NET objects,
-     decreases on a for loop, forall / exists over a map, lemma, calc, refines, keeper, parallel, with, yield. *)
+     decreases on a for loop, forall / exists over a map, refines, keeper, parallel, with, yield. *)
 
 map_loop_binding = "(" ( NAME | "_" ) "," ( NAME | "_" ) ")" ;

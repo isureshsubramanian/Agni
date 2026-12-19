@@ -1,0 +1,8 @@
+lemma plus_zero(n: Int) -> Int
+    ensures n + 0 == n
+{
+}
+
+fn main() {
+    plus_zero(4)
+}

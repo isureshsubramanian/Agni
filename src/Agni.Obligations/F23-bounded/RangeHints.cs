@@ -127,6 +127,7 @@ public static class RangeHints
     internal static ObligationSet Generate(CoreProgram program, ProofEffort effort, List<VerifiedHint>? verified, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
+        program = ProofSteps.View(program);
         var facts = new ProgramFacts(program);
         var obligations = new List<Obligation>();
         var functions = new List<FunctionSummary>();

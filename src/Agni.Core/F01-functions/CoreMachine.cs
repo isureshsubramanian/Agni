@@ -133,6 +133,8 @@ internal sealed partial class CoreMachine
                 }
 
                 return Flow.Normal;
+            case CoreProof:
+                return Flow.Normal;
             default:
                 throw new NotSupportedException($"Unknown core statement {statement.GetType().Name}.");
         }

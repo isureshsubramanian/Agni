@@ -1,0 +1,10 @@
+fn spread(a: Int) -> Int
+    requires a >= 0 and a <= 100
+{
+    calc { a <= a + 1 >= a }
+    return a + 1
+}
+
+fn main() {
+    print("{spread(3)}")
+}

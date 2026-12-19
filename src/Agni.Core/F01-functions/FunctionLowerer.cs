@@ -24,6 +24,7 @@ internal sealed partial class FunctionLowerer
     {
         var parameters = new List<CoreLocal>();
         _owner = function.Name;
+        _proofOnly = new FunctionSyntax(node).IsLemma;
         _typeParameters = [.. function.TypeParameters.Select(CoreLowering.TypeOf)];
         foreach (ParameterSymbol parameter in function.Parameters)
         {

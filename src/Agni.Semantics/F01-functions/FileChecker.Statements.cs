@@ -278,6 +278,12 @@ internal sealed partial class FileChecker
             case SyntaxKind.ExpressionStatement:
                 CheckExpressionStatement(statement);
                 break;
+            case SyntaxKind.CalcStatement:
+                CheckCalc(statement);
+                break;
+            case SyntaxKind.HoleStatement:
+                CheckHole(statement);
+                break;
             default:
                 break;
         }

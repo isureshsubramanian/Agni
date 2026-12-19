@@ -310,7 +310,7 @@ public sealed partial class Parser
             case TokenKind.ForeignKeyword:
                 return ParseForeign(pub);
             case TokenKind.LemmaKeyword:
-                return ParseNotYetSupportedLine("Lemmas are", pub);
+                return ParseLemma(pub);
             case TokenKind.RefinesKeyword:
                 return ParseNotYetSupportedLine("A 'refines' line is", pub);
             case TokenKind.UseKeyword when pub is null:

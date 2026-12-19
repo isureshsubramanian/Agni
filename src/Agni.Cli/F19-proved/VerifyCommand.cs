@@ -119,6 +119,7 @@ internal static class VerifyCommand
             {
                 w.WriteBoolean("allProved", allProved);
                 WriteJson(w, program, report, bound);
+                ProofOutput.WriteJson(w, program, report, ProofCode.Holes(checkedFile));
                 if (compiledDuration is { } duration)
                 {
                     w.WriteNumber("compiledDurationMs", (long)duration.TotalMilliseconds);
@@ -129,7 +130,7 @@ internal static class VerifyCommand
         }
 
         await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
-        await output.WriteAsync(Text(source.Path, program, report, bound).AsMemory(), cancellationToken).ConfigureAwait(false);
+        await output.WriteAsync((Text(source.Path, program, report, bound) + ProofOutput.Text(report, ProofCode.Holes(checkedFile))).AsMemory(), cancellationToken).ConfigureAwait(false);
         if (wantsAllProved && !allProved)
         {
             await output.WriteLineAsync(NotAllProvedLine.AsMemory(), cancellationToken).ConfigureAwait(false);
@@ -298,7 +299,7 @@ internal static class VerifyCommand
         int overflowBounded = report.Overflows.Count(static o => o.IsBounded);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{proved} of {report.Promises.Count} {(report.Promises.Count == 1 ? "promise" : "promises")} proved{BoundedCount(bounded)}{BrokenCount(broken)}; {overflowProved} of {report.Overflows.Count} arithmetic {(report.Overflows.Count == 1 ? "check" : "checks")} proved{BoundedCount(overflowBounded)}{BrokenCount(overflowBroken)}.");
+            $"{proved} of {report.Promises.Count} {(report.Promises.Count == 1 ? "promise" : "promises")} proved{BoundedCount(bounded)}{BrokenCount(broken)}; {overflowProved} of {report.Overflows.Count} arithmetic {(report.Overflows.Count == 1 ? "check" : "checks")} proved{BoundedCount(overflowBounded)}{BrokenCount(overflowBroken)}{ProofOutput.Count(report)}.");
     }
 
     private static string BoundedCount(int bounded) =>

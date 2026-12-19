@@ -673,6 +673,56 @@ fn largest(values: List<Int>) -> Int
   invariant leaves the promises that depend on it not sure; a `while` loop or a function that calls
   itself without `decreases` leaves every `ensures` not sure.
 
+### Lemmas, `calc` and proof holes
+
+A lemma is a proof that never runs. `agni verify` proves its `ensures` from its `requires` once;
+calling it on a line of its own then adds its `ensures` as a fact, after its `requires` is proved
+at the call. Use one when a promise needs a fact the prover cannot find alone, such as what a
+function that calls itself works out to:
+
+```agni
+lemma same_double(n: Int)
+    requires n >= 0 and n <= 1000
+    ensures slow_double(n) == n * 2
+    decreases n
+{
+    if n > 0 {
+        same_double(n - 1)
+    }
+}
+
+fn fast_double(n: Int) -> Int
+    requires n >= 0 and n <= 1000
+    ensures result == slow_double(n)
+{
+    same_double(n)
+    calc { n * 2 == n + n }
+    return n + n
+}
+```
+
+- `lemma name(params)` takes `requires`, `ensures` and `decreases` like a function. It gives back
+  nothing (no `-> Type`, `AGNI3182`), is not `pub`, and its block holds only `let`, `if`, `match`,
+  `assert`, `calc`, `??`, `return` and lemma calls (`AGNI3181`).
+- A lemma that calls itself on a smaller value is a proof by induction; it needs `decreases`, as a
+  function that calls itself does. Inside a lemma, a call of a plain function is opened up once,
+  so the prover sees its body (`slow_double(n)` is `slow_double(n - 1) + 2` when `n > 0`).
+- A lemma is called on a line of its own, in a function, a lemma or a `test`; never as a value,
+  inside a promise or in an inline function (`AGNI3180`).
+- `calc { a == b <= c }` proves each step on its own, then gives the fact from the first to the
+  last term (`a <= c`). Use `==` with `<` and `<=`, or `==` with `>` and `>=`, not both
+  (`AGNI3183`); a term may start a new line. Terms are whole numbers.
+- `??` on a line of its own is a proof hole: `agni check` warns (`AGNI3184`) and `agni verify`
+  prints the goal still to prove there and what is known. Write `??`, not `?` (`AGNI3185`).
+- `agni verify` lists each proof step after the arithmetic checks: `lemma call same_double(n)`,
+  `calc on line 29, column 5, step 1: n * 2 == n + n`, an `assert` in a lemma, and each hole.
+  A wrong step is named by its position. A promise that relies on a step that is not proved (a
+  wrong lemma, a hole, a calc step that does not hold) is `not sure`. A lemma is never run, so a
+  wrong one is `not sure`, never `Broken`.
+- Lemmas, `calc` and `??` do nothing when the program runs; `agni run` and `agni build` skip them.
+- A file whose name ends in `.proof.agni` holds proof-only code: lemmas and plain functions, no
+  `main`, `test` or `foreign` (`AGNI3186`). A file that runs does not `use` one (`AGNI3187`).
+
 ## Range types: `type ... where`
 
 A range type gives a kind of value its rule once. `value` is the value being checked:
@@ -1095,7 +1145,7 @@ These are designed and will come, but the compiler refuses them today. Do not wr
 - .NET objects (methods on them, properties, creating them)
 - async limits listed under "Waiting: `async` and `await`"
 - `requires` on `main`, `decreases` on a `for` loop, `forall` / `exists` over a map, `value` outside a type's rule, promises on
-  `foreign` lines; and `lemma`, `calc`, `refines`
+  `foreign` lines; and `refines`
 - `keeper`, `parallel`, `with`, `yield`; the function value limits listed under "Function values"
 - text functions such as `compare_text`, reading input (files only through `foreign`)
 
@@ -1147,6 +1197,7 @@ tests pass `agni test`, and all are in the standard layout.
 | `waiting.agni` | `async fn`, `await`, an `async` .NET binding, and a failure passed on across an `await` |
 | `promises.agni` | `requires`, `ensures`, `result`, `old(...)`, and a broken promise stopping the program |
 | `largest.agni` | a `while` loop with `invariant` and `decreases`, `forall` and `exists` in promises, proved by `agni verify` |
+| `doubling.agni` | a lemma proved by induction, a lemma call and a `calc` step making "the fast version equals the slow one" Proved |
 | `sum_to.agni` | a function that calls itself with `decreases`; an upper-bound `ensures` makes every promise and arithmetic check Proved |
 | `sum_list.agni` | adding up a list: item bounds in `requires forall`, `invariant sum <= 100000 * i`, every `+` Proved; a record `mut fn` with `old(...)` called through a `mut` parameter |
 | `quantities.agni` | a range type, its rule checked inside the program, and `Quantity.from` turning outside text into a `Result` |

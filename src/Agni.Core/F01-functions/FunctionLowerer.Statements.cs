@@ -23,6 +23,11 @@ internal sealed partial class FunctionLowerer
 
     private void LowerStatement(SyntaxNode statement, List<CoreStatement> into)
     {
+        if (LowerProof(statement, into))
+        {
+            return;
+        }
+
         switch (statement.Kind)
         {
             case SyntaxKind.LetStatement:
