@@ -13,6 +13,7 @@ public sealed partial class Parser
     private int _position;
     private int _depth;
     private bool _reportedTooDeep;
+    private bool _arrowSkippedInParameters;
     private bool _inCondition;
     private int _lastRealEnd;
     private int _lastErrorTokenIndex = -1;

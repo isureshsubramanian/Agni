@@ -165,7 +165,7 @@ internal sealed partial class FileChecker
 
     private void ReportUnknownName(SyntaxToken token, bool wantFunction)
     {
-        if (!wantFunction && _body is { HeaderBroken: true })
+        if (!wantFunction && (_body is { HeaderBroken: true } || _scope.LostNameVisible()))
         {
             return;
         }

@@ -31,8 +31,14 @@ public sealed partial class Parser
 
         if (Kind != TokenKind.OpenBrace)
         {
-            children.Add(Missing(TokenKind.OpenBrace, null));
+            SyntaxToken missingOpen = Missing(TokenKind.OpenBrace, null);
+            children.Add(missingOpen);
             children.AddRange(TakeBalanced());
+            if (BindingLinesFollow())
+            {
+                children.Add(OwnStatement(() => ParseForeignBodyAfter(missingOpen)));
+            }
+
             return new SyntaxNode(SyntaxKind.ForeignDeclaration, children);
         }
 
@@ -71,9 +77,27 @@ public sealed partial class Parser
         return position;
     }
 
-    private SyntaxNode ParseForeignBody()
+    private bool BindingLinesFollow()
     {
-        SyntaxToken open = Take();
+        int i = 0;
+        while (PeekKind(i) == TokenKind.NewLine)
+        {
+            i++;
+        }
+
+        if (i == 0 || PeekKind(i) is not (TokenKind.FnKeyword or TokenKind.AsyncKeyword or TokenKind.PubKeyword or TokenKind.MutKeyword))
+        {
+            return false;
+        }
+
+        int start = TokenAt(_position + i).Span.Start;
+        return start > 0 && _file.Text[start - 1] is not '\n';
+    }
+
+    private SyntaxNode ParseForeignBody() => ParseForeignBodyAfter(Take());
+
+    private SyntaxNode ParseForeignBodyAfter(SyntaxToken open)
+    {
         var children = new List<SyntaxElement> { open };
         while (true)
         {
@@ -156,9 +180,9 @@ public sealed partial class Parser
         }
 
         children.Add(ParseParameters());
-        if (Kind == TokenKind.Arrow)
+        if (ParseReturnType() is { } returnType)
         {
-            children.Add(new SyntaxNode(SyntaxKind.ReturnType, [Take(), ParseType()]));
+            children.Add(returnType);
         }
 
         while (Kind is TokenKind.RequiresKeyword or TokenKind.EnsuresKeyword or TokenKind.DecreasesKeyword)

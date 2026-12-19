@@ -35,6 +35,21 @@ public sealed class Scope
 
     public IEnumerable<Symbol> Symbols => _symbols.Values;
 
+    public bool HasLostName { get; set; }
+
+    public bool LostNameVisible()
+    {
+        for (Scope? scope = this; scope is not null && scope.Kind != ScopeKind.File; scope = scope.Parent)
+        {
+            if (scope.HasLostName)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public bool TryDeclare(Symbol symbol)
     {
         ArgumentNullException.ThrowIfNull(symbol);

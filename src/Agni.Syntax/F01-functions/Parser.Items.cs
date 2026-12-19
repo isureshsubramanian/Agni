@@ -254,9 +254,9 @@ public sealed partial class Parser
         }
 
         children.Add(ParseParameters());
-        if (Kind == TokenKind.Arrow)
+        if (ParseReturnType() is { } returnType)
         {
-            children.Add(new SyntaxNode(SyntaxKind.ReturnType, [Take(), ParseType()]));
+            children.Add(returnType);
         }
 
         while (Kind is TokenKind.RequiresKeyword or TokenKind.EnsuresKeyword or TokenKind.DecreasesKeyword)
@@ -302,8 +302,26 @@ public sealed partial class Parser
         return new SyntaxNode(SyntaxKind.GenericParameter, children);
     }
 
+    private SyntaxNode? ParseReturnType()
+    {
+        bool arrowWasInside = _arrowSkippedInParameters;
+        _arrowSkippedInParameters = false;
+        if (Kind == TokenKind.Arrow)
+        {
+            return new SyntaxNode(SyntaxKind.ReturnType, [Take(), ParseType()]);
+        }
+
+        if (arrowWasInside && Kind is TokenKind.TypeName or TokenKind.Name && !NextTokenOnNewLine())
+        {
+            return new SyntaxNode(SyntaxKind.ReturnType, [SyntaxToken.Missing(TokenKind.Arrow, MissingPosition()), ParseType()]);
+        }
+
+        return null;
+    }
+
     private SyntaxNode ParseParameters()
     {
+        _arrowSkippedInParameters = false;
         SyntaxToken open = Expect(TokenKind.OpenParen);
         var children = new List<SyntaxElement> { open };
         if (!open.IsMissing || (StartsParameter(Kind) && ClosesLaterOnLine(TokenKind.CloseParen)))
@@ -491,6 +509,13 @@ public sealed partial class Parser
                 continue;
             }
 
+            if (Kind == TokenKind.OpenBrace && close == TokenKind.CloseParen && BraceIsStrayInParentheses())
+            {
+                int strayIndex = _position;
+                into.Add(Skip([Take()], DiagnosticCodes.UnexpectedToken, "Unexpected '{' in this list.", strayIndex)!);
+                continue;
+            }
+
             if (AtClose(close)
                 || Kind is TokenKind.NewLine or TokenKind.EndOfFile or TokenKind.OpenBrace or TokenKind.CloseBrace)
             {
@@ -515,6 +540,7 @@ public sealed partial class Parser
             }
 
             int firstIndex = _position;
+            _arrowSkippedInParameters = Kind == TokenKind.Arrow && close == TokenKind.CloseParen;
             List<SyntaxElement> skipped = TakeStrayInList(close, canStartElement);
             SyntaxNode? node = Skip(skipped, DiagnosticCodes.UnexpectedToken, $"Unexpected {DescribeCurrentOf(skipped)} in this list.", firstIndex);
             if (node is null)
@@ -569,6 +595,33 @@ public sealed partial class Parser
         }
 
         return taken;
+    }
+
+    private bool BraceIsStrayInParentheses()
+    {
+        int depth = 0;
+        for (int i = _position + 1; ; i++)
+        {
+            TokenKind kind = TokenAt(i).Kind;
+            if (kind is TokenKind.NewLine or TokenKind.EndOfFile or TokenKind.OpenBrace or TokenKind.CloseBrace)
+            {
+                return false;
+            }
+
+            if (depth == 0 && kind == TokenKind.CloseParen)
+            {
+                return true;
+            }
+
+            if (IsOpening(kind))
+            {
+                depth++;
+            }
+            else if (IsClosing(kind) && --depth < 0)
+            {
+                return false;
+            }
+        }
     }
 
     private bool ClosesLaterOnLine(TokenKind close)

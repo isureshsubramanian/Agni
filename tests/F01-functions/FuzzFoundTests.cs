@@ -177,6 +177,48 @@ internal static class FuzzFoundTests
         SafeFixesCompile("fn is_passing(score: Int) -> Bool {\n    return score >= 50 < score <= 100\n}\n\nfn main() {\n    print(\"{is_passing(60)}\")\n}\n");
     }
 
+    [Test]
+    private static async Task A_foreign_block_with_a_stray_text_instead_of_its_brace_gives_one_error(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        OneError("foreign \"System.Math\" \"x\"\n    fn Max(a: Int, b: Int) -> Int\n    fn Abs(n: Int) -> Int\n}\n\nfn main() {\n    print(\"{Max(1, 2)}\")\n}\n");
+    }
+
+    [Test]
+    private static async Task A_let_whose_name_became_a_broken_text_does_not_make_its_uses_unknown(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        OneError("fn main() -> Int {\n    let \"sum: { = 1 + 2\n    print(\"{failures} of 3 failed\")\n    return failures\n}\n");
+    }
+
+    [Test]
+    private static async Task A_stray_open_brace_in_a_parameter_list_gives_one_error(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        OneError("fn distance(x: Float{ , y: Float) -> Float {\n    return x + y\n}\n\nfn main() {\n    print(\"{distance(3.0, 4.0)}\")\n}\n");
+    }
+
+    [Test]
+    private static async Task An_arrow_inside_the_parameter_brackets_gives_one_error(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        OneError("fn half(n: Int-> ) Int {\n    return n / 2\n}\n\nfn main() {\n    print(\"{half(10)}\")\n}\n");
+    }
+
+    [Test]
+    private static async Task A_foreign_text_that_never_closes_gives_one_error(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        OneError("foreign \"System.Mat {\n    fn Max(a: Int, b: Int) -> Int\n}\n\nfn main() {\n    print(\"{Max(1, 2)}\")\n}\n");
+    }
+
+    [Test]
+    private static async Task A_foreign_block_with_no_brace_gives_one_error(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        OneError("foreign \"System.Math\"\n    fn Max(a: Int, b: Int) -> Int\n    fn Abs(n: Int) -> Int\n}\n\nfn main() {\n    print(\"{Max(1, 2)}\")\n}\n");
+    }
+
     private static void OneError(string text) => OneError(CheckText(text));
 
     private static void OneError(CheckedFile file)

@@ -360,6 +360,11 @@ internal sealed partial class FileChecker
 
         if (nameToken is null || nameToken.IsMissing)
         {
+            if (broken && !ignored)
+            {
+                _scope.HasLostName = true;
+            }
+
             return;
         }
 
