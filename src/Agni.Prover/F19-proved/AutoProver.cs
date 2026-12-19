@@ -59,6 +59,11 @@ public static class AutoProver
 
             var refuter = new Refuter(writer, Taken(goal, assumptions));
             int? contradiction = refuter.Refute(new Branch(), start);
+            if (contradiction is int found)
+            {
+                writer.Conclude(found);
+            }
+
             return contradiction is null
                 ? new ProofAttempt(null, "the prover found a case it could not rule out", writer.Steps) { Work = writer.Work, Open = refuter.Open }
                 : new ProofAttempt(writer.Text(), "proved", writer.Steps) { Work = writer.Work };

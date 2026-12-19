@@ -60,6 +60,32 @@ internal sealed class CertificateWriter
         return step;
     }
 
+    public int Conclude(int step)
+    {
+        if (step == Steps)
+        {
+            return step;
+        }
+
+        string line = lines[step];
+        int space = line.IndexOf(' ', StringComparison.Ordinal);
+        string rest = line[(space + 1)..];
+        if (rest.StartsWith("assume ", StringComparison.Ordinal) || rest.StartsWith("close ", StringComparison.Ordinal))
+        {
+            return step;
+        }
+
+        int next = lines.Count;
+        if (next > stepBudget)
+        {
+            throw new OutOfBudget("the proof needs more than " + stepBudget.ToString(CultureInfo.InvariantCulture) + " steps");
+        }
+
+        lines.Add(next.ToString(CultureInfo.InvariantCulture) + " " + rest);
+        Spend(1);
+        return next;
+    }
+
     public void Spend(long units)
     {
         work += units;

@@ -61,6 +61,7 @@ internal static class CoreWalk
             CoreGetField field => [field.Value],
             CoreForeignCall foreign => foreign.Arguments,
             CoreAwait awaited => [awaited.Call],
+            CoreFunctionValue { Captures: { } captures } => [captures],
             _ => [],
         };
         foreach (CoreExpression part in parts)
@@ -84,7 +85,7 @@ internal static class CoreWalk
             }
         }
 
-        foreach (CoreExpression expression in Expressions(all))
+        foreach (CoreExpression expression in Expressions(all).Concat(Within(loop.Condition)))
         {
             if (expression is CoreRef reference)
             {
@@ -122,6 +123,10 @@ internal sealed class ProgramFacts
                     case CoreCall call:
                         called.Add(call.Function);
                         break;
+                    case CoreFunctionValue value:
+                        called.Add(value.Function);
+                        break;
+                    case CorePrimitive { Operation: CoreOperation.CallValue }:
                     case CoreForeignCall or CoreAwait:
                         steady = false;
                         break;
@@ -202,6 +207,67 @@ internal sealed class ProgramFacts
         }
 
         return false;
+    }
+
+    public string? MayNotFinish(string function, Func<CoreFunction, bool> finishes)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal) { function };
+        var stack = new Stack<string>(calls.GetValueOrDefault(function) ?? []);
+        while (stack.Count > 0)
+        {
+            string next = stack.Pop();
+            if (!seen.Add(next) || CoreDataNames.IsHelper(next) || program.FindFunction(next) is not { } callee)
+            {
+                continue;
+            }
+
+            if (!finishes(callee))
+            {
+                return next;
+            }
+
+            foreach (string more in calls.GetValueOrDefault(next) ?? [])
+            {
+                stack.Push(more);
+            }
+        }
+
+        return null;
+    }
+
+    public static bool MayHoldFloat(CoreProgram program, CoreType type) => MayHoldFloat(program, type, []);
+
+    private static bool MayHoldFloat(CoreProgram program, CoreType type, HashSet<string> seen)
+    {
+        switch (type.Kind)
+        {
+            case CoreTypeKind.IntType or CoreTypeKind.Byte or CoreTypeKind.Bool or CoreTypeKind.Text or CoreTypeKind.Nothing:
+                return false;
+            case CoreTypeKind.List or CoreTypeKind.Map or CoreTypeKind.Set:
+                return type.Arguments.Count == 0 || type.Arguments.Any(a => MayHoldFloat(program, a, seen));
+            case CoreTypeKind.Record or CoreTypeKind.Choice:
+            {
+                if (type.Arguments.Any(a => MayHoldFloat(program, a, seen)))
+                {
+                    return true;
+                }
+
+                if (!seen.Add(type.Name))
+                {
+                    return false;
+                }
+
+                if (program.FindDataType(type.Name) is not { } data)
+                {
+                    return true;
+                }
+
+                return data.Cases.SelectMany(static c => c.Fields).Any(f => MayHoldFloat(program, f.Type, seen));
+            }
+
+            default:
+                return true;
+        }
     }
 
     public bool Calls(string caller, string callee) =>

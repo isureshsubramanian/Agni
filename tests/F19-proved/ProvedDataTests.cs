@@ -38,7 +38,7 @@ internal static class ProvedDataTests
     {
         await Task.Yield();
         VerificationReport report = Verify(
-            Point + "fn copy(p: Point) -> Point\n    ensures result == p\n    ensures result != Point(x: p.x + 1, y: p.y)\n{\n    return Point(x: p.x, y: p.y)\n}\n",
+            Point + "fn copy(p: Point) -> Point\n    requires p.x < 100\n    ensures result == p\n    ensures result != Point(x: p.x + 1, y: p.y)\n{\n    return Point(x: p.x, y: p.y)\n}\n",
             cancellationToken);
         IsProved(report, "copy", "ensures result == p");
         IsProved(report, "copy", "ensures result != Point(x: p.x + 1, y: p.y)");

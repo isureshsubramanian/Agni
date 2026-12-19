@@ -160,16 +160,63 @@ public static class Verifier
                 continue;
             }
 
+            bool notVisited = UncheckedCaller(program, summaries, function.Name);
             foreach (CorePromise promise in function.Promises)
             {
                 PromiseVerdict verdict = promise.Kind == CorePromiseKind.Ensures
                     ? Ensures(program, function, promise, summary, results)
                     : Requires(program, function, promise, results, crowded.Any(c => facts.Calls(c, function.Name)));
+                if (verdict.Proved && promise.Kind == CorePromiseKind.Ensures && facts.MayNotFinish(function.Name, f => Finishes(program, facts, summaries, f, results)) is { } endless)
+                {
+                    verdict = verdict with { Proved = false, Reason = Limits.CalleeMayNotFinish + " (" + endless + ")" };
+                }
+                else if (verdict.Proved && promise.Kind == CorePromiseKind.Requires && notVisited)
+                {
+                    verdict = verdict with { Proved = false, Reason = Limits.UncheckedCaller };
+                }
+
                 verdicts.Add(verdict.Proved ? LoopVerdicts.Relying(verdict, promise.Kind == CorePromiseKind.Ensures, results, loops) : verdict);
             }
         }
 
         return verdicts;
+    }
+
+    private static bool Finishes(CoreProgram program, ProgramFacts facts, Dictionary<string, FunctionSummary> walked, CoreFunction callee, List<ObligationResult> results)
+    {
+        if (Termination.Open(callee, facts) is not null)
+        {
+            return false;
+        }
+
+        if (walked.TryGetValue(callee.Name, out FunctionSummary? summary))
+        {
+            return summary.TooComplex is null && LoopVerdicts.Unfinished(program, callee.Name, results) is null;
+        }
+
+        return !CoreWalk.Statements(callee.Body).Any(static s => s is CoreLoop { Quantifier: null }) && !facts.CallsItself(callee.Name);
+    }
+
+    private static bool UncheckedCaller(CoreProgram program, Dictionary<string, FunctionSummary> walked, string name)
+    {
+        foreach (CoreFunction caller in program.Functions.Concat(program.Tests))
+        {
+            bool visited = caller.Kind == CoreFunctionKind.Function && walked.ContainsKey(caller.Name);
+            foreach (CoreExpression expression in CoreWalk.Expressions(caller.Body))
+            {
+                switch (expression)
+                {
+                    case CoreFunctionValue value when string.Equals(value.Function, name, StringComparison.Ordinal):
+                        return true;
+                    case CoreCall call when !visited && string.Equals(call.Function, name, StringComparison.Ordinal):
+                        return true;
+                    default:
+                        break;
+                }
+            }
+        }
+
+        return false;
     }
 
     private static PromiseVerdict Ensures(CoreProgram program, CoreFunction function, CorePromise promise, FunctionSummary summary, List<ObligationResult> results)

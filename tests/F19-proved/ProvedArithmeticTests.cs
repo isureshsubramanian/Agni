@@ -85,7 +85,7 @@ internal static class ProvedArithmeticTests
         IsProved(report, "half", "ensures result * 2 <= n or n < 0");
         IsProved(report, "half", "ensures n <= result * 2 + 1 or n < 0");
         IsProved(report, "half", "ensures result * 2 >= n or n > 0");
-        IsProved(report, "half", "ensures result * 2 - 1 <= n or n > 0");
+        NotSure(report, "half", "ensures result * 2 - 1 <= n or n > 0", "D-260");
         AllOverflowsProved(report, "half");
     }
 
@@ -115,12 +115,12 @@ internal static class ProvedArithmeticTests
     }
 
     [Test]
-    private static async Task Promises_use_true_whole_numbers(CancellationToken cancellationToken)
+    private static async Task Promise_arithmetic_that_can_overflow_when_checked_is_not_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
         VerificationReport report = Verify(
             "fn big(x: Int) -> Int\n    requires x >= 9_000_000_000_000_000_000\n    ensures result + 9_000_000_000_000_000_000 > 9_223_372_036_854_775_807\n{\n    return x\n}\n",
             cancellationToken);
-        IsProved(report, "big", "ensures result + 9_000_000_000_000_000_000 > 9_223_372_036_854_775_807");
+        NotSure(report, "big", "ensures result + 9_000_000_000_000_000_000 > 9_223_372_036_854_775_807", "D-260");
     }
 }

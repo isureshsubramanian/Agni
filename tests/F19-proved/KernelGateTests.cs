@@ -49,7 +49,7 @@ internal static class KernelGateTests
     {
         await Task.Yield();
         VerificationReport report = Verify(
-            "fn lin(goal: Int, close: Int, hyp: Int) -> Int\n    requires goal >= 0 and goal <= 10\n    requires close >= 0 and close <= 10\n    ensures result == goal + close + hyp - hyp\n{\n    return goal + close\n}\n",
+            "fn lin(goal: Int, close: Int, hyp: Int) -> Int\n    requires goal >= 0 and goal <= 10\n    requires close >= 0 and close <= 10\n    requires hyp >= 0 and hyp <= 10\n    ensures result == goal + close + hyp - hyp\n{\n    return goal + close\n}\n",
             cancellationToken);
         IsProved(report, "lin", "ensures result == goal + close + hyp - hyp");
         foreach (ObligationResult result in report.Results.Where(static r => r.Proved))

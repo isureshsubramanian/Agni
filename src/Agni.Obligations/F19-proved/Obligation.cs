@@ -72,5 +72,11 @@ public static class Limits
 
     public const string NoCaller = "nothing in this file calls the function, so no call was checked against it";
 
+    public const string PromiseArithmetic = "the promise's own arithmetic may overflow or divide by zero when it is checked as the program runs (D-260)";
+
+    public const string UncheckedCaller = "it is called from a promise, a test block or through a function value, and those calls are not checked against it yet";
+
+    public const string CalleeMayNotFinish = "calls a function that may not finish";
+
     public const string NoReturn = "no return of the function could be checked";
 }

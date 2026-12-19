@@ -90,6 +90,7 @@ internal sealed partial class Walker
     private int paths;
 
     private Term? entryMeasure;
+    private CoreCheck? checking;
 
     private int opaque;
 
@@ -271,7 +272,17 @@ internal sealed partial class Walker
     private void Check(CoreCheck check, PathState path)
     {
         int known = path.Limits.Count;
-        Formula condition = Truth(check.Condition, null, path, promise: false);
+        checking = check.Kind is CoreCheckKind.Requires or CoreCheckKind.Ensures ? check : null;
+        Formula condition;
+        try
+        {
+            condition = Truth(check.Condition, null, path, promise: false);
+        }
+        finally
+        {
+            checking = null;
+        }
+
         if (check.Kind is CoreCheckKind.Requires or CoreCheckKind.Ensures)
         {
             string? helper = (check.Condition as CoreCall)?.Function;
@@ -291,6 +302,40 @@ internal sealed partial class Walker
         }
 
         path.Assume(condition);
+    }
+
+    private void PromiseArithmetic(CorePrimitive primitive, List<Sym> values, Term? value, PathState path)
+    {
+        if (checking is not { } check)
+        {
+            return;
+        }
+
+        var goals = new List<Formula>();
+        if (primitive.Operation is CoreOperation.DivideInt or CoreOperation.RemainderInt)
+        {
+            goals.Add(Formula.Negate(Formula.Equal(AsTerm(values[1], path), Term.Number(BigInteger.Zero))));
+        }
+
+        if (value is not null)
+        {
+            goals.Add(Ranges.Int(value));
+        }
+
+        Formula goal = Formula.AllOf(goals);
+        Found.Add(new Obligation(
+            function.Name,
+            check.Kind == CoreCheckKind.Requires ? ObligationKind.Requires : ObligationKind.Ensures,
+            (check.Condition as CoreCall)?.Function,
+            null,
+            check.Span,
+            goal,
+            path.Facts,
+            Limits.PromiseArithmetic)
+        {
+            Check = check,
+        });
+        path.Assume(goal);
     }
 
     private void Overflow(CorePrimitive primitive, Term value, PathState path)

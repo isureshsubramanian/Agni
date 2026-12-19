@@ -144,6 +144,10 @@ internal sealed partial class Walker
                 {
                     Overflow(primitive, value, path);
                 }
+                else if (checking is not null)
+                {
+                    PromiseArithmetic(primitive, values, value, path);
+                }
 
                 return new IntSym(value);
             }
@@ -155,6 +159,11 @@ internal sealed partial class Walker
                 if (!right.IsNumber)
                 {
                     path.Note(Limits.Division);
+                }
+
+                if (promise && checking is not null)
+                {
+                    PromiseArithmetic(primitive, values, null, path);
                 }
 
                 return new IntSym(Term.Remainder(left, right));
@@ -276,15 +285,23 @@ internal sealed partial class Walker
                 return Formula.AllOf(parts);
             }
 
-            case (OpaqueSym a, OpaqueSym b) when a.Id == b.Id && a.Type.Kind != CoreTypeKind.FloatType:
+            case (OpaqueSym a, OpaqueSym b) when a.Id == b.Id && !ProgramFacts.MayHoldFloat(program, a.Type):
                 return Formula.True;
-            case (ListSym or SetSym, ListSym or SetSym) when string.Equals(left.Key, right.Key, StringComparison.Ordinal):
+            case (ListSym or SetSym, ListSym or SetSym) when string.Equals(left.Key, right.Key, StringComparison.Ordinal)
+                && !ProgramFacts.MayHoldFloat(program, ElementOf(left)):
                 return Formula.True;
             default:
                 path.Note(left is OpaqueSym { Type.Kind: CoreTypeKind.List or CoreTypeKind.Map } ? Limits.Collections : Limits.DecimalsAndText);
                 return Formula.Name(names.Fresh("p_same"));
         }
     }
+
+    private static CoreType ElementOf(Sym collection) => collection switch
+    {
+        ListSym list => list.Element,
+        SetSym set => set.Items.Element,
+        _ => CoreType.FloatType,
+    };
 
     private Sym Choose(CoreChoose choose, Dictionary<int, Sym>? scope, PathState path, bool promise)
     {
@@ -425,7 +442,14 @@ internal sealed partial class Walker
         var after = new List<Sym>(values);
         for (int i = 0; i < call.Arguments.Count; i++)
         {
-            if (call.Arguments[i] is CoreRef reference)
+            if (call.Arguments[i] is not CoreRef reference)
+            {
+                if (i < callee.Parameters.Count && callee.Parameters[i].IsChangeable)
+                {
+                    after[i] = Fresh(callee.Parameters[i].Type, callee.Parameters[i].Name, path, 0);
+                }
+            }
+            else
             {
                 Sym changed = Fresh(reference.Local.Type, reference.Local.Name, path, 0);
                 after[i] = changed;
@@ -449,10 +473,14 @@ internal sealed partial class Walker
                 given.Add(result);
             }
 
+            CoreCheck? outer = checking;
+            checking = null;
             foreach (CorePromise ensures in callee.Promises.Where(static p => p.Kind == CorePromiseKind.Ensures))
             {
                 path.Assume(Inline(ensures.Helper, given, path));
             }
+
+            checking = outer;
         }
 
         if (remember)
