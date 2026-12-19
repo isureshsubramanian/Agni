@@ -1,0 +1,52 @@
+using System.Reflection;
+
+namespace Agni.TestRunner;
+
+public static class TestDiscovery
+{
+    public const string NoGroup = "(no group)";
+
+    public static IReadOnlyList<TestCase> Discover(Assembly assembly)
+    {
+        ArgumentNullException.ThrowIfNull(assembly);
+        const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static
+            | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+
+        var tests = new List<TestCase>();
+        foreach (Type type in assembly.GetTypes())
+        {
+            foreach (MethodInfo method in type.GetMethods(All))
+            {
+                TestAttribute? marker = method.GetCustomAttribute<TestAttribute>();
+                if (marker is null)
+                {
+                    continue;
+                }
+
+                string? group = GroupId.FromPath(marker.SourceFile);
+                string? problem = group is null
+                    ? "The test's source file is not inside a feature folder such as tests/F14-promises/."
+                    : SignatureProblem(method);
+                tests.Add(new TestCase(group ?? NoGroup, $"{type.Name}.{method.Name}", marker.Smoke, method, problem));
+            }
+        }
+
+        tests.Sort(static (a, b) =>
+        {
+            int byGroup = string.CompareOrdinal(a.Group, b.Group);
+            return byGroup != 0 ? byGroup : string.CompareOrdinal(a.Name, b.Name);
+        });
+        return tests;
+    }
+
+    private static string? SignatureProblem(MethodInfo method)
+    {
+        ParameterInfo[] parameters = method.GetParameters();
+        bool ok = method.IsStatic
+            && !method.IsGenericMethodDefinition
+            && method.ReturnType == typeof(Task)
+            && parameters.Length == 1
+            && parameters[0].ParameterType == typeof(CancellationToken);
+        return ok ? null : "A test must be written as: static async Task Name(CancellationToken cancellationToken).";
+    }
+}

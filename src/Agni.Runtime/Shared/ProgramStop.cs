@@ -1,0 +1,62 @@
+using System.Diagnostics.CodeAnalysis;
+
+namespace Agni.Runtime;
+
+public static class ProgramStop
+{
+    public const int ExitCode = 70;
+
+    public const string Prefix = "Agni stopped the program: ";
+
+    private static readonly AsyncLocal<Redirect?> s_redirect = new();
+
+    public static string Format(StopKind kind, SourceLocation location, string details)
+    {
+        string phrase = kind switch
+        {
+            StopKind.Overflow => "whole-number overflow",
+            StopKind.DivisionByZero => "division by zero",
+            StopKind.IndexOutOfRange => "list index out of range",
+            StopKind.AbsentValue => "unwrapped an absent value",
+            _ => "unknown failure",
+        };
+        string middle = string.IsNullOrEmpty(details) ? string.Empty : " in " + details;
+        return Prefix + phrase + middle + " at " + location + "\n";
+    }
+
+    [DoesNotReturn]
+    public static void Stop(StopKind kind, SourceLocation location, string details)
+    {
+        string message = Format(kind, location, details);
+        Redirect? redirect = s_redirect.Value;
+        if (redirect is null)
+        {
+            Console.Error.Write(message);
+            Console.Error.Flush();
+            Environment.Exit(ExitCode);
+        }
+        else
+        {
+            redirect.Write(message);
+            redirect.Exit(ExitCode);
+        }
+
+        throw new InvalidOperationException("The exit action returned; a program stop must end the process.");
+    }
+
+    public static IDisposable Redirected(Action<string> write, Action<int> exit)
+    {
+        ArgumentNullException.ThrowIfNull(write);
+        ArgumentNullException.ThrowIfNull(exit);
+        Redirect? previous = s_redirect.Value;
+        s_redirect.Value = new Redirect(write, exit);
+        return new Restore(previous);
+    }
+
+    private sealed record Redirect(Action<string> Write, Action<int> Exit);
+
+    private sealed class Restore(Redirect? previous) : IDisposable
+    {
+        public void Dispose() => s_redirect.Value = previous;
+    }
+}

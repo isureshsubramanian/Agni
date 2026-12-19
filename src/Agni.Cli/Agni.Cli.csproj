@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>agni</AssemblyName>
+    <RootNamespace>Agni.Cli</RootNamespace>
+  </PropertyGroup>
+</Project>

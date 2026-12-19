@@ -1,0 +1,118 @@
+using System.Globalization;
+
+namespace Agni.Cli;
+
+public enum RequestKind
+{
+    Help,
+    Version,
+    Command,
+}
+
+public sealed record CommandLineInput(
+    RequestKind Kind,
+    CommandInfo? Command,
+    bool Json,
+    IReadOnlyList<string> Operands,
+    IReadOnlyDictionary<string, string?> Options)
+{
+    public static (CommandLineInput? Input, IReadOnlyList<string> Problems) Parse(IReadOnlyList<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        var problems = new List<string>();
+        var operands = new List<string>();
+        var options = new Dictionary<string, string?>(StringComparer.Ordinal);
+        bool json = false, help = false, version = false;
+        CommandInfo? command = null;
+        bool commandSeen = false;
+
+        for (int i = 0; i < args.Count; i++)
+        {
+            string arg = args[i];
+            if (arg == "--json")
+            {
+                json = true;
+            }
+            else if (arg is "--help" or "-h")
+            {
+                help = true;
+            }
+            else if (arg == "--version")
+            {
+                version = true;
+            }
+            else if (!commandSeen && !arg.StartsWith('-'))
+            {
+                commandSeen = true;
+                command = CommandCatalog.Find(arg);
+                if (command is null)
+                {
+                    string? suggestion = CommandCatalog.Suggest(arg);
+                    problems.Add(suggestion is null
+                        ? $"Unknown command '{arg}'. Run 'agni --help' to see the commands."
+                        : $"Unknown command '{arg}'. Did you mean '{suggestion}'?");
+                }
+            }
+            else if (arg.StartsWith("--", StringComparison.Ordinal))
+            {
+                OptionInfo? option = command?.Options.FirstOrDefault(o => o.Name == arg);
+                if (option is null)
+                {
+                    problems.Add(command is null
+                        ? $"Unknown option '{arg}'. Run 'agni --help' to see the options."
+                        : $"The command '{command.Name}' has no option '{arg}'. Run 'agni {command.Name} --help'.");
+                }
+                else if (option.ValueName is null)
+                {
+                    options[arg] = null;
+                }
+                else if (i + 1 < args.Count && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                {
+                    string value = args[++i];
+                    if (arg == "--bounded"
+                        && !(int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n >= 1))
+                    {
+                        problems.Add("--bounded needs a whole number of at least 1, for example --bounded 8.");
+                    }
+                    else
+                    {
+                        options[arg] = value;
+                    }
+                }
+                else
+                {
+                    problems.Add($"{arg} needs a value, for example {arg} {option.ValueName}.");
+                }
+            }
+            else if (arg.StartsWith('-') && arg.Length > 1)
+            {
+                problems.Add($"Unknown option '{arg}'. Run 'agni --help' to see the options.");
+            }
+            else
+            {
+                operands.Add(arg);
+            }
+        }
+
+        if (version && (commandSeen || help))
+        {
+            problems.Add("--version cannot be combined with a command or --help.");
+        }
+
+        if (problems.Count > 0)
+        {
+            return (null, problems);
+        }
+
+        RequestKind kind = version ? RequestKind.Version
+            : help || !commandSeen ? RequestKind.Help
+            : RequestKind.Command;
+        return (new CommandLineInput(kind, command, json, operands, options), problems);
+    }
+
+    public static bool AsksForJson(IReadOnlyList<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        return args.Contains("--json", StringComparer.Ordinal);
+    }
+}

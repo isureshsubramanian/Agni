@@ -1,0 +1,26 @@
+{
+  "kernelGroup": "F18-kernel",
+  "kernelFolder": "src/Agni.Kernel",
+  "proofFeatures": [],
+  "shared": {
+    "global.json": ["*"],
+    "Directory.Build.props": ["*"],
+    "Directory.Build.targets": ["*"],
+    ".editorconfig": ["*"],
+    "feature-map.json": ["*"],
+    "src/Agni.TestRunner": ["*"],
+    "src/Agni.Diagnostics/Agni.Diagnostics.csproj": ["F04-diagnostics"],
+    "src/Agni.Diagnostics/Shared": ["F04-diagnostics", "F02-tooling"],
+    "src/Agni.Cli/Agni.Cli.csproj": ["F02-tooling"],
+    "src/Agni.Cli/Shared": ["F02-tooling"],
+    "src/Agni.Emit/Agni.Emit.csproj": ["F08-targets"],
+    "src/Agni.Emit/Shared": ["F08-targets"],
+    "src/Agni.Metadata/Agni.Metadata.csproj": ["F07-foreign"],
+    "src/Agni.Metadata/Shared": ["F07-foreign"],
+    "src/Agni.Runtime/Agni.Runtime.csproj": ["F06-runtime-checks"],
+    "src/Agni.Runtime/Shared": ["F06-runtime-checks"],
+    "tests/Agni.Tests.csproj": ["*"],
+    "tests/Program.cs": ["*"],
+    "tests/_fixtures": ["P0-foundation"]
+  }
+}

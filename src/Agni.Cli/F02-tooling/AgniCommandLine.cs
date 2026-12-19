@@ -1,0 +1,215 @@
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+
+namespace Agni.Cli;
+
+public static class AgniCommandLine
+{
+    public static string Version
+    {
+        get
+        {
+            string? text = typeof(AgniCommandLine).Assembly
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            if (string.IsNullOrEmpty(text))
+            {
+                return "0.0.0";
+            }
+
+            int plus = text.IndexOf('+', StringComparison.Ordinal);
+            return plus >= 0 ? text[..plus] : text;
+        }
+    }
+
+    public static async Task<int> RunAsync(
+        IReadOnlyList<string> args,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(error);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            (CommandLineInput? input, IReadOnlyList<string> problems) = CommandLineInput.Parse(args);
+            if (input is null)
+            {
+                return await ReportUsageAsync(problems, CommandLineInput.AsksForJson(args), output, error, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            return input.Kind switch
+            {
+                RequestKind.Version => await WriteAsync(input.Json, output, Version, Json("version", w => w.WriteString("version", Version)), cancellationToken).ConfigureAwait(false),
+                RequestKind.Help => await WriteHelpAsync(input, output, cancellationToken).ConfigureAwait(false),
+                _ => await RunCommandAsync(input, output, error, cancellationToken).ConfigureAwait(false),
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            await error.WriteLineAsync("Cancelled.".AsMemory(), CancellationToken.None).ConfigureAwait(false);
+            return ExitCodes.Cancelled;
+        }
+    }
+
+    private static async Task<int> RunCommandAsync(
+        CommandLineInput input,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        CommandInfo command = input.Command!;
+        string message = $"'agni {command.Name}' is not built yet. It arrives with feature {command.Feature}.";
+        if (input.Json)
+        {
+            string json = Json(command.Name, w =>
+            {
+                w.WriteBoolean("ok", false);
+                w.WriteString("status", "not-built");
+                w.WriteString("feature", command.Feature);
+                w.WriteString("message", message);
+                w.WriteNumber("exitCode", ExitCodes.NotBuiltYet);
+            });
+            await output.WriteLineAsync(json.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await error.WriteLineAsync(message.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        return ExitCodes.NotBuiltYet;
+    }
+
+    private static async Task<int> WriteHelpAsync(CommandLineInput input, TextWriter output, CancellationToken cancellationToken)
+    {
+        string text = input.Command is null ? TopHelp() : CommandHelp(input.Command);
+        string json = Json("help", w =>
+        {
+            if (input.Command is not null)
+            {
+                w.WriteString("topic", input.Command.Name);
+            }
+
+            w.WriteString("text", text);
+        });
+        return await WriteAsync(input.Json, output, text, json, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<int> WriteAsync(bool asJson, TextWriter output, string text, string json, CancellationToken cancellationToken)
+    {
+        await output.WriteLineAsync((asJson ? json : text).AsMemory(), cancellationToken).ConfigureAwait(false);
+        return ExitCodes.Success;
+    }
+
+    private static async Task<int> ReportUsageAsync(
+        IReadOnlyList<string> problems,
+        bool asJson,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        if (asJson)
+        {
+            string json = Json(null, w =>
+            {
+                w.WriteBoolean("ok", false);
+                w.WriteString("status", "usage-error");
+                w.WriteNumber("exitCode", ExitCodes.Usage);
+                w.WriteStartArray("problems");
+                foreach (string problem in problems)
+                {
+                    w.WriteStringValue(problem);
+                }
+
+                w.WriteEndArray();
+            });
+            await output.WriteLineAsync(json.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            foreach (string problem in problems)
+            {
+                await error.WriteLineAsync(problem.AsMemory(), cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        return ExitCodes.Usage;
+    }
+
+    private static string Json(string? command, Action<Utf8JsonWriter> fields)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            if (command is not null)
+            {
+                writer.WriteString("command", command);
+                if (command is "help" or "version")
+                {
+                    writer.WriteBoolean("ok", true);
+                }
+            }
+
+            fields(writer);
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    public static string TopHelp()
+    {
+        var text = new StringBuilder();
+        text.AppendLine("agni - the Agni programming language for .NET");
+        text.AppendLine();
+        text.AppendLine("Usage: agni <command> [options]");
+        text.AppendLine("       agni <command> --help");
+        text.AppendLine("       agni --version");
+        text.AppendLine();
+        text.AppendLine("Commands:");
+        foreach (CommandInfo command in CommandCatalog.All)
+        {
+            text.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  {command.Name,-10} {command.Summary}");
+        }
+
+        text.AppendLine();
+        text.AppendLine("Options for every command:");
+        text.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  {CommandCatalog.Json.Name,-10} {CommandCatalog.Json.Description}");
+        text.AppendLine("  --help     show help");
+        text.AppendLine();
+        text.Append(ExitCodeHelp);
+        return text.ToString().TrimEnd();
+    }
+
+    public static string CommandHelp(CommandInfo command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var text = new StringBuilder();
+        text.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"agni {command.Name} - {command.Summary}");
+        text.AppendLine();
+        text.AppendLine(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Usage: agni {command.Name} {command.OperandHelp} [options]").Replace("  ", " ", StringComparison.Ordinal));
+        text.AppendLine();
+        text.AppendLine("Options:");
+        foreach (OptionInfo option in command.Options)
+        {
+            string name = option.ValueName is null ? option.Name : option.Name + " " + option.ValueName;
+            text.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  {name,-18} {option.Description}");
+        }
+
+        text.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  {CommandCatalog.Json.Name,-18} {CommandCatalog.Json.Description}");
+        text.AppendLine();
+        text.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"Status: not built yet; it arrives with feature {command.Feature}.");
+        text.AppendLine();
+        text.Append(ExitCodeHelp);
+        return text.ToString().TrimEnd();
+    }
+
+    private const string ExitCodeHelp = """
+        Exit codes: 0 success, 1 the command ran and found failures, 2 usage error,
+        3 the command is not built yet (provisional: the owner has decided only 0, 1 and 2).
+        """;
+}

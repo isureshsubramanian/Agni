@@ -1,0 +1,97 @@
+namespace Agni.Cli;
+
+public static class ExitCodes
+{
+    public const int Success = 0;
+    public const int Failures = 1;
+    public const int Usage = 2;
+    public const int NotBuiltYet = 3;
+    public const int Cancelled = 130;
+}
+
+public sealed record OptionInfo(string Name, string? ValueName, string Description);
+
+public sealed record CommandInfo(
+    string Name,
+    string Summary,
+    string Feature,
+    IReadOnlyList<OptionInfo> Options,
+    string OperandHelp);
+
+public static class CommandCatalog
+{
+    public static readonly OptionInfo Json = new("--json", null, "write problems and results as JSON on standard output");
+
+    public static IReadOnlyList<CommandInfo> All { get; } =
+    [
+        new("new", "create a new Agni project", "F02", [], "<name>"),
+        new("build", "compile a project", "F02", [], "[path]"),
+        new("run", "build and run a program", "F02", [], "<file.agni> [arguments]"),
+        new("test", "run the tests of a project", "F03",
+            [
+                new("--feature", "<id>", "run only the tests of one feature"),
+                new("--changed", null, "run only the tests the uncommitted changes can affect"),
+                new("--generated", null, "run the generated tests"),
+            ],
+            "[name filter]"),
+        new("fmt", "format source files", "F02", [], "[path]"),
+        new("check", "check the code and its promises", "F19", [], "[path]"),
+        new("verify", "prove the promises of the code", "F19",
+            [new("--bounded", "<n>", "check by trying all cases up to size n")], "[path]"),
+        new("contracts", "list the promises of the code", "F17", [], "[path]"),
+        new("spec", "review what a specification promises", "F32",
+            [new("--second-opinion", null, "ask for an independent second review")], "[file.agni]"),
+        new("audit", "list promises waiting for re-review", "F33", [], "[path]"),
+        new("explain", "explain a result in plain words", "F33", [], "[subject]"),
+        new("add", "add a library", "F35", [], "<library>"),
+        new("doc", "produce the reference of a library", "F35", [], "[path]"),
+        new("assist", "start the AI assistant interface", "F37", [], string.Empty),
+        new("edit", "change code by structured instruction", "F38", [], "[instruction]"),
+    ];
+
+    public static CommandInfo? Find(string name) =>
+        All.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal));
+
+    public static string? Suggest(string typed)
+    {
+        string? best = null;
+        int bestDistance = int.MaxValue;
+        foreach (CommandInfo command in All)
+        {
+            int distance = EditDistance(typed, command.Name);
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = command.Name;
+            }
+        }
+
+        return bestDistance <= 2 && bestDistance < typed.Length ? best : null;
+    }
+
+    public static int EditDistance(string a, string b)
+    {
+        ArgumentNullException.ThrowIfNull(a);
+        ArgumentNullException.ThrowIfNull(b);
+        int[] previous = new int[b.Length + 1];
+        int[] current = new int[b.Length + 1];
+        for (int j = 0; j <= b.Length; j++)
+        {
+            previous[j] = j;
+        }
+
+        for (int i = 1; i <= a.Length; i++)
+        {
+            current[0] = i;
+            for (int j = 1; j <= b.Length; j++)
+            {
+                int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                current[j] = Math.Min(Math.Min(current[j - 1] + 1, previous[j] + 1), previous[j - 1] + cost);
+            }
+
+            (previous, current) = (current, previous);
+        }
+
+        return previous[b.Length];
+    }
+}

@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Agni.Cli/Agni.Cli.csproj" />
+    <Project Path="src/Agni.Diagnostics/Agni.Diagnostics.csproj" />
+    <Project Path="src/Agni.Emit/Agni.Emit.csproj" />
+    <Project Path="src/Agni.Metadata/Agni.Metadata.csproj" />
+    <Project Path="src/Agni.Runtime/Agni.Runtime.csproj" />
+    <Project Path="src/Agni.TestRunner/Agni.TestRunner.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Agni.Tests.csproj" />
+    <Project Path="tests/_fixtures/Planted/Planted.csproj" />
+  </Folder>
+</Solution>
