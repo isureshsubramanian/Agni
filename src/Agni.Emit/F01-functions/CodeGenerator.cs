@@ -110,6 +110,7 @@ public static class CodeGenerator
     internal static bool IsFunctionValue(ClrType type) =>
         (type.Kind == ClrTypeKind.Named && type.Key == "System.Action")
         || (type.Kind == ClrTypeKind.GenericInstance && type.Element!.Namespace == "System" && (type.Element.Name.StartsWith("Func`", StringComparison.Ordinal) || type.Element.Name.StartsWith("Action`", StringComparison.Ordinal)))
+        || OwnDelegates.IsOwn(type)
         || (type.Kind == ClrTypeKind.Array && type.Element!.Equals(ClrType.AnyObject));
 
     internal static ClrType DelegateOf(CoreType type)
@@ -121,6 +122,11 @@ public static class CodeGenerator
         if (arguments.Length == 0)
         {
             return ClrType.Runtime("System", "Action");
+        }
+
+        if (parameters.Length > OwnDelegates.LargestBuiltIn)
+        {
+            return ClrType.GenericInstance(OwnDelegates.Definition(action, parameters.Length), arguments);
         }
 
         string name = (action ? "Action`" : "Func`") + arguments.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);

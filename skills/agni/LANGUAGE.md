@@ -290,6 +290,7 @@ fn main() {
 }
 ```
 
+- A function value can take any number of inputs, including more than 16.
 - `fn(Int) -> Int` is the type of a function value; `fn(Text)` gives back nothing. A named
   function is passed by its bare name; an inline function is `fn(x: Int) -> Int { x * 2 }`, and
   the last line of its block is the value it gives back. A function value is called like any

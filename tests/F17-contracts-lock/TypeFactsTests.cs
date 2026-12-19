@@ -149,6 +149,38 @@ internal static class TypeFactsTests
     }
 
     [Test]
+    private static async Task A_type_rule_no_function_header_uses_is_locked_too(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        const string Spare = "type Spare = Int where value >= 1 and value <= 2\n\n";
+        string withSpare = Spare + Types + LineValue;
+        Diagnostic added = Only(CheckedLocked(Types + LineValue, withSpare), DiagnosticCodes.PromiseNotApproved);
+        Check.Equal("Spare", Underlined(added), "underlined at the new type");
+        Check.Equal("The type rule of Spare (Spare is from 1 to 2) is not approved yet. No function header uses it yet, but a person must approve it.", added.Message, "the new unused rule");
+        Check.Equal(0, CheckedLocked(withSpare, withSpare).Count, "approved once, the file passes");
+        Diagnostic changed = Only(CheckedLocked(withSpare, withSpare.Replace("value <= 2\n", "value <= 3\n", StringComparison.Ordinal)), DiagnosticCodes.PromiseChangedSinceApproval);
+        Check.Contains("The type rule of Spare changed since a person approved it", changed.Message);
+        Diagnostic removed = Only(CheckedLocked(withSpare, Types + LineValue), DiagnosticCodes.PromiseRemovedSinceApproval);
+        Check.Contains("The approved type rule of Spare ('Int where value >= 1 and value <= 2') is gone", removed.Message);
+        Check.SameItems(
+            ["added type rule of Spare: Spare is from 1 to 2"],
+            BaselineChanges.Describe(CheckedSheet(withSpare), Approved(BaselineJson(CheckedSheet(Types + LineValue)))),
+            "approving lists it as added");
+
+        JsonNode legacy = JsonNode.Parse(BaselineJson(CheckedSheet(withSpare)))!;
+        legacy.AsObject().Remove("declaredTypeRules");
+        Check.SameItems(
+            [added.Message, "The type rule of Percent (Percent is from 0 to 100) is not approved yet. No function header uses it yet, but a person must approve it."],
+            [.. CheckedLockAgainst(legacy.ToJsonString(), withSpare).Select(d => d.Message)],
+            "a baseline from before unused rules were recorded holds each of them as new");
+
+        string text = SheetOutput.Text(CheckedSheet(withSpare));
+        Check.Contains(": 1 function, 2 type rules, 0 .NET bindings.\n", text);
+        Check.Contains("\nType rules no function header uses:\n   Spare is from 1 to 2\n   Percent is from 0 to 100\n\nTaken on trust: 0 ", text);
+        Check.True(!SheetOutput.Text(CheckedSheet(Types + LineValue + Discount)).Contains("no function header uses", StringComparison.Ordinal), "no section when every rule is used");
+    }
+
+    [Test]
     private static async Task A_baseline_from_before_type_facts_holds_every_type_rule_as_new(CancellationToken cancellationToken)
     {
         await Task.Yield();

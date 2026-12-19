@@ -37,6 +37,10 @@ internal sealed partial class MetadataEmitter
                 _constructorRows[made] = MetadataTokens.MethodDefinitionHandle(methodRow++);
             }
         }
+
+        _nextTypeRow = typeRow;
+        _nextMethodRow = methodRow;
+        _nextFieldRow = fieldRow;
     }
 
     private EntityHandle DataTypeHandle(string key) =>

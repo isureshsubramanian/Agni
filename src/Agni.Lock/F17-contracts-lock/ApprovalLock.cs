@@ -175,9 +175,18 @@ public static class ApprovalLock
         var declared = (baseline.DeclaredTypeRules ?? []).ToDictionary(f => f.Name, StringComparer.Ordinal);
         foreach (SheetTypeFact fact in sheet.RulesOutsideTypeFacts())
         {
+            var location = new SourceLocation(file, fact.Span);
             if (declared.TryGetValue(fact.Name, out BaselineTypeFact? before))
             {
-                CompareTypeRule(fact, before, new SourceLocation(file, fact.Span), diagnostics);
+                CompareTypeRule(fact, before, location, diagnostics);
+            }
+            else if (!approved.ContainsKey(fact.Name))
+            {
+                diagnostics.Add(new Diagnostic(
+                    DiagnosticCodes.PromiseNotApproved.Code,
+                    Severity.Error,
+                    $"The type rule of {fact.Name} ({fact.Reading}) is not approved yet. No function header uses it yet, but a person must approve it.",
+                    location));
             }
         }
 

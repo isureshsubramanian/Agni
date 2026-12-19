@@ -95,7 +95,7 @@ public static class BaselineChanges
         {
             if (!declared.TryGetValue(fact.Name, out BaselineTypeFact? before))
             {
-                lines.Add($"recorded declared type rule of {fact.Name}: {fact.Reading}");
+                lines.Add($"added type rule of {fact.Name}: {fact.Reading}");
             }
             else
             {

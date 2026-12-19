@@ -65,6 +65,17 @@ public static class SheetOutput
             }
         }
 
+        List<SheetTypeFact> unused = [.. sheet.RulesOutsideTypeFacts()];
+        if (unused.Count > 0)
+        {
+            text.Append("\nType rules no function header uses:\n");
+            foreach (SheetTypeFact fact in unused)
+            {
+                text.Append("   ").Append(fact.Reading).Append('\n');
+                Calls(text, "     ", fact.Helpers);
+            }
+        }
+
         text.Append(CultureInfo.InvariantCulture, $"\nTaken on trust: {sheet.AssumptionCount} ");
         text.Append(sheet.ProofHoles == 0 && sheet.AcceptedLowerCount == 0
             ? "(one for each .NET binding)."

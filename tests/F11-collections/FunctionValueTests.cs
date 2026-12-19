@@ -168,6 +168,26 @@ internal static class FunctionValueTests
     }
 
     [Test]
+    private static Task Function_values_with_more_than_16_inputs_are_built_passed_and_called(CancellationToken cancellationToken)
+    {
+        static string Names(int count, string type) => string.Join(", ", Enumerable.Range(1, count).Select(i => $"a{i}: {type}"));
+        static string Types(int count, string type) => string.Join(", ", Enumerable.Repeat(type, count));
+        static string Numbers(int count) => string.Join(", ", Enumerable.Range(1, count));
+        string source = $"fn sum17({Names(17, "Int")}) -> Int {{\n    return {string.Join(" + ", Enumerable.Range(1, 17).Select(i => $"a{i}"))}\n}}\n\n"
+            + $"fn run17(f: fn({Types(17, "Int")}) -> Int) -> Int {{\n    return f({Numbers(17)})\n}}\n\n"
+            + $"fn pick<T>(f: fn({Types(17, "T")}) -> T, x: T, y: T) -> T {{\n    return f(x, {Types(15, "y")}, x)\n}}\n\n"
+            + $"fn last17<T>({Names(17, "T")}) -> T {{\n    return a17\n}}\n\n"
+            + $"record Holder {{\n    name: Text\n    act: fn({Types(20, "Int")})\n}}\n\n"
+            + $"fn make20(base: Int) -> fn({Types(20, "Int")}) {{\n    return fn({Names(20, "Int")}) {{ print(\"{{base + a1 + a20}}\") }}\n}}\n\n"
+            + WithMain(
+                $"    let scale = 2\n    let scaled = fn({Names(17, "Int")}) -> Int {{ (a1 + a17) * scale }}\n"
+                + $"    let fs: List<fn({Types(17, "Int")}) -> Int> = [sum17, scaled]\n    for f in fs {{\n        print(\"{{run17(f)}}\")\n    }}\n"
+                + $"    let p: fn({Types(17, "Text")}) -> Text = last17\n    print(pick(p, \"x\", \"y\"))\n"
+                + $"    let h = Holder(name: \"h\", act: make20(100))\n    let act = h.act\n    act({Numbers(20)})");
+        return RunsAsync("wide", source, "153\n36\nx\n121\n", cancellationToken);
+    }
+
+    [Test]
     private static async Task Inline_functions_format_on_one_line_when_short(CancellationToken cancellationToken)
     {
         await Task.Yield();

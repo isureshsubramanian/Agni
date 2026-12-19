@@ -118,6 +118,7 @@ internal static class Review21FoundTests
         EditRun run = await EditTextAsync("review21-retained-errors", Before, cancellationToken,
             "replace-body", "--fn", "g", "--text", "{\n    print(\"ok\")\n}").ConfigureAwait(false);
         run.Refused("AGNI3383");
+        Check.Contains("would leave errors that agni check would report, so it was not made: AGNI", run.Error);
     }
 
     [Test]

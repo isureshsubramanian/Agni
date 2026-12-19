@@ -63,6 +63,13 @@ internal sealed class RuntimeData
             return found;
         }
 
+        if (OwnDelegates.IsOwn(owner))
+        {
+            MethodTarget own = OwnDelegates.Method(owner, name);
+            _methods.Add(key, own);
+            return own;
+        }
+
         Outcome<MethodTarget> method = _catalog.FindMethod(owner, name, parameters);
         if (!method.Succeeded)
         {

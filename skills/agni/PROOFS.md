@@ -534,6 +534,8 @@ Type facts:
   Only the reading changes, never the promise text the lock compares.
 - The text sheet lists under each type fact "Applies to:" (places such as `f: parameter xs > list item`) and "Calls:" for helper functions a promise or rule uses.
 
+Type rules declared in the file that no function header reaches come after the type facts under `Type rules no function header uses:`, with `Calls:` when they use helpers. They are not counted in the first line's type rules. In `--json` they are in `"declaredTypeRules"`.
+
 ## The approval lock
 
 People approve promises; you do not. When `name.baseline.json` sits next to `name.agni`, it is
@@ -592,6 +594,8 @@ the promise changed since the examples were shown, is refused with `AGNI3081` (s
 and nothing is saved: run `--examples` again and let the person answer the new ids. An approved example that no longer holds is reported as `FAILING`, and
 `agni test` fails it. Answering is a person's job, like approving: never run `--answer` yourself,
 and never edit or delete an approved example; make the code give the approved result again.
+
+This holds for every declared type rule, even one no function uses: adding one is `AGNI3041`, changing it `AGNI3040`, removing it `AGNI3042`. A baseline without `"declaredTypeRules"` approves none of them, so each unused rule shows once as new.
 
 ## Editing with `agni edit`
 

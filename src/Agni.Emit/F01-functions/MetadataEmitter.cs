@@ -77,6 +77,8 @@ internal sealed partial class MetadataEmitter
         }
 
         EmitData(objectType, ref parameterRow);
+        EmitOwnDelegates(ref parameterRow);
+        EmitGenericParameters();
 
         MethodDefinitionHandle entry = _program.EntryPoint is null ? default : _ownMethods[_program.EntryPoint];
         return Serialize(name, mvid, entry);
@@ -166,7 +168,7 @@ internal sealed partial class MetadataEmitter
             firstParameter);
         for (int i = 0; i < method.GenericParameterNames.Count; i++)
         {
-            _metadata.AddGenericParameter(_ownMethods[method], GenericParameterAttributes.None, _metadata.GetOrAddString(method.GenericParameterNames[i]), i);
+            AddGenericParameter(_ownMethods[method], method.GenericParameterNames[i], i);
         }
 
         _pdb.AddMethodDebugInformation(
@@ -446,6 +448,10 @@ internal sealed partial class MetadataEmitter
             var blob = new BlobBuilder();
             EncodeType(new BlobEncoder(blob).TypeSpecificationSignature(), type);
             handle = _metadata.AddTypeSpecification(_metadata.GetOrAddBlob(blob));
+        }
+        else if (OwnDelegates.IsDefinition(type))
+        {
+            handle = OwnDelegateRow(type);
         }
         else if (type.Kind == ClrTypeKind.Named && type.Library is null)
         {
