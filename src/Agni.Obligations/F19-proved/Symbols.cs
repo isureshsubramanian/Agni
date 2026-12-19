@@ -171,10 +171,12 @@ internal sealed class PathState
 
     public ImmutableList<CoreProof> Proving { get; set; } = [];
 
+    public ImmutableList<PromiseLine> Lines { get; set; } = [];
+
     public static PathState Empty() =>
         new(ImmutableDictionary<int, Sym>.Empty, [], ImmutableDictionary<string, Sym>.Empty.WithComparers(StringComparer.Ordinal), [], afterLoop: false);
 
-    public PathState Copy() => new(Locals, Facts, Memo, Limits, AfterLoop) { Proving = Proving };
+    public PathState Copy() => new(Locals, Facts, Memo, Limits, AfterLoop) { Proving = Proving, Lines = Lines };
 
     public void Assume(Formula fact)
     {

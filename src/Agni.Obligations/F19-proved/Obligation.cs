@@ -39,7 +39,15 @@ public sealed record Obligation(
     public CoreProof? Proof { get; init; }
 
     public IReadOnlyList<CoreProof> ReliesOn { get; init; } = [];
+
+    public int Group { get; init; }
+
+    public IReadOnlyList<PromiseLean> Leans { get; init; } = [];
+
+    public IReadOnlyList<Formula>? Alone { get; init; }
 }
+
+public sealed record PromiseLean(string Helper, string Text);
 
 public sealed record FunctionSummary(string Name, string? MayNotFinish, string? TooComplex);
 

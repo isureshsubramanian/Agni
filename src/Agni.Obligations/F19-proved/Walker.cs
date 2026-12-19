@@ -43,16 +43,28 @@ public static class ObligationGenerator
         return new ObligationSet(obligations, functions) { Tests = tests, Trusts = trusts };
     }
 
-    internal static List<FunctionSummary> TestCallers(CoreProgram program, ProgramFacts facts, List<Obligation> obligations, List<ProofTrust> trusts)
+    internal static List<FunctionSummary> TestCallers(CoreProgram program, ProgramFacts facts, List<Obligation> obligations, List<ProofTrust> trusts) =>
+        TestCallers(program, facts, obligations, trusts, null, null);
+
+    internal static List<FunctionSummary> TestCallers(
+        CoreProgram program, ProgramFacts facts, List<Obligation> obligations, List<ProofTrust> trusts, IReadOnlySet<string>? dropped, IReadOnlySet<string>? only)
     {
         var tests = new List<FunctionSummary>();
         foreach (CoreFunction test in program.Tests)
         {
-            var walker = new Walker(program, facts, test);
+            string caller = LoopVerdicts.TestCaller(test.Name);
+            if (only is not null && !only.Contains(caller))
+            {
+                continue;
+            }
+
+            var walker = new Walker(program, facts, test) { Mode = dropped is null ? WalkMode.Plain : new WalkMode { Dropped = dropped } };
+
             if (walker.Walk())
             {
-                string caller = "test \"" + test.Name + "\"";
-                obligations.AddRange(walker.Found.Where(static o => o.Kind is ObligationKind.Requires or ObligationKind.ProofStep).Select(o => o with { Function = caller, Test = test.Name }));
+                obligations.AddRange(walker.Found.Where(static o => o.Kind is ObligationKind.Requires or ObligationKind.ProofStep
+                    or ObligationKind.InvariantStart or ObligationKind.InvariantKept or ObligationKind.DecreasesBounded or ObligationKind.DecreasesShrinks)
+                    .Select(o => o with { Function = caller, Test = test.Name }));
                 trusts.AddRange(walker.Trusts.Select(t => t with { Function = caller }));
                 tests.Add(new FunctionSummary(test.Name, null, null));
             }
@@ -119,6 +131,14 @@ internal sealed partial class Walker
     private PromiseSite? checking;
 
     private int opaque;
+
+    private int lineGroups;
+
+    private int lineGroup;
+
+    private List<Formula>? lineFacts;
+
+    private bool lineAssumed;
 
     public Walker(CoreProgram program, ProgramFacts facts, CoreFunction function)
     {
@@ -312,6 +332,67 @@ internal sealed partial class Walker
 
     private void Check(CoreCheck check, PathState path)
     {
+        if (check.Kind is CoreCheckKind.Requires or CoreCheckKind.Ensures)
+        {
+            (int outerGroup, List<Formula>? outerFacts) = (lineGroup, lineFacts);
+            try
+            {
+                CheckLine(check, path);
+            }
+            finally
+            {
+                (lineGroup, lineFacts) = (outerGroup, outerFacts);
+            }
+        }
+        else
+        {
+            CheckOther(check, path);
+        }
+    }
+
+    private void CheckLine(CoreCheck check, PathState path)
+    {
+        ObligationKind kind = check.Kind == CoreCheckKind.Requires ? ObligationKind.Requires : ObligationKind.Ensures;
+        string key = (check.Condition as CoreCall)?.Function ?? check.Description;
+        PromiseLine? last = path.Lines.Count > 0 ? path.Lines[^1] : null;
+        if (last is null || last.Kind != kind || last.Span != check.Span || path.Lines.Any(l => string.Equals(l.Helper, key, StringComparison.Ordinal)))
+        {
+            path.Lines = [];
+            lineGroup = ++lineGroups;
+        }
+        else
+        {
+            lineGroup = last.Group;
+        }
+
+        lineFacts = [];
+        lineAssumed = false;
+        CheckOther(check, path);
+        if (lineAssumed)
+        {
+            path.Lines = path.Lines.Add(new PromiseLine(kind, check.Span, key, check.Description, lineGroup, [.. lineFacts]));
+        }
+    }
+
+    private Obligation Leaning(Obligation obligation, PathState path)
+    {
+        var earlier = path.Lines.Where(l => l.Group == lineGroup && l.Kind == obligation.Kind && l.Span == obligation.Span).ToList();
+        if (earlier.Count == 0)
+        {
+            return obligation with { Group = lineGroup };
+        }
+
+        var assumed = new HashSet<Formula>(earlier.SelectMany(static l => l.Assumed), ReferenceEqualityComparer.Instance);
+        return obligation with
+        {
+            Group = lineGroup,
+            Leans = [.. earlier.Select(static l => new PromiseLean(l.Helper, l.Text))],
+            Alone = [.. obligation.Assumptions.Where(a => !assumed.Contains(a))],
+        };
+    }
+
+    private void CheckOther(CoreCheck check, PathState path)
+    {
         int known = path.Limits.Count;
         checking = check.Kind is CoreCheckKind.Requires or CoreCheckKind.Ensures
             ? new PromiseSite(check.Kind == CoreCheckKind.Requires ? ObligationKind.Requires : ObligationKind.Ensures, (check.Condition as CoreCall)?.Function, check.Span, check)
@@ -330,18 +411,20 @@ internal sealed partial class Walker
         {
             string? helper = (check.Condition as CoreCall)?.Function;
             string? limit = Limits.Sharpen(path.Limits.Count > known ? path.Limits[known] : path.Limits.FirstOrDefault(), condition);
-            Found.Add(new Obligation(
-                function.Name,
-                check.Kind == CoreCheckKind.Requires ? ObligationKind.Requires : ObligationKind.Ensures,
-                helper,
-                null,
-                check.Span,
-                condition,
-                path.Facts,
-                limit)
-            {
-                Check = check,
-            });
+            Found.Add(Leaning(
+                new Obligation(
+                    function.Name,
+                    check.Kind == CoreCheckKind.Requires ? ObligationKind.Requires : ObligationKind.Ensures,
+                    helper,
+                    null,
+                    check.Span,
+                    condition,
+                    path.Facts,
+                    limit)
+                {
+                    Check = check,
+                },
+                path));
         }
 
         if (Proving(path) && check.Kind != CoreCheckKind.Ensures)
@@ -357,7 +440,16 @@ internal sealed partial class Walker
             Found.Add(new Obligation(function.Name, ObligationKind.InnerCheck, null, null, check.Span, goal, path.Facts, limit) { Check = check });
         }
 
+        int count = path.Facts.Count;
         path.Assume(condition);
+        if (lineFacts is not null && check.Kind is CoreCheckKind.Requires or CoreCheckKind.Ensures)
+        {
+            lineAssumed = true;
+            if (path.Facts.Count > count)
+            {
+                lineFacts.Add(path.Facts[^1]);
+            }
+        }
     }
 
     private void PromiseArithmetic(CorePrimitive primitive, List<Sym> values, Term? value, PathState path)
@@ -379,7 +471,7 @@ internal sealed partial class Walker
         }
 
         Formula goal = Formula.AllOf(goals);
-        Found.Add(new Obligation(
+        var obligation = new Obligation(
             function.Name,
             site.Kind,
             site.Helper,
@@ -390,8 +482,14 @@ internal sealed partial class Walker
             site.Check is null ? Limits.InvariantArithmetic : Limits.PromiseArithmetic)
         {
             Check = site.Check,
-        });
+        };
+        Found.Add(site.Check is not null && lineFacts is not null ? Leaning(obligation, path) : obligation);
+        int before = path.Facts.Count;
         path.Assume(goal);
+        if (site.Check is not null && lineFacts is not null && path.Facts.Count > before)
+        {
+            lineFacts.Add(path.Facts[^1]);
+        }
     }
 
     private void Overflow(CorePrimitive primitive, Term value, PathState path)

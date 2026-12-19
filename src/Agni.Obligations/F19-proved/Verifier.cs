@@ -140,6 +140,13 @@ public static class Verifier
             (set, results, retried) = (outcome.Set, outcome.Results, outcome.Retried);
         }
 
+        List<ObligationResult> leaned = PromiseLines.Run(program, set, results, again => Run(again, null));
+        if (!ReferenceEquals(leaned, results))
+        {
+            results = leaned;
+            set = set with { Obligations = [.. results.Select(static r => r.Obligation)] };
+        }
+
         (results, List<ProofStepVerdict> steps) = Obligations.ProofSteps.Settle(program, set, results);
         List<LoopVerdict> loops = [.. LoopVerdicts.Judge(program, set, results).Select(l => retried.Contains(l.Function) ? l with { OthersRetried = true } : l)];
         return new VerificationReport(Promises(program, set.Functions, set.Tests, results, loops), Overflows(results), results) { Functions = set.Functions, Loops = loops, Tests = set.Tests, ProofSteps = steps };

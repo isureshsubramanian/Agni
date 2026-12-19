@@ -213,7 +213,9 @@ public static class RangeHints
             functions.Add(new FunctionSummary(function.Name, mayNotFinish, null));
         }
 
-        List<FunctionSummary> tests = only is null ? ObligationGenerator.TestCallers(program, facts, obligations, trusts) : [];
+        List<FunctionSummary> tests = only is null
+            ? ObligationGenerator.TestCallers(program, facts, obligations, trusts)
+            : ObligationGenerator.TestCallers(program, facts, obligations, trusts, dropped, only);
         return new ObligationSet(obligations, functions) { Tests = tests, Trusts = trusts };
     }
 }

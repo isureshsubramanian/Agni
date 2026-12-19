@@ -23,6 +23,19 @@ public static class LoopVerdicts
 {
     public const string NotReached = "no path of the function reaches it, so nothing about it was checked";
 
+    public static string TestCaller(string test) => "test \"" + test + "\"";
+
+    internal static Dictionary<string, string> Crowded(ObligationSet set)
+    {
+        var crowded = set.Functions.Where(static f => f.TooComplex is not null).ToDictionary(static f => f.Name, static f => f.TooComplex!, StringComparer.Ordinal);
+        foreach (FunctionSummary test in set.Tests.Where(static t => t.TooComplex is not null))
+        {
+            crowded[TestCaller(test.Name)] = test.TooComplex!;
+        }
+
+        return crowded;
+    }
+
     public static IEnumerable<(string Function, CoreLoopPromise Promise)> All(CoreProgram program)
     {
         ArgumentNullException.ThrowIfNull(program);
@@ -46,11 +59,23 @@ public static class LoopVerdicts
                 yield return (function.Name, shrinking);
             }
         }
+
+        foreach (CoreFunction test in program.Tests)
+        {
+            string caller = TestCaller(test.Name);
+            foreach (CoreLoop loop in CoreWalk.Statements(test.Body).OfType<CoreLoop>())
+            {
+                foreach (CoreLoopPromise promise in loop.Promises)
+                {
+                    yield return (caller, promise);
+                }
+            }
+        }
     }
 
     internal static List<LoopVerdict> Judge(CoreProgram program, ObligationSet set, IReadOnlyList<ObligationResult> results)
     {
-        var crowded = set.Functions.Where(static f => f.TooComplex is not null).ToDictionary(static f => f.Name, static f => f.TooComplex!, StringComparer.Ordinal);
+        Dictionary<string, string> crowded = Crowded(set);
         var verdicts = new List<LoopVerdict>();
         foreach ((string function, CoreLoopPromise promise) in All(program))
         {

@@ -243,6 +243,8 @@ fn insertion_sort(values: List<Int>) -> List<Int>
 - A function that loses, adds or misorders an item is `Broken` with real inputs, lists included
   (`fails when run with values = [""]`), for any item type Agni can build.
 - When the program runs, `same_items` compares counts (time grows with the square of the length).
+- Promise lines are checked one by one. A later `ensures` (or `requires`) line may use an earlier line only when that earlier line is Proved. If it needed an earlier line that is not Proved, Agni first tries it without that line. If it holds on its own, it is Proved; otherwise it reads "not sure: it relies on 'ensures …', which is not proved". Fix the earlier line first.
+- Loops inside `test` blocks get verdicts like loops in functions, listed as `test "name"`.
 
 ## Range types: `type ... where`
 

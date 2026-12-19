@@ -16,7 +16,7 @@ internal static class InvariantRetry
         ProofEffort effort,
         CancellationToken cancellationToken)
     {
-        var crowded = set.Functions.Where(static f => f.TooComplex is not null).Select(static f => f.Name).ToHashSet(StringComparer.Ordinal);
+        var crowded = LoopVerdicts.Crowded(set).Keys.ToHashSet(StringComparer.Ordinal);
         List<ObligationResult> settled = ProofSteps.Settle(program, set, first).Results;
         List<LoopVerdict> weak = [.. LoopVerdicts.Judge(program, set, settled)
             .Where(l => l.Promise.IsInvariant && !l.Proved && !crowded.Contains(l.Function)
@@ -40,7 +40,7 @@ internal static class InvariantRetry
         {
             cancellationToken.ThrowIfCancellationRequested();
             ObligationSet retried = RangeHints.Without(program, effort, dropped, only, cancellationToken);
-            unusable = retried.Functions.Where(static f => f.TooComplex is not null).Select(static f => f.Name).ToHashSet(StringComparer.Ordinal);
+            unusable = LoopVerdicts.Crowded(retried).Keys.ToHashSet(StringComparer.Ordinal);
             again = prove(retried.Obligations);
             List<ObligationResult> probe = Merge(program, first, settled, again, weak, unproved, dropped, only, unusable);
             var probeSet = new ObligationSet([.. probe.Select(static r => r.Obligation)], set.Functions) { Tests = set.Tests, Trusts = set.Trusts };

@@ -205,7 +205,7 @@ internal sealed partial class Replay
 
         choice.Built = true;
         string shown = string.Join(", ", obligation.Inputs.Select((input, i) => Shown(function, input.Parameter) + " = " + made[i].Text));
-        string key = obligation.Kind + "|" + obligation.Span.Start + "|" + function.Name + "|" + shown;
+        string key = obligation.Kind + "|" + obligation.Span.Start + "|" + obligation.Helper + "|" + function.Name + "|" + shown;
         if (seen.TryGetValue(key, out (Counterexample? Broken, string Note) known))
         {
             return known;
