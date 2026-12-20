@@ -25,6 +25,7 @@ internal static class Evaluator
             Kind.Bxor => Value(term.A, values) ^ Value(term.B, values),
             Kind.Shl or Kind.Shr => Shift(term.Kind, Value(term.A, values), Value(term.B, values)),
             Kind.Primitive when TextCoding.Handles(term.Head) => TextCoding.Value(term.Head, [.. term.Args.Select(arg => Value(arg, values))]),
+            Kind.Primitive when FloatArithmetic.IsDecimalHead(term.Head) => FloatArithmetic.Evaluate(term.Head, [.. term.Args.Select(arg => Value(arg, values))]),
             Kind.Primitive => throw new Refusal($"the kernel cannot yet work out '({term.Head} ...)'"),
             _ => throw new Refusal($"a function application such as '({term.Head} ...)' cannot be worked out"),
         };
