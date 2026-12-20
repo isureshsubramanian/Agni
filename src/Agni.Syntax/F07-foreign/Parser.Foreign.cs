@@ -117,11 +117,17 @@ public sealed partial class Parser
             {
                 OwnStatement(() =>
                 {
-                    children.Add(new SyntaxNode(SyntaxKind.ForeignObjectDeclaration, [Take(), Expect(TokenKind.TypeName)]));
+                    var declaration = new List<SyntaxElement> { Take(), Expect(TokenKind.TypeName) };
+                    if (Kind == TokenKind.Less)
+                    {
+                        declaration.Add(ParseGenericParameters());
+                    }
+
+                    children.Add(new SyntaxNode(SyntaxKind.ForeignObjectDeclaration, declaration));
                     if (!AtEndOfStatement)
                     {
                         children.Add(SkipRestOfLine(DiagnosticCodes.ForeignOnlyFunctionLines,
-                            "An opaque declaration has only the 'type' keyword and its name."));
+                            "An opaque declaration ends after its name and any type parameters."));
                     }
                 });
                 continue;

@@ -114,6 +114,7 @@ internal static class GenericData
     internal static AgniType Replace(AgniType type, Func<AgniType, AgniType> parameter) => type.Kind switch
     {
         TypeKind.TypeParameter => parameter(type),
+        TypeKind.ForeignObject => type.ForeignObject!.Apply([.. type.Parameters.Select(t => Replace(t, parameter))]),
         TypeKind.List => CollectionTypes.ListOf(Replace(type.Element!, parameter)),
         TypeKind.Seq => BuiltIns.SequenceOf(Replace(type.Element!, parameter)),
         TypeKind.Set => CollectionTypes.SetOf(Replace(type.Element!, parameter)),

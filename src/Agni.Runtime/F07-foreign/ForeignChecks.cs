@@ -89,6 +89,27 @@ public static class ForeignChecks
     public static string IntegerDetails(string member, int argument, string type) =>
         FormattableString.Invariant($"{member} (argument {argument} must be from {Bounds(type).Min} to {Bounds(type).Max})");
 
+    public static AgniList<T> CopyArray<T>(T[]? items, string member, SourceLocation location)
+    {
+        if (items is null)
+        {
+            FailAbsent(member, location);
+        }
+
+        var copied = new AgniList<T>(items.Length);
+        foreach (T item in items)
+        {
+            if (item is null)
+            {
+                FailAbsent(member, location);
+            }
+
+            copied.Add((T)TextBoundary.Repair(item)!);
+        }
+
+        return copied;
+    }
+
     public static bool FitsInt32(long value) => value >= int.MinValue && value <= int.MaxValue;
 
     public static string TooBigDetails(string member, int argument)

@@ -168,7 +168,7 @@ internal sealed partial class FileChecker
     private void ReportTypeArgumentsShape(SyntaxNode typeReference, string message) =>
         Report(DiagnosticCodes.TypeArgumentsShape, typeReference.Span, message);
 
-    private AgniType CheckGenericArguments(SyntaxNode call, FunctionSymbol function, SyntaxNode[] arguments, SyntaxNode? argumentList, SyntaxToken nameToken)
+    private AgniType CheckGenericArguments(SyntaxNode call, FunctionSymbol function, SyntaxNode[] arguments, SyntaxNode? argumentList, SyntaxToken nameToken, AgniType? expectedResult)
     {
         var bindings = new Dictionary<AgniType, AgniType>(ReferenceEqualityComparer.Instance);
         if (arguments.Length != function.Parameters.Count)
@@ -180,6 +180,11 @@ internal sealed partial class FileChecker
         int before = _diagnostics.Count;
         bool broken = false;
         var origins = new Dictionary<AgniType, TextSpan>(ReferenceEqualityComparer.Instance);
+        if (function.Foreign is not null && expectedResult is not null)
+        {
+            Unify(function.ReturnType, expectedResult, bindings, function.TypeParameters);
+        }
+
         var pending = new List<(ParameterSymbol Parameter, SyntaxNode Value, AgniType Type)>();
         for (int i = 0; i < arguments.Length; i++)
         {
@@ -247,14 +252,23 @@ internal sealed partial class FileChecker
 
         foreach (AgniType parameter in function.TypeParameters)
         {
-            if (!CheckLimitArgument(parameter, bindings[parameter], origins[parameter]))
+            if (!CheckLimitArgument(parameter, bindings[parameter], origins.GetValueOrDefault(parameter, nameToken.Span)))
             {
                 return AgniType.Error;
             }
         }
 
-        _typeArguments[call] = [.. function.TypeParameters.Select(t => bindings[t])];
-        return Substitute(function.ReturnType, bindings, function.TypeParameters, out _)!;
+        AgniType[] inferred = [.. function.TypeParameters.Select(t => bindings[t])];
+        AgniType result = Substitute(function.ReturnType, bindings, function.TypeParameters, out _)!;
+        if (function.Foreign is { } foreign && (inferred.Any(t => ForeignGenericBinding.ArgumentType(t) is null)
+            || UnsupportedGenericResult(Substitute(foreign.ReturnType, bindings, function.TypeParameters, out _)!)))
+        {
+            Report(DiagnosticCodes.ForeignGenericBinding, nameToken.Span, "This .NET binding requires supported, concrete type arguments.");
+            return AgniType.Error;
+        }
+
+        _typeArguments[call] = inferred;
+        return result;
     }
 
     private static void Unify(AgniType pattern, AgniType actual, Dictionary<AgniType, AgniType> bindings, IReadOnlyList<AgniType> parameters)
@@ -282,6 +296,13 @@ internal sealed partial class FileChecker
             case TypeKind.Option:
             case TypeKind.Set:
                 Unify(pattern.Element!, actual.Element!, bindings, parameters);
+                break;
+            case TypeKind.ForeignObject when pattern.ForeignObject == actual.ForeignObject:
+                for (int i = 0; i < pattern.Parameters.Count; i++)
+                {
+                    Unify(pattern.Parameters[i], actual.Parameters[i], bindings, parameters);
+                }
+
                 break;
             case TypeKind.Function when pattern.Parameters.Count == actual.Parameters.Count:
                 for (int i = 0; i < pattern.Parameters.Count; i++)

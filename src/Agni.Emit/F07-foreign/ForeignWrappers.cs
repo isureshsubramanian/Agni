@@ -82,6 +82,11 @@ internal static class ForeignWrappers
             return Outcome.Failed<MethodTarget>(string.Join(" ", owner.Problems));
         }
 
+        if (target.Generic is { } generic)
+        {
+            return FindGeneric(catalog, owner.Value, generic);
+        }
+
         var parameters = new List<ClrType>();
         for (int i = target.IsInstance ? 1 : 0; i < target.ParameterTypes.Count; i++)
         {
@@ -131,6 +136,29 @@ internal static class ForeignWrappers
         return method;
     }
 
+    private static Outcome<MethodTarget> FindGeneric(ReferenceCatalog catalog, ClrType owner, ForeignGenericBinding binding)
+    {
+        static ClrType Argument(AgniType type) => ClrType.FromPrimitive(ForeignGenericBinding.ArgumentType(type)!.Code);
+
+        ForeignMember member = binding.Member;
+        if (binding.OwnerArguments.Count > 0)
+        {
+            owner = ClrType.GenericInstance(owner, [.. binding.OwnerArguments.Select(Argument)]);
+        }
+
+        Outcome<ClrType> returned = DelegateTypeOf(catalog, member.ReturnType);
+        Outcome<ClrType>[] parameters = [.. member.Parameters.Select(p => DelegateTypeOf(catalog, p.Type))];
+        if (!returned.Succeeded || parameters.Any(p => !p.Succeeded))
+        {
+            return Outcome.Failed<MethodTarget>(string.Join(" ", returned.Problems.Concat(parameters.SelectMany(p => p.Problems))));
+        }
+
+        return Outcome.Ok(new MethodTarget(owner, member.Name, member.IsStatic, returned.Value, [.. parameters.Select(p => p.Value)])
+        {
+            TypeArguments = [.. binding.MethodArguments.Select(Argument)],
+        });
+    }
+
     private static ClrType ClrAnswer(CoreForeignTarget target, ClrType owner) =>
         target.NarrowedReturn ? IntegerType(target.ClrReturn)
         : target.ReturnType.Kind == CoreTypeKind.ForeignObject ? owner : CodeGenerator.ClrTypeOf(target.ReturnType);
@@ -141,6 +169,8 @@ internal static class ForeignWrappers
         {
             case PrimitiveType primitive:
                 return Outcome.Ok(ClrType.FromPrimitive(primitive.Code));
+            case GenericParameterType slot:
+                return Outcome.Ok(slot.BelongsToMethod ? ClrType.MethodParameter(slot.Index) : ClrType.TypeParameter(slot.Index));
             case NamedType named:
                 return catalog.FindType(named.FullName);
             case GenericInstanceType generic:
@@ -189,7 +219,9 @@ internal static class ForeignWrappers
         MethodWriter writer = target.Wait == CoreWait.None
             ? type.DefineMethod(name, givesBack, parameters)
             : type.DefineAsyncMethod(name, AsyncCode.TaskOf(helpers.Catalog!, givesBack), parameters);
-        LocalSlot? raw = rawType.IsVoid ? null : writer.DeclareLocal(rawType, null);
+        bool returnsArray = target.Generic is { ReturnsArray: true };
+        ClrType heldType = returnsArray ? ClrType.ArrayOf(CodeGenerator.ClrTypeOf(target.ReturnType.Arguments[0])) : rawType;
+        LocalSlot? raw = rawType.IsVoid ? null : writer.DeclareLocal(heldType, null);
         LocalSlot? result = target.CatchesFailure ? writer.DeclareLocal(givesBack, null) : null;
         var converted = new LocalSlot?[at];
         for (int i = 0; i < at; i++)
@@ -262,7 +294,7 @@ internal static class ForeignWrappers
         }
         if (target.Wait != CoreWait.None)
         {
-            AsyncCode.WriteWait(writer, helpers.Catalog!, target.Wait, ClrAnswer(target, method.DeclaringType));
+            AsyncCode.WriteWait(writer, helpers.Catalog!, target.Wait, returnsArray ? heldType : ClrAnswer(target, method.DeclaringType));
         }
 
         if (raw is not null)
@@ -309,7 +341,7 @@ internal static class ForeignWrappers
             writer.StoreLocal(raw);
         }
 
-        if (raw is not null && target.ChecksAbsentResult)
+        if (raw is not null && target.ChecksAbsentResult && !returnsArray)
         {
             writer.LoadLocal(raw);
             writer.LoadText(target.FullMemberName);
@@ -322,7 +354,19 @@ internal static class ForeignWrappers
             writer.StoreLocal(raw);
         }
 
-        if (target.MayGiveAbsent && raw is not null)
+        if (returnsArray)
+        {
+            writer.LoadLocal(raw!);
+            writer.LoadText(target.FullMemberName);
+            LoadLocation(writer, at, library);
+            ClrType item = ClrType.MethodParameter(0);
+            writer.Call(new MethodTarget(ClrType.Runtime("Agni.Runtime", "ForeignChecks"), "CopyArray", true,
+                RuntimeData.Generic("AgniList", item), [ClrType.ArrayOf(item), ClrType.AgniText, library.SourceLocation])
+            {
+                TypeArguments = [heldType.Element!],
+            });
+        }
+        else if (target.MayGiveAbsent && raw is not null)
         {
             CoreType option = CoreBuiltInData.OptionType(target.ReturnType);
             CodeLabel none = writer.DefineLabel();

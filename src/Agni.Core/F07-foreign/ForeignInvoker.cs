@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Collections.Immutable;
 using System.Reflection;
 using Agni.Metadata.Foreign;
 using Agni.Runtime;
@@ -104,6 +105,22 @@ internal static class ForeignInvoker
         }
 
         object? kept = target.NarrowedReturn ? Convert.ToInt64(value, CultureInfo.InvariantCulture) : value is string text ? TextBoundary.RepairText(text) : value;
+        if (target.Generic is { ReturnsArray: true } && kept is Array array)
+        {
+            var items = ImmutableList.CreateBuilder<object?>();
+            foreach (object? item in array)
+            {
+                if (item is null)
+                {
+                    return new ForeignOutcome(null, ProgramStop.Format(StopKind.ForeignGaveAbsent, location, target.FullMemberName));
+                }
+
+                items.Add(TextBoundary.Repair(item));
+            }
+
+            kept = items.ToImmutable();
+        }
+
         return new ForeignOutcome(Shaped(call, kept), null);
     }
 
@@ -153,6 +170,11 @@ internal static class ForeignInvoker
                 $"The reference interpreter cannot find the .NET type '{target.TypeName}' in the .NET it runs on, so it cannot call {target.Key}. Build and run the program instead.");
         }
 
+        if (target.Generic is { } generic)
+        {
+            return ResolveGeneric(type, generic);
+        }
+
         Type[] parameters = [.. target.ParameterTypes.Select((p, i) =>
             target.DelegateParameter(i) is { } callback ? DelegateTypeOf(callback)
             : target.IsNarrowed(i) ? Type.GetType(target.ClrParameters?[i] ?? "System.Int32", throwOnError: true)!
@@ -178,6 +200,39 @@ internal static class ForeignInvoker
 
         return method;
     }
+
+    private static MethodBase ResolveGeneric(Type definition, ForeignGenericBinding binding)
+    {
+        ForeignMember member = binding.Member;
+        BindingFlags flags = BindingFlags.Public | BindingFlags.DeclaredOnly | (member.IsStatic ? BindingFlags.Static : BindingFlags.Instance);
+        IEnumerable<MethodBase> candidates = member.Kind == ForeignMemberKind.Constructor
+            ? definition.GetConstructors(flags) : definition.GetMethods(flags);
+        MethodBase method = candidates.Single(candidate => candidate.Name == member.Name
+            && (candidate is MethodInfo info ? info.GetGenericArguments().Length : 0) == member.GenericParameters.Length
+            && (candidate is not MethodInfo answer || MatchesOpenType(answer.ReturnType, member.ReturnType))
+            && candidate.GetParameters().Length == member.Parameters.Length
+            && candidate.GetParameters().Select((p, i) => MatchesOpenType(p.ParameterType, member.Parameters[i].Type)).All(static match => match));
+        if (binding.OwnerArguments.Count > 0)
+        {
+            Type owner = definition.MakeGenericType([.. binding.OwnerArguments.Select(t => DelegateTypeOf(ForeignGenericBinding.ArgumentType(t)!))]);
+            method = MethodBase.GetMethodFromHandle(method.MethodHandle, owner.TypeHandle)!;
+        }
+
+        return binding.MethodArguments.Count > 0
+            ? ((MethodInfo)method).MakeGenericMethod([.. binding.MethodArguments.Select(t => DelegateTypeOf(ForeignGenericBinding.ArgumentType(t)!))])
+            : method;
+    }
+
+    private static bool MatchesOpenType(Type actual, ForeignType expected) => expected switch
+    {
+        GenericParameterType slot => actual.IsGenericParameter && actual.GenericParameterPosition == slot.Index
+            && (actual.DeclaringMethod is not null) == slot.BelongsToMethod,
+        GenericInstanceType constructed => actual.IsGenericType && actual.GetGenericTypeDefinition() == DelegateTypeOf(constructed.Definition)
+            && actual.GetGenericArguments().Length == constructed.Arguments.Length
+            && actual.GetGenericArguments().Select((t, i) => MatchesOpenType(t, constructed.Arguments[i])).All(static match => match),
+        ArrayType { IsSingleDimensionZeroBased: true } array => actual.IsSZArray && MatchesOpenType(actual.GetElementType()!, array.Element),
+        _ => actual == DelegateTypeOf(expected),
+    };
 
     private static Type DelegateTypeOf(ForeignType type) => type switch
     {

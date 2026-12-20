@@ -1,5 +1,6 @@
 using Agni.Metadata.Foreign;
 using Agni.Diagnostics;
+using Agni.Semantics;
 
 namespace Agni.Core;
 
@@ -24,6 +25,8 @@ public sealed record CoreForeignTarget(
     IReadOnlyList<bool>? NarrowedParameters = null,
     bool NarrowedReturn = false)
 {
+    public ForeignGenericBinding? Generic { get; init; }
+
     public string? ClrMemberName { get; init; }
 
     public bool IsInstance { get; init; }
@@ -62,6 +65,7 @@ public sealed record CoreForeignTarget(
 
     public string Key =>
         FullMemberName + (ClrMemberName is null ? string.Empty : " as " + ClrMemberName)
+        + (Generic is { } generic ? "[" + string.Join(", ", generic.OwnerArguments) + "][" + string.Join(", ", generic.MethodArguments) + "]" : string.Empty)
         + (IsInstance ? " on receiver" : string.Empty)
         + "(" + string.Join(", ", ParameterTypes.Select((p, i) => IsNarrowed(i) ? ClrParameters?[i].Split('.')[^1] ?? "Int32" : DelegateParameter(i)?.Describe() ?? p.Name)) + ") -> " + (NarrowedReturn ? ClrReturn?.Split('.')[^1] ?? "Int32" : ReturnType.Name)
         + (Shape == CoreForeignShape.Plain ? string.Empty : " as " + Shape)

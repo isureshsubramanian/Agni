@@ -44,6 +44,47 @@ internal static class ObjectBindingTests
     {
         (string Label, string Source, string Expected, bool UsesFixture)[] rows =
         [
+            ("generic static array result from expected type", """
+                foreign "System.Array" {
+                    fn Empty<T>() -> List<T>
+                }
+                fn main() {
+                    let numbers: List<Int> = Empty()
+                    let words: List<Text> = Empty()
+                    print("{numbers} {words}")
+                }
+                """, "[] []\n", false),
+            ("generic instance member from arguments", """
+                foreign "Agni.LibraryReaderFixture.ObjectFixture" {
+                    type Box
+                    fn new(initial: Int) -> Box
+                    fn Identity<T>(box: Box, input: T) -> T
+                }
+                fn main() {
+                    let box = new(1)
+                    print("{Identity(box, 2147483648)} {Identity(box, "agni")}")
+                }
+                """, "2147483648 agni\n", true),
+            ("generic opaque queue", """
+                foreign "System.Collections.Generic.Queue`1" {
+                    type Queue<T>
+                    fn new<T>() -> Queue<T>
+                    fn Enqueue<T>(q: Queue<T>, item: T)
+                    fn Dequeue<T>(q: Queue<T>) -> T
+                    fn Count<T>(q: Queue<T>) -> Int
+                    fn ToArray<T>(q: Queue<T>) -> List<T>
+                }
+                record Entry { amount: Int }
+                fn main() {
+                    let numbers: Queue<Int> = new()
+                    let words: Queue<Text> = new()
+                    let entries: Queue<Entry> = new()
+                    Enqueue(numbers, 2147483648)
+                    Enqueue(words, "agni")
+                    Enqueue(entries, Entry(amount: 2))
+                    print("{Count(numbers)} {ToArray(words)} {Dequeue(numbers)} {Dequeue(words)} {Count(entries)}")
+                }
+                """, "1 [\"agni\"] 2147483648 agni 1\n", false),
             ("constructor and getter", Builder + "fn main() {\n    print(\"{Length(new())}\")\n}\n", "0\n", false),
             ("instance result is the same handle",
                 File.ReadAllText(Path.Combine(Repo.Root, "tests", "F34-nuget-build", "Samples", "objects.agni")), "5 5\n", false),
@@ -108,8 +149,8 @@ internal static class ObjectBindingTests
             ("parallel capture", Builder + "async fn main() {\n    let builder = new()\n    let (_, _) = await parallel { Length(builder), Length(builder) }\n}\n", DiagnosticCodes.ForeignObjectInParallel),
             ("keeper rule", Builder + "keeper Store {\n    var builder: Builder\n    invariant Length(builder) >= 0\n}\n", DiagnosticCodes.ForeignObjectInKeeperRule),
             ("type rule", Builder + "type Sized = Builder where true\n", DiagnosticCodes.ForeignObjectInTypeRule),
-            ("generic member", "foreign \"Agni.LibraryReaderFixture.ObjectFixture\" {\n    type Box\n    fn Identity(box: Box, input: Int) -> Int\n}\n", DiagnosticCodes.NotYetSupported),
-            ("generic object type", "foreign \"Agni.LibraryReaderFixture.ReaderFixture`1\" {\n    type Box\n}\n", DiagnosticCodes.ForeignObjectDeclarationWrong),
+            ("generic member", "foreign \"Agni.LibraryReaderFixture.ObjectFixture\" {\n    type Box\n    fn Identity(box: Box, input: Int) -> Int\n}\n", DiagnosticCodes.ForeignGenericBinding),
+            ("generic object type", "foreign \"Agni.LibraryReaderFixture.ReaderFixture`1\" {\n    type Box\n}\n", DiagnosticCodes.ForeignGenericBinding),
             ("nullable result declared present", "foreign \"Agni.LibraryReaderFixture.ObjectFixture\" {\n    type Box\n    fn Find(box: Box, present: Bool) -> Box\n}\n", DiagnosticCodes.ForeignResultMayBeAbsent),
         ];
 

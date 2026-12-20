@@ -213,6 +213,7 @@ F04-diagnostics/Samples/AGNI3615-foreign-property-shape.agni => AGNI3615:Error@3
 F04-diagnostics/Samples/AGNI3616-foreign-object-in-type-rule.agni => AGNI3616:Error@7:14
 F04-diagnostics/Samples/AGNI3617-foreign-object-declaration.agni => AGNI3617:Error@2:5
 F04-diagnostics/Samples/AGNI3618-foreign-object-in-closure.agni => AGNI3618:Error@9:16
+F04-diagnostics/Samples/AGNI3690-foreign-generic-arity.agni => AGNI3690:Error@2:5
 F05-agentkit/Samples/accept-lemmas.agni => AGNI3184:Warning@30:5
 F05-agentkit/Samples/refuse-async-after-fn.agni => AGNI1101:Error@2:4
 F05-agentkit/Samples/refuse-camel-case-name.agni => AGNI2016:Error@2:9

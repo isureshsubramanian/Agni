@@ -128,7 +128,14 @@ public sealed class AgniType
             ? new AgniType(kind, name)
             : throw new ArgumentOutOfRangeException(nameof(kind), "Only records and choices are made this way.");
 
-    internal static AgniType ForForeignObject(string name) => new(TypeKind.ForeignObject, name);
+    internal ForeignObjectType? ForeignObject { get; private set; }
+
+    internal static AgniType ForForeignObject(ForeignObjectType definition, IReadOnlyList<AgniType> arguments) =>
+        new(TypeKind.ForeignObject, arguments.Count == 0 ? definition.Name : definition.Name + "<" + string.Join(", ", arguments) + ">")
+        {
+            ForeignObject = definition,
+            Parameters = arguments,
+        };
 
     internal static AgniType ForInterface(string name) => new(TypeKind.Interface, name);
 

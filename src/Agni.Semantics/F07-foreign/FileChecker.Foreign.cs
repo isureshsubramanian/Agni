@@ -47,7 +47,8 @@ internal sealed partial class FileChecker
 
         foreach (SyntaxNode header in syntax.Bindings)
         {
-            DeclareBinding(header, typeName, location, _foreignObjects.GetValueOrDefault(node));
+            DeclareBinding(header, typeName, location, _foreignObjects.GetValueOrDefault(node),
+                _foreignObjects.ContainsKey(node) && _foreignObjects[node] is null);
         }
     }
 
@@ -87,7 +88,7 @@ internal sealed partial class FileChecker
         return null;
     }
 
-    private void DeclareBinding(SyntaxNode header, string? typeName, TypeLocation? location, AgniType? objectType)
+    private void DeclareBinding(SyntaxNode header, string? typeName, TypeLocation? location, ForeignObjectType? opaque, bool brokenOpaque)
     {
         SyntaxToken? nameToken = TreeReader.NameToken(header);
         string name = nameToken is null || nameToken.IsMissing ? string.Empty : TextOf(nameToken);
@@ -95,6 +96,9 @@ internal sealed partial class FileChecker
         bool usable = ReportBindingShape(header) && !headerBroken;
         bool isAsync = TreeReader.Has(header, TokenKind.AsyncKeyword);
 
+        List<AgniType> typeParameters = DeclareTypeParameters(header);
+        IReadOnlyList<AgniType> enclosing = _typeParameters;
+        _typeParameters = typeParameters;
         var parameters = new List<ParameterSymbol>();
         SyntaxNode? parameterList = header.ChildNode(SyntaxKind.ParameterList);
         foreach (SyntaxNode parameter in parameterList?.ChildNodes().Where(n => n.Kind == SyntaxKind.Parameter) ?? [])
@@ -111,7 +115,16 @@ internal sealed partial class FileChecker
             declared = declared with { Type = AgniType.Error };
         }
 
-        usable &= !declared.Type.IsError && objectType != AgniType.Error;
+        _typeParameters = enclosing;
+        usable &= !declared.Type.IsError && !brokenOpaque;
+        AgniType? objectType = opaque is { Arity: 0 } ? opaque.Apply([]) : null;
+        bool generic = typeParameters.Count > 0 || typeName is not null && GenericArity(typeName) > 0;
+        if (typeParameters.Any(p => p.Limit is not null) || generic && opaque is null && typeName is not null && GenericArity(typeName) > 0)
+        {
+            Report(DiagnosticCodes.ForeignGenericBinding, header.Span,
+                "Use an opaque declaration for a generic .NET type and omit Agni type parameter limits from the binding.");
+            usable = false;
+        }
 
         string? libraryName = null;
         bool compared = false;
@@ -122,7 +135,9 @@ internal sealed partial class FileChecker
         bool leavesOutCancel = false;
         if (usable && location is not null && typeName is not null && name.Length > 0)
         {
-            ComparedMethod? matched = CompareWithDotnet(typeName, nameToken!, header, parameters, declared, parameterList, returnTypeNode, isAsync, objectType, location);
+            ComparedMethod? matched = generic
+                ? CompareGenericMember(typeName, nameToken!, parameters, declared, isAsync, opaque, typeParameters, location)
+                : CompareWithDotnet(typeName, nameToken!, header, parameters, declared, parameterList, returnTypeNode, isAsync, objectType, location);
             selected = matched;
             libraryName = matched?.Library;
             compared = matched is not null;
@@ -165,6 +180,7 @@ internal sealed partial class FileChecker
             ClrParameters = selected?.ClrParameters,
             DelegateParameters = selected?.DelegateParameters,
             ClrReturn = selected?.ClrReturn,
+            Generic = selected?.Generic,
         };
         var function = new FunctionSymbol(
             name,
@@ -175,6 +191,7 @@ internal sealed partial class FileChecker
             nameToken!.Span)
         {
             Foreign = binding,
+            TypeParameters = typeParameters,
             IsAsync = isAsync,
         };
         _symbols[header] = function;
@@ -201,12 +218,6 @@ internal sealed partial class FileChecker
         if (TreeReader.FirstTokenOf(header, TokenKind.MutKeyword) is { } mutKeyword)
         {
             ReportNotYetSupported(mutKeyword.Span, "'mut fn' in a 'foreign' block is");
-            usable = false;
-        }
-
-        if (header.ChildNode(SyntaxKind.GenericParameterList) is { } generics && !_broken.Contains(generics))
-        {
-            ReportNotYetSupported(generics.Span, "A binding to a generic .NET method is");
             usable = false;
         }
 
@@ -325,10 +336,11 @@ internal sealed partial class FileChecker
 
         if (type.Arguments.Any() || !type.MayBeAbsent)
         {
-            return new BindingReturn(ResolveType(typeReference), form, typeReference);
+            AgniType resolved = ResolveType(typeReference);
+            return new BindingReturn(form == ForeignReturnForm.MayBeAbsent && resolved.Kind == TypeKind.Option ? resolved.Element! : resolved, form, typeReference);
         }
 
-        if ((AgniType.FromName(name) ?? _foreignObjectNames.GetValueOrDefault(name)) is { } known && known != AgniType.Nothing)
+        if ((AgniType.FromName(name) ?? FindTypeParameter(name) ?? (_foreignObjectNames.TryGetValue(name, out ForeignObjectType? opaque) && opaque.Arity == 0 ? opaque.Apply([]) : null)) is { } known && known != AgniType.Nothing)
         {
             return new BindingReturn(known, form, typeReference);
         }
@@ -373,7 +385,15 @@ internal sealed partial class FileChecker
         ForeignMember[] statics = [.. found.Members.Where(m => m.Kind == ForeignMemberKind.Method && m.IsStatic && m.GenericParameters.IsEmpty)];
         if (statics.Length == 0)
         {
-            ReportNotStaticMethod(typeName, name, nameToken, found.Members);
+            if (found.Members.Any(m => m.Kind == ForeignMemberKind.Method && m.IsStatic && !m.GenericParameters.IsEmpty))
+            {
+                Report(DiagnosticCodes.ForeignGenericBinding, nameToken.Span, "Declare the .NET method's type parameters in the binding.");
+            }
+            else
+            {
+                ReportNotStaticMethod(typeName, name, nameToken, found.Members);
+            }
+
             return null;
         }
 
@@ -679,7 +699,7 @@ internal sealed partial class FileChecker
         _ => BuiltInTypes.ResultOf(BuiltInTypes.OptionOf(declared.Type), BuiltInTypes.ForeignError),
     };
 
-    private sealed record ComparedMethod(string Library, IReadOnlyList<bool> NarrowedParameters, bool NarrowedReturn, ForeignWait Wait, bool LeavesOutCancel, IReadOnlyList<string> ClrParameters, string ClrReturn, IReadOnlyList<ForeignType?> DelegateParameters, string? ClrMemberName = null, bool IsInstance = false);
+    private sealed record ComparedMethod(string Library, IReadOnlyList<bool> NarrowedParameters, bool NarrowedReturn, ForeignWait Wait, bool LeavesOutCancel, IReadOnlyList<string> ClrParameters, string ClrReturn, IReadOnlyList<ForeignType?> DelegateParameters, string? ClrMemberName = null, bool IsInstance = false, ForeignGenericBinding? Generic = null);
 
     private sealed record BindingReturn(AgniType Type, ForeignReturnForm Form, SyntaxNode? TypeNode);
 }

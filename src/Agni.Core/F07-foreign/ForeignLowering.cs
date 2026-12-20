@@ -5,19 +5,24 @@ namespace Agni.Core;
 
 internal static class ForeignLowering
 {
-    public static CoreForeignCall Lower(ForeignBinding binding, IReadOnlyList<CoreExpression> arguments, TextSpan span)
+    public static CoreForeignCall Lower(ForeignBinding binding, IReadOnlyList<AgniType> parameters,
+        IReadOnlyList<AgniType> typeArguments, CoreNames names, IReadOnlyList<CoreExpression> arguments, TextSpan span)
     {
-        CoreType returnType = CoreNames.SingleFile.TypeOf(binding.ReturnType);
+        CoreType BoundType(AgniType type) => names.TypeOf(ForeignGenericBinding.Instantiate(type, parameters, typeArguments));
+        CoreType returnType = BoundType(binding.ReturnType);
+        ForeignGenericBinding? generic = binding.Generic?.Close(parameters, typeArguments);
         var target = new CoreForeignTarget(
             binding.TypeName,
             binding.MemberName,
             binding.LibraryName,
-            [.. binding.ParameterTypes.Select(CoreNames.SingleFile.TypeOf)],
+            [.. binding.ParameterTypes.Select(BoundType)],
             returnType,
-            binding.ChecksAbsentResult,
+            binding.ReturnForm is ForeignReturnForm.Plain or ForeignReturnForm.Result
+                && (returnType.Kind is CoreTypeKind.Text or CoreTypeKind.ForeignObject || generic?.ReturnsArray == true),
             binding.NarrowedParameters,
             binding.NarrowedReturn)
         {
+            Generic = generic,
             ClrMemberName = binding.ClrMemberName,
             IsInstance = binding.IsInstance,
             ClrParameters = binding.ClrParameters,

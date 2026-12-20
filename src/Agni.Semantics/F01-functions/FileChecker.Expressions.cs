@@ -810,7 +810,7 @@ internal sealed partial class FileChecker
 
         if (function.IsGeneric)
         {
-            return CheckGenericArguments(call, function, arguments, argumentList, token);
+            return CheckGenericArguments(call, function, arguments, argumentList, token, expected);
         }
 
         CheckArguments(call, function, arguments, argumentList);

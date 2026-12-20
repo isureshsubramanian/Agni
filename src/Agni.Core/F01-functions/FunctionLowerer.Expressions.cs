@@ -342,7 +342,7 @@ internal sealed partial class FunctionLowerer
 
         if (function.Foreign is { } binding)
         {
-            return ForeignLowering.Lower(binding, arguments, call.Span);
+            return ForeignLowering.Lower(binding, function.TypeParameters, _file.TypeArgumentsOf(call), Names, arguments, call.Span);
         }
 
         CoreType[] typeArguments = [.. _file.TypeArgumentsOf(call).Select(Names.TypeOf)];

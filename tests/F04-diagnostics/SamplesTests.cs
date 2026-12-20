@@ -121,7 +121,7 @@ internal static class SamplesTests
             ProcessResult result = await SamplesKit.AgniOnCopyAsync(kit, name, applied.Text, cancellationToken).ConfigureAwait(false);
             if (result.ExitCode != 0)
             {
-                failures.Add($"{name}: still fails after the fixes:\n{result.Error}");
+                failures.Add($"{name}: still fails after the fixes (exit {result.ExitCode}):\n{result.Error}");
             }
         }
 

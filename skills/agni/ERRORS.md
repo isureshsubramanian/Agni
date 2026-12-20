@@ -335,6 +335,12 @@ or `agni.lock:line:column`, then the message, which repeats what the .NET SDK sa
 | `AGNI3676` | Undo the hand edit of `agni.lock`, or delete `agni.lock` to have it written again. |
 | `AGNI3677` | Change the versions in `agni.toml` so every package gets a version it accepts. |
 
+## Generic .NET bindings
+
+| Code | What to do |
+| --- | --- |
+| `AGNI3690` | Match the .NET generic signature and use supported type arguments. |
+
 ## Not available yet
 
 These are designed and will come, but the compiler refuses them today. Do not write them:
@@ -343,7 +349,7 @@ These are designed and will come, but the compiler refuses them today. Do not wr
 - set items or map keys other than Int, Text, Byte and Bool; `m[key]` on a map
 - generic functions inside a record, writing the types at a call (`first<Int>(xs)`), more than one limit on a type parameter
 - `owned` in front of a field or of a `mut` parameter, a `type` line without `where`
-- .NET objects (methods on them, properties, creating them)
+- constrained .NET generic slots, static properties, and indexed properties in foreign blocks
 - async limits listed under [Waiting: `async` and `await`](LANGUAGE.md#waiting-async-and-await) in `LANGUAGE.md`
 - `requires` on `main`, `decreases` on a `for` loop, `forall` / `exists` over a map, `value` outside a type's rule, promises on
   `foreign` lines

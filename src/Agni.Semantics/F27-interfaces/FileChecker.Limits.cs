@@ -87,6 +87,12 @@ internal sealed partial class FileChecker
 
     private bool CheckLimitArgument(AgniType parameter, AgniType argument, TextSpan span)
     {
+        if (CollectionTypes.ContainsGenericForeignObject(argument))
+        {
+            Report(DiagnosticCodes.ForeignGenericBinding, span, "Name the opaque .NET type explicitly so its object rules can be checked.");
+            return false;
+        }
+
         if (parameter.Limit is not { } limit)
         {
             return true;

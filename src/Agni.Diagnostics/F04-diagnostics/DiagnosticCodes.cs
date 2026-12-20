@@ -1702,6 +1702,11 @@ public static class DiagnosticCodes
         "Command keeps no proof cache",
         "--no-cache turns off the proof cache, which only agni check, agni verify and agni build use. Remove --no-cache from other commands.");
 
+    public static readonly DiagnosticCodeInfo ForeignGenericBinding = new(
+        "AGNI3690",
+        "Invalid generic .NET binding",
+        "Match the .NET generic signature and use supported type arguments.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -1973,6 +1978,7 @@ public static class DiagnosticCodes
         PackageNoLibrary,
         PackageLockNotUnderstood,
         PackageVersionConflict,
+        ForeignGenericBinding,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

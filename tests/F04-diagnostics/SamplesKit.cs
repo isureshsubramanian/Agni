@@ -242,6 +242,7 @@ internal static class SamplesKit
         ["AGNI3616"] = (7, 14, null),
         ["AGNI3617"] = (2, 5, null),
         ["AGNI3618"] = (9, 16, null),
+        ["AGNI3690"] = (2, 5, "type Queue<T, U>"),
         ["AGNI3670"] = (1, 13, "\"Humanizer\""),
         ["AGNI3671"] = (1, 13, "\"Humanizer\""),
     };

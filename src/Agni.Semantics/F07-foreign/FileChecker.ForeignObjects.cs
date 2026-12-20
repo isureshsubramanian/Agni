@@ -8,8 +8,8 @@ namespace Agni.Semantics;
 
 internal sealed partial class FileChecker
 {
-    private readonly Dictionary<string, AgniType> _foreignObjectNames = new(StringComparer.Ordinal);
-    private readonly Dictionary<SyntaxNode, AgniType> _foreignObjects = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<string, ForeignObjectType> _foreignObjectNames = new(StringComparer.Ordinal);
+    private readonly Dictionary<SyntaxNode, ForeignObjectType?> _foreignObjects = new(ReferenceEqualityComparer.Instance);
 
     private void DeclareForeignObjectNames()
     {
@@ -32,7 +32,7 @@ internal sealed partial class FileChecker
             SyntaxToken token = declarations[0].ChildTokens().Last();
             if (token.IsMissing)
             {
-                _foreignObjects.Add(block, AgniType.Error);
+                _foreignObjects.Add(block, null);
                 continue;
             }
 
@@ -42,32 +42,40 @@ internal sealed partial class FileChecker
             {
                 Report(DiagnosticCodes.ForeignObjectDeclarationWrong, declarations[^1].Span,
                     "A foreign block may declare one opaque type, and its name must be unused in this file.");
-                _foreignObjects.Add(block, AgniType.Error);
+                _foreignObjects.Add(block, null);
                 continue;
             }
 
-            AgniType type = AgniType.ForForeignObject(name);
-            if (syntax.TypeNameText is { } clrName)
+            List<AgniType> parameters = DeclareTypeParameters(declarations[0]);
+            if (syntax.TypeNameText is not { } clrName)
             {
-                TypeLocation? location = References is null ? null : ForeignLookup.FindType(References, clrName).Location;
-                if (clrName.Contains('`') || location is not null && !SupportsObject(location))
-                {
-                    Report(DiagnosticCodes.ForeignObjectDeclarationWrong, declarations[0].Span,
-                        "An opaque type must name a non-generic .NET class or interface that can be used as an object.");
-                    type = AgniType.Error;
-                }
+                continue;
             }
 
-            _foreignObjectNames.Add(name, type);
-            _foreignObjects.Add(block, type);
+            var opaque = new ForeignObjectType(name, parameters.Count);
+            _foreignObjectNames.Add(name, opaque);
+            TypeLocation? location = References is null ? null : ForeignLookup.FindType(References, clrName).Location;
+            if (location is not null && !SupportsObject(location, parameters.Count)
+                || parameters.Count != GenericArity(clrName)
+                || parameters.Any(p => p.Limit is not null))
+            {
+                Report(parameters.Count == 0 && GenericArity(clrName) == 0
+                    ? DiagnosticCodes.ForeignObjectDeclarationWrong : DiagnosticCodes.ForeignGenericBinding,
+                    declarations[0].Span, "An opaque declaration must match the arity of a supported .NET class or interface.");
+                _foreignObjects.Add(block, null);
+                continue;
+            }
+
+            _foreignObjects.Add(block, opaque);
         }
     }
 
-    private bool SupportsObject(TypeLocation location)
+    private bool SupportsObject(TypeLocation location, int arity)
     {
         ForeignTypeDefinition definition = ForeignLookup.DescribeType(References!, location);
         TypeAttributes attributes = location.Library.Reader.GetTypeDefinition(location.Handle).Attributes;
-        return definition.GenericParameters.IsEmpty && !definition.Type.IsValueType && !definition.IsDelegate
+        return definition.GenericParameters.Length == arity && !definition.Type.IsValueType && !definition.IsDelegate
+            && definition.GenericParameters.All(UnconstrainedForeignParameter)
             && definition.Type.FullName is not ("System.String" or "System.Object" or "System.ValueType" or "System.Enum")
             && (attributes & (TypeAttributes.Abstract | TypeAttributes.Sealed)) != (TypeAttributes.Abstract | TypeAttributes.Sealed);
     }
@@ -130,7 +138,7 @@ internal sealed partial class FileChecker
             candidates = [.. methods.Where(m => !m.IsStatic)];
             if (candidates.Length > 0 && candidates.All(m => !m.GenericParameters.IsEmpty))
             {
-                ReportNotYetSupported(nameToken.Span, "A binding to a generic .NET method is");
+                Report(DiagnosticCodes.ForeignGenericBinding, nameToken.Span, "Declare the .NET method's type parameters in the binding.");
                 return null;
             }
 

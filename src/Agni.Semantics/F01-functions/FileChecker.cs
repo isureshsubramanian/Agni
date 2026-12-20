@@ -404,6 +404,11 @@ internal sealed partial class FileChecker
             return f11Type;
         }
 
+        if (_foreignObjectNames.TryGetValue(name, out ForeignObjectType? foreignObject))
+        {
+            return ResolveForeignObject(typeReference, foreignObject);
+        }
+
         if (typeReference.ChildNode(SyntaxKind.TypeArgumentList) is not null || LaterFeatureTypes.Contains(name))
         {
             ReportNotYetSupported(typeReference.Span, $"The type '{_tree.TextOf(typeReference)}' is");
@@ -418,11 +423,6 @@ internal sealed partial class FileChecker
         if (AgniType.FromName(name) is { } builtIn)
         {
             return builtIn;
-        }
-
-        if (_foreignObjectNames.TryGetValue(name, out AgniType? foreignObject))
-        {
-            return foreignObject;
         }
 
         if (_interfaces.TryGetValue(name, out InterfaceSymbol? iface))

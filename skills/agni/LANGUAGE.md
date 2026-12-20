@@ -131,7 +131,10 @@ fn main() {
 }
 ```
 
-Assigning or passing a handle preserves the same object. Handles cannot be compared, printed or used in promises, type rules, or keeper rules. Parallel tasks cannot capture handles. Use `Builder?` for a potentially absent object and `Result<Builder, ForeignError>` to handle a .NET exception. Await an `async fn` instance binding the same way as a static one. Generic types and members, static properties, and indexed properties are unavailable.
+Assigning or passing a handle preserves the same object. Handles cannot be compared, printed or used in promises, type rules, or keeper rules. Parallel tasks cannot capture handles. Use `Builder?` for a potentially absent object and `Result<Builder, ForeignError>` to handle a .NET exception. Await an `async fn` instance binding the same way as a static one. Static and indexed properties are unavailable.
+
+Use the CLR metadata name with a backtick and arity for a generic type, as in ``foreign "System.Collections.Generic.Queue`1"``. Declare `type Queue<T>`, then bind `fn new<T>() -> Queue<T>` or `fn Enqueue<T>(q: Queue<T>, item: T)`.
+Bind an unconstrained generic method with `fn Name<T>(...)`. A call infers its concrete types from the arguments or the expected result, as in `let q: Queue<Int> = new()`. `Int`, `Float`, `Bool`, `Text`, and `Byte` map to their usual CLR types. Records and choices can be passed as .NET objects. A one-dimensional .NET array result can be copied into a `List<T>`.
 
 ## Waiting: `async` and `await`
 

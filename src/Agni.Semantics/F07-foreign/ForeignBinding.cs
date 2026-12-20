@@ -26,6 +26,8 @@ public sealed record ForeignBinding(
     IReadOnlyList<bool>? NarrowedParameters = null,
     bool NarrowedReturn = false)
 {
+    public ForeignGenericBinding? Generic { get; init; }
+
     public string? ClrMemberName { get; init; }
 
     public bool IsInstance { get; init; }
