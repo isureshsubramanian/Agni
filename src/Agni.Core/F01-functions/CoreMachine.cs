@@ -57,6 +57,12 @@ internal sealed partial class CoreMachine
 
     private object? Invoke(CoreFunction function, object?[] arguments, bool fromOutside = false)
     {
+        if (function.Library is { } imported)
+        {
+            throw new LimitSignal(CoreRunOutcome.OutOfSteps,
+                $"The reference interpreter cannot replay a call into {imported.Package} {imported.Version}.{imported.Member}.");
+        }
+
         EnterCall(function);
         string? outerOwner = _promiseOwner;
         try

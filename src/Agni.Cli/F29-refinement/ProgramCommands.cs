@@ -35,15 +35,31 @@ internal static class ProgramCommands
             throw new PackageProblemsException(prepared.Problems);
         }
 
-        CheckedProgram withPackages = project.Libraries.References.Count == 0
+        CheckedProgram withPackages = project.Libraries.References.Count == 0 && project.Contracts.Count == 0
             ? program
-            : await AgniCompiler.LoadProgramAsync(entry, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken).ConfigureAwait(false);
+            : await AgniCompiler.LoadProgramAsync(entry, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken, project.Contracts.Select(static c => c.Module).ToArray()).ConfigureAwait(false);
         PackageUses.Attach(withPackages, ProjectPackages.WithoutLibrary(PackageUses.Collect(withPackages), prepared.WithoutLibrary, project.Project.Target.Moniker));
+        foreach ((string key, PackageContractModule contract) in withPackages.Contracts)
+        {
+            CheckedFile imported = withPackages.Files[key];
+            if (imported.HasErrors)
+            {
+                throw new PackageProblemsException([$"{DiagnosticCodes.LibraryImportInvalid.Code}: The contract of {contract.Package} {contract.Version} could not be checked. {DiagnosticText.Format(imported.AllDiagnostics)}"]);
+            }
+        }
+
+        IReadOnlyList<string> links = await AgniCompiler.CheckLibraryLinksAsync(withPackages, ProjectTarget.Current,
+            SingleFileCommands.CompileRoot(), cancellationToken).ConfigureAwait(false);
+        if (links.Count > 0)
+        {
+            throw new PackageProblemsException(links);
+        }
+
         return withPackages;
     }
 
     public static IEnumerable<CheckedFile> InFileOrder(CheckedProgram program) =>
-        program.Files.Values.OrderBy(file => Path.GetFileName(file.Tree.File.Path), StringComparer.Ordinal);
+        program.Files.Where(pair => !program.Contracts.ContainsKey(pair.Key)).Select(static pair => pair.Value).OrderBy(file => Path.GetFileName(file.Tree.File.Path), StringComparer.Ordinal);
 
     public static async Task<IReadOnlyList<Diagnostic>> LockAsync(CheckedProgram checkedProgram, CoreProgram? program, VerificationReport? report, CancellationToken cancellationToken)
     {
@@ -70,12 +86,13 @@ internal static class ProgramCommands
         return diagnostics;
     }
 
-    public static VerificationReport ForFile(CoreProgram program, VerificationReport report, SourceFile source)
+    public static VerificationReport ForFile(CoreProgram program, VerificationReport report, SourceFile source, bool includeLibraryRequires = false)
     {
         bool Here(TextSpan span) => program.SourceAt(span) == source;
         return report with
         {
-            Promises = [.. report.Promises.Where(p => Here(p.Promise.Span))],
+            Promises = [.. report.Promises.Where(p => Here(p.Promise.Span)
+                || (includeLibraryRequires && source == program.Source && program.FindFunction(p.Function)?.Library is not null))],
             Overflows = [.. report.Overflows.Where(o => Here(o.Operation.Span))],
             Loops = [.. report.Loops.Where(l => Here(l.Promise.Span))],
             Asserts = [.. report.Asserts.Where(a => Here(a.Check.Span))],

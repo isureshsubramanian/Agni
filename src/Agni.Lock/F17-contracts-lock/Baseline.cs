@@ -43,6 +43,8 @@ public sealed record Baseline(
 
     public IReadOnlyList<BaselineFunction> InterfaceMembers { get; init; } = [];
 
+    public IReadOnlyList<LibraryAssumption> LibraryAssumptions { get; init; } = [];
+
     public int ProofHoles { get; init; }
 
     public IReadOnlyList<BaselineTypeFact>? TypeFacts { get; init; }
@@ -116,6 +118,7 @@ public sealed record Baseline(
             problems.Add("its \"proofHoles\" is not a whole number of 0 or more");
         }
 
+        IReadOnlyList<LibraryAssumption> libraries = ReadLibraries(root, problems);
         int lower = functions.Sum(static f => f.Promises.Count(static p => p.AcceptedLower));
         int count = -1;
         if (!root.TryGetProperty("assumptionCount", out JsonElement assumptions) || assumptions.ValueKind != JsonValueKind.Number
@@ -123,10 +126,11 @@ public sealed record Baseline(
         {
             problems.Add("its \"assumptionCount\" is not a whole number of 0 or more");
         }
-        else if (count != foreign.Count + holes + lower)
+        else if (count != foreign.Count + holes + lower + libraries.Count)
         {
             string binds = $"{foreign.Count} .NET binding{(foreign.Count == 1 ? string.Empty : "s")}";
-            problems.Add(holes == 0 && lower == 0
+            problems.Add(libraries.Count > 0 ? $"its assumptionCount is {count}, but the listed assumptions total {foreign.Count + holes + lower + libraries.Count}"
+                : holes == 0 && lower == 0
                 ? $"its \"assumptionCount\" is {count}, but it lists {binds} taken on trust"
                 : $"its \"assumptionCount\" is {count}, but it lists {binds}, {holes} proof hole{(holes == 1 ? string.Empty : "s")} and {lower} accepted lower verdict{(lower == 1 ? string.Empty : "s")} taken on trust");
         }
@@ -156,7 +160,37 @@ public sealed record Baseline(
         }
         return problems.Count > 0
             ? (null, problems)
-            : (new Baseline(functions, foreign, count) { Refines = refines, InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, KeeperRules = keeperRules, Important = important, Flags = flags, Approvals = approvals, Quality = quality, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
+            : (new Baseline(functions, foreign, count) { Refines = refines, LibraryAssumptions = libraries, InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, KeeperRules = keeperRules, Important = important, Flags = flags, Approvals = approvals, Quality = quality, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
+    }
+
+    private static IReadOnlyList<LibraryAssumption> ReadLibraries(JsonElement root, List<string> problems)
+    {
+        var assumptions = new HashSet<LibraryAssumption>();
+        if (!root.TryGetProperty("libraryAssumptions", out JsonElement list))
+        {
+            return [];
+        }
+
+        if (list.ValueKind != JsonValueKind.Array)
+        {
+            problems.Add("libraryAssumptions must be a list");
+            return [];
+        }
+
+        foreach (JsonElement item in list.EnumerateArray())
+        {
+            if (StringOf(item, "library") is not { Length: > 0 } library
+                || StringOf(item, "version") is not { Length: > 0 } version
+                || StringOf(item, "function") is not { Length: > 0 } function
+                || StringOf(item, "promise") is not { Length: > 0 } promise
+                || StringOf(item, "verdict") != "Proved"
+                || !assumptions.Add(new LibraryAssumption(library, version, function, promise, "Proved")))
+            {
+                problems.Add("libraryAssumptions contains an invalid or duplicate library promise");
+            }
+        }
+
+        return [.. assumptions];
     }
 
     private static List<BaselineFunction> ReadFunctions(JsonElement root, List<string> problems)

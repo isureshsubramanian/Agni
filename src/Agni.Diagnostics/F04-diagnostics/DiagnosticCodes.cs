@@ -1563,6 +1563,21 @@ public static class DiagnosticCodes
         "Build failed",
         "Agni could not build the project. Correct the problem reported in the build message.");
 
+    public static readonly DiagnosticCodeInfo LibraryImportInvalid = new(
+        "AGNI3627",
+        "Library contract cannot be imported",
+        "The declaration, package alias or DLL entry cannot be used by the caller. Check the reported library contract.");
+
+    public static readonly DiagnosticCodeInfo LibraryVerdictChanged = new(
+        "AGNI3628",
+        "Library promise verdict differs",
+        "The shipped source and recorded library contract disagree. Rebuild and review the package.");
+
+    public static readonly DiagnosticCodeInfo LibraryAssumptionChanged = new(
+        "AGNI3629",
+        "Library assumptions changed",
+        "The library promises taken on trust have changed. Review them and approve the caller again.");
+
     public static readonly DiagnosticCodeInfo AssistNeedsModel = new(
         "AGNI3650",
         "Assist needs a model connection",
@@ -1966,6 +1981,9 @@ public static class DiagnosticCodes
         LibraryContractUnreadable,
         LibraryContractNewer,
         LibraryPackageUnreadable,
+        LibraryImportInvalid,
+        LibraryVerdictChanged,
+        LibraryAssumptionChanged,
         NoCacheNotApplicable,
         AssistNeedsModel,
         AssistReplyMalformed,

@@ -15,11 +15,11 @@ internal sealed class DataTypeWriter
         Type = DataTypes.ClrTypeOf(name, parameters.Count);
     }
 
-    internal DataTypeWriter(string name, ClrType type)
+    internal DataTypeWriter(string name, ClrType type, bool isChoice = true)
     {
         Enclosing = null!;
         Name = name;
-        IsChoice = true;
+        IsChoice = isChoice;
         Type = type;
     }
 
@@ -56,6 +56,9 @@ internal sealed class DataTypeWriter
         return made;
     }
 
+    internal void AddExternal(string name, ClrType type, IReadOnlyList<NamedParameter> fields) =>
+        _cases.Add(new DataCaseWriter(this, name, type, fields) { IsExternal = true });
+
     internal DataCaseWriter Add(string name, IReadOnlyList<NamedParameter> fields)
     {
         var made = new DataCaseWriter(this, name, IsChoice ? ClrType.Defined(Type.Key + "/" + name, name) : Type, fields);
@@ -85,6 +88,8 @@ internal sealed class DataCaseWriter
     public MethodTarget? Constructor { get; init; }
 
     public IReadOnlyList<MethodTarget> Getters { get; init; } = [];
+
+    public bool IsExternal { get; init; }
 
     public bool IsRuntime => Constructor is not null;
 
@@ -139,6 +144,20 @@ internal static class DataTypes
             && !t.IsKeeper && (t.GenericDefinition is null || t.IsGenericDefinition)))
         {
             string name = type.GenericDefinition ?? type.Name;
+            if (program.LibraryTypes.ContainsKey(name))
+            {
+                ClrType resolved = writer.ExternalTypes[ClrTypeOf(name, 0).Key];
+                var external = new DataTypeWriter(name, resolved, type.IsChoice);
+                foreach (CoreCase made in type.Cases)
+                {
+                    ClrType caseType = type.IsChoice ? writer.ExternalTypes[ClrTypeOf(name, 0).Key + "/" + made.Name] : resolved;
+                    external.AddExternal(made.Name, caseType, [.. made.Fields.Select(f => new NamedParameter(f.Name, CodeGenerator.ClrTypeOf(f.Type)))]);
+                }
+
+                defined.Add(name, external);
+                continue;
+            }
+
             DataTypeWriter data = writer.DefineDataType(OwnerOf(name, enclosing, modules), name, type.IsChoice, [.. type.TypeArguments.Select(t => t.Name)], CodeGenBody.InterfaceLimits(type.TypeArguments));
             foreach (CoreCase made in type.Cases)
             {

@@ -97,6 +97,7 @@ internal static class SamplesTests
             [
                 ("sample snapshots and positions", Every_sample_has_an_expected_file_and_a_documented_position),
                 ("every code that can be produced has a sample", Every_code_that_can_be_produced_has_a_sample),
+                ("packaged library samples", LibrarySamples.CheckAsync),
             ],
             cancellationToken);
 
@@ -153,6 +154,7 @@ internal static class SamplesTests
     {
         await Task.Yield();
         var sampled = new HashSet<string>(SamplesKit.SampleNames().Select(SamplesKit.CodeOf), StringComparer.Ordinal);
+        sampled.UnionWith(LibrarySamples.Codes);
         var missing = new List<string>();
         foreach (DiagnosticCodeInfo info in DiagnosticCodes.All)
         {

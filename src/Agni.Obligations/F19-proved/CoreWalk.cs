@@ -141,7 +141,7 @@ internal sealed class ProgramFacts
         foreach (CoreFunction function in program.Functions)
         {
             var called = new HashSet<string>(StringComparer.Ordinal);
-            bool steady = !function.IsAsync && !function.IsSequence
+            bool steady = function.Library is null && !function.IsAsync && !function.IsSequence
                 && !CoreWalk.Statements(function.Body).Any(static s => s is CoreSequenceLoop);
             foreach (CoreExpression expression in CoreWalk.Expressions(function.Body))
             {

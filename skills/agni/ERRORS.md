@@ -300,6 +300,9 @@ reading a built library or package.
 | `AGNI3624` | The DLL or its contract is damaged: build the library again. |
 | `AGNI3625` | The library was built by a newer Agni: update Agni. |
 | `AGNI3626` | The `.nupkg` is not one `agni build --pack` wrote, or it is damaged: pack it again. |
+| `AGNI3627` | Check the library alias, contract declaration or DLL signature named in the message. |
+| `AGNI3628` | Rebuild and review the package if a re-verified promise differs from the recorded verdict. |
+| `AGNI3629` | Review the changed library assumptions and approve the caller again. |
 
 ## Proof cache
 

@@ -155,8 +155,15 @@ public static class ApprovalLock
             }
         }
 
+        int newLibraryAssumptions = sheet.LibraryAssumptions.Except(baseline.LibraryAssumptions).Count();
+        if (!sheet.LibraryAssumptions.ToHashSet().SetEquals(baseline.LibraryAssumptions))
+        {
+            diagnostics.Add(new Diagnostic(DiagnosticCodes.LibraryAssumptionChanged.Code, Severity.Error,
+                "The library promises taken on trust have changed. Review them and approve the caller again.", Start(file)));
+        }
+
         int now = LiveCount(sheet, baseline);
-        if (now - newBindings > baseline.AssumptionCount)
+        if (now - newBindings - newLibraryAssumptions > baseline.AssumptionCount)
         {
             diagnostics.Add(new Diagnostic(
                 DiagnosticCodes.AssumptionCountRaised.Code,
@@ -480,7 +487,7 @@ public static class ApprovalLock
                 : function.Promises.Count(p => before.Promises.Any(b => b.AcceptedLower && SamePromise(b, p) && p.Verdict <= b.Verdict));
         }
 
-        return sheet.Foreign.Count + sheet.ProofHoles + carried;
+        return sheet.Foreign.Count + sheet.ProofHoles + carried + sheet.LibraryAssumptions.Count;
     }
 
     public static ContractSheet Accept(ContractSheet sheet, Baseline? old)

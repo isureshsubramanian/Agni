@@ -794,3 +794,6 @@ malformed instruction is a usage error (exit `2`).
 For `add-line` and `replace-line`, give one complete clause in `--text`. That clause can span several lines, as in a multi-line `ensures match` expression; it still counts once for `--line` numbering.
 
 An edit that would leave check errors is refused with AGNI3383. AGNI3385 covers changes to a locked promise while existing errors prevent comparison. For a candidate that passes the language checks, `agni edit` uses the same approval diagnostics as `agni check` for promises and type rules. An unreadable or malformed baseline gives AGNI3046. `--dry-run` shows edits and layout changes in the same diff, including a final newline added by formatting.
+
+A package call must satisfy the library’s `requires`. Only a recorded Proved `ensures` can supply an assumption, which `agni audit` lists and approval locks track by package and version.
+`agni verify --libraries` also checks shipped library sources and fails if a recorded promise verdict differs.

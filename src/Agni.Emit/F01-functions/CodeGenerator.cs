@@ -77,6 +77,12 @@ public static class CodeGenerator
 
         SourceFile host = program.Main is { } entryFunction ? program.SourceOf(entryFunction) : program.Source;
         ClassWriter type = classes[program.Modules is null ? programName : ProgramNameFor(host.Path)];
+        Outcome<IReadOnlyDictionary<string, MethodTarget>> imports = LibraryLinks.Resolve(program, writer);
+        if (!imports.Succeeded)
+        {
+            return Outcome.Failed<ProgramWriter>(string.Join(" ", imports.Problems));
+        }
+
         IReadOnlyDictionary<string, DataTypeWriter> data = DataTypes.Define(writer, type, program, program.Modules is null ? null : classes);
         (Dictionary<string, MethodWriter> methods, Dictionary<string, MethodWriter> entries) =
             CodeGenBody.DefineFunctions(type, catalog, program, program.Modules is null ? null : classes);
@@ -90,7 +96,7 @@ public static class CodeGenerator
 
         var context = new CodeGenContext(program, type.Document!, library.Value, methods) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog, Runtime = runtime, Entries = entries };
         InterfaceWriter.Define(writer, context);
-        CodeGenBody.WriteFunctions(context, entries);
+        CodeGenBody.WriteFunctions(context, entries, imports.Value);
 
         if (program.Main is not { } main)
         {

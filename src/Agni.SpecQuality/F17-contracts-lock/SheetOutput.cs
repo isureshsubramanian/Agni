@@ -237,6 +237,7 @@ public static class SheetOutput
             writer.WriteNumber("proofHoles", sheet.ProofHoles);
         }
 
+        LibraryAssumption.Write(writer, sheet.LibraryAssumptions);
         writer.WriteNumber("assumptionCount", sheet.AssumptionCount);
     }
 

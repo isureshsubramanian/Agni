@@ -179,7 +179,21 @@ public static partial class CoreLowering
             {
                 if (owners.TryAdd(function.Name, module))
                 {
-                    functions.Add(relocate.Function(function));
+                    CoreFunction moved = relocate.Function(function);
+                    if (program.Contracts.TryGetValue(module, out PackageContractModule? contract)
+                        && contract.Functions.TryGetValue(function.Name[(module.Length + 1)..], out PackageContractFunction? imported))
+                    {
+                        moved = moved with
+                        {
+                            IsPublic = false,
+                            Body = [],
+                            EntryChecks = [],
+                            Library = new CoreLibraryFunction(contract.Package, contract.Version,
+                                imported.Assembly, imported.Owner, function.Name[(module.Length + 1)..], imported.ProvedEnsures),
+                        };
+                    }
+
+                    functions.Add(moved);
                 }
             }
 
@@ -221,6 +235,8 @@ public static partial class CoreLowering
         return new CoreProgram(program.EntryFile.Tree.File, functions, tests)
         {
             DataTypes = [.. types.Values],
+            LibraryTypes = program.Contracts.SelectMany(module => module.Value.Types.Select(type => (Name: module.Key + "." + type.Key, type.Value)))
+                .ToDictionary(static type => type.Name, static type => type.Value, StringComparer.Ordinal),
             RangeTypes = ranges,
             InterfaceImplementations = implementations,
             InterfaceContracts = contracts,

@@ -1,0 +1,209 @@
+using System.Collections.Immutable;
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
+using Agni.SpecQuality;
+using Agni.Tests.Tooling;
+using Agni.TestRunner;
+
+namespace Agni.Tests.Libraries;
+
+internal static class LibraryCallerTests
+{
+    internal const string Caller = """
+        use package "Shop"
+
+        fn answer() -> Int
+            ensures result == 4
+        {
+            return shop.keep(4)
+        }
+
+        fn main() {
+            print("{answer()}")
+        }
+
+        """;
+
+    internal static readonly string Library = """
+        INTENT Keeps the argument.
+        pub fn keep(n: Int) -> Int
+            requires n >= 0
+            ensures result == n
+        {
+            return n
+        }
+
+        pub record Ticket {
+            amount: Int
+        }
+
+        pub choice Size {
+            Small
+            Large(amount: Int)
+        }
+
+        INTENT Makes a ticket.
+        pub fn ticket(n: Int) -> Ticket {
+            return Ticket(amount: n)
+        }
+
+        """.Replace("INTENT", new string('/', 2), StringComparison.Ordinal);
+
+    [Test]
+    private static async Task Callers_are_checked_against_the_packaged_contract(CancellationToken cancellationToken)
+    {
+        (string Name, string Source, bool ReplaceSource, string Command, int Exit, string Expected)[] rows =
+        [
+            ("proved without source", Caller, true, "verify", 0, "Proved    main.answer  ensures result == 4"),
+            ("caller breaks requires", Caller.Replace("keep(4)", "keep(-1)", StringComparison.Ordinal), false, "verify", 1, "Broken    shop.keep  requires n >= 0"),
+            ("plain runtime call and public data", Caller.Replace("print(\"{answer()}\")", "print(\"{shop.ticket(answer()).amount}\")\n    print(\"{shop.Ticket(amount: 7).amount}\")\n    print(\"{shop.Large(amount: 9)}\")", StringComparison.Ordinal), false, "run", 0, "4\n7\n"),
+            ("unproved ensures are ignored", Caller, false, "verify", 0, "not sure  main.answer  ensures result == 4"),
+        ];
+        foreach (var row in rows)
+        {
+            await TestRows.RunAsync(row.Name, async ct =>
+            {
+                using CliKit kit = CliKit.Open("library-caller");
+                string source = row.Name == "unproved ensures are ignored" ? Library.Replace("result == n", "result == 0", StringComparison.Ordinal) : Library;
+                await PrepareAsync(kit, "1.0.0", source, ct).ConfigureAwait(false);
+                if (row.ReplaceSource)
+                {
+                    ChangeSource(kit, "1.0.0", null);
+                }
+
+                await kit.WriteAsync("main.agni", row.Source, ct).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(ct, row.Command, "main.agni").ConfigureAwait(false);
+                Check.Equal(row.Exit, result.ExitCode, result.Output + result.Error);
+                Check.Contains(row.Expected, result.Output);
+            }, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    [Test]
+    private static async Task Audit_and_approval_track_library_promises(CancellationToken cancellationToken)
+    {
+        foreach (string row in new[] { "audit and approval", "same count with changed package", "re-verify changed source" })
+        {
+            await TestRows.RunAsync(row, async ct =>
+            {
+                using CliKit kit = CliKit.Open("library-assumptions");
+                await PrepareAsync(kit, "1.0.0", Library, ct).ConfigureAwait(false);
+                await kit.WriteAsync("main.agni", Caller, ct).ConfigureAwait(false);
+                if (row == "re-verify changed source")
+                {
+                    await VerifyDependencyAsync(kit, ct).ConfigureAwait(false);
+                    await PrepareAsync(kit, "1.1.0", Library, ct).ConfigureAwait(false);
+                    ChangeSource(kit, "1.1.0", Library.Replace("return n", "return 0", StringComparison.Ordinal));
+                    ProcessResult disagreed = await kit.AgniAsync(ct, "verify", "main.agni", "--libraries").ConfigureAwait(false);
+                    Check.Equal(1, disagreed.ExitCode, disagreed.Output + disagreed.Error);
+                    Check.Contains("AGNI3628", disagreed.Error);
+                    Check.Contains("recorded Proved, re-verified Broken", disagreed.Error);
+                    await kit.WriteAsync("agni.toml", "name = \"buyer\"\n\n[packages]\nmiddle = \"1.0.0\"\nShop = \"1.1.0\"\n", ct).ConfigureAwait(false);
+                    ProcessResult conflict = await kit.AgniAsync(ct, "check", "through_middle.agni").ConfigureAwait(false);
+                    Check.Equal(2, conflict.ExitCode, conflict.Output + conflict.Error);
+                    Check.Contains("AGNI3677", conflict.Error);
+                    return;
+                }
+
+                ProcessResult approved = await kit.AgniAsync(ct, "contracts", "main.agni", "--approve").ConfigureAwait(false);
+                Check.Equal(0, approved.ExitCode, approved.Output + approved.Error);
+                if (row == "same count with changed package")
+                {
+                    await PrepareAsync(kit, "1.1.0", Library.Replace("result == n", "result >= n", StringComparison.Ordinal), ct).ConfigureAwait(false);
+                    ProcessResult refused = await kit.AgniAsync(ct, "build", "main.agni").ConfigureAwait(false);
+                    Check.Equal(1, refused.ExitCode, refused.Output + refused.Error);
+                    Check.Contains("AGNI3629", refused.Error);
+                    ProcessResult changed = await kit.AgniAsync(ct, "contracts", "main.agni", "--approve").ConfigureAwait(false);
+                    Check.Equal(0, changed.ExitCode, changed.Output + changed.Error);
+                    Check.Contains("added library assumption: shop 1.1.0, keep, ensures result >= n (Proved)", changed.Output);
+                    Check.Contains("removed library assumption: shop 1.0.0, keep, ensures result == n (Proved)", changed.Output);
+                    return;
+                }
+
+                ProcessResult audit = await kit.AgniAsync(ct, "audit", "main.agni", "--json").ConfigureAwait(false);
+                Check.Equal(0, audit.ExitCode, audit.Output + audit.Error);
+                using JsonDocument json = JsonDocument.Parse(audit.Output);
+                JsonElement assumption = json.RootElement.GetProperty("libraryAssumptions").EnumerateArray().Single();
+                Check.Equal("shop", assumption.GetProperty("library").GetString());
+                Check.Equal("1.0.0", assumption.GetProperty("version").GetString());
+                Check.Equal("keep", assumption.GetProperty("function").GetString());
+                Check.Equal("ensures result == n", assumption.GetProperty("promise").GetString());
+                Check.Equal("Proved", assumption.GetProperty("verdict").GetString());
+                string baseline = await File.ReadAllTextAsync(Path.Combine(kit.Folder, "main.baseline.json"), ct).ConfigureAwait(false);
+                using JsonDocument locked = JsonDocument.Parse(baseline);
+                Check.Equal(1, locked.RootElement.GetProperty("assumptionCount").GetInt32());
+            }, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task VerifyDependencyAsync(CliKit kit, CancellationToken cancellationToken)
+    {
+        const string Middle = """
+            use package "Shop"
+
+            INTENT Keeps a nonnegative quantity.
+            pub fn keep(n: Int) -> Int
+                requires n >= 0
+                ensures result == n
+            {
+                return shop.keep(n)
+            }
+
+            """;
+        await kit.WriteAsync("agni.toml", "name = \"middle\"\nversion = \"1.0.0\"\nkind = \"library\"\n\n[packages]\nShop = \"1.0.0\"\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("middle.agni", Middle.Replace("INTENT", new string('/', 2), StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+        ProcessResult packed = await kit.AgniAsync(cancellationToken, "build", "middle.agni", "--pack").ConfigureAwait(false);
+        Check.Equal(0, packed.ExitCode, packed.Output + packed.Error);
+        string archive = Path.Combine(kit.Folder, "feed", "middle.1.0.0.nupkg");
+        File.Move(Path.Combine(kit.Folder, "bin", "middle.1.0.0.nupkg"), archive);
+        LibraryPackageRead package = LibraryPackages.Read(archive);
+        Check.True(package.IsValid, string.Join("\n", package.Problems));
+        Check.Equal("[1.0.0]", package.Package!.Dependencies.Single(d => d.Id == "Shop").Version);
+        await kit.WriteAsync("agni.toml", "name = \"buyer\"\n\n[packages]\nmiddle = \"1.0.0\"\n", cancellationToken).ConfigureAwait(false);
+        string throughMiddle = Caller.Replace("Shop", "middle", StringComparison.Ordinal).Replace("shop.keep", "middle.keep", StringComparison.Ordinal);
+        await kit.WriteAsync("through_middle.agni", throughMiddle, cancellationToken).ConfigureAwait(false);
+        ProcessResult agreement = await kit.AgniAsync(cancellationToken, "verify", "through_middle.agni", "--libraries").ConfigureAwait(false);
+        Check.Equal(0, agreement.ExitCode, agreement.Output + agreement.Error);
+        Check.Contains("Proved    through_middle.answer  ensures result == 4", agreement.Output);
+    }
+
+    internal static async Task PrepareAsync(CliKit kit, string version, string source, CancellationToken cancellationToken)
+    {
+        string feed = Path.Combine(kit.Folder, "feed");
+        Directory.CreateDirectory(feed);
+        string config = $"""
+            <configuration>
+              <config><add key="globalPackagesFolder" value="cache" /></config>
+              <packageSources><clear /><add key="local" value="{feed}" /></packageSources>
+            </configuration>
+            """;
+        await kit.WriteAsync("nuget.config", config, cancellationToken).ConfigureAwait(false);
+        var runtime = typeof(Agni.Runtime.SourceLocation).Assembly;
+        string runtimeVersion = runtime.GetName().Version!.ToString(3);
+        ImmutableArray<byte> runtimeBytes = [.. await File.ReadAllBytesAsync(runtime.Location, cancellationToken).ConfigureAwait(false)];
+        byte[] package = LibraryPackages.Write(new LibraryPackageContent("Agni.Runtime", runtimeVersion, "net11.0", [], runtimeBytes, [], []));
+        await File.WriteAllBytesAsync(Path.Combine(feed, LibraryPackages.FileName("Agni.Runtime", runtimeVersion)), package, cancellationToken).ConfigureAwait(false);
+
+        await kit.WriteAsync("agni.toml", $"name = \"shop\"\nversion = \"{version}\"\nkind = \"library\"\n", cancellationToken).ConfigureAwait(false);
+        string path = await kit.WriteAsync("shop.agni", source, cancellationToken).ConfigureAwait(false);
+        ProcessResult built = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
+        Check.Equal(0, built.ExitCode, built.Output + built.Error);
+        string file = LibraryPackages.FileName("shop", version);
+        File.Move(Path.Combine(kit.Folder, "bin", file), Path.Combine(feed, file));
+        File.Delete(path);
+        await kit.WriteAsync("agni.toml", $"name = \"buyer\"\n\n[packages]\nShop = \"{version}\"\n", cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static void ChangeSource(CliKit kit, string version, string? source)
+    {
+        string archive = Path.Combine(kit.Folder, "feed", LibraryPackages.FileName("shop", version));
+        using ZipArchive zip = ZipFile.Open(archive, ZipArchiveMode.Update);
+        zip.GetEntry("agni/source/shop.agni")!.Delete();
+        if (source is not null)
+        {
+            using Stream output = zip.CreateEntry("agni/source/shop.agni").Open();
+            output.Write(Encoding.UTF8.GetBytes(source));
+        }
+    }
+}

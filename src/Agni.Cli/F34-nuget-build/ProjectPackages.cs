@@ -40,6 +40,10 @@ internal sealed class ProjectPackages
 
     public PackageLibrarySet Libraries { get; }
 
+    public IReadOnlyList<RestoredPackage> Reached { get; private set; } = [];
+
+    public IReadOnlyList<UsedLibrary> Contracts { get; private set; } = [];
+
     public static IReadOnlyList<Diagnostic> CheckUses(IReadOnlyList<PackageUse> uses, ProjectFile? project)
     {
         ArgumentNullException.ThrowIfNull(uses);
@@ -197,6 +201,24 @@ internal sealed class ProjectPackages
         if (problems.Count > 0)
         {
             return new PackagePreparation(problems, []);
+        }
+
+        (IReadOnlyList<UsedLibrary> contracts, IReadOnlyList<string> contractProblems) = LibraryImports.Read(
+            reached.Where(p => used.Contains(p.Name, StringComparer.OrdinalIgnoreCase)), ShownPath);
+        if (contractProblems.Count > 0)
+        {
+            return new PackagePreparation(contractProblems, []);
+        }
+
+        Contracts = contracts;
+        Reached = reached;
+        foreach (UsedLibrary contract in contracts)
+        {
+            string name = Path.GetFileNameWithoutExtension(contract.RuntimePath);
+            if (references.ContainsKey(name))
+            {
+                references[name] = (contract.RuntimePath, contract.Module.Package);
+            }
         }
 
         string[] runtimePaths = [.. runtime.Values.Order(StringComparer.Ordinal)];

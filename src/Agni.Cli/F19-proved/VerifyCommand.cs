@@ -129,7 +129,10 @@ internal static class VerifyCommand
             report = BoundedVerifier.Merge(program, report, run);
         }
 
-        bool allProved = AllProved(report);
+        IReadOnlyList<string> libraryProblems = input.Options.ContainsKey(LibraryVerification.Option)
+            ? await LibraryVerification.CheckAsync(ProjectTarget.Project, cancellationToken).ConfigureAwait(false)
+            : [];
+        bool allProved = AllProved(report) && libraryProblems.Count == 0;
         bool wantsAllProved = input.Options.ContainsKey(AllProvedOption);
         if (reportPath is not null
             && await SingleFileCommands.TryWriteReportAsync(reportPath, ToSarifEntries(program, report, diagnostics), json, output, error, cancellationToken).ConfigureAwait(false) is int failedVerifyReport)
@@ -137,10 +140,10 @@ internal static class VerifyCommand
             return failedVerifyReport;
         }
 
-        int code = report.Results.Any(static result => result.Counterexample is not null) || report.Loops.Any(static loop => loop.IsBroken) || (wantsAllProved && !allProved) ? ExitCodes.Failures : ExitCodes.Success;
+        int code = libraryProblems.Count > 0 || report.Results.Any(static result => result.Counterexample is not null) || report.Loops.Any(static loop => loop.IsBroken) || (wantsAllProved && !allProved) ? ExitCodes.Failures : ExitCodes.Success;
         if (json)
         {
-            await SingleFileCommands.WriteJsonAsync(output, "verify", source.Path, "verified", code, diagnostics, [], w =>
+            await SingleFileCommands.WriteJsonAsync(output, "verify", source.Path, "verified", code, diagnostics, libraryProblems, w =>
             {
                 w.WriteBoolean("allProved", allProved);
                 WriteJson(w, program, report, bound);
@@ -154,11 +157,11 @@ internal static class VerifyCommand
             return code;
         }
 
-        await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
+        await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, libraryProblems, cancellationToken).ConfigureAwait(false);
         foreach (CheckedFile file in ProgramCommands.InFileOrder(checkedProgram))
         {
             SourceFile current = file.Tree.File;
-            VerificationReport local = ProgramCommands.ForFile(program, report, current);
+            VerificationReport local = ProgramCommands.ForFile(program, report, current, includeLibraryRequires: true);
             await output.WriteAsync((Text(current.Path, program, local, bound) + ProofOutput.Text(local, holes)).AsMemory(), cancellationToken).ConfigureAwait(false);
         }
         if (wantsAllProved && !allProved)

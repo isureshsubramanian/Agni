@@ -59,6 +59,14 @@ public sealed partial class ProgramWriter
 
     public Version Version { get; }
 
+    internal Dictionary<string, ClrType> ExternalTypes { get; } = new(StringComparer.Ordinal);
+
+    internal ClrType ResolveExternalType(ClrType type) =>
+        ExternalTypes.TryGetValue(type.Key, out ClrType? external) ? external
+        : type.Kind == ClrTypeKind.GenericInstance
+            ? ClrType.GenericInstance(ResolveExternalType(type.Element!), [.. type.Arguments.Select(ResolveExternalType)])
+            : type;
+
     public string RootNamespace { get; init; } = string.Empty;
 
     public MethodWriter? EntryPoint { get; private set; }

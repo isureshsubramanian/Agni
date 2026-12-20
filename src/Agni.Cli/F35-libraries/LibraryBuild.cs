@@ -165,7 +165,10 @@ internal static class LibraryBuild
         LibraryPackageDependency[] dependencies =
         [
             new("Agni.Runtime", RuntimeVersion()),
-            .. project.Project.Packages.Select(static p => new LibraryPackageDependency(p.Name, p.Version)).OrderBy(static d => d.Id, StringComparer.OrdinalIgnoreCase),
+            .. project.Project.Packages.Select(p => new LibraryPackageDependency(p.Name,
+                project.Contracts.Any(c => string.Equals(c.Module.Package, p.Name, StringComparison.OrdinalIgnoreCase))
+                    ? "[" + p.Version + "]" : p.Version))
+                .OrderBy(static d => d.Id, StringComparer.OrdinalIgnoreCase),
         ];
         LibraryPackageFile[] sources = [.. ProgramCommands.InFileOrder(checkedProgram)
             .Select(static file => new LibraryPackageFile(Path.GetFileName(file.Tree.File.Path), file.Tree.File.Text))];

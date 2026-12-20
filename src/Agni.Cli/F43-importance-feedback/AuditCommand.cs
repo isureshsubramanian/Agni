@@ -105,6 +105,12 @@ internal static class AuditCommand
         }
 
         string text = AuditReport.AppendLists(header, lists);
+        if (lists.LibraryChanges.Count > 0)
+        {
+            code = ExitCodes.Failures;
+            status = flags.Count == 0 ? "library-assumptions-changed" : status;
+        }
+
         CoreProgram? program = null;
         StabilityReport? stability = null;
         if (wantsStability)

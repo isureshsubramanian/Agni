@@ -47,6 +47,7 @@ internal sealed partial class MetadataEmitter
     private EntityHandle DataTypeHandle(string key) =>
         _dataTypeRows.TryGetValue(key, out TypeDefinitionHandle handle)
             ? handle
+            : _program.ExternalTypes.TryGetValue(key, out ClrType? external) ? TypeHandle(external)
             : throw new InvalidOperationException("The type " + key + " is not defined by this program.");
 
     private void EmitData(EntityHandle objectType, ref int parameterRow)
@@ -191,7 +192,7 @@ internal sealed partial class MetadataEmitter
 
     private EntityHandle DataField(DataCaseWriter made, ClrType holder, int index)
     {
-        if (holder.Kind != ClrTypeKind.GenericInstance)
+        if (holder.Kind != ClrTypeKind.GenericInstance && !made.IsExternal)
         {
             return _fieldRows[(made, index)];
         }
@@ -212,7 +213,7 @@ internal sealed partial class MetadataEmitter
                 return true;
             case NewDataInstruction made:
                 encoder.OpCode(ILOpCode.Newobj);
-                encoder.Token(made.Case.Type.Kind == ClrTypeKind.GenericInstance
+                encoder.Token(made.Case.Type.Kind == ClrTypeKind.GenericInstance || made.Case.IsExternal
                     ? ConstructorReference(TypeHandle(made.Case.Type), made.Case.Fields)
                     : _constructorRows[made.Case]);
                 return true;

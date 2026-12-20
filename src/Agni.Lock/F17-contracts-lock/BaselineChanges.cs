@@ -38,6 +38,10 @@ public static class BaselineChanges
             lines.AddRange(sheet.Foreign.Select(static f => $"added .NET binding {f.Name}: {f.Header}"));
         }
 
+        IReadOnlyList<LibraryAssumption> priorLibraries = old?.LibraryAssumptions ?? [];
+        lines.AddRange(sheet.LibraryAssumptions.Except(priorLibraries).Select(static item => "added library assumption: " + item.Reading));
+        lines.AddRange(priorLibraries.Except(sheet.LibraryAssumptions).Select(static item => "removed library assumption: " + item.Reading));
+
         int before2 = old?.AssumptionCount ?? 0;
         if (sheet.AssumptionCount != before2)
         {

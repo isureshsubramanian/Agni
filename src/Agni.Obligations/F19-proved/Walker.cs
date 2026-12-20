@@ -26,6 +26,12 @@ public static class ObligationGenerator
                 continue;
             }
 
+            if (function.Library is not null)
+            {
+                functions.Add(new FunctionSummary(function.Name, null, null));
+                continue;
+            }
+
             string? mayNotFinish = Termination.Open(function, facts);
             var walker = new Walker(program, facts, function);
             if (walker.Walk())

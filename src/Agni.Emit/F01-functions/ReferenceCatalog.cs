@@ -165,6 +165,34 @@ public sealed partial class ReferenceCatalog : IDisposable
         return Outcome.Failed<MethodTarget>("The method " + wanted + " was not found in " + entry.File.Identity + "." + known);
     }
 
+    internal bool HasClosedChoice(ClrType owner, IEnumerable<string> cases)
+    {
+        if (!_types.TryGetValue(owner.Key, out TypeEntry? entry))
+        {
+            return false;
+        }
+
+        MetadataReader reader = entry.File.Reader;
+        TypeDefinition choice = reader.GetTypeDefinition(entry.Handle);
+        return (choice.Attributes & TypeAttributes.Abstract) != 0 && choice.GetNestedTypes().Select(reader.GetTypeDefinition)
+            .Where(t => t.BaseType == entry.Handle && (t.Attributes & TypeAttributes.Sealed) != 0)
+            .Select(t => reader.GetString(t.Name)).ToHashSet(StringComparer.Ordinal).SetEquals(cases);
+    }
+
+    internal bool HasImmutableField(ClrType owner, string name, ClrType type)
+    {
+        if (!_types.TryGetValue(owner.Key, out TypeEntry? entry))
+        {
+            return false;
+        }
+
+        MetadataReader reader = entry.File.Reader;
+        return reader.GetTypeDefinition(entry.Handle).GetFields().Select(reader.GetFieldDefinition)
+            .Any(f => reader.StringComparer.Equals(f.Name, name)
+                && (f.Attributes & (FieldAttributes.FieldAccessMask | FieldAttributes.Static | FieldAttributes.InitOnly)) == (FieldAttributes.Public | FieldAttributes.InitOnly)
+                && f.DecodeSignature(new SignatureDecoderProvider(this), genericContext: null).Equals(type));
+    }
+
     public Outcome<MethodTarget> FindConstructor(ClrType owner, IReadOnlyList<ClrType> parameters) => FindMethod(owner, ".ctor", parameters);
 
     public void Dispose()

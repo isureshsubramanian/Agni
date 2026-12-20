@@ -53,11 +53,23 @@ internal sealed partial class CodeGenBody
         return (methods, entries);
     }
 
-    public static void WriteFunctions(CodeGenContext context, IReadOnlyDictionary<string, MethodWriter> entries)
+    public static void WriteFunctions(CodeGenContext context, IReadOnlyDictionary<string, MethodWriter> entries, IReadOnlyDictionary<string, MethodTarget> imports)
     {
         foreach (CoreFunction function in context.Program.Functions)
         {
             MethodWriter body = context.Methods[function.Name];
+            if (imports.TryGetValue(function.Name, out MethodTarget? imported))
+            {
+                for (int i = 0; i < function.Parameters.Count; i++)
+                {
+                    body.LoadArgument(i);
+                }
+
+                body.Call(imported);
+                body.Return();
+                continue;
+            }
+
             var generator = new CodeGenBody(context, function, body);
             if (function.IsSequence)
             {

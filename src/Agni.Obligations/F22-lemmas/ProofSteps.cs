@@ -490,6 +490,11 @@ public static class ProofSteps
 
         private bool Finishes(CoreFunction callee)
         {
+            if (callee.Library is { } imported)
+            {
+                return imported.ProvedEnsures.Count > 0;
+            }
+
             if (Termination.Open(callee, facts) is not null)
             {
                 return false;

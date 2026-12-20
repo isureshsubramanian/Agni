@@ -92,6 +92,8 @@ The SDK uses its executable in `tools/` when present and otherwise finds `agni` 
 
 The tests zip the SDK text files into `Agni.Sdk.1.0.0.nupkg`, clear package sources with `NuGet.Config`, add only the fixture's local feed, and set `AgniCommand` to the freshly built CLI.
 
+With `use package "Shop"`, use `shop.function(...)` and qualify public data names with `shop`. Agni checks callers against the embedded contract and calls the restored DLL at runtime. Packing a library pins Agni packages it imports to their exact dependency versions. See [PROOFS.md](PROOFS.md) for the promise and approval rules.
+
 ## Refinement and twins
 
 Write `refines simple_sum` as the first code line, before any `use` lines. This also imports the simple module. Give each of its public functions a public counterpart with the same signature, including parameter names, types and markers. Keep extra functions private. Use the same data types, qualifying types from the simple module as needed. The simple module must be an ordinary module that has no refinement of its own.

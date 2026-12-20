@@ -16,6 +16,8 @@ public sealed class CheckedProgram
         Files = new ReadOnlyDictionary<string, CheckedFile>(files);
     }
 
+    public IReadOnlyDictionary<string, PackageContractModule> Contracts { get; internal init; } = new Dictionary<string, PackageContractModule>();
+
     public CheckedFile EntryFile { get; }
 
     public IReadOnlyDictionary<string, CheckedFile> Files { get; }
@@ -32,7 +34,8 @@ public static class ProgramLoader
     public static Task<CheckedProgram> LoadAsync(string entryPath, CancellationToken cancellationToken, ReferenceSet? references = null) =>
         LoadAsync(entryPath, entryText: null, cancellationToken, references);
 
-    public static async Task<CheckedProgram> LoadAsync(string entryPath, string? entryText, CancellationToken cancellationToken, ReferenceSet? references = null)
+    public static async Task<CheckedProgram> LoadAsync(string entryPath, string? entryText, CancellationToken cancellationToken, ReferenceSet? references = null,
+        IReadOnlyList<PackageContractModule>? contracts = null, IReadOnlyDictionary<string, string>? sources = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(entryPath);
         string path = Path.GetFullPath(entryPath);
@@ -40,6 +43,21 @@ public static class ProgramLoader
         string entryName = Path.GetFileNameWithoutExtension(path);
         var checkedFiles = new Dictionary<string, CheckedFile>(StringComparer.Ordinal);
         var declarations = new Dictionary<SyntaxNode, CheckedFile>(ReferenceEqualityComparer.Instance);
+        var contractModules = new Dictionary<string, PackageContractModule>(StringComparer.Ordinal);
+        foreach (PackageContractModule contract in contracts ?? [])
+        {
+            string name = "$package$" + contract.Alias;
+            SyntaxTree tree = Parser.Parse(new SourceFile(Path.Combine(folder, name + ".agni"), contract.Source));
+            CheckedFile file = Checker.Run(tree, references, new ModuleScope(new(StringComparer.Ordinal), declarations, null));
+            file.ModuleName = name;
+            checkedFiles.Add(name, file);
+            contractModules.Add(name, contract);
+            foreach (SyntaxNode node in tree.Root.DescendantNodesAndSelf())
+            {
+                declarations.Add(node, file);
+            }
+        }
+
         var active = new Dictionary<string, int>(StringComparer.Ordinal);
         var stack = new List<PendingModule>();
 
@@ -74,8 +92,18 @@ public static class ProgramLoader
 
             if (current.NextUse == current.Uses.Length)
             {
+                foreach (PackageUse packageUse in PackageUses.Collect(current.Tree).DistinctBy(static use => use.Name, StringComparer.OrdinalIgnoreCase))
+                {
+                    PackageContractModule? contract = contracts?.FirstOrDefault(c => string.Equals(c.Package, packageUse.Name, StringComparison.OrdinalIgnoreCase));
+                    if (contract is not null && !current.Imports.TryAdd(contract.Alias, checkedFiles["$package$" + contract.Alias]))
+                    {
+                        current.Report(DiagnosticCodes.LibraryImportInvalid, packageUse.Location.Span,
+                            $"The library alias '{contract.Alias}' conflicts with another import.", "Remove one of these imports", packageUse.Location.Span);
+                    }
+                }
+
                 CheckedFile file = await DeepWork.RunAsync(
-                    () => entryText is not null && current.Name == entryName && current.Uses.All(use => use.ChildNodes().Any())
+                    () => entryText is not null && current.Name == entryName && current.Imports.Count == 0 && current.Uses.All(use => use.ChildNodes().Any())
                         ? references is null ? Checker.Check(current.Tree) : Checker.Check(current.Tree, references)
                         : Checker.Run(current.Tree, references, new ModuleScope(current.Imports, declarations, current.Refines)),
                     cancellationToken).ConfigureAwait(false);
@@ -143,12 +171,17 @@ public static class ProgramLoader
             else
             {
                 string importedPath = Path.Combine(folder, name + ".agni");
-                if (File.Exists(importedPath))
+                if (sources is not null && sources.TryGetValue(name + ".agni", out string? packed))
+                {
+                    current.Dependency = name;
+                    await PushAsync(name, importedPath, cancellationToken, packed).ConfigureAwait(false);
+                }
+                else if (sources is null && File.Exists(importedPath))
                 {
                     current.Dependency = name;
                     await PushAsync(name, importedPath, cancellationToken).ConfigureAwait(false);
                 }
-                else if ((refines || !ProofCode.IsProofFile(current.Tree.File.Path)) && File.Exists(Path.Combine(folder, name + ProofCode.ProofFileEnding)))
+                else if (sources is null && (refines || !ProofCode.IsProofFile(current.Tree.File.Path)) && File.Exists(Path.Combine(folder, name + ProofCode.ProofFileEnding)))
                 {
                     current.Report(refines ? DiagnosticCodes.InvalidRefinementTarget : DiagnosticCodes.DependsOnProofFile, token.Span,
                         $"'{name}' is the proof file {name}.proof.agni; code that runs and carries promises cannot depend on proof-only code.",
@@ -164,7 +197,7 @@ public static class ProgramLoader
 
         CheckedFile entry = checkedFiles[entryName];
         CheckMainDeclarations(checkedFiles.Values.Prepend(entry).Distinct());
-        return new CheckedProgram(entry, checkedFiles, declarations);
+        return new CheckedProgram(entry, checkedFiles, declarations) { Contracts = contractModules };
     }
 
     private static void CheckMainDeclarations(IEnumerable<CheckedFile> files)

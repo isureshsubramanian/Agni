@@ -10,6 +10,8 @@ public enum CoreFunctionKind
     Test,
 }
 
+public sealed record CoreLibraryFunction(string Package, string Version, string Assembly, string Owner, string Member, IReadOnlyList<string> ProvedEnsures);
+
 public sealed record CoreFunction(
     string Name,
     CoreFunctionKind Kind,
@@ -21,6 +23,8 @@ public sealed record CoreFunction(
     TextSpan Span,
     TextSpan NameSpan)
 {
+    public CoreLibraryFunction? Library { get; init; }
+
     public bool IsAsync { get; init; }
 
     public bool IsSequence { get; init; }
@@ -60,6 +64,9 @@ public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> 
 
     public IReadOnlyDictionary<string, IReadOnlySet<string>> InterfaceProviders { get; init; } =
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
+
+    public IReadOnlyDictionary<string, Agni.Semantics.PackageContractType> LibraryTypes { get; init; } =
+        new Dictionary<string, Agni.Semantics.PackageContractType>(StringComparer.Ordinal);
 
     public IReadOnlyList<CoreDataType> DataTypes { get; init; } = [];
 
@@ -132,6 +139,11 @@ public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> 
             return FindFunction(function) is { } lifted
                 ? "the function value made on line " + Locate(lifted.Span).Line.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 : "a function value";
+        }
+
+        if (function.StartsWith("$package$", StringComparison.Ordinal))
+        {
+            return function["$package$".Length..];
         }
 
         if (function.StartsWith("$module$", StringComparison.Ordinal))

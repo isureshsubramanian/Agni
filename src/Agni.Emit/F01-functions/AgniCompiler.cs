@@ -114,13 +114,15 @@ public static class AgniCompiler
     public static bool UsesModules(SyntaxTree tree) =>
         tree.Root.ChildNodes().Any(node => node.Kind == SyntaxKind.UseLine && !node.ChildNodes().Any());
 
-    public static Task<CheckedProgram> LoadProgramAsync(SourceFile entry, TargetProfile profile, string dotnetRoot, CancellationToken cancellationToken) =>
-        LoadProgramAsync(entry, profile, dotnetRoot, PackageLibraries.Current, cancellationToken);
+    public static Task<CheckedProgram> LoadProgramAsync(SourceFile entry, TargetProfile profile, string dotnetRoot, CancellationToken cancellationToken,
+        IReadOnlyList<PackageContractModule>? contracts = null, IReadOnlyDictionary<string, string>? sources = null) =>
+        LoadProgramAsync(entry, profile, dotnetRoot, PackageLibraries.Current, cancellationToken, contracts, sources);
 
     private static async Task<CheckedProgram> LoadProgramAsync(SourceFile entry, TargetProfile profile, string dotnetRoot,
-        PackageLibrarySet libraries, CancellationToken cancellationToken)
+        PackageLibrarySet libraries, CancellationToken cancellationToken, IReadOnlyList<PackageContractModule>? contracts = null,
+        IReadOnlyDictionary<string, string>? sources = null)
     {
-        CheckedProgram program = await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken).ConfigureAwait(false);
+        CheckedProgram program = await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, contracts: contracts, sources: sources).ConfigureAwait(false);
         if (!program.Files.Values.Any(file => ForeignCheck.HasBindings(file.Tree)))
         {
             return program;
@@ -133,7 +135,30 @@ public static class AgniCompiler
         }
 
         using ReferenceSet references = await PackageLibraries.OpenReferencesAsync(folder.Value, libraries, cancellationToken).ConfigureAwait(false);
-        return await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, references).ConfigureAwait(false);
+        return await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, references, contracts, sources).ConfigureAwait(false);
+    }
+
+    public static async Task<IReadOnlyList<string>> CheckLibraryLinksAsync(
+        CheckedProgram program, TargetProfile profile, string dotnetRoot, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        if (program.HasErrors || program.Contracts.Count == 0)
+        {
+            return [];
+        }
+
+        Outcome<ReferenceCatalog> catalog = await ReferenceCatalog
+            .OpenAsync(profile, dotnetRoot, PackageLibraries.CatalogLibraries(DefaultRuntimeLibraryPath), cancellationToken)
+            .ConfigureAwait(false);
+        if (!catalog.Succeeded)
+        {
+            return catalog.Problems;
+        }
+
+        using ReferenceCatalog references = catalog.Value;
+        var writer = new ProgramWriter(references, profile, "library_check", new Version(1, 0, 0, 0));
+        CoreProgram core = await DeepWork.RunAsync(() => CoreLowering.Lower(program), cancellationToken).ConfigureAwait(false);
+        return LibraryLinks.Resolve(core, writer).Problems;
     }
 
     public static Task<CompileResult> CompileAsync(CheckedProgram program, string outputFolder, TargetProfile profile,

@@ -48,7 +48,12 @@ internal sealed record AuditLists(
     IReadOnlyList<AuditedHole> Holes,
     IReadOnlyList<AuditedAcceptedLower> AcceptedLower,
     IReadOnlyList<AuditedReliedOn> ReliedOn,
-    IReadOnlyList<string> AgniTrusts);
+    IReadOnlyList<string> AgniTrusts)
+{
+    public IReadOnlyList<LibraryAssumption> LibraryAssumptions { get; init; } = [];
+
+    public IReadOnlyList<string> LibraryChanges { get; init; } = [];
+}
 
 internal static class AuditReport
 {
@@ -92,7 +97,16 @@ internal static class AuditReport
             ? []
             : await DeepWork.RunAsync(() => CollectReliedOn(program, report, baseline, cancellationToken), cancellationToken).ConfigureAwait(false);
 
-        return (new AuditLists(foreign, holes, acceptedLower, reliedOn, FixedTrustList), []);
+        IReadOnlyList<LibraryAssumption> current = LibraryAssumption.From(LibraryCalls.From(program, program.Source));
+        return (new AuditLists(foreign, holes, acceptedLower, reliedOn, FixedTrustList)
+        {
+            LibraryAssumptions = LibraryAssumption.From(LibraryCalls.From(program)),
+            LibraryChanges = baseline is null ? [] :
+            [
+                .. current.Except(baseline.LibraryAssumptions).Select(static a => "added library assumption: " + a.Reading),
+                .. baseline.LibraryAssumptions.Except(current).Select(static a => "removed library assumption: " + a.Reading),
+            ],
+        }, []);
     }
 
     public static string AppendLists(string header, AuditLists lists)
@@ -159,6 +173,20 @@ internal static class AuditReport
             {
                 text.Append(CultureInfo.InvariantCulture, $"  {item.Caller} calls {item.Callee} (line {item.Line}, column {item.Column}): {item.Promise} ({item.Verdict})\n");
             }
+        }
+
+        if (lists.LibraryAssumptions.Count > 0)
+        {
+            text.Append("Library promises taken on trust:\n");
+            foreach (LibraryAssumption assumption in lists.LibraryAssumptions)
+            {
+                text.Append("  ").Append(assumption.Reading).Append('\n');
+            }
+        }
+
+        foreach (string change in lists.LibraryChanges)
+        {
+            text.Append(change).Append('\n');
         }
 
         text.Append("Trusted by Agni:\n");
@@ -243,6 +271,18 @@ internal static class AuditReport
         }
 
         writer.WriteEndArray();
+        LibraryAssumption.Write(writer, lists.LibraryAssumptions);
+        if (lists.LibraryChanges.Count > 0)
+        {
+            writer.WriteStartArray("libraryAssumptionChanges");
+            foreach (string change in lists.LibraryChanges)
+            {
+                writer.WriteStringValue(change);
+            }
+
+            writer.WriteEndArray();
+        }
+
         writer.WriteStartArray("agniTrusts");
         foreach (string trusted in lists.AgniTrusts)
         {

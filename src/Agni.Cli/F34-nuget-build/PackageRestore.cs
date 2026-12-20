@@ -13,6 +13,7 @@ internal sealed record RestoredPackage(
     string Name,
     string Version,
     string Hash,
+    string Archive,
     IReadOnlyList<string> Dependencies,
     IReadOnlyList<string> References,
     IReadOnlyList<string> Runtime);
@@ -230,7 +231,7 @@ internal static class PackageRestore
             string[] dependencies = entry.Value.TryGetProperty("dependencies", out JsonElement needed)
                 ? [.. needed.EnumerateObject().Select(static d => d.Name)]
                 : [];
-            packages.Add(new RestoredPackage(name, version, hash, dependencies,
+            packages.Add(new RestoredPackage(name, version, hash, nupkg, dependencies,
                 Assets(entry.Value, "compile", packageFolder), Assets(entry.Value, "runtime", packageFolder)));
         }
 
@@ -272,7 +273,7 @@ internal static class PackageRestore
         };
         foreach (string argument in new[]
         {
-            "restore", restoreProject, "-nologo", "-nodeReuse:false",
+            "restore", restoreProject, "-nologo", "-nodeReuse:false", "-p:WarningsAsErrors=NU1605%3BNU1608",
             "-p:ImportDirectoryBuildProps=false", "-p:ImportDirectoryBuildTargets=false", "-p:ImportDirectoryPackagesProps=false",
         })
         {

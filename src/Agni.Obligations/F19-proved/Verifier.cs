@@ -706,6 +706,14 @@ public static partial class Verifier
             bool notVisited = UncheckedCaller(program, summaries, walkedTests, function.Name);
             foreach (CorePromise promise in function.Promises.Concat(function.InheritedPromises))
             {
+                if (function.Library is not null && (promise.Kind == CorePromiseKind.Ensures
+                    || (!notVisited && !results.Any(r => r.Obligation.Helper == promise.Helper)
+                        && !crowded.Any(c => facts.Calls(c, function.Name))
+                        && !crowdedTests.Any(t => TestCalls(program, t, function.Name)))))
+                {
+                    continue;
+                }
+
                 PromiseVerdict verdict = promise.Kind == CorePromiseKind.Ensures
                     ? Ensures(program, function, promise, summary, results)
                     : Requires(program, function.Name, promise, results, crowded.Any(c => facts.Calls(c, function.Name)) || crowdedTests.Any(t => TestCalls(program, t, function.Name)),
@@ -743,6 +751,11 @@ public static partial class Verifier
 
     private static bool Finishes(CoreProgram program, ProgramFacts facts, Dictionary<string, FunctionSummary> walked, CoreFunction callee, List<ObligationResult> results)
     {
+        if (callee.Library is { } imported)
+        {
+            return imported.ProvedEnsures.Count > 0;
+        }
+
         if (Termination.Open(callee, facts) is not null)
         {
             return false;

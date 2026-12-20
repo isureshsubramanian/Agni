@@ -128,5 +128,7 @@ public sealed record ContractSheet(
 
     public int AcceptedLowerCount => Functions.Sum(static f => f.Promises.Count(static p => p.AcceptedLower));
 
-    public int AssumptionCount => Foreign.Count + ProofHoles + AcceptedLowerCount;
+    public IReadOnlyList<LibraryAssumption> LibraryAssumptions { get; init; } = [];
+
+    public int AssumptionCount => Foreign.Count + ProofHoles + AcceptedLowerCount + LibraryAssumptions.Count;
 }

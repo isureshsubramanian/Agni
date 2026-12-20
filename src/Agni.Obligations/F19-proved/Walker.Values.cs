@@ -629,6 +629,11 @@ internal sealed partial class Walker
             checking = null;
             foreach (CorePromise ensures in callee.Promises.Where(static p => p.Kind == CorePromiseKind.Ensures))
             {
+                if (callee.Library is { } imported && !imported.ProvedEnsures.Contains(ensures.Text, StringComparer.Ordinal))
+                {
+                    continue;
+                }
+
                 path.Assume(Inline(ensures.Helper, given, path));
                 if (proving)
                 {

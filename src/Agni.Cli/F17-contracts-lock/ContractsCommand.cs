@@ -370,7 +370,10 @@ internal static class ContractsCommand
                 || program.FindFunction(promise.Function)?.NameSpan.Start != promise.Promise.Span.Start + offset))],
         };
         ContractSheet sheet = SheetBuilder.Build(file.Tree, VerifyCommand.VerdictOf(localContracts), VerifyCommand.BoundsOf(localContracts), file, checkedProgram);
-        return WithRefinement(WithBroken(sheet, localContracts), file, program, local);
+        return WithRefinement(WithBroken(sheet, localContracts), file, program, local) with
+        {
+            LibraryAssumptions = LibraryAssumption.From(LibraryCalls.From(program, source)),
+        };
     }
 
     private static ContractSheet WithRefinement(ContractSheet sheet, CheckedFile file, CoreProgram program, VerificationReport report)
