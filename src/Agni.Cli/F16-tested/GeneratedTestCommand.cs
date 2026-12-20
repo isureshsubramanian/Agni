@@ -226,6 +226,7 @@ internal static class GeneratedTestCommand
             var environment = new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 [CodeGenTests.SelectorVariable] = CodeGenTests.SelectorFor(index),
+                [Agni.Runtime.StopReport.Variable] = string.Empty,
             };
             int code = await ProgramRunner
                 .RunAsync(DotnetHost.Executable(DotnetHost.Root()), build.Files.ProgramPath, [], environment, printed, stopped, cancellationToken)

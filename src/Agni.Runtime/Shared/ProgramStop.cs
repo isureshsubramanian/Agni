@@ -62,6 +62,12 @@ public static class ProgramStop
         string message = Format(kind, location, details);
         Console.Error.Write(message);
         Console.Error.Flush();
+        if (StopReport.TryAppend(message) is string reportProblem)
+        {
+            Console.Error.Write(reportProblem);
+            Console.Error.Flush();
+        }
+
         Environment.Exit(ExitCode);
     }
 

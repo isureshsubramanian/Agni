@@ -370,6 +370,7 @@ internal static class TestCommand
             var environment = new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 [CodeGenTests.SelectorVariable] = CodeGenTests.SelectorFor(index),
+                [Agni.Runtime.StopReport.Variable] = string.Empty,
             };
             var watch = Stopwatch.StartNew();
             int code;
