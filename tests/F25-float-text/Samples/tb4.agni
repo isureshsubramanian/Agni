@@ -1,0 +1,5 @@
+fn cmp(a: Text, b: Text) -> Int
+    ensures result <= 0
+{
+    return compare_text(a, b)
+}

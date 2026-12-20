@@ -229,11 +229,27 @@ internal sealed partial class Refuter
         var exact = new HashSet<string>(origin.Operations.Where(FloatRuleFacts.IsExact).Select(static t => t.Text), StringComparer.Ordinal);
         var found = new List<(string, string, Formula)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        int written = 0;
+        int named = 0;
+        bool Room(bool constant) => constant ? written < MostNearCandidates : named < MostNearCandidates;
+        void Count(bool constant)
+        {
+            if (constant)
+            {
+                written++;
+            }
+            else
+            {
+                named++;
+            }
+        }
+
         void Near(Term r, Term c, int k, int side)
         {
             string arguments = FloatRuleFacts.NearArguments(r, c, k, side);
-            if (found.Count < MostNearCandidates && seen.Add("fnear|" + arguments))
+            if (Room(c.IsNumber) && seen.Add("fnear|" + arguments))
             {
+                Count(c.IsNumber);
                 found.Add(("fnear", arguments, FloatRuleFacts.Near(r, c, k, side)));
             }
         }
@@ -241,8 +257,9 @@ internal sealed partial class Refuter
         void Mono(Term r, Term r2)
         {
             string arguments = r.Text + " " + r2.Text;
-            if (found.Count < MostNearCandidates && seen.Add("fmono|" + arguments))
+            if (Room(constant: false) && seen.Add("fmono|" + arguments))
             {
+                Count(constant: false);
                 found.Add(("fmono", arguments, FloatRuleFacts.Monotone(r, r2)));
             }
         }

@@ -18,6 +18,7 @@ public enum ObligationKind
     InnerCheck,
     ShiftCount,
     RoundFits,
+    TextInRange,
 }
 
 public sealed record Obligation(
@@ -107,6 +108,10 @@ public static class Limits
 
     public const string FloatRoundFits = "that the decimal always fits in an Int after '.round()' is not proved, so '.round()' keeps its run-time check";
 
+    public const string TextOfNumber = DecimalsAndText + ": here a number is written as text (such as \"{x}\"), and the prover does not follow how a number is written";
+
+    public const string TextInRange = "that the text index or slice is always inside the text is not proved, so it keeps its run-time check";
+
     private static readonly (string Code, string Text)[] Codes =
     [
         ("float-rounding-error", FloatRounding),
@@ -141,6 +146,11 @@ public static class Limits
 
     public static IReadOnlyList<(string Code, string Text)> SolverCoded => SolverCodes;
 
+    private static readonly (string Code, string Text)[] TextCodes =
+    [
+        ("text-of-number", TextOfNumber),
+    ];
+
     public static IReadOnlyList<(string Code, string Text)> Coded => Codes;
 
     public static string? CodeIn(string? reason)
@@ -150,7 +160,7 @@ public static class Limits
             return null;
         }
 
-        foreach ((string code, string text) in SolverCodes.Concat(Codes))
+        foreach ((string code, string text) in SolverCodes.Concat(Codes).Concat(TextCodes))
         {
             if (reason.Contains(text, StringComparison.Ordinal))
             {
@@ -243,5 +253,5 @@ public static class Limits
 
     public static bool IsValueLimit(string limit) => limit is NonLinear or TwoProducts or Bits or BitMask or ShiftAmount or DecimalsAndText or FunctionValue or Collections or Division
         or Foreign or TooLarge or SetChanged or ListLookup or Captured
-        or FloatRounding or FloatRemainder or FloatNegation or FloatRoundValue;
+        or FloatRounding or FloatRemainder or FloatNegation or FloatRoundValue or TextOfNumber;
 }

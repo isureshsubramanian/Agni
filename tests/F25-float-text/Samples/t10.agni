@@ -1,0 +1,6 @@
+fn initial(name: Text) -> Text
+    requires name.length > 0
+    ensures result.length == 1 and name.starts_with(result)
+{
+    return name[0]
+}

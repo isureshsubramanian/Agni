@@ -17,11 +17,11 @@
     "src/Agni.Lock/Agni.Lock.csproj": ["F17-contracts-lock", "F43-importance-feedback"],
     "src/Agni.Obligations/Agni.Obligations.csproj": ["F23-bounded", "F19-proved", "F20-counterexamples", "F21-loops", "F22-lemmas", "F42-named-properties", "F24-bits-nonlinear", "F25-float-text", "F26-solvers"],
     "src/Agni.Prover/Agni.Prover.csproj": ["F23-bounded", "F19-proved", "F20-counterexamples", "F21-loops", "F22-lemmas", "F42-named-properties", "F24-bits-nonlinear", "F25-float-text", "F26-solvers"],
-    "src/Agni.Cli/Shared": ["F02-tooling", "F38-structured-edit"],
+    "src/Agni.Cli/Shared": ["F02-tooling", "F38-structured-edit", "F25-float-text"],
     "src/Agni.Kernel.Second/Agni.Kernel.Second.csproj": ["F18-kernel"],
     "src/Agni.Algebra/Agni.Algebra.csproj": ["F24-bits-nonlinear", "F25-float-text", "F26-solvers"],
     "src/Agni.Emit/Agni.Emit.csproj": ["F08-targets", "F01-functions"],
-    "src/Agni.Emit/Shared": ["F08-targets", "F01-functions"],
+    "src/Agni.Emit/Shared": ["F08-targets", "F01-functions", "F25-float-text"],
     "src/Agni.Metadata/Agni.Metadata.csproj": ["F07-foreign"],
     "src/Agni.Metadata/Shared": ["F07-foreign"],
     "src/Agni.Runtime/Agni.Runtime.csproj": ["F06-runtime-checks", "F31-parallel"],
@@ -31,7 +31,7 @@
     "src/Agni.Runtime/Shared": ["F06-runtime-checks", "F14-promises", "F15-range-types", "F21-loops", "F25-float-text", "F30-keepers", "F31-parallel"],
     "src/Agni.Syntax/Agni.Syntax.csproj": ["F01-functions"],
     "src/Agni.Syntax/F27-interfaces": ["F27-interfaces"],
-    "src/Agni.Syntax/Shared": ["F01-functions", "F02-tooling", "F14-promises", "F15-range-types", "F21-loops", "F22-lemmas", "F27-interfaces", "F38-structured-edit"],
+    "src/Agni.Syntax/Shared": ["F01-functions", "F02-tooling", "F14-promises", "F15-range-types", "F21-loops", "F22-lemmas", "F27-interfaces", "F38-structured-edit", "F25-float-text"],
     "src/Agni.Semantics/F28-sequences": ["F28-sequences"],
     "src/Agni.Semantics/F27-interfaces": ["F27-interfaces"],
     "src/Agni.Semantics/Agni.Semantics.csproj": ["F01-functions"],
@@ -45,6 +45,9 @@
     "tests/Program.cs": ["*"],
     "tests/F28-sequences": ["F28-sequences"],
     "skills": ["F05-agentkit"],
+    "skills/agni/LANGUAGE.md": ["F05-agentkit", "F25-float-text"],
+    "skills/agni/PROOFS.md": ["F05-agentkit", "F25-float-text"],
+    "skills/agni/ERRORS.md": ["F05-agentkit", "F25-float-text"],
     "tests/_fixtures": ["P0-foundation"]
   }
 }

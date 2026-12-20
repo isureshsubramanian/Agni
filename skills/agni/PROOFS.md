@@ -165,7 +165,7 @@ fn fast_double(n: Int) -> Int
   makes the check provable.
 - `calc { a == b <= c }` proves each step on its own, then gives the fact from the first to the
   last term (`a <= c`). Use `==` with `<` and `<=`, or `==` with `>` and `>=`, not both
-  (`AGNI3183`); a term may start a new line. Terms are whole numbers.
+  (`AGNI3183`); a term may start a new line. Whole-number terms use exact integer arithmetic. Float terms use binary64, with rounding at each operation.
 - `??` on a line of its own is a proof hole: `agni check` warns (`AGNI3184`) and `agni verify`
   prints the goal still to prove there and what is known. Write `??`, not `?` (`AGNI3185`).
 - `agni verify` lists each proof step after the arithmetic checks: `lemma call same_double(n)`,
@@ -228,14 +228,16 @@ fn insertion_sort(values: List<Int>) -> List<Int>
 
 - `is_sorted` takes a list of Int, Byte or Float (or a range type of these), ordered as `<=`
   orders them, or a list of Text, ordered as `compare_text` orders them; a list of Bool, records,
-  choices or `T?` has no order (`AGNI2005`). Proofs about Text items stay "not sure".
-  `same_items` takes two lists of the same item type with `==` (records field by field); a
-  `List<T>` inside a generic function is refused (`AGNI1108`). A slice such as `xs[0..i]` works.
+  choices or `T?` has no order (`AGNI2005`). Float comparisons with NaN are false. A
+  one-item list is sorted even when the item is NaN, because it has no adjacent pair to check.
+  `same_items` takes two lists of the same item type. It requires equal lengths and counts
+  items by `==`, skipping items that compare unequal to themselves, such as NaN. A slice such
+  as `xs[0..i]` works. A `List<T>` inside a generic function is refused (`AGNI1108`).
   No function of your own may be named `is_sorted` or `same_items` (`AGNI2003`).
-- The prover follows the items of `List<Int>`, `List<Byte>` and lists of their range types: the
-  same sort over `List<Byte>` is Proved. For other item types it knows only that a list has the
-  same items as itself, that a list of at most one item is in order, and that `same_items` gives
-  equal lengths; anything more is `not sure` ("items of a list or set that are not whole numbers").
+- The prover follows Int, Byte, Float, and Text item comparisons for `is_sorted`. It can use
+  item counts for Int, Byte, and Text in `same_items`. For Float lists it can use identities
+  such as `same_items(xs, xs)` and infer equal lengths from `same_items(xs, ys)`. Proofs that
+  need Float item counts stay `not sure`.
 - The prover knows: a list given back unchanged, swapped with `mut xs.set`, copied item by item
   with `mut made.push(...)`, or written out as `[a, b]` keeps track of its items; `same_items`
   gives equal lengths; `is_sorted` gives `xs[i] <= xs[j]` for any `i <= j`. Pushing an item no
@@ -554,21 +556,20 @@ arithmetic check is still checked every time the program runs.
   checked when the program runs. A function with a `requires` cannot be used as a value yet
   (`apply(double, 5)` is refused with `AGNI1108`). So give a helper that promises call no
   `requires`, and put the condition in an `ensures` instead (see "Design for provability" in `SKILL.md`).
-- **Maps** are not followed: a promise about a map, or about items of a list that are not whole
-  numbers, is `not sure` ("which the prover does not follow yet"). Write the promise on a whole
-  number you compute from it.
+- **Maps** are not followed by the prover. Write the promise on a whole number you compute
+  from the map.
 - **Maps, lists and loops, the exact words:** "it depends on maps, which the prover does not follow
   yet" (a map); "it depends on fields of records inside a list or set, which the prover does not
   follow yet" (such as `items[i].quantity` for a `List<Item>`: the prover knows nothing about what
   such an item holds, not even its range-typed fields, so an invariant or `+` that uses them stays
   `not sure`); "it depends on items of a list or set that are not whole numbers, which the prover
-  does not follow yet" (such as a `List<Text>`); "it depends on a value changed inside a loop that
+  does not follow yet" (such as `same_items` on distinct Float lists); "it depends on a value changed inside a loop that
   has no invariant line; say what stays true with 'invariant'".
-- **"Agni could not try that case by running f, because it cannot yet build a value of type Text for
+- **"Agni could not try that case by running f, because it cannot yet build a value of type Map for
   word from what the prover found"**: the prover found a case it could not rule out, and Agni tries
   to turn such a case into real inputs and run the function to see if it really fails. Whole
-  numbers, `Bool`, `Byte`, records, choices, lists and sets are built from the case; for a
-  parameter of another type (a map, `Text`) it cannot build those inputs yet, so it cannot tell
+  numbers, `Float`, `Text`, `Bool`, `Byte`, records, choices, lists and sets are built from the case; for a
+  parameter of an unsupported type (such as a map) it cannot build those inputs yet, so it cannot tell
   whether the case is a real mistake, and the line stays `not sure`. The parameter it names is only
   the input it could not build, not necessarily where the problem is: look at the line the check is
   about. Check that line by hand, write a test with values near the limits, or add a `requires`
@@ -578,7 +579,7 @@ arithmetic check is still checked every time the program runs.
   items in, and fills every other item with a value that meets the item type's range rules (and
   each field of a record item meets its own). The first fill is the simple one (`0`, `""`, `false`,
   or a record built from such values). If running it breaks the promise the line is `Broken` and
-  shows the list (`xs = [5, 0, 7]`). Items of a list of records, `Text`, or other lists are not
+  shows the list (`xs = [5, 0, 7]`). Items of a list of records or other lists are not
   followed by the prover, so those items are filled by Agni, not taken from the case. When the
   simple fill does not break the promise, Agni tries up to 8 different fills of the items the case
   does not constrain (the simple one counts as the first): `1`, `-1`, the lowest and the highest
@@ -596,15 +597,46 @@ arithmetic check is still checked every time the program runs.
   5,001 items, and Agni builds at most 1,000 items for a case"). A case whose item breaks a range
   rule is never reported (it says "breaks the rule of Percent ... in an item of xs"). Maps are not
   built.
-- **`Float` and `Text`**: a promise or arithmetic check that depends on a `Float` or a `Text` is
-  `not sure` ("it depends on decimals or text outside the prover's arithmetic model"). Promises may
-  read `xs.length`, `m.length`, `s.length`, `xs[i]`, `xs[a..b]`, `.contains(...)`, `.get(...)` and a
-  record's fields (`account.balance`). Promises may use `t.length`, `t[a..b]`, `t[i]`,
-  `t.contains(part)`, `t.starts_with(prefix)`, and `t.ends_with(suffix)`. These operations run
-  when the program checks the promise. Proofs that depend on text operations can be `not sure`.
-  A text index or slice in a promise must be safe for the promise to be Proved. If verification
-  reproduces an out-of-range stop during an ensures or invariant's own evaluation, it reports
-  Broken with the inputs that reached the stop.
+## Decimal and text proofs
+
+Float proofs use the same binary64 operations as the program, including in lemmas and
+`calc`. Agni can prove signs, comparisons, ranges, and facts about NaN, infinities,
+and signed zero. Use `x == x` to exclude NaN or `x.is_finite()` to exclude NaN and
+both infinities. Give explicit bounds when intermediate results must stay finite.
+Even finite inputs can overflow. Both zeros compare equal, but their reciprocals
+have opposite signs. Exact rounding-error bounds and algebraic rearrangements
+such as `(a + b) - b == a` may stay `not sure`. A proof that `.round()` fits in an
+Int can remove the compiled fit check.
+
+The JSON verifier exposes these reason codes when the corresponding decimal limit
+prevents a proof.
+
+| Reason code | What the proof depends on |
+|---|---|
+| `float-rounding-error` | How much decimal arithmetic or `.to_float()` rounded the result |
+| `float-remainder` | A decimal `%` result |
+| `float-negation` | The value of a negated decimal |
+| `float-round-value` | The Int returned by `.round()` |
+| `float-round-fits` | Whether `.round()` always fits in an Int |
+
+Text proofs can use code-point lengths, slices, positions, joins, equality, and
+`compare_text`. Agni can prove prefix and suffix facts and show containment when
+the substring is one of the joined pieces. It assumes a Text holds at most
+2,147,483,647 code points. Guard an index or slice before evaluating it in a
+promise. If replay reaches an invalid index in the promise itself, verification
+reports Broken with the inputs. The prover leaves numeric interpolation such as
+`"{n}".length` unproved and currently reports a general decimal or text reason
+without a dedicated JSON code. Evaluating a very long literal can exceed the
+checker's text limit.
+
+When searching for Broken examples, Agni tries nearby decimal inputs first, starting
+with 0.0 and -0.0, and tries infinities and NaN after the finite candidates. It uses
+powers of two, values near Int bounds, and relevant written constants among its
+finite candidates. For Text it starts with the empty string and tries short
+strings and relevant literals. A function promise is Broken when replay observes
+the failure. For example, adding 1.0 to 9007199254740992.0 leaves it unchanged.
+For a fit check, `x = 9.223372036854776e18` can reproduce a `.round()` overflow.
+A failed lemma stays `not sure`.
 
 ## Type facts on the contract sheet
 

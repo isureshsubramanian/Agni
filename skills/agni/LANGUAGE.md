@@ -365,9 +365,9 @@ fn main() {
 | `t.length` | counts Unicode code points in a Text. An emoji or `"é"` counts as 1. An `e` followed by a separate accent counts as 2. Counting takes longer for long text |
 | `t[a..b]`, `t[i]` | gives the Text from `a` up to but excluding `b`, or one character at `i`. Positions count code points from zero. The program stops outside `0 <= a <= b <= t.length` or `0 <= i < t.length` |
 | `t.contains(part)`, `t.starts_with(prefix)`, `t.ends_with(suffix)` | gives a Bool using exact matching, with no case or accent rules. Every Text contains, starts with, and ends with `""` |
-| `compare_text(a, b)` | -1 when `a` comes first, 0 when equal, 1 when `b` comes first; by character code on every machine, so `"Zebra"` comes before `"apple"` |
+| `compare_text(a, b)` | -1 when `a` comes first, 0 when equal, 1 when `b` comes first; by Unicode code point on every machine, so `"Zebra"` comes before `"apple"` |
 | `is_sorted(xs)` | true when a list of Int, Byte, Float or Text is in order, smallest first (see "Named properties" in `PROOFS.md`) |
-| `same_items(a, b)` | true when two lists hold the same items (by `==`) the same number of times |
+| `same_items(a, b)` | compares list lengths and item counts using `==` (see "Named properties" in `PROOFS.md`) |
 
 `.round()` rounds to the nearest Int, with halves away from zero. The program stops if the rounded value falls outside the Int range or the input is NaN or infinite. When Agni proves the result fits, the compiled program leaves out that check, as it does for proved whole-number overflow checks; the interpreter checks every round.
 
@@ -378,7 +378,8 @@ Lists, maps and sets have their own: `xs.length`, `xs[i]`, `xs[a..b]`, `mut xs.p
 `to_upper` are unavailable (`AGNI1108`). Files and more are reached only through `foreign`.
 
 Text received from .NET replaces each unpaired UTF-16 surrogate with U+FFFD. Valid surrogate
-pairs stay intact. Agni source escapes in the range `\u{D800}` through `\u{DFFF}` are errors.
+pairs stay intact. Every Text therefore holds only Unicode scalar values. Agni rejects source escapes in the
+range `\u{D800}` through `\u{DFFF}` with `AGNI1005`.
 Join Text values by inserting them in `"{a}{b}"`. The joined length equals
 `a.length + b.length`.
 

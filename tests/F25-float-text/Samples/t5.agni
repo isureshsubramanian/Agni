@@ -1,0 +1,5 @@
+fn with_suffix(t: Text) -> Text
+    ensures result.ends_with(".txt") and result.length == t.length + 4
+{
+    return "{t}.txt"
+}

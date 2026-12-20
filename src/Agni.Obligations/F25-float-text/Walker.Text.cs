@@ -152,6 +152,11 @@ internal sealed partial class Walker
 
     private TextSym TextValue(CorePrimitive primitive, List<Sym> values, PathState path)
     {
+        if (primitive.Operation == CoreOperation.TextOf && values is [IntSym or FloatSym])
+        {
+            path.Note(Limits.TextOfNumber);
+        }
+
         path.Note(Limits.DecimalsAndText);
         switch (primitive.Operation)
         {

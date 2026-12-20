@@ -1,0 +1,6 @@
+fn first_part(t: Text, n: Int) -> Text
+    requires n >= 0 and n <= t.length
+    ensures result.length == n and t.starts_with(result)
+{
+    return t[0..n]
+}

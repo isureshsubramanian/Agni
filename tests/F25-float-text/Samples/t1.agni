@@ -1,0 +1,5 @@
+fn join(a: Text, b: Text) -> Text
+    ensures result.length == a.length + b.length
+{
+    return "{a}{b}"
+}

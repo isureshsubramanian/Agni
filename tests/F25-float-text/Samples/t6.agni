@@ -1,0 +1,5 @@
+fn bracket(t: Text) -> Text
+    ensures result.contains(t)
+{
+    return "[{t}]"
+}

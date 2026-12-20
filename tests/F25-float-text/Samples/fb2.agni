@@ -1,0 +1,5 @@
+fn sq(x: Float) -> Float
+    ensures result >= 0.0
+{
+    return x * x
+}

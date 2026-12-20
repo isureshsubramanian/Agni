@@ -1,0 +1,6 @@
+fn dbl(x: Float) -> Float
+    requires x >= 1.0
+    ensures result > x
+{
+    return x * 2.0
+}

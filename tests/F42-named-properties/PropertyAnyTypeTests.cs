@@ -13,7 +13,7 @@ namespace Agni.Tests.NamedProperties;
 internal static class PropertyAnyTypeTests
 {
     private const string ExpectedAnswers =
-        "true false false\ntrue false\ntrue false\ntrue false\ntrue true false\ntrue false true true\ntrue false true false true\n";
+        "true false false\ntrue false\ntrue false\ntrue false\ntrue true false\ntrue false true true\nfalse false false true true true\ntrue false true\n";
 
     private const string Line = "record Line {\n    name: Text\n    qty: Int\n}\n\n";
 

@@ -2,7 +2,6 @@ using Agni.Diagnostics;
 using Agni.Obligations;
 using Agni.Semantics;
 using Agni.SpecQuality;
-using Agni.Syntax;
 using Agni.Tests.Functions;
 using Agni.Tests.Tooling;
 using Agni.TestRunner;
@@ -19,7 +18,8 @@ internal static class PropertyUseTests
 
     private static string ReadingOf(string header, string promise)
     {
-        ContractSheet sheet = SheetBuilder.Build(Parser.Parse(new SourceFile("f42.agni", header + "\n    " + promise + "\n{\n    return values\n}\n")));
+        CheckedFile file = CheckText(header + "\n    " + promise + "\n{\n    return values\n}\n");
+        ContractSheet sheet = SheetBuilder.Build(file.Tree, checkedFile: file);
         return sheet.Functions[0].Promises[0].Reading;
     }
 
@@ -180,6 +180,14 @@ internal static class PropertyUseTests
     private static async Task Each_property_has_its_own_plain_reading(CancellationToken cancellationToken)
     {
         await Task.Yield();
+        Check.Equal(
+            "values contains no NaN and each item is less than or equal to the next",
+            ReadingOf("fn f(values: List<Float>) -> List<Float>", "requires is_sorted(values)"),
+            "Float is_sorted");
+        Check.Equal(
+            "the result contains no NaN and each item is less than or equal to the next and has exactly the same items as values",
+            ReadingOf("fn sort(values: List<Float>) -> List<Float>", "ensures is_sorted(result) and same_items(result, values)"),
+            "Float sort");
         Check.Equal("values is in order", ReadingOf("fn f(values: List<Int>) -> List<Int>", "requires is_sorted(values)"), "is_sorted");
         Check.Equal(
             "the result has exactly the same items as values",

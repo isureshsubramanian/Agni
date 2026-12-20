@@ -1,0 +1,5 @@
+fn join_bad(a: Text, b: Text) -> Text
+    ensures result.length > a.length
+{
+    return "{a}{b}"
+}

@@ -1,0 +1,6 @@
+fn first_word(ws: List<Text>) -> Text
+    requires ws.length > 0 and is_sorted(ws)
+    ensures forall w in ws: compare_text(result, w) <= 0
+{
+    return ws[0]
+}

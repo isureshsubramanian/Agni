@@ -1,0 +1,9 @@
+fn abs_value(x: Float) -> Float
+    requires x == x
+    ensures result >= 0.0
+{
+    if x < 0.0 {
+        return -x
+    }
+    return x
+}

@@ -1,0 +1,5 @@
+fn back(a: Float, b: Float) -> Bool
+    ensures result
+{
+    return (a + b) - b == a
+}

@@ -1,0 +1,5 @@
+fn digits(n: Int) -> Bool
+    ensures "{n}".length <= 20
+{
+    return true
+}

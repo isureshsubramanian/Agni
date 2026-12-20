@@ -21,12 +21,19 @@ internal static class TextLibraryRunTests
         + "    let combining = \"e\\u{301}\"\n"
         + "    let emoji = \"a\\u{1F600}b\"\n"
         + "    let empty = \"\"\n"
+        + "    let nan = 0.0 / 0.0\n"
         + "    let name = \"\\u{1F600}x\"\n";
 
     private static readonly (string Label, string Expression, string Expected)[] Runs =
     [
         ("finite values in requires, ensures, type rule and invariant", "{finite_loop(real(-0.0))}", "true"),
         ("NaN in an ordinary expression", "{(0.0 / 0.0).is_nan()} {(0.0 / 0.0).is_finite()}", "true false"),
+        ("record equality compares decimal fields", "{Boxed(x: nan) == Boxed(x: nan)} {Boxed(x: -0.0) == Boxed(x: 0.0)}", "false true"),
+        ("a one-item NaN list is not sorted (D-479)", "{is_sorted([nan])}", "false"),
+        ("a list with an adjacent NaN is unsorted", "{is_sorted([0.0, nan])} {is_sorted([nan, 0.0])}", "false false"),
+        ("text lists sort by code point", "{is_sorted([\"\\u{FFFF}\", \"\\u{1F600}\"])} {is_sorted([\"b\", \"a\"])}", "true false"),
+        ("same decimal items include both signed zeros as equal", "{same_items([2.0, -0.0], [0.0, 2.0])}", "true"),
+        ("same text items count duplicates", "{same_items([\"a\", \"b\", \"a\"], [\"a\", \"a\", \"b\"])} {same_items([\"a\", \"b\"], [\"b\", \"b\"])}", "true false"),
         ("round midpoints away from zero", "{(2.5).round()} {(-2.5).round()}", "3 -3"),
         ("round the smallest Int", "{(-9223372036854775808.0).round()}", "-9223372036854775808"),
         ("length of plain text", "{plain.length}", "5"),
@@ -67,7 +74,7 @@ internal static class TextLibraryRunTests
     [Test]
     private static async Task Text_and_Float_methods_match_in_the_interpreter_and_compiled_code(CancellationToken cancellationToken)
     {
-        string source = FloatProgram + "fn main() {\n" + Values + string.Concat(Runs.Select(r => "    print(\"" + r.Expression + "\")\n")) + "}\n";
+        string source = "record Boxed { x: Float }\n\n" + FloatProgram + "fn main() {\n" + Values + string.Concat(Runs.Select(r => "    print(\"" + r.Expression + "\")\n")) + "}\n";
         string expected = string.Concat(Runs.Select(r => r.Expected + "\n"));
         CoreKit.Run interpreted = await CoreKit.RunAsync(source, cancellationToken, path: "f25textruns.agni").ConfigureAwait(false);
         CoreKit.Finished(interpreted);

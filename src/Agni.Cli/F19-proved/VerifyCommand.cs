@@ -523,12 +523,20 @@ internal static class VerifyCommand
     private static string AssertText(CoreProgram program, AssertVerdict assert) =>
         "assert " + assert.Check.Description + " at " + Verifier.Where(program, assert.Check.Span);
 
+    private static string OperationShown(CoreOperation operation) => operation switch
+    {
+        CoreOperation.TextPart => "[..]",
+        CoreOperation.TextAt => "[]",
+        _ => CoreOperations.Symbol(operation),
+    };
+
     private static string OverflowText(CoreProgram program, OverflowVerdict overflow) =>
-        "'" + CoreOperations.Symbol(overflow.Operation.Operation) + "' at " + Verifier.Where(program, overflow.Operation.Span) + overflow.Operation.Operation switch
+        "'" + OperationShown(overflow.Operation.Operation) + "' at " + Verifier.Where(program, overflow.Operation.Span) + overflow.Operation.Operation switch
         {
             CoreOperation.DivideInt => " cannot overflow or divide by zero",
             CoreOperation.RemainderInt => " cannot divide by zero",
             CoreOperation.ShiftLeft or CoreOperation.ShiftRight => " has a count from 0 to 63",
+            CoreOperation.TextPart or CoreOperation.TextAt => " stays inside the text",
             _ => " cannot overflow",
         };
 
@@ -591,7 +599,7 @@ internal static class VerifyCommand
             writer.WriteStartObject();
             writer.WriteString("function", program.ShownName(overflow.Function));
             writer.WriteString("id", StableId(program, overflow.Function));
-            writer.WriteString("operation", CoreOperations.Symbol(overflow.Operation.Operation));
+            writer.WriteString("operation", OperationShown(overflow.Operation.Operation));
             WritePlace(writer, program, overflow.Operation.Span);
             writer.WriteString("verdict", Word(overflow.Proved, overflow.Counterexample, overflow.IsBounded ? overflow.Bound : null));
             WriteBound(writer, overflow.IsBounded ? overflow.Bound : null);
@@ -701,7 +709,7 @@ internal static class VerifyCommand
             string code = overflow.IsBroken ? "AGNI3124" : "AGNI3125";
             string title = overflow.IsBroken ? "Arithmetic check broken" : "Arithmetic check not proved";
             Severity severity = overflow.IsBroken ? Severity.Error : overflow.IsBounded ? Severity.Note : Severity.Warning;
-            string message = $"{program.ShownName(overflow.Function)}: '{CoreOperations.Symbol(overflow.Operation.Operation)}' ({overflow.Reason})";
+            string message = $"{program.ShownName(overflow.Function)}: '{OperationShown(overflow.Operation.Operation)}' ({overflow.Reason})";
             entries.Add(new SarifEntry(code, severity, message, filePath, pos.Line, pos.Column, title));
         }
 

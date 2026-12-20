@@ -75,6 +75,9 @@ internal static class PropertyTextTests
             + "fn equal_items(ws: List<Text>) -> Bool\n    requires ws.length > 1 and compare_text(ws[0], ws[1]) == 0\n    ensures ws[0] == ws[1]\n{\n    return true\n}\n\n"
             + "fn floats(a: Float, b: Float) -> Bool\n    requires a <= b\n    ensures is_sorted([a, b])\n{\n    return true\n}\n\n"
             + "fn one_float(x: Float) -> Bool\n    ensures is_sorted([x])\n{\n    return true\n}\n\n"
+            + "fn non_nan(x: Float) -> Bool\n    requires not x.is_nan()\n    ensures is_sorted([x])\n{\n    return true\n}\n\n"
+            + "fn nan_slice(x: Float) -> Bool\n    requires x.is_nan()\n    ensures not is_sorted([1.0, x][1..2])\n{\n    return true\n}\n\n"
+            + "fn sorted_first(xs: List<Float>) -> Float\n    requires is_sorted(xs) and xs.length > 0\n    ensures not result.is_nan()\n{\n    return xs[0]\n}\n\n"
             + "fn maybe_nan(x: Float) -> Bool\n    ensures is_sorted([x, 1.0])\n{\n    return true\n}\n\n"
             + "fn same_floats(a: List<Float>, b: List<Float>) -> Bool\n    requires same_items(a, b)\n    ensures same_items(b, a)\n{\n    return true\n}\n",
             cancellationToken);
@@ -88,7 +91,10 @@ internal static class PropertyTextTests
             ("same_back", "ensures same_items(b, a)", true),
             ("equal_items", "ensures ws[0] == ws[1]", true),
             ("floats", "ensures is_sorted([a, b])", true),
-            ("one_float", "ensures is_sorted([x])", true),
+            ("one_float", "ensures is_sorted([x])", false),
+            ("non_nan", "ensures is_sorted([x])", true),
+            ("nan_slice", "ensures not is_sorted([1.0, x][1..2])", true),
+            ("sorted_first", "ensures not result.is_nan()", true),
             ("maybe_nan", "ensures is_sorted([x, 1.0])", false),
             ("same_floats", "ensures same_items(b, a)", false),
         ])

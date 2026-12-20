@@ -147,6 +147,20 @@ on one line in the standard layout, without comments, so write a clear one: `ass
 A program's output and error output are UTF-8 (no byte-order mark) with `\n` line ends, so the
 same program gives the same bytes on Windows, macOS and Linux.
 
+## Text and decimal checks
+
+| Code | Fix |
+|---|---|
+| `AGNI1005` | Use a Unicode scalar escape. For an emoji, write one escape such as `\u{1F600}`. |
+| `AGNI1008` | Use a decimal literal within the Float range. The largest finite magnitude is about `1.8e308`. |
+| `AGNI1108` | Use a supported Text operation such as `contains`, or bind a .NET routine through `foreign`. |
+| `AGNI2005` | Use Int positions and slice ends, Text arguments for the matching methods, and Float receivers for `.is_nan()` and `.is_finite()`. |
+| `AGNI2009` | Pass one argument to `contains`, `starts_with`, or `ends_with`. Pass zero to `.is_nan()` and `.is_finite()`. |
+| `AGNI2010` | Read the property with `t.length`. |
+| `AGNI2015` | Use `part`, `prefix`, or `suffix` for `contains`, `starts_with`, or `ends_with`, respectively. |
+| `AGNI2100` | Check the member spelling and call the matching methods with parentheses. |
+| `AGNI3008` | Replace Text indexing in a range rule with a total predicate such as `starts_with`, `ends_with`, or `contains`. |
+
 ## Not available yet
 
 These are designed and will come, but the compiler refuses them today. Do not write them:
@@ -162,8 +176,7 @@ These are designed and will come, but the compiler refuses them today. Do not wr
 - `requires` on `main`, `decreases` on a `for` loop, `forall` / `exists` over a map, `value` outside a type's rule, promises on
   `foreign` lines; and `refines`
 - `keeper`, `parallel`, `with`, `yield`; the function value limits listed under [Function values](LANGUAGE.md#function-values) in `LANGUAGE.md`
-- text functions other than `.length`, indexing and slicing, `contains`, `starts_with`,
-  `ends_with`, and `compare_text`. Reading input is available through `foreign`
+- text functions such as `find`, `split`, `trim`, and `to_upper`
 
 ## Habits to drop
 

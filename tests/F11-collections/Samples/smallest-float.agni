@@ -1,0 +1,11 @@
+fn smallest(values: List<Float>) -> Float
+    requires values.length > 0 and is_sorted(values)
+    ensures forall x in values: result <= x
+{
+    return values[0]
+}
+
+fn main() {
+    print("{smallest([1.0])}")
+    print("{smallest([1.0, 2.0])}")
+}

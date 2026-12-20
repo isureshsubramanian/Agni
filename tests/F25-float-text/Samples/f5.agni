@@ -1,0 +1,6 @@
+fn area(w: Float, h: Float) -> Float
+    requires w >= 0.0 and w <= 1.0e6 and h >= 0.0 and h <= 1.0e6
+    ensures result >= 0.0 and result <= 1.0e12
+{
+    return w * h
+}

@@ -1,0 +1,6 @@
+fn inc(x: Float) -> Float
+    requires x == x
+    ensures result > x
+{
+    return x + 1.0
+}

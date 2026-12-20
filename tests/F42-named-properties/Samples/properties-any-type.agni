@@ -23,5 +23,7 @@ fn main() {
     print("{same_items([Dot, Circle(radius: 2)], [Circle(radius: 2), Dot])} {same_items([Dot, Circle(radius: 2)], [Circle(radius: 3), Dot])}")
     print("{same_items([some, none], [none, some])} {same_items([[1, 2], [3]], [[3], [1, 2]])} {same_items([[1, 2]], [[2, 1]])}")
     print("{is_sorted([1.5, 2.0, 2.0])} {is_sorted([2.0, 1.0])} {is_sorted(bytes)} {same_items(bytes, [200, 1, 2])}")
-    print("{is_sorted([nan])} {is_sorted([1.0, nan])} {same_items([nan], [nan])} {same_items([nan], [1.0])} {same_items([0.0], [-0.0])}")
+    let empty: List<Float> = []
+    print("{is_sorted([nan])} {is_sorted([1.0, nan])} {is_sorted([nan, 1.0])} {is_sorted(empty)} {is_sorted([1.0])} {is_sorted([1.0, 2.0])}")
+    print("{same_items([nan], [nan])} {same_items([nan], [1.0])} {same_items([0.0], [-0.0])}")
 }

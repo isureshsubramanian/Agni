@@ -61,9 +61,11 @@ internal static class CollectionRunTests
     private static async Task Collection_copies_keep_their_values_after_mutation(CancellationToken cancellationToken)
     {
         string source = await SampleAsync("orders", cancellationToken).ConfigureAwait(false);
+        string smallest = await SampleAsync("smallest-float", cancellationToken).ConfigureAwait(false);
         (string Label, string Source, string Output)[] rows =
         [
             ("orders", source, "2 3 12\ntea\ncake costs 5\ntrue\n"),
+            ("smallestfloat", smallest, "1.0\n1.0\n"),
             ("copyfirst",
                 WithMain("    var xs = [1, 2]\n    let ys = xs\n    mut xs.push(3)\n    var zs = xs\n    mut zs.push(4)\n    mut xs.push(5)\n    print(\"{ys.length} {xs.length} {zs.length} {xs[3]} {zs[3]}\")"),
                 "2 4 4 5 4\n"),

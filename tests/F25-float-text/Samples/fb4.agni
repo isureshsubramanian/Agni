@@ -1,0 +1,5 @@
+fn same(x: Float) -> Bool
+    ensures result
+{
+    return x == x
+}

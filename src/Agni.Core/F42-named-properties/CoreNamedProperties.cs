@@ -80,9 +80,16 @@ public static partial class CoreLowering
         [
             new CoreSet(index, Int(1, at), at),
             new CoreSet(count, new CorePrimitive(CoreOperation.ListLength, [new CoreRead(values, at)], CoreType.IntType, at), at),
-            Walk(index, count, [unordered], at),
-            ReturnBool(true, at),
         ];
+        if (item.Kind == CoreTypeKind.FloatType)
+        {
+            var singleton = new CorePrimitive(CoreOperation.Equal, [new CoreRead(count, at), Int(1, at)], CoreType.Bool, at);
+            var nan = new CorePrimitive(CoreOperation.FloatIsNaN, [Item(values, item, Int(0, at), at)], CoreType.Bool, at);
+            body.Add(new CoreIf(singleton, [Return(new CorePrimitive(CoreOperation.Not, [nan], CoreType.Bool, at), at)], [], at));
+        }
+
+        body.Add(Walk(index, count, [unordered], at));
+        body.Add(ReturnBool(true, at));
         return new CoreFunction(name, CoreFunctionKind.Function, false, [values], CoreType.Bool, [values, index, count], body, at, at);
     }
 

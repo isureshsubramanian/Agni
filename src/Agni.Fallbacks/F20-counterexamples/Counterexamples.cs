@@ -20,6 +20,8 @@ public static class Counterexamples
 
     public const string RoundPhrase = "decimal does not fit in a whole number";
 
+    public const string TextIndexPhrase = "text index out of range";
+
     public const int MostListItems = 1_000;
 
     public const int MostFills = 8;
@@ -172,7 +174,7 @@ internal sealed partial class Replay
         }
 
         if (runMain && !result.Proved
-            && result.Obligation is { Test: null, Kind: ObligationKind.Overflow or ObligationKind.DivisorNotZero or ObligationKind.ShiftCount or ObligationKind.RoundFits or ObligationKind.InnerCheck }
+            && result.Obligation is { Test: null, Kind: ObligationKind.Overflow or ObligationKind.DivisorNotZero or ObligationKind.ShiftCount or ObligationKind.RoundFits or ObligationKind.TextInRange or ObligationKind.InnerCheck }
             && program.FindFunction(result.Obligation.Function) is { Parameters.Count: 0 } alone)
         {
             (Counterexample? stopped, string why) = await FixedAsync(result.Obligation, alone, cancellationToken).ConfigureAwait(false);
@@ -564,6 +566,11 @@ internal sealed partial class Replay
         if (obligation.Kind == ObligationKind.RoundFits)
         {
             return stop.EndsWith(at, StringComparison.Ordinal) && string.Equals(StopReason.Key(stop), Counterexamples.RoundPhrase, StringComparison.Ordinal);
+        }
+
+        if (obligation.Kind == ObligationKind.TextInRange)
+        {
+            return stop.EndsWith(at, StringComparison.Ordinal) && string.Equals(StopReason.Key(stop), Counterexamples.TextIndexPhrase, StringComparison.Ordinal);
         }
 
         if (obligation.Check is not { } check)

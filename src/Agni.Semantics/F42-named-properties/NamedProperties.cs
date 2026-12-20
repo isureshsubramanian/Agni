@@ -10,6 +10,8 @@ public static class NamedProperties
 
     public const string OrderedItems = "Int, Byte, Float or Text (texts by character code, as compare_text orders them), or a range type of one of these";
 
+    public const string FloatOrderReading = "contains no NaN and each item is less than or equal to the next";
+
     public static FunctionSymbol IsSorted { get; } = Property(IsSortedName, ["values"], TypeParameterLimit.Ordered);
 
     public static FunctionSymbol SameItems { get; } = Property(SameItemsName, ["first", "second"], TypeParameterLimit.Equal);

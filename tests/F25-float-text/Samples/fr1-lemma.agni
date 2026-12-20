@@ -1,0 +1,3 @@
+lemma back(a: Float, b: Float)
+    ensures (a + b) - b == a
+{}

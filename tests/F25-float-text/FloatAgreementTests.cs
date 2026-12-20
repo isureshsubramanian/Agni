@@ -71,11 +71,81 @@ internal static class FloatAgreementTests
 
     [Test]
     private static Task Binary64_agrees_on_edge_values_and_seeded_samples(CancellationToken cancellationToken) =>
-        AgreeAsync(128, cancellationToken);
+        AgreeAsync(2_000, cancellationToken);
 
     [Test(FullGate = true)]
     private static Task Binary64_agrees_on_one_million_seeded_samples_per_operation(CancellationToken cancellationToken) =>
         AgreeAsync(1_000_000, cancellationToken);
+
+    [Test]
+    private static async Task Multiply_add_rounds_twice_in_both_execution_modes(CancellationToken cancellationToken)
+    {
+        string source = await SampleTests.SampleAsync("fr4", cancellationToken).ConfigureAwait(false);
+        source += "\nfn main() {}\n";
+        const string Name = "f25multiplyadd";
+        using CodeGenKit kit = CodeGenKit.Open(Name);
+        ProgramFiles files = await kit.CompileOrFailAsync(source, Name + ".agni", cancellationToken).ConfigureAwait(false);
+        byte[] image = await File.ReadAllBytesAsync(files.ProgramPath, cancellationToken).ConfigureAwait(false);
+        var context = new AssemblyLoadContext(Name, isCollectible: true);
+        try
+        {
+            using var stream = new MemoryStream(image);
+            Type type = context.LoadFromStream(stream).GetType(Name)!;
+            var compiled = type.GetMethod("multiply_add", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!.CreateDelegate<Func<double, double, double, double>>();
+            double next = Math.BitIncrement(1.0);
+            (double A, double B, double C, double Expected)[] rows =
+            [
+                (next, next, -Math.BitIncrement(next), 0.0),
+                (double.MaxValue, 2.0, -double.MaxValue, double.PositiveInfinity),
+                (-0.0, 1.0, -0.0, -0.0),
+                (double.Epsilon, 0.5, 0.0, 0.0),
+                (2.0, 3.0, -1.0, 5.0),
+            ];
+            Check.True(Math.FusedMultiplyAdd(rows[0].A, rows[0].B, rows[0].C) != rows[0].Expected,
+                "the first row detects fused evaluation");
+            foreach (var (a, b, c, expected) in rows)
+            {
+                CoreRunResult run = await CoreKit.CallAsync(source, "multiply_add", [a, b, c], cancellationToken).ConfigureAwait(false);
+                Check.Equal(CoreRunOutcome.Finished, run.Outcome, run.StopMessage ?? "");
+                Check.Equal(Bits(expected), Bits((double)run.Value!), "interpreter bits");
+                Check.Equal(Bits(expected), Bits(compiled(a, b, c)), "compiled bits");
+                string term = $"(fadd (fmul {Word(Bits(a))} {Word(Bits(b))}) {Word(Bits(c))})";
+                var claim = new Claim($"(= {term} {Word(Bits(expected))})", $"eval {term}", null, false);
+                KernelResult checkedClaim = CheckClaim(claim);
+                Check.True(checkedClaim.IsAccepted, checkedClaim.Reason);
+            }
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
+
+    [Test(FullGate = true)]
+    private static async Task Seeded_decimal_programs_agree_in_both_execution_modes(CancellationToken cancellationToken)
+    {
+        const string Name = "f25decimalprograms";
+        string[] literals = ["0.0", "-0.0", "1.0", "-2.0", "0.1", "5.0e-324", "1.0e308", "9007199254740992.0"];
+        string[] operators = ["+", "-", "*", "/", "%"];
+        var random = new Random(Seed);
+        var source = new StringBuilder("fn main() {\n");
+        for (int row = 0; row < 128; row++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string a = literals[random.Next(literals.Length)];
+            string b = literals[random.Next(literals.Length)];
+            string c = literals[random.Next(literals.Length)];
+            string first = operators[random.Next(operators.Length)];
+            string second = operators[random.Next(operators.Length)];
+            source.Append("    print(\"{(").Append(a).Append(' ').Append(first).Append(' ').Append(b)
+                .Append(") ").Append(second).Append(' ').Append(c).Append("}\")\n");
+        }
+
+        string program = source.Append("}\n").ToString();
+        CoreKit.Run interpreted = await CoreKit.RunAsync(program, cancellationToken, path: Name + ".agni").ConfigureAwait(false);
+        CoreKit.Finished(interpreted);
+        await BehaviourKit.SameAsInterpreterAsync(Name, program, interpreted.Output, 0, null, cancellationToken).ConfigureAwait(false);
+    }
 
     private static async Task AgreeAsync(int randomCount, CancellationToken cancellationToken)
     {

@@ -1,3 +1,4 @@
+using Agni.Semantics;
 using Agni.Syntax;
 
 namespace Agni.SpecQuality;
@@ -8,7 +9,7 @@ internal static class PropertyReading
 
     private const string SameItems = "has exactly the same items as";
 
-    public static string? Read(SyntaxTree tree, SyntaxNode node, Func<SyntaxNode, string> read)
+    public static string? Read(SyntaxTree tree, SyntaxNode node, Func<SyntaxNode, string> read, CheckedFile? checkedFile)
     {
         if (Parts(tree, node) is not { } call)
         {
@@ -17,13 +18,13 @@ internal static class PropertyReading
 
         return call.Name switch
         {
-            "is_sorted" when call.Arguments.Length == 1 => read(call.Arguments[0]) + " " + InOrder,
+            "is_sorted" when call.Arguments.Length == 1 => read(call.Arguments[0]) + " " + Order(call.Arguments[0], checkedFile),
             "same_items" when call.Arguments.Length == 2 => read(call.Arguments[0]) + " " + SameItems + " " + read(call.Arguments[1]),
             _ => null,
         };
     }
 
-    public static string? Pair(SyntaxTree tree, SyntaxNode left, SyntaxNode right, Func<SyntaxNode, string> read)
+    public static string? Pair(SyntaxTree tree, SyntaxNode left, SyntaxNode right, Func<SyntaxNode, string> read, CheckedFile? checkedFile)
     {
         if (Parts(tree, Strip(left)) is not { Name: "is_sorted", Arguments: [var sorted] }
             || Parts(tree, Strip(right)) is not { Name: "same_items", Arguments: [var first, var second] }
@@ -32,8 +33,14 @@ internal static class PropertyReading
             return null;
         }
 
-        return read(sorted) + " " + InOrder + " and " + SameItems + " " + read(second);
+        return read(sorted) + " " + Order(sorted, checkedFile) + " and " + SameItems + " " + read(second);
     }
+
+    private static string Order(SyntaxNode values, CheckedFile? checkedFile) =>
+        checkedFile?.TypeOf(values) is { Kind: TypeKind.List, Element: { } item }
+        && NamedProperties.Unranged(item).Kind == TypeKind.FloatType
+            ? NamedProperties.FloatOrderReading
+            : InOrder;
 
     private static SyntaxNode Strip(SyntaxNode node)
     {

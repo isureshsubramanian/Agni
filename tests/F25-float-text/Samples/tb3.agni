@@ -1,0 +1,5 @@
+fn starts(t: Text) -> Bool
+    ensures result
+{
+    return t.starts_with("a")
+}

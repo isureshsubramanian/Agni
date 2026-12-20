@@ -25,10 +25,10 @@ internal sealed partial class Walker
 
                 return new IntSym(length);
             case (CoreOperation.TextPart, [_, IntSym from, IntSym to, ..]):
-                Guard(Formula.AllOf([Formula.AtMost(Zero, from.Term), Formula.AtMost(from.Term, to.Term), Formula.AtMost(to.Term, length)]), path, promise);
+                TextGuard(primitive, Formula.AllOf([Formula.AtMost(Zero, from.Term), Formula.AtMost(from.Term, to.Term), Formula.AtMost(to.Term, length)]), [from.Term, to.Term], path, promise);
                 return new TextSym(TextHeads.PartOf(text.Code, from.Term, to.Term));
             case (CoreOperation.TextAt, [_, IntSym index, ..]):
-                Guard(Formula.Both(Formula.AtMost(Zero, index.Term), Formula.Below(index.Term, length)), path, promise);
+                TextGuard(primitive, Formula.Both(Formula.AtMost(Zero, index.Term), Formula.Below(index.Term, length)), [index.Term], path, promise);
                 return new TextSym(TextHeads.PartOf(text.Code, index.Term, Term.Add(index.Term, Term.Number(BigInteger.One))));
             case (CoreOperation.TextStartsWith, [_, TextSym prefix]):
             {
@@ -68,15 +68,28 @@ internal sealed partial class Walker
         if (primitive.Operation is CoreOperation.TextPart or CoreOperation.TextAt)
         {
             Term length = Term.Name(names.Fresh("tlen"));
-            Formula inside = (primitive.Operation, values) switch
+            (Formula inside, Term[] indexes) = (primitive.Operation, values) switch
             {
-                (CoreOperation.TextAt, [_, IntSym index, ..]) => Formula.Both(Formula.AtMost(Zero, index.Term), Formula.Below(index.Term, length)),
-                (CoreOperation.TextPart, [_, IntSym from, IntSym to, ..]) => Formula.AllOf([Formula.AtMost(Zero, from.Term), Formula.AtMost(from.Term, to.Term), Formula.AtMost(to.Term, length)]),
-                _ => Formula.False,
+                (CoreOperation.TextAt, [_, IntSym index, ..]) => (Formula.Both(Formula.AtMost(Zero, index.Term), Formula.Below(index.Term, length)), [index.Term]),
+                (CoreOperation.TextPart, [_, IntSym from, IntSym to, ..]) => (Formula.AllOf([Formula.AtMost(Zero, from.Term), Formula.AtMost(from.Term, to.Term), Formula.AtMost(to.Term, length)]), new[] { from.Term, to.Term }),
+                _ => (Formula.False, Array.Empty<Term>()),
             };
-            Guard(inside, path, promise);
+            TextGuard(primitive, inside, indexes, path, promise);
         }
 
         return Limited(Limits.DecimalsAndText, primitive.Type, "value", path);
+    }
+
+    private void TextGuard(CorePrimitive primitive, Formula inside, Term[] indexes, PathState path, bool promise)
+    {
+        if (promise || Proving(path) || primitive.Span.Length == 0)
+        {
+            Guard(inside, path, promise);
+            return;
+        }
+
+        string limit = LimitOf(indexes, path, division: false) ?? Limits.TextInRange;
+        Found.Add(new Obligation(function.Name, ObligationKind.TextInRange, null, primitive, primitive.Span, inside, path.Facts, limit));
+        path.Assume(inside);
     }
 }

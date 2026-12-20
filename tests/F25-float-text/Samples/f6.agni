@@ -1,0 +1,6 @@
+fn later(a: Float, b: Float) -> Float
+    requires a <= b and a >= -1.0e300 and b <= 1.0e300
+    ensures result <= b + 0.5
+{
+    return a + 0.5
+}

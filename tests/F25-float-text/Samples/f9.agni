@@ -1,0 +1,9 @@
+fn cap(x: Float) -> Float
+    requires x == x
+    ensures result <= 1.0e308
+{
+    if x > 1.0e308 {
+        return 1.0e308
+    }
+    return x
+}

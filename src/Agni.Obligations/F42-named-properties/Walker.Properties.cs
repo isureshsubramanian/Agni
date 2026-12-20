@@ -31,10 +31,25 @@ internal sealed partial class Walker
 
                 if (list.Written is int count && count <= WrittenLists.MostItems && Logic.Value(list.Start) == BigInteger.Zero)
                 {
+                    if (count == 1 && list.Element.Kind == CoreTypeKind.FloatType)
+                    {
+                        return new BoolSym(FloatTerms.NotNaN(At(list.List, Zero)));
+                    }
+
                     return new BoolSym(PropertyFacts.SortedItems(list.List, count, order));
                 }
 
-                return new BoolSym(PropertyFacts.Sorted(list.List, list.Start, list.End, names.Fresh("a"), names.Fresh("b"), order));
+                Formula sorted = PropertyFacts.Sorted(list.List, list.Start, list.End, names.Fresh("a"), names.Fresh("b"), order);
+                if (list.Element.Kind == CoreTypeKind.FloatType)
+                {
+                    string itemIndex = names.Fresh("k");
+                    Term index = Term.Name(itemIndex);
+                    Formula inside = Formula.Both(Formula.AtMost(list.Start, index), Formula.Below(index, list.End));
+                    Formula noNaN = Formula.Forall(itemIndex, Formula.IfThen(inside, FloatTerms.NotNaN(At(list.List, index))));
+                    sorted = Formula.Both(sorted, noNaN);
+                }
+
+                return new BoolSym(sorted);
             case PropertyFacts.SameItems when values is [ListSym first, ListSym second]:
                 if (!first.HasCodes || !second.HasCodes)
                 {
