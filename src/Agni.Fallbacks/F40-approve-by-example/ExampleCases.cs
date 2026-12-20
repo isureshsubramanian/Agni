@@ -68,13 +68,13 @@ public static class ExampleCases
         var reach = new ForeignReach(program);
         foreach (CoreFunction function in GeneratedTests.Candidates(program))
         {
-            functions.Add(await ForAsync(program, function, reach, cancellationToken).ConfigureAwait(false));
+            functions.Add(await ForAsync(program, function, reach, null, null, cancellationToken).ConfigureAwait(false));
         }
 
         return functions;
     }
 
-    private static async Task<ExampleFunction> ForAsync(CoreProgram program, CoreFunction function, ForeignReach reach, CancellationToken cancellationToken)
+    internal static async Task<ExampleFunction> ForAsync(CoreProgram program, CoreFunction function, ForeignReach reach, WrongVersionRun? runInput, List<WrongVersionInput>? selected, CancellationToken cancellationToken)
     {
         string[] promises = [.. function.Promises.Select(static p => p.Text)];
         ExampleFunction None(string reason) => new(function.Name, promises, [], reason);
@@ -95,6 +95,7 @@ public static class ExampleCases
         var results = new HashSet<string>(StringComparer.Ordinal);
         for (int attempt = 0; attempt < MostAttempts && cases.Count < PerFunction; attempt++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             int size = 1 + (attempt % LargestSize);
             Generated[] inputs;
             try
@@ -118,13 +119,15 @@ public static class ExampleCases
             }
 
             object[] values = [.. inputs.Select(static i => i.Value!)];
-            if (!await RangeInputs.MeetsAsync(program, function, values, limits, cancellationToken).ConfigureAwait(false)
-                || !await MeetsAsync(program, requires, values, limits, cancellationToken).ConfigureAwait(false))
+            if (!await RangeInputs.MeetsAsync(program, function, values, limits, runInput, cancellationToken).ConfigureAwait(false)
+                || !await MeetsAsync(program, requires, values, limits, runInput, cancellationToken).ConfigureAwait(false))
             {
                 continue;
             }
 
-            CoreRunResult run = await CoreInterpreter
+            CoreRunResult run = runInput is not null
+                ? await runInput(program, function.Name, values, false, cancellationToken).ConfigureAwait(false)
+                : await CoreInterpreter
                 .CallAsync(program, function.Name, values, TextWriter.Null, limits, cancellationToken)
                 .ConfigureAwait(false);
             if (run.Outcome != CoreRunOutcome.Finished || Source(run.Value, function.ReturnType, program) is not { } result || result.Length > LongestValue)
@@ -142,6 +145,7 @@ public static class ExampleCases
                 function.Name + "\n" + string.Join(", ", shown.Select(static i => i.Name + " = " + i.Text)) + "\n" + result)))[..4];
             string id = function.Name + "-" + (cases.Count + 1).ToString(CultureInfo.InvariantCulture) + "-" + fingerprint;
             cases.Add(new ExampleCase(id, function.Name, shown, setup, call, result));
+            selected?.Add(new WrongVersionInput(values, shown));
         }
 
         return cases.Count == 0
@@ -197,11 +201,13 @@ public static class ExampleCases
             ? "a ForeignError comes only from .NET, so it is not shown in examples"
             : null;
 
-    private static async Task<bool> MeetsAsync(CoreProgram program, CoreFunction[] requires, object[] values, CoreRunLimits limits, CancellationToken cancellationToken)
+    internal static async Task<bool> MeetsAsync(CoreProgram program, CoreFunction[] requires, object[] values, CoreRunLimits limits, WrongVersionRun? run, CancellationToken cancellationToken)
     {
         foreach (CoreFunction helper in requires)
         {
-            CoreRunResult check = await CoreInterpreter
+            CoreRunResult check = run is not null
+                ? await run(program, helper.Name, values, false, cancellationToken).ConfigureAwait(false)
+                : await CoreInterpreter
                 .CallAsync(program, helper.Name, values, TextWriter.Null, limits, cancellationToken)
                 .ConfigureAwait(false);
             if (check.Outcome != CoreRunOutcome.Finished || check.Value is not true)
@@ -285,10 +291,10 @@ public static class ExampleCases
         return fields.Count == 0 && (data.IsChoice || data.Origin != CoreDataOrigin.Declared) ? made.Name : made.Name + "(" + string.Join(", ", fields) + ")";
     }
 
-    private static string ShownName(CoreFunction function, CoreLocal parameter) =>
+    internal static string ShownName(CoreFunction function, CoreLocal parameter) =>
         string.Equals(parameter.Name, SavedTest.SelfName, StringComparison.Ordinal) ? SavedTest.ReceiverName(function) : parameter.Name;
 
-    private static ulong NameSeed(string name)
+    internal static ulong NameSeed(string name)
     {
         ulong hash = 14695981039346656037UL;
         foreach (char c in name)

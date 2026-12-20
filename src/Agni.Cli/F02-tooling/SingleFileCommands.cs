@@ -1,3 +1,4 @@
+using Agni.Lock;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -19,7 +20,7 @@ internal static class SingleFileCommands
 
     public const string CheckOption = "--check";
 
-    public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt" or "test" or "contracts" or "spec" or "audit" or "verify" or "edit";
+    public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt" or "test" or "contracts" or "spec" or "audit" or "verify" or "edit" or "explain";
 
     public static string? Detail(string name) => name switch
     {
@@ -34,6 +35,7 @@ internal static class SingleFileCommands
         "audit" => AuditCommand.Detail,
         "verify" => VerifyCommand.Detail,
         "edit" => EditCommand.Detail,
+        "explain" => ExplainCommand.Detail,
         _ => null,
     };
 
@@ -81,8 +83,21 @@ internal static class SingleFileCommands
     {
         ArgumentNullException.ThrowIfNull(input);
         CommandInfo command = input.Command!;
-        if (!IsBuilt(command.Name) || input.Operands.Count == 0
-            || (Directory.Exists(input.Operands[0]) && !input.Operands[0].EndsWith(".agni", StringComparison.Ordinal)))
+        ExplainSubject? subject = null;
+        IReadOnlyList<string> fileOperands = input.Operands;
+        if (command.Name == "explain")
+        {
+            (subject, string? problem) = ExplainCommand.ParseSubject(input.Operands);
+            if (problem is not null)
+            {
+                return await AgniCommandLine.ReportUsageAsync([problem], input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
+            fileOperands = [subject!.Path];
+        }
+
+        if (!IsBuilt(command.Name) || fileOperands.Count == 0
+            || (Directory.Exists(fileOperands[0]) && !fileOperands[0].EndsWith(".agni", StringComparison.Ordinal)))
         {
             return null;
         }
@@ -92,10 +107,18 @@ internal static class SingleFileCommands
             return await EditCommand.RunAsync(input, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        IReadOnlyList<string> problems = CheckOperands(command.Name, input.Operands);
+        IReadOnlyList<string> problems = CheckOperands(command.Name, fileOperands);
         if (input.Options.TryGetValue(CommandCatalog.Report.Name, out string? reportOption) && reportOption is not null && Directory.Exists(reportOption))
         {
             problems = [.. problems, $"'{reportOption}' is a folder, not a file. '--report' takes a file path."];
+        }
+
+        if (command.Name == "contracts" && input.Options.TryGetValue("--seen", out string? seen)
+            && (string.IsNullOrWhiteSpace(seen) || !input.Options.ContainsKey("--approve")
+                || input.Options.GetValueOrDefault("--by") is not { } reviewer || !NamedApprovals.Valid(reviewer)
+                || input.Options.ContainsKey("--clear") || ExampleCommand.Wanted(input)))
+        {
+            problems = [.. problems, $"{DiagnosticCodes.ApprovalFindingsUnseen.Code}: use --seen <finding id> with --approve --by <name>."];
         }
 
         if (problems.Count > 0)
@@ -103,7 +126,7 @@ internal static class SingleFileCommands
             return await AgniCommandLine.ReportUsageAsync(problems, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        string path = input.Operands[0];
+        string path = fileOperands[0];
         byte[] bytes;
         try
         {
@@ -138,8 +161,9 @@ internal static class SingleFileCommands
             "audit" => await AuditCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
             "test" => await TestCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
             "contracts" when ExampleCommand.Wanted(input) => await ExampleCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
-            "contracts" => await ContractsCommand.RunAsync(source, input.Json, input.Options.ContainsKey("--approve"), input.Options.GetValueOrDefault("--clear"), input.Options.GetValueOrDefault("--by"), output, error, cancellationToken).ConfigureAwait(false),
+            "contracts" => await ContractsCommand.RunAsync(source, input.Json, input.Options.ContainsKey("--approve"), input.Options.GetValueOrDefault("--clear"), input.Options.GetValueOrDefault("--by"), input.Options.GetValueOrDefault("--seen"), output, error, cancellationToken).ConfigureAwait(false),
             "verify" => await VerifyCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
+            "explain" => await ExplainCommand.RunAsync(source, subject!, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             _ when input.Options.ContainsKey(CheckOption) => await FormatCheckAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             _ => await FormatAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
         };

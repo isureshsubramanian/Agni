@@ -17,6 +17,9 @@ internal static class SpecCommandTests
     private static readonly string EmptyPromise =
         "fn empty_promise(x: Int) -> Int\n    requires x >= 0\n    ensures x >= 0\n{\n    return x\n}\n";
 
+    private static readonly string RequiresOnly =
+        "fn halve(x: Int) -> Int\n    requires x >= 0\n{\n    return x / 2\n}\n";
+
     private static readonly string Impossible =
         "fn impossible(x: Int) -> Int\n    requires x > 10\n    requires x < 5\n    ensures result == x\n{\n    return x\n}\n";
 
@@ -90,9 +93,9 @@ internal static class SpecCommandTests
                 ("no wrong version tried has no word", static async token =>
                 {
                     Check.Equal(null, SpecScore.Word(0, 0), "word");
-                    SpecRun run = await SpecAsync(Step, [], token).ConfigureAwait(false);
+                    SpecRun run = await SpecAsync(RequiresOnly, [], token).ConfigureAwait(false);
                     Check.Contains("  score: " + SpecScore.NoneTried + "\n", run.Out);
-                    SpecRun json = await SpecAsync(Step, [], token, "--json").ConfigureAwait(false);
+                    SpecRun json = await SpecAsync(RequiresOnly, [], token, "--json").ConfigureAwait(false);
                     using JsonDocument doc = JsonDocument.Parse(json.Out);
                     JsonElement score = doc.RootElement.GetProperty("functions")[0].GetProperty("score");
                     Check.Equal(0, score.GetProperty("tried").GetInt32(), "tried");
@@ -156,7 +159,9 @@ internal static class SpecCommandTests
                     Check.Equal("spec", root.GetProperty("command").GetString(), "command");
                     Check.Equal("findings", root.GetProperty("status").GetString(), "status");
                     JsonElement[] findings = [.. root.GetProperty("findings").EnumerateArray()];
-                    Check.SameItems(["says-nothing", "impossible-requires"], findings.Select(static f => f.GetProperty("kind").GetString()!), "kinds");
+                    Check.SameItems(
+                        ["says-nothing", "wrong-version", "wrong-version", "wrong-version", "wrong-version", "wrong-version", "wrong-version", "case-gap", "impossible-requires"],
+                        findings.Select(static f => f.GetProperty("kind").GetString()!), "kinds");
                     foreach (JsonElement finding in findings)
                     {
                         Check.SameItems(
@@ -200,8 +205,8 @@ internal static class SpecCommandTests
                 {
                     SpecRun run = await SpecAsync(EmptyPromise, [], token).ConfigureAwait(false);
                     Check.Equal(ExitCodes.Failures, run.Code, "exit code");
-                    Check.Contains("empty_promise: 1 finding\n  [says-nothing] ", run.Out);
-                    Check.Contains("1 function checked: 0 impossible, 1 weak, 0 gaps; 1 suggestion.", run.Out);
+                    Check.Contains("empty_promise: 8 findings\n  [says-nothing] ", run.Out);
+                    Check.Contains("1 function checked: 0 impossible, 1 weak, 1 gap; 8 suggestions.", run.Out);
                 }),
                 ("impossible requires exits 1", static async token =>
                 {

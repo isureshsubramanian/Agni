@@ -1,7 +1,12 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
+using Agni.Core;
 using Agni.Diagnostics;
+using Agni.Emit;
+using Agni.Fallbacks;
 using Agni.Lock;
+using Agni.Semantics;
 using Agni.SpecQuality;
 using Agni.Syntax;
 
@@ -9,6 +14,11 @@ namespace Agni.Cli;
 
 internal static class AuditCommand
 {
+    public const string StabilityOption = "--stability";
+
+    public static OptionInfo Stability { get; } =
+        new(StabilityOption, null, "verify again with 3 extra order seeds and report fragile promises and checks");
+
     public const string Detail =
         "Lists the promises waiting for re-review, the important approvals, every .NET binding and the nullability facts trusted for it, "
         + "every ?? proof hole, every promise accepted below Proved, every call that relies on an unproved promise, and what Agni itself trusts. "
@@ -16,7 +26,8 @@ internal static class AuditCommand
         + "name.baseline.json, and the flag stays until a person clears it with 'agni contracts name.agni --clear <function>'. It gives 0 when "
         + "nothing waits and 1 when a promise waits, the baseline cannot be used or the file has errors. Never clear a flag yourself: only a person does, with --clear. "
         + "With --stops <file> it first reads the stop report a compiled program wrote while the environment variable AGNI_STOP_REPORT named that file, "
-        + "and flags each promise whose stop came from this program, exactly as 'agni run' does; the stop report itself is never changed.";
+        + "and flags each promise whose stop came from this program, exactly as 'agni run' does; the stop report itself is never changed. "
+        + "With --stability it also verifies the file with 3 extra order seeds (1, 2 and 3) and reports any promise or check whose verdict differs between orders as fragile, exiting with 1 when one is found.";
 
     public static async Task<int> RunAsync(
         SingleFileCommands.SourceInput source,
@@ -29,6 +40,7 @@ internal static class AuditCommand
         ArgumentNullException.ThrowIfNull(input);
         string sourcePath = source.Path;
         bool json = input.Json;
+        bool wantsStability = input.Options.ContainsKey(StabilityOption);
         string? reportPath = input.Options.GetValueOrDefault(CommandCatalog.Report.Name);
         string? stopsPath = input.Options.GetValueOrDefault(StopReportImport.Option);
         StopImport? stops = null;
@@ -88,11 +100,111 @@ internal static class AuditCommand
             .CollectAsync(sourcePath, baseline, cancellationToken).ConfigureAwait(false);
         if (lists is null)
         {
-            return await WriteSourceErrorsAsync(sourcePath, path, flags, header, errors, json, output, error, baseline, stops, cancellationToken).ConfigureAwait(false);
+            return await WriteSourceErrorsAsync(sourcePath, path, flags, header, errors, json, output, error, baseline, stops, wantsStability, cancellationToken).ConfigureAwait(false);
         }
 
-        return await WriteAsync(sourcePath, path, status, code, flags, [], [], AuditReport.AppendLists(header, lists), lists, json, output, error, cancellationToken, baseline, stops)
+        string text = AuditReport.AppendLists(header, lists);
+        CoreProgram? program = null;
+        StabilityReport? stability = null;
+        if (wantsStability)
+        {
+            (program, stability) = await StabilityAsync(source, cancellationToken).ConfigureAwait(false);
+            if (stability is not null)
+            {
+                text = text.TrimEnd('\n') + "\n" + FormatStability(stability);
+                if (!stability.IsStable)
+                {
+                    code = ExitCodes.Failures;
+                    if (flags.Count == 0)
+                    {
+                        status = "fragile";
+                    }
+                }
+            }
+        }
+
+        return await WriteAsync(sourcePath, path, status, code, flags, [], [], text, lists, json, output, error, cancellationToken, baseline, stops, program, stability)
             .ConfigureAwait(false);
+    }
+
+    private static async Task<(CoreProgram? Program, StabilityReport? Report)> StabilityAsync(SingleFileCommands.SourceInput source, CancellationToken cancellationToken)
+    {
+        SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(source.Path, source.Text)), cancellationToken).ConfigureAwait(false);
+        CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, TargetProfiles.Default, SingleFileCommands.CompileRoot(), cancellationToken)
+            .ConfigureAwait(false);
+        if (checkedFile.HasErrors)
+        {
+            return (null, null);
+        }
+
+        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
+        StabilityReport report = await StabilityVerifier.CheckAsync(program, cancellationToken).ConfigureAwait(false);
+        return (program, report);
+    }
+
+    private static string FormatStability(StabilityReport stability)
+    {
+        string seeds = string.Join(", ", stability.Seeds.Select(static s => s.ToString(CultureInfo.InvariantCulture)));
+        var text = new StringBuilder();
+        text.Append(CultureInfo.InvariantCulture,
+            $"Stability (seeds {seeds}): {stability.FragilePromiseCount} of {stability.PromiseCount} {(stability.PromiseCount == 1 ? "promise" : "promises")} fragile; {stability.FragileCheckCount} of {stability.CheckCount} {(stability.CheckCount == 1 ? "check" : "checks")} fragile.");
+        foreach (StabilityItem item in stability.Fragile)
+        {
+            text.Append('\n');
+            text.Append(CultureInfo.InvariantCulture,
+                $"  fragile  {item.Function}  {item.Text} (Proved in {item.ProvedOrders} of {stability.Seeds.Count} orders)\n");
+            text.Append("           ");
+            text.Append(string.Join(", ", item.Verdicts.Select(static v =>
+                "seed " + v.Seed.ToString(CultureInfo.InvariantCulture) + ": " + v.Verdict)));
+        }
+
+        return text.ToString();
+    }
+
+    private static void WriteStabilityJson(Utf8JsonWriter writer, CoreProgram program, StabilityReport stability)
+    {
+        writer.WriteStartObject("stability");
+        writer.WriteStartArray("seeds");
+        foreach (int seed in stability.Seeds)
+        {
+            writer.WriteNumberValue(seed);
+        }
+
+        writer.WriteEndArray();
+        writer.WriteBoolean("stable", stability.IsStable);
+        writer.WriteNumber("promises", stability.PromiseCount);
+        writer.WriteNumber("fragilePromises", stability.FragilePromiseCount);
+        writer.WriteNumber("checks", stability.CheckCount);
+        writer.WriteNumber("fragileChecks", stability.FragileCheckCount);
+        writer.WriteNumber("fragileCount", stability.Fragile.Count);
+        writer.WriteStartArray("fragile");
+        foreach (StabilityItem item in stability.Fragile)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("function", item.Function);
+            writer.WriteString("id", item.RawFunction.StartsWith("test \"", StringComparison.Ordinal) ? item.RawFunction : VerifyCommand.StableId(program, item.RawFunction));
+            writer.WriteString("kind", item.Kind);
+            writer.WriteString("text", item.Text);
+            writer.WriteNumber("line", item.Line);
+            writer.WriteNumber("column", item.Column);
+            writer.WriteNumber("provedOrders", item.ProvedOrders);
+            writer.WriteNumber("totalOrders", stability.Seeds.Count);
+            writer.WriteStartArray("verdicts");
+            foreach (SeedVerdict verdict in item.Verdicts)
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber("seed", verdict.Seed);
+                writer.WriteString("verdict", verdict.Verdict);
+                writer.WriteString("reason", verdict.Reason);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteEndObject();
     }
 
     private static (string Status, int Code, IReadOnlyList<ReReviewFlag> Flags, string Header) FlagsPart(string sourcePath, string name, Baseline? baseline)
@@ -160,6 +272,7 @@ internal static class AuditCommand
         TextWriter error,
         Baseline? baseline,
         StopImport? stops,
+        bool wantsStability,
         CancellationToken cancellationToken)
     {
         if (json)
@@ -173,6 +286,11 @@ internal static class AuditCommand
         await error.WriteLineAsync(SingleFileCommands.Summary(sourcePath, diagnostics, []).AsMemory(), cancellationToken).ConfigureAwait(false);
         await error.WriteLineAsync($"The lists of .NET bindings, proof holes and trusted promises need {sourcePath} to check without errors.".AsMemory(), cancellationToken)
             .ConfigureAwait(false);
+        if (wantsStability)
+        {
+            await error.WriteLineAsync("Stability is checked once the file has no errors.".AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
         return ExitCodes.Failures;
     }
 
@@ -191,7 +309,9 @@ internal static class AuditCommand
         TextWriter error,
         CancellationToken cancellationToken,
         Baseline? baseline = null,
-        StopImport? stops = null)
+        StopImport? stops = null,
+        CoreProgram? program = null,
+        StabilityReport? stability = null)
     {
         if (json)
         {
@@ -223,6 +343,11 @@ internal static class AuditCommand
                 if (lists is not null)
                 {
                     AuditReport.WriteJson(w, lists);
+                }
+
+                if (stability is not null && program is not null)
+                {
+                    WriteStabilityJson(w, program, stability);
                 }
 
                 stops?.Write(w);

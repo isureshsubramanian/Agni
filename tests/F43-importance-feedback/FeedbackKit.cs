@@ -1,5 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Agni.Diagnostics;
+using Agni.Lock;
+using Agni.Semantics;
+using Agni.SpecQuality;
+using Agni.Syntax;
 using Agni.Tests.Foundation;
 using Agni.Tests.Tooling;
 using Agni.TestRunner;
@@ -45,6 +50,19 @@ internal static class FeedbackKit
         JsonObject root = JsonNode.Parse(await BaselineAsync(kit, cancellationToken).ConfigureAwait(false))!.AsObject();
         root["important"] = new JsonArray([.. names.Select(static n => (JsonNode?)JsonValue.Create(n))]);
         await kit.WriteAsync(BankBaseline, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), cancellationToken).ConfigureAwait(false);
+    }
+
+    public static async Task RecordWithdrawQualityAsync(CliKit kit, CancellationToken cancellationToken)
+    {
+        string source = await File.ReadAllTextAsync(Path.Combine(kit.Folder, Bank), cancellationToken).ConfigureAwait(false);
+        SyntaxTree tree = Parser.Parse(new SourceFile(Bank, source));
+        SheetFunction function = SheetBuilder.Build(tree, checkedFile: Checker.Check(tree)).Functions.First(f => f.Name == "withdraw");
+        var opinion = new SecondOpinionRecord(
+            SecondOpinion.PromiseFingerprint(new SpecSource(Bank, source), "withdraw")!, "recorded-a", "recorded-b", SecondOpinionRecord.Agree, []);
+        var record = new QualityRecord(QualityRecord.Fingerprint(function), true, opinion, new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal));
+        JsonObject root = JsonNode.Parse(await BaselineAsync(kit, cancellationToken).ConfigureAwait(false))!.AsObject();
+        root["quality"] = new JsonObject { ["withdraw"] = JsonSerializer.SerializeToNode(record, QualityRecord.JsonOptions) };
+        await kit.WriteAsync(BankBaseline, root.ToJsonString(), cancellationToken).ConfigureAwait(false);
     }
 
     public static async Task<JsonElement[]> FlagsAsync(CliKit kit, CancellationToken cancellationToken)

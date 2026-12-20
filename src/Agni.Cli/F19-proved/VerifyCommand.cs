@@ -465,7 +465,7 @@ internal static class VerifyCommand
         }
     }
 
-    private static string Word(bool proved, Counterexample? broken, int? bound) =>
+    internal static string Word(bool proved, Counterexample? broken, int? bound) =>
         broken is not null ? BrokenWord : proved ? ProvedWord : bound is not null ? BoundedWord : NotSureWord;
 
     private static void WriteBound(Utf8JsonWriter writer, int? bound)
@@ -476,7 +476,7 @@ internal static class VerifyCommand
         }
     }
 
-    private static void WriteCounterexample(Utf8JsonWriter writer, CoreProgram program, Counterexample? broken)
+    internal static void WriteCounterexample(Utf8JsonWriter writer, CoreProgram program, Counterexample? broken)
     {
         if (broken is null)
         {

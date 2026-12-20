@@ -68,6 +68,7 @@ internal static class ProofOutput
         {
             writer.WriteStartObject();
             writer.WriteString("function", step.Function);
+            writer.WriteString("id", VerifyCommand.StableId(program, step.Function));
             writer.WriteString("kind", step.Kind switch
             {
                 ProofStepKind.CalcStep => "calc-step",

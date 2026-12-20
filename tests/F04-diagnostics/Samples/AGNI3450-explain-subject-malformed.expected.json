@@ -1,0 +1,1 @@
+{"ok":false,"status":"usage-error","exitCode":2,"problems":["AGNI3450: \u0027agni explain\u0027 takes one subject. Use file.agni:12 to explain goals on line 12, or file.agni:total to explain goals with the id total from agni verify --json. When the current folder contains exactly one .agni file, an id alone also works."]}

@@ -1256,6 +1256,30 @@ public static class DiagnosticCodes
         + "given a new keeper with '='. Change the keeper's fields inside 'with' instead, or keep the new keeper in a new "
         + "'let' value.");
 
+    public static readonly DiagnosticCodeInfo ApprovalQualityRequired = new(
+        "AGNI3440",
+        "Current specification quality record required",
+        "Before approving an important function, run the specification checks and obtain a second opinion for its current promise.");
+
+    public static readonly DiagnosticCodeInfo ApprovalFindingsUnseen = new(
+        "AGNI3441",
+        "Finding acknowledgement required",
+        "Use --approve --by <name> --seen <finding id> to mark an open finding. Two different approvers must each mark every finding of an important function.");
+
+    public static readonly DiagnosticCodeInfo ExplainSubjectMalformed = new(
+        "AGNI3450",
+        "Subject of 'agni explain' cannot be read",
+        "'agni explain' takes one goal subject: an .agni file and a line number from 1 up, written 'file.agni:12', or "
+        + "an .agni file and the stable id from 'agni verify --json', written 'file.agni:total'. Check the file name "
+        + "and the line number or id.");
+
+    public static readonly DiagnosticCodeInfo ExplainTargetNotFound = new(
+        "AGNI3451",
+        "Nothing to explain at that line or id",
+        "'agni explain' found no promise, loop line, assert, proof step or arithmetic check at the line or id that was "
+        + "given. The message lists the ids on the nearest lines in the file; run 'agni verify file.agni --json' to see "
+        + "every goal and its line.");
+
     public static readonly DiagnosticCodeInfo InterfaceMemberMissing = new(
         "AGNI3500",
         "Missing interface function",
@@ -1595,6 +1619,10 @@ public static class DiagnosticCodes
         ParallelResultsNotTakenApart,
         LetPatternOnlyForParallel,
         LetPatternCountMismatch,
+        ApprovalQualityRequired,
+        ApprovalFindingsUnseen,
+        ExplainSubjectMalformed,
+        ExplainTargetNotFound,
         InterfaceMemberMissing,
         InterfaceSignatureMismatch,
         InterfaceImplementationRequires,

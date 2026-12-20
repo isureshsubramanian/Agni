@@ -26,15 +26,19 @@ internal sealed partial class CoreMachine
         _functions = program.Functions.ToDictionary(f => f.Name, StringComparer.Ordinal);
     }
 
-    public CoreRunResult Run(CoreFunction function, object?[] arguments, bool isMain)
+    private string? _observedEnsures;
+    private bool _ensuresFailed;
+
+    public CoreRunResult Run(CoreFunction function, object?[] arguments, bool isMain, bool observeEnsures = false)
     {
+        _observedEnsures = observeEnsures ? function.Name : null;
         _openVisit = null;
         try
         {
             object? value = Invoke(function, [.. arguments.Select(TextBoundary.Repair)], fromOutside: true);
             NoVisitLeftOpen();
             int exitCode = isMain && value is long code ? ExitCode(function, code) : 0;
-            return new CoreRunResult(CoreRunOutcome.Finished, exitCode, null, value, _steps);
+            return new CoreRunResult(CoreRunOutcome.Finished, exitCode, null, value, _steps) { EnsuresFailed = _ensuresFailed };
         }
         catch (StopSignal stop)
         {
@@ -171,6 +175,12 @@ internal sealed partial class CoreMachine
 
                 if (!(bool)Evaluate(check.Condition, frame)!)
                 {
+                    if (check.Kind == CoreCheckKind.Ensures && string.Equals(check.Promiser, _observedEnsures, StringComparison.Ordinal))
+                    {
+                        _ensuresFailed = true;
+                        return Flow.Normal;
+                    }
+
                     throw check.Kind switch
                     {
                         CoreCheckKind.Present => Stop(StopKind.AbsentValue, check.Span, string.Empty),

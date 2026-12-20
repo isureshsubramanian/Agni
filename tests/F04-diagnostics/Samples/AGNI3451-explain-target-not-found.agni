@@ -1,0 +1,7 @@
+// agni explain AGNI3451-explain-target-not-found.agni:1: nothing is checked on this line.
+fn half(n: Int) -> Int
+    requires n >= 0
+    ensures result >= 0
+{
+    return n / 2
+}

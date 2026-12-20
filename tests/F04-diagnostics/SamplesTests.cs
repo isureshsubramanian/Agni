@@ -25,12 +25,20 @@ internal static class SamplesTests
             string text = await SamplesKit.ReadSampleAsync(name, cancellationToken).ConfigureAwait(false);
             ProcessResult result = await SamplesKit.AgniOnCopyAsync(kit, name, text, cancellationToken, "--json").ConfigureAwait(false);
             bool onlyNote = DiagnosticCodes.Find(code) is { } found && SamplesKit.NoteCodes.Contains(found.Code, StringComparer.Ordinal);
-            Check.Equal(onlyNote ? 0 : 1, result.ExitCode, name + " exit code");
+            bool usage = SamplesKit.IsUsageCode(code);
+            Check.Equal(usage ? 2 : onlyNote ? 0 : 1, result.ExitCode, name + " exit code");
             Check.Equal(string.Empty, result.Error, name + " standard error");
             string expected = (await File.ReadAllTextAsync(SamplesKit.ExpectedPath(name), cancellationToken).ConfigureAwait(false)).ReplaceLineEndings("\n");
             Check.Equal(expected, result.Output, name + " json");
 
             using JsonDocument doc = JsonDocument.Parse(result.Output);
+            if (usage)
+            {
+                Check.Equal(1, doc.RootElement.GetProperty("problems").EnumerateArray().Count(p => p.GetString()!.StartsWith(code + ":", StringComparison.Ordinal)), name + " reports its own code exactly once");
+                Check.True(DiagnosticCodes.Find(code) is not null, name + " names a registered code");
+                continue;
+            }
+
             JsonElement own = default;
             int ownCount = 0;
             foreach (JsonElement diagnostic in doc.RootElement.GetProperty("diagnostics").EnumerateArray())
@@ -74,7 +82,7 @@ internal static class SamplesTests
         foreach (string name in names)
         {
             Check.True(File.Exists(SamplesKit.ExpectedPath(name)), name + " has an .expected.json file");
-            Check.True(SamplesKit.DocumentedPositions.ContainsKey(SamplesKit.CodeOf(name)), name + " has a documented position");
+            Check.True(SamplesKit.DocumentedPositions.ContainsKey(SamplesKit.CodeOf(name)) || SamplesKit.IsUsageCode(SamplesKit.CodeOf(name)), name + " has a documented position or is a usage error");
         }
 
         string[] expectedFiles = [.. Directory.EnumerateFiles(SamplesKit.Folder, "*.expected.json").Select(p => Path.GetFileName(p)).Order(StringComparer.Ordinal)];

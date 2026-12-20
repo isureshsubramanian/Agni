@@ -1,0 +1,7 @@
+// agni explain AGNI3450-explain-subject-malformed.agni:0: line numbers start at 1.
+fn half(n: Int) -> Int
+    requires n >= 0
+    ensures result >= 0
+{
+    return n / 2
+}

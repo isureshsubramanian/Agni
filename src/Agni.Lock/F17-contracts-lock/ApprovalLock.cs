@@ -6,6 +6,47 @@ namespace Agni.Lock;
 
 public static class ApprovalLock
 {
+    public static Dictionary<string, QualityRecord> CurrentQuality(ContractSheet sheet, Baseline? baseline)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        var current = new Dictionary<string, QualityRecord>(StringComparer.Ordinal);
+        foreach (SheetFunction function in sheet.Functions)
+        {
+            if (baseline?.Quality.GetValueOrDefault(function.Name) is { } record && record.IsCurrent(function))
+            {
+                current.Add(function.Name, record);
+            }
+        }
+
+        return current;
+    }
+
+    public static (DiagnosticCodeInfo Code, string Message)? QualityRefusal(
+        Baseline? baseline, IReadOnlyDictionary<string, QualityRecord> quality, string? reviewer, Func<string, string?> currentOpinionFingerprint)
+    {
+        ArgumentNullException.ThrowIfNull(quality);
+        ArgumentNullException.ThrowIfNull(currentOpinionFingerprint);
+        foreach (string function in baseline?.Important ?? [])
+        {
+            if (!quality.TryGetValue(function, out QualityRecord? record) || !record.ChecksRun
+                || !record.HasCurrentSecondOpinion(currentOpinionFingerprint(function)))
+            {
+                return (DiagnosticCodes.ApprovalQualityRequired,
+                    $"{function} needs specification checks and a second opinion for its current promise before approval.");
+            }
+
+            if (record.Findings.Count > 0 && (reviewer is null || !record.ReviewerSawAll(reviewer)
+                || !record.Findings.Values.First().Any(name => name != reviewer && record.ReviewerSawAll(name))))
+            {
+                string ids = string.Join(", ", record.Findings.Keys);
+                return (DiagnosticCodes.ApprovalFindingsUnseen,
+                    $"Two different approvers must each mark every finding for {function} as seen. Use --approve --by <name> --seen <finding id>. Findings: {ids}.");
+            }
+        }
+
+        return null;
+    }
+
     public static bool BaselineMayExist(string path)
     {
         try

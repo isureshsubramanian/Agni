@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Agni.Core;
 using Agni.Diagnostics;
 using Agni.Emit;
@@ -23,10 +24,11 @@ internal static class ContractsCommand
         + "agent never runs it, and the reviewed commit stays the real approval. While that file exists, agni check, build "
         + "and run refuse a changed, new or removed promise or type rule, a new .NET binding, more taken on trust, or a lower verdict until a "
         + "person approves the new sheet. Open re-review flags refuse --approve. After re-reading, a person uses --clear <function>; "
-        + "important functions need --by <name> from two different people. Agents never pass --clear.";
+        + "important functions need current specification checks, a second opinion, and --by <name> from two different people. "
+        + "Use --seen <finding id> with --approve --by <name> after reading a finding. Agents never pass --clear.";
 
     public static async Task<int> RunAsync(
-        SingleFileCommands.SourceInput source, bool json, bool approve, string? clear, string? by, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        SingleFileCommands.SourceInput source, bool json, bool approve, string? clear, string? by, string? seen, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(source);
         (CheckedFile checkedFile, ContractSheet? sheet) = await SheetAsync(source, cancellationToken).ConfigureAwait(false);
@@ -56,7 +58,7 @@ internal static class ContractsCommand
 
         if (approve)
         {
-            return await ApproveAsync(source, sheet, diagnostics, json, by, output, error, cancellationToken).ConfigureAwait(false);
+            return await ApproveAsync(source, checkedFile.Tree, sheet, diagnostics, json, by, seen, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         if (json)
@@ -150,10 +152,12 @@ internal static class ContractsCommand
 
     private static async Task<int> ApproveAsync(
         SingleFileCommands.SourceInput source,
+        SyntaxTree tree,
         ContractSheet sheet,
         Diagnostic[] diagnostics,
         bool json,
         string? by,
+        string? seen,
         TextWriter output,
         TextWriter error,
         CancellationToken cancellationToken)
@@ -161,9 +165,17 @@ internal static class ContractsCommand
         string path = Baseline.PathFor(source.Path);
         Baseline? old = null;
         string note = string.Empty;
+        string? oldText = null;
         if (File.Exists(path))
         {
-            (old, IReadOnlyList<string> problems) = Baseline.Read(await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false));
+            oldText = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+            (old, IReadOnlyList<string> problems) = Baseline.Read(oldText);
+            if (old is null && problems.Any(p => p.Contains("quality", StringComparison.Ordinal)))
+            {
+                return await RefuseAsync(source, DiagnosticCodes.BaselineUnreadable.Code,
+                    "Restore the baseline quality records before approving.", json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
             if (old is null)
             {
                 note = $"The old baseline {Path.GetFileName(path)} could not be used ({string.Join("; ", problems)}), so every promise counts as new, and any list of important functions or re-review flags in it is not carried over.";
@@ -192,17 +204,52 @@ internal static class ContractsCommand
             return ExitCodes.Failures;
         }
 
+        string? reviewer = by?.Trim();
+        Dictionary<string, QualityRecord> quality = ApprovalLock.CurrentQuality(sheet, old);
+        string? markedFunction = null;
+        if (seen is not null && reviewer is not null)
+        {
+            markedFunction = await MarkSeenAsync(source, tree, sheet, old, quality, seen, reviewer, cancellationToken).ConfigureAwait(false);
+            if (markedFunction is null)
+            {
+                return await RefuseAsync(source, DiagnosticCodes.ApprovalFindingsUnseen.Code,
+                    $"No current open finding has id '{seen}'.", json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        if (ApprovalLock.QualityRefusal(old, quality, reviewer, function => SecondOpinion.PromiseFingerprint(new SpecSource(source.Path, source.Text), function)) is { } refusal)
+        {
+            if (markedFunction is not null && oldText is not null)
+            {
+                JsonNode pending = JsonNode.Parse(oldText)!;
+                pending["quality"] ??= new JsonObject();
+                pending["quality"]![markedFunction] = JsonSerializer.SerializeToNode(quality[markedFunction], QualityRecord.JsonOptions);
+                await WriteBaselineAsync(path, pending, cancellationToken).ConfigureAwait(false);
+                refusal.Message = $"Recorded {reviewer} as having seen {seen}. " + refusal.Message;
+            }
+
+            return await RefuseAsync(source, refusal.Code.Code, refusal.Message, json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
         ContractSheet approved = ApprovalLock.Accept(sheet, old);
-        var approvals = NamedApprovals.Accept(approved, old, by?.Trim());
+        var approvals = NamedApprovals.Accept(approved, old, reviewer);
+        foreach (string function in old?.Important ?? [])
+        {
+            approvals[function] = [.. approvals[function].Where(quality[function].ReviewerSawAll)];
+        }
         IReadOnlyList<ReReviewFlag> flags = [];
         IReadOnlyList<string> changes = BaselineChanges.Describe(approved, old);
         string text = Json(source.Path, approved, diagnostics, old?.Important ?? []).TrimEnd('\n', '\r') + "\n";
-        var root = System.Text.Json.Nodes.JsonNode.Parse(text)!;
+        var root = JsonNode.Parse(text)!;
+        if (quality.Count > 0)
+        {
+            root["quality"] = JsonSerializer.SerializeToNode(quality, QualityRecord.JsonOptions);
+        }
+
         root["rejectedExamples"] = JsonSerializer.SerializeToNode(old?.RejectedExamples);
         root["approvals"] = JsonSerializer.SerializeToNode(approvals);
         root["reReview"] = JsonSerializer.SerializeToNode(flags.Select(f => new { function = f.Function, promise = f.Promise, stop = f.Stop }));
-        text = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
-        await File.WriteAllBytesAsync(path, new UTF8Encoding(false).GetBytes(text), cancellationToken).ConfigureAwait(false);
+        await WriteBaselineAsync(path, root, cancellationToken).ConfigureAwait(false);
         await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
         if (json)
         {
@@ -245,6 +292,49 @@ internal static class ContractsCommand
         report.Append(System.Globalization.CultureInfo.InvariantCulture, $"Taken on trust: {approved.AssumptionCount}.");
         await output.WriteLineAsync(report.ToString().AsMemory(), cancellationToken).ConfigureAwait(false);
         return ExitCodes.Success;
+    }
+
+    private static async Task<string?> MarkSeenAsync(
+        SingleFileCommands.SourceInput source, SyntaxTree tree, ContractSheet sheet, Baseline? old,
+        Dictionary<string, QualityRecord> quality, string id, string reviewer, CancellationToken cancellationToken)
+    {
+        foreach ((string function, QualityRecord record) in quality)
+        {
+            if (record.Findings.ContainsKey(id))
+            {
+                quality[function] = record.MarkSeen(id, reviewer);
+                return function;
+            }
+        }
+
+        List<SpecFinding> findings = await SpecCommand.InspectAsync(source, tree, cancellationToken).ConfigureAwait(false);
+        SpecFinding? finding = findings.Find(f => f.Id == id && f.Kind != "not-checked");
+        if (finding is null || old?.Important.Contains(finding.Function, StringComparer.Ordinal) == true)
+        {
+            return null;
+        }
+
+        SheetFunction owner = sheet.Functions.First(f => f.Name == finding.Function);
+        QualityRecord optional = quality.GetValueOrDefault(owner.Name)
+            ?? new QualityRecord(QualityRecord.Fingerprint(owner), false, null, new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal));
+        quality[owner.Name] = optional.MarkSeen(id, reviewer);
+        return owner.Name;
+    }
+
+    private static async Task WriteBaselineAsync(string path, JsonNode root, CancellationToken cancellationToken)
+    {
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            string text = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
+            await File.WriteAllTextAsync(temporary, text, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
     }
 
     private static async Task<(CheckedFile File, ContractSheet? Sheet)> SheetAsync(

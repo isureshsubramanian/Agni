@@ -26,15 +26,15 @@ internal static class SpecCommand
         + "intent line alone, and those promises are compared with each other and with the file's. Exits 0 when no unmarked finding is present, 1 when an unmarked "
         + "finding or an impossible requires line is found or the file has errors, and 2 for a usage error, such as --second-opinion with fewer than two connections.";
 
-    public const string ImpossibleSuggestion = "check the conflicting requires lines and parameter range rules";
+    public const string ImpossibleSuggestion = Suggestions.ConflictNotFound;
 
-    public const string FallbackSuggestion = "no stronger promise found; consider confirming examples with 'agni contracts --examples'";
+    public const string FallbackSuggestion = Suggestions.Fallback;
 
     public const string NotCheckedKind = "not-checked";
 
     public const string SeenMark = " (marked as seen)";
 
-    private sealed record FunctionReport(string Name, string? NotChecked, WrongVersionScore Score);
+    private sealed record FunctionReport(string Name, string? NotChecked, WrongVersionOutcome Score);
 
     public static async Task<int> RunAsync(
         SingleFileCommands.SourceInput source,
@@ -95,7 +95,7 @@ internal static class SpecCommand
             {
                 if (!reports.Any(r => string.Equals(r.Name, record.Function, StringComparison.Ordinal)))
                 {
-                    reports.Add(new FunctionReport(record.Function, null, WrongVersionScore.NotTried));
+                    reports.Add(new FunctionReport(record.Function, null, WrongVersionOutcome.NotTried));
                 }
             }
         }
@@ -105,7 +105,7 @@ internal static class SpecCommand
             findings[i] = await SpecSteps.SuggestAsync(spec, findings[i], budget, cancellationToken).ConfigureAwait(false);
         }
 
-        IReadOnlySet<string> seen = await SpecSteps.MarkedSeenAsync(spec, cancellationToken).ConfigureAwait(false);
+        IReadOnlySet<string> seen = await SpecSteps.MarkedSeenAsync(spec, tree, checkedFile, findings, cancellationToken).ConfigureAwait(false);
         bool hasOpenFindings = findings.Any(f => IsOpen(f, seen));
         int exitCode = hasOpenFindings ? ExitCodes.Failures : ExitCodes.Success;
         if (reportPath is not null)
@@ -194,6 +194,26 @@ internal static class SpecCommand
         }
     }
 
+    internal static async Task<List<SpecFinding>> InspectAsync(
+        SingleFileCommands.SourceInput source,
+        SyntaxTree tree,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var spec = new SpecSource(source.Path, source.Text)
+        {
+            Check = static (probeTree, token) => ForeignCheck.CheckAsync(probeTree, TargetProfiles.Default, SingleFileCommands.CompileRoot(), token),
+        };
+        var budget = new SpecBudget();
+        var findings = new List<SpecFinding>();
+        foreach ((string name, FunctionSyntax function) in SpecReport.CollectFunctions(tree).Where(static f => f.Value.Promises.Any()).Select(static f => (f.Key, f.Value)))
+        {
+            _ = await InspectAsync(spec, tree, name, function, budget, findings, cancellationToken).ConfigureAwait(false);
+        }
+
+        return findings;
+    }
+
     private static async Task<FunctionReport> InspectAsync(
         SpecSource spec,
         SyntaxTree tree,
@@ -211,7 +231,7 @@ internal static class SpecCommand
             if (NotCheckedFinding(name, impossible) is { } skipped)
             {
                 findings.Add(skipped);
-                return new FunctionReport(name, impossible.Reason, WrongVersionScore.NotTried);
+                return new FunctionReport(name, impossible.Reason, WrongVersionOutcome.NotTried);
             }
 
             if (impossible.Answer == ProbeAnswer.Holds)
@@ -224,20 +244,20 @@ internal static class SpecCommand
                     $"{name}: the requires lines can never all be true ({lines}).",
                     ImpossibleSuggestion,
                     []));
-                return new FunctionReport(name, null, WrongVersionScore.NotTried);
+                return new FunctionReport(name, null, WrongVersionOutcome.NotTried);
             }
         }
 
         if (ensures.Length == 0)
         {
-            return new FunctionReport(name, null, WrongVersionScore.NotTried);
+            return new FunctionReport(name, null, WrongVersionOutcome.NotTried);
         }
 
         ProbeResult saysNothing = await SpecProbes.SaysNothingAsync(spec, name, budget, cancellationToken).ConfigureAwait(false);
         if (NotCheckedFinding(name, saysNothing) is { } notChecked)
         {
             findings.Add(notChecked);
-            return new FunctionReport(name, saysNothing.Reason, WrongVersionScore.NotTried);
+            return new FunctionReport(name, saysNothing.Reason, WrongVersionOutcome.NotTried);
         }
 
         if (saysNothing.Answer == ProbeAnswer.Holds)
@@ -252,7 +272,7 @@ internal static class SpecCommand
                 []));
         }
 
-        WrongVersionScore score = await SpecSteps.WrongVersionsAsync(spec, name, budget, cancellationToken).ConfigureAwait(false);
+        WrongVersionOutcome score = await SpecSteps.WrongVersionsAsync(spec, name, budget, cancellationToken).ConfigureAwait(false);
         findings.AddRange(score.Findings);
         findings.AddRange(await SpecSteps.GapsAsync(spec, name, budget, cancellationToken).ConfigureAwait(false));
         return new FunctionReport(name, null, score);

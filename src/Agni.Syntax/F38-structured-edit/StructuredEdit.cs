@@ -141,7 +141,7 @@ public static class StructuredEdit
 
     private static EditResult ReplaceBody(SyntaxTree tree, EditInstruction instruction)
     {
-        SyntaxNode function = FindFunction(tree, instruction.Function!);
+        SyntaxNode function = FindBodyFunction(tree, instruction.Function!);
         SyntaxNode block = function.ChildNode(SyntaxKind.Block)
             ?? throw Fail(DoesNotFitCode, $"{Describe(tree, function)} has no body to replace.", NameSpan(function));
         string body = instruction.Text!.Trim();
@@ -154,7 +154,7 @@ public static class StructuredEdit
         string newLine = NewLineOf(tree.File.Text);
         SyntaxTree after = Splice(tree, [new Change(block.Span.Start, block.Span.End, body.ReplaceLineEndings(newLine))]);
         string result = Finish(after, block.Span);
-        SyntaxNode? landed = Functions(after).FirstOrDefault(f => NameOf(after, f) == NameOf(tree, function))?.ChildNode(SyntaxKind.Block);
+        SyntaxNode? landed = FindBodyFunction(after, instruction.Function!).ChildNode(SyntaxKind.Block);
         if (landed is null || !TokenTexts(after.TextOf(landed), out _).SequenceEqual(tokens, StringComparer.Ordinal))
         {
             throw Fail(DoesNotFitCode, "The new body did not stay one block of the function; check that its braces are balanced.", block.Span);
@@ -312,6 +312,28 @@ public static class StructuredEdit
         }
 
         return new Owner(function, loops[number - 1], $"loop {number.ToString(CultureInfo.InvariantCulture)} of {label}", true, lemma);
+    }
+
+    private static SyntaxNode FindBodyFunction(SyntaxTree tree, string name)
+    {
+        int separator = name.IndexOf('.', StringComparison.Ordinal);
+        if (separator < 0)
+        {
+            return FindFunction(tree, name);
+        }
+
+        string owner = name[..separator];
+        string member = name[(separator + 1)..];
+        SyntaxNode[] matches = [.. tree.Root.ChildNodes()
+            .Where(n => n.Kind is SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration && ItemName(tree, n) == owner)
+            .SelectMany(static n => n.ChildNodes().SelectMany(static child => child.ChildNodes()))
+            .Where(n => n.Kind == SyntaxKind.FunctionDeclaration && NameOf(tree, n) == member)];
+        return matches.Length switch
+        {
+            1 => matches[0],
+            0 => throw Fail(NotFoundCode, $"There is no method named '{name}' in {tree.File.Path}.", default),
+            _ => throw Fail(AmbiguousCode, $"More than one method is named '{name}' in {tree.File.Path}.", NameSpan(matches[0])),
+        };
     }
 
     private static SyntaxNode FindFunction(SyntaxTree tree, string name)

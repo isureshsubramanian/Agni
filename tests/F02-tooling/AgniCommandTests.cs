@@ -151,11 +151,11 @@ internal static class AgniCommandTests
             {
                 var expected = new Dictionary<string, string>
                 {
-                    ["new"] = "F02", ["build"] = "F02", ["run"] = "F02", ["fmt"] = "F02", ["test"] = "F03",
+                    ["new"] = "F02", ["build"] = "F02", ["run"] = "F02", ["test"] = "F03", ["fmt"] = "F02",
                     ["check"] = "F19", ["verify"] = "F19", ["contracts"] = "F17", ["spec"] = "F32",
-                    ["audit"] = "F33", ["explain"] = "F33", ["add"] = "F35", ["doc"] = "F35", ["assist"] = "F37", ["edit"] = "F38",
+                    ["audit"] = "F33", ["add"] = "F35", ["doc"] = "F35", ["assist"] = "F37", ["edit"] = "F38",
                 };
-                Check.Equal(CommandNames.Length, expected.Count, "every command has a feature");
+                Check.SameItems(CommandNames.Where(static name => name != "explain").ToArray(), expected.Keys.ToArray());
                 foreach ((string name, string feature) in expected)
                 {
                     (int code, string output, string error) = await RunAsync(cancellationToken, name).ConfigureAwait(false);
@@ -164,6 +164,13 @@ internal static class AgniCommandTests
                     Check.Contains($"'agni {name}' is not built yet.", error);
                     Check.True(!error.Contains(feature, StringComparison.Ordinal), name + " names no feature number");
                 }
+            }),
+            ("explain requires a goal subject", static async cancellationToken =>
+            {
+                (int code, string output, string error) = await RunAsync(cancellationToken, "explain").ConfigureAwait(false);
+                Check.Equal(ExitCodes.Usage, code, "exit code");
+                Check.Equal(string.Empty, output, "standard output");
+                Check.Contains("AGNI3450", error);
             }),
             ("not built exit code is distinct", static async _ =>
             {
@@ -204,6 +211,7 @@ internal static class AgniCommandTests
                     ["test", "--generated"],
                     ["test", "--feature", "F14", "--changed", "--json"],
                     ["verify", "--bounded", "8"],
+                    ["contracts", "--approve", "--by", "Asha", "--seen", "keep-second-opinion-abcd"],
                     ["run"],
                     ["add", "pricing"],
                 ];

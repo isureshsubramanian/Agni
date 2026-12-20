@@ -27,29 +27,39 @@ public static class AutoProver
     public static ProofAttempt Prove(Formula goal, IReadOnlyList<Formula> assumptions) =>
         Prove(goal, assumptions, DefaultStepBudget, DefaultWorkBudget);
 
+    public static ProofAttempt Prove(Formula goal, IReadOnlyList<Formula> assumptions, int orderSeed) =>
+        Prove(goal, assumptions, DefaultStepBudget, DefaultWorkBudget, null, orderSeed, CancellationToken.None);
+
     public static ProofAttempt Prove(Formula goal, IReadOnlyList<Formula> assumptions, int stepBudget, long workBudget) =>
         Prove(goal, assumptions, stepBudget, workBudget, CancellationToken.None);
 
     public static ProofAttempt Prove(Formula goal, IReadOnlyList<Formula> assumptions, int stepBudget, long workBudget, CancellationToken cancellationToken) =>
-        Prove(goal, assumptions, stepBudget, workBudget, null, cancellationToken);
+        Prove(goal, assumptions, stepBudget, workBudget, null, 0, cancellationToken);
 
-    public static ProofAttempt Prove(Formula goal, IReadOnlyList<Formula> assumptions, int stepBudget, long workBudget, SolverAccount? solver, CancellationToken cancellationToken)
+    public static ProofAttempt Prove(Formula goal, IReadOnlyList<Formula> assumptions, int stepBudget, long workBudget, int orderSeed, CancellationToken cancellationToken) =>
+        Prove(goal, assumptions, stepBudget, workBudget, null, orderSeed, cancellationToken);
+
+    public static ProofAttempt Prove(Formula goal, IReadOnlyList<Formula> assumptions, int stepBudget, long workBudget, SolverAccount? solver, CancellationToken cancellationToken) =>
+        Prove(goal, assumptions, stepBudget, workBudget, solver, 0, cancellationToken);
+
+    public static ProofAttempt Prove(Formula goal, IReadOnlyList<Formula> assumptions, int stepBudget, long workBudget, SolverAccount? solver, int orderSeed, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(goal);
         ArgumentNullException.ThrowIfNull(assumptions);
         solver?.BeginGoal();
-        List<int> relevant = Relevant(goal, assumptions);
-        ProofAttempt first = Attempt(goal, assumptions, relevant, stepBudget, workBudget, solver, cancellationToken);
+        List<int> relevant = ProofOrder.Permute(Relevant(goal, assumptions), orderSeed);
+        ProofAttempt first = Attempt(goal, assumptions, relevant, stepBudget, workBudget, solver, orderSeed, cancellationToken);
         if (first.Found || relevant.Count == assumptions.Count || assumptions.Count > MaxRetryAssumptions)
         {
             return first;
         }
 
-        ProofAttempt second = Attempt(goal, assumptions, [.. Enumerable.Range(0, assumptions.Count)], stepBudget, workBudget, solver, cancellationToken);
+        List<int> all = ProofOrder.Indices(assumptions.Count, orderSeed);
+        ProofAttempt second = Attempt(goal, assumptions, all, stepBudget, workBudget, solver, orderSeed, cancellationToken);
         return second with { Work = first.Work + second.Work, SolverWork = first.SolverWork + second.SolverWork, SolverReason = second.SolverReason ?? first.SolverReason };
     }
 
-    private static ProofAttempt Attempt(Formula goal, IReadOnlyList<Formula> assumptions, List<int> chosen, int stepBudget, long workBudget, SolverAccount? solver, CancellationToken cancellationToken)
+    private static ProofAttempt Attempt(Formula goal, IReadOnlyList<Formula> assumptions, List<int> chosen, int stepBudget, long workBudget, SolverAccount? solver, int orderSeed, CancellationToken cancellationToken)
     {
         var writer = new CertificateWriter(stepBudget, workBudget, cancellationToken);
         var refuter = new Refuter(writer, Taken(goal, assumptions)) { Algebra = solver?.AlgebraLimits, Account = solver };
@@ -63,7 +73,10 @@ public static class AutoProver
                 start.Add((writer.Add("hyp", (index + 1).ToString(CultureInfo.InvariantCulture), assumptions[index]), assumptions[index]));
             }
 
-            foreach ((Term dividend, BigInteger divisor) in Divisions(goal, assumptions))
+            IReadOnlyList<Formula> divisionSource = orderSeed == 0
+                ? assumptions
+                : [.. ProofOrder.Indices(assumptions.Count, orderSeed).Select(i => assumptions[i])];
+            foreach ((Term dividend, BigInteger divisor) in Divisions(goal, divisionSource))
             {
                 Formula fact = DivisionFact(dividend, divisor);
                 start.Add((writer.Add("div", dividend.Text + " " + divisor.ToString(CultureInfo.InvariantCulture), fact), fact));

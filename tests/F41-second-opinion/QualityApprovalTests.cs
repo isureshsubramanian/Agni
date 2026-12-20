@@ -1,0 +1,193 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Agni.Diagnostics;
+using Agni.Lock;
+using Agni.Semantics;
+using Agni.SpecQuality;
+using Agni.Syntax;
+using Agni.Tests.Tooling;
+using Agni.TestRunner;
+
+namespace Agni.Tests.SecondOpinionChecks;
+
+internal static class QualityApprovalTests
+{
+    private const string FileName = "quality.agni";
+    private const string BaselineName = "quality.baseline.json";
+    private const string Source = "fn keep(x: Int) -> Int\n    requires x >= 0\n    ensures x >= 0\n{\n    return x\n}\n";
+
+    [Test]
+    private static async Task Important_approval_requires_checks_and_a_second_opinion(CancellationToken cancellationToken)
+    {
+        (string Label, QualityRecord? Record)[] rows =
+        [
+            ("missing record", null),
+            ("missing opinion", Recorded(Source) with { SecondOpinion = null }),
+            ("missing checks", Recorded(Source) with { ChecksRun = false }),
+            ("unusable opinion", Recorded(Source) with { SecondOpinion = Opinion(Source, SecondOpinionRecord.NotChecked, []) }),
+        ];
+        foreach ((string label, QualityRecord? record) in rows)
+        {
+            using CliKit kit = await PrepareAsync(label, important: true, record, cancellationToken).ConfigureAwait(false);
+            string before = await ReadAsync(kit, cancellationToken).ConfigureAwait(false);
+            ProcessResult run = await ApproveAsync(kit, "Asha", cancellationToken).ConfigureAwait(false);
+            Check.Equal(1, run.ExitCode, label);
+            Check.Contains("AGNI3440", run.Error);
+            Check.Equal(before, await ReadAsync(kit, cancellationToken).ConfigureAwait(false), "refusal leaves the baseline intact");
+        }
+    }
+
+    [Test]
+    private static async Task Changing_the_promise_invalidates_the_record_and_findings_can_be_marked_seen(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
+        [
+            ("stale record and fresh replacement", ChangedPromiseAsync),
+            ("two reviewers each mark every finding", ImportantFindingsAsync),
+            ("optional mark quiets spec until promise changes", OptionalFindingAsync),
+        ];
+        foreach ((string label, Func<CancellationToken, Task> checkCase) in rows)
+        {
+            await TestRows.RunAsync(label, checkCase, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task ChangedPromiseAsync(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await PrepareAsync("stale-quality", important: true, Recorded(Source), cancellationToken).ConfigureAwait(false);
+        Check.Equal(0, (await ApproveAsync(kit, "Asha", cancellationToken).ConfigureAwait(false)).ExitCode, "initial approval");
+        string changed = Source.Replace("ensures x >= 0", "ensures result == x", StringComparison.Ordinal);
+        await kit.WriteAsync(FileName, changed, cancellationToken).ConfigureAwait(false);
+        ProcessResult refused = await ApproveAsync(kit, "Ben", cancellationToken).ConfigureAwait(false);
+        Check.Equal(1, refused.ExitCode, "stale record");
+        Check.Contains("AGNI3440", refused.Error);
+
+        JsonObject root = JsonNode.Parse(await ReadAsync(kit, cancellationToken).ConfigureAwait(false))!.AsObject();
+        root["quality"]!["keep"] = JsonSerializer.SerializeToNode(Recorded(changed), QualityRecord.JsonOptions);
+        await kit.WriteAsync(BaselineName, root.ToJsonString(), cancellationToken).ConfigureAwait(false);
+        Check.Equal(0, (await ApproveAsync(kit, "Ben", cancellationToken).ConfigureAwait(false)).ExitCode, "fresh checks");
+        Check.SameItems(["Ben"], [.. Baseline.Read(await ReadAsync(kit, cancellationToken).ConfigureAwait(false)).Baseline!.Approvals["keep"]], "old approval was cleared");
+    }
+
+    private static async Task ImportantFindingsAsync(CancellationToken cancellationToken)
+    {
+        const string First = "keep-second-opinion-abcd";
+        const string Second = "keep-case-gap-1234";
+        QualityRecord record = Recorded(Source) with
+        {
+            SecondOpinion = Opinion(Source, SecondOpinionRecord.Differ, [("x", "0")]),
+            Findings = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) { [First] = [], [Second] = [] },
+        };
+        using CliKit kit = await PrepareAsync("finding-names", important: true, record, cancellationToken).ConfigureAwait(false);
+        (string Reviewer, string Id, int Exit)[] marks =
+        [
+            ("Asha", First, 1),
+            (" Asha ", First, 1),
+            ("Asha", Second, 1),
+            ("Ben", First, 1),
+            ("Ben", Second, 0),
+        ];
+        foreach ((string reviewer, string id, int exit) in marks)
+        {
+            ProcessResult run = await ApproveAsync(kit, reviewer, cancellationToken, "--seen", id).ConfigureAwait(false);
+            Check.Equal(exit, run.ExitCode, reviewer + " " + id + " " + run.Error);
+            if (exit != 0)
+            {
+                Check.Contains("AGNI3441", run.Error);
+                Baseline pending = Baseline.Read(await ReadAsync(kit, cancellationToken).ConfigureAwait(false)).Baseline!;
+                Check.Equal(0, pending.Approvals.Count, "marking alone does not approve");
+            }
+        }
+
+        Check.Equal(0, (await ApproveAsync(kit, "Asha", cancellationToken).ConfigureAwait(false)).ExitCode, "first reviewer completes approval");
+        Baseline baseline = Baseline.Read(await ReadAsync(kit, cancellationToken).ConfigureAwait(false)).Baseline!;
+        Check.SameItems(["Asha", "Ben"], [.. baseline.Approvals["keep"].Order(StringComparer.Ordinal)], "both reviewers approved");
+        Check.SameItems(["Asha", "Ben"], [.. baseline.Quality["keep"].Findings[First]], "distinct names only");
+        Check.Equal(("x", "0"), baseline.Quality["keep"].SecondOpinion!.Inputs[0], "recorded disagreement survives approval");
+        Check.Equal(SecondOpinionRecord.Differ, baseline.Quality["keep"].SecondOpinion!.Outcome, "recorded outcome survives approval");
+        Check.Equal(0, (await kit.AgniAsync(cancellationToken, "check", FileName).ConfigureAwait(false)).ExitCode, "two approvals unlock the file");
+    }
+
+    private static async Task OptionalFindingAsync(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await PrepareAsync("optional-marks", important: false, null, cancellationToken).ConfigureAwait(false);
+        ProcessResult spec = await kit.AgniAsync(cancellationToken, "spec", FileName, "--json").ConfigureAwait(false);
+        Check.Equal(1, spec.ExitCode, "unmarked finding");
+        using JsonDocument json = JsonDocument.Parse(spec.Output);
+        string[] ids = [.. json.RootElement.GetProperty("findings").EnumerateArray().Select(static f => f.GetProperty("id").GetString()!)];
+        string id = ids[0];
+        ProcessResult invalid = await kit.AgniAsync(cancellationToken, "contracts", FileName, "--seen", id).ConfigureAwait(false);
+        Check.Equal(2, invalid.ExitCode, "mark needs approval and a name");
+        Check.Contains("AGNI3441", invalid.Error);
+        ProcessResult unknown = await ApproveAsync(kit, "Asha", cancellationToken, "--seen", "unknown").ConfigureAwait(false);
+        Check.Equal(1, unknown.ExitCode, "unknown id");
+        Check.Contains("AGNI3441", unknown.Error);
+        ProcessResult marked = await ApproveAsync(kit, "Asha", cancellationToken, "--seen", id).ConfigureAwait(false);
+        Check.Equal(0, marked.ExitCode, marked.Error);
+        if (ids.Length > 1)
+        {
+            ProcessResult partly = await kit.AgniAsync(cancellationToken, "spec", FileName).ConfigureAwait(false);
+            Check.Equal(1, partly.ExitCode, "an unmarked finding still counts");
+            Check.Contains(SpecMark(id), partly.Output);
+        }
+
+        foreach (string other in ids.Skip(1))
+        {
+            ProcessResult more = await ApproveAsync(kit, "Asha", cancellationToken, "--seen", other).ConfigureAwait(false);
+            Check.Equal(0, more.ExitCode, other + " " + more.Error);
+        }
+
+        string beforeSpec = await ReadAsync(kit, cancellationToken).ConfigureAwait(false);
+        ProcessResult quiet = await kit.AgniAsync(cancellationToken, "spec", FileName).ConfigureAwait(false);
+        Check.Equal(0, quiet.ExitCode, "marked finding is quiet: " + quiet.Output);
+        Check.True(ids.All(i => quiet.Output.Contains(SpecMark(i), StringComparison.Ordinal)), "every marked finding is still shown as seen");
+        Check.Equal(beforeSpec, await ReadAsync(kit, cancellationToken).ConfigureAwait(false), "spec is read-only");
+
+        string changed = Source.Replace("requires x >= 0", "requires x >= -1", StringComparison.Ordinal)
+            .Replace("ensures x >= 0", "ensures x >= -1", StringComparison.Ordinal);
+        await kit.WriteAsync(FileName, changed, cancellationToken).ConfigureAwait(false);
+        Check.Equal(1, (await kit.AgniAsync(cancellationToken, "spec", FileName).ConfigureAwait(false)).ExitCode, "new promise is unmarked");
+        Check.Equal(0, (await ApproveAsync(kit, "Asha", cancellationToken).ConfigureAwait(false)).ExitCode, "optional findings do not block approval");
+        Check.Equal(0, Baseline.Read(await ReadAsync(kit, cancellationToken).ConfigureAwait(false)).Baseline!.Quality.Count, "approval drops the stale record");
+    }
+
+    private static string SpecMark(string id) => " (marked as seen)\n    id: " + id + "\n";
+
+    private static QualityRecord Recorded(string source)
+    {
+        SyntaxTree tree = Parser.Parse(new SourceFile(FileName, source));
+        SheetFunction function = SheetBuilder.Build(tree, checkedFile: Checker.Check(tree)).Functions[0];
+        return new QualityRecord(QualityRecord.Fingerprint(function), true, Opinion(source, SecondOpinionRecord.Agree, []),
+            new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal));
+    }
+
+    private static SecondOpinionRecord Opinion(string source, string outcome, IReadOnlyList<(string Name, string Value)> inputs) =>
+        new(SecondOpinion.PromiseFingerprint(new SpecSource(FileName, source), "keep")!, "recorded-a", "recorded-b", outcome, inputs);
+
+    private static async Task<CliKit> PrepareAsync(string label, bool important, QualityRecord? record, CancellationToken cancellationToken)
+    {
+        CliKit kit = CliKit.Open(label);
+        await kit.WriteAsync(FileName, Source, cancellationToken).ConfigureAwait(false);
+        ProcessResult approval = await kit.AgniAsync(cancellationToken, "contracts", FileName, "--approve").ConfigureAwait(false);
+        Check.Equal(0, approval.ExitCode, approval.Error);
+        JsonObject baseline = JsonNode.Parse(await ReadAsync(kit, cancellationToken).ConfigureAwait(false))!.AsObject();
+        if (important)
+        {
+            baseline["important"] = new JsonArray("keep");
+        }
+
+        if (record is not null)
+        {
+            baseline["quality"] = new JsonObject { ["keep"] = JsonSerializer.SerializeToNode(record, QualityRecord.JsonOptions) };
+        }
+
+        await kit.WriteAsync(BaselineName, baseline.ToJsonString(), cancellationToken).ConfigureAwait(false);
+        return kit;
+    }
+
+    private static Task<string> ReadAsync(CliKit kit, CancellationToken cancellationToken) =>
+        File.ReadAllTextAsync(Path.Combine(kit.Folder, BaselineName), cancellationToken);
+
+    private static Task<ProcessResult> ApproveAsync(CliKit kit, string name, CancellationToken cancellationToken, params string[] options) =>
+        kit.AgniAsync(cancellationToken, ["contracts", FileName, "--approve", "--by", name, .. options]);
+}

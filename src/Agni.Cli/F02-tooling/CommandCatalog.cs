@@ -48,6 +48,7 @@ public static class CommandCatalog
             [
                 new("--clear", "<function>", "clear one function after a person re-reads its flagged promises"),
                 new("--by", "name", "record the approving person"),
+                new("--seen", "<finding id>", "mark a specification finding as seen with --approve --by <name>"),
                 new("--approve", null, "write the baseline and list what changed (a person's approval)"),
                 new("--examples", null, "show example cases to confirm, each with an id"),
                 new("--answer", "<id=yes|no,...>", "answer example cases; a yes is saved as a test"),
@@ -56,8 +57,8 @@ public static class CommandCatalog
         new("spec", "review what a specification promises", "F32",
             [new("--second-opinion", null, "ask for an independent second review"), Report], "[file.agni]"),
         new("audit", "list promises waiting for re-review", "F33",
-            [Report, new("--stops", "<file>", "first flag the promises broken in this stop report (the file AGNI_STOP_REPORT named)")], "[path]"),
-        new("explain", "explain a result in plain words", "F33", [], "[subject]"),
+            [Report, new("--stops", "<file>", "first flag the promises broken in this stop report (the file AGNI_STOP_REPORT named)"), AuditCommand.Stability], "[path]"),
+        new("explain", "explain a result in plain words", "F33", [], "<subject>"),
         new("add", "add a library", "F35", [], "<library>"),
         new("doc", "produce the reference of a library", "F35", [], "[path]"),
         new("assist", "start the AI assistant interface", "F37", [], string.Empty),

@@ -1,45 +1,32 @@
+using Agni.Semantics;
 using Agni.SpecQuality;
+using Agni.Syntax;
 
 namespace Agni.Cli;
 
-internal sealed record WrongVersionScore(int Tried, int Caught, IReadOnlyList<SpecFinding> Findings)
+internal sealed record WrongVersionOutcome(int Tried, int Caught, IReadOnlyList<SpecFinding> Findings)
 {
-    public static readonly WrongVersionScore NotTried = new(0, 0, []);
+    public static readonly WrongVersionOutcome NotTried = new(0, 0, []);
 }
 
 internal static class SpecSteps
 {
-    public static Task<WrongVersionScore> WrongVersionsAsync(SpecSource source, string function, SpecBudget budget, CancellationToken cancellationToken)
+    public static async Task<WrongVersionOutcome> WrongVersionsAsync(SpecSource source, string function, SpecBudget budget, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(source);
-        ArgumentNullException.ThrowIfNull(function);
-        ArgumentNullException.ThrowIfNull(budget);
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(WrongVersionScore.NotTried);
+        WrongVersionReport report = await WrongVersions.InspectAsync(source, function, budget, cancellationToken).ConfigureAwait(false);
+        return new WrongVersionOutcome(report.Score.Tried, report.Score.Caught, report.Findings);
     }
 
-    public static Task<IReadOnlyList<SpecFinding>> GapsAsync(SpecSource source, string function, SpecBudget budget, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(source);
-        ArgumentNullException.ThrowIfNull(function);
-        ArgumentNullException.ThrowIfNull(budget);
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult<IReadOnlyList<SpecFinding>>([]);
-    }
+    public static Task<IReadOnlyList<SpecFinding>> GapsAsync(SpecSource source, string function, SpecBudget budget, CancellationToken cancellationToken) =>
+        Gaps.FindAsync(source, function, budget, cancellationToken);
 
-    public static Task<SpecFinding> SuggestAsync(SpecSource source, SpecFinding finding, SpecBudget budget, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(source);
-        ArgumentNullException.ThrowIfNull(finding);
-        ArgumentNullException.ThrowIfNull(budget);
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(finding);
-    }
+    public static Task<SpecFinding> SuggestAsync(SpecSource source, SpecFinding finding, SpecBudget budget, CancellationToken cancellationToken) =>
+        Suggestions.SuggestAsync(source, finding, budget, cancellationToken);
 
-    public static Task<IReadOnlySet<string>> MarkedSeenAsync(SpecSource source, CancellationToken cancellationToken)
+    public static Task<IReadOnlySet<string>> MarkedSeenAsync(
+        SpecSource source, SyntaxTree tree, CheckedFile checkedFile, IReadOnlyList<SpecFinding> findings, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(source);
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult<IReadOnlySet<string>>(new HashSet<string>(StringComparer.Ordinal));
+        return SeenFindings.SeenIdsAsync(source.Path, tree, checkedFile, findings, cancellationToken);
     }
 }

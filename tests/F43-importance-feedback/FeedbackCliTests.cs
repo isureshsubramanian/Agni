@@ -61,8 +61,13 @@ internal static class FeedbackCliTests
     {
         using CliKit kit = await ApprovedBankAsync("f43-reapprove", cancellationToken).ConfigureAwait(false);
         await MarkImportantAsync(kit, cancellationToken, "withdraw").ConfigureAwait(false);
-        await kit.AgniAsync(cancellationToken, "contracts", Bank, "--approve", "--by", "Asha").ConfigureAwait(false);
-        await kit.AgniAsync(cancellationToken, "contracts", Bank, "--approve", "--by", "Asha").ConfigureAwait(false);
+        await RecordWithdrawQualityAsync(kit, cancellationToken).ConfigureAwait(false);
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            ProcessResult approval = await kit.AgniAsync(cancellationToken, "contracts", Bank, "--approve", "--by", "Asha").ConfigureAwait(false);
+            Check.Equal(0, approval.ExitCode, approval.Error);
+        }
+
         using JsonDocument doc = JsonDocument.Parse(await BaselineAsync(kit, cancellationToken).ConfigureAwait(false));
         Check.Equal("withdraw", doc.RootElement.GetProperty("important")[0].GetString(), "the list is carried over");
         ProcessResult refused = await kit.AgniAsync(cancellationToken, "check", Bank).ConfigureAwait(false);
@@ -301,6 +306,7 @@ internal static class FeedbackCliTests
         await MarkImportantAsync(kit, cancellationToken, "withdraw").ConfigureAwait(false);
         ProcessResult missing = await kit.AgniAsync(cancellationToken, "contracts", Bank, "--approve").ConfigureAwait(false);
         Check.Contains("AGNI3102", missing.Error);
+        await RecordWithdrawQualityAsync(kit, cancellationToken).ConfigureAwait(false);
         foreach (string person in new[] { "Asha", "Ben" })
         {
             ProcessResult approval = await kit.AgniAsync(cancellationToken, "contracts", Bank, "--approve", "--by", person).ConfigureAwait(false);
@@ -316,7 +322,11 @@ internal static class FeedbackCliTests
         Check.Equal(0, (await FlagsAsync(kit, cancellationToken).ConfigureAwait(false)).Length, "second name clears flag");
         string source = await File.ReadAllTextAsync(Path.Combine(kit.Folder, Bank), cancellationToken).ConfigureAwait(false);
         await kit.WriteAsync(Bank, source.Replace("ensures result >= 0", "ensures result >= 1", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
-        await kit.AgniAsync(cancellationToken, "contracts", Bank, "--approve", "--by", "Asha").ConfigureAwait(false);
+        ProcessResult stale = await kit.AgniAsync(cancellationToken, "contracts", Bank, "--approve", "--by", "Asha").ConfigureAwait(false);
+        Check.Contains("AGNI3440", stale.Error);
+        await RecordWithdrawQualityAsync(kit, cancellationToken).ConfigureAwait(false);
+        ProcessResult fresh = await kit.AgniAsync(cancellationToken, "contracts", Bank, "--approve", "--by", "Asha").ConfigureAwait(false);
+        Check.Equal(0, fresh.ExitCode, fresh.Error);
         using JsonDocument doc = JsonDocument.Parse(await BaselineAsync(kit, cancellationToken).ConfigureAwait(false));
         Check.Equal(1, doc.RootElement.GetProperty("approvals").GetProperty("withdraw").GetArrayLength(), "changed promise resets names");
     }

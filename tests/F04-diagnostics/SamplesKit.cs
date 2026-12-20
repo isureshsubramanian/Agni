@@ -154,6 +154,8 @@ internal static class SamplesKit
         ["AGNI3101"] = (1, 1, ""),
         ["AGNI3102"] = (1, 1, ""),
         ["AGNI3103"] = (1, 1, ""),
+        ["AGNI3440"] = (1, 1, ""),
+        ["AGNI3441"] = (1, 1, ""),
         ["AGNI3140"] = (2, 12, "forall"),
         ["AGNI3141"] = (2, 25, "n"),
         ["AGNI3142"] = (7, 9, "decreases"),
@@ -218,7 +220,15 @@ internal static class SamplesKit
         ["AGNI3385"] = ["add-line", "--fn", "half", "--text", "requires n < 100"],
     };
 
+    public static readonly IReadOnlyDictionary<string, string> ExplainSubjects = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["AGNI3450"] = "0",
+        ["AGNI3451"] = "1",
+    };
+
     public static readonly string[] NoteCodes = ["AGNI2903", "AGNI3184"];
+
+    public static bool IsUsageCode(string code) => ExplainSubjects.ContainsKey(code);
 
     public static string Folder => Path.Combine(Repo.Root, "tests", "F04-diagnostics", "Samples");
 
@@ -241,7 +251,10 @@ internal static class SamplesKit
 
         string[] arguments = sampleName.StartsWith("AGNI3081", StringComparison.Ordinal) ? ["contracts", sampleName, "--answer", "add-1-0000=yes", .. options]
             : (sampleName.StartsWith("AGNI3102", StringComparison.Ordinal) || sampleName.StartsWith("AGNI3103", StringComparison.Ordinal)) ? ["contracts", sampleName, "--approve", .. options]
+            : sampleName.StartsWith("AGNI3440", StringComparison.Ordinal) ? ["contracts", sampleName, "--approve", "--by", "Asha", .. options]
+            : sampleName.StartsWith("AGNI3441", StringComparison.Ordinal) ? ["contracts", sampleName, "--approve", "--by", "Asha", "--seen", "withdraw-says-nothing-0000", .. options]
             : EditArguments.TryGetValue(CodeOf(sampleName), out string[]? edit) ? ["edit", sampleName, .. edit, .. options]
+            : ExplainSubjects.TryGetValue(CodeOf(sampleName), out string? subject) ? ["explain", sampleName + ":" + subject, .. options]
             : ["check", sampleName, .. options];
         return await kit.AgniAsync(cancellationToken, arguments).ConfigureAwait(false);
     }
@@ -251,7 +264,12 @@ internal static class SamplesKit
 
     public static bool HasMachineSafeFix(JsonElement root)
     {
-        foreach (JsonElement diagnostic in root.GetProperty("diagnostics").EnumerateArray())
+        if (!root.TryGetProperty("diagnostics", out JsonElement diagnostics))
+        {
+            return false;
+        }
+
+        foreach (JsonElement diagnostic in diagnostics.EnumerateArray())
         {
             foreach (JsonElement fix in diagnostic.GetProperty("fixes").EnumerateArray())
             {

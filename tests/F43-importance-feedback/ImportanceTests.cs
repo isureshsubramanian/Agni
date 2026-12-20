@@ -51,6 +51,8 @@ internal static class ImportanceTests
             ("duplicate function", "\"important\": [\"withdraw\", \"withdraw\"]", "the function withdraw is listed as important twice"),
             ("re-review is not a list", "\"reReview\": {}", "its \"reReview\" is not a list"),
             ("incomplete flag", "\"reReview\": [ { \"function\": \"withdraw\" } ]", "an entry of \"reReview\" has no \"function\", \"promise\" and \"stop\""),
+            ("quality is not an object", "\"quality\": []", "quality must be an object"),
+            ("incomplete quality", "\"quality\": { \"withdraw\": {} }", "invalid quality record for withdraw"),
         ];
         foreach (var (label, baselineFields, problem) in rows)
         {

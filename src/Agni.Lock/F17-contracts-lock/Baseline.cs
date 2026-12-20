@@ -51,6 +51,8 @@ public sealed record Baseline(
 
     public IReadOnlyDictionary<string, IReadOnlyList<string>> Approvals { get; init; } = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
 
+    public IReadOnlyDictionary<string, QualityRecord> Quality { get; init; } = new Dictionary<string, QualityRecord>(StringComparer.Ordinal);
+
     public const string Extension = ".baseline.json";
 
     public static string PathFor(string sourcePath)
@@ -118,6 +120,7 @@ public sealed record Baseline(
 
         (IReadOnlyList<string> important, IReadOnlyList<ReReviewFlag> flags) = Importance.Read(root, problems);
         var approvals = NamedApprovals.Read(root, problems);
+        var quality = QualityRecord.Read(root, problems);
         if (root.TryGetProperty("rejectedExamples", out JsonElement rejections) && rejections.ValueKind != JsonValueKind.Null)
         {
             if (rejections.ValueKind != JsonValueKind.Array)
@@ -140,7 +143,7 @@ public sealed record Baseline(
         }
         return problems.Count > 0
             ? (null, problems)
-            : (new Baseline(functions, foreign, count) { InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, Important = important, Flags = flags, Approvals = approvals, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
+            : (new Baseline(functions, foreign, count) { InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, Important = important, Flags = flags, Approvals = approvals, Quality = quality, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
     }
 
     private static List<BaselineFunction> ReadFunctions(JsonElement root, List<string> problems)

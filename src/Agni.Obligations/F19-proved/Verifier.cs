@@ -106,6 +106,8 @@ public sealed record VerifyOptions
     public IReadOnlySet<string>? OnlyFunctions { get; init; }
 
     public long FileWorkBudget { get; init; } = Verifier.FileWorkBudget;
+
+    public int OrderSeed { get; init; }
 }
 
 internal sealed record ProofEffort(int StepBudget, long WorkBudget, long FileWorkBudget, bool ForBuild)
@@ -113,6 +115,8 @@ internal sealed record ProofEffort(int StepBudget, long WorkBudget, long FileWor
     public static ProofEffort Full { get; } = new(ProofKernel.DefaultStepBudget, AutoProver.DefaultWorkBudget, Verifier.FileWorkBudget, ForBuild: false);
 
     public SolverAccount? Account { get; init; }
+
+    public int OrderSeed { get; init; }
 
     public static ProofEffort Build { get; } = new(Verifier.BuildStepBudget, Verifier.BuildWorkBudget, Verifier.BuildFileWorkBudget, ForBuild: true);
 }
@@ -136,6 +140,9 @@ public static class Verifier
     public static VerificationReport Verify(CoreProgram program, CancellationToken cancellationToken) =>
         Verify(program, (Action<ProofProgress>?)null, cancellationToken);
 
+    public static VerificationReport Verify(CoreProgram program, int orderSeed, CancellationToken cancellationToken) =>
+        Verify(program, new VerifyOptions { OrderSeed = orderSeed }, null, cancellationToken);
+
     public static VerificationReport Verify(CoreProgram program, IReadOnlySet<string> onlyFunctions, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(onlyFunctions);
@@ -150,7 +157,7 @@ public static class Verifier
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(options);
         program = Obligations.ProofSteps.View(program);
-        ProofEffort effort = ProofEffort.Full with { FileWorkBudget = options.FileWorkBudget };
+        ProofEffort effort = ProofEffort.Full with { FileWorkBudget = options.FileWorkBudget, OrderSeed = options.OrderSeed };
         return ProveAll(program, RangeHints.Generate(program, effort, null, options.OnlyFunctions, cancellationToken), effort, cancellationToken, progress, retry: true, onlyFunctions: options.OnlyFunctions);
     }
 
@@ -176,7 +183,7 @@ public static class Verifier
         ArgumentNullException.ThrowIfNull(solver);
         ArgumentNullException.ThrowIfNull(options);
         program = Obligations.ProofSteps.View(program);
-        var effort = ProofEffort.Full with { FileWorkBudget = options.FileWorkBudget, Account = new SolverAccount(solver) };
+        var effort = ProofEffort.Full with { FileWorkBudget = options.FileWorkBudget, Account = new SolverAccount(solver), OrderSeed = options.OrderSeed };
         return ProveAll(program, RangeHints.Generate(program, effort, null, options.OnlyFunctions, cancellationToken), effort, cancellationToken,
             progress, retry: true, replayed, options.OnlyFunctions);
     }
@@ -189,7 +196,20 @@ public static class Verifier
     }
 
     public static VerificationReport ProveAll(CoreProgram program, ObligationSet set, int stepBudget, CancellationToken cancellationToken) =>
-        ProveAll(program, set, ProofEffort.Full with { StepBudget = stepBudget }, cancellationToken);
+        ProveAll(program, set, stepBudget, 0, cancellationToken);
+
+    public static VerificationReport ProveAll(
+        CoreProgram program, ObligationSet set, int stepBudget, int orderSeed, CancellationToken cancellationToken,
+        long fileWorkBudget = FileWorkBudget)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(fileWorkBudget);
+        return ProveAll(program, set, ProofEffort.Full with
+        {
+            StepBudget = stepBudget,
+            OrderSeed = orderSeed,
+            FileWorkBudget = fileWorkBudget,
+        }, cancellationToken);
+    }
 
     internal static VerificationReport ProveAll(CoreProgram program, ObligationSet set, ProofEffort effort, CancellationToken cancellationToken, Action<ProofProgress>? progress = null, bool retry = false, VerificationReport? replayed = null, IReadOnlySet<string>? onlyFunctions = null)
     {
@@ -232,17 +252,21 @@ public static class Verifier
 
         List<ObligationResult> Run(IReadOnlyList<Obligation> obligations, Action<ProofProgress>? report)
         {
-            var found = new List<ObligationResult>();
+            var found = new ObligationResult?[obligations.Count];
+            List<int> order = ProofOrder.Indices(obligations.Count, effort.OrderSeed);
+            int completed = 0;
             try
             {
-                foreach (Obligation obligation in obligations)
+                foreach (int index in order)
                 {
+                    Obligation obligation = obligations[index];
                     cancellationToken.ThrowIfCancellationRequested();
                     string key = ProofKey(obligation);
                     if (broken?[Site(obligation)].FirstOrDefault(result => string.Equals(ProofKey(result.Obligation), key, StringComparison.Ordinal)) is { } replayedBreak)
                     {
-                        found.Add(replayedBreak with { Obligation = obligation });
-                        report?.Invoke(new ProofProgress(found.Count, obligations.Count));
+                        found[index] = replayedBreak with { Obligation = obligation };
+                        completed++;
+                        report?.Invoke(new ProofProgress(completed, obligations.Count));
                         continue;
                     }
 
@@ -260,7 +284,7 @@ public static class Verifier
                         {
                             if (effort.Account is { } account)
                             {
-                                int done = found.Count;
+                                int done = completed;
                                 account.Starting = report is null ? null : () => report(new ProofProgress(done, obligations.Count) { Solving = true });
                             }
 
@@ -271,8 +295,9 @@ public static class Verifier
                         cache.Add(key, known);
                     }
 
-                    found.Add(known with { Obligation = obligation });
-                    report?.Invoke(new ProofProgress(found.Count, obligations.Count));
+                    found[index] = known with { Obligation = obligation };
+                    completed++;
+                    report?.Invoke(new ProofProgress(completed, obligations.Count));
                 }
             }
             finally
@@ -283,7 +308,7 @@ public static class Verifier
                 }
             }
 
-            return found;
+            return [.. found.Select(static r => r!)];
         }
 
         static string ProofKey(Obligation obligation) =>
@@ -316,7 +341,10 @@ public static class Verifier
     }
 
     public static ObligationResult Prove(Obligation obligation, int stepBudget) =>
-        Attempt(obligation, ProofEffort.Full with { StepBudget = stepBudget }, CancellationToken.None).Result;
+        Prove(obligation, stepBudget, 0);
+
+    public static ObligationResult Prove(Obligation obligation, int stepBudget, int orderSeed) =>
+        Attempt(obligation, ProofEffort.Full with { StepBudget = stepBudget, OrderSeed = orderSeed }, CancellationToken.None).Result;
 
     internal static ObligationResult Prove(Obligation obligation, ProofEffort effort, CancellationToken cancellationToken) =>
         ProveWithWork(obligation, effort, cancellationToken).Result;
@@ -371,7 +399,7 @@ public static class Verifier
         long earlier = 0;
         if (solver is not null && obligation.Inputs.Count > 0 && SolverMayRun(obligation))
         {
-            ProofAttempt quick = AutoProver.Prove(obligation.Goal, obligation.Assumptions, stepBudget, effort.WorkBudget, null, cancellationToken);
+            ProofAttempt quick = AutoProver.Prove(obligation.Goal, obligation.Assumptions, stepBudget, effort.WorkBudget, null, effort.OrderSeed, cancellationToken);
             if (quick.Found)
             {
                 return (Judge(obligation, quick.Certificate!, stepBudget), quick.Work);
@@ -390,7 +418,7 @@ public static class Verifier
             return (new ObligationResult(obligation, false, refuted, null), earlier);
         }
 
-        ProofAttempt attempt = AutoProver.Prove(obligation.Goal, obligation.Assumptions, stepBudget, effort.WorkBudget, solver, cancellationToken);
+        ProofAttempt attempt = AutoProver.Prove(obligation.Goal, obligation.Assumptions, stepBudget, effort.WorkBudget, solver, effort.OrderSeed, cancellationToken);
         attempt = attempt with { Work = attempt.Work + earlier };
         if (!attempt.Found)
         {
