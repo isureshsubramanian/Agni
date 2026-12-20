@@ -36,6 +36,7 @@ internal static class SingleFileCommands
         "verify" => VerifyCommand.Detail,
         "edit" => EditCommand.Detail,
         "explain" => ExplainCommand.Detail,
+        NewCommand.Name => NewCommand.Detail,
         _ => null,
     };
 
@@ -104,6 +105,20 @@ internal static class SingleFileCommands
 
         if (command.Name == "edit")
         {
+            if (File.Exists(fileOperands[0]))
+            {
+                (TargetProfile? editTarget, IReadOnlyList<string> editProblems) = await ProjectForAsync(fileOperands[0], cancellationToken).ConfigureAwait(false);
+                if (editProblems.Count > 0)
+                {
+                    return await AgniCommandLine.ReportUsageAsync(editProblems, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+                }
+
+                if (editTarget is not null)
+                {
+                    ProjectTarget.Use(editTarget);
+                }
+            }
+
             return await EditCommand.RunAsync(input, output, error, cancellationToken).ConfigureAwait(false);
         }
 
@@ -127,6 +142,17 @@ internal static class SingleFileCommands
         }
 
         string path = fileOperands[0];
+        (TargetProfile? target, IReadOnlyList<string> projectProblems) = await ProjectForAsync(path, cancellationToken).ConfigureAwait(false);
+        if (projectProblems.Count > 0)
+        {
+            return await AgniCommandLine.ReportUsageAsync(projectProblems, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (target is not null)
+        {
+            ProjectTarget.Use(target);
+        }
+
         byte[] bytes;
         try
         {
@@ -490,6 +516,42 @@ internal static class SingleFileCommands
         return code;
     }
 
+    internal static async Task<(TargetProfile? Target, IReadOnlyList<string> Problems)> ProjectForAsync(string sourcePath, CancellationToken cancellationToken)
+    {
+        string? found = ProjectFileReader.Find(sourcePath);
+        if (found is null)
+        {
+            return (null, []);
+        }
+
+        string shown = ProjectFileReader.ShownPath(sourcePath, found);
+        byte[] bytes;
+        try
+        {
+            bytes = await File.ReadAllBytesAsync(found, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return (null, [$"The project file '{shown}' could not be read: {exception.Message}"]);
+        }
+
+        ProjectFileReading reading = ProjectFileReader.Read(shown, bytes);
+        if (reading.Project is null)
+        {
+            return (null, [.. reading.Diagnostics.Select(ProjectProblem)]);
+        }
+
+        return (reading.Project.Target, []);
+    }
+
+    internal static string ProjectProblem(Diagnostic diagnostic)
+    {
+        ArgumentNullException.ThrowIfNull(diagnostic);
+        LinePosition start = diagnostic.Location.Start;
+        return string.Create(CultureInfo.InvariantCulture,
+            $"{diagnostic.Code}: {diagnostic.Location.File.Path}:{start.Line}:{start.Column}: {diagnostic.Message}");
+    }
+
     internal static string CompileRoot()
     {
         string root = DotnetHost.Root() ?? string.Empty;
@@ -499,8 +561,8 @@ internal static class SingleFileCommands
     private static Task<CompileResult> CompileAsync(SourceInput source, CheckedProgram? modules, string folder,
         bool allowLibrary, CancellationToken cancellationToken) =>
         modules is null
-            ? AgniCompiler.CompileAsync(source.Text, source.Path, folder, TargetProfiles.Default, CompileRoot(), cancellationToken)
-            : AgniCompiler.CompileAsync(modules, folder, TargetProfiles.Default, CompileRoot(), allowLibrary, cancellationToken);
+            ? AgniCompiler.CompileAsync(source.Text, source.Path, folder, ProjectTarget.Current, CompileRoot(), cancellationToken)
+            : AgniCompiler.CompileAsync(modules, folder, ProjectTarget.Current, CompileRoot(), allowLibrary, cancellationToken);
 
     private static async Task<int> ReportRefusedAsync(
         string command,

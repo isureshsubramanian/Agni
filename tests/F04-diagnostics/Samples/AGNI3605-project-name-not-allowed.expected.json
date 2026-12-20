@@ -1,0 +1,1 @@
+{"ok":false,"status":"usage-error","exitCode":2,"problems":["AGNI3605: agni.toml:1:8: \u0027my-shop\u0027 is not a project name. Start with an English letter and use only English letters, digits and underscores, at most 64 characters, as in shop."]}

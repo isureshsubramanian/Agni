@@ -253,7 +253,10 @@ internal static class SamplesKit
 
     public static readonly string[] NoteCodes = ["AGNI2903", "AGNI3184"];
 
-    public static bool IsUsageCode(string code) => ExplainSubjects.ContainsKey(code);
+    public static readonly string[] ProjectFileCodes =
+        ["AGNI3600", "AGNI3601", "AGNI3602", "AGNI3603", "AGNI3604", "AGNI3605", "AGNI3606", "AGNI3607", "AGNI3608", "AGNI3609"];
+
+    public static bool IsUsageCode(string code) => ExplainSubjects.ContainsKey(code) || ProjectFileCodes.Contains(code, StringComparer.Ordinal);
 
     public static string Folder => Path.Combine(Repo.Root, "tests", "F04-diagnostics", "Samples");
 
@@ -277,6 +280,13 @@ internal static class SamplesKit
             {
                 string content = await File.ReadAllTextAsync(dependency, cancellationToken).ConfigureAwait(false);
                 await moduleKit.WriteAsync(Path.GetFileName(dependency), content, cancellationToken).ConfigureAwait(false);
+            }
+
+            string projectFile = Path.Combine(dependencies, "agni.toml");
+            if (File.Exists(projectFile))
+            {
+                string project = await File.ReadAllTextAsync(projectFile, cancellationToken).ConfigureAwait(false);
+                await moduleKit.WriteAsync("agni.toml", project, cancellationToken).ConfigureAwait(false);
             }
 
             ProcessResult result = await moduleKit.AgniAsync(cancellationToken, ["check", sampleName, .. options]).ConfigureAwait(false);

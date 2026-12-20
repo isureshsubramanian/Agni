@@ -187,7 +187,6 @@ internal static class CliCheckBuildTests
         await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
         string[][] lines =
         [
-            ["new", "shop"],
             ["test"],
             ["contracts"],
             ["build"],

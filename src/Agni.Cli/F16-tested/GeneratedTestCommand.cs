@@ -208,7 +208,7 @@ internal static class GeneratedTestCommand
         try
         {
             TestBuild build = await AgniTestCompiler
-                .CompileAsync(text, path, folder, TargetProfiles.Default, SingleFileCommands.CompileRoot(), cancellationToken)
+                .CompileAsync(text, path, folder, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken)
                 .ConfigureAwait(false);
             if (build.Refused || build.Files is null)
             {

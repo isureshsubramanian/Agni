@@ -20,6 +20,30 @@ Give the command an entry file. Agni loads its dependencies, reports errors at
 their source files, and builds one program DLL with one .NET class per module.
 Use one `main` across the program. Each source file keeps its own approval baseline.
 
+## Project file
+
+A project has a project file `agni.toml` in its top folder. `agni new shop` makes one. Every
+command that takes a file looks for `agni.toml` in the file's folder, then in each folder above,
+and uses the first it finds; with none, the command works as before.
+
+```toml
+# The shop project
+name = "shop"
+version = "1.0.0"
+target = "net11.0"
+
+[packages]
+Humanizer = "2.14.1"
+```
+
+Each line is blank, a `#` comment, the header `[packages]`, or `key = "text"` with the value in
+double quotes and nothing after it. The settings are `name` (an English letter, then letters,
+digits and underscores), `version` (three whole numbers), `target` (the .NET version to build
+for; today `net11.0`, also the default) and `kind` (`"program"`, the default, or `"library"`).
+Under `[packages]` each line names a .NET package and one exact version; today they are only
+checked, not downloaded or used. A broken `agni.toml` stops the command with exit code `2` and
+codes `AGNI3600` to `AGNI3609` ([ERRORS.md](ERRORS.md#the-project-file-agnitoml)).
+
 ## Refinement and twins
 
 Write `refines simple_sum` as the first code line, before any `use` lines. This

@@ -94,7 +94,7 @@ internal static class EditCommand
         var report = new Report(input.Json, output, error, path, EditInstruction.NameOf(instruction.Kind));
         SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(path, source.Text)), cancellationToken).ConfigureAwait(false);
         CheckedFile? original = instruction.Kind == EditKind.RenameLocal
-            ? await ForeignCheck.CheckAsync(tree, TargetProfiles.Default, SingleFileCommands.CompileRoot(), cancellationToken).ConfigureAwait(false)
+            ? await ForeignCheck.CheckAsync(tree, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken).ConfigureAwait(false)
             : null;
         EditResult result = await DeepWork.RunAsync(
             () => StructuredEdit.Apply(tree, instruction, node => original?.SymbolOf(node)?.NameSpan), cancellationToken).ConfigureAwait(false);
@@ -335,7 +335,7 @@ internal static class EditCommand
 
     private static async Task<(List<Diagnostic> Errors, int Problems)> ErrorsAsync(SyntaxTree tree, CancellationToken cancellationToken)
     {
-        CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, TargetProfiles.Default, SingleFileCommands.CompileRoot(), cancellationToken).ConfigureAwait(false);
+        CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken).ConfigureAwait(false);
         List<Diagnostic> errors = [.. checkedFile.AllDiagnostics.Where(d => d.Severity == Severity.Error)];
         if (checkedFile.HasErrors || checkedFile.Main is null)
         {

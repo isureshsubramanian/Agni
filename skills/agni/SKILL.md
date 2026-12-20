@@ -344,6 +344,7 @@ test "squares a negative number" {
 
 | Command | What it does |
 |---|---|
+| `agni new shop` | creates the folder `shop` with the project file `agni.toml`, a `main.agni` that prints a greeting, and `.gitignore`; refuses a folder that is not empty (see [Project file](LANGUAGE.md#project-file)) |
 | `agni check file.agni` | finds mistakes; changes nothing; when the file has promises it also prints the counts (`Promises: 3 of 4 promises proved, 1 broken; ...`), and when one is broken a line saying to run `agni verify file.agni` to see the inputs that break it |
 | `agni run file.agni` | compiles and runs `main` |
 | `agni test file.agni` | runs every test |

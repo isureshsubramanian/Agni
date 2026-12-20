@@ -1465,6 +1465,60 @@ public static class DiagnosticCodes
         "Public signature uses a private type",
         "Every type in a public function signature must be visible to callers. Use a public type or make the function private.");
 
+    public static readonly DiagnosticCodeInfo ProjectFileLineNotUnderstood = new(
+        "AGNI3600",
+        "Project file line not understood",
+        "Each line of agni.toml is blank, a comment starting with #, a section header such as [packages], or a setting "
+        + "written as key = \"text\". Rewrite the line in one of these forms.");
+
+    public static readonly DiagnosticCodeInfo ProjectFileUnknownKey = new(
+        "AGNI3601",
+        "Unknown project setting",
+        "The settings of agni.toml are name, version, target and kind. Correct the spelling or remove the line.");
+
+    public static readonly DiagnosticCodeInfo ProjectFileWrittenTwice = new(
+        "AGNI3602",
+        "Project setting written twice",
+        "A setting, a package or a section can appear only once in agni.toml. Keep one and remove the other.");
+
+    public static readonly DiagnosticCodeInfo ProjectFileValueNotText = new(
+        "AGNI3603",
+        "Project setting is not a quoted text",
+        "Every value in agni.toml is one text in double quotes with nothing after it, as in version = \"1.0.0\". "
+        + "Put the value in double quotes and move any comment to a line of its own.");
+
+    public static readonly DiagnosticCodeInfo ProjectFileUnknownSection = new(
+        "AGNI3604",
+        "Unknown project file section",
+        "The only section of agni.toml is [packages]. Correct the section name or remove it.");
+
+    public static readonly DiagnosticCodeInfo ProjectNameInvalid = new(
+        "AGNI3605",
+        "Project name not allowed",
+        "A project name starts with an English letter and holds only English letters, digits and underscores, "
+        + "at most 64 characters, as in shop or order_tools.");
+
+    public static readonly DiagnosticCodeInfo ProjectVersionInvalid = new(
+        "AGNI3606",
+        "Project version not understood",
+        "A project version is three whole numbers separated by dots, without leading zeros, as in 1.0.0.");
+
+    public static readonly DiagnosticCodeInfo ProjectTargetUnsupported = new(
+        "AGNI3607",
+        "Project target not supported",
+        "The target names the .NET version to build for, written like net11.0. Use one of the supported targets the message lists.");
+
+    public static readonly DiagnosticCodeInfo ProjectKindInvalid = new(
+        "AGNI3608",
+        "Project kind not understood",
+        "The kind of a project is \"program\" or \"library\". Leave the line out for a program.");
+
+    public static readonly DiagnosticCodeInfo PackageVersionNotExact = new(
+        "AGNI3609",
+        "Package version not exact",
+        "Each line under [packages] names one exact version, as in Humanizer = \"2.14.1\": three or four whole numbers "
+        + "separated by dots, optionally followed by a label such as -beta.2. Ranges and wildcards are not allowed.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -1692,6 +1746,16 @@ public static class DiagnosticCodes
         ModuleNameConflict,
         ModuleMemberPrivate,
         PublicSignaturePrivateType,
+        ProjectFileLineNotUnderstood,
+        ProjectFileUnknownKey,
+        ProjectFileWrittenTwice,
+        ProjectFileValueNotText,
+        ProjectFileUnknownSection,
+        ProjectNameInvalid,
+        ProjectVersionInvalid,
+        ProjectTargetUnsupported,
+        ProjectKindInvalid,
+        PackageVersionNotExact,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

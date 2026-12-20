@@ -11,7 +11,7 @@ namespace Agni.Cli;
 internal static class ProgramCommands
 {
     public static Task<CheckedProgram> LoadAsync(string path, string text, CancellationToken cancellationToken) =>
-        AgniCompiler.LoadProgramAsync(new SourceFile(path, text), TargetProfiles.Default, SingleFileCommands.CompileRoot(), cancellationToken);
+        AgniCompiler.LoadProgramAsync(new SourceFile(path, text), ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken);
 
     public static IEnumerable<CheckedFile> InFileOrder(CheckedProgram program) =>
         program.Files.Values.OrderBy(file => Path.GetFileName(file.Tree.File.Path), StringComparer.Ordinal);

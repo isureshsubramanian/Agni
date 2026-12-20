@@ -74,6 +74,7 @@
     "skills/agni/examples/shapes.agni": ["F05-agentkit", "F27-interfaces"],
     "skills/agni/examples/shapes.out": ["F05-agentkit", "F27-interfaces"],
     "src/Agni.Obligations/F29-refinement": ["F29-refinement"],
-    "src/Agni.Fallbacks/F29-refinement": ["F29-refinement"]
+    "src/Agni.Fallbacks/F29-refinement": ["F29-refinement"],
+    "src/Agni.Cli/F34-nuget-build": ["F34-nuget-build", "F02-tooling", "F08-targets"]
   }
 }

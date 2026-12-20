@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Text.Json;
+using Agni.Cli;
 using Agni.Emit;
 using Agni.Tests.Foundation;
 using Agni.Tests.Foundation.Probes;
@@ -20,8 +21,46 @@ internal static class RuntimeConfigAndPackTests
                 ("exact default JSON", Runtimeconfig_text_is_exact),
                 ("synthetic profile JSON", Runtimeconfig_text_is_valid_json_with_the_profile_values),
                 ("emitted program", Program_runs_with_the_profile_runtimeconfig),
+                ("target from the project file", Target_is_taken_from_the_project_file),
             ],
             cancellationToken);
+
+    private static async Task Target_is_taken_from_the_project_file(CancellationToken cancellationToken)
+    {
+        string folder = Repo.NewTempFolder("f08-project");
+        try
+        {
+            string source = Path.Combine(folder, "hello.agni");
+            string project = Path.Combine(folder, "agni.toml");
+            await File.WriteAllTextAsync(source, "fn main() {\n    print(\"hi\")\n}\n", cancellationToken).ConfigureAwait(false);
+            await File.WriteAllTextAsync(project, "name = \"hello\"\ntarget = \"net12.0\"\n", cancellationToken).ConfigureAwait(false);
+            using (var output = new StringWriter())
+            using (var error = new StringWriter())
+            {
+                int refused = await AgniCommandLine.RunAsync(["build", source], output, error, cancellationToken).ConfigureAwait(false);
+                Check.Equal(2, refused, "a project file naming an unsupported target is a usage error");
+                Check.Contains("AGNI3607: ", error.ToString());
+                Check.Contains("agni.toml:2:10: net12.0 is not supported yet; it is added when .NET 12 is released. Agni supports net11.0.", error.ToString());
+                Check.True(!Directory.Exists(Path.Combine(folder, "bin")), "nothing is built for an unsupported target");
+            }
+
+            await File.WriteAllTextAsync(project, "name = \"hello\"\ntarget = \"net11.0\"\n", cancellationToken).ConfigureAwait(false);
+            using (var output = new StringWriter())
+            using (var error = new StringWriter())
+            {
+                int built = await AgniCommandLine.RunAsync(["build", source], output, error, cancellationToken).ConfigureAwait(false);
+                Check.Equal(0, built, "build with the project file target: " + error);
+            }
+
+            string config = await File.ReadAllTextAsync(Path.Combine(folder, "bin", "hello.runtimeconfig.json"), cancellationToken).ConfigureAwait(false);
+            using JsonDocument document = JsonDocument.Parse(config);
+            Check.Equal("net11.0", document.RootElement.GetProperty("runtimeOptions").GetProperty("tfm").GetString(), "tfm from the project file");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
 
     private static Task Runtimeconfig_text_is_exact(CancellationToken cancellationToken)
     {

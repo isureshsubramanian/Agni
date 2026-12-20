@@ -71,6 +71,11 @@ public static class AgniCommandLine
         CancellationToken cancellationToken)
     {
         CommandInfo command = input.Command!;
+        if (command.Name == NewCommand.Name)
+        {
+            return await NewCommand.RunAsync(input, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
         int? handled = await SingleFileCommands.TryRunAsync(input, output, error, cancellationToken).ConfigureAwait(false);
         if (handled is int code)
         {
@@ -220,7 +225,8 @@ public static class AgniCommandLine
 
         text.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  {CommandCatalog.Json.Name,-18} {CommandCatalog.Json.Description}");
         text.AppendLine();
-        text.AppendLine(SingleFileCommands.IsBuilt(command.Name)
+        text.AppendLine(command.Name == NewCommand.Name ? "Status: built."
+            : SingleFileCommands.IsBuilt(command.Name)
             ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Status: works on one .agni file; the rest is not built yet.")
             : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Status: not built yet."));
         string? detail = SingleFileCommands.Detail(command.Name);

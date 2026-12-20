@@ -1,0 +1,140 @@
+using System.Text;
+using Agni.Diagnostics;
+using Agni.Emit;
+
+namespace Agni.Cli;
+
+internal static class NewCommand
+{
+    public const string Name = "new";
+
+    public const string StartingVersion = "0.1.0";
+
+    public const string Detail =
+        "Creates a folder with this name holding agni.toml (the project file: name, version 0.1.0 and the default target), "
+        + "main.agni, a program that prints a greeting, and .gitignore. A folder that already exists and is not empty is left as it is.";
+
+    private static readonly UTF8Encoding Utf8NoMark = new(false, true);
+
+    public static string ProjectFileText(string name) =>
+        $"name = \"{name}\"\nversion = \"{StartingVersion}\"\ntarget = \"{TargetProfiles.Default.Moniker}\"\n";
+
+    public static string MainText(string name) =>
+        $"fn main() {{\n    print(\"Hello from {name}!\")\n}}\n";
+
+    public const string IgnoreText = "bin/\nobj/\n.agni/\n";
+
+    public static async Task<int> RunAsync(CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(error);
+        List<string> problems = CheckOperands(input.Operands);
+        if (problems.Count > 0)
+        {
+            return await AgniCommandLine.ReportUsageAsync(problems, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        string name = input.Operands[0];
+        string folder = Path.GetFullPath(name);
+        if (File.Exists(folder))
+        {
+            return await AgniCommandLine.ReportUsageAsync(
+                [$"'{name}' is already a file. 'agni new' creates a new folder; choose another name."],
+                input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any())
+        {
+            return await AgniCommandLine.ReportUsageAsync(
+                [$"The folder '{name}' already exists and is not empty. 'agni new' changes nothing in it; choose another name or empty the folder."],
+                input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        (string File, string Text)[] files =
+        [
+            (ProjectFileReader.FileName, ProjectFileText(name)),
+            ("main.agni", MainText(name)),
+            (".gitignore", IgnoreText),
+        ];
+        try
+        {
+            Directory.CreateDirectory(folder);
+            foreach ((string file, string text) in files)
+            {
+                await File.WriteAllTextAsync(Path.Combine(folder, file), text, Utf8NoMark, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            string failure = $"The project '{name}' could not be created: {exception.Message}";
+            if (input.Json)
+            {
+                string failed = AgniCommandLine.Json(Name, w =>
+                {
+                    w.WriteBoolean("ok", false);
+                    w.WriteString("status", "not-created");
+                    w.WriteString("message", failure);
+                    w.WriteNumber("exitCode", ExitCodes.Failures);
+                });
+                await output.WriteLineAsync(failed.AsMemory(), cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await error.WriteLineAsync(failure.AsMemory(), cancellationToken).ConfigureAwait(false);
+            }
+
+            return ExitCodes.Failures;
+        }
+
+        string main = Path.Join(name, "main.agni");
+        string message = $"Created the project {name} in the folder {name}: agni.toml, main.agni and .gitignore. Run it with 'agni run {main}'.";
+        if (input.Json)
+        {
+            string json = AgniCommandLine.Json(Name, w =>
+            {
+                w.WriteBoolean("ok", true);
+                w.WriteString("status", "created");
+                w.WriteString("folder", name);
+                w.WriteStartArray("files");
+                foreach ((string file, _) in files)
+                {
+                    w.WriteStringValue(file);
+                }
+
+                w.WriteEndArray();
+                w.WriteNumber("exitCode", ExitCodes.Success);
+            });
+            await output.WriteLineAsync(json.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await output.WriteLineAsync(message.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        return ExitCodes.Success;
+    }
+
+    private static List<string> CheckOperands(IReadOnlyList<string> operands)
+    {
+        var problems = new List<string>();
+        if (operands.Count == 0)
+        {
+            problems.Add("'agni new' needs a project name, as in 'agni new shop'.");
+            return problems;
+        }
+
+        if (operands.Count > 1)
+        {
+            string extra = string.Join(' ', operands.Skip(1).Select(static word => $"'{word}'"));
+            problems.Add($"'agni new' takes one project name and nothing after it, but {extra} came after '{operands[0]}'.");
+        }
+
+        if (!ProjectFileReader.IsProjectName(operands[0]))
+        {
+            problems.Add($"{DiagnosticCodes.ProjectNameInvalid.Code}: '{operands[0]}' is not a project name. Start with an English letter and use only English letters, digits and underscores, at most 64 characters, as in shop.");
+        }
+
+        return problems;
+    }
+}

@@ -48,7 +48,7 @@ internal static class TestCommand
         try
         {
             TestBuild build = await AgniTestCompiler
-                .CompileAsync(program, source.Path, folder, TargetProfiles.Default, SingleFileCommands.CompileRoot(), AgniCompiler.DefaultRuntimeLibraryPath, cancellationToken)
+                .CompileAsync(program, source.Path, folder, ProjectTarget.Current, SingleFileCommands.CompileRoot(), AgniCompiler.DefaultRuntimeLibraryPath, cancellationToken)
                 .ConfigureAwait(false);
             if (build.Refused)
             {

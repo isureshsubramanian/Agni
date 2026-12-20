@@ -151,11 +151,11 @@ internal static class AgniCommandTests
             {
                 var expected = new Dictionary<string, string>
                 {
-                    ["new"] = "F02", ["build"] = "F02", ["run"] = "F02", ["test"] = "F03", ["fmt"] = "F02",
+                    ["build"] = "F02", ["run"] = "F02", ["test"] = "F03", ["fmt"] = "F02",
                     ["check"] = "F19", ["verify"] = "F19", ["contracts"] = "F17",
                     ["add"] = "F35", ["doc"] = "F35", ["assist"] = "F37", ["edit"] = "F38",
                 };
-                Check.SameItems(CommandNames.Where(static name => name is not ("spec" or "audit" or "explain")).ToArray(), expected.Keys.ToArray());
+                Check.SameItems(CommandNames.Where(static name => name is not ("new" or "spec" or "audit" or "explain")).ToArray(), expected.Keys.ToArray());
                 foreach ((string name, string feature) in expected)
                 {
                     (int code, string output, string error) = await RunAsync(cancellationToken, name).ConfigureAwait(false);

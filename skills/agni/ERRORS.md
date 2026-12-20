@@ -247,6 +247,24 @@ Codes `AGNI3442` through `AGNI3449` appear in the SARIF report from `agni spec -
 When a baseline exists, a changed refinement (`AGNI3040`), a new refinement
 (`AGNI3041`) or a removed refinement (`AGNI3042`) needs a person’s approval.
 
+## The project file `agni.toml`
+
+A broken `agni.toml` stops every command that takes a file, with exit code `2` and one line per
+problem: the code, then `agni.toml:line:column`, then the message.
+
+| Code | Fix |
+|---|---|
+| `AGNI3600` | Write each line as `key = "text"`, a `[packages]` header, a blank line or a `#` comment line. |
+| `AGNI3601` | Use only the settings `name`, `version`, `target` and `kind`; put packages under `[packages]`. |
+| `AGNI3602` | Keep one line for each setting and package, and one `[packages]` section. |
+| `AGNI3603` | Put the value in double quotes with nothing after it; move a comment to its own line. |
+| `AGNI3604` | Use `[packages]`, the only section. |
+| `AGNI3605` | Start the name with an English letter; use letters, digits and underscores, at most 64 characters. |
+| `AGNI3606` | Write the version as three whole numbers, as in `"1.0.0"`. |
+| `AGNI3607` | Use a supported target; the message lists them (today `net11.0`). |
+| `AGNI3608` | Write `kind = "program"` or `kind = "library"`, or leave the line out for a program. |
+| `AGNI3609` | Give each package one exact version, as in `Humanizer = "2.14.1"`; no ranges or `*`. |
+
 ## Not available yet
 
 These are designed and will come, but the compiler refuses them today. Do not write them:
