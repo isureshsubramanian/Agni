@@ -10,7 +10,9 @@ internal static class WholeNumberTests
 
     private const string UnknownDivisor = "F26-5 (unknown divisor)";
 
-    private const string Branching = "not sure until F26-3 (branching x <= k or x >= k + 1)";
+    private const string Branching = "F26-3 (branching x <= k or x >= k + 1)";
+
+    private const string SubTerm = "F26-3 (split on a bounded sub-term)";
 
     [Test]
     private static async Task Remainder_facts_are_proved_by_remainder_splits_and_false_ones_are_never_proved(CancellationToken cancellationToken)
@@ -48,7 +50,7 @@ internal static class WholeNumberTests
     }
 
     [Test]
-    private static async Task Products_of_whole_numbers_are_proved_today_or_wait_for_F26_3_and_false_ones_are_never_proved(CancellationToken cancellationToken)
+    private static async Task Products_of_whole_numbers_are_proved_by_rounding_cases_or_branching_and_false_ones_are_never_proved(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifySampleAsync("products", cancellationToken).ConfigureAwait(false);
         Row[] rows =
@@ -57,9 +59,18 @@ internal static class WholeNumberTests
             new("w10_nonzero_square", Today.Proved, Works),
             new("w11_small_range_roots", Today.Proved, Works),
             new("e5_strict_round", Today.Proved, Works),
-            new("w07_no_root_two", Today.NotSure, Branching, "solver-no-proof"),
-            new("w08_product_one", Today.NotSure, Branching, "solver-no-proof"),
+            new("w07_no_root_two", Today.Proved, Branching),
+            new("w08_product_one", Today.Proved, Branching),
+            new("w26_no_root_three", Today.Proved, Branching),
+            new("w27_product_minus_one", Today.Proved, Branching),
+            new("w28_square_between", Today.Proved, Branching),
+            new("w29_product_two", Today.Proved, Branching),
+            new("d3_square_is_one", Today.Proved, Branching),
+            new("w30_sum_range_roots", Today.Proved, SubTerm),
             new("f23_false_neighbours", Today.NotSure, MustRefuse, "solver-no-proof"),
+            new("f30_false_sum_range", Today.NotSure, MustRefuse, "solver-no-proof"),
+            new("f31_false_product_two", Today.NotSure, MustRefuse, "solver-no-proof"),
+            new("f32_false_square", Today.NotSure, MustRefuse, "solver-no-proof"),
             new("f23fn", Today.Broken, MustRefuse, Says: "x = 1"),
         ];
         CheckRows(report, rows);

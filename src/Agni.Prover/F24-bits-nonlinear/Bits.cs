@@ -313,7 +313,7 @@ internal sealed partial class Refuter
 
     private bool Cases(Branch branch, Queue<(int Step, Formula Fact)> queue)
     {
-        if (casesApply == false || !BitSearch.Cases || SolverSpent || Target is not (int goalStep, Formula goal) || branch.Choices.Exists(c => !Settled(branch, c.Fact)))
+        if (!BitSearch.Cases || SolverSpent || Target is not (int goalStep, Formula goal) || branch.Choices.Exists(c => !Settled(branch, c.Fact)))
         {
             return false;
         }
@@ -321,7 +321,7 @@ internal sealed partial class Refuter
         casesApply ??= KnownBits.Evaluable(goal) && Logic.NamesOf(goal).Distinct(StringComparer.Ordinal).Count() is > 0 and <= MostCaseNames;
         if (casesApply != true || CaseRanges(branch, goal) is not { } found)
         {
-            return false;
+            return TermCases(branch, queue, goalStep, goal);
         }
 
         string key = string.Join(";", found.Ranges.Select(static r => r.Name.Text + ":" + r.Low.ToString(CultureInfo.InvariantCulture) + ":" + r.High.ToString(CultureInfo.InvariantCulture)));
