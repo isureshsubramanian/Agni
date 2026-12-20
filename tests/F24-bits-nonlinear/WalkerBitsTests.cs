@@ -284,7 +284,7 @@ internal static class WalkerBitsTests
             Check.True(!text.Contains("cannot prove yet", StringComparison.Ordinal), "a bit or solver text no longer says Agni cannot prove it yet: " + text);
         }
 
-        foreach ((string code, string text) in Agni.Prover.SolverReason.All)
+        foreach ((string code, string text) in Limits.SolverCoded)
         {
             Check.Contains("`" + code + "`", proofs);
             Check.Contains(text.TrimEnd(' ', ':'), proofs);

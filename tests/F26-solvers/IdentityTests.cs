@@ -50,13 +50,18 @@ internal static class IdentityTests
         foreach ((string function, bool proved, string says) in (ValueTuple<string, bool, string>[])
         [
             ("s1_assert_step", true, "proved"),
-            ("s2_assert_wrong", false, "no sum-of-squares proof found"),
+            ("s2_assert_wrong", false, "the branch search ran out of steps"),
         ])
         {
             ProofStepVerdict step = report.ProofSteps.Single(s => string.Equals(s.Function, function, StringComparison.Ordinal));
             Check.Equal(proved, step.Proved, function + " step; reason: " + step.Reason);
             Check.Contains(says, step.Reason);
         }
+
+        IReadOnlyList<JsonRow> json = await VerifyJsonAsync("steps", cancellationToken).ConfigureAwait(false);
+        JsonRow wrongStep = json.Single(static row => row.Function.StartsWith("s2_assert_wrong step ", StringComparison.Ordinal));
+        Check.Equal("not sure", wrongStep.Verdict, "a failed branch search leaves the proof step open");
+        Check.Equal("branch-out-of-steps", wrongStep.Code, "verify JSON gives the proof step a branch reason code");
 
         Check.True(
             report.Results.Any(static r => r.Obligation.Function == "twice" && r.Obligation.Kind == ObligationKind.InnerCheck && r.Proved),

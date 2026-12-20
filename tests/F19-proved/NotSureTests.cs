@@ -117,7 +117,7 @@ internal static class NotSureTests
                     "fn half(x: Float) -> Float\n    ensures result == x / 2.0\n{\n    return x / 2.0\n}\n\nfn hello(n: Int) -> Text\n    ensures result.length < 30\n{\n    return \"hello {n}\"\n}\n",
                     [
                         new("half", "ensures result == x / 2.0", "how much a decimal result was rounded"),
-                        new("hello", "ensures result.length < 30", "decimals or text, which Agni cannot prove yet")
+                        new("hello", "ensures result.length < 30", "decimals or text outside the prover's arithmetic model")
                     ]),
                 new("map",
                     "fn size(m: Map<Text, Int>) -> Int\n    ensures result >= 0\n{\n    return m.length\n}\n",

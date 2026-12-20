@@ -66,6 +66,6 @@ internal static class IntegerCutsTests
         PromiseVerdict verdict = exhausted.Promises.Single(static p => p.Promise.Text.StartsWith("ensures", StringComparison.Ordinal));
         Check.True(!verdict.Proved, "an exhausted solver cannot prove Pugh");
         Check.Contains(SolverReason.OutOfSteps, verdict.Reason);
-        Check.Equal("solver-out-of-steps", SolverReason.CodeIn(verdict.Reason), "the existing reason code");
+        Check.Equal("solver-out-of-steps", Limits.CodeIn(verdict.Reason), "the existing reason code");
     }
 }

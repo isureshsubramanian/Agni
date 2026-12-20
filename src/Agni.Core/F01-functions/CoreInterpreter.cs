@@ -74,19 +74,19 @@ public static partial class CoreInterpreter
         return RunAsync(program, function, [.. arguments], output, limits, isMain: false, cancellationToken);
     }
 
-    public static CoreRunResult EvaluatePromise(CoreProgram program, CoreFunction promise, long[] arguments, int stepBudget, CancellationToken cancellationToken)
+    public static CoreRunResult EvaluateBooleanHelper(CoreProgram program, CoreFunction helper, long[] arguments, int stepBudget, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
-        ArgumentNullException.ThrowIfNull(promise);
+        ArgumentNullException.ThrowIfNull(helper);
         ArgumentNullException.ThrowIfNull(arguments);
         ArgumentOutOfRangeException.ThrowIfNegative(stepBudget);
-        if (!promise.IsPromise || arguments.Length != promise.Parameters.Count)
+        if (helper.ReturnType != CoreType.Bool || arguments.Length != helper.Parameters.Count)
         {
-            throw new ArgumentException("Expected a promise helper and its arguments.", nameof(promise));
+            throw new ArgumentException("Expected a Boolean helper and its arguments.", nameof(helper));
         }
 
-        var limits = new CoreRunLimits { StepBudget = stepBudget, MaxCallDepth = 1 };
-        return new CoreMachine(program, TextWriter.Null, limits, cancellationToken).Run(promise, [.. arguments.Select(static value => (object)value)], isMain: false);
+        var limits = new CoreRunLimits { StepBudget = stepBudget, MaxCallDepth = 64 };
+        return new CoreMachine(program, TextWriter.Null, limits, cancellationToken, countExpressions: true).Run(helper, [.. arguments.Select(static value => (object)value)], isMain: false);
     }
 
     private static async Task<CoreRunResult> RunAsync(

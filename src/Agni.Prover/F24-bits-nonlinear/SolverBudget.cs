@@ -141,44 +141,22 @@ public static class SolverReason
     public static string TooManyUnknowns(int unknowns, int most) =>
         UnknownsStart + unknowns.ToString(CultureInfo.InvariantCulture) + " (most " + most.ToString(CultureInfo.InvariantCulture) + ")";
 
-    private static readonly (string Code, string Text)[] Codes =
-    [
-        ("false-at-small-values", FalseAtSmallValues),
-        ("solver-out-of-steps", OutOfSteps),
-        ("solver-no-proof", NoProof),
-        ("solver-too-large", TooLarge),
-        ("solver-proof-too-large", CertificateTooLarge),
-        ("solver-precision", Precision),
-        ("solver-kernel-refused", KernelRefused),
-        ("solver-fault", Fault),
-        ("solver-file-budget", FileBudgetUsed),
-        ("solver-too-many-unknowns", UnknownsStart),
-    ];
+    public const string ResidueNoProof = "the remainder split could not rule out a case";
 
-    public static IReadOnlyList<(string Code, string Text)> All => Codes;
+    public const string ResidueTooManyCases = "the remainder split has too many cases";
 
-    public static string? CodeIn(string? reason)
-    {
-        if (reason is null)
-        {
-            return null;
-        }
+    public const string ResidueOutOfSteps = "the remainder split ran out of steps";
 
-        foreach ((string code, string text) in Codes)
-        {
-            if (reason.Contains(text, StringComparison.Ordinal))
-            {
-                return code;
-            }
-        }
+    public const string BranchOutOfSteps = "the branch search ran out of steps";
 
-        return null;
-    }
+    public const string CaseSplitTooManyCases = "the bounded case split has too many cases";
+
+    public const string CaseSplitOutOfSteps = "the bounded case split ran out of steps";
 
     public static string Fixed(string raw)
     {
         ArgumentNullException.ThrowIfNull(raw);
-        if (raw.StartsWith(UnknownsStart, StringComparison.Ordinal) || Codes.Any(c => string.Equals(c.Text, raw, StringComparison.Ordinal)))
+        if (raw.StartsWith(UnknownsStart, StringComparison.Ordinal) || raw is OutOfSteps or NoProof or TooLarge or CertificateTooLarge or Precision or KernelRefused or Fault or FileBudgetUsed)
         {
             return raw;
         }

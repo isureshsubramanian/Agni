@@ -22,6 +22,8 @@ internal sealed partial class Refuter
 
     private int branchTrials;
 
+    private bool branchLimit;
+
     private int? Branching(Branch branch)
     {
         if (Algebra is null || trial || branchingOff || SolverSpent || !Worth(branch))
@@ -37,8 +39,16 @@ internal sealed partial class Refuter
         {
             found = BranchSearch(branch, [], [], MostBranchDepth);
         }
-        catch (OutOfBudget) when (writer.Remaining > 0)
+        catch (OutOfBudget)
         {
+            if (SplitReason is null or SolverReason.ResidueNoProof)
+            {
+                SplitReason = SolverReason.BranchOutOfSteps;
+            }
+            if (writer.Remaining <= 0)
+            {
+                throw;
+            }
         }
 
         ChargeSolver(Math.Max(writer.Work - before, 0));
@@ -48,6 +58,18 @@ internal sealed partial class Refuter
         }
 
         writer.Truncate(mark);
+        if (branchLimit)
+        {
+            if (SplitReason is null or SolverReason.ResidueNoProof)
+            {
+                SplitReason = SolverReason.BranchOutOfSteps;
+            }
+        }
+        else if (found is not null)
+        {
+            SplitReason ??= SolverReason.CertificateTooLarge;
+        }
+
         branchingOff = true;
         return null;
     }
@@ -56,6 +78,7 @@ internal sealed partial class Refuter
     {
         if (depth == 0)
         {
+            branchLimit = true;
             return null;
         }
 
@@ -63,6 +86,7 @@ internal sealed partial class Refuter
         {
             if (branchTrials >= MostBranchTrials || SolverSpent)
             {
+                branchLimit = true;
                 return null;
             }
 
@@ -93,6 +117,12 @@ internal sealed partial class Refuter
 
     private int? BranchTrial(Branch branch, List<(int Step, Formula Fact)> sides)
     {
+        if (branchTrials >= MostBranchTrials || SolverSpent)
+        {
+            branchLimit = true;
+            return null;
+        }
+
         branchTrials++;
         long before = writer.Work;
         CertificateWriter fork = writer.Fork(Math.Clamp(writer.Remaining / 4, 0, BranchTrialWork));
@@ -109,6 +139,7 @@ internal sealed partial class Refuter
         }
         catch (OutOfBudget)
         {
+            branchLimit = true;
         }
 
         writer.Spend(Math.Min(Math.Max(fork.Work - before, 0), Math.Max(writer.Remaining - 1, 0)));
@@ -231,6 +262,7 @@ internal sealed partial class Refuter
             long charge = combinations * KnownBits.Nodes(abstracted);
             if (combinations > MostCases || polyCharge + charge > PolyWorkLimit)
             {
+                SplitReason ??= combinations > MostCases ? SolverReason.CaseSplitTooManyCases : SolverReason.CaseSplitOutOfSteps;
                 continue;
             }
 

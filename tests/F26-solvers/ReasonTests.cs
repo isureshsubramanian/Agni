@@ -20,6 +20,14 @@ internal static class ReasonTests
             ("c1_pugh promise", "Proved", "", "proved", "F26-4, proved by branching and cutting planes"),
             ("g9_nine_unknowns promise", "not sure", "solver-too-many-unknowns", "too many unknowns for the algebra solver: 9 (most 8)", "D-425"),
             ("g5_schur promise", "not sure", "solver-out-of-steps", "the algebra solver ran out of steps", "D-443"),
+            ("range_witness promise", "not sure", "false-at-small-values", "it is false for x = 12", "a bounded range supplies a valid witness"),
+            ("range_parent_rule promise", "Proved", "", "proved", "a value outside the parent rule cannot be a witness"),
+            ("range_child_rule promise", "Proved", "", "proved", "a value outside the child rule cannot be a witness"),
+            ("helper_witness promise", "not sure", "false-at-small-values", "it is false for x = 2", "a stopped helper cannot be a witness"),
+            ("helper_requires_witness promise", "not sure", "false-at-small-values", "it is false for x = 2", "requires can call a helper"),
+            ("range_and_helper promise", "not sure", "false-at-small-values", "it is false for x = 12", "a range input reaches a nested helper"),
+            ("variable_division promise", "not sure", "division-variable-divisor", "it divides by a value that is not a fixed number", "the division has a word code"),
+            ("residue_large promise", "not sure", "residue-too-many-cases", "the remainder split has too many cases", "the remainder split exceeds the combination limit"),
         ];
         Check.SameItems(rows.Select(static r => r.Row).Order(StringComparer.Ordinal), found.Select(static r => r.Function).Order(StringComparer.Ordinal), "every promise has one row");
         foreach ((string row, string verdict, string code, string says, string piece) in rows)

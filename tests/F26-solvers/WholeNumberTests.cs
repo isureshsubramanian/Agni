@@ -39,7 +39,7 @@ internal static class WholeNumberTests
             new("w24_even_square_quotient", Today.Proved, Remainders),
             new("w25_three_squares_mod8", Today.Proved, Remainders),
             new("f21_false_mod", Today.NotSure, MustRefuse, "false-at-small-values", "it is false for x = 1"),
-            new("f22_false_div", Today.NotSure, MustRefuse, "", "the prover found a case it could not rule out"),
+            new("f22_false_div", Today.NotSure, MustRefuse, "residue-no-proof", "the remainder split could not rule out a case"),
             new("f24_false_odd_square", Today.NotSure, MustRefuse, "solver-out-of-steps"),
             new("f26_false_cube_mod4", Today.NotSure, MustRefuse, "false-at-small-values", "it is false for x = 2"),
             new("f27_false_two_squares", Today.NotSure, MustRefuse, "false-at-small-values", "it is false for a = 1, b = 1"),

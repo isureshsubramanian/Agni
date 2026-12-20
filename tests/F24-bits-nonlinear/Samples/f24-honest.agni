@@ -36,7 +36,7 @@ fn r9(w: Int, h: Int) -> Int
 // R11: true only for whole numbers; Proved by agni verify through a remainder split, not sure in agni check.
 lemma r11(x: Int) ensures (x * x * x - x) % 3 == 0 { }
 
-// R14: Motzkin's polynomial is never negative but is no sum of squares; not sure, solver-no-proof.
+// R14: Motzkin's polynomial is never negative but is no sum of squares; not sure, branch-out-of-steps.
 lemma r14(x: Int, y: Int) ensures x*x*x*x*y*y + x*x*y*y*y*y + 1 >= 3*x*x*y*y { }
 
 // R15: a false identity; not sure, false-at-small-values.

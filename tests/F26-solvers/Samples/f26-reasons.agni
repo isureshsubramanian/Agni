@@ -42,3 +42,56 @@ lemma requires_overflow(a: Int)
     requires a > 0 and ((9223372036854775807 + 1) - 9223372036854775807) == 1
     ensures a * a < 0
 { }
+
+type NearTen = Int where value >= 10 and value <= 14
+type EvenNearTen = NearTen where value % 2 == 0
+
+lemma range_witness(x: EvenNearTen)
+    requires x > 10
+    ensures x != 12
+{ }
+
+lemma range_parent_rule(x: EvenNearTen)
+    ensures x != 2
+{ }
+
+lemma range_child_rule(x: EvenNearTen)
+    ensures x != 11
+{ }
+
+fn below_boundary(x: Int) -> Bool
+    requires x != 1
+{
+    return x < 1
+}
+
+fn call_boundary(x: Int) -> Bool {
+    return below_boundary(x)
+}
+
+lemma helper_witness(x: Int)
+    ensures call_boundary(x)
+{ }
+
+fn positive_input(x: Int) -> Bool {
+    return x > 1
+}
+
+lemma helper_requires_witness(x: Int)
+    requires positive_input(x)
+    ensures x * x < 4
+{ }
+
+lemma range_and_helper(x: EvenNearTen)
+    ensures x != 12 or call_boundary(x)
+{ }
+
+lemma variable_division(x: Int, y: Int)
+    requires y > 1000
+    ensures x / y == 0
+{ }
+
+lemma residue_large(x: Int, y: Int, z: Int)
+    requires x > 100
+    ensures (x + y + z) % 31 == 1
+{ }

@@ -86,6 +86,7 @@ internal static class ProofOutput
             writer.WriteNumber("column", position.Column);
             writer.WriteString("verdict", step.Proved ? VerifyCommand.ProvedWord : VerifyCommand.NotSureWord);
             writer.WriteString("reason", step.Reason);
+            VerifyCommand.WriteReasonCode(writer, step.Reason);
             if (step.Kind == ProofStepKind.Hole && holes.FirstOrDefault(h => h.Span == step.Span) is { } hole)
             {
                 writer.WriteStartArray("goal");

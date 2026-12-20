@@ -18,18 +18,22 @@ internal sealed partial class Refuter
         long allowance = Math.Min(writer.Remaining / 2, Account?.RemainingGoal ?? long.MaxValue);
         if (allowance <= 0)
         {
+            SplitReason = SolverReason.ResidueOutOfSteps;
             return null;
         }
 
         long before = writer.Work;
         CertificateWriter fork = writer.Fork(allowance);
+        var split = new ResidueSplit(fork, branch.Seen);
         int? found = null;
+        string? reason = null;
         try
         {
-            found = new ResidueSplit(fork, branch.Seen).Refute(branch.Literals);
+            found = split.Refute(branch.Literals);
         }
         catch (OutOfBudget)
         {
+            reason = SolverReason.ResidueOutOfSteps;
         }
 
         long used = Math.Max(fork.Work - before, 0);
@@ -39,6 +43,10 @@ internal sealed partial class Refuter
             writer.Adopt(fork);
             return step;
         }
+
+        SplitReason = found is not null
+            ? SolverReason.CertificateTooLarge
+            : split.Reason ?? reason ?? SplitReason ?? SolverReason.ResidueNoProof;
 
         residuesOff = true;
         writer.Spend(Math.Min(used, Math.Max(writer.Remaining - 1, 0)));
@@ -61,6 +69,8 @@ internal sealed class ResidueSplit
     private readonly List<Level> levels = [];
 
     private long cases;
+
+    public string? Reason { get; private set; }
 
     public ResidueSplit(CertificateWriter writer, IReadOnlyDictionary<string, int> seen)
     {
@@ -121,8 +131,14 @@ internal sealed class ResidueSplit
             bases.Remove(single);
         }
 
-        if (bases.Count is 0 or > MostNames)
+        if (bases.Count == 0)
         {
+            return null;
+        }
+
+        if (bases.Count > MostNames)
+        {
+            Reason = SolverReason.ResidueTooManyCases;
             return null;
         }
 
@@ -135,6 +151,7 @@ internal sealed class ResidueSplit
 
         if (combinations > ProofKernel.MaxCases)
         {
+            Reason = SolverReason.ResidueTooManyCases;
             return null;
         }
 
@@ -168,7 +185,13 @@ internal sealed class ResidueSplit
             walked *= level.High - level.Low + 1;
         }
 
-        return walked > ProofKernel.MaxCases ? null : Walk(0, []);
+        if (walked > ProofKernel.MaxCases)
+        {
+            Reason = SolverReason.ResidueTooManyCases;
+            return null;
+        }
+
+        return Walk(0, []);
     }
 
     private BigInteger Smallest(Term dividend, Term name, BigInteger divisor)
@@ -341,7 +364,8 @@ internal sealed class ResidueSplit
         {
             if (++cases > ProofKernel.MaxCases)
             {
-                throw new OutOfBudget("a remainder split may try at most " + ProofKernel.MaxCases.ToString(CultureInfo.InvariantCulture) + " combinations");
+                Reason = SolverReason.ResidueTooManyCases;
+                throw new OutOfBudget(Reason);
             }
 
             Term number = Term.Number(value);

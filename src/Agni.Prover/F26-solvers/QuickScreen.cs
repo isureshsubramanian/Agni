@@ -11,7 +11,7 @@ public static class QuickScreen
     private static readonly long[] Small = [1, 0, -1, 2, -2];
 
     public static string? Find(
-        Formula goal, IReadOnlyList<Formula> facts, IReadOnlyList<string> names,
+        Formula goal, IReadOnlyList<Formula> facts, IReadOnlyList<string> names, bool interpret,
         Func<long[], int, (string? Reason, long Work)> confirm, SolverAccount account, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(goal);
@@ -34,6 +34,7 @@ public static class QuickScreen
 
         try
         {
+            long[][] choices = [.. names.Select(name => interpret ? NearBounds(name, facts, screen, cancellationToken) : Small)];
             int nearby = names.Count * (Small.Length - 1);
             for (int point = 0; point < Math.Min(MostPoints, gridSize + nearby); point++)
             {
@@ -42,20 +43,25 @@ public static class QuickScreen
                 if (point > 0 && point <= nearby)
                 {
                     int offset = point - 1;
-                    Array.Fill(values, Small[0]);
-                    values[offset / (Small.Length - 1)] = Small[1 + (offset % (Small.Length - 1))];
+                    for (int i = 0; i < values.Length; i++)
+                    {
+                        values[i] = choices[i][0];
+                    }
+
+                    int changed = offset / (Small.Length - 1);
+                    values[changed] = choices[changed][1 + (offset % (Small.Length - 1))];
                 }
                 else
                 {
                     int digits = point == 0 ? 0 : point - nearby;
                     for (int i = names.Count - 1; i >= 0; i--)
                     {
-                        values[i] = Small[digits % Small.Length];
+                        values[i] = choices[i][digits % Small.Length];
                         digits /= Small.Length;
                     }
                 }
 
-                if (screen.Truth(goal) == false && facts.All(f => screen.Truth(f) == true))
+                if (interpret || (screen.Truth(goal) == false && facts.All(f => screen.Truth(f) == true)))
                 {
                     (string? reason, long work) = confirm(values, screen.Remaining);
                     screen.Spend(work);
@@ -71,6 +77,54 @@ public static class QuickScreen
         }
 
         return null;
+    }
+
+    private static long[] NearBounds(string name, IReadOnlyList<Formula> facts, Evaluation screen, CancellationToken cancellationToken)
+    {
+        BigInteger low = long.MinValue;
+        BigInteger high = long.MaxValue;
+        screen.Spend(facts.Count);
+        var pending = new Stack<Formula>(facts);
+        while (pending.TryPop(out Formula? fact))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            screen.Spend(1);
+            if (fact.Kind == FormulaKind.And)
+            {
+                pending.Push(fact.A);
+                pending.Push(fact.B);
+            }
+            else if (fact.Kind is FormulaKind.AtMost or FormulaKind.Below or FormulaKind.Equal)
+            {
+                int strict = fact.Kind == FormulaKind.Below ? 1 : 0;
+                if (fact.Right.Kind == TermKind.Name && fact.Right.Head == name && fact.Left.IsNumber)
+                {
+                    low = BigInteger.Max(low, fact.Left.Value + strict);
+                    if (fact.Kind == FormulaKind.Equal)
+                    {
+                        high = BigInteger.Min(high, fact.Left.Value);
+                    }
+                }
+
+                if (fact.Left.Kind == TermKind.Name && fact.Left.Head == name && fact.Right.IsNumber)
+                {
+                    high = BigInteger.Min(high, fact.Right.Value - strict);
+                    if (fact.Kind == FormulaKind.Equal)
+                    {
+                        low = BigInteger.Max(low, fact.Right.Value);
+                    }
+                }
+            }
+        }
+
+        if (low > high || (low <= -2 && high >= 2))
+        {
+            return Small;
+        }
+
+        BigInteger start = BigInteger.Min(high, BigInteger.Max(low, 1));
+        int[] offsets = [0, -1, -2, 1, 2];
+        return [.. offsets.Select(offset => (long)BigInteger.Min(high, BigInteger.Max(low, start + offset)))];
     }
 
     private sealed class Evaluation(SolverAccount account, IReadOnlyList<string> names, long[] values)

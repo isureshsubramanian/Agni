@@ -66,7 +66,7 @@ internal static class SolversKit
                     break;
                 case Today.NotSure:
                     Check.True(!verdict.Proved && !verdict.IsBroken, label + " is not sure, but it is " + Describe(verdict));
-                    Check.Equal(row.Code, SolverReason.CodeIn(verdict.Reason) ?? "", label + " reason code; reason: " + verdict.Reason);
+                    Check.Equal(row.Code, Limits.CodeIn(verdict.Reason) ?? "", label + " reason code; reason: " + verdict.Reason);
                     if (row.Says.Length > 0)
                     {
                         Check.Contains(row.Says, verdict.Reason);

@@ -282,12 +282,51 @@ A `for` loop's bound value is not available in its invariant, including the inde
 - A fact about a few whole numbers with small known limits (up to 65,536 combinations in all, at most 3 names) can be proved by trying every value, even without bit operations. Example: `requires x >= 0 and x <= 255` then `ensures x * x % 7 != 3` is Proved.
 - When a promise with `&`, `|`, `^`, `<<` or `>>` is false, verify looks for breaking inputs near the edges of 64 bits (for example x = 4611686018427387904 for `x << 1`) and shows them as Broken after a real run.
 
+#### Whole-number facts
+
+- **Remainders of products.** With a fixed positive divisor, Agni can split the unknowns
+  by their possible remainders. It also finds remainder cases in some equations, such as
+  `x * x == 4 * y + 2`. The split uses at most 3 unknowns and 65,536 combinations.
+- **Bounded expressions.** From `0 <= x + y and x + y <= 2`, Agni can try each value of
+  `x + y` and prove `(x + y) * (x + y - 1) * (x + y - 2) == 0`.
+  Give an expression a bound in a `requires` or prove a lemma for one case.
+- **No whole-number solution.** Agni can use cutting planes and split on
+  `x <= k or x >= k + 1` for a whole number `k`. For instance, `x * x == 2` is
+  impossible, and `a * b == 1 and a > 0` gives `a == 1`. The branch search for
+  products uses at most 3 unknowns, depth 4 and 96 tries. The splits share the solver's
+  work budget.
+- **Divisibility.** With a nonzero divisor `c`, Agni can show `(c * k) % c == 0`.
+  Divisibility passes along a chain: if `b` divides `a` and `c` divides `b`, then
+  `c` divides `a`, including for fixed divisors such as `3`. If `b` divides `a`
+  and both are positive, Agni can prove `b <= a`. Use `a % b == 0` to state that
+  `b` divides `a` and guard the divisor with `b != 0` or `b > 0`.
+  Facts about greatest common divisors need their own proofs.
+
+To write a remainder lemma, give it the inputs used by the fact, write any bounds or
+nonzero divisor conditions as `requires`, and put the remainder claim in `ensures`.
+Use an empty body when the solver can prove the claim automatically:
+
+```agni
+lemma cube_minus_x_mod3(x: Int)
+    ensures (x * x * x - x) % 3 == 0
+{ }
+```
+
+Run `agni verify` and call the lemma where you need the fact. If a split reaches its limit,
+prove smaller lemmas with fewer unknowns, tighter bounds or one remainder case at a time.
+
+Before the algebra solver, verify looks for a failing lemma input at up to 128 points
+using up to 25,000 work units per goal. It checks integer range rules, including inherited
+rules, and can run Agni helpers used by the promises. It shows an input only if checked
+execution confirms that the range rules and every `requires` hold and the `ensures`
+returns false. The lemma stays `not sure`.
+
 When the solver cannot prove a promise, the line is `not sure` with one of these reasons, and
 `verify --json` gives its code in `"reasonCode"`:
 
 | `reasonCode` | Reason | What to do |
 |---|---|---|
-| `false-at-small-values` | it is false for a = 1, b = 1 | a small input meets the lemma's requires and makes its ensures false with checked whole-number arithmetic. The lemma stays not sure. |
+| `false-at-small-values` | it is false for a = 1, b = 1 | correct the lemma or its preconditions using the displayed failing input |
 | `solver-no-proof` | no sum-of-squares proof found; a lemma may help | the fact may need a step the solver cannot find, or hold only for whole numbers: prove that step as a lemma and call it, give the inputs small limits so every value can be tried, or write a test |
 | `solver-out-of-steps` | the algebra solver ran out of steps | split the promise into smaller lemmas |
 | `solver-too-large` | the problem is too large for the algebra solver; a lemma may help | split the promise into smaller lemmas |
@@ -297,6 +336,15 @@ When the solver cannot prove a promise, the line is `not sure` with one of these
 | `solver-kernel-refused` | the kernel refused the algebra solver's proof | a solver fault, never a proof: use a lemma |
 | `solver-fault` | the algebra solver's answer did not add up (solver fault) | a solver fault, never a proof: use a lemma |
 | `solver-file-budget` | the algebra solver's budget for this file was used up before this was tried | move some non-linear promises to another file |
+| `residue-no-proof` | the remainder split could not rule out a case | check the remaining cases and add a premise or a lemma for the needed fact |
+| `residue-too-many-cases` | the remainder split has too many cases | use fewer unknowns or prove separate remainder cases |
+| `residue-out-of-steps` | the remainder split ran out of steps | use a smaller divisor or break the proof into lemmas |
+| `branch-out-of-steps` | the branch search ran out of steps | tighten the bounds or prove each side of a split as a lemma |
+| `case-split-too-many-cases` | the bounded case split has too many cases | tighten the bounds on the values being split |
+| `case-split-out-of-steps` | the bounded case split ran out of steps | narrow the bounds or simplify the expression |
+| `division-variable-divisor` | it divides by a value that is not a fixed number, and the prover could not settle the division | substitute a known divisor or prove the needed relationship in a lemma |
+| `division-divisor-may-be-zero` | that the divisor is never 0 is not proved, so the division keeps its run-time check | guard the divisor or require it to be nonzero |
+| `division-overflow` | that it never divides the smallest whole number by -1 is not proved, so the division keeps its run-time check | exclude the overflowing pair with a guard or a precondition |
 
 The solver's limits are counted in steps, never seconds, so every machine gives the same answer:
 at most 8 unknowns, products up to degree 8, 2,000,000 solver work units per goal, and 50,000,000 work units per file. Equations are used first: a fact whose degree is above 8 as written is still tried when the equations bring it to degree 8 or less (for example a chain b = a * a, c = b * b, d = c * c). When the solver's exact last step runs out of its share of work, the reason reads "ran out of steps (exact rounding work)" with the code `solver-out-of-steps`.
@@ -549,7 +597,7 @@ arithmetic check is still checked every time the program runs.
   rule is never reported (it says "breaks the rule of Percent ... in an item of xs"). Maps are not
   built.
 - **`Float` and `Text`**: a promise or arithmetic check that depends on a `Float` or a `Text` is
-  `not sure` ("it depends on decimals or text, which Agni cannot prove yet"). Promises may
+  `not sure` ("it depends on decimals or text outside the prover's arithmetic model"). Promises may
   read `xs.length`, `m.length`, `s.length`, `xs[i]`, `xs[a..b]`, `.contains(...)`, `.get(...)` and a
   record's fields (`account.balance`). Promises may use `t.length`, `t[a..b]`, `t[i]`,
   `t.contains(part)`, `t.starts_with(prefix)`, and `t.ends_with(suffix)`. These operations run

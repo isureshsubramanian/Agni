@@ -10,17 +10,19 @@ internal sealed partial class CoreMachine
     private readonly TextWriter _output;
     private readonly CoreRunLimits _limits;
     private readonly CancellationToken _cancellationToken;
+    private readonly bool _countExpressions;
     private readonly Dictionary<string, CoreFunction> _functions;
     private long _steps;
     private int _depth;
     private string? _promiseOwner;
 
-    public CoreMachine(CoreProgram program, TextWriter output, CoreRunLimits limits, CancellationToken cancellationToken)
+    public CoreMachine(CoreProgram program, TextWriter output, CoreRunLimits limits, CancellationToken cancellationToken, bool countExpressions = false)
     {
         _program = program;
         _output = output;
         _limits = limits;
         _cancellationToken = cancellationToken;
+        _countExpressions = countExpressions;
         _functions = program.Functions.ToDictionary(f => f.Name, StringComparer.Ordinal);
     }
 
@@ -224,6 +226,11 @@ internal sealed partial class CoreMachine
 
     private object? Evaluate(CoreExpression expression, Frame frame)
     {
+        if (_countExpressions)
+        {
+            Step();
+        }
+
         switch (expression)
         {
             case CoreConstant constant:

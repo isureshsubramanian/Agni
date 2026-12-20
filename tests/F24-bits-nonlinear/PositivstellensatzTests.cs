@@ -143,7 +143,7 @@ internal static class PositivstellensatzTests
         (string Function, string Promise, string Code)[] notSure =
         [
             ("r5", "ensures x * x > 0", "false-at-small-values"),
-            ("r14", "ensures x * x * x * x * y * y + x * x * y * y * y * y + 1 >= 3 * x * x * y * y", "solver-no-proof"),
+            ("r14", "ensures x * x * x * x * y * y + x * x * y * y * y * y + 1 >= 3 * x * x * y * y", "branch-out-of-steps"),
             ("r15", "ensures (a + b) * (a + b) == a * a + b * b", "false-at-small-values"),
             ("r18", "ensures x >= 0", "solver-out-of-steps"),
         ];
@@ -151,7 +151,7 @@ internal static class PositivstellensatzTests
         {
             PromiseVerdict verdict = ProvedKit.Promise(verify, function, promise);
             Check.True(!verdict.Proved && !verdict.IsBroken, function + " is not sure: " + verdict.Reason);
-            Check.Equal(code, SolverReason.CodeIn(verdict.Reason) ?? "", function + " reason code; reason: " + verdict.Reason);
+            Check.Equal(code, Limits.CodeIn(verdict.Reason) ?? "", function + " reason code; reason: " + verdict.Reason);
         }
 
         foreach ((string function, string promise, string inputs, bool compareFirstReplay) in (ValueTuple<string, string, string, bool>[])
@@ -188,8 +188,8 @@ internal static class PositivstellensatzTests
         ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "codes.agni", "--json").ConfigureAwait(false);
         using JsonDocument document = JsonDocument.Parse(result.Output);
         JsonElement entry = document.RootElement.GetProperty("promises").EnumerateArray().Single();
-        Check.Equal("solver-no-proof", entry.GetProperty("reasonCode").GetString(), "verify --json shows the solver reason code");
-        Check.Contains(SolverReason.NoProof, entry.GetProperty("reason").GetString()!);
+        Check.Equal("branch-out-of-steps", entry.GetProperty("reasonCode").GetString(), "verify --json shows the solver reason code");
+        Check.Contains(SolverReason.BranchOutOfSteps, entry.GetProperty("reason").GetString()!);
     }
 
     [Test]
@@ -249,8 +249,8 @@ internal static class PositivstellensatzTests
         foreach ((string raw, string code) in reasons)
         {
             string text = SolverReason.Fixed(raw);
-            Check.Equal(code, SolverReason.CodeIn(text), raw + " gives a code; text: " + text);
-            Check.True(SolverReason.All.Any(c => c.Code == code && text.StartsWith(c.Text, StringComparison.Ordinal)), raw + " becomes a fixed text: " + text);
+            Check.Equal(code, Limits.CodeIn(text), raw + " gives a code; text: " + text);
+            Check.True(Limits.SolverCoded.Any(c => c.Code == code && text.StartsWith(c.Text, StringComparison.Ordinal)), raw + " becomes a fixed text: " + text);
         }
 
         Formula parrilo = Read(Parrilo);

@@ -329,30 +329,101 @@ public static class Verifier
         if (obligation.ScreenInputs.Count == 0 || obligation.ScreenInputs.Count > account.Budget.MaxUnknowns
             || obligation.Helper is not { } helper || account.Spent
             || program.FindFunction(obligation.Function) is not { IsLemma: true } lemma
-            || obligation.ScreenInputs.Any(static input => input.Shape is not NumberInput { Type.Kind: CoreTypeKind.IntType } || input.Parameter.RangeType is not null))
+            || obligation.ScreenInputs.Any(static input => input.Shape is not NumberInput { Type.Kind: CoreTypeKind.IntType }))
         {
             return null;
         }
 
-        CoreFunction?[] promises = [.. lemma.Promises.Where(static p => p.Kind == CorePromiseKind.Requires)
-            .Select(p => program.FindFunction(p.Helper)), program.FindFunction(helper)];
-        if (promises.Any(p => p is null || p.Parameters.Count != obligation.ScreenInputs.Count || !CanEvaluate(p)))
+        var checks = new List<(string Helper, int? Input, bool Expected)>();
+        for (int i = 0; i < obligation.ScreenInputs.Count; i++)
         {
-            return null;
+            string? range = obligation.ScreenInputs[i].Parameter.RangeType;
+            var rules = new Stack<string>();
+            while (range is not null)
+            {
+                if (program.RangeTypes.FirstOrDefault(r => r.Name == range) is not { } declared)
+                {
+                    return null;
+                }
+
+                rules.Push(declared.Helper);
+                range = declared.Parent;
+            }
+
+            checks.AddRange(rules.Select(rule => (rule, (int?)i, true)));
         }
 
-        var evaluationProgram = new CoreProgram(program.Source, [], []);
+        checks.AddRange(lemma.Promises.Where(static p => p.Kind == CorePromiseKind.Requires).Select(static p => (p.Helper, (int?)null, true)));
+        checks.Add((helper, null, false));
+
+        var evaluated = new List<(CoreFunction Function, int? Input, bool Expected)>();
+        var pending = new Stack<CoreFunction>();
+        foreach ((string name, int? input, bool expected) in checks)
+        {
+            if (program.FindFunction(name) is not { } function || function.ReturnType != CoreType.Bool
+                || function.Parameters.Count != (input is null ? obligation.ScreenInputs.Count : 1))
+            {
+                return null;
+            }
+
+            evaluated.Add((function, input, expected));
+            pending.Push(function);
+        }
+
+        bool interpret = checks.Any(static check => check.Input is not null);
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        while (pending.TryPop(out CoreFunction? function))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!visited.Add(function.Name))
+            {
+                continue;
+            }
+
+            if (function.IsAsync || function.IsLemma)
+            {
+                return null;
+            }
+
+            foreach (CoreExpression expression in CoreWalk.Expressions(function.EntryChecks.Concat(function.Body)))
+            {
+                if (expression is CoreForeignCall or CoreAwait or CoreFunctionValue
+                    or CorePrimitive { Operation: CoreOperation.CallValue or CoreOperation.Print })
+                {
+                    return null;
+                }
+
+                if (expression is CoreCall call)
+                {
+                    if (program.FindFunction(call.Function) is not { } target)
+                    {
+                        return null;
+                    }
+
+                    interpret = true;
+                    pending.Push(target);
+                }
+            }
+        }
+
+        CoreProgram replay = program with { Functions = [.. program.Functions.Where(function => visited.Contains(function.Name))] };
         string[] names = [.. obligation.ScreenInputs.Select(static input => ((NumberInput)input.Shape).Name)];
-        return QuickScreen.Find(obligation.Goal, obligation.Assumptions, names, Confirm, account, cancellationToken);
+        return QuickScreen.Find(obligation.Goal, obligation.Assumptions, names, interpret, Confirm, account, cancellationToken);
 
         (string? Reason, long Work) Confirm(long[] values, int remaining)
         {
             long work = 0;
-            for (int i = 0; i < promises.Length; i++)
+            foreach ((CoreFunction function, int? input, bool expected) in evaluated)
             {
-                CoreRunResult result = CoreInterpreter.EvaluatePromise(evaluationProgram, promises[i]!, values, (int)(remaining - work), cancellationToken);
-                work = Math.Min(remaining, work + result.Steps);
-                if (result.Outcome != CoreRunOutcome.Finished || result.Value is not bool truth || truth != (i < promises.Length - 1))
+                if (work >= remaining)
+                {
+                    return (null, work);
+                }
+
+                CoreRunResult result = CoreInterpreter.EvaluateBooleanHelper(replay, function, input is int index ? [values[index]] : values,
+                    (int)(remaining - work), cancellationToken);
+                work += Math.Min(remaining - work, result.Steps);
+                if (result.Outcome != CoreRunOutcome.Finished || result.Value is not bool truth || truth != expected)
                 {
                     return (null, work);
                 }
@@ -361,13 +432,6 @@ public static class Verifier
             return (SolverReason.FalseAtSmallValues + string.Join(", ", obligation.ScreenInputs.Select((input, i) =>
                 input.Parameter.Name + " = " + values[i].ToString(CultureInfo.InvariantCulture))), work);
         }
-
-        static bool CanEvaluate(CoreFunction promise) =>
-            CoreWalk.Statements(promise.Body).All(static statement => statement is CoreSet or CoreIf or CoreJump { Kind: CoreJumpKind.Return })
-            && CoreWalk.Expressions(promise.Body).All(static expression => expression is CoreRead or CoreConstant or CoreChoose
-                or CorePrimitive { ResultCheck: null, Operation: CoreOperation.AddInt or CoreOperation.SubtractInt or CoreOperation.MultiplyInt
-                    or CoreOperation.NegateInt or CoreOperation.DivideInt or CoreOperation.RemainderInt or CoreOperation.Equal
-                    or CoreOperation.NotEqual or CoreOperation.Not or CoreOperation.Less or CoreOperation.LessEqual or CoreOperation.Greater or CoreOperation.GreaterEqual });
     }
 
     private static bool SolverMayRun(Obligation obligation) =>

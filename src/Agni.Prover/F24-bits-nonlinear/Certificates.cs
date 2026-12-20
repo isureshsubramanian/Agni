@@ -441,7 +441,7 @@ public static class AlgebraProver
             refuter.Target = (start[0].Step, goal);
             if (refuter.Refute(new Branch(), start) is not int found)
             {
-                return new AlgebraAttempt(null, refuter.AlgebraReason ?? "the prover found a case it could not rule out", AlgebraMethod.None, refuter.AlgebraSteps);
+                return new AlgebraAttempt(null, refuter.SearchReason ?? "the prover found a case it could not rule out", AlgebraMethod.None, refuter.AlgebraSteps);
             }
 
             writer.Conclude(found);
@@ -466,6 +466,12 @@ internal sealed partial class Refuter
     public SolverAccount? Account { get; set; }
 
     public string? AlgebraReason { get; private set; }
+
+    private string? SplitReason { get; set; }
+
+    public string? SearchReason => AlgebraReason is null or SolverReason.NoProof
+        ? SplitReason ?? AlgebraReason
+        : AlgebraReason;
 
     public AlgebraMethod AlgebraMethod { get; private set; }
 

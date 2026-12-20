@@ -378,7 +378,13 @@ internal sealed partial class Refuter
         }
 
         long combinations = Combinations(ranges);
-        return combinations <= MostCases && polyCharge + (combinations * KnownBits.Nodes(goal)) <= PolyWorkLimit ? (ranges, combinations) : null;
+        if (combinations > MostCases || polyCharge + (combinations * KnownBits.Nodes(goal)) > PolyWorkLimit)
+        {
+            SplitReason ??= combinations > MostCases ? SolverReason.CaseSplitTooManyCases : SolverReason.CaseSplitOutOfSteps;
+            return null;
+        }
+
+        return (ranges, combinations);
     }
 
     private static long Combinations(List<(Term Name, BigInteger Low, BigInteger High)> ranges)

@@ -93,7 +93,7 @@ public static class Limits
 
     public const string NoSumOfSquares = SolverReason.NoProof;
 
-    public const string DecimalsAndText = "it depends on decimals or text, which Agni cannot prove yet";
+    public const string DecimalsAndText = "it depends on decimals or text outside the prover's arithmetic model";
 
     public const string FloatRounding = "it depends on how much a decimal result was rounded (by +, -, *, / or .to_float() on decimals), which the prover does not follow yet";
 
@@ -114,6 +114,31 @@ public static class Limits
         ("float-round-fits", FloatRoundFits),
     ];
 
+    private static readonly (string Code, string Text)[] SolverCodes =
+    [
+        ("false-at-small-values", SolverReason.FalseAtSmallValues),
+        ("solver-out-of-steps", SolverReason.OutOfSteps),
+        ("solver-no-proof", SolverReason.NoProof),
+        ("solver-too-large", SolverReason.TooLarge),
+        ("solver-proof-too-large", SolverReason.CertificateTooLarge),
+        ("solver-precision", SolverReason.Precision),
+        ("solver-kernel-refused", SolverReason.KernelRefused),
+        ("solver-fault", SolverReason.Fault),
+        ("solver-file-budget", SolverReason.FileBudgetUsed),
+        ("solver-too-many-unknowns", SolverReason.UnknownsStart),
+        ("residue-no-proof", SolverReason.ResidueNoProof),
+        ("residue-too-many-cases", SolverReason.ResidueTooManyCases),
+        ("residue-out-of-steps", SolverReason.ResidueOutOfSteps),
+        ("branch-out-of-steps", SolverReason.BranchOutOfSteps),
+        ("case-split-too-many-cases", SolverReason.CaseSplitTooManyCases),
+        ("case-split-out-of-steps", SolverReason.CaseSplitOutOfSteps),
+        ("division-variable-divisor", Division),
+        ("division-divisor-may-be-zero", DivisorMayBeZero),
+        ("division-overflow", DivisionOverflow),
+    ];
+
+    public static IReadOnlyList<(string Code, string Text)> SolverCoded => SolverCodes;
+
     public static IReadOnlyList<(string Code, string Text)> Coded => Codes;
 
     public static string? CodeIn(string? reason)
@@ -123,7 +148,7 @@ public static class Limits
             return null;
         }
 
-        foreach ((string code, string text) in Codes)
+        foreach ((string code, string text) in SolverCodes.Concat(Codes))
         {
             if (reason.Contains(text, StringComparison.Ordinal))
             {
@@ -150,7 +175,7 @@ public static class Limits
 
     public const string OtherItems = "it depends on items of a list or set that are not whole numbers, which the prover does not follow yet";
 
-    public const string Division = "it divides by a value that is not a fixed number, which the prover cannot follow yet";
+    public const string Division = "it divides by a value that is not a fixed number, and the prover could not settle the division";
 
     public const string Foreign = "it depends on a .NET call, and no promise of .NET is trusted";
 

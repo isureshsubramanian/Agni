@@ -78,12 +78,12 @@ public static class AutoProver
             }
 
             return contradiction is null
-                ? new ProofAttempt(null, "the prover found a case it could not rule out", writer.Steps) { Work = writer.Work, Open = refuter.Open, SolverReason = refuter.AlgebraReason, SolverWork = refuter.AlgebraSteps }
+                ? new ProofAttempt(null, "the prover found a case it could not rule out", writer.Steps) { Work = writer.Work, Open = refuter.Open, SolverReason = refuter.SearchReason, SolverWork = refuter.AlgebraSteps }
                 : new ProofAttempt(writer.Text(), "proved", writer.Steps) { Work = writer.Work, SolverWork = refuter.AlgebraSteps };
         }
         catch (OutOfBudget budget)
         {
-            return new ProofAttempt(null, budget.Message, writer.Steps) { Work = writer.Work, SolverReason = refuter.AlgebraReason, SolverWork = refuter.AlgebraSteps };
+            return new ProofAttempt(null, budget.Message, writer.Steps) { Work = writer.Work, SolverReason = refuter.SearchReason, SolverWork = refuter.AlgebraSteps };
         }
     }
 
