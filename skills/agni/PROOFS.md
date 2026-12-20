@@ -432,6 +432,13 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
 
 ## Checking promises: `agni verify` and `agni test --generated`
 
+- An Agni library call must satisfy its published `requires`. Only recorded Proved library
+  `ensures` supply assumptions. `agni audit` lists them, and the approval lock counts and
+  tracks them by package and version. `agni verify --libraries` re-verifies the packaged sources
+  and fails if a recorded promise verdict differs.
+- Check, verify and program builds put kernel-accepted proofs in `.agni/cache` beside the project file
+  or beside the source file. The kernel re-checks a cached certificate before use, so
+  caching never changes an answer. `--no-cache` and a set `CI` variable disable reads and writes.
 - `agni test file.agni --generated` runs no written tests. For each function with an `ensures`
   line it makes up to 100 inputs that meet its `requires` lines (the same inputs every run: the seed
   is 1 and shown in the result; `--seed <n>` changes it) and calls it. `TESTED` means no input broke a promise (the verdict Tested, not a
@@ -782,18 +789,11 @@ malformed instruction is a usage error (exit `2`).
 - `insert-function` and `insert-lemma` go at the end of the file without `--after`.
 - `rename-local` renames a `let`, `var` or `for` name declared once in the function, everywhere it
   is used (text holes such as `"{best}"` included); field names and argument names stay.
-- The same instruction as one JSON object:
-  `agni edit a.agni --instruction '{"edit":"add-line","fn":"largest","loop":1,"text":"invariant i >= 1"}'`.
+- Give one JSON object as in `agni edit a.agni --instruction '{"edit":"add-line","fn":"largest","loop":1,"text":"invariant i >= 1"}'`.
   The fields are `edit`, `fn`, `loop`, `line`, `text`, `name`, `to` and `after`.
 - The approval lock applies: in a file with a baseline, an edit that adds, changes or removes a
   `requires` or `ensures` line is refused with the code `agni check` would give (`AGNI3040`,
   `AGNI3041`, `AGNI3042`, or `AGNI3043` for a lower verdict), and with `AGNI3385` while the file
-  still has errors. Loop lines, lemmas and function bodies can still be edited. Never try to get
-  round a refusal; tell the person what change needs approval.
-
-For `add-line` and `replace-line`, give one complete clause in `--text`. That clause can span several lines, as in a multi-line `ensures match` expression; it still counts once for `--line` numbering.
-
-An edit that would leave check errors is refused with AGNI3383. AGNI3385 covers changes to a locked promise while existing errors prevent comparison. For a candidate that passes the language checks, `agni edit` uses the same approval diagnostics as `agni check` for promises and type rules. An unreadable or malformed baseline gives AGNI3046. `--dry-run` shows edits and layout changes in the same diff, including a final newline added by formatting.
-
-A package call must satisfy the library’s `requires`. Only a recorded Proved `ensures` can supply an assumption, which `agni audit` lists and approval locks track by package and version.
-`agni verify --libraries` also checks shipped library sources and fails if a recorded promise verdict differs.
+  still has errors. Loop lines, lemmas and function bodies can still be edited. Tell the person what change needs approval, and keep the refusal in force.
+- For `add-line` and `replace-line`, one complete `--text` clause counts once for `--line` numbering, even a multi-line `ensures match`.
+- An edit that would leave check errors is refused with AGNI3383. AGNI3385 covers changes to a locked promise while existing errors prevent comparison. For a candidate that passes the language checks, `agni edit` uses the same approval diagnostics as `agni check` for promises and type rules. An unreadable or malformed baseline gives AGNI3046. `--dry-run` shows edits and layout changes in the same diff, including a final newline added by formatting.

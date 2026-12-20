@@ -186,7 +186,7 @@ GOES_ON_BEFORE = "else" | "{" | "." | "requires" | "ensures" | "invariant" | "de
 
 file          = [ refines_line NL ] { use_line NL } { item NL } ;
 refines_line  = "refines" NAME ;
-use_line      = "use" ( NAME | "package" TEXT ) ;
+use_line      = "use" ( NAME | "package" TEXT ) ;  (* A package name is plain text without interpolation. *)
 item          = function | lemma | test | foreign | record | choice | range_type | keeper | interface_decl ;
 
 (* type Quantity = Int where value >= 1 and value <= 1000 gives a kind of value its rule once.
@@ -231,12 +231,12 @@ fn_type       = "fn" "(" [ type { "," type } [ "," ] ] ")" [ "->" type ] ;
 
 test          = "test" TEXT block ;
 
-(* foreign "System.Math" { fn Max(a: Int, b: Int) -> Int } binds stand-alone (static) .NET methods.
-   Each line names one method with its .NET spelling (capitals included) and its Agni types; it
-   is then called by that bare name. The checker compares the line with the real .NET method. *)
+(* foreign "System.Math" { fn Max(a: Int, b: Int) -> Int } binds static .NET methods.
+   An opaque declaration such as type Queue<T> names a .NET object handle. Bind an instance
+   member with the receiver first, and declare generic bindings with their type parameters. *)
 foreign       = "foreign" TEXT "{" [ foreign_line { NL foreign_line } [ NL ] ] "}" ;
-foreign_line  = "type" TYPENAME | binding ;
-binding       = [ "async" ] "fn" ( NAME | TYPENAME ) "(" [ parameters ] ")" [ "->" type ] ;
+foreign_line  = "type" TYPENAME [ type_params ] | binding ;
+binding       = [ "async" ] "fn" ( NAME | TYPENAME ) [ type_params ] "(" [ parameters ] ")" [ "->" type ] ;
 
 (* record Line { name: Text  cents: Int } bundles named fields; its own functions read the fields
    by their bare names. choice Shape { Circle(radius: Float), Square(side: Float) } is exactly one of

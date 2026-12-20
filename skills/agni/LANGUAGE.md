@@ -6,11 +6,11 @@ Read `SKILL.md` first. This file covers calls to .NET with `foreign`, `async` an
 
 Write `use prices` at the top of a file to load `prices.agni` from the same folder. Use `prices.total(4)` to call a public function and `prices.Item` to name a public type. Declare shared items with `pub`. For example, a public record can be made with `prices.Item(cents: 25)`. A public function’s signature must use types visible to callers. Keep module names lowercase with underscores and choose different names for local declarations. Dependencies can share another module, but they cannot lead back to a file already on the chain.
 
-Give the command an entry file. Agni loads its dependencies, reports errors at their source files, and builds one program DLL with one .NET class per module. Use one `main` across the program. Each source file keeps its own approval baseline.
+Give the command an entry file. Agni loads its dependencies, reports errors at their source files, and builds one program DLL with one .NET class per module. Use one `main` across an executable program. Each source file keeps its own approval baseline.
 
 ## Project file
 
-A project has a project file `agni.toml` in its top folder. `agni new shop` makes one. Every command that takes a file looks for `agni.toml` in the file's folder, then in each folder above, and uses the first it finds; with none, the command works as before.
+A project has a project file `agni.toml` in its top folder. `agni new shop` makes one. When Agni loads a project from a source file, it looks for `agni.toml` in the file's folder, then in each folder above, and uses the first it finds; with none, the command works as before.
 
 ```toml
 # The shop project
@@ -22,30 +22,25 @@ target = "net11.0"
 Humanizer = "2.14.1"
 ```
 
-Each line is blank, a `#` comment, the header `[packages]`, or `key = "text"` with the value in double quotes and nothing after it. The settings are `name` (an English letter, then letters, digits and underscores), `version` (three whole numbers), `target` (the .NET version to build for; today `net11.0`, also the default) and `kind` (`"program"`, the default, or `"library"`). Under `[packages]` each line names a .NET package and one exact version (see [Packages](#packages)). A broken `agni.toml` stops the command with exit code `2` and codes `AGNI3600` to `AGNI3609` ([ERRORS.md](ERRORS.md#the-project-file-agnitoml)).
+Each line is blank, a `#` comment, the header `[packages]`, or `key = "text"` with the value in double quotes and nothing after it. The settings are `name` (an English letter, then letters, digits and underscores, up to 64 characters total), `version` (three whole numbers), `target` (the .NET version to build for; today `net11.0`, also the default) and `kind` (`"program"`, the default, or `"library"`). Under `[packages]` each line names a .NET package and one exact version (see [Packages](#packages)). A broken `agni.toml` stops the command with exit code `2` and codes `AGNI3600` to `AGNI3609` ([ERRORS.md](ERRORS.md#the-project-file-agnitoml)).
 
 ## Packages
-Run `agni add <name> [--version <v>]` from the project or a subfolder to add or update a NuGet package and refresh `agni.lock`; omit the version to resolve the latest stable release from the configured sources.
 
-A NuGet package (a .NET library published on a package source such as nuget.org) is used in two places: `use package "Name"` at the top of the file, and the line `Name = "exact version"` under `[packages]` in `agni.toml`. Its static methods are then bound with `foreign` like any .NET method, and the binding is checked against the package's library.
+Run `agni add <name> [--version <v>]` from the project or a subfolder to add or update a NuGet package. A dependency change also refreshes `agni.lock`. Omit the version to resolve the latest stable release from the configured sources.
 
-```agni
-use package "Humanizer"
+Put `use package "Humanizer"` at the top of a file to use the Humanizer dependency from the project above. A .NET package's methods are bound with `foreign` and checked against its restored DLL. Agni packages expose a module as described in [Libraries](#libraries).
 
-foreign "Humanizer.NumberToWordsExtension" {
-    fn ToWords(number: Int) -> Text
-}
-```
-
-- The installed .NET SDK downloads the packages, from the package sources the machine is set up with (`nuget.config`). Agni downloads nothing itself. Each command that loads a file with a `use package` line does this first; the work folder is `.agni/` beside `agni.toml`.
-- `agni.lock` beside `agni.toml` records every package and the packages it needs, each with its exact version and content hash. Keep it with the program's files. A package whose content hash differs from `agni.lock` stops the command (`AGNI3674`); a package not yet in `agni.lock` is added. `agni build` and `agni run` copy the package libraries next to the program.
-- A `use package` without `agni.toml` (`AGNI3670`) or not listed in it (`AGNI3671`) is an error; download problems stop the command with exit code `2` (`AGNI3672` to `AGNI3677`).
+- The installed .NET SDK restores packages from the configured NuGet sources. The restore work folder is `.agni/restore/` beside `agni.toml`.
+- Keep `agni.lock` with the project. It records exact versions and content hashes, including dependencies. A content hash mismatch stops the command (`AGNI3674`), and new package entries are added as needed. Build and run copy the package libraries next to the program.
+- A package use without a project file (`AGNI3670`), a matching declaration (`AGNI3671`) or a library for the target (`AGNI3675`) is a source error. Restore and lock problems stop the command with exit code `2`.
 
 ## Calling Agni from C#
 
-A built Agni program or library is a .NET DLL that C# can reference, with `Agni.Runtime.dll` next to it. Each source file becomes one public static class named like the file (`orders.agni` gives `orders`), and only its `pub` functions, records, choices, interfaces and keepers are public. In a project the classes go into a namespace equal to the project `name` with its first letter capitalised: `name = "pricing"` gives `Pricing`, so C# calls `Pricing.orders.total_cents(...)`. A record, choice or keeper is a class nested in its file's class (`Pricing.orders.Line`), a choice case a class nested in the choice, and an interface sits in the namespace itself (`Pricing.Priced`). Without `agni.toml` there is no namespace.
+A built Agni program or library is a .NET DLL that C# can reference, with `Agni.Runtime.dll` next to it. Each source file becomes one public static class named like the file (`orders.agni` gives `orders`), and only its `pub` functions, records, choices, interfaces and keepers are public. In a project the classes go into a namespace equal to the project `name` with its first letter capitalised: `name = "pricing"` gives `Pricing`, so C# calls `Pricing.orders.parse_qty(...)`. A record, choice or keeper is nested in its file's class (`Pricing.orders.Line`), a choice case a class nested in the choice, and an interface sits in the namespace itself (`Pricing.Priced`). Without `agni.toml` there is no namespace.
 
-Agni's own types are classes of the `Agni.Runtime` namespace: `Int` is `long`, `Float` `double`, `Bool` `bool`, `Text` `string`, `Byte` `byte`; `T?` is `AgniOption<T>` (`AgniSome<T>` with `Value`, or `AgniNone<T>`); `Result<T, E>` is `AgniResult<T, E>` (`AgniOk<T, E>` with `Value`, or `AgniErr<T, E>` with `Error`), and `Result<Nothing, E>` is `AgniResult<E>`; `List<T>` is `AgniList<T>`, `Map<K, V>` `AgniMap<K, V>`, `Set<T>` `AgniSet<T>`.
+Agni primitives map to C# primitives: `Int` is `long`, `Float` `double`, `Bool` `bool`, `Text` `string`, `Byte` `byte`. In `Agni.Runtime`, `T?` is `AgniOption<T>` (`AgniSome<T>` with `Value`, or `AgniNone<T>`); `Result<T, E>` is `AgniResult<T, E>` (`AgniOk<T, E>` with `Value`, or `AgniErr<T, E>` with `Error`), and `Result<Nothing, E>` is `AgniResult<E>`; `List<T>` is `AgniList<T>`, `Map<K, V>` `AgniMap<K, V>`, `Set<T>` `AgniSet<T>`.
+
+Save this as `orders.agni` in the `pricing` project.
 
 ```agni
 // Accepts a quantity of at least one.
@@ -72,11 +67,13 @@ switch (outcome)
 }
 ```
 
-A call from C# that breaks a `requires` line or a range rule stops the whole program with exit code `70` and names the caller ([PROOFS.md](PROOFS.md#checking-promises-agni-verify-and-agni-test---generated)).
+Public entry checks enforce `requires` and range rules for C# callers. A violation stops the process with exit code `70` ([PROOFS.md](PROOFS.md#checking-promises-agni-verify-and-agni-test---generated)).
 
 ## Libraries
 
-With `kind = "library"` in `agni.toml`, `agni build file.agni` builds a library: no `main` is needed, and the output is `bin/<name>.dll` beside `agni.toml`, named after the project. It runs `agni verify` first, and the DLL carries the library contract (the `pub` functions, records, choices and interfaces, each promise with its verdict, the type and keeper rules) as the resource `Agni.Contract.json`. `agni build file.agni --pack` also writes the NuGet package `bin/<name>.<version>.nupkg`: the DLL under `lib/<target>/`, a `.nuspec` depending on `Agni.Runtime` and on each `[packages]` entry, the `.agni` files under `agni/source/`, and under `agni/certificates/` one file per goal of each Proved promise with its kernel certificate. The same files give the same package bytes. A library needs a `name` (`AGNI3620`), `--pack` a `version` (`AGNI3621`) and `kind = "library"` (`AGNI3622`).
+With `kind = "library"` in `agni.toml`, `agni build file.agni` builds a library: no `main` is needed, and the output is `bin/<name>.dll` beside `agni.toml`, named after the project. It verifies the library before emission, and the DLL carries the library contract (the `pub` functions, records, choices and interfaces, each promise with its verdict, the type and keeper rules) as the resource `Agni.Contract.json`. `agni build file.agni --pack` also writes the NuGet package `bin/<name>.<version>.nupkg`: the DLL under `lib/<target>/`, a `.nuspec` depending on `Agni.Runtime` and on each `[packages]` entry, the `.agni` files under `agni/source/`, and under `agni/certificates/` one file per goal of each Proved promise with its kernel certificate. The same files give the same package bytes. A library needs a `name` (`AGNI3620`), `--pack` a `version` (`AGNI3621`) and `kind = "library"` (`AGNI3622`).
+
+With `use package "Shop"`, call a public function such as `shop.total(4)` and qualify supported public record and choice names with `shop`. The lowercase package ID must be a valid module name. Agni checks callers against the embedded contract and calls the restored DLL at runtime. Packing a library pins Agni packages it imports to their exact dependency versions. See [PROOFS.md](PROOFS.md) for the promise and approval rules.
 
 ## Building with dotnet build
 
@@ -88,11 +85,7 @@ Put `shop.agniproj` beside `agni.toml` and the entry file `main.agni`:
 
 Once the SDK version is available from a configured NuGet source, run `dotnet build shop.agniproj`. For a program, the project file stem names the DLL, so run `dotnet bin/shop.dll`. For a library, set `kind = "library"` in `agni.toml`, leave out `main` and expose functions with `pub`. The TOML `name` names the DLL, which carries the same embedded contract as `agni build`. A C# project can add `<ProjectReference Include="../shop/shop.agniproj" />`. The build writes the DLL, PDB, Agni runtime library and runtime configuration in `bin/`. Use `dotnet clean shop.agniproj` to remove these outputs.
 
-The SDK uses its executable in `tools/` when present and otherwise finds `agni` on PATH. Set `AgniCommand` to override it. The SDK calls `agni build main.agni --msbuild` with the project file stem as the program assembly name. The CLI emits errors as `path(line,column): error AGNIxxxx: message`. The SDK queries the CLI for the assembly name so MSBuild can locate the DLL.
-
-The tests zip the SDK text files into `Agni.Sdk.1.0.0.nupkg`, clear package sources with `NuGet.Config`, add only the fixture's local feed, and set `AgniCommand` to the freshly built CLI.
-
-With `use package "Shop"`, use `shop.function(...)` and qualify public data names with `shop`. Agni checks callers against the embedded contract and calls the restored DLL at runtime. Packing a library pins Agni packages it imports to their exact dependency versions. See [PROOFS.md](PROOFS.md) for the promise and approval rules.
+The SDK uses its executable in `tools/` when present and otherwise finds `agni` on PATH. Set `AgniCommand` to override it. The SDK invokes `agni build` on `main.agni` in MSBuild mode with the project file stem as the program assembly name. The CLI emits errors as `path(line,column): error AGNIxxxx: message`. The SDK queries the CLI for the assembly name so MSBuild can locate the DLL.
 
 ## Refinement and twins
 
@@ -104,7 +97,7 @@ Run `agni run app.agni` in `examples/refinement/` to see the formula-based sum p
 
 ## Calling .NET: `foreign`
 
-A `foreign` block can bind stand-alone (static) .NET methods. Name the .NET type in quotes, then write one `fn` line per method, with the .NET spelling of the name (capitals included) and Agni types. Call it by that bare name, like any function. The compiler compares each line with the real method and says what is wrong.
+A `foreign` block binds .NET methods and is private to its file. Start with a stand-alone (static) method. Name the .NET type in quotes, then write one `fn` line per method, with the .NET spelling of the name (capitals included) and Agni types. Call it by that bare name, like any function. The compiler compares each line with the real method and says what is wrong.
 
 ```agni
 foreign "System.Math" {
@@ -119,9 +112,8 @@ fn main() {
 
 - Parameter names in a `fn` line are yours to choose. When .NET has several methods of that name, the Agni types you write pick one: `Int` matches a 64-bit or smaller whole number, `Float` a `double`, `Text` a `string`.
 - Int may stand for the smaller .NET whole numbers; a number too big for .NET stops the program.
-- A method whose result .NET says may be null (most methods that give back text, such as `System.IO.Path.GetFileName` or `GetExtension`) is bound with `Text?` (`AGNI2204`), so the absent case must be handled where it is called.
+- Bind a string return that .NET marks nullable, such as `System.IO.Path.GetFileName`, with `Text?` (`AGNI2204`). Handle the absent case at the call.
 - Write `-> Result<T, ForeignError>` to receive a .NET failure as a value: `Err(problem)` when the method fails, `Ok(x)` when it works (`Result<Nothing, ForeignError>` and `Ok()` for a method that gives nothing back). Inserted into text, `problem` reads `a .NET method failed in System.IO.File.ReadAllText (System.IO.FileNotFoundException)`. Without `Result`, a failing .NET method stops the program. `Result<Text?, ForeignError>` gives both.
-- Call bindings by their bare names, such as `Abs(-4)`. A foreign block is private to its file.
 
 ### .NET objects
 
@@ -146,8 +138,26 @@ fn main() {
 
 Assigning or passing a handle preserves the same object. Handles cannot be compared, printed or used in promises, type rules, or keeper rules. Parallel tasks cannot capture handles. Use `Builder?` for a potentially absent object and `Result<Builder, ForeignError>` to handle a .NET exception. Await an `async fn` instance binding the same way as a static one. Static and indexed properties are unavailable.
 
-Use the CLR metadata name with a backtick and arity for a generic type, as in ``foreign "System.Collections.Generic.Queue`1"``. Declare `type Queue<T>`, then bind `fn new<T>() -> Queue<T>` or `fn Enqueue<T>(q: Queue<T>, item: T)`.
-Bind an unconstrained generic method with `fn Name<T>(...)`. A call infers its concrete types from the arguments or the expected result, as in `let q: Queue<Int> = new()`. `Int`, `Float`, `Bool`, `Text`, and `Byte` map to their usual CLR types. Records and choices can be passed as .NET objects. A one-dimensional .NET array result can be copied into a `List<T>`.
+### Generic .NET bindings
+
+Use the CLR metadata name with a backtick and arity for a generic type. Declare the handle and the generic bindings with their type parameters. A call infers concrete types from the arguments or the expected result.
+
+```agni
+foreign "System.Collections.Generic.Queue`1" {
+    type Queue<T>
+    fn new<T>() -> Queue<T>
+    fn Enqueue<T>(q: Queue<T>, item: T)
+    fn Dequeue<T>(q: Queue<T>) -> T
+}
+
+fn main() {
+    let queue: Queue<Int> = new()
+    Enqueue(queue, 42)
+    print("{Dequeue(queue)}")
+}
+```
+
+Declare an unconstrained generic method with `fn Name<T>(...)`. `Int`, `Float`, `Bool`, `Text`, and `Byte` map to their usual CLR types. Records and choices can be passed as .NET objects. A one-dimensional .NET array result can be copied into a `List<T>`.
 
 ## Waiting: `async` and `await`
 
@@ -755,7 +765,7 @@ tests pass `agni test`, and all are in the standard layout.
 
 | File | Shows |
 |---|---|
-| `network/main.agni` | fetches a URL with `HttpClient` (the recording uses a loopback server returning `hello from loopback`) |
+| `network/main.agni` | awaits `HttpClient.GetStringAsync` and handles its `Result`. Run with an HTTP server at `127.0.0.1:8080`. The recording uses a server returning `hello from loopback` |
 | `hello.agni` | the smallest program |
 | `greeting.agni` | text, inserted values, escapes, named arguments, an `if` that gives a value |
 | `fizz_buzz.agni` | `for` over a range, `if` / `else if` / `else` |

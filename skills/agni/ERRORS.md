@@ -283,7 +283,7 @@ problem: the code, then `agni.toml:line:column`, then the message.
 
 | Code | Fix |
 |---|---|
-| `AGNI3619` | Correct the project or build problem named in the diagnostic. |
+| `AGNI3619` | Place `agni.toml` beside the `.agniproj` and fix the reported build failure or missing output. |
 
 ## Libraries
 
@@ -296,7 +296,7 @@ reading a built library or package.
 | `AGNI3620` | Add a `name` line to `agni.toml`; a library is named after it. |
 | `AGNI3621` | Add a `version` line, as in `version = "1.0.0"`, before `agni build --pack`. |
 | `AGNI3622` | Write `kind = "library"` in `agni.toml`, or build without `--pack`. |
-| `AGNI3623` | The DLL has no `Agni.Contract.json`: use a library built by `agni build`. |
+| `AGNI3623` | Use an Agni-built library with `Agni.Contract.json`, or bind a plain .NET DLL with `foreign`. |
 | `AGNI3624` | The DLL or its contract is damaged: build the library again. |
 | `AGNI3625` | The library was built by a newer Agni: update Agni. |
 | `AGNI3626` | The `.nupkg` is not one `agni build --pack` wrote, or it is damaged: pack it again. |
@@ -319,19 +319,18 @@ reading a built library or package.
 | `AGNI3650` | `agni assist` has no model connection. Set `AGNI_MODEL_A` to the program that answers; nothing was sent. |
 | `AGNI3651` | The model reply was empty, was not Agni or named nothing to place. Reply with whole functions or records only, with no other words and no code fences. |
 | `AGNI3652` | The model reply had more than 60,000 characters and was not read. Reply with only the functions and records that change. |
-| `AGNI3653` | The reply could not be placed: it changed the first line of an existing function, named a function of another file, or held an item that is not a function, lemma or record. |
+| `AGNI3653` | The reply could not be placed: it changed the first line of an existing function, named a function of another file, or held a declaration other than a function or record. |
 | `AGNI3654` | Every round ended with a problem, so the file was not changed. Give a clearer task or fix the reported problems by hand. |
-| `AGNI3655` | The approval lock refused the proposal. The file was not changed; the proposal is in `file.agni.assist`. A person reads it and approves with `agni contracts --approve`. |
+| `AGNI3655` | The approval lock refused the proposal. The file was not changed; the proposal is in `file.agni.assist`. Review the proposal before applying it and approving the updated promises. |
 | `AGNI3656` | The model program did not answer, failed, or took more than 120 seconds. Nothing more was sent. |
 | `AGNI3657` | The kit's `SKILL.md` was not found next to `agni` or above it. Nothing was sent. |
 | `AGNI3658` | The file changed on disk while `agni assist` ran, so it was not overwritten; the proposal is in `file.agni.assist`. |
 
 ## Packages
 
-A `use package` line that is not backed by `agni.toml` is an ordinary error at that line (exit code
-`1`). A package that cannot be downloaded or does not match `agni.lock` stops every command that
-loads the file, with exit code `2` and one line per problem: the code, then `agni.toml:line:column`
-or `agni.lock:line:column`, then the message, which repeats what the .NET SDK said.
+A package use missing a project, declaration or target library is an error at the use line (exit
+code `1`). Restore and lock errors stop commands that prepare packages with exit code `2`.
+Restore errors can include the message from the .NET SDK.
 
 | Code | Fix |
 |---|---|
@@ -348,7 +347,7 @@ or `agni.lock:line:column`, then the message, which repeats what the .NET SDK sa
 
 | Code | What to do |
 | --- | --- |
-| `AGNI3690` | Match the .NET generic signature and use supported type arguments. |
+| `AGNI3690` | Match the .NET type and method arity, and use supported type arguments, such as `Int` or `Text`. |
 
 ## Not available yet
 

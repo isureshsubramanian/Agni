@@ -297,9 +297,9 @@ async fn main() {
 }
 ```
 
-A program has exactly one `main`. A file with no `main` is a library: `agni check` checks it and
-`agni test` runs its tests; `agni run` refuses it, and so does `agni build` unless `agni.toml` says `kind = "library"`. A
-program file cannot be named like a .NET library, such as `System.agni`.
+An executable program has exactly one `main`. Use `agni check` and `agni test` on source without
+a `main`. Set `kind = "library"` in `agni.toml` to produce a library DLL. A program file cannot
+be named like a .NET library, such as `System.agni`.
 
 ## Design for provability
 
@@ -340,51 +340,37 @@ test "squares a negative number" {
 
 ## The agni command
 
-- `agni test file.agni part` fails with exit 1 if no name matches, including empty files; lists at most 20 names then "and N more", with JSON error code 2 (usage). Without a filter, an empty file still succeeds.
-
-| Command | What it does |
+| Command | Operands and options |
 |---|---|
-| `agni new shop` | creates the folder `shop` with the project file `agni.toml`, a `main.agni` that prints a greeting, and `.gitignore`; refuses a folder that is not empty (see [Project file](LANGUAGE.md#project-file)) |
-| `agni add <name> [--version <v>]` | adds or updates a NuGet package in the nearest `agni.toml` and refreshes `agni.lock`; defaults to the latest stable version |
-| `agni check file.agni` | finds mistakes; changes nothing; when the file has promises it also prints the counts (`Promises: 3 of 4 promises proved, 1 broken; ...`), and when one is broken a line saying to run `agni verify file.agni` to see the inputs that break it |
-| `agni run file.agni` | compiles and runs `main` |
-| `agni test file.agni` | runs every test |
-| `agni test file.agni part` | runs the tests whose name contains `part` (capital letters count) |
-| `agni test file.agni --time-limit 30s` | changes the time limit for the whole run (`30s`, `5m`, `1h`; 1 second to 24 hours; default 10 minutes) |
-| `agni test file.agni --generated` | makes up inputs to check `ensures` lines and twins (see `PROOFS.md`) |
-| `agni verify file.agni` | tries to prove every promise, and that no whole-number arithmetic overflows or divides by zero (the arithmetic checks): each is `Proved`, `Broken` (with the inputs that break it) or `not sure` (with the reason); only `verify` runs the algebra solver for non-linear promises |
-| `agni verify file.agni --bounded 8` | (n from 1 to 1,000) also follows every loop up to 8 times and recursive calls up to 8 deep: a promise true on all those paths is `Bounded 8` (true only for inputs within that bound); a bug on one of them is `Broken` with real inputs |
-| `agni verify file.agni --all-proved` | the same list, but exits 1 unless everything is `Proved`: `not sure`, `no caller yet`, `Bounded` and `Broken` all fail it; works with `--bounded`, `--compiled`, `--save` and `--json` |
-| `agni fmt file.agni` | rewrites the file in the standard layout |
-| `agni fmt --check file.agni` | changes nothing; fails when the file is not in the standard layout and prints the first line that differs (`file.agni:2:`, what the file has, what the layout wants) |
-| `agni build file.agni` | writes the program into a `bin` folder next to the file |
-| `agni build file.agni [--pack]` | with `kind = "library"` in `agni.toml`: builds `bin/<name>.dll` with its contract inside, no `main` needed; `--pack` also writes `bin/<name>.<version>.nupkg` with the sources and proof certificates (see [Libraries](LANGUAGE.md#libraries)) |
-| `dotnet build shop.agniproj` | builds an Agni program or library through [Agni.Sdk](LANGUAGE.md#building-with-dotnet-build) |
-| `agni contracts file.agni` | the contract sheet: every function's first line and promises, each with a plain reading, every `foreign` binding, and the type facts (see `PROOFS.md`); no code inside the functions |
-| `agni contracts file.agni --examples` | up to 3 example cases per function with an `ensures` line, each with an id such as `total-1-a3f9`, for a person to confirm (see "The approval lock" in `PROOFS.md`) |
-| `agni doc file.agni [--out <path>] [--json]` | writes a Markdown reference of the file and the files it uses to `doc/<name>.md` beside it (`--out` writes elsewhere): every `pub` function's first line, intent line and promises, each with the plain reading `agni contracts` shows and its verdict from `agni verify`, then the `pub` records, choices and interfaces, the type rules and keeper rules; `--json` prints it as JSON and writes no file; nothing is written when the code has errors |
-| `agni spec file.agni [--second-opinion] [--json] [--report <file>]` | reviews promise quality and shows findings, suggestions, scores and examples for the functions in this file; functions it calls from other files of the program count with their promises |
-| `agni audit file.agni [--stability] [--stops <file>] [--json] [--report <file>]` | lists re-review flags, approvals and trusted facts. Use `--stability` to compare verdicts across three extra fixed proof orders, or `--stops` to import runtime stops recorded with `AGNI_STOP_REPORT` |
-| `agni explain file.agni:12 [--json]` | shows goals on line 12 with their known facts, verdicts, reasons and breaking inputs where available. For a file another file uses, the goals are judged in the whole program that uses it |
-| `agni explain file.agni:<id> [--json]` | explains goals by id from `agni verify file.agni --json`. The id alone also works in a folder with exactly one Agni file, or exactly one that no other file uses, and then searches every file of that program |
-| `agni check file.agni --report <file>` or `agni verify file.agni --report <file>` | writes a SARIF 2.1.0 report, as do the report options on `spec` and `audit` |
-| `agni verify file.agni --no-cache` | `check`, `verify` and `build` keep kernel-accepted proofs in `.agni/cache` (beside `agni.toml`, or beside the file) and reuse them only after the kernel re-checks them, so answers never change; `--no-cache` proves everything afresh, and the cache is off when the `CI` variable is set |
-| `agni edit file.agni <instruction> ...` | changes the file by one instruction and writes it back in the standard layout (see "Editing with `agni edit`" in `PROOFS.md`) |
-| `agni edit file.agni <instruction> ... --dry-run` | changes nothing; prints the change as a diff |
-| `agni assist file.agni "task" [--rounds n] [--json]` | asks the model named by `AGNI_MODEL_A` to do the task, checks and verifies each reply and sends problems back (at most 8 rounds); writes the file only when check is clean, nothing new is Broken and the approval lock refuses nothing, otherwise saves `file.agni.assist`. Exits 0 written, 1 stopped, 2 usage |
-| `agni assist --tasks folder [--runs n] [--rounds n] [--json]` | measures the model on a task set: each folder inside holds `task.txt`, `check.json` (`file`, and `output`, `exitCode` or `verdicts`, and `noLockRefusal: true`) and the starting files; runs every task n times in a temporary copy, writes `assist-results.json` in the current folder and prints a short table; a reply's last line `cost: <number>` is counted and removed. Exits 0 all solved, 1 not all, 2 usage |
+| `agni new` | Give a project name. Creates its folder with `agni.toml`, a greeting in `main.agni` and `.gitignore`. An existing folder must be empty. |
+| `agni build` | Compile a file into `bin/`. Use `--pack` to write a NuGet package for a library. Use `--no-cache` to bypass the proof cache. For MSBuild, `--msbuild` selects its diagnostic format, `--assembly-name <name>` sets the program DLL name in MSBuild mode, and `--get-target-name` prints the DLL stem without building and requires both preceding options. MSBuild mode and JSON output are mutually exclusive. |
+| `agni run` | Give one `.agni` file to compile and run. The program takes no extra command-line arguments. |
+| `agni test` | Give one file and optionally a case-sensitive substring of a test name. Use `--generated` to generate inputs for promises and twins, `--seed <n>` to change their starting seed (default 1), and `--save` with generated tests to save repeatable twin failures. Use `--time-limit <duration>` for the whole run (1 second to 24 hours, such as `30s`, `5m` or `1h`, default 10 minutes). The catalog lists `--feature <id>` for selecting a feature and `--changed` for selecting affected tests. Both currently report that they are unavailable in this CLI. |
+| `agni fmt` | Rewrite a file in the standard layout. Use `--check` to report the first difference without writing. |
+| `agni check` | Check a file and summarize its promise verdicts. Use `--report <file>` for SARIF 2.1.0 and `--no-cache` to bypass the proof cache. |
+| `agni verify` | Prove a file's promises and arithmetic checks, using the algebra solver for non-linear promises. Use `--libraries` to re-verify packaged Agni source, `--bounded <n>` to follow loops and recursive calls up to that bound (1 to 1,000), `--compiled` to confirm Broken inputs in the compiled program, and `--save` to save them as tests (implies compiled confirmation). Use `--all-proved` to exit 1 unless every verdict is Proved, `--report <file>` for SARIF 2.1.0, and `--no-cache` to bypass the proof cache. |
+| `agni contracts` | Read a file's contract sheet, including bindings and type facts. Use `--examples` to show cases to confirm and `--answer <answers>` to answer them (separate `id=yes` or `id=no` answers with commas). Use `--approve` to record the baseline, `--by <name>` to name the approver, `--seen <ids or all>` with approval to acknowledge findings, and `--clear <function>` to clear a re-review flag after reading the promises. |
+| `agni spec` | Review a file's specification for findings, suggestions, scores and examples. Use `--second-opinion` to ask for an independent review and `--report <file>` for SARIF 2.1.0. |
+| `agni audit` | List approvals, flags and trusted facts, including bindings, proof holes and calls that rely on unproved promises. Use `--stability` to compare verdicts across three extra fixed proof orders, `--stops <file>` to import a report recorded with `AGNI_STOP_REPORT`, and `--report <file>` for SARIF 2.1.0. |
+| `agni explain` | Give `file.agni:12` for goals at a line or `file.agni:<id>` for a goal from verification output. Shows known facts, verdicts, reasons and breaking inputs when available. An ID alone works in a folder with one Agni entry file. Goals in a dependency are judged in the program that uses it. |
+| `agni add` | Give a NuGet package name to add or update in the nearest project. A dependency change also refreshes `agni.lock`. Use `--version <v>` to pin an exact version. The default is the latest stable version. |
+| `agni doc` | Generate the Markdown reference for the public declarations and rules of a file and its dependencies, with intent, promises and verdicts. The default is `doc/<name>.md` beside the file. Use `--out <path>` to choose the output file. JSON mode writes the reference to standard output and conflicts with an output path. Source errors prevent generation. |
+| `agni assist` | Give one file and a quoted task for the model configured by `AGNI_MODEL_A`. Agni checks each reply and writes only when check is clean, verification finds nothing newly Broken and the approval lock allows it. A stopped proposal can be saved as `file.agni.assist`. Use `--rounds <n>` to limit repair rounds (1 to 8, default 8). Use `agni assist --tasks <folder>` instead of a file and task to run a task set in temporary copies and write `assist-results.json`. Each task folder supplies `task.txt`, `check.json` and any starting files. In `check.json`, give the target `file`, `noLockRefusal: true`, and the expected run output and exit code or proof verdicts. Use `--runs <n>` in task-set mode (1 to 100, default 1). A final reply line `cost: <number>` is removed and counted. Assist exits 0 on success, 1 when stopped or any task is unsolved, and 2 on usage errors. |
+| `agni edit` | Give a file and an instruction. Use `--fn <name>` for the function or lemma, `--loop <n>` for a loop counted from 1, `--line <number or text>` to select a clause, `--text <text>` for the new clause, body or declaration, `--name <name>` and `--to <name>` for a local rename, or `--after <name>` to place an insertion. Use `--instruction <json>` to supply the whole instruction instead, and `--dry-run` to print the diff without writing. See [Editing with agni edit](PROOFS.md#editing-with-agni-edit). |
+| Global options | Use `--json` for structured output (see [Exit codes and JSON](ERRORS.md#reading-agnis-answers-exit-codes-and---json)), `--help` or `-h` for help, and `agni --version` for the CLI version. |
 
-- `audit` lists .NET bindings and their trusted nullability, proof holes, promises accepted below
-  Proved, calls that rely on unproved promises, and Agni's own trust assumptions. It exits 1 for
-  waiting flags, an unusable baseline, source errors or fragile verdicts under `--stability`.
-  Set `AGNI_STOP_REPORT` to a path before running a compiled program to record stops for later import.
-- Give exactly one `.agni` file (a folder, even one named `x.agni`, is refused). Programs cannot read extra words after the file name yet, so
-  `agni run greet.agni Ana` is refused.
-- `agni test` on a file with no tests succeeds and says so. On a file that has tests, a name filter that matches none
-  fails, so a typing slip is never taken for success. A test that never ends is stopped by the time
-  limit (10 minutes for the whole run unless `--time-limit` says otherwise), and the run fails
-  naming that test. A passing test's printed lines are hidden; a failing test's are shown.
-- Exit codes, the `--json` answers and how to read a mistake are in `ERRORS.md`.
+With no filter, testing a file with no tests succeeds. A filter that matches nothing fails and shows
+up to 20 test names. The process exits 1 and the JSON answer also carries a usage code of 2. A run that exceeds its time limit fails and names the test. Printed lines from
+passing tests are hidden. Audit fails for waiting flags, an unusable baseline, source errors or
+fragile verdicts in a stability review.
+
+### Projects and packages
+
+Run `agni new shop`, enter `shop`, and use `agni add <name>` for each dependency. Declare the
+package use in the source. Run `agni check main.agni`, then `agni verify main.agni` and
+`agni build main.agni`. For a library, set its kind and version in the project file and run
+`agni build main.agni --pack` to create a package. With an [.agniproj using Agni.Sdk](LANGUAGE.md#building-with-dotnet-build), run `dotnet build shop.agniproj`.
+See [Project file](LANGUAGE.md#project-file) and [Packages](LANGUAGE.md#packages).
 
 ## Verdict words
 

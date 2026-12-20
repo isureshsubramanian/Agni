@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Agni.Cli;
 using Agni.TestRunner;
 
 namespace Agni.Tests.AgentKit;
@@ -13,6 +14,16 @@ internal static class KitTextFileTests
                 ("file lengths", The_four_kit_files_exist_and_each_is_under_the_line_limit),
                 ("skill front matter and links", The_skill_file_keeps_its_front_matter_and_links_to_the_other_kit_files),
                 ("heading links", Every_link_between_the_kit_files_reaches_a_heading),
+                ("command table covers the catalog", async token =>
+                {
+                    string skill = await KitFiles.ReadTextAsync(KitFiles.SkillPath, token).ConfigureAwait(false);
+                    string[] rows = skill.Split('\n');
+                    foreach (CommandInfo command in CommandCatalog.All)
+                    {
+                        string prefix = $"| `agni {command.Name}` |";
+                        Check.Equal(1, rows.Count(row => row.StartsWith(prefix, StringComparison.Ordinal)), command.Name);
+                    }
+                }),
             ],
             cancellationToken);
 
