@@ -3,7 +3,7 @@ using Agni.Syntax;
 
 namespace Agni.Semantics;
 
-public sealed class DataTypeSymbol : Symbol
+public sealed partial class DataTypeSymbol : Symbol
 {
     private readonly List<CaseSymbol> _cases = [];
     private readonly List<MemberFunction> _members = [];
@@ -11,6 +11,7 @@ public sealed class DataTypeSymbol : Symbol
     internal DataTypeSymbol(string name, AgniType type, bool isPublic, SyntaxNode? declaration, TextSpan nameSpan)
         : base(name, SymbolKind.DataType, type, declaration, nameSpan)
     {
+        Definition = this;
         IsPublic = isPublic;
         type.Attach(this);
     }
@@ -21,14 +22,16 @@ public sealed class DataTypeSymbol : Symbol
 
     public bool IsPublic { get; }
 
-    public IReadOnlyList<CaseSymbol> Cases => _cases;
+    public IReadOnlyList<CaseSymbol> Cases => Definition == this ? _cases : Definition.HasExpandingFields ? [] : AppliedCases();
 
-    public IReadOnlyList<MemberFunction> Members => _members;
+    public IReadOnlyList<AgniType> Arguments => Definition == this ? TypeParameters : TypeArguments;
 
-    public CaseSymbol? FindCase(string name) => _cases.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal));
+    public IReadOnlyList<MemberFunction> Members => Definition._members;
+
+    public CaseSymbol? FindCase(string name) => Cases.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal));
 
     public MemberFunction? FindMember(string name) =>
-        _members.FirstOrDefault(m => string.Equals(m.Function.Name, name, StringComparison.Ordinal));
+        Members.FirstOrDefault(m => string.Equals(m.Function.Name, name, StringComparison.Ordinal));
 
     internal void Add(CaseSymbol symbol) => _cases.Add(symbol);
 

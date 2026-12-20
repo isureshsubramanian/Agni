@@ -38,6 +38,13 @@ internal sealed partial class CodeGenBody
         {
             _method.Call(_context.Runtime.Method(CodeGenerator.ClrTypeOf(type), "Share"));
         }
+        else if (type.Kind == CoreTypeKind.TypeParameter)
+        {
+            ClrType parameter = CodeGenerator.ClrTypeOf(type);
+            BoxIfValue(type);
+            _method.Call(_context.Runtime.Method(ClrType.Runtime("Agni.Runtime", "CollectionSharing"), "Share", ClrType.AnyObject));
+            _method.UnboxAny(parameter);
+        }
     }
 
     private void WriteCall(CoreCall call)

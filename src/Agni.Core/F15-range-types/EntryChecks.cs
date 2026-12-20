@@ -43,7 +43,7 @@ internal sealed class EntryChecks
         TypeKind.Result => Holds(type.Element!, seen) || Holds(type.Failure!, seen),
         TypeKind.Map => Holds(type.Key!, seen) || Holds(type.Element!, seen),
         TypeKind.Record or TypeKind.Choice when type.Data is { } data =>
-            seen.Add(data.Name) && data.Cases.SelectMany(static c => c.Fields).Any(f => Holds(f.Type, seen)),
+            seen.Add(type.Name) && data.Cases.SelectMany(static c => c.Fields).Any(f => Holds(f.Type, seen)),
         _ => false,
     };
 
@@ -69,7 +69,7 @@ internal sealed class EntryChecks
                 Collect(type.Key!, seen, found);
                 Collect(type.Element!, seen, found);
                 break;
-            case TypeKind.Record or TypeKind.Choice when type.Data is { } data && seen.Add(data.Name):
+            case TypeKind.Record or TypeKind.Choice when type.Data is { } data && seen.Add(type.Name):
                 foreach (FieldSymbol field in data.Cases.SelectMany(static c => c.Fields))
                 {
                     Collect(field.Type, seen, found);
@@ -140,7 +140,7 @@ internal sealed class EntryChecks
             [],
             at));
         body.Add(new CoreJump(CoreJumpKind.Return, null, Fine(at), at));
-        return new CoreFunction(name, CoreFunctionKind.Function, IsPublic: false, [value], CoreType.Text, walk.Locals, body, at, at);
+        return new CoreFunction(name, CoreFunctionKind.Function, IsPublic: false, [value], CoreType.Text, walk.Locals, body, at, at) { TypeParameters = CoreLowering.ParametersIn(value.Type) };
     }
 
     private static CoreConstant Number(long value) => new(CoreType.IntType, value, default);

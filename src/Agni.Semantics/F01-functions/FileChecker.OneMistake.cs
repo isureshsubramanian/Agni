@@ -176,7 +176,7 @@ internal sealed partial class FileChecker
             DiagnosticCodes.TypeMismatch,
             TextSpan.FromBounds(arguments[a].Span.Start, arguments[b].Span.End),
             $"The values for {nameA} ({first.Type}) and {nameB} ({second.Type}) of '{function.Name}' seem to be swapped: this call gives {types[a]} for {nameA} and {types[b]} for {nameB}. Swap them.",
-            function.IsBuiltIn || function.Declaration is null ? null : [Related(function.NameSpan, "the function is declared here")],
+            function.IsBuiltIn || function.Declaration is null ? null : [Related(function, "the function is declared here")],
             [new SuggestedFix(
                 "Swap the two values",
                 [new TextEdit(Location(moveA), _file.Text[moveB.Start..moveB.End]), new TextEdit(Location(moveB), _file.Text[moveA.Start..moveA.End])],

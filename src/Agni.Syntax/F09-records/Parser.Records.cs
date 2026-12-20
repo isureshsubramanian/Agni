@@ -4,21 +4,59 @@ namespace Agni.Syntax;
 
 public sealed partial class Parser
 {
+    private SyntaxNode ParseDataTypeArguments()
+    {
+        if (!EnterNesting())
+        {
+            SyntaxNode deep = SkipTooDeep();
+            LeaveNesting();
+            return deep;
+        }
+
+        SyntaxToken open = Take();
+        var arguments = new List<SyntaxElement> { open };
+        ParseSeparated(arguments, TokenKind.Greater, ParseType, kind => kind is TokenKind.TypeName or TokenKind.Name or TokenKind.FnKeyword);
+        arguments.Add(Expect(TokenKind.Greater, open));
+        LeaveNesting();
+        return new SyntaxNode(SyntaxKind.TypeArgumentList, arguments);
+    }
+
+    private bool LooksLikeDataTypeApplication(SyntaxToken name)
+    {
+        if (Current.Span.Start != name.Span.End)
+        {
+            return false;
+        }
+
+        int depth = 1;
+        for (int offset = 1; ; offset++)
+        {
+            switch (PeekKind(offset))
+            {
+                case TokenKind.Less:
+                    depth++;
+                    break;
+                case TokenKind.Greater or TokenKind.GreaterGreater:
+                    depth -= PeekKind(offset) == TokenKind.GreaterGreater ? 2 : 1;
+                    if (depth <= 0)
+                    {
+                        TokenKind next = PeekKind(offset + 1);
+                        return depth == 0 && (next == TokenKind.OpenParen || !IsExpressionStart(next));
+                    }
+
+                    break;
+                case TokenKind.EndOfFile or TokenKind.NewLine or TokenKind.OpenBrace or TokenKind.CloseBrace or TokenKind.Equal:
+                    return false;
+            }
+        }
+    }
+
     private SyntaxNode ParseRecord(SyntaxToken? pub)
     {
         List<SyntaxElement> children = StartTypeDeclaration(pub);
         if (Kind == TokenKind.Colon)
         {
-            SyntaxToken colon = Take();
-            ReportNotYetSupported(colon, "Saying that a record provides an interface, with ':', is");
-            var provided = new List<SyntaxElement> { colon, ParseType() };
-            while (Kind == TokenKind.Comma)
-            {
-                provided.Add(Take());
-                provided.Add(ParseType());
-            }
-
-            children.Add(new SyntaxNode(SyntaxKind.NotYetSupported, provided));
+            children.Add(ParseProvidedInterfaces());
         }
 
         TakeLineBeforeBrace(children);

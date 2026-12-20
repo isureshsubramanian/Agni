@@ -306,6 +306,8 @@ internal sealed class FormatLayout
                 return item.Has(ItemFlags.UseLine) && _previousTopLevelWasUse ? 0 : 1;
             case LineStart.Closer when !hasComments:
                 return 0;
+            case LineStart.Statement when item.Has(ItemFlags.BlankLineBefore):
+                return 1;
             case LineStart.Statement:
             case LineStart.Closer when item.Role == ItemRole.ExplodedClose:
                 return _previous.Role == ItemRole.ExplodedOpen ? 0 : Math.Min(sourceBlankLines, 1);

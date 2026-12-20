@@ -289,6 +289,10 @@ public sealed partial class Parser
         {
             switch (Kind)
             {
+                case TokenKind.Less when target is SyntaxNode { Kind: SyntaxKind.NameExpression, Children.Count: 1 } name
+                    && name.FirstToken.Kind == TokenKind.TypeName && LooksLikeDataTypeApplication(name.FirstToken):
+                    target = new SyntaxNode(SyntaxKind.NameExpression, [name.FirstToken, ParseDataTypeArguments()]);
+                    break;
                 case TokenKind.Dot:
                     target = new SyntaxNode(SyntaxKind.FieldAccessExpression, [target, Take(), ExpectName()]);
                     break;

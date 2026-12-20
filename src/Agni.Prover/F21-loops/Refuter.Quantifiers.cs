@@ -47,7 +47,8 @@ internal sealed partial class Refuter
                     }
 
                     Term value = candidate.Args[position];
-                    if (Substitution.Mentions(value, binders) || !branch.Instances.Add(step.ToString(CultureInfo.InvariantCulture) + "|" + value.Text))
+                    if (Substitution.Mentions(value, binders) || branch.TextShifted.Contains(candidate.Text)
+                        || !branch.Instances.Add(InstanceKey(step, universal, value)))
                     {
                         continue;
                     }

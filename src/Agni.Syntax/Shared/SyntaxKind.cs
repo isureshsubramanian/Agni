@@ -85,4 +85,8 @@ public enum SyntaxKind
 
     FunctionExpression,
     FunctionTypeParameters,
+
+    InterfaceBody,
+    InterfaceMember,
+    ProvidedInterfaces,
 }

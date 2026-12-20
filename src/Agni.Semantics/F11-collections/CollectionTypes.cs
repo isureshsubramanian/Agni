@@ -181,22 +181,25 @@ public static class CollectionTypes
         };
     }
 
+    internal static bool ContainsSequence(AgniType type) =>
+        Find(type, static t => t.Kind == TypeKind.Seq, new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) is not null;
+
     public static bool CannotCompare(AgniType type)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return Holds(type, printing: false, new HashSet<AgniType>(ReferenceEqualityComparer.Instance));
+        return Holds(type, new HashSet<AgniType>(ReferenceEqualityComparer.Instance));
     }
 
     public static bool CannotPrint(AgniType type)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return Holds(type, printing: true, new HashSet<AgniType>(ReferenceEqualityComparer.Instance));
+        return Holds(type, new HashSet<AgniType>(ReferenceEqualityComparer.Instance));
     }
 
     public static string UndecidedPart(AgniType type, bool printing)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return Find(type, printing, new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) switch
+        return Find(type, IsUndecided, new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) switch
         {
             { Kind: TypeKind.Set } => "how a set prints is not decided yet",
             { Kind: TypeKind.Function } => printing ? "how a function value prints is not decided yet" : "whether two function values can be compared is not decided yet",
@@ -210,7 +213,7 @@ public static class CollectionTypes
         return type.Kind switch
         {
             TypeKind.TypeParameter => true,
-            TypeKind.List or TypeKind.Option or TypeKind.Set => HoldsTypeParameter(type.Element!),
+            TypeKind.List or TypeKind.Option or TypeKind.Set or TypeKind.Seq => HoldsTypeParameter(type.Element!),
             TypeKind.Function => HoldsTypeParameter(type.Element!) || type.Parameters.Any(HoldsTypeParameter),
             TypeKind.Map => HoldsTypeParameter(type.Key!) || HoldsTypeParameter(type.Element!),
             TypeKind.Result => HoldsTypeParameter(type.Element!) || HoldsTypeParameter(type.Failure!),
@@ -218,28 +221,30 @@ public static class CollectionTypes
         };
     }
 
-    private static bool Holds(AgniType type, bool printing, HashSet<AgniType> seen) => Find(type, printing, seen) is not null;
+    private static bool Holds(AgniType type, HashSet<AgniType> seen) => Find(type, IsUndecided, seen) is not null;
 
-    private static AgniType? Find(AgniType type, bool printing, HashSet<AgniType> seen)
+    private static bool IsUndecided(AgniType type) => type.Kind is TypeKind.TypeParameter or TypeKind.Function;
+
+    private static AgniType? Find(AgniType type, Func<AgniType, bool> matches, HashSet<AgniType> seen)
     {
-        if (type.Kind is TypeKind.TypeParameter or TypeKind.Function)
+        if (matches(type))
         {
             return type;
         }
 
         if (type.Kind is TypeKind.List or TypeKind.Set or TypeKind.Option)
         {
-            return Find(type.Element!, printing, seen);
+            return Find(type.Element!, matches, seen);
         }
 
         if (type.Kind is TypeKind.Map)
         {
-            return Find(type.Key!, printing, seen) ?? Find(type.Element!, printing, seen);
+            return Find(type.Key!, matches, seen) ?? Find(type.Element!, matches, seen);
         }
 
         if (type.Kind is TypeKind.Result)
         {
-            return Find(type.Element!, printing, seen) ?? (type.Failure is { } failure ? Find(failure, printing, seen) : null);
+            return Find(type.Element!, matches, seen) ?? (type.Failure is { } failure ? Find(failure, matches, seen) : null);
         }
 
         if (!type.IsData || !seen.Add(type) || type.Data is null)
@@ -249,7 +254,7 @@ public static class CollectionTypes
 
         foreach (FieldSymbol field in type.Data.Cases.SelectMany(c => c.Fields))
         {
-            if (Find(field.Type, printing, seen) is { } found)
+            if (Find(field.Type, matches, seen) is { } found)
             {
                 return found;
             }

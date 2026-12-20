@@ -117,7 +117,7 @@ internal sealed partial class FileChecker
 
     private bool CanBeRenamedFromUses(Symbol declared)
     {
-        if (declared.Declaration is null || declared.NameSpan.IsEmpty
+        if (declared.Declaration is null || declared.NameSpan.IsEmpty || _fileScope.Modules?.FileOf(declared) is not null
             || declared is FunctionSymbol { IsBuiltIn: true } or FunctionSymbol { IsPublic: true }
             || (declared.Kind == SymbolKind.Field && (_matchingLabels.ContainsKey(declared.Declaration)
                 || !_wrongLabels.Any(u => ReferenceEquals(u.Meant, declared))))

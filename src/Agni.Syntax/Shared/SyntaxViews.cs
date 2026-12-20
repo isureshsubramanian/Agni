@@ -54,6 +54,9 @@ public readonly record struct FileSyntax
 
     public IEnumerable<FunctionSyntax> Functions => Items.Where(n => n.Kind == SyntaxKind.FunctionDeclaration).Select(n => new FunctionSyntax(n));
 
+    public IEnumerable<InterfaceSyntax> Interfaces =>
+        Items.Where(n => n.Kind == SyntaxKind.InterfaceDeclaration).Select(n => new InterfaceSyntax(n));
+
     public IEnumerable<TestSyntax> Tests => Items.Where(n => n.Kind == SyntaxKind.TestDeclaration).Select(n => new TestSyntax(n));
 }
 
@@ -83,6 +86,58 @@ public readonly record struct FunctionSyntax
     public IEnumerable<PromiseSyntax> Promises => Node.ChildNodes().Where(n => n.Kind == SyntaxKind.Promise).Select(n => new PromiseSyntax(n));
 
     public SyntaxNode Body => SyntaxFacts.NodeAt(Node, -1);
+}
+
+public readonly record struct InterfaceSyntax
+{
+    public InterfaceSyntax(SyntaxNode node) => Node = SyntaxFacts.Expect(node, SyntaxKind.InterfaceDeclaration);
+
+    public SyntaxNode Node { get; }
+
+    public bool IsPublic => Node.ChildToken(TokenKind.PubKeyword) is not null;
+
+    public SyntaxToken Name => Node.ChildTokens().First(t => t.Kind is TokenKind.Name or TokenKind.TypeName);
+
+    public InterfaceBodySyntax Body => new(Node.ChildNode(SyntaxKind.InterfaceBody)!);
+}
+
+public readonly record struct InterfaceBodySyntax
+{
+    public InterfaceBodySyntax(SyntaxNode node) => Node = SyntaxFacts.Expect(node, SyntaxKind.InterfaceBody);
+
+    public SyntaxNode Node { get; }
+
+    public IEnumerable<InterfaceMemberSyntax> Members =>
+        Node.ChildNodes().Where(n => n.Kind == SyntaxKind.InterfaceMember).Select(n => new InterfaceMemberSyntax(n));
+}
+
+public readonly record struct InterfaceMemberSyntax
+{
+    public InterfaceMemberSyntax(SyntaxNode node) => Node = SyntaxFacts.Expect(node, SyntaxKind.InterfaceMember);
+
+    public SyntaxNode Node { get; }
+
+    public bool IsMutating => Node.ChildToken(TokenKind.MutKeyword) is not null;
+
+    public SyntaxToken Name => Node.ChildTokens().First(t => t.Kind is TokenKind.Name or TokenKind.TypeName);
+
+    public SyntaxNode? GenericParameters => Node.ChildNode(SyntaxKind.GenericParameterList);
+
+    public IEnumerable<ParameterSyntax> Parameters =>
+        Node.ChildNode(SyntaxKind.ParameterList)!.ChildNodes().Where(n => n.Kind == SyntaxKind.Parameter).Select(n => new ParameterSyntax(n));
+
+    public SyntaxNode? ReturnType => Node.ChildNode(SyntaxKind.ReturnType)?.ChildNode(SyntaxKind.TypeReference);
+
+    public IEnumerable<PromiseSyntax> Promises => Node.ChildNodes().Where(n => n.Kind == SyntaxKind.Promise).Select(n => new PromiseSyntax(n));
+}
+
+public readonly record struct ProvidedInterfacesSyntax
+{
+    public ProvidedInterfacesSyntax(SyntaxNode node) => Node = SyntaxFacts.Expect(node, SyntaxKind.ProvidedInterfaces);
+
+    public SyntaxNode Node { get; }
+
+    public IEnumerable<SyntaxNode> Types => Node.ChildNodes().Where(n => n.Kind == SyntaxKind.TypeReference);
 }
 
 public readonly record struct PromiseSyntax

@@ -8,7 +8,7 @@ internal sealed partial class FileChecker
     private AgniType? _expected;
 
     private IReadOnlyList<RelatedLocation>? RelatedTo(Symbol symbol, string label) =>
-        symbol.Declaration is null ? null : [Related(symbol.NameSpan, label)];
+        symbol.Declaration is null ? null : [Related(symbol, label)];
 
     private AgniType? TakeExpected()
     {

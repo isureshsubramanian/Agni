@@ -143,7 +143,7 @@ internal sealed partial class Walker
 {
     private readonly Dictionary<string, string> floatLimits = new(StringComparer.Ordinal);
 
-    private static bool HoldsItemTerms(ListSym list) => list.HasNumbers || list.Element.Kind == CoreTypeKind.FloatType;
+    private static bool HoldsItemTerms(ListSym list) => list.HasCodes || list.Element.Kind == CoreTypeKind.FloatType;
 
     private FloatSym FreshFloat(string hint, PathState path)
     {
@@ -260,6 +260,11 @@ internal sealed partial class Walker
     private Sym FloatOrder(CorePrimitive primitive, List<Sym> values, PathState path) =>
         values is [FloatSym left, FloatSym right]
             ? new BoolSym(FloatTerms.Compare(primitive.Operation, left.Pattern, right.Pattern))
+            : Limited(Limits.Unknown, primitive.Type, "value", path);
+
+    private Sym FloatClass(CorePrimitive primitive, List<Sym> values, PathState path) =>
+        values is [FloatSym value]
+            ? new BoolSym(primitive.Operation == CoreOperation.FloatIsNaN ? FloatTerms.IsNaN(value.Pattern) : FloatTerms.IsFinite(value.Pattern))
             : Limited(Limits.Unknown, primitive.Type, "value", path);
 
     private string? FloatLimit(Term part) =>

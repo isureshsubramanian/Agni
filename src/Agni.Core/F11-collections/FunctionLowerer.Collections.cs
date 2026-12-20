@@ -81,7 +81,7 @@ internal sealed partial class FunctionLowerer
             List<CoreExpression> values = Combine(parts, into);
             return function.Collection switch
             {
-                CollectionOperation.ListContains => new CoreCall(CoreCollectionNames.ContainsFunction(values[0].Type), values, type, call.Span),
+                CollectionOperation.ListContains => new CoreCall(CoreCollectionNames.ContainsFunction(values[0].Type), values, type, call.Span) { TypeArguments = CoreLowering.ParametersIn(values[0].Type) },
                 CollectionOperation.MapGet => new CorePrimitive(CoreOperation.MapGet, values, type, at),
                 CollectionOperation.MapContains => new CorePrimitive(CoreOperation.MapContains, values, type, at),
                 CollectionOperation.SetContains => new CorePrimitive(CoreOperation.SetContains, values, type, at),

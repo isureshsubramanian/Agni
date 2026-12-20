@@ -576,6 +576,7 @@ public static class StructuredEdit
         {
             SyntaxKind.FunctionDeclaration when node.ChildToken(TokenKind.LemmaKeyword) is not null => $"lemma {name}",
             SyntaxKind.FunctionDeclaration => $"function {name}",
+            SyntaxKind.InterfaceDeclaration => $"interface {name}",
             SyntaxKind.RecordDeclaration => $"record {name}",
             SyntaxKind.ChoiceDeclaration => $"choice {name}",
             SyntaxKind.TypeDeclaration => $"type {name}",

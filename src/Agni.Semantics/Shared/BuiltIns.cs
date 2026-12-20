@@ -1,9 +1,25 @@
+using System.Runtime.CompilerServices;
 using Agni.Diagnostics;
 
 namespace Agni.Semantics;
 
 public static class BuiltIns
 {
+    public const string SeqName = "Seq";
+
+    public const string ToListName = "to_list";
+
+    private static readonly ConditionalWeakTable<AgniType, AgniType> Sequences = new();
+    private static readonly ConditionalWeakTable<AgniType, FunctionSymbol> ToLists = new();
+
+    public static AgniType SequenceOf(AgniType item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return item.IsError || item.Kind == TypeKind.Nothing
+            ? AgniType.Error
+            : Sequences.GetValue(item, static element => AgniType.ForBuiltIn(TypeKind.Seq, $"{SeqName}<{element}>", element, null));
+    }
+
     public static FunctionSymbol Print { get; } = new(
         "print",
         [new ParameterSymbol("text", AgniType.Text, ParameterMarker.None, null, default)],
@@ -44,6 +60,11 @@ public static class BuiltIns
     public static FunctionSymbol? FindMethod(string name, AgniType receiver)
     {
         ArgumentNullException.ThrowIfNull(receiver);
+        if (receiver.Kind == TypeKind.Seq && string.Equals(name, ToListName, StringComparison.Ordinal))
+        {
+            return ToLists.GetValue(receiver, static sequence => Method(ToListName, sequence, CollectionTypes.ListOf(sequence.Element!)));
+        }
+
         foreach (FunctionSymbol method in Methods)
         {
             if (string.Equals(method.Name, name, StringComparison.Ordinal) && method.Parameters[0].Type == receiver)

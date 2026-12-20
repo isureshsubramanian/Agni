@@ -76,7 +76,7 @@ internal sealed partial class FunctionLowerer
             else if (EntryChecks.HoldsRange(type))
             {
                 CoreLocal held = Temporary(CoreType.Text, span);
-                checks.Add(new CoreSet(held, new CoreCall(_lifted.Entry.HelperFor(type), [new CoreRead(local, span)], CoreType.Text, span), span));
+                checks.Add(new CoreSet(held, new CoreCall(_lifted.Entry.HelperFor(type), [new CoreRead(local, span)], CoreType.Text, span) { TypeArguments = CoreLowering.ParametersIn(local.Type) }, span));
                 foreach (RangeTypeSymbol step in EntryChecks.RangesIn(type))
                 {
                     checks.Add(new CoreCheck(

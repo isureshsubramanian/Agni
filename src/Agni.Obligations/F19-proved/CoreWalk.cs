@@ -120,7 +120,6 @@ internal sealed class ProgramFacts
 
     private readonly HashSet<string> unsteady = new(StringComparer.Ordinal);
 
-    private readonly HashSet<string> floatClassification = new(StringComparer.Ordinal);
 
     public ProgramFacts(CoreProgram program)
     {
@@ -138,9 +137,6 @@ internal sealed class ProgramFacts
                         break;
                     case CoreFunctionValue value:
                         called.Add(value.Function);
-                        break;
-                    case CorePrimitive { Operation: CoreOperation.FloatIsNaN or CoreOperation.FloatIsFinite }:
-                        floatClassification.Add(function.Name);
                         break;
                     case CorePrimitive { Operation: CoreOperation.CallValue }:
                     case CoreForeignCall or CoreAwait:
@@ -164,12 +160,6 @@ internal sealed class ProgramFacts
             grew = false;
             foreach ((string name, HashSet<string> called) in calls)
             {
-                if (!floatClassification.Contains(name) && called.Overlaps(floatClassification))
-                {
-                    floatClassification.Add(name);
-                    grew = true;
-                }
-
                 if (!unsteady.Contains(name) && called.Overlaps(unsteady))
                 {
                     unsteady.Add(name);
@@ -178,8 +168,6 @@ internal sealed class ProgramFacts
             }
         }
     }
-
-    public bool UsesFloatClassification(string? function) => function is not null && floatClassification.Contains(function);
 
     public bool IsSteady(string function) => !unsteady.Contains(function);
 

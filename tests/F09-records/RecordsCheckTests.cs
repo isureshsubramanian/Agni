@@ -256,10 +256,10 @@ internal static class RecordsCheckTests
     }
 
     [Test]
-    private static async Task Unfinished_record_features_say_not_yet_supported(CancellationToken cancellationToken)
+    private static async Task Generic_records_and_record_functions_are_accepted(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        RejectedWith("record Box<T> {\n    item: T\n}\n", DiagnosticCodes.NotYetSupported);
+        Accepted(CheckText("record Box<T> {\n    item: T\n}\n"));
         Accepted(CheckText("record Counter {\n    count: Int\n\n    mut fn bump() {\n        count += 1\n    }\n}\n"));
     }
 }

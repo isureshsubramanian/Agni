@@ -1,0 +1,7 @@
+use price
+
+fn ok() -> Int
+    ensures price.audit() == result
+{
+    return 1
+}

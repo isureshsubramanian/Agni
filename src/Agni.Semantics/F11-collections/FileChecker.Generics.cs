@@ -82,6 +82,19 @@ internal sealed partial class FileChecker
             return parameter;
         }
 
+        if (_dataTypes.TryGetValue(name, out DataTypeSymbol? data))
+        {
+            if (_brokenGenericData.Contains(data) || data.HasExpandingFields)
+            {
+                return AgniType.Error;
+            }
+
+            if (data.TypeParameters.Count > 0)
+            {
+                return ResolveGenericData(data, typeReference, argumentList);
+            }
+        }
+
         if (string.Equals(name, CollectionTypes.SetName, StringComparison.Ordinal))
         {
             return ResolveSetType(typeReference, arguments);
@@ -168,12 +181,13 @@ internal sealed partial class FileChecker
         }
 
         bool broken = false;
+        var pending = new List<(ParameterSymbol Parameter, SyntaxNode Value, AgniType Type)>();
         for (int i = 0; i < arguments.Length; i++)
         {
             SyntaxNode argument = arguments[i];
             SyntaxNode? value = TreeReader.FirstExpression(argument);
             ParameterSymbol parameter = function.Parameters[i];
-            AgniType? expected = Substitute(parameter.Type, bindings, function, out bool complete);
+            AgniType? expected = Substitute(parameter.Type, bindings, function.TypeParameters, out bool complete);
             AgniType type = value is null ? AgniType.Error : CheckValue(value, complete ? expected : null);
             if (value is null)
             {
@@ -182,10 +196,14 @@ internal sealed partial class FileChecker
             }
 
             broken |= type.IsError;
-            Unify(parameter.Type, type, bindings, function);
-            AgniType wanted = Substitute(parameter.Type, bindings, function, out complete)!;
+            Unify(parameter.Type, type, bindings, function.TypeParameters);
+            AgniType wanted = Substitute(parameter.Type, bindings, function.TypeParameters, out complete)!;
             CheckArgumentLabel(argument, parameter, function);
-            if (complete && !ExpectType(wanted, type, value, $"Parameter '{parameter.Name}' of '{function.Name}' is {wanted}"))
+            if (!complete)
+            {
+                pending.Add((parameter, value, type));
+            }
+            else if (!ExpectType(wanted, type, value, $"Parameter '{parameter.Name}' of '{function.Name}' is {wanted}"))
             {
                 broken = true;
             }
@@ -202,24 +220,30 @@ internal sealed partial class FileChecker
                     DiagnosticCodes.TypeParameterNotKnown,
                     nameToken.Span,
                     $"Agni cannot tell what '{missing.Name}' is in this call of '{function.Name}': no argument says it. Pass an argument whose type names it.",
-                    [Related(function.NameSpan, "the function is declared here")]);
+                    [Related(function, "the function is declared here")]);
             }
 
             return AgniType.Error;
         }
 
+        foreach ((ParameterSymbol parameter, SyntaxNode value, AgniType type) in pending)
+        {
+            AgniType wanted = Substitute(parameter.Type, bindings, function.TypeParameters, out _)!;
+            broken |= !ExpectType(wanted, type, value, $"Parameter '{parameter.Name}' of '{function.Name}' is {wanted}");
+        }
+
         _typeArguments[call] = [.. function.TypeParameters.Select(t => bindings[t])];
-        return broken ? AgniType.Error : Substitute(function.ReturnType, bindings, function, out _)!;
+        return broken ? AgniType.Error : Substitute(function.ReturnType, bindings, function.TypeParameters, out _)!;
     }
 
-    private static void Unify(AgniType pattern, AgniType actual, Dictionary<AgniType, AgniType> bindings, FunctionSymbol function)
+    private static void Unify(AgniType pattern, AgniType actual, Dictionary<AgniType, AgniType> bindings, IReadOnlyList<AgniType> parameters)
     {
         if (actual.IsError)
         {
             return;
         }
 
-        if (pattern.Kind == TypeKind.TypeParameter && function.TypeParameters.Contains(pattern))
+        if (pattern.Kind == TypeKind.TypeParameter && parameters.Contains(pattern))
         {
             bindings.TryAdd(pattern, actual);
             return;
@@ -233,64 +257,58 @@ internal sealed partial class FileChecker
         switch (pattern.Kind)
         {
             case TypeKind.List:
+            case TypeKind.Seq:
             case TypeKind.Option:
             case TypeKind.Set:
-                Unify(pattern.Element!, actual.Element!, bindings, function);
+                Unify(pattern.Element!, actual.Element!, bindings, parameters);
                 break;
             case TypeKind.Function when pattern.Parameters.Count == actual.Parameters.Count:
                 for (int i = 0; i < pattern.Parameters.Count; i++)
                 {
-                    Unify(pattern.Parameters[i], actual.Parameters[i], bindings, function);
+                    Unify(pattern.Parameters[i], actual.Parameters[i], bindings, parameters);
                 }
 
-                Unify(pattern.Element!, actual.Element!, bindings, function);
+                Unify(pattern.Element!, actual.Element!, bindings, parameters);
                 break;
             case TypeKind.Map:
-                Unify(pattern.Key!, actual.Key!, bindings, function);
-                Unify(pattern.Element!, actual.Element!, bindings, function);
+                Unify(pattern.Key!, actual.Key!, bindings, parameters);
+                Unify(pattern.Element!, actual.Element!, bindings, parameters);
                 break;
             case TypeKind.Result:
-                Unify(pattern.Element!, actual.Element!, bindings, function);
-                Unify(pattern.Failure!, actual.Failure!, bindings, function);
+                Unify(pattern.Element!, actual.Element!, bindings, parameters);
+                Unify(pattern.Failure!, actual.Failure!, bindings, parameters);
+                break;
+            case TypeKind.Record or TypeKind.Choice when pattern.Data is { } patternData && actual.Data is { } actualData
+                && patternData.Definition == actualData.Definition:
+                for (int i = 0; i < patternData.Arguments.Count; i++)
+                {
+                    Unify(patternData.Arguments[i], actualData.Arguments[i], bindings, parameters);
+                }
+
                 break;
             default:
                 break;
         }
     }
 
-    private static AgniType? Substitute(AgniType type, Dictionary<AgniType, AgniType> bindings, FunctionSymbol function, out bool complete)
+    private static AgniType? Substitute(AgniType type, Dictionary<AgniType, AgniType> bindings, IReadOnlyList<AgniType> parameters, out bool complete)
     {
         bool done = true;
-        AgniType Walk(AgniType t)
+        AgniType result = GenericData.Replace(type, parameter =>
         {
-            switch (t.Kind)
+            if (!parameters.Contains(parameter))
             {
-                case TypeKind.TypeParameter when function.TypeParameters.Contains(t):
-                    if (bindings.TryGetValue(t, out AgniType? bound))
-                    {
-                        return bound;
-                    }
-
-                    done = false;
-                    return AgniType.Error;
-                case TypeKind.List:
-                    return CollectionTypes.ListOf(Walk(t.Element!));
-                case TypeKind.Set:
-                    return CollectionTypes.SetOf(Walk(t.Element!));
-                case TypeKind.Function:
-                    return CollectionTypes.FunctionOf([.. t.Parameters.Select(Walk)], Walk(t.Element!));
-                case TypeKind.Map:
-                    return CollectionTypes.MapOf(Walk(t.Key!), Walk(t.Element!));
-                case TypeKind.Option:
-                    return BuiltInTypes.OptionOf(Walk(t.Element!));
-                case TypeKind.Result:
-                    return BuiltInTypes.ResultOf(Walk(t.Element!), Walk(t.Failure!));
-                default:
-                    return t;
+                return parameter;
             }
-        }
 
-        AgniType result = Walk(type);
+            if (bindings.TryGetValue(parameter, out AgniType? bound))
+            {
+                return bound;
+            }
+
+            done = false;
+            return AgniType.Error;
+        });
         complete = done;
         return done ? result : null;
     }

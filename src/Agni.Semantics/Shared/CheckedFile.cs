@@ -33,6 +33,13 @@ public sealed class CheckedFile
 
     public IReadOnlyList<DataTypeSymbol> DataTypes { get; internal set; } = [];
 
+    internal IReadOnlyDictionary<FunctionSymbol, string> Effects { get; init; } = new Dictionary<FunctionSymbol, string>();
+
+    internal bool? EvaluateRule(RangeTypeSymbol range, object value) =>
+        new RuleEvaluator(_symbols, _types).Holds(range.Rule, range.Value, value);
+
+    public string? ModuleName { get; internal set; }
+
     public SyntaxTree Tree { get; internal set; }
 
     public IReadOnlyList<FunctionSymbol> Functions { get; }
@@ -116,6 +123,11 @@ public sealed class CheckedFile
             foreach (AgniType parameter in type.Parameters)
             {
                 Add(parameter);
+            }
+
+            foreach (AgniType argument in type.Data?.Arguments ?? [])
+            {
+                Add(argument);
             }
 
             foreach (FieldSymbol field in type.Data?.Cases.SelectMany(c => c.Fields) ?? [])

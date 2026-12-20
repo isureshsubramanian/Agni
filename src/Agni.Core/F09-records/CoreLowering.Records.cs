@@ -8,13 +8,26 @@ public static partial class CoreLowering
     private static CoreProgram WithData(CheckedFile file, List<CoreFunction> functions, List<CoreFunction> tests, LiftedFunctions lifted)
     {
         var types = new List<CoreDataType>(CoreBuiltInData.InUse(file));
-        foreach (DataTypeSymbol data in file.DataTypes)
+        var known = new HashSet<string>(StringComparer.Ordinal);
+        foreach (DataTypeSymbol data in file.DataTypes.Concat(file.TypesInUse().Select(t => t.Data)
+            .OfType<DataTypeSymbol>().Where(d => d.Definition != d)))
         {
+            CoreType type = TypeOf(data.Type);
+            if (!known.Add(type.Name))
+            {
+                continue;
+            }
+
             TextSpan span = data.Declaration?.Span ?? data.NameSpan;
             var cases = data.Cases
                 .Select((c, i) => new CoreCase(c.Name, i, [.. c.Fields.Select(f => new CoreField(f.Name, TypeOf(f.Type)) { RangeType = f.Type.Range?.Name, RangeShape = RangeShapeOf(f.Type) })]))
                 .ToList();
-            types.Add(new CoreDataType(data.Name, data.IsChoice, data.IsPublic, cases, span));
+            types.Add(new CoreDataType(type.Name, data.IsChoice, data.IsPublic, cases, span)
+            {
+                TypeArguments = type.Arguments,
+                GenericDefinition = data.Arguments.Count == 0 ? null : data.Definition.Name,
+                IsGenericDefinition = data.TypeParameters.Count != 0,
+            });
         }
 
         foreach (MemberFunction member in file.DataTypes.SelectMany(d => d.Members))
@@ -44,6 +57,29 @@ public static partial class CoreLowering
 
         return new CoreProgram(file.Tree.File, functions, tests) { DataTypes = types };
     }
+
+    private static CoreType DeclaredDataType(AgniType type, CoreTypeKind kind)
+    {
+        if (type.Data is not { Arguments.Count: > 0 } data)
+        {
+            return CoreType.Data(kind, type.Name);
+        }
+
+        CoreType[] arguments = [.. data.Arguments.Select(TypeOf)];
+        string name = data.Name + "<" + string.Join(", ", data.Arguments.Select(DataArgumentKey)) + ">";
+        return CoreType.Data(kind, name, arguments);
+    }
+
+    private static string DataArgumentKey(AgniType type) => type.Kind switch
+    {
+        TypeKind.TypeParameter => "$" + type.Position.ToString(System.Globalization.CultureInfo.InvariantCulture) + type.Name,
+        TypeKind.List or TypeKind.Set => type.Kind + "<" + DataArgumentKey(type.Element!) + ">",
+        TypeKind.Map => "Map<" + DataArgumentKey(type.Key!) + ", " + DataArgumentKey(type.Element!) + ">",
+        TypeKind.Option => DataArgumentKey(type.Element!) + "?",
+        TypeKind.Result => "Result<" + DataArgumentKey(type.Element!) + ", " + DataArgumentKey(type.Failure!) + ">",
+        TypeKind.Function => "fn(" + string.Join(", ", type.Parameters.Select(DataArgumentKey)) + ") -> " + DataArgumentKey(type.Element!),
+        _ => CoreBuiltInData.KeyOf(type),
+    };
 
     private static CoreFunction EqualsHelper(CoreDataType type)
     {
@@ -76,7 +112,31 @@ public static partial class CoreLowering
             body.Add(new CoreJump(CoreJumpKind.Return, null, new CoreConstant(CoreType.Bool, true, at), at));
         }
 
-        return new CoreFunction(CoreDataNames.EqualsFunction(type.Name), CoreFunctionKind.Function, false, [left, right], CoreType.Bool, [left, right], body, at, at);
+        return new CoreFunction(CoreDataNames.EqualsFunction(type.Name), CoreFunctionKind.Function, false, [left, right], CoreType.Bool, [left, right], body, at, at)
+        {
+            TypeParameters = ParametersIn(type.Type),
+        };
+    }
+
+    internal static IReadOnlyList<CoreType> ParametersIn(CoreType type)
+    {
+        var parameters = new SortedDictionary<int, CoreType>();
+        Add(type);
+        return parameters.Count == 0 ? [] : [.. Enumerable.Range(0, parameters.Keys.Last() + 1)
+            .Select(position => parameters.TryGetValue(position, out CoreType? parameter) ? parameter : CoreType.Parameter("Unused", position))];
+
+        void Add(CoreType current)
+        {
+            if (current.Kind == CoreTypeKind.TypeParameter)
+            {
+                parameters.TryAdd(current.Position, current);
+            }
+
+            foreach (CoreType argument in current.Arguments)
+            {
+                Add(argument);
+            }
+        }
     }
 
     private static CoreExpression SameFields(CoreCase made, CoreExpression left, CoreExpression right, TextSpan at)
@@ -118,7 +178,10 @@ public static partial class CoreLowering
             body.Add(new CoreJump(CoreJumpKind.Return, null, new CoreConstant(CoreType.Text, type.Name, at), at));
         }
 
-        return new CoreFunction(CoreDataNames.TextFunction(type.Name), CoreFunctionKind.Function, false, [value], CoreType.Text, [value], body, at, at);
+        return new CoreFunction(CoreDataNames.TextFunction(type.Name), CoreFunctionKind.Function, false, [value], CoreType.Text, [value], body, at, at)
+        {
+            TypeParameters = ParametersIn(type.Type),
+        };
     }
 
     private static CoreExpression CaseText(CoreDataType type, CoreCase made, CoreExpression value, TextSpan at)

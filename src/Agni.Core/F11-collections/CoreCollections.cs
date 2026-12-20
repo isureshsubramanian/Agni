@@ -45,7 +45,8 @@ public static class CoreCollectionNames
             return false;
         }
 
-        if (type.Arguments.Any(a => Holds(a, types, printing, seen)))
+        if ((CoreBuiltInData.IsOption(type) || CoreBuiltInData.IsResult(type))
+            && type.Arguments.Any(a => Holds(a, types, printing, seen)))
         {
             return true;
         }
@@ -129,6 +130,6 @@ public static partial class CoreLowering
             loop,
             new CoreJump(CoreJumpKind.Return, null, new CoreConstant(CoreType.Bool, false, at), at),
         ];
-        return new CoreFunction(name, CoreFunctionKind.Function, false, [items, wanted], CoreType.Bool, [items, wanted, index, count], body, at, at);
+        return new CoreFunction(name, CoreFunctionKind.Function, false, [items, wanted], CoreType.Bool, [items, wanted, index, count], body, at, at) { TypeParameters = ParametersIn(list) };
     }
 }

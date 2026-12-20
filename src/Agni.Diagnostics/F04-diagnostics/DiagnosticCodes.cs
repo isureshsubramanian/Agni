@@ -756,6 +756,16 @@ public static class DiagnosticCodes
         "An empty list [] or an empty map [:] says nothing about what it will hold, so Agni needs the type written "
         + "where the value is kept, as in 'var names: List<Text> = []' or 'var prices: Map<Text, Int> = [:]'.");
 
+    public static readonly DiagnosticCodeInfo ExpandingGenericData = new(
+        "AGNI3515",
+        "Recursive type arguments grow without end",
+        "Pass the type parameter unchanged along a recursive reference.");
+
+    public static readonly DiagnosticCodeInfo GenericDataArguments = new(
+        "AGNI3514",
+        "Missing or wrong type arguments",
+        "A generic record or choice needs one type argument for each type parameter. Write the types between '<' and '>'.");
+
     public static readonly DiagnosticCodeInfo TypeArgumentsShape = new(
         "AGNI2901",
         "Wrong types in < >",
@@ -1111,6 +1121,121 @@ public static class DiagnosticCodes
         + "'ensures' line. Fix the errors first; a person approves promise changes with 'agni contracts --approve'. The "
         + "file was not changed.");
 
+    public static readonly DiagnosticCodeInfo InterfaceMemberExpected = new(
+        "AGNI3510",
+        "Expected an interface member",
+        "An interface contains function headers starting with 'fn' or 'mut fn', with optional 'requires' and 'ensures' conditions.");
+
+    public static readonly DiagnosticCodeInfo InterfaceMemberBody = new(
+        "AGNI3511",
+        "An interface member has no body",
+        "Keep the function header and its promises in the interface. Put the body in a record that provides the interface.");
+
+    public static readonly DiagnosticCodeInfo InterfaceHeader = new(
+        "AGNI3512",
+        "Unexpected text after an interface name",
+        "Write the interface body directly after the name. Interfaces have no type parameters or list of other interfaces.");
+
+    public static readonly DiagnosticCodeInfo ProvidedInterfaceName = new(
+        "AGNI3513",
+        "Expected the name of an interface",
+        "Write the interface name by itself in the record's list, as in 'record Circle: Shape'.");
+
+    public static readonly DiagnosticCodeInfo YieldOutsideSequence = new(
+        "AGNI3520",
+        "Yield outside a sequence function",
+        "Use 'yield' inside a function returning Seq, or use an ordinary return.");
+
+    public static readonly DiagnosticCodeInfo SequenceMissingYield = new(
+        "AGNI3521",
+        "Sequence function has no yield",
+        "Add a 'yield' statement, or return a List.");
+
+    public static readonly DiagnosticCodeInfo SequenceReturnValue = new(
+        "AGNI3522",
+        "Sequence function returns a value",
+        "Use 'yield' to give an item or a bare 'return' to end the sequence.");
+
+    public static readonly DiagnosticCodeInfo SequenceWaiting = new(
+        "AGNI3523",
+        "Waiting inside a sequence",
+        "Waiting inside a sequence is not available. Wait before calling the sequence function.");
+
+    public static readonly DiagnosticCodeInfo SequenceParameter = new(
+        "AGNI3524",
+        "Sequence function has a mut or owned parameter",
+        "Use a parameter without a 'mut' or 'owned' marker.");
+
+    public static readonly DiagnosticCodeInfo SequenceEnsures = new(
+        "AGNI3525",
+        "Sequence function has an ensures line",
+        "Remove the 'ensures' line. A sequence function may have 'requires' lines.");
+
+    public static readonly DiagnosticCodeInfo SequenceComparison = new(
+        "AGNI3526",
+        "Sequence compared for equality",
+        "Make lists from finite sequences before comparing their items.");
+
+    public static readonly DiagnosticCodeInfo SequencePrinting = new(
+        "AGNI3527",
+        "Sequence printed as text",
+        "Print the items in a loop or make a list from a finite sequence before printing.");
+
+    public static readonly DiagnosticCodeInfo SequenceQuantifier = new(
+        "AGNI3528",
+        "Quantifier over a sequence",
+        "Use a list, a set or a range in 'forall' and 'exists'.");
+
+    public static readonly DiagnosticCodeInfo SequenceYieldType = new(
+        "AGNI3529",
+        "Yielded value has the wrong type",
+        "Yield a value of the item type written in Seq.");
+
+    public static readonly DiagnosticCodeInfo SequenceLoopDecreases = new(
+        "AGNI3530",
+        "Sequence loop has a decreases line",
+        "Remove the 'decreases' line.");
+
+    public static readonly DiagnosticCodeInfo SequenceLoopChange = new(
+        "AGNI3531",
+        "Sequence variable changed in its loop",
+        "Change the variable after the loop or loop over a separate binding.");
+
+    public static readonly DiagnosticCodeInfo SequenceTypeArguments = new(
+        "AGNI3532",
+        "Sequence type has invalid item types",
+        "Write 'Seq' with one item type, such as 'Seq<Int>'.");
+
+    public static readonly DiagnosticCodeInfo SequenceMethod = new(
+        "AGNI3533",
+        "Invalid sequence method call",
+        "Use '.to_list()' with no arguments, or read the sequence with 'for'.");
+
+    public static readonly DiagnosticCodeInfo ModuleFileMissing = new(
+        "AGNI3560",
+        "Module file missing",
+        "A use line names an ordinary Agni file next to this file. Create it or correct the use line.");
+
+    public static readonly DiagnosticCodeInfo ModuleUseCircle = new(
+        "AGNI3561",
+        "Module use circle",
+        "Use lines cannot lead back to the same file. Remove a dependency in the circle.");
+
+    public static readonly DiagnosticCodeInfo ModuleNameConflict = new(
+        "AGNI3562",
+        "Module name used by a local declaration",
+        "A local declaration cannot reuse the name of a module used by its file. Choose another local name.");
+
+    public static readonly DiagnosticCodeInfo ModuleMemberPrivate = new(
+        "AGNI3563",
+        "Module declaration is private",
+        "Only declarations marked pub are visible across files. Make the declaration public if intended.");
+
+    public static readonly DiagnosticCodeInfo PublicSignaturePrivateType = new(
+        "AGNI3564",
+        "Public signature uses a private type",
+        "Every type in a public function signature must be visible to callers. Use a public type or make the function private.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -1276,6 +1401,12 @@ public static class DiagnosticCodes
         EditWouldAddErrors,
         EditFileDoesNotParse,
         EditLockedPromiseWithErrors,
+        InterfaceMemberExpected,
+        InterfaceMemberBody,
+        InterfaceHeader,
+        ProvidedInterfaceName,
+        GenericDataArguments,
+        ExpandingGenericData,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

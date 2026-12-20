@@ -80,12 +80,6 @@ public static class LoopVerdicts
         var verdicts = new List<LoopVerdict>();
         foreach ((string function, CoreLoopPromise promise) in All(program))
         {
-            if (facts.UsesFloatClassification(promise.Helper))
-            {
-                verdicts.Add(new LoopVerdict(function, promise, false, LoopFailure.None, Limits.FloatClassification));
-                continue;
-            }
-
             if (crowded.TryGetValue(function, out string? reason))
             {
                 verdicts.Add(new LoopVerdict(function, promise, false, LoopFailure.None, reason));

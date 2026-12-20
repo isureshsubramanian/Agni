@@ -1,0 +1,4 @@
+pub choice Answer {
+    Found(cents: Int)
+    SoldOut
+}

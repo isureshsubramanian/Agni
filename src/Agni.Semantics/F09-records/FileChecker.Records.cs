@@ -26,6 +26,18 @@ internal sealed partial class FileChecker
 
         foreach ((SyntaxNode node, DataTypeSymbol symbol) in declared)
         {
+            int before = _diagnostics.Count;
+            symbol.TypeParameters = DeclareTypeParameters(node);
+            if (_diagnostics.Count != before || node.ChildNode(SyntaxKind.GenericParameterList) is { } list && _broken.Contains(list))
+            {
+                _brokenGenericData.Add(symbol);
+                _brokenData.Add(symbol);
+            }
+        }
+
+        foreach ((SyntaxNode node, DataTypeSymbol symbol) in declared)
+        {
+            _typeParameters = symbol.TypeParameters;
             if (symbol.IsChoice)
             {
                 foreach (SyntaxNode caseNode in Members(node, SyntaxKind.ChoiceBody).Where(n => n.Kind == SyntaxKind.ChoiceCase))
@@ -50,7 +62,10 @@ internal sealed partial class FileChecker
             }
         }
 
-        ReportRecordsThatContainThemselves([.. declared.Select(d => d.Symbol)]);
+        _typeParameters = [];
+        DataTypeSymbol[] definitions = [.. declared.Select(d => d.Symbol)];
+        ReportExpandingData(definitions);
+        ReportRecordsThatContainThemselves(definitions);
         foreach ((SyntaxNode node, DataTypeSymbol symbol) in declared.Where(d => !d.Symbol.IsChoice))
         {
             foreach (SyntaxNode function in Members(node, SyntaxKind.RecordBody).Where(n => n.Kind == SyntaxKind.FunctionDeclaration))
@@ -68,7 +83,7 @@ internal sealed partial class FileChecker
             || body.ChildNodes().Any(n => n.Kind != SyntaxKind.FunctionDeclaration && (n.Kind == SyntaxKind.SkippedTokens || _broken.Contains(n)));
     }
 
-    private bool IsBrokenData(AgniType type) => type.Data is { } data && _brokenData.Contains(data);
+    private bool IsBrokenData(AgniType type) => type.Data is { } data && _brokenData.Contains(data.Definition);
 
     private static IEnumerable<SyntaxNode> Members(SyntaxNode declaration, SyntaxKind bodyKind) =>
         declaration.ChildNode(bodyKind)?.ChildNodes() ?? [];
@@ -86,11 +101,6 @@ internal sealed partial class FileChecker
         if (nameToken.Kind == TokenKind.Name)
         {
             ReportTypeNameStyle(nameToken, isChoice ? "a choice" : "a record");
-        }
-
-        if (item.ChildNode(SyntaxKind.GenericParameterList) is { } generics)
-        {
-            ReportNotYetSupported(generics.Span, "Records and choices with type parameters are");
         }
 
         var symbol = new DataTypeSymbol(
@@ -241,8 +251,7 @@ internal sealed partial class FileChecker
             }
         }
 
-        bool generic = owner.Owner.Declaration?.ChildNode(SyntaxKind.GenericParameterList) is not null;
-        AgniType type = !generic && field.ChildNode(SyntaxKind.TypeReference) is { } typeReference ? ResolveType(typeReference) : AgniType.Error;
+        AgniType type = !_brokenGenericData.Contains(owner.Owner) && field.ChildNode(SyntaxKind.TypeReference) is { } typeReference ? ResolveType(typeReference) : AgniType.Error;
         if (type == AgniType.Nothing)
         {
             Report(
@@ -278,7 +287,7 @@ internal sealed partial class FileChecker
             _diagnostics.RemoveRange(before, _diagnostics.Count - before);
         }
 
-        _typeParameters = typeParameters;
+        _typeParameters = [.. typeParameters, .. owner.TypeParameters];
 
         var parameters = new List<ParameterSymbol>();
         SyntaxNode? parameterList = node.ChildNode(SyntaxKind.ParameterList);
@@ -301,6 +310,11 @@ internal sealed partial class FileChecker
             }
         }
 
+        if (_fileScope.Modules is not null && TreeReader.Has(node, TokenKind.PubKeyword))
+        {
+            CheckPublicSignature(returnTypeNode, parameters, returnType);
+        }
+
         string name = nameToken is null || nameToken.IsMissing ? string.Empty : TextOf(nameToken);
         if (nameToken is not null)
         {
@@ -314,7 +328,7 @@ internal sealed partial class FileChecker
             ReportMutFunctionGivingValue(returnTypeNode, returnType);
         }
 
-        bool isAsync = CheckAsyncHeader(node, parameters, changesOwner);
+        bool isAsync = CheckAsyncHeader(node, parameters, changesOwner, returnType);
         var function = new FunctionSymbol(name, parameters, returnType, TreeReader.Has(node, TokenKind.PubKeyword), node, nameToken?.Span ?? node.Span)
         {
             ChangesOwner = changesOwner,
@@ -338,7 +352,7 @@ internal sealed partial class FileChecker
                     DiagnosticCodes.FieldDeclaredTwice,
                     nameToken!.Span,
                     $"The record '{owner.Name}' already has a field named '{name}'; a function of the record needs a different name.",
-                    [Related(field.NameSpan, "the field is here")]);
+                    [Related(field, "the field is here")]);
             }
             else
             {
@@ -349,7 +363,7 @@ internal sealed partial class FileChecker
 
         if (TreeReader.Block(node) is { } body)
         {
-            bodies.Add((body, new BodyContext(name, changesOwner && returnType.Kind is not TypeKind.Nothing ? AgniType.Error : returnType, IsTest: false, node, nameToken) { Owner = owner, IsAsync = isAsync, TypeParameters = typeParameters }, parameters));
+            bodies.Add((body, new BodyContext(name, changesOwner && returnType.Kind is not TypeKind.Nothing ? AgniType.Error : returnType, IsTest: false, node, nameToken) { Owner = owner, IsAsync = isAsync, TypeParameters = [.. typeParameters, .. owner.TypeParameters] }, parameters));
         }
     }
 
@@ -427,7 +441,7 @@ internal sealed partial class FileChecker
     private static string FieldList(CaseSymbol made) =>
         string.Join(", ", made.Fields.Select(f => $"{f.Name}: {f.Type}"));
 
-    private AgniType? CheckBareCase(SyntaxNode expression, SyntaxToken token)
+    private AgniType? CheckBareCase(SyntaxNode expression, SyntaxToken token, AgniType? expected)
     {
         string name = TextOf(token);
         if (_clashedTypeNames.Contains(name))
@@ -450,16 +464,38 @@ internal sealed partial class FileChecker
             return null;
         }
 
-        _symbols[expression] = made;
-        if (made.Fields.Count > 0 && !_brokenData.Contains(made.Owner))
+        if (_brokenData.Contains(made.Owner))
+        {
+            _symbols[expression] = made;
+            return made.Owner.TypeParameters.Count == 0 ? made.Owner.Type : AgniType.Error;
+        }
+
+        AgniType? explicitType = ExplicitDataConstruction(expression, made);
+        if (explicitType?.IsError == true)
+        {
+            return AgniType.Error;
+        }
+
+        if (made.Fields.Count > 0)
         {
             Report(
                 DiagnosticCodes.FieldsNotGiven,
                 token.Span,
                 $"'{name}' has fields, so it is made with them: {name}({string.Join(", ", made.Fields.Select(f => f.Name + ": ..."))}).");
+            _symbols[expression] = made;
+            return made.Owner.TypeParameters.Count == 0 ? made.Owner.Type : AgniType.Error;
         }
 
-        return made.Owner.Type;
+        AgniType? type = explicitType ?? (made.Owner.TypeParameters.Count == 0 ? made.Owner.Type
+            : made.Owner.IsChoice && expected?.Data?.Definition == made.Owner ? expected : null);
+        if (type is null)
+        {
+            ReportDataArguments(expression, made.Owner, made.Name);
+            return AgniType.Error;
+        }
+
+        _symbols[expression] = type.Data!.Cases[made.Index];
+        return type;
     }
 
     private AgniType CheckConstruction(SyntaxNode call, SyntaxNode callee, Symbol maker, SyntaxNode[] arguments, SyntaxNode? argumentList)
@@ -481,14 +517,26 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
-        _symbols[call] = made;
-        _symbols[callee] = made;
         if (_brokenData.Contains(made.Owner))
         {
+            _symbols[call] = _symbols[callee] = made;
             CheckArgumentsQuietly(arguments);
-            return made.Owner.Type;
+            return made.Owner.TypeParameters.Count == 0 ? made.Owner.Type : AgniType.Error;
         }
 
+        AgniType? explicitType = ExplicitDataConstruction(callee, made);
+        if (explicitType?.IsError == true)
+        {
+            CheckArgumentsQuietly(arguments);
+            return AgniType.Error;
+        }
+
+        if (explicitType is not null)
+        {
+            made = explicitType.Data!.Cases[made.Index];
+        }
+
+        _symbols[call] = _symbols[callee] = made;
         IReadOnlyList<FieldSymbol> fields = made.Fields;
         if (fields.Count == 0)
         {
@@ -499,7 +547,7 @@ internal sealed partial class FileChecker
                 $"'{made.Name}' has no fields, so it is written without brackets: {made.Name}.",
                 fixes: argumentList is null ? null : [new SuggestedFix("Remove the brackets", [new TextEdit(Location(argumentList.Span), string.Empty)], isMachineSafe: arguments.Length == 0)]);
             CheckArgumentsQuietly(arguments);
-            return made.Owner.Type;
+            return explicitType is null && made.Owner.TypeParameters.Count != 0 ? AgniType.Error : made.Owner.Type;
         }
 
         if (arguments.Length != fields.Count)
@@ -509,7 +557,12 @@ internal sealed partial class FileChecker
                 : $"'{made.Name}' has {fields.Count} field{(fields.Count == 1 ? string.Empty : "s")} ({FieldList(made)}), but this gives {arguments.Length} values.";
             Report(DiagnosticCodes.FieldsNotGiven, (argumentList ?? call).Span, message, RelatedTo(made, $"'{made.Name}' is declared here"));
             CheckArgumentsQuietly(arguments);
-            return made.Owner.Type;
+            return explicitType is null && made.Owner.TypeParameters.Count != 0 ? AgniType.Error : made.Owner.Type;
+        }
+
+        if (explicitType is null && made.Owner.TypeParameters.Count > 0)
+        {
+            return CheckGenericConstruction(call, callee, made, arguments);
         }
 
         bool orderReported = false;
@@ -591,8 +644,14 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        if (nameToken is { IsMissing: false } && TryGetModule(target, out string moduleName, out CheckedFile? module))
+        {
+            return CheckModuleValue(expression, nameToken, moduleName, module);
+        }
+
         AgniType targetType = CheckValue(target);
-        if (targetType.IsError || nameToken is null || nameToken.IsMissing)
+        if (targetType.IsError || targetType.Data is { Arguments.Count: > 0 } && IsBrokenData(targetType)
+            || nameToken is null || nameToken.IsMissing)
         {
             return AgniType.Error;
         }
@@ -635,7 +694,7 @@ internal sealed partial class FileChecker
             return field.Type;
         }
 
-        if (_brokenData.Contains(targetType.Data))
+        if (IsBrokenData(targetType))
         {
             return AgniType.Error;
         }
@@ -721,7 +780,7 @@ internal sealed partial class FileChecker
     {
         string name = TextOf(nameToken);
         SyntaxNode? argumentList = call.ChildNode(SyntaxKind.ArgumentList);
-        if (receiverType.IsError
+        if (receiverType.IsError || receiverType.Data is { Arguments.Count: > 0 } && IsBrokenData(receiverType)
             || (call.ChildNodes().FirstOrDefault() is { Kind: SyntaxKind.FieldAccessExpression } access && TreeReader.FirstExpression(access) is { } receiver
                 && ReportUnhandledOperand(receiver, receiverType, $"Calling '.{name}()'")))
         {
@@ -743,6 +802,12 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        if (_fileScope.Modules?.FileOf(member.Function) is { } module
+            && !CheckModuleMember(module, nameToken, member.Function, DiagnosticCodes.UnknownName, "function"))
+        {
+            return AgniType.Error;
+        }
+
         _symbols[call] = member.Function;
         if (call.ChildNodes().FirstOrDefault() is { } callee)
         {
@@ -752,8 +817,17 @@ internal sealed partial class FileChecker
         CheckMutMemberCall(call, member.Function);
         CheckAwaitedCall(call, member.Function);
 
-        CheckArguments(call, member.Function, arguments, argumentList);
-        return member.Function.ReturnType;
+        DataTypeSymbol owner = receiverType.Data!;
+        FunctionSymbol signature = member.Function;
+        if (owner != owner.Definition)
+        {
+            signature = new FunctionSymbol(signature.Name,
+                [.. signature.Parameters.Select(p => new ParameterSymbol(p.Name, owner.Substitute(p.Type), p.Marker, p.Declaration, p.NameSpan))],
+                owner.Substitute(signature.ReturnType), signature.IsPublic, signature.Declaration, signature.NameSpan);
+        }
+
+        CheckArguments(call, signature, arguments, argumentList);
+        return signature.ReturnType;
     }
 
     private static IEnumerable<FieldSymbol> RecordFieldsHoldingRecords(DataTypeSymbol record) =>
@@ -761,7 +835,7 @@ internal sealed partial class FileChecker
             ? []
             : record.Cases[0].Fields.Where(f => f.Type.Data is { IsChoice: false });
 
-    private static List<DataTypeSymbol>? RecordPath(DataTypeSymbol from, DataTypeSymbol to)
+    private List<DataTypeSymbol>? RecordPath(DataTypeSymbol from, DataTypeSymbol to)
     {
         var previous = new Dictionary<DataTypeSymbol, DataTypeSymbol>(ReferenceEqualityComparer.Instance);
         var queue = new Queue<DataTypeSymbol>();
@@ -770,7 +844,7 @@ internal sealed partial class FileChecker
         while (queue.Count > 0)
         {
             DataTypeSymbol current = queue.Dequeue();
-            if (ReferenceEquals(current, to))
+            if (ReferenceEquals(current.Definition, to))
             {
                 var path = new List<DataTypeSymbol> { current };
                 while (!ReferenceEquals(current, from))
@@ -783,7 +857,7 @@ internal sealed partial class FileChecker
                 return path;
             }
 
-            foreach (FieldSymbol field in RecordFieldsHoldingRecords(current))
+            foreach (FieldSymbol field in _brokenData.Contains(current.Definition) ? [] : RecordFieldsHoldingRecords(current))
             {
                 DataTypeSymbol next = field.Type.Data!;
                 if (seen.Add(next))
@@ -816,14 +890,21 @@ internal sealed partial class FileChecker
 
                 foreach (DataTypeSymbol member in path)
                 {
-                    reported.Add(member);
+                    reported.Add(member.Definition);
+                    if (member.Arguments.Count > 0)
+                    {
+                        _brokenData.Add(member.Definition);
+                    }
                 }
 
                 TextSpan at = field.Declaration?.ChildNode(SyntaxKind.TypeReference)?.Span ?? field.NameSpan;
                 string message = path.Count == 1
-                    ? $"The record '{record.Name}' holds another '{record.Name}' in its field '{field.Name}', so making one needs another one first, without end. No value of '{record.Name}' could ever be made. Remove the field, or make it optional ('{record.Name}?')."
+                    ? $"The record '{record.Name}' holds another '{record.Name}' in its field '{field.Name}', so making one needs another one first, without end. No value of '{record.Name}' could ever be made. Remove the field, or make it optional ('{field.Type}?')."
                     : $"The record '{record.Name}' holds itself through its field '{field.Name}': {record.Name} holds {string.Join(", which holds ", path.Select(p => p.Name))}. Making one needs another one first, without end, so no value of '{record.Name}' could ever be made. Remove one of these fields, or make one of them optional with '?'.";
-                Report(DiagnosticCodes.RecordContainsItself, at, message);
+                SuggestedFix[]? fixes = record.TypeParameters.Count == 0 || field.Declaration?.ChildNode(SyntaxKind.TypeReference) is not { } annotation
+                    ? null
+                    : [new SuggestedFix("Make the field optional", [new TextEdit(Location(new TextSpan(annotation.Span.End, 0)), "?")], isMachineSafe: false)];
+                Report(DiagnosticCodes.RecordContainsItself, at, message, fixes: fixes);
                 break;
             }
         }

@@ -1,0 +1,4 @@
+// Return the constant used by this proof fixture.
+pub fn total() -> Int {
+    return 1
+}

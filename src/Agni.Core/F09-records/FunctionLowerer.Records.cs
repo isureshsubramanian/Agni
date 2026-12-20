@@ -23,7 +23,7 @@ internal sealed partial class FunctionLowerer
         }
 
         CoreType returnType = CoreLowering.TypeOf(function.ReturnType);
-        List<CoreStatement> prologue = StartEnsures(function, member.QualifiedName);
+        List<CoreStatement> prologue = StartEnsures(function, member.QualifiedName, member.Owner.TypeParameters);
         List<CoreStatement> statements = FinishEnsures(prologue, LowerBody(new FunctionSyntax(node).Body, returnType), parameters, returnType);
         List<CoreStatement> entry = function.IsPublic
             ? EntryFor([(member.Owner.Type, receiver, function.NameSpan), .. function.Parameters.Select((p, i) => (p.Type, parameters[i + 1], p.NameSpan))])
@@ -40,6 +40,7 @@ internal sealed partial class FunctionLowerer
             function.NameSpan)
         {
             IsAsync = function.IsAsync,
+            TypeParameters = _ownTypeArguments,
             Promises = Describe(_file, function, member.QualifiedName),
             EntryChecks = entry,
         };
@@ -107,8 +108,10 @@ internal sealed partial class FunctionLowerer
             parts.Add(LowerArgument(argument, member.Function, index++, writeBacks));
         }
 
-        List<CoreExpression> values = CheckRequires(member.Function, member.QualifiedName, Combine(parts, into), call.Span, into);
-        return FinishCall(new CoreCall(member.QualifiedName, values, CoreLowering.TypeOf(member.Function.ReturnType), call.Span), writeBacks, into);
+        List<CoreExpression> arguments = Combine(parts, into);
+        IReadOnlyList<CoreType> typeArguments = arguments[0].Type.Arguments;
+        List<CoreExpression> values = CheckRequires(member.Function, member.QualifiedName, arguments, call.Span, into, typeArguments);
+        return FinishCall(new CoreCall(member.QualifiedName, values, TypeOf(call), call.Span) { TypeArguments = typeArguments }, writeBacks, into);
     }
 
     private static CoreExpression DataEquality(List<CoreExpression> operands, bool negate, TextSpan span)

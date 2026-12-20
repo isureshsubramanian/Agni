@@ -1,0 +1,9 @@
+use price
+
+fn make() -> price.Answer {
+    return price.Found(cents: 10)
+}
+
+fn spare() -> price.Answer {
+    return price.SoldOut
+}

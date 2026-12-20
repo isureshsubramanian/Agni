@@ -153,7 +153,7 @@ public sealed class ClrType : IEquatable<ClrType>
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(arguments);
-        if (definition.Kind != ClrTypeKind.Named || arguments.Count == 0)
+        if (definition.Kind is not (ClrTypeKind.Named or ClrTypeKind.Defined) || arguments.Count == 0)
         {
             throw new ArgumentException("A generic instance needs a named generic type and at least one type argument.", nameof(definition));
         }

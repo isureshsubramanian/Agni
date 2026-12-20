@@ -44,7 +44,7 @@ internal sealed partial class FileChecker
             ? TreeReader.Unwrap(awaited)
             : expression;
 
-    private bool CheckAsyncHeader(SyntaxNode node, IReadOnlyList<ParameterSymbol> parameters, bool changesOwner)
+    private bool CheckAsyncHeader(SyntaxNode node, IReadOnlyList<ParameterSymbol> parameters, bool changesOwner, AgniType returnType)
     {
         if (TreeReader.FirstTokenOf(node, TokenKind.AsyncKeyword) is not { } asyncKeyword)
         {
@@ -57,6 +57,11 @@ internal sealed partial class FileChecker
                 DiagnosticCodes.AsyncCannotChange,
                 asyncKeyword.Span,
                 "A function cannot be both 'async' and 'mut fn': it may pause while it waits, and the record must not change under other code during the pause. Make the change in a 'mut fn' without 'async', and do the waiting in an 'async fn'.");
+            return true;
+        }
+
+        if (returnType.Kind == TypeKind.Seq)
+        {
             return true;
         }
 
@@ -78,6 +83,19 @@ internal sealed partial class FileChecker
 
     private AgniType CheckAwait(SyntaxNode expression, SyntaxToken op, SyntaxNode operand)
     {
+        if (_body is { IsSequence: true } sequence)
+        {
+            if (!sequence.IsAsync || !sequence.HasYield)
+            {
+                ReportSequence(
+                    DiagnosticCodes.SequenceWaiting, op.Span,
+                    "Waiting inside a sequence is not available. Wait before calling the sequence function.",
+                    "Remove 'await' and move the call before sequence creation", RemovalOf(op), string.Empty);
+            }
+
+            return AgniType.Error;
+        }
+
         SyntaxNode target = TreeReader.Unwrap(operand);
         if (target.Kind == SyntaxKind.CallExpression)
         {
@@ -189,7 +207,7 @@ internal sealed partial class FileChecker
             message = $"'{function.Name}' is {kind}: it may pause while it waits, so its call says so: 'await {function.Name}(...)'.";
         }
 
-        Report(DiagnosticCodes.AwaitMissing, call.Span, message, [Related(function.NameSpan, "the 'async' function is declared here")], [fix]);
+        Report(DiagnosticCodes.AwaitMissing, call.Span, message, [Related(function, "the 'async' function is declared here")], [fix]);
         return true;
     }
 
@@ -206,7 +224,7 @@ internal sealed partial class FileChecker
             DiagnosticCodes.NothingToAwait,
             op.Span,
             $"'await' waits for the whole expression after it, and its last step '{rest.TrimStart('.')}' is not 'async'. To wait for '{function.Name}' first and then use its answer, write '(await {callText}){rest}'.",
-            [Related(function.NameSpan, "the 'async' function is declared here")],
+            [Related(function, "the 'async' function is declared here")],
             [new SuggestedFix($"Wait for '{function.Name}' first", edits, isMachineSafe: true)]);
     }
 

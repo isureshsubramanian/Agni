@@ -6,13 +6,6 @@ internal sealed partial class FormatPlanner
     {
         switch (node.Kind)
         {
-            case SyntaxKind.RecordDeclaration:
-                foreach (SyntaxNode child in node.ChildNodes().Where(n => n.Kind == SyntaxKind.NotYetSupported))
-                {
-                    Flag(child, ItemFlags.NoSpaceBefore);
-                }
-
-                break;
             case SyntaxKind.RecordBody:
             case SyntaxKind.MatchBody:
                 AnnotateMembers(node, exploded: true);

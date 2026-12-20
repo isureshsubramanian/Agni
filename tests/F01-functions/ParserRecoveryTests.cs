@@ -100,7 +100,7 @@ internal static class ParserRecoveryTests
                 }),
             (
                 "Later declarations are kept as not yet supported",
-                "record Product {\n    name: Text\n}\n\ninterface Priced {\n    fn price() -> Int\n}\n\nfn main() {\n}\n",
+                "record Product {\n    name: Text\n}\n\nkeeper Priced {\n    fn price() -> Int\n}\n\nfn main() {\n}\n",
                 Parse,
                 static tree =>
                 {

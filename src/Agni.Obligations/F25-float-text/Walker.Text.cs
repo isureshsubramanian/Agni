@@ -103,10 +103,13 @@ internal sealed partial class Walker
 {
     private readonly Dictionary<string, Term> longTexts = new(StringComparer.Ordinal);
 
+    public static readonly BigInteger LongestText = int.MaxValue;
+
     private TextSym FreshText(string hint, PathState path)
     {
         Term code = Term.Name(names.Fresh(hint));
         path.Assume(Formula.AtMost(Zero, code));
+        path.Assume(NotTooLong(code));
         return new TextSym(code);
     }
 
@@ -114,7 +117,17 @@ internal sealed partial class Walker
     {
         Term code = Term.Name(names.Fresh(hint));
         path.Assume(Formula.Below(Zero, code));
+        path.Assume(NotTooLong(code));
         return new TextSym(code);
+    }
+
+    private static Formula NotTooLong(Term code) => Formula.AtMost(TextHeads.LengthOf(code), Term.Number(LongestText));
+
+    private static TextSym TextItem(Term item, PathState path)
+    {
+        path.Assume(Formula.AtMost(Zero, item));
+        path.Assume(NotTooLong(item));
+        return new TextSym(item);
     }
 
     private TextSym WrittenText(string text, PathState path)

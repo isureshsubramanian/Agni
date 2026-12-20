@@ -77,6 +77,31 @@ public static class SearchValues
         double.PositiveInfinity, double.NegativeInfinity, BitConverter.Int64BitsToDouble(0x7FF8000000000000),
     ];
 
+    public static int[] FloatRanks(Candidate candidate, IReadOnlyList<string> floats)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        ArgumentNullException.ThrowIfNull(floats);
+        var ranks = new int[floats.Count];
+        for (int i = 0; i < floats.Count; i++)
+        {
+            ranks[i] = Floats.Count;
+            if (candidate.Numbers.TryGetValue(floats[i], out BigInteger pattern) && pattern >= long.MinValue && pattern <= long.MaxValue)
+            {
+                long bits = (long)pattern;
+                for (int k = 0; k < Floats.Count; k++)
+                {
+                    if (BitConverter.DoubleToInt64Bits(Floats[k]) == bits)
+                    {
+                        ranks[i] = k;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return ranks;
+    }
+
     public static IReadOnlyList<double> FloatsWith(IEnumerable<double> written)
     {
         ArgumentNullException.ThrowIfNull(written);

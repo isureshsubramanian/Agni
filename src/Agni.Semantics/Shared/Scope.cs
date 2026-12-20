@@ -29,6 +29,8 @@ public sealed class Scope
         Parent = parent;
     }
 
+    internal ModuleScope? Modules { get; set; }
+
     public ScopeKind Kind { get; }
 
     public Scope? Parent { get; }

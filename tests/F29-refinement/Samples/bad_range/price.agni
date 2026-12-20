@@ -1,0 +1,1 @@
+pub type Positive = Int where value > 0

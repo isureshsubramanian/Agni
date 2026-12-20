@@ -3,8 +3,8 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Agni.Fallbacks;
 using Agni.Obligations;
-using Agni.Tests.Proved;
 using Agni.TestRunner;
+using Agni.Tests.Proved;
 using static Agni.Tests.Replayed.CounterexampleKit;
 
 namespace Agni.Tests.Replayed;
@@ -169,7 +169,7 @@ internal static class FillTests
                 requires sku == "BOLT"
                 ensures result
             {
-                return compare_text(sku, "BOLT") == 0
+                return "{sku.length}".length == 1
             }
 
             fn contradictory_case(sku: Text) -> Bool
@@ -182,7 +182,7 @@ internal static class FillTests
         IsBroken(report, "rejected", "ensures result", "sku = \"BOLT\", location = \"A1\"");
         IsBroken(report, "nonempty", "ensures result", "sku = \"a\"");
         NotSure(report, "accepted", "ensures result", "finished without breaking it");
-        NotSure(report, "contradictory_case", "ensures not result", "cannot yet build a value of type Text for sku");
+        ProvedKit.IsProved(report, "contradictory_case", "ensures not result");
     }
 
     private static async Task A_large_price_in_an_unconstrained_item_is_broken_with_the_list_shown(CancellationToken cancellationToken)

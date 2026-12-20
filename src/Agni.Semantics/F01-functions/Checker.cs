@@ -153,12 +153,12 @@ public static class Checker
         return new TextSpan(span.Start + delta, span.Length);
     }
 
-    private static CheckedFile Run(SyntaxTree tree, ReferenceSet? references)
+    internal static CheckedFile Run(SyntaxTree tree, ReferenceSet? references, ModuleScope? modules = null)
     {
         var plain = new HashSet<SyntaxNode>(ReferenceEqualityComparer.Instance);
         while (true)
         {
-            var checker = new FileChecker(tree) { References = references, PlainVars = plain };
+            var checker = new FileChecker(tree, modules) { References = references, PlainVars = plain };
             CheckedFile file = checker.Run();
             if (checker.RangeVarsNotKept.Count == 0)
             {

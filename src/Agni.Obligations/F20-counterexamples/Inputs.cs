@@ -67,6 +67,37 @@ public static class InputShapes
         return [.. inputs.Select(static i => i.Shape).OfType<FloatInput>().Select(static f => f.Name).Distinct(StringComparer.Ordinal)];
     }
 
+    public static IReadOnlyList<string> TextCodes(IReadOnlyList<ParameterInput> inputs)
+    {
+        ArgumentNullException.ThrowIfNull(inputs);
+        var codes = new List<string>();
+        foreach (ParameterInput input in inputs)
+        {
+            CollectTexts(input.Shape, codes);
+        }
+
+        return [.. codes.Distinct(StringComparer.Ordinal)];
+    }
+
+    private static void CollectTexts(InputShape shape, List<string> codes)
+    {
+        switch (shape)
+        {
+            case TextInput { Code: { } code }:
+                codes.Add(code);
+                break;
+            case DataInput data:
+                foreach (InputShape field in data.Fields.SelectMany(static f => f))
+                {
+                    CollectTexts(field, codes);
+                }
+
+                break;
+            default:
+                break;
+        }
+    }
+
     private static void Collect(InputShape shape, List<string> names)
     {
         switch (shape)

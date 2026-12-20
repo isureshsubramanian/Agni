@@ -6,8 +6,6 @@ namespace Agni.Obligations;
 
 internal sealed partial class Walker
 {
-    private readonly HashSet<string> textComparisons = new(StringComparer.Ordinal);
-
     private Sym CompareTexts(List<Sym> values, PathState path)
     {
         if (values is not [TextSym first, TextSym second])
@@ -21,15 +19,6 @@ internal sealed partial class Walker
         }
 
         path.Note(Limits.DecimalsAndText);
-        Term compared = TextHeads.Compared(first.Code, second.Code);
-        path.Assume(Ranges.Within(compared, BigInteger.MinusOne, BigInteger.One));
-        textComparisons.Add(compared.Text);
-        Term reversed = TextHeads.Compared(second.Code, first.Code);
-        if (textComparisons.Contains(reversed.Text))
-        {
-            path.Assume(Formula.Equal(compared, Term.Subtract(Term.Number(BigInteger.Zero), reversed)));
-        }
-
-        return new IntSym(compared);
+        return new IntSym(TextHeads.Compared(first.Code, second.Code));
     }
 }

@@ -6,7 +6,7 @@ public sealed partial class ProgramWriter
 
     internal IReadOnlyList<DataTypeWriter> DataTypes => _dataTypes;
 
-    internal DataTypeWriter DefineDataType(ClassWriter enclosing, string name, bool isChoice)
+    internal DataTypeWriter DefineDataType(ClassWriter enclosing, string name, bool isChoice, IReadOnlyList<string> parameters)
     {
         ArgumentNullException.ThrowIfNull(enclosing);
         CheckName(name, nameof(name));
@@ -20,7 +20,7 @@ public sealed partial class ProgramWriter
             throw new ArgumentException("The type " + name + " is already defined.", nameof(name));
         }
 
-        var type = new DataTypeWriter(enclosing, name, isChoice);
+        var type = new DataTypeWriter(enclosing, name, isChoice, parameters);
         _dataTypes.Add(type);
         return type;
     }

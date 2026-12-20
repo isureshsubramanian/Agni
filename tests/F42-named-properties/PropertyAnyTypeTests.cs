@@ -108,7 +108,7 @@ internal static class PropertyAnyTypeTests
         (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
         [
             ("decimal order", An_unfollowed_item_type_is_never_proved_for_a_wrong_promise),
-            ("text swaps", Swapping_two_texts_is_not_sure_and_says_why),
+            ("text swaps", Swapping_two_texts_keeps_the_same_items_and_is_proved),
             ("reasons by type", Each_not_sure_reason_names_its_own_item_type),
             ("text sort", PropertyTextTests.A_sort_of_texts_stays_not_sure_and_is_never_proved),
         ];
@@ -137,16 +137,15 @@ internal static class PropertyAnyTypeTests
         NotProved(report, "low", "requires is_sorted(values) and values.length > 0");
     }
 
-    private static async Task Swapping_two_texts_is_not_sure_and_says_why(CancellationToken cancellationToken)
+    private static async Task Swapping_two_texts_keeps_the_same_items_and_is_proved(CancellationToken cancellationToken)
     {
         await Task.Yield();
         VerificationReport report = Verify(
             "fn swap(values: List<Text>, a: Int, b: Int) -> List<Text>\n    requires 0 <= a and a < values.length and 0 <= b and b < values.length\n    ensures same_items(result, values)\n{\n"
             + "    var xs = values\n    let t = xs[a]\n    mut xs.set(a, xs[b])\n    mut xs.set(b, t)\n    return xs\n}\n",
             cancellationToken);
-        PromiseVerdict verdict = ProvedKit.Promise(report, "swap", "ensures same_items(result, values)");
-        Check.True(!verdict.Proved && !verdict.IsBroken, "not sure");
-        Check.Contains(Limits.OtherItems, verdict.Reason);
+        IsProved(report, "swap", "ensures same_items(result, values)");
+        ProvedKit.EveryProofPassesTheKernel(report);
     }
 
     private static async Task Each_not_sure_reason_names_its_own_item_type(CancellationToken cancellationToken)

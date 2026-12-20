@@ -58,19 +58,54 @@ internal static class PropertyTextTests
         VerificationReport report = await ReplayAsync(await PropertyKit.SampleAsync("text", cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
         PromiseVerdict verdict = ProvedKit.Promise(report, "sort_names", Sort);
         Check.True(!verdict.Proved && !verdict.IsBroken, "not sure, but it is " + (verdict.Proved ? "Proved" : "Broken"));
-        Check.Contains(Limits.OtherItems, verdict.Reason);
+        Check.True(!verdict.Reason.Contains(Limits.OtherItems, StringComparison.Ordinal), "text items are followed now, so the reason is not the item type: " + verdict.Reason);
     }
 
     [Test]
-    private static async Task At_most_one_text_is_proved_in_order(CancellationToken cancellationToken)
+    private static async Task Texts_and_decimals_are_proved_in_order_by_their_own_order(CancellationToken cancellationToken)
     {
         await Task.Yield();
         VerificationReport report = Verify(
             "fn one(a: Text) -> List<Text>\n    ensures is_sorted(result)\n{\n    return [a]\n}\n\n"
-            + "fn none() -> List<Text>\n    ensures is_sorted(result)\n{\n    return []\n}\n",
+            + "fn none() -> List<Text>\n    ensures is_sorted(result)\n{\n    return []\n}\n\n"
+            + "fn pair(a: Text, b: Text) -> Bool\n    requires compare_text(a, b) <= 0\n    ensures is_sorted([a, b])\n{\n    return true\n}\n\n"
+            + "fn any_pair(a: Text, b: Text) -> Bool\n    ensures is_sorted([a, b])\n{\n    return true\n}\n\n"
+            + "fn first_word(ws: List<Text>) -> Text\n    requires ws.length > 0 and is_sorted(ws)\n    ensures forall w in ws: compare_text(result, w) <= 0\n{\n    return ws[0]\n}\n\n"
+            + "fn same_back(a: List<Text>, b: List<Text>) -> Bool\n    requires same_items(a, b)\n    ensures same_items(b, a)\n{\n    return true\n}\n\n"
+            + "fn equal_items(ws: List<Text>) -> Bool\n    requires ws.length > 1 and compare_text(ws[0], ws[1]) == 0\n    ensures ws[0] == ws[1]\n{\n    return true\n}\n\n"
+            + "fn floats(a: Float, b: Float) -> Bool\n    requires a <= b\n    ensures is_sorted([a, b])\n{\n    return true\n}\n\n"
+            + "fn one_float(x: Float) -> Bool\n    ensures is_sorted([x])\n{\n    return true\n}\n\n"
+            + "fn maybe_nan(x: Float) -> Bool\n    ensures is_sorted([x, 1.0])\n{\n    return true\n}\n\n"
+            + "fn same_floats(a: List<Float>, b: List<Float>) -> Bool\n    requires same_items(a, b)\n    ensures same_items(b, a)\n{\n    return true\n}\n",
             cancellationToken);
-        IsProved(report, "one", "ensures is_sorted(result)");
-        IsProved(report, "none", "ensures is_sorted(result)");
+        foreach ((string function, string promise, bool proved) in (ValueTuple<string, string, bool>[])
+        [
+            ("one", "ensures is_sorted(result)", true),
+            ("none", "ensures is_sorted(result)", true),
+            ("pair", "ensures is_sorted([a, b])", true),
+            ("any_pair", "ensures is_sorted([a, b])", false),
+            ("first_word", "ensures forall w in ws: compare_text(result, w) <= 0", true),
+            ("same_back", "ensures same_items(b, a)", true),
+            ("equal_items", "ensures ws[0] == ws[1]", true),
+            ("floats", "ensures is_sorted([a, b])", true),
+            ("one_float", "ensures is_sorted([x])", true),
+            ("maybe_nan", "ensures is_sorted([x, 1.0])", false),
+            ("same_floats", "ensures same_items(b, a)", false),
+        ])
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (proved)
+            {
+                IsProved(report, function, promise);
+            }
+            else
+            {
+                Check.True(!ProvedKit.Promise(report, function, promise).Proved, function + " is never Proved");
+            }
+        }
+
+        Check.Contains(Limits.OtherItems, ProvedKit.Promise(report, "same_floats", "ensures same_items(b, a)").Reason);
+        ProvedKit.EveryProofPassesTheKernel(report);
     }
 
     internal static async Task Lists_without_an_order_are_still_refused(CancellationToken cancellationToken)

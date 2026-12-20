@@ -29,6 +29,7 @@ internal static class CompareTextProofTests
         IsProved(report, "same", "ensures result == 0");
         IsProved(report, "small", "ensures result >= 0 - 1 and result <= 1");
         IsProved(report, "flip", "ensures result");
+        IsProved(report, "equal_means_zero", "ensures result == 0");
         EveryProofPassesTheKernel(report);
     }
 
@@ -36,7 +37,7 @@ internal static class CompareTextProofTests
     {
         await Task.Yield();
         VerificationReport report = Verify(Source, cancellationToken);
-        foreach ((string function, string text) in (ValueTuple<string, string>[])[("wrong", "ensures result == 1"), ("equal_means_zero", "ensures result == 0")])
+        foreach ((string function, string text) in (ValueTuple<string, string>[])[("wrong", "ensures result == 1")])
         {
             PromiseVerdict verdict = Promise(report, function, text);
             Check.True(!verdict.Proved && !verdict.IsBroken, $"'{text}' of {function} is not sure, but it is {(verdict.Proved ? "Proved" : "Broken")}");

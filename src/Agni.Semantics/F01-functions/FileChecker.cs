@@ -7,7 +7,7 @@ internal sealed partial class FileChecker
 {
     private const string MainName = "main";
 
-    private static readonly string[] LaterFeatureTypes = ["List", "Map", "Set", "Result", "Seq"];
+    private static readonly string[] LaterFeatureTypes = ["List", "Map", "Set", "Result", BuiltIns.SeqName];
 
     private readonly SyntaxTree _tree;
     private readonly SourceFile _file;
@@ -29,11 +29,12 @@ internal sealed partial class FileChecker
     private Scope _scope;
     private BodyContext? _body;
 
-    public FileChecker(SyntaxTree tree)
+    public FileChecker(SyntaxTree tree, ModuleScope? modules)
     {
         _tree = tree;
         _file = tree.File;
         _scope = _fileScope;
+        _fileScope.Modules = modules;
         _broken = BrokenSyntax.Find(tree);
         _lostDeclarationNames = LostDeclarationNames(tree);
         _hasStrayLines = tree.Root.ChildNodes().Any(n => n.Kind == SyntaxKind.SkippedTokens);
@@ -97,7 +98,7 @@ internal sealed partial class FileChecker
         ReportChangedParameterLists();
         _diagnostics.RemoveAll(_returnedBranchValues.Contains);
 
-        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Bindings = _bindings, DataTypes = [.. _dataTypes.Values], TypeArguments = _typeArguments, RangeTypes = [.. _rangeTypes.Values.OrderBy(r => r.Declaration!.Span.Start)], RangeChecks = _rangeChecks, RangeCheckedAbove = _rangeCheckedAbove, RangeConversions = _rangeConversions, Captures = _captures, SnapshotLoops = _snapshotLoops };
+        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Effects = _effects, Bindings = _bindings, DataTypes = [.. _dataTypes.Values], TypeArguments = _typeArguments, RangeTypes = [.. _rangeTypes.Values.OrderBy(r => r.Declaration!.Span.Start)], RangeChecks = _rangeChecks, RangeCheckedAbove = _rangeCheckedAbove, RangeConversions = _rangeConversions, Captures = _captures, SnapshotLoops = _snapshotLoops };
     }
 
     private static HashSet<string> LostDeclarationNames(SyntaxTree tree)
@@ -186,13 +187,18 @@ internal sealed partial class FileChecker
         }
 
         bool isPublic = TreeReader.Has(node, TokenKind.PubKeyword);
+        if (isPublic && _fileScope.Modules is not null)
+        {
+            CheckPublicSignature(returnTypeNode, parameters, returnType);
+        }
+
         string name = nameToken is null || nameToken.IsMissing ? string.Empty : TextOf(nameToken);
         if (nameToken is not null)
         {
             CheckNameStyle(nameToken, "a function", _tree.Root, 0, safeToRename: !isPublic);
         }
 
-        bool isAsync = CheckAsyncHeader(node, parameters, changesOwner: false);
+        bool isAsync = CheckAsyncHeader(node, parameters, changesOwner: false, returnType);
         if (string.Equals(name, MainName, StringComparison.Ordinal))
         {
             CheckMainShape(parameters, parameterList, returnType, returnTypeNode);
@@ -365,6 +371,12 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        if (typeReference.ChildToken(TokenKind.Dot) is not null)
+        {
+            AgniType qualified = ResolveModuleType(typeReference, nameToken);
+            return TreeReader.Has(typeReference, TokenKind.Question) ? MayBeAbsentType(typeReference, qualified) : qualified;
+        }
+
         string name = TextOf(nameToken);
         AgniType inner = string.Equals(name, BuiltInTypes.ResultName, StringComparison.Ordinal)
             ? ResolveResultType(typeReference)
@@ -374,6 +386,11 @@ internal sealed partial class FileChecker
 
     private AgniType ResolvePlainType(SyntaxNode typeReference, SyntaxToken nameToken, string name)
     {
+        if (string.Equals(name, BuiltIns.SeqName, StringComparison.Ordinal))
+        {
+            return ResolveSequenceType(typeReference);
+        }
+
         if (ResolveF11Type(typeReference, nameToken, name) is { } f11Type)
         {
             return f11Type;
@@ -475,6 +492,9 @@ internal sealed partial class FileChecker
 
     private RelatedLocation Related(TextSpan span, string label) => new(Location(span), label);
 
+    private RelatedLocation Related(Symbol symbol, string label) =>
+        new(new SourceLocation(_fileScope.Modules?.SourceOf(symbol, _file) ?? _file, symbol.NameSpan), label);
+
     private void Report(
         DiagnosticCodeInfo code,
         TextSpan span,
@@ -489,7 +509,7 @@ internal sealed partial class FileChecker
             span,
             $"{what} not yet supported in this version of the compiler; this part was not checked.");
 
-    private sealed record BodyContext(string Name, AgniType ReturnType, bool IsTest, SyntaxNode Declaration, SyntaxToken? NameToken)
+    private sealed partial record BodyContext(string Name, AgniType ReturnType, bool IsTest, SyntaxNode Declaration, SyntaxToken? NameToken)
     {
         public int LoopDepth { get; set; }
 

@@ -242,7 +242,7 @@ internal sealed partial class Walker
                 or CoreOperation.RemainderFloat or CoreOperation.NegateFloat or CoreOperation.IntToFloat or CoreOperation.RoundToInt:
                 return Floats(primitive, values, path, promise);
             case CoreOperation.FloatIsNaN or CoreOperation.FloatIsFinite:
-                return Limited(Limits.DecimalsAndText, primitive.Type, "value", path);
+                return FloatClass(primitive, values, path);
             case CoreOperation.TextOf or CoreOperation.Concat or CoreOperation.QuoteText:
                 return TextValue(primitive, values, path);
             case CoreOperation.Less or CoreOperation.LessEqual or CoreOperation.Greater or CoreOperation.GreaterEqual
@@ -535,9 +535,9 @@ internal sealed partial class Walker
         }
 
         if (call.Function.StartsWith(CoreCollectionNames.ContainsPrefix, StringComparison.Ordinal)
-            && values is [ListSym { HasNumbers: true } list, IntSym item])
+            && values is [ListSym { HasCodes: true } list, Sym item] && ItemTerm(item) is { } code)
         {
-            return new BoolSym(Has(list, item.Term));
+            return new BoolSym(Has(list, code));
         }
 
         if (!promise && function.Decreases is { } shrinking && string.Equals(call.Function, function.Name, StringComparison.Ordinal))

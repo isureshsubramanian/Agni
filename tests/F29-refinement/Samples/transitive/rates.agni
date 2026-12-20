@@ -1,0 +1,4 @@
+// Return the price set by this module.
+pub fn rate() -> Int {
+    return 10
+}

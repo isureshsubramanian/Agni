@@ -21,7 +21,7 @@ internal sealed partial class Walker
         switch (property)
         {
             case PropertyFacts.IsSorted when values is [ListSym list]:
-                if (!list.HasNumbers)
+                if (SortOrder(list) is not { } order)
                 {
                     path.Note(ItemsLimit(list.Element));
                     BoolSym ordered = Unfollowed(PropertyFacts.IsSorted + " " + list.Key);
@@ -31,19 +31,19 @@ internal sealed partial class Walker
 
                 if (list.Written is int count && count <= WrittenLists.MostItems && Logic.Value(list.Start) == BigInteger.Zero)
                 {
-                    return new BoolSym(PropertyFacts.SortedItems(list.List, count));
+                    return new BoolSym(PropertyFacts.SortedItems(list.List, count, order));
                 }
 
-                return new BoolSym(PropertyFacts.Sorted(list.List, list.Start, list.End, names.Fresh("a"), names.Fresh("b")));
+                return new BoolSym(PropertyFacts.Sorted(list.List, list.Start, list.End, names.Fresh("a"), names.Fresh("b"), order));
             case PropertyFacts.SameItems when values is [ListSym first, ListSym second]:
-                if (!first.HasNumbers || !second.HasNumbers)
+                if (!first.HasCodes || !second.HasCodes)
                 {
                     if (string.Equals(first.Key, second.Key, StringComparison.Ordinal))
                     {
                         return new BoolSym(Formula.True);
                     }
 
-                    path.Note(ItemsLimit(first.HasNumbers ? second.Element : first.Element));
+                    path.Note(ItemsLimit(first.HasCodes ? second.Element : first.Element));
                     BoolSym same = Unfollowed(PropertyFacts.SameItems + " " + first.Key + " " + second.Key);
                     path.Assume(Formula.IfThen(same.Formula, Formula.Equal(first.Length, second.Length)));
                     path.Assume(Formula.IfThen(Formula.Both(Formula.Equal(first.Length, Zero), Formula.Equal(second.Length, Zero)), same.Formula));
@@ -58,6 +58,14 @@ internal sealed partial class Walker
                 return null;
         }
     }
+
+    private static Func<Term, Term, Formula>? SortOrder(ListSym list) => list.Element.Kind switch
+    {
+        CoreTypeKind.IntType or CoreTypeKind.Byte => Formula.AtMost,
+        CoreTypeKind.Text => static (a, b) => Formula.AtMost(TextHeads.Compared(a, b), Term.Number(BigInteger.Zero)),
+        CoreTypeKind.FloatType => static (a, b) => FloatTerms.Compare(CoreOperation.LessEqual, a, b),
+        _ => null,
+    };
 
     private BoolSym Unfollowed(string key)
     {
@@ -97,7 +105,7 @@ internal sealed partial class Walker
 
     private void CountsAfterSet(ListSym source, ListSym made, Term index, Term placed, PathState path)
     {
-        if (!CountsUsed || !source.HasNumbers)
+        if (!CountsUsed || !source.HasCodes)
         {
             return;
         }
@@ -110,7 +118,7 @@ internal sealed partial class Walker
 
     private void CountsAfterPush(ListSym source, ListSym made, Term pushed, PathState path)
     {
-        if (!CountsUsed || !source.HasNumbers)
+        if (!CountsUsed || !source.HasCodes)
         {
             return;
         }
@@ -121,7 +129,7 @@ internal sealed partial class Walker
 
     private void CountsOfWritten(ListSym made, int count, PathState path)
     {
-        if (!CountsUsed || !made.HasNumbers || count > WrittenLists.MostItems)
+        if (!CountsUsed || !made.HasCodes || count > WrittenLists.MostItems)
         {
             return;
         }
@@ -173,20 +181,27 @@ public static class PropertyFacts
         return Term.Subtract(end, One);
     }
 
-    public static Formula Sorted(Term list, Term start, Term end, string a, string b)
+    public static Formula Sorted(Term list, Term start, Term end, string a, string b) =>
+        Sorted(list, start, end, a, b, Formula.AtMost);
+
+    public static Formula Sorted(Term list, Term start, Term end, string a, string b, Func<Term, Term, Formula> order)
     {
+        ArgumentNullException.ThrowIfNull(order);
         Term first = Term.Name(a);
         Term second = Term.Name(b);
         Formula inside = Formula.AllOf([Formula.AtMost(start, first), Formula.Below(first, second), Formula.Below(second, end)]);
-        return Formula.Forall(a, Formula.Forall(b, Formula.IfThen(inside, Formula.AtMost(At(list, first), At(list, second)))));
+        return Formula.Forall(a, Formula.Forall(b, Formula.IfThen(inside, order(At(list, first), At(list, second)))));
     }
 
-    public static Formula SortedItems(Term list, int count)
+    public static Formula SortedItems(Term list, int count) => SortedItems(list, count, Formula.AtMost);
+
+    public static Formula SortedItems(Term list, int count, Func<Term, Term, Formula> order)
     {
+        ArgumentNullException.ThrowIfNull(order);
         var pairs = new List<Formula>();
         for (int i = 0; i + 1 < count; i++)
         {
-            pairs.Add(Formula.AtMost(At(list, Term.Number(i)), At(list, Term.Number(i + 1))));
+            pairs.Add(order(At(list, Term.Number(i)), At(list, Term.Number(i + 1))));
         }
 
         return Formula.AllOf(pairs);

@@ -149,7 +149,7 @@ internal sealed partial class FileChecker
         var bindings = new Dictionary<AgniType, AgniType>(ReferenceEqualityComparer.Instance);
         if (expected is { Kind: TypeKind.Function })
         {
-            Unify(own, expected, bindings, function);
+            Unify(own, expected, bindings, function.TypeParameters);
         }
 
         AgniType? missing = function.TypeParameters.FirstOrDefault(t => !bindings.ContainsKey(t));
@@ -159,12 +159,12 @@ internal sealed partial class FileChecker
                 DiagnosticCodes.FunctionValueTypeNotKnown,
                 token.Span,
                 $"Agni cannot tell what '{missing.Name}' is when the generic function '{name}' is used as a value here. Use it where a function type is written, such as an argument for a parameter of type '{expected?.Name ?? "fn(...) -> ..."}', or write an inline function that calls it.",
-                [Related(function.NameSpan, "the function is declared here")]);
+                [Related(function, "the function is declared here")]);
             return AgniType.Error;
         }
 
         _typeArguments[expression] = [.. function.TypeParameters.Select(t => bindings[t])];
-        return Substitute(own, bindings, function, out _) ?? AgniType.Error;
+        return Substitute(own, bindings, function.TypeParameters, out _) ?? AgniType.Error;
     }
 
     private bool IsMemberFunction(FunctionSymbol function) =>
@@ -256,7 +256,7 @@ internal sealed partial class FileChecker
             {
                 ExpectType(returnType, type, value, $"This inline function gives back {returnType}");
             }
-            else if (type is not null && !HasSyntaxErrors(body) && !EndsWithReturn(body))
+            else if (type is not null && !_body.MisplacedYield && !HasSyntaxErrors(body) && !EndsWithReturn(body))
             {
                 Report(
                     DiagnosticCodes.MissingReturn,

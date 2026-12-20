@@ -350,7 +350,7 @@ public sealed partial class Parser
             case TokenKind.MutKeyword:
                 return new SyntaxNode(SyntaxKind.MutCallStatement, [Take(), ParsePostfixOnly()]);
             case TokenKind.YieldKeyword:
-                return ParseNotYetSupportedStatement("'yield' is");
+                return new SyntaxNode(SyntaxKind.YieldStatement, [Take(), ParseExpression()]);
             case TokenKind.WithKeyword:
                 return ParseNotYetSupportedStatement("'with' blocks are");
             case TokenKind.CalcKeyword:

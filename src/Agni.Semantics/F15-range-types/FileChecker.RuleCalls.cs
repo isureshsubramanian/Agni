@@ -23,6 +23,7 @@ internal sealed partial class FileChecker
 
     private string? RuleCallReason(FunctionSymbol function, RangeTypeSymbol range, HashSet<FunctionSymbol> path)
     {
+        if (_fileScope.Modules?.FileOf(function) is not null) return $"'{function.Name}' is declared in another file and its use in a type rule cannot be checked here";
         if (!path.Add(function)) return $"{function.Name} calls itself";
         try
         {

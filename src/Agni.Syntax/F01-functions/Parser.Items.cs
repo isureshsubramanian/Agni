@@ -75,9 +75,9 @@ public sealed partial class Parser
         _tokens[_position] = new Token(TokenFacts.WordKind(word), token.Span, token.FullSpan, token.Marks);
     }
 
-    private static readonly string[] BracedTypeWords = ["choice", "record"];
+    private static readonly string[] BracedTypeWords = ["choice", "interface", "record"];
 
-    private static readonly string[] DeclarationWords = ["fn", "test", "record", "choice", "type", "pub", "async", "foreign", "use"];
+    private static readonly string[] DeclarationWords = ["fn", "test", "record", "choice", "interface", "type", "pub", "async", "foreign", "use"];
 
     private SyntaxNode SkipStrayLine(List<SyntaxElement> before)
     {
@@ -117,7 +117,16 @@ public sealed partial class Parser
         if (first.Kind != TokenKind.Unknown && !first.IsMalformed && firstIndex != _lastErrorTokenIndex)
         {
             var span = TextSpan.FromBounds(skipped[0].Span.Start, Math.Max(skipped[0].Span.Start, skipped[^1].Span.End));
-            Report(DiagnosticCodes.ExpectedItem, span, message, related, fix);
+            if (first.Kind == TokenKind.YieldKeyword)
+            {
+                Report(DiagnosticCodes.YieldOutsideSequence, first.Span,
+                    "'yield' must be inside the body of a sequence function returning Seq.",
+                    fix: new SuggestedFix("Remove the stray 'yield' statement", [new TextEdit(new SourceLocation(_file, span), string.Empty)], false));
+            }
+            else
+            {
+                Report(DiagnosticCodes.ExpectedItem, span, message, related, fix);
+            }
         }
 
         return new SyntaxNode(SyntaxKind.SkippedTokens, skipped);
@@ -325,7 +334,7 @@ public sealed partial class Parser
             case TokenKind.ChoiceKeyword:
                 return ParseChoice(pub);
             case TokenKind.InterfaceKeyword:
-                return ParseNotYetSupportedLine("Interfaces are", pub);
+                return ParseInterface(pub);
             case TokenKind.TypeKeyword:
                 return ParseRangeType(pub);
             case TokenKind.KeeperKeyword:
@@ -366,6 +375,23 @@ public sealed partial class Parser
     }
 
     private SyntaxNode ParseFunction(SyntaxToken? pub)
+    {
+        List<SyntaxElement> children = ParseFunctionHeader(pub);
+        if (SkipHeaderJunkBeforeBrace("function") is { } junk)
+        {
+            children.Add(junk);
+        }
+
+        if (Kind == TokenKind.NewLine && PeekKind(1) == TokenKind.OpenBrace)
+        {
+            children.Add(Take());
+        }
+
+        children.Add(ParseBlock());
+        return new SyntaxNode(SyntaxKind.FunctionDeclaration, children);
+    }
+
+    private List<SyntaxElement> ParseFunctionHeader(SyntaxToken? pub, bool isInterfaceMember = false)
     {
         _reservedDeclared.Clear();
         var children = new List<SyntaxElement>();
@@ -413,7 +439,8 @@ public sealed partial class Parser
             children.Add(returnType);
         }
 
-        while (Kind is TokenKind.RequiresKeyword or TokenKind.EnsuresKeyword or TokenKind.DecreasesKeyword || MisspelledPromiseAhead() is not null)
+        while (Kind is TokenKind.RequiresKeyword or TokenKind.EnsuresKeyword
+            || (!isInterfaceMember && Kind == TokenKind.DecreasesKeyword) || MisspelledPromiseAhead() is not null)
         {
             if (MisspelledPromiseAhead() is { } meant)
             {
@@ -426,18 +453,7 @@ public sealed partial class Parser
                 : ParseFunctionPromise());
         }
 
-        if (SkipHeaderJunkBeforeBrace("function") is { } junk)
-        {
-            children.Add(junk);
-        }
-
-        if (Kind == TokenKind.NewLine && PeekKind(1) == TokenKind.OpenBrace)
-        {
-            children.Add(Take());
-        }
-
-        children.Add(ParseBlock());
-        return new SyntaxNode(SyntaxKind.FunctionDeclaration, children);
+        return children;
     }
 
     private static readonly string[] PromiseWords = ["requires", "ensures", "decreases"];
@@ -806,21 +822,15 @@ public sealed partial class Parser
             return new SyntaxNode(SyntaxKind.TypeReference, children);
         }
 
+        if (children[0] is SyntaxToken { Kind: TokenKind.Name } && Kind == TokenKind.Dot)
+        {
+            children.Add(Take());
+            children.Add(ExpectName());
+        }
+
         if (Kind == TokenKind.Less)
         {
-            if (!EnterNesting())
-            {
-                children.Add(SkipTooDeep());
-                LeaveNesting();
-                return new SyntaxNode(SyntaxKind.TypeReference, children);
-            }
-
-            SyntaxToken open = Take();
-            var arguments = new List<SyntaxElement> { open };
-            ParseSeparated(arguments, TokenKind.Greater, ParseType, kind => kind is TokenKind.TypeName or TokenKind.Name);
-            arguments.Add(Expect(TokenKind.Greater, open));
-            children.Add(new SyntaxNode(SyntaxKind.TypeArgumentList, arguments));
-            LeaveNesting();
+            children.Add(ParseDataTypeArguments());
         }
 
         if (Kind == TokenKind.Question)

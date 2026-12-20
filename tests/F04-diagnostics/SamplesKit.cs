@@ -32,7 +32,7 @@ internal static class SamplesKit
         ["AGNI1105"] = (2, 5, "= 5"),
         ["AGNI1106"] = (5, 1, "print(\"bye\")"),
         ["AGNI1107"] = (5, 14, "<"),
-        ["AGNI1108"] = (3, 5, "yield"),
+        ["AGNI1108"] = (3, 5, "with"),
         ["AGNI1109"] = (2, 112, ""),
         ["AGNI1110"] = (2, 15, "let"),
         ["AGNI1111"] = (2, 18, ".."),
@@ -173,6 +173,12 @@ internal static class SamplesKit
         ["AGNI3383"] = (2, 24, "{\n    return n / 2\n}"),
         ["AGNI3384"] = (3, 18, ""),
         ["AGNI3385"] = (3, 5, "requires n >= 0"),
+        ["AGNI3510"] = (2, 5, "radius"),
+        ["AGNI3511"] = (2, 15, "{"),
+        ["AGNI3512"] = (1, 16, "<"),
+        ["AGNI3513"] = (1, 21, "?"),
+        ["AGNI3514"] = (3, 13, "Box"),
+        ["AGNI3515"] = (1, 24, "List<Loop<List<T>>>"),
     };
 
     public static readonly IReadOnlyDictionary<string, string[]> EditArguments = new Dictionary<string, string[]>(StringComparer.Ordinal)

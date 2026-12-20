@@ -9,6 +9,8 @@ internal sealed partial class FileChecker
     {
         switch (statement.Kind)
         {
+            case SyntaxKind.ReturnStatement when _body is { IsSequence: true } && TreeReader.FirstExpression(statement) is not null:
+                return false;
             case SyntaxKind.ReturnStatement:
             case SyntaxKind.BreakStatement:
             case SyntaxKind.ContinueStatement:

@@ -25,7 +25,7 @@ internal sealed partial class FileChecker
         }
     }
 
-    private void CheckLoopPromises(SyntaxNode loop, LocalSymbol? rangeValue, string? itemName)
+    private void CheckLoopPromises(SyntaxNode loop, LocalSymbol? rangeValue, string? itemName, bool overSequence = false)
     {
         if (_body is null)
         {
@@ -43,6 +43,15 @@ internal sealed partial class FileChecker
 
             if (!promise.IsInvariant)
             {
+                if (overSequence)
+                {
+                    ReportSequence(
+                        DiagnosticCodes.SequenceLoopDecreases, promise.Keyword.Span,
+                        "A 'for' loop over a sequence cannot have a 'decreases' line. Remove the line.",
+                        "Remove the 'decreases' line", promise.Node.Span, string.Empty);
+                    continue;
+                }
+
                 if (isFor)
                 {
                     Report(DiagnosticCodes.DecreasesOnFor, promise.Keyword.Span, "A 'for' loop always finishes, so it needs no 'decreases' line; remove it.");
@@ -120,14 +129,6 @@ internal sealed partial class FileChecker
     {
         var quantifier = new QuantifierSyntax(expression);
         string word = TextOf(quantifier.Keyword);
-        if (_promise is null)
-        {
-            Report(
-                DiagnosticCodes.QuantifierOutsidePromise,
-                quantifier.Keyword.Span,
-                $"'{word}' is written only in a promise ('requires', 'ensures' or a loop's 'invariant'). In the body, go through the items with a 'for' loop.");
-        }
-
         AgniType item = AgniType.Error;
         if (quantifier.Source is { } source)
         {
@@ -144,8 +145,26 @@ internal sealed partial class FileChecker
             }
             else
             {
-                item = QuantifierItemType(source, CheckValue(source), word);
+                AgniType sourceType = CheckValue(source);
+                if (sourceType.Kind == TypeKind.Seq)
+                {
+                    ReportSequence(
+                        DiagnosticCodes.SequenceQuantifier, source.Span,
+                        $"'{word}' cannot go through a sequence. For a finite sequence, make a list with '.to_list()' first.",
+                        "Use a list of the items", source.Span, SequenceAsList(source));
+                    return AgniType.Error;
+                }
+
+                item = QuantifierItemType(source, sourceType, word);
             }
+        }
+
+        if (_promise is null)
+        {
+            Report(
+                DiagnosticCodes.QuantifierOutsidePromise,
+                quantifier.Keyword.Span,
+                $"'{word}' is written only in a promise ('requires', 'ensures' or a loop's 'invariant'). In the body, go through the items with a 'for' loop.");
         }
 
         Scope outer = _scope;

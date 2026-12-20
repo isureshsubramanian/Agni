@@ -84,7 +84,7 @@ internal sealed partial class FunctionLowerer
         value.Type == CoreType.Text
             ? value
             : value.Type.IsData || value.Type.IsComposite
-                ? new CoreCall(TextHelperName(value.Type), [value], CoreType.Text, span)
+                ? new CoreCall(TextHelperName(value.Type), [value], CoreType.Text, span) { TypeArguments = CoreLowering.ParametersIn(value.Type) }
                 : new CorePrimitive(CoreOperation.TextOf, [value], CoreType.Text, span);
 
     private CoreExpression LowerText(SyntaxNode text, List<CoreStatement> into)

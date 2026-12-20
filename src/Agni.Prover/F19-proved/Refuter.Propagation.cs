@@ -37,7 +37,7 @@ internal sealed partial class Refuter
             }
         }
 
-        return BitFacts(branch, queue);
+        return FloatFacts(branch, queue, definite: true) || BitFacts(branch, queue);
     }
 
     private bool Holds(Branch branch, Formula side, int depth)

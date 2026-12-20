@@ -118,6 +118,11 @@ internal sealed partial class FileChecker
             }
 
             AgniType type = CheckValue(inserted);
+            if (ReportSequencePrinting(inserted, type))
+            {
+                continue;
+            }
+
             if (!type.IsError && CollectionTypes.CannotPrint(type))
             {
                 ReportNotYetSupported(inserted.Span, $"Inserting {WithArticle(type)} into a text ({CollectionTypes.UndecidedPart(type, printing: true)}) is");
@@ -152,7 +157,7 @@ internal sealed partial class FileChecker
                 return AgniType.Error;
             case TokenKind.TypeName when _scope.Lookup(name) is null && BuiltInTypes.IsCaseName(name):
                 return CheckBareBuiltInCase(expression, token, expected);
-            case TokenKind.TypeName when _scope.Lookup(name) is null && CheckBareCase(expression, token) is { } made:
+            case TokenKind.TypeName when _scope.Lookup(name) is null && CheckBareCase(expression, token, expected) is { } made:
                 return made;
             case TokenKind.TypeName when _scope.Lookup(name) is null && _brokenData.Count > 0:
                 return AgniType.Error;
@@ -375,6 +380,11 @@ internal sealed partial class FileChecker
             case TokenKind.EqualEqual:
             case TokenKind.BangEqual:
                 TakeByteLiteralInComparison(left, ref leftType, right, ref rightType);
+                if (ReportSequenceComparison(op, left, leftType, right, rightType))
+                {
+                    return AgniType.Error;
+                }
+
                 CheckEquality(op, left, leftType, right, rightType);
                 return AgniType.Bool;
             case TokenKind.Less:
@@ -745,6 +755,11 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        return CheckNamedCall(call, function, arguments, argumentList, token);
+    }
+
+    private AgniType CheckNamedCall(SyntaxNode call, FunctionSymbol function, SyntaxNode[] arguments, SyntaxNode? argumentList, SyntaxToken token)
+    {
         _symbols[call] = function;
         if (_brokenBindings.Contains(function))
         {
@@ -847,7 +862,7 @@ internal sealed partial class FileChecker
                 DiagnosticCodes.WrongArgumentCount,
                 (argumentList ?? call).Span,
                 $"'{function.Name}' takes {wants} ({string.Join(", ", function.Parameters.Select(p => $"{p.Name}: {p.Type}"))}), but this call gives {arguments.Length}.",
-                function.IsBuiltIn ? null : [Related(function.NameSpan, "the function is declared here")]);
+                function.IsBuiltIn ? null : [Related(function, "the function is declared here")]);
             NoteWrongArgumentCount(function, call, arguments.Length);
             CheckArgumentsQuietly(arguments);
             return;
@@ -899,6 +914,11 @@ internal sealed partial class FileChecker
             CheckArgumentLabel(argument, parameter, function);
 
             if (ReportMutRangeArgument(argument, type, parameter, function, value))
+            {
+                continue;
+            }
+
+            if (function == BuiltIns.Print && ReportSequencePrinting(value, type))
             {
                 continue;
             }
@@ -963,7 +983,7 @@ internal sealed partial class FileChecker
             DiagnosticCodes.ArgumentNameMismatch,
             at.Span,
             $"The labels match the parameters of '{function.Name}', but in a different order; arguments are written in the order of the parameters ({string.Join(", ", function.Parameters.Select(p => p.Name))}).",
-            function.IsBuiltIn ? null : [Related(function.NameSpan, "the function is declared here")],
+            function.IsBuiltIn ? null : [Related(function, "the function is declared here")],
             [new SuggestedFix("Put the arguments in the order of the parameters, each value with its label", edits, isMachineSafe: plain)]);
     }
 
@@ -999,6 +1019,16 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        if (TryGetModule(receiver, out string moduleName, out CheckedFile? module))
+        {
+            return CheckModuleCall(call, callee, arguments, nameToken, moduleName, module);
+        }
+
+        if (CheckQualifiedRangeCall(call, receiver, arguments, nameToken) is { } qualifiedRange)
+        {
+            return qualifiedRange;
+        }
+
         if (CheckRangeCall(call, callee, arguments, nameToken) is { } converted)
         {
             return converted;
@@ -1010,10 +1040,14 @@ internal sealed partial class FileChecker
             return CheckUnwrap(call, callee, receiver, nameToken, arguments);
         }
 
-        AgniType? known = null;
+        AgniType known = CheckValue(receiver);
+        if (known.Kind == TypeKind.Seq)
+        {
+            return CheckSequenceMethod(call, callee, nameToken, arguments, known);
+        }
+
         if (CollectionTypes.IsMethodName(name) || string.Equals(name, CollectionTypes.LengthName, StringComparison.Ordinal))
         {
-            known = CheckValue(receiver);
             if (known.IsCollection || known.IsSet)
             {
                 return CheckCollectionCall(call, receiver, nameToken, arguments, known);
@@ -1022,7 +1056,6 @@ internal sealed partial class FileChecker
 
         if (TextMethods.IsName(name))
         {
-            known ??= CheckValue(receiver);
             if (TextMethods.IsText(known))
             {
                 return CheckTextCall(call, callee, receiver, nameToken, arguments);
@@ -1031,15 +1064,19 @@ internal sealed partial class FileChecker
 
         if (!BuiltIns.IsMethodName(name) && IsMemberFunctionName(name))
         {
-            return CheckMemberCall(call, nameToken, arguments, known ?? CheckValue(receiver));
+            return CheckMemberCall(call, nameToken, arguments, known);
         }
 
         if (!BuiltIns.IsMethodName(name))
         {
-            known ??= CheckValue(receiver);
             if (known.IsCollection || known.IsSet)
             {
                 return CheckCollectionCall(call, receiver, nameToken, arguments, known);
+            }
+
+            if (known.Data?.FindMember(name) is not null)
+            {
+                return CheckMemberCall(call, nameToken, arguments, known);
             }
 
             if (known is { IsError: true })
@@ -1059,7 +1096,7 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
-        AgniType receiverType = (known ?? CheckValue(receiver)).Plain;
+        AgniType receiverType = known.Plain;
         if (receiverType.IsData)
         {
             return CheckMemberCall(call, nameToken, arguments, receiverType);

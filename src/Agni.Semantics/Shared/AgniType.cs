@@ -35,6 +35,8 @@ public enum TypeKind
     Set,
 
     Function,
+
+    Seq,
 }
 
 public sealed class AgniType

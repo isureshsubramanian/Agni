@@ -133,6 +133,22 @@ internal sealed partial class FormatPlanner
             case SyntaxKind.IfExpression:
                 AnnotateIf(node, parent?.Kind != SyntaxKind.ExpressionStatement || inInline);
                 break;
+            case SyntaxKind.InterfaceBody:
+                AnnotateMembers(node, exploded: true);
+                bool previousHasPromises = false;
+                foreach (SyntaxNode member in node.ChildNodes())
+                {
+                    bool hasPromises = member.ChildNodes().Any(IsPromise);
+                    if (previousHasPromises && hasPromises)
+                    {
+                        Flag(member, ItemFlags.BlankLineBefore);
+                    }
+
+                    previousHasPromises = hasPromises;
+                }
+
+                break;
+            case SyntaxKind.InterfaceMember:
             case SyntaxKind.FunctionDeclaration:
             case SyntaxKind.WhileStatement:
             case SyntaxKind.ForStatement:

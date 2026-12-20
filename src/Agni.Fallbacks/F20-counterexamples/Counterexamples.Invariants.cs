@@ -23,7 +23,7 @@ internal sealed partial class Replay
     {
         foreach (LoopVerdict loop in loops)
         {
-            if (loop.Promise.IsInvariant && !loop.Proved && !loop.IsBroken && loop.Reason != Limits.FloatClassification && TestName(loop.Function) is { } name && program.FindTest(name) is { } test)
+            if (loop.Promise.IsInvariant && !loop.Proved && !loop.IsBroken && TestName(loop.Function) is { } name && program.FindTest(name) is { } test)
             {
                 _ = await RunTestAsync(test, cancellationToken).ConfigureAwait(false);
             }
@@ -39,7 +39,7 @@ internal sealed partial class Replay
         {
             cancellationToken.ThrowIfCancellationRequested();
             LoopVerdict loop = loops[i];
-            if (!loop.Promise.IsInvariant || loop.Proved || loop.IsBroken || loop.Reason == Limits.FloatClassification
+            if (!loop.Promise.IsInvariant || loop.Proved || loop.IsBroken
                 || (TestName(loop.Function) is { } testName ? program.FindTest(testName) : program.FindFunction(loop.Function)) is not { } owner
                 || FindCheck(owner.Body, loop.Promise) is not { } check)
             {

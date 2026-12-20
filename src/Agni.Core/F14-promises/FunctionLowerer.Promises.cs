@@ -50,11 +50,11 @@ internal sealed partial class FunctionLowerer
             .SelectMany(p => p.Condition!.DescendantNodesAndSelf())
             .Where(n => n.Kind == SyntaxKind.OldExpression);
 
-    private List<CoreStatement> StartEnsures(FunctionSymbol function, string owner)
+    private List<CoreStatement> StartEnsures(FunctionSymbol function, string owner, IReadOnlyList<AgniType>? ownerParameters = null)
     {
         var prologue = new List<CoreStatement>();
         _promiser = owner;
-        _ownTypeArguments = [.. function.TypeParameters.Select(CoreLowering.TypeOf)];
+        _ownTypeArguments = [.. (ownerParameters ?? function.TypeParameters).Select(CoreLowering.TypeOf)];
         int number = 0;
         foreach (PromiseSyntax promise in PromisesOf(function).Where(p => !p.IsRequires))
         {
@@ -240,7 +240,7 @@ internal sealed partial class FunctionLowerer
         return new CoreFunction(name, CoreFunctionKind.Function, IsPublic: false, parameters, CoreType.Bool, [.. _locals], body, promise.Node.Span, promise.Keyword.Span)
         {
             IsPromise = true,
-            TypeParameters = [.. function.TypeParameters.Select(CoreLowering.TypeOf)],
+            TypeParameters = [.. (owner?.TypeParameters ?? function.TypeParameters).Select(CoreLowering.TypeOf)],
         };
     }
 

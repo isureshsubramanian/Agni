@@ -1,0 +1,6 @@
+use rates
+
+// Return the price set by this module.
+pub fn total() -> Int {
+    return rates.rate()
+}

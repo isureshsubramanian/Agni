@@ -6,12 +6,13 @@ internal sealed class DataTypeWriter
 {
     private readonly List<DataCaseWriter> _cases = [];
 
-    internal DataTypeWriter(ClassWriter enclosing, string name, bool isChoice)
+    internal DataTypeWriter(ClassWriter enclosing, string name, bool isChoice, IReadOnlyList<string> parameters)
     {
         Enclosing = enclosing;
         Name = name;
         IsChoice = isChoice;
-        Type = DataTypes.ClrTypeOf(name);
+        Parameters = parameters;
+        Type = DataTypes.ClrTypeOf(name, parameters.Count);
     }
 
     internal DataTypeWriter(string name, ClrType type)
@@ -27,6 +28,8 @@ internal sealed class DataTypeWriter
     public string Name { get; }
 
     public bool IsChoice { get; }
+
+    public IReadOnlyList<string> Parameters { get; } = [];
 
     public ClrType Type { get; }
 
@@ -45,7 +48,7 @@ internal sealed class DataTypeWriter
 
     internal DataCaseWriter Add(string name, IReadOnlyList<NamedParameter> fields)
     {
-        var made = new DataCaseWriter(this, name, IsChoice ? ClrType.Defined("agni:" + Name + "/" + name, name) : Type, fields);
+        var made = new DataCaseWriter(this, name, IsChoice ? ClrType.Defined(Type.Key + "/" + name, name) : Type, fields);
         _cases.Add(made);
         return made;
     }
@@ -74,6 +77,12 @@ internal sealed class DataCaseWriter
     public IReadOnlyList<MethodTarget> Getters { get; init; } = [];
 
     public bool IsRuntime => Constructor is not null;
+
+    public DataCaseWriter Apply(IReadOnlyList<ClrType> arguments) =>
+        new(Owner, Name, ClrType.GenericInstance(Type, arguments), Fields);
+
+    public ClrType OpenType => Owner.Parameters.Count == 0 ? Type
+        : ClrType.GenericInstance(Type, [.. Enumerable.Range(0, Owner.Parameters.Count).Select(ClrType.TypeParameter)]);
 }
 
 internal sealed record NewDataInstruction(DataCaseWriter Case) : Instruction;
@@ -86,26 +95,46 @@ internal sealed record LoadFieldInstruction(DataCaseWriter Case, int Field) : In
 
 internal static class DataTypes
 {
-    public static ClrType ClrTypeOf(string name) => ClrType.Defined("agni:" + name, name);
+    public static ClrType ClrTypeOf(string name, int arity)
+    {
+        string metadataName = arity == 0 ? name : name + "`" + arity.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return ClrType.Defined("agni:" + metadataName, metadataName);
+    }
+
+    public static string DefinitionName(CoreType type)
+    {
+        int open = type.Name.IndexOf('<', StringComparison.Ordinal);
+        return open < 0 ? type.Name : type.Name[..open];
+    }
 
     public static ClrType ClrTypeOf(CoreType type)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return ClrTypeOf(type.Name);
+        ClrType definition = ClrTypeOf(DefinitionName(type), type.Arguments.Count);
+        return type.Arguments.Count == 0 ? definition : ClrType.GenericInstance(definition, [.. type.Arguments.Select(CodeGenerator.ClrTypeOf)]);
     }
+
+    private static ClrType FieldType(ClrType type) => type.Kind switch
+    {
+        ClrTypeKind.GenericMethodParameter => ClrType.TypeParameter(type.Position),
+        ClrTypeKind.GenericInstance => ClrType.GenericInstance(type.Element!, [.. type.Arguments.Select(FieldType)]),
+        _ => type,
+    };
 
     public static IReadOnlyDictionary<string, DataTypeWriter> Define(ProgramWriter writer, ClassWriter enclosing, CoreProgram program)
     {
         var defined = new Dictionary<string, DataTypeWriter>(StringComparer.Ordinal);
-        foreach (CoreDataType type in program.DataTypes.Where(static t => t.Origin is not (CoreDataOrigin.Option or CoreDataOrigin.Result)))
+        foreach (CoreDataType type in program.DataTypes.Where(static t => t.Origin is not (CoreDataOrigin.Option or CoreDataOrigin.Result)
+            && (t.GenericDefinition is null || t.IsGenericDefinition)))
         {
-            DataTypeWriter data = writer.DefineDataType(enclosing, type.Name, type.IsChoice);
+            string name = type.GenericDefinition ?? type.Name;
+            DataTypeWriter data = writer.DefineDataType(enclosing, name, type.IsChoice, [.. type.TypeArguments.Select(t => t.Name)]);
             foreach (CoreCase made in type.Cases)
             {
-                data.Add(made.Name, [.. made.Fields.Select(f => new NamedParameter(f.Name, CodeGenerator.ClrTypeOf(f.Type)))]);
+                data.Add(made.Name, [.. made.Fields.Select(f => new NamedParameter(f.Name, FieldType(CodeGenerator.ClrTypeOf(f.Type))))]);
             }
 
-            defined.Add(type.Name, data);
+            defined.Add(name, data);
         }
 
         return defined;

@@ -126,8 +126,7 @@ internal sealed partial class Replay
 
     public async Task<ObligationResult> JudgeAsync(ObligationResult result, int position, CancellationToken cancellationToken)
     {
-        if (result.Counterexample is not null || (result.Obligation.Kind == ObligationKind.InnerCheck && result.Obligation.Check?.Kind != CoreCheckKind.Assert)
-            || result.Obligation.Limitation == Limits.FloatClassification)
+        if (result.Counterexample is not null || (result.Obligation.Kind == ObligationKind.InnerCheck && result.Obligation.Check?.Kind != CoreCheckKind.Assert))
         {
             return result;
         }

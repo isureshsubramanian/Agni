@@ -53,7 +53,7 @@ internal static class WholeCollectionTests
             ("frozen loop variable", "    for x in [1, 2] {\n        x = 3\n    }", DiagnosticCodes.CannotChange, null, null),
             ("duplicate loop variable", "    let x = 1\n    for x in [1, 2] {\n        print(\"{x}\")\n    }", DiagnosticCodes.NameAlreadyUsed, null, null),
             ("single map binding with a block", "    let m = [\"a\": 1]\n    for k in m {\n        print(\"{k}\")\n    }", DiagnosticCodes.NotYetSupported, "m", "over a map"),
-            ("loop over an integer", "    for c in 5 {\n        print(\"{c}\")\n    }", DiagnosticCodes.CannotLoopOver, null, "a range 'a..b', a list or a set; this is an Int"),
+            ("loop over an integer", "    for c in 5 {\n        print(\"{c}\")\n    }", DiagnosticCodes.CannotLoopOver, null, "a range 'a..b', a list, a set or a sequence; this is an Int"),
             ("loop over text", "    for c in \"tea\" {\n        print(c)\n    }", DiagnosticCodes.CannotLoopOver, "\"tea\"", null),
             ("pair binding over a list", "for (k, v) in [1] { print(\"{k} {v}\") }", DiagnosticCodes.CannotLoopOver, null, null),
             ("single map binding on one line", "for k in [1: 2] { print(\"{k}\") }", DiagnosticCodes.NotYetSupported, null, null),

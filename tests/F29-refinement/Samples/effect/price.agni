@@ -1,0 +1,5 @@
+// Print an audit line and return one.
+pub fn audit() -> Int {
+    print("audit")
+    return 1
+}

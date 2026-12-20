@@ -29,8 +29,24 @@ internal sealed partial class Walker
         Term list = Term.Name(names.Fresh(hint));
         Term length = Len(list);
         path.Assume(Ranges.Within(length, BigInteger.Zero, LargestCount));
+        if (element.Kind == CoreTypeKind.Text)
+        {
+            Term k = Term.Name(names.Fresh("k"));
+            Term item = At(list, k);
+            path.Assume(Formula.Forall(k.Text, Formula.IfThen(
+                Formula.Both(Formula.AtMost(Zero, k), Formula.Below(k, length)),
+                Formula.Both(Formula.AtMost(Zero, item), NotTooLong(item)))));
+        }
+
         return new ListSym(list, Zero, length, element);
     }
+
+    private static Term? ItemTerm(Sym value) => value switch
+    {
+        IntSym number => number.Term,
+        TextSym text => text.Code,
+        _ => null,
+    };
 
     private void Guard(Formula condition, PathState path, bool promise)
     {
@@ -69,14 +85,14 @@ internal sealed partial class Walker
                 path.Assume(Formula.Equal(Len(list), Term.Number(values.Count)));
                 for (int i = 0; i < values.Count; i++)
                 {
-                    if (values[i] is IntSym item)
+                    if (ItemTerm(values[i]) is { } item)
                     {
-                        path.Assume(Formula.Equal(At(list, Term.Number(i)), item.Term));
+                        path.Assume(Formula.Equal(At(list, Term.Number(i)), item));
                     }
                 }
 
                 var written = new ListSym(list, Zero, Len(list), element) { Written = values.Count };
-                if (values.All(static v => v is IntSym))
+                if (values.All(static v => v is IntSym or TextSym))
                 {
                     CountsOfWritten(written, values.Count, path);
                 }
@@ -88,6 +104,11 @@ internal sealed partial class Walker
                 return new IntSym(list.Length);
             case CoreOperation.ListGet when values is [ListSym list, IntSym index]:
                 Guard(Inside(list, index.Term), path, promise);
+                if (list.HasTexts)
+                {
+                    return TextItem(At(list.List, Term.Add(list.Start, index.Term)), path);
+                }
+
                 if (!list.HasNumbers)
                 {
                     path.Note(ItemsLimit(list.Element));
@@ -104,10 +125,10 @@ internal sealed partial class Walker
             case CoreOperation.ListPush when values is [ListSym list, Sym pushed]:
             {
                 ListSym made = Copied(list, null, Term.Add(list.Length, Term.Number(BigInteger.One)), path);
-                if (pushed is IntSym item && list.HasNumbers)
+                if (ItemTerm(pushed) is { } item && list.HasCodes)
                 {
-                    path.Assume(Formula.Equal(At(made.List, list.Length), item.Term));
-                    CountsAfterPush(list, made, item.Term, path);
+                    path.Assume(Formula.Equal(At(made.List, list.Length), item));
+                    CountsAfterPush(list, made, item, path);
                 }
 
                 return made;
@@ -117,10 +138,10 @@ internal sealed partial class Walker
             {
                 Guard(Inside(list, index.Term), path, promise);
                 ListSym made = Copied(list, index.Term, list.Length, path);
-                if (placed is IntSym item && list.HasNumbers)
+                if (ItemTerm(placed) is { } item && list.HasCodes)
                 {
-                    path.Assume(Formula.Equal(At(made.List, index.Term), item.Term));
-                    CountsAfterSet(list, made, index.Term, item.Term, path);
+                    path.Assume(Formula.Equal(At(made.List, index.Term), item));
+                    CountsAfterSet(list, made, index.Term, item, path);
                 }
 
                 return made;
@@ -132,8 +153,8 @@ internal sealed partial class Walker
                 return set.Items;
             case CoreOperation.SetLength when values[0] is SetSym set:
                 return new IntSym(set.Items.Length);
-            case CoreOperation.SetContains when values is [SetSym set, IntSym item] && set.Items.HasNumbers:
-                return new BoolSym(Has(set.Items, item.Term));
+            case CoreOperation.SetContains when values is [SetSym set, Sym item] && set.Items.HasCodes && ItemTerm(item) is { } code:
+                return new BoolSym(Has(set.Items, code));
             default:
                 return null;
         }
@@ -162,7 +183,7 @@ internal sealed partial class Walker
     {
         ListSym items = FreshList(element, "set", path);
         path.Assume(Formula.AtMost(items.Length, source.Length));
-        if (source.HasNumbers)
+        if (source.HasCodes)
         {
             Term k = Term.Name(names.Fresh("k"));
             path.Assume(Formula.Forall(
@@ -212,7 +233,9 @@ internal sealed partial class Walker
             }
 
             range = Formula.Both(Formula.AtMost(list.Start, k), Formula.Below(k, list.End));
-            scope[quantifier.Item.Index] = list.HasNumbers ? new IntSym(At(list.List, k)) : new FloatSym(At(list.List, k));
+            scope[quantifier.Item.Index] = list.HasNumbers ? new IntSym(At(list.List, k))
+                : list.HasTexts ? new TextSym(At(list.List, k))
+                : new FloatSym(At(list.List, k));
         }
         else
         {

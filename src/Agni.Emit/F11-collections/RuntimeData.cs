@@ -39,9 +39,13 @@ internal sealed class RuntimeData
         ArgumentNullException.ThrowIfNull(type);
         if (!CoreBuiltInData.IsOption(type) && !CoreBuiltInData.IsResult(type))
         {
-            return _defined.TryGetValue(type.Name, out DataTypeWriter? data)
-                ? data.Case(caseName)
-                : throw new InvalidOperationException("The code generator does not know the type " + type.Name + ".");
+            if (!_defined.TryGetValue(DataTypes.DefinitionName(type), out DataTypeWriter? data))
+            {
+                throw new InvalidOperationException("The code generator does not know the type " + type.Name + ".");
+            }
+
+            DataCaseWriter made = data.Case(caseName);
+            return type.Arguments.Count == 0 ? made : made.Apply([.. type.Arguments.Select(CodeGenerator.ClrTypeOf)]);
         }
 
         if (!_runtime.TryGetValue(type.Name, out DataTypeWriter? runtime))

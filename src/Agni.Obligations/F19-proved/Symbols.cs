@@ -96,6 +96,10 @@ internal sealed class ListSym : Sym
 
     public bool HasNumbers => Element.Kind is CoreTypeKind.IntType or CoreTypeKind.Byte;
 
+    public bool HasTexts => Element.Kind == CoreTypeKind.Text;
+
+    public bool HasCodes => HasNumbers || HasTexts;
+
     public Term End => Term.Add(Start, Length);
 
     public override string Key => "[" + List.Text + " " + Start.Text + " " + Length.Text + "]";

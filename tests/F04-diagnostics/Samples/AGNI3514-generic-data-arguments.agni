@@ -1,0 +1,5 @@
+record Box<T> { item: T }
+
+fn get(box: Box) -> Int {
+    return 1
+}

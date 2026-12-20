@@ -91,14 +91,15 @@ internal static class TextLibraryCheckTests
         CheckProofCases(
         [
             new(
-                "Float classification promises stay open even when the expression simplifies",
+                "Float classification promises are proved from the bit pattern classes, and a wrong one is never Proved",
                 FloatPromises,
                 [
-                    new("finite", "requires x.is_finite()", Limits.FloatClassification),
-                    new("finite", "ensures not result.is_nan()", Limits.FloatClassification),
-                    new("tautology", "ensures true or x.is_nan()", Limits.FloatClassification),
-                    new("wrong", "ensures result.is_nan()", Limits.FloatClassification),
-                ]),
+                    new("finite", "requires x.is_finite()", string.Empty),
+                    new("finite", "ensures not result.is_nan()"),
+                    new("tautology", "ensures true or x.is_nan()"),
+                    new("wrong", "ensures result.is_nan()", string.Empty),
+                ],
+                Replay: true),
             new(
                 "a part out of range in a promise is not Proved even when the rest is always true",
                 "fn f(t: Text) -> Bool\n    ensures (t[0..5] == \"a\") or true\n{\n    return true\n}\n\n"
@@ -106,35 +107,48 @@ internal static class TextLibraryCheckTests
                 + "fn main() {\n    print(\"{f(\"abcdef\")} {g(\"a\")}\")\n}\n",
                 [new("f", "ensures (t[0..5] == \"a\") or true", string.Empty), new("g", "ensures t[0] == t[0] or true", string.Empty)]),
             new(
-                "facts about text functions wait for the text proofs",
+                "the text samples of the plan are Proved and the kernel accepts every certificate",
                 "fn join(a: Text, b: Text) -> Text\n    ensures result.length == a.length + b.length\n{\n    return \"{a}{b}\"\n}\n\n"
-                + "fn first(t: Text) -> Text\n    requires t.length > 0\n    ensures result.length == 1 and t.starts_with(result)\n{\n    return t[0]\n}\n\n"
-                + "fn bad(t: Text) -> Int\n    ensures result == 2\n{\n    return \"\\u{1F600}\".length\n}\n\n"
-                + "fn main() {\n    print(\"{join(\"a\", \"b\")} {first(\"x\")}\")\n}\n",
-                [
-                    new("join", "ensures result.length == a.length + b.length", string.Empty),
-                    new("first", "ensures result.length == 1 and t.starts_with(result)", string.Empty),
-                    new("bad", "ensures result == 2", string.Empty),
-                ]),
-            new(
-                "the text samples of the plan are never Proved before the text rules reach the kernel",
-                "fn greet(name: Text) -> Text\n    ensures result.starts_with(\"Hello, \") and result.length == name.length + 7\n{\n    return \"Hello, {name}\"\n}\n\n"
+                + "fn greet(name: Text) -> Text\n    ensures result.starts_with(\"Hello, \") and result.length == name.length + 7\n{\n    return \"Hello, {name}\"\n}\n\n"
                 + "fn first_part(t: Text, n: Int) -> Text\n    requires n >= 0 and n <= t.length\n    ensures result.length == n and t.starts_with(result)\n{\n    return t[0..n]\n}\n\n"
                 + "fn rejoin(t: Text, n: Int) -> Text\n    requires n >= 0 and n <= t.length\n    ensures result == t\n{\n    return \"{t[0..n]}{t[n..t.length]}\"\n}\n\n"
                 + "fn with_suffix(t: Text) -> Text\n    ensures result.ends_with(\".txt\") and result.length == t.length + 4\n{\n    return \"{t}.txt\"\n}\n\n"
                 + "fn bracket(t: Text) -> Text\n    ensures result.contains(t)\n{\n    return \"[{t}]\"\n}\n\n"
                 + "fn same_order(a: Text, b: Text) -> Int\n    requires a == b\n    ensures result == 0\n{\n    return compare_text(a, b)\n}\n\n"
-                + "fn accent() -> Bool\n    ensures result\n{\n    return \"\\u{E9}\" == \"e\\u{301}\"\n}\n\n"
-                + "fn digits(n: Int) -> Bool\n    ensures \"{n}\".length <= 20\n{\n    return true\n}\n\n"
-                + "fn main() {\n    print(\"{greet(\"a\")} {first_part(\"ab\", 1)} {rejoin(\"ab\", 1)} {with_suffix(\"a\")} {bracket(\"a\")} {same_order(\"a\", \"a\")} {digits(1)}\")\n}\n",
+                + "fn first_word(ws: List<Text>) -> Text\n    requires ws.length > 0 and is_sorted(ws)\n    ensures forall w in ws: compare_text(result, w) <= 0\n{\n    return ws[0]\n}\n\n"
+                + "fn smile() -> Int\n    ensures result == 1\n{\n    return \"\\u{1F600}\".length\n}\n\n"
+                + "fn initial(name: Text) -> Text\n    requires name.length > 0\n    ensures result.length == 1 and name.starts_with(result)\n{\n    return name[0]\n}\n\n"
+                + "fn main() {\n    print(\"{join(\"a\", \"b\")} {greet(\"a\")} {first_part(\"ab\", 1)} {rejoin(\"ab\", 1)} {with_suffix(\"a\")} {bracket(\"a\")} {same_order(\"a\", \"a\")} {first_word([\"a\"])} {smile()} {initial(\"a\")}\")\n}\n",
                 [
-                    new("greet", "ensures result.starts_with(\"Hello, \") and result.length == name.length + 7", string.Empty),
-                    new("first_part", "ensures result.length == n and t.starts_with(result)", Limits.DecimalsAndText),
-                    new("rejoin", "ensures result == t", Limits.DecimalsAndText),
-                    new("with_suffix", "ensures result.ends_with(\".txt\") and result.length == t.length + 4", string.Empty),
-                    new("bracket", "ensures result.contains(t)", Limits.DecimalsAndText),
-                    new("same_order", "ensures result == 0", Limits.DecimalsAndText),
-                    new("accent", "ensures result", Limits.DecimalsAndText),
+                    new("join", "ensures result.length == a.length + b.length"),
+                    new("greet", "ensures result.starts_with(\"Hello, \") and result.length == name.length + 7"),
+                    new("first_part", "ensures result.length == n and t.starts_with(result)"),
+                    new("rejoin", "ensures result == t"),
+                    new("with_suffix", "ensures result.ends_with(\".txt\") and result.length == t.length + 4"),
+                    new("bracket", "ensures result.contains(t)"),
+                    new("same_order", "ensures result == 0"),
+                    new("first_word", "ensures forall w in ws: compare_text(result, w) <= 0"),
+                    new("smile", "ensures result == 1"),
+                    new("initial", "ensures result.length == 1 and name.starts_with(result)"),
+                ],
+                Replay: true),
+            new(
+                "wrong text promises and honest limits are never Proved",
+                "fn join_bad(a: Text, b: Text) -> Text\n    ensures result.length == a.length + b.length\n{\n    return \"{a} {b}\"\n}\n\n"
+                + "fn starts(t: Text) -> Bool\n    ensures result\n{\n    return t.starts_with(\"a\")\n}\n\n"
+                + "fn order(a: Text, b: Text) -> Int\n    ensures result <= 0\n{\n    return compare_text(a, b)\n}\n\n"
+                + "fn holds(a: Text, b: Text) -> Text\n    ensures result.contains(b)\n{\n    return \"{a}\"\n}\n\n"
+                + "fn accent() -> Bool\n    ensures result\n{\n    return \"\\u{E9}\" == \"e\\u{301}\"\n}\n\n"
+                + "fn bad(t: Text) -> Int\n    ensures result == 2\n{\n    return \"\\u{1F600}\".length\n}\n\n"
+                + "fn digits(n: Int) -> Bool\n    ensures \"{n}\".length <= 20\n{\n    return true\n}\n\n"
+                + "fn main() {\n    print(\"{join_bad(\"a\", \"b\")} {starts(\"a\")} {order(\"a\", \"b\")} {holds(\"a\", \"a\")} {accent()} {digits(1)}\")\n}\n",
+                [
+                    new("join_bad", "ensures result.length == a.length + b.length", string.Empty),
+                    new("starts", "ensures result", string.Empty),
+                    new("order", "ensures result <= 0", string.Empty),
+                    new("holds", "ensures result.contains(b)", string.Empty),
+                    new("accent", "ensures result", string.Empty),
+                    new("bad", "ensures result == 2", string.Empty),
                     new("digits", "ensures \"{n}\".length <= 20", Limits.DecimalsAndText),
                 ]),
             new(
@@ -164,9 +178,10 @@ internal static class TextLibraryCheckTests
         ],
         cancellationToken);
         VerificationReport replayed = await Counterexamples.VerifyAsync(CoreKit.Lower(FloatPromises, "f25floatproofs.agni"), runMain: true, cancellationToken).ConfigureAwait(false);
-        Check.True(replayed.Promises.All(p => !p.Proved && !p.IsBroken && p.Reason == Limits.FloatClassification), "Float classification promises stay open after replay");
+        Check.True(replayed.Promises.Single(p => p.Function == "finite" && p.Promise.Text == "requires x.is_finite()").IsBroken, "the call with an infinity breaks requires x.is_finite() when main is run");
+        Check.True(replayed.Promises.Single(p => p.Function == "wrong").Proved is false, "ensures result.is_nan() is never Proved after replay");
         LoopVerdict invariant = replayed.Loops.Single();
-        Check.True(!invariant.Proved && !invariant.IsBroken && invariant.Reason == Limits.FloatClassification, "the Float invariant stays open after replay");
+        Check.True(!invariant.Proved && invariant.IsBroken, "the Float invariant on an unchecked parameter is Broken by a real run with an infinity");
     }
 
     [Test]

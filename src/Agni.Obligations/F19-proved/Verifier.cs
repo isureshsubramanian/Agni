@@ -249,11 +249,6 @@ public static class Verifier
 
     private static string? Skipped(Obligation obligation, ProofEffort effort)
     {
-        if (obligation.Limitation == Limits.FloatClassification)
-        {
-            return Limits.FloatClassification;
-        }
-
         if (effort.ForBuild && obligation.Operation is null && obligation.Limitation is not (Limits.NonLinear or Limits.TwoProducts))
         {
             return obligation.Limitation ?? CannotHold;
@@ -396,12 +391,6 @@ public static class Verifier
             bool notVisited = UncheckedCaller(program, summaries, walkedTests, function.Name);
             foreach (CorePromise promise in function.Promises)
             {
-                if (facts.UsesFloatClassification(promise.Helper))
-                {
-                    verdicts.Add(new PromiseVerdict(function.Name, promise, false, Limits.FloatClassification));
-                    continue;
-                }
-
                 PromiseVerdict verdict = promise.Kind == CorePromiseKind.Ensures
                     ? Ensures(program, function, promise, summary, results)
                     : Requires(program, function, promise, results, crowded.Any(c => facts.Calls(c, function.Name)) || crowdedTests.Any(t => TestCalls(program, t, function.Name)), notVisited);

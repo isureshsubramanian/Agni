@@ -142,7 +142,7 @@ internal sealed partial class FileChecker
                 DiagnosticCodes.CannotChange,
                 call.Span,
                 $"'{name}' is a 'mut fn' and changes the record, so only another 'mut fn' of the record can call it. Make this function a 'mut fn' too.",
-                [Related(function.NameSpan, "the 'mut fn' is declared here")]);
+                [Related(function, "the 'mut fn' is declared here")]);
             return;
         }
 
@@ -160,7 +160,7 @@ internal sealed partial class FileChecker
             fixes is null
                 ? $"'{name}' is a 'mut fn': it changes the record. A call that changes a value is written on a line of its own with 'mut' in front: 'mut {TextOf(call)}'."
                 : $"'{name}' is a 'mut fn': it changes the record, so the call says so: 'mut {TextOf(call)}'.",
-            [Related(function.NameSpan, "the 'mut fn' is declared here")],
+            [Related(function, "the 'mut fn' is declared here")],
             fixes);
     }
 
@@ -203,7 +203,7 @@ internal sealed partial class FileChecker
             fixes is null
                 ? $"{what}. A call that changes a value is written on a line of its own with 'mut' in front: 'mut {TextOf(call)}'."
                 : $"{what}, so the call says so: 'mut {TextOf(call)}'.",
-            function.IsBuiltIn ? null : [Related(function.NameSpan, "the 'mut fn' is declared here")],
+            function.IsBuiltIn ? null : [Related(function, "the 'mut fn' is declared here")],
             fixes);
     }
 
@@ -233,7 +233,7 @@ internal sealed partial class FileChecker
             return;
         }
 
-        IReadOnlyList<RelatedLocation>? declared = parameter.Declaration is null ? null : [Related(parameter.NameSpan, "the parameter is declared here")];
+        IReadOnlyList<RelatedLocation>? declared = parameter.Declaration is null ? null : [Related(parameter, "the parameter is declared here")];
         string word = parameter.Marker == ParameterMarker.Mut ? "mut" : "owned";
         if (marker is null)
         {
@@ -332,6 +332,11 @@ internal sealed partial class FileChecker
                 DiagnosticCodes.NotAChangeablePlace,
                 value.Span,
                 $"{why} in place, so it needs a value the caller can change: a 'var' variable, a 'mut' or 'owned' parameter, or a field of one of these. '{TextOf(value)}' is a value worked out here; store it in a 'var' first.");
+            return;
+        }
+
+        if (ReportSequenceLoopChange(root, symbol))
+        {
             return;
         }
 

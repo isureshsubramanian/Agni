@@ -11,12 +11,24 @@ internal sealed partial class FileChecker
     private void CheckPromises(BodyContext context)
     {
         SyntaxNode[] promises = [.. context.Declaration.ChildNodes().Where(n => n.Kind == SyntaxKind.Promise)];
-        ReportRequiresAfterEnsures(promises);
+        if (!context.IsSequence)
+        {
+            ReportRequiresAfterEnsures(promises);
+        }
         foreach (SyntaxNode node in promises)
         {
             var promise = new PromiseSyntax(node);
             if (promise.Condition is not { } condition)
             {
+                continue;
+            }
+
+            if (!promise.IsRequires && context.IsSequence)
+            {
+                ReportSequence(
+                    DiagnosticCodes.SequenceEnsures, promise.Keyword.Span,
+                    "A sequence function cannot have an 'ensures' line. Remove it or check the items where you use them.",
+                    "Remove the 'ensures' line", node.Span, string.Empty);
                 continue;
             }
 
@@ -210,6 +222,7 @@ internal sealed partial class FileChecker
     private void CheckPromiseEffects()
     {
         Dictionary<FunctionSymbol, string> effects = FindEffects();
+        _effects = effects;
         foreach (SyntaxNode promise in _tree.Root.DescendantNodesAndSelf().Where(n => n.Kind is SyntaxKind.Promise or SyntaxKind.LoopPromise || _symbols.GetValueOrDefault(n) is RangeTypeSymbol))
         {
             string noun = promise.Kind is SyntaxKind.Promise or SyntaxKind.LoopPromise ? "promise" : "type's rule";
@@ -292,6 +305,8 @@ internal sealed partial class FileChecker
             $"A promise cannot change '{symbol.Name}', which belongs to the function: checking a promise must not change what the program does.");
     }
 
+    private IReadOnlyDictionary<FunctionSymbol, string> _effects = new Dictionary<FunctionSymbol, string>();
+
     private Dictionary<FunctionSymbol, string> FindEffects()
     {
         var calls = new Dictionary<FunctionSymbol, List<FunctionSymbol>>(ReferenceEqualityComparer.Instance);
@@ -316,6 +331,14 @@ internal sealed partial class FileChecker
         }
 
         var effects = new Dictionary<FunctionSymbol, string>(ReferenceEqualityComparer.Instance);
+        foreach (FunctionSymbol imported in _symbols.Values.OfType<FunctionSymbol>())
+        {
+            if (_fileScope.Modules?.FileOf(imported)?.Effects.TryGetValue(imported, out string? reason) == true)
+            {
+                effects.TryAdd(imported, reason);
+            }
+        }
+
         bool changed = true;
         while (changed)
         {

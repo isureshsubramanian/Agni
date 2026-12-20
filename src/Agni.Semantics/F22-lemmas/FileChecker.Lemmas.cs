@@ -96,7 +96,7 @@ internal sealed partial class FileChecker
                 case SyntaxKind.ForeignDeclaration when proofFile:
                     Report(DiagnosticCodes.ProofFileContent, item.FirstToken.Span, "A proof file never runs, so it cannot call .NET; move the 'foreign' block to an ordinary .agni file.");
                     break;
-                case SyntaxKind.UseLine when !proofFile:
+                case SyntaxKind.UseLine when !proofFile && _fileScope.Modules is null:
                     CheckUseOfProofFile(item);
                     break;
                 default:
@@ -162,7 +162,7 @@ internal sealed partial class FileChecker
             switch (statement.Kind)
             {
                 case SyntaxKind.LetStatement or SyntaxKind.AssertStatement or SyntaxKind.CalcStatement or SyntaxKind.HoleStatement
-                    or SyntaxKind.NotYetSupported or SyntaxKind.SkippedTokens:
+                    or SyntaxKind.YieldStatement or SyntaxKind.NotYetSupported or SyntaxKind.SkippedTokens:
                     break;
                 case SyntaxKind.ReturnStatement when TreeReader.FirstExpression(statement) is null:
                     break;

@@ -25,9 +25,11 @@ internal sealed partial class FileChecker
             DeclareLocal(parameter);
         }
 
+        int before = _diagnostics.Count;
+        CheckSequenceHeader(body, context, parameters);
         CheckPromises(context);
 
-        bool needsReturn = !context.IsTest && context.ReturnType.Kind is not (TypeKind.Nothing or TypeKind.Error);
+        bool needsReturn = !context.IsSequence && !context.IsTest && context.ReturnType.Kind is not (TypeKind.Nothing or TypeKind.Error);
         _finalStatementOfValueFunction = null;
         if (needsReturn && body.Kind == SyntaxKind.Block && TreeReader.LastStatement(body) is { Kind: SyntaxKind.ExpressionStatement } last
             && TreeReader.FirstExpression(last) is not null)
@@ -40,9 +42,14 @@ internal sealed partial class FileChecker
             CheckStatements(body);
         }
 
-        if (needsReturn && !HasSyntaxErrors(body) && !EndsWithReturn(body) && !FollowedByStrayLines(context.Declaration))
+        if (needsReturn && !context.MisplacedYield && !HasSyntaxErrors(body) && !EndsWithReturn(body) && !FollowedByStrayLines(context.Declaration))
         {
             ReportMissingReturn(body, context);
+        }
+
+        if (context.IsSequence && !context.HasYield && !HasSyntaxErrors(body) && !_diagnostics.Skip(before).Any(d => d.Severity == Severity.Error))
+        {
+            ReportMissingYield(context);
         }
 
         CheckOwnershipFlow(body);
@@ -190,7 +197,14 @@ internal sealed partial class FileChecker
             return;
         }
 
-        if (_scope.LookupInsideFunction(symbol.Name) is { } earlier)
+        if (_fileScope.Modules?.Contains(symbol.Name) == true)
+        {
+            Report(DiagnosticCodes.ModuleNameConflict, symbol.NameSpan,
+                $"'{symbol.Name}' is already the name of a module used by this file.",
+                fixes: [new SuggestedFix("Rename the local declaration",
+                    [new TextEdit(Location(symbol.NameSpan), symbol.Name + "_value")], isMachineSafe: false)]);
+        }
+        else if (_scope.LookupInsideFunction(symbol.Name) is { } earlier)
         {
             Report(
                 DiagnosticCodes.NameAlreadyUsed,
@@ -206,7 +220,7 @@ internal sealed partial class FileChecker
                 function.IsBuiltIn
                     ? $"'{symbol.Name}' is the name of a built-in function; choose a different name."
                     : $"'{symbol.Name}' is already the name of a function in this file; choose a different name.",
-                function.IsBuiltIn ? null : [Related(function.NameSpan, "the function is declared here")]);
+                function.IsBuiltIn ? null : [Related(function, "the function is declared here")]);
         }
 
         _scope.TryDeclare(symbol);
@@ -244,6 +258,9 @@ internal sealed partial class FileChecker
                 break;
             case SyntaxKind.AssignmentStatement:
                 CheckAssignment(statement);
+                break;
+            case SyntaxKind.YieldStatement:
+                CheckYield(statement);
                 break;
             case SyntaxKind.ReturnStatement:
                 if (!ReportReturnInPromise(statement))
@@ -597,7 +614,7 @@ internal sealed partial class FileChecker
 
         _symbols[place] = symbol;
         AgniType targetType = Record(place, symbol is FunctionSymbol ? AgniType.Error : symbol.Type);
-        if (ReportChangeFromInline(place, symbol))
+        if (ReportSequenceLoopChange(place, symbol) || ReportChangeFromInline(place, symbol))
         {
             return;
         }
@@ -707,7 +724,7 @@ internal sealed partial class FileChecker
             DiagnosticCodes.CannotChange,
             place.Span,
             $"'{field.Name}' is a field of the record. A record's own function reads its fields but cannot change them; a function that changes them is written 'mut fn {function.Name}'.",
-            field.Declaration is null ? null : [Related(field.NameSpan, "declared here")],
+            field.Declaration is null ? null : [Related(field, "declared here")],
             fixes);
     }
 
@@ -748,6 +765,19 @@ internal sealed partial class FileChecker
         }
 
         SyntaxNode? value = TreeReader.FirstExpression(statement);
+        if (_body.IsSequence)
+        {
+            if (value is not null && !_broken.Contains(statement))
+            {
+                ReportSequence(
+                    DiagnosticCodes.SequenceReturnValue, value.Span,
+                    "A sequence function gives items with 'yield'. A bare 'return' ends the sequence.",
+                    "Write 'yield' to give an item", statement.FirstToken.Span, "yield");
+            }
+
+            return;
+        }
+
         AgniType expected = _body.ReturnType;
         if (value is null)
         {
@@ -866,6 +896,7 @@ internal sealed partial class FileChecker
         LocalSymbol? second = null;
         SyntaxNode? source = TreeReader.FirstExpression(statement);
         AgniType itemType = AgniType.Error;
+        bool overSequence = false;
         if (source is not null && IsBroken(source))
         {
             CheckExpression(source);
@@ -894,6 +925,7 @@ internal sealed partial class FileChecker
             else
             {
                 AgniType sourceType = CheckValue(source);
+                overSequence = sourceType.Kind == TypeKind.Seq;
                 if (syntax.Pair is { } pair)
                 {
                     SyntaxToken secondName = (SyntaxToken)pair.Children[3];
@@ -929,9 +961,20 @@ internal sealed partial class FileChecker
 
         bool overRange = itemType == AgniType.IntType && source is not null && TreeReader.Unwrap(source) is { Kind: SyntaxKind.BinaryExpression } bounds
             && TreeReader.OperatorToken(bounds) is { Kind: TokenKind.DotDot };
-        CheckLoopPromises(statement, overRange ? loopValue : null, overRange ? null : loopValue?.Name);
-        CheckLoopBody(TreeReader.Block(statement), loopValue, second);
-        if (source is not null && !itemType.IsError)
+        CheckLoopPromises(statement, overRange ? loopValue : null, overRange ? null : loopValue?.Name, overSequence);
+        SyntaxNode? loopBody = TreeReader.Block(statement);
+        if (overSequence && source is not null && TreeReader.Unwrap(source) is { Kind: SyntaxKind.NameExpression } name
+            && _symbols.GetValueOrDefault(name) is { } sequence)
+        {
+            _sequenceLoopSources.Push((sequence, statement, source));
+            CheckLoopBody(loopBody, loopValue, second);
+            _sequenceLoopSources.Pop();
+        }
+        else
+        {
+            CheckLoopBody(loopBody, loopValue, second);
+        }
+        if (!overSequence && source is not null && !itemType.IsError)
         {
             NoteSnapshotLoop(statement, source, TreeReader.Block(statement));
         }
@@ -948,6 +991,7 @@ internal sealed partial class FileChecker
         {
             case TypeKind.List:
             case TypeKind.Set:
+            case TypeKind.Seq:
                 return sourceType.Element!;
             case TypeKind.Map:
                 ReportNotYetSupported(source.Span, "A 'for' loop over a map (how it names each key and value is not decided yet; loop over a list of the keys instead) is");
@@ -956,7 +1000,7 @@ internal sealed partial class FileChecker
                 Report(
                     DiagnosticCodes.CannotLoopOver,
                     source.Span,
-                    $"A 'for' loop goes through a range 'a..b', a list or a set; this is {WithArticle(sourceType)}.");
+                    $"A 'for' loop goes through a range 'a..b', a list, a set or a sequence; this is {WithArticle(sourceType)}.");
                 return AgniType.Error;
         }
     }

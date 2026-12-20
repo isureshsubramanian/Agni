@@ -7,14 +7,14 @@ public static partial class CoreLowering
 {
     internal static CoreExpression Same(CoreType type, CoreExpression left, CoreExpression right, TextSpan at) =>
         type.IsData || type.IsComposite
-            ? new CoreCall(CoreDataNames.EqualsFunction(type.Name), [left, right], CoreType.Bool, at)
+            ? new CoreCall(CoreDataNames.EqualsFunction(type.Name), [left, right], CoreType.Bool, at) { TypeArguments = ParametersIn(type) }
             : new CorePrimitive(CoreOperation.Equal, [left, right], CoreType.Bool, at);
 
     internal static CoreExpression ItemText(CoreType type, CoreExpression value, TextSpan at) => type.Kind switch
     {
         CoreTypeKind.Text => new CorePrimitive(CoreOperation.QuoteText, [value], CoreType.Text, at),
         CoreTypeKind.Record or CoreTypeKind.Choice or CoreTypeKind.List or CoreTypeKind.Map or CoreTypeKind.Set =>
-            new CoreCall(CoreDataNames.TextFunction(type.Name), [value], CoreType.Text, at),
+            new CoreCall(CoreDataNames.TextFunction(type.Name), [value], CoreType.Text, at) { TypeArguments = ParametersIn(type) },
         _ => new CorePrimitive(CoreOperation.TextOf, [value], CoreType.Text, at),
     };
 
@@ -107,7 +107,7 @@ public static partial class CoreLowering
             Walk(index, count, [new CoreIf(new CorePrimitive(CoreOperation.Not, [same], CoreType.Bool, at), [new CoreJump(CoreJumpKind.Return, null, False(at), at)], [], at)], at),
             new CoreJump(CoreJumpKind.Return, null, new CoreConstant(CoreType.Bool, true, at), at),
         ];
-        return new CoreFunction(CoreDataNames.EqualsFunction(type.Name), CoreFunctionKind.Function, false, [left, right], CoreType.Bool, [left, right, index, count, items], body, at, at);
+        return new CoreFunction(CoreDataNames.EqualsFunction(type.Name), CoreFunctionKind.Function, false, [left, right], CoreType.Bool, [left, right, index, count, items], body, at, at) { TypeParameters = ParametersIn(type) };
     }
 
     private static CoreFunction TextOf(CoreType type, CoreType? option)
@@ -163,7 +163,7 @@ public static partial class CoreLowering
         body.Add(new CoreSet(count, new CorePrimitive(CoreOperation.ListLength, [source], CoreType.IntType, at), at));
         body.Add(Walk(index, count, [separator, add], at));
         body.Add(new CoreJump(CoreJumpKind.Return, null, new CorePrimitive(CoreOperation.Concat, [new CoreRead(text, at), new CoreConstant(CoreType.Text, isSet ? "])" : "]", at)], CoreType.Text, at), at));
-        return new CoreFunction(CoreDataNames.TextFunction(type.Name), CoreFunctionKind.Function, false, [value], CoreType.Text, [value, index, count, text, items], body, at, at);
+        return new CoreFunction(CoreDataNames.TextFunction(type.Name), CoreFunctionKind.Function, false, [value], CoreType.Text, [value, index, count, text, items], body, at, at) { TypeParameters = ParametersIn(type) };
     }
 
     private static CoreLoop Walk(CoreLocal index, CoreLocal count, IReadOnlyList<CoreStatement> body, TextSpan at) =>

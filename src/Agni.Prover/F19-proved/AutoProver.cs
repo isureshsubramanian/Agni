@@ -70,6 +70,7 @@ public static class AutoProver
             }
 
             refuter.Target = (start[0].Step, goal);
+            refuter.Floats = FloatOrigin.Of(chosen.Select(index => assumptions[index]).Prepend(goal));
             int? contradiction = refuter.Refute(new Branch(), start);
             if (contradiction is int found)
             {
@@ -204,7 +205,22 @@ internal sealed class Branch
         Ground = new Dictionary<string, Term>(other.Ground, StringComparer.Ordinal);
         Bounded = new HashSet<string>(other.Bounded, StringComparer.Ordinal);
         Rounds = other.Rounds;
+        TextRequests = new HashSet<string>(other.TextRequests, StringComparer.Ordinal);
+        TextShifted = new HashSet<string>(other.TextShifted, StringComparer.Ordinal);
+        TextInstances = other.TextInstances;
+        TextSame = other.TextSame;
+        TextLater = [.. other.TextLater];
     }
+
+    public List<(int Step, Formula Equal)> TextLater { get; } = [];
+
+    public int TextSame { get; set; }
+
+    public HashSet<string> TextRequests { get; } = new(StringComparer.Ordinal);
+
+    public HashSet<string> TextShifted { get; } = new(StringComparer.Ordinal);
+
+    public int TextInstances { get; set; }
 
     public List<(int Step, Formula Fact)> Universals { get; } = [];
 
@@ -278,7 +294,7 @@ internal sealed partial class Refuter
                 return arithmetic;
             }
 
-            if (BoundProducts(branch, queue) || Propagate(branch, queue) || Instantiate(branch, queue) || Congruence(branch, queue))
+            if (BoundProducts(branch, queue) || Propagate(branch, queue) || TextFacts(branch, queue) || Instantiate(branch, queue) || Congruence(branch, queue))
             {
                 continue;
             }
@@ -375,6 +391,12 @@ internal sealed partial class Refuter
                 Push(queue, "not-imp", step, Formula.And(inner.A, Formula.Not(inner.B)));
                 break;
             case FormulaKind.Equal:
+                if (TextEquality(branch, queue, inner))
+                {
+                    branch.TextLater.Add((step, inner));
+                    break;
+                }
+
                 Push(queue, "neq", step, Formula.Or(Formula.Below(inner.Left, inner.Right), Formula.Below(inner.Right, inner.Left)));
                 break;
             case FormulaKind.Forall:
@@ -422,6 +444,11 @@ internal sealed partial class Refuter
 
         if (branch.Choices.Count == 0)
         {
+            if (FloatFacts(branch, queue, definite: false))
+            {
+                return true;
+            }
+
             if ((NonLinear(branch) ?? RefuteInteger(branch) ?? Residues(branch) ?? LevelTwo(branch) ?? Branching(branch)) is int proved)
             {
                 closed = proved;

@@ -164,6 +164,22 @@ internal sealed partial class FileChecker
             return (null, null);
         }
 
+        if (baseNode.ChildToken(TokenKind.Dot) is not null)
+        {
+            AgniType imported = ResolveType(baseNode);
+            if (imported.Range is { } importedRange)
+            {
+                return (importedRange.Base, importedRange);
+            }
+
+            if (!imported.IsError)
+            {
+                ReportNotYetSupported(baseNode.Span, $"A range type over {_tree.TextOf(baseNode)} is");
+            }
+
+            return (null, null);
+        }
+
         string name = TextOf(written.Name);
         bool plainName = !written.MayBeAbsent && !written.Arguments.Any();
         if (plainName && RangeBases.Contains(name))
@@ -311,7 +327,9 @@ internal sealed partial class FileChecker
             bool undecided = false;
             foreach (RangeTypeSymbol range in target.Chain)
             {
-                bool? holds = evaluator.Holds(range.Rule, range.Value, written);
+                bool? holds = _fileScope.Modules?.FileOf(range) is { } imported
+                    ? imported.EvaluateRule(range, written)
+                    : evaluator.Holds(range.Rule, range.Value, written);
                 if (holds == false)
                 {
                     Report(
@@ -319,7 +337,7 @@ internal sealed partial class FileChecker
                         node.Span,
                         $"The value {ShownValue(written)} does not fit {range.Name} where {range.RuleText}. "
                         + $"Write a value that keeps the rule, or use '{range.Name}.{RangeTypeSymbol.ConversionName}(...)', which gives a Result.",
-                        [Related(range.NameSpan, $"the rule of {range.Name} is here")]);
+                        [Related(range, $"the rule of {range.Name} is here")]);
                     _rangeChecks.Remove(node);
                     undecided = false;
                     break;
@@ -479,7 +497,7 @@ internal sealed partial class FileChecker
             value.Span,
             $"This value comes straight from the .NET method '{foreign.Name}', so it cannot become {WithArticle(range.Type)} without a check. "
             + $"Convert it with '{range.Name}.{RangeTypeSymbol.ConversionName}(...)', which gives a Result, and handle the case where it does not keep the rule '{range.RuleText}'.",
-            [Related(range.NameSpan, $"the rule of {range.Name} is here")]);
+            [Related(range, $"the rule of {range.Name} is here")]);
 
     private bool ReportMutRangeArgument(SyntaxNode argument, AgniType type, ParameterSymbol parameter, FunctionSymbol function, SyntaxNode value)
     {
@@ -520,13 +538,18 @@ internal sealed partial class FileChecker
             return null;
         }
 
+        return CheckRangeConversion(call, arguments, nameToken, range, range.Name);
+    }
+
+    private AgniType CheckRangeConversion(SyntaxNode call, SyntaxNode[] arguments, SyntaxToken nameToken, RangeTypeSymbol range, string typeName)
+    {
         string name = TextOf(nameToken);
         if (!string.Equals(name, RangeTypeSymbol.ConversionName, StringComparison.Ordinal))
         {
             Report(
                 DiagnosticCodes.RangeTypeFunctionUnknown,
                 nameToken.Span,
-                $"The range type '{range.Name}' has one function of its own, the checked conversion '{range.Name}.{RangeTypeSymbol.ConversionName}(...)'; it has no '{name}'.",
+                $"The range type '{typeName}' has one function of its own, the checked conversion '{typeName}.{RangeTypeSymbol.ConversionName}(...)'; it has no '{name}'.",
                 fixes: [new SuggestedFix($"Use '{RangeTypeSymbol.ConversionName}'", [new TextEdit(Location(nameToken.Span), RangeTypeSymbol.ConversionName)], isMachineSafe: false)]);
             CheckArgumentsQuietly(arguments);
             return AgniType.Error;
@@ -537,7 +560,7 @@ internal sealed partial class FileChecker
             Report(
                 DiagnosticCodes.WrongArgumentCount,
                 call.ChildNode(SyntaxKind.ArgumentList)?.Span ?? call.Span,
-                $"'{range.Name}.{RangeTypeSymbol.ConversionName}' takes 1 argument, the {range.Base} to check, but this call gives {arguments.Length}.");
+                $"'{typeName}.{RangeTypeSymbol.ConversionName}' takes 1 argument, the {range.Base} to check, but this call gives {arguments.Length}.");
             CheckArgumentsQuietly(arguments);
             return AgniType.Error;
         }
@@ -548,7 +571,7 @@ internal sealed partial class FileChecker
         }
 
         AgniType given = CheckValue(value, range.Base);
-        if (!ExpectType(range.Base, given.Plain, value, $"'{range.Name}.{RangeTypeSymbol.ConversionName}' checks {WithArticle(range.Base)}"))
+        if (!ExpectType(range.Base, given.Plain, value, $"'{typeName}.{RangeTypeSymbol.ConversionName}' checks {WithArticle(range.Base)}"))
         {
             return AgniType.Error;
         }
@@ -576,7 +599,7 @@ internal sealed partial class FileChecker
             token.Span,
             $"'{name}' is a range type, not a record, so '{name}(...)' does not make one. Give the plain {range.Base} where {WithArticle(range.Type)} is wanted (its rule is checked there), "
             + $"or use '{name}.{RangeTypeSymbol.ConversionName}(...)', which gives a Result.",
-            [Related(range.NameSpan, $"{name} is declared here")]);
+            [Related(range, $"{name} is declared here")]);
         CheckArgumentsQuietly(arguments);
         return true;
     }
