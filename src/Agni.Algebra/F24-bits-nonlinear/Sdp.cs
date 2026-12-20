@@ -69,6 +69,10 @@ public sealed class SdpProblem
 public sealed record SdpLimits(int MaxIterations, int MaxSide, int MaxExactChecks, long MaxWork)
 {
     public static SdpLimits Default { get; } = new(120, 120, 240, 20_000_000_000);
+
+    public long MaxExactWork { get; init; } = 4_000_000;
+
+    public int SmallerBasisRetries { get; init; } = 3;
 }
 
 public enum SdpOutcome
@@ -93,6 +97,10 @@ public static class Sdp
     private const int BisectionSteps = 30;
     private const double Tolerance = 1e-9;
     private const double InfeasibleDualObjective = 1e8;
+    private const int RefinementRounds = 2;
+    private const int StallIterations = 15;
+    private const double StallShare = 0.5;
+    private static readonly double[] SchurShifts = [1e-14, 1e-12, 1e-10];
 
     public static SdpNumericResult Solve(SdpProblem problem, SdpLimits limits, Func<SdpIterate, bool>? observer)
     {
@@ -176,6 +184,7 @@ public static class Sdp
         private readonly double[][][] values;
         private readonly int totalSide;
         private long work;
+        private double[][]? schurMatrix;
 
         internal Solver(SdpProblem problem)
         {
@@ -254,6 +263,8 @@ public static class Sdp
             double[] y = new double[count];
             double residual = double.PositiveInfinity;
             double mu = double.PositiveInfinity;
+            double stalledAt = double.PositiveInfinity;
+            int stalledSince = 0;
             if (Largest() > limits.MaxSide)
             {
                 return Result(SdpOutcome.TooLarge, 0, x, residual, mu);
@@ -278,6 +289,19 @@ public static class Sdp
                 if (Dot(rightSide, y) > InfeasibleDualObjective)
                 {
                     return Result(SdpOutcome.Infeasible, iteration, x, residual, mu);
+                }
+
+                if (residual >= Tolerance)
+                {
+                    if (residual < StallShare * stalledAt)
+                    {
+                        stalledAt = residual;
+                        stalledSince = iteration;
+                    }
+                    else if (iteration - stalledSince >= StallIterations)
+                    {
+                        return Result(SdpOutcome.Breakdown, iteration, x, residual, mu);
+                    }
                 }
 
                 if (iteration >= limits.MaxIterations || work > limits.MaxWork)
@@ -539,7 +563,70 @@ public static class Sdp
 
             double[][] lower = NewMatrix(count);
             work += (long)count * count * count / 3;
-            return Cholesky(m, lower) ? lower : null;
+            if (Cholesky(m, lower))
+            {
+                schurMatrix = m;
+                return lower;
+            }
+
+            double largest = 0;
+            for (int k = 0; k < count; k++)
+            {
+                largest = Math.Max(largest, Math.Abs(m[k][k]));
+            }
+
+            foreach (double shift in SchurShifts)
+            {
+                double[][] shifted = NewMatrix(count);
+                for (int k = 0; k < count; k++)
+                {
+                    Array.Copy(m[k], shifted[k], count);
+                    shifted[k][k] += shift * largest;
+                }
+
+                work += (long)count * count * count / 3;
+                if (Cholesky(shifted, lower))
+                {
+                    schurMatrix = m;
+                    return lower;
+                }
+            }
+
+            return null;
+        }
+
+        private double[] Refined(double[][] lower, double[] rhs)
+        {
+            double[] solution = SolveFactored(lower, rhs);
+            if (schurMatrix is null)
+            {
+                return solution;
+            }
+
+            for (int round = 0; round < RefinementRounds; round++)
+            {
+                var rest = new double[count];
+                for (int k = 0; k < count; k++)
+                {
+                    double sum = rhs[k];
+                    double[] row = schurMatrix[k];
+                    for (int l = 0; l < count; l++)
+                    {
+                        sum -= row[l] * solution[l];
+                    }
+
+                    rest[k] = sum;
+                }
+
+                work += (long)count * count;
+                double[] correction = SolveFactored(lower, rest);
+                for (int k = 0; k < count; k++)
+                {
+                    solution[k] += correction[k];
+                }
+            }
+
+            return solution;
         }
 
         private (double[][][] Dx, double[] Dy, double[][][] Dz) Direction(double[][][] x, double[][][] inverse, double[][] schur, double[] primal, double[][][] dualResidual, double[][][] target)
@@ -556,7 +643,7 @@ public static class Sdp
                 rhs[k] = primal[k] - Apply(k, target) + Apply(k, product);
             }
 
-            double[] dy = SolveFactored(schur, rhs);
+            double[] dy = Refined(schur, rhs);
             double[][][] adjoint = Adjoint(dy);
             var dz = new double[blocks][][];
             var dx = new double[blocks][][];

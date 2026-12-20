@@ -26,9 +26,9 @@ internal static class Review24FoundTests
     private static async Task Review24_a_goal_above_the_solver_degree_limit_says_too_large_not_no_proof(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Formula goal = PositivstellensatzTests.Read("(<= 0 (+ (- (* x (* x (* x (* x (* x (* x (* x x))))))) (* 4 (* x (* x (* x x))))) 4))");
+        Formula goal = PositivstellensatzTests.Read("(<= 0 (+ (- (* x (* x (* x (* x (* x (* x (* x (* x (* x x))))))))) (* 4 (* x (* x (* x (* x x)))))) 4))");
         AlgebraAttempt attempt = AlgebraProver.Prove(goal, [], AlgebraLimits.Default, cancellationToken);
-        Check.True(!attempt.Found, "degree 8 is above the default limit of 6");
-        Check.Equal(SolverReason.TooLarge, SolverReason.Fixed(attempt.Reason), "a degree-8 goal is never searched, so the reason is the size limit: " + attempt.Reason);
+        Check.True(!attempt.Found, "degree 10 is above the default limit of 8 (D-425)");
+        Check.Equal(SolverReason.TooLarge, SolverReason.Fixed(attempt.Reason), "a degree-10 goal is never searched, so the reason is the size limit: " + attempt.Reason);
     }
 }

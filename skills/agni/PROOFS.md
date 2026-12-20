@@ -299,7 +299,7 @@ When the solver cannot prove a promise, the line is `not sure` with one of these
 | `solver-file-budget` | the algebra solver's budget for this file was used up before this was tried | move some non-linear promises to another file |
 
 The solver's limits are counted in steps, never seconds, so every machine gives the same answer:
-at most 8 unknowns, products up to degree 8, 2,000,000 solver work units per goal, and 50,000,000 work units per file.
+at most 8 unknowns, products up to degree 8, 2,000,000 solver work units per goal, and 50,000,000 work units per file. Equations are used first: a fact whose degree is above 8 as written is still tried when the equations bring it to degree 8 or less (for example a chain b = a * a, c = b * b, d = c * c). When the solver's exact last step runs out of its share of work, the reason reads "ran out of steps (exact rounding work)" with the code `solver-out-of-steps`.
 
 ## Range types: `type ... where`
 

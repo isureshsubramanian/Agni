@@ -18,8 +18,8 @@ internal static class ReasonTests
             ("square_not_always_divisible promise", "not sure", "false-at-small-values", "it is false for a = 1, b = 2", "D-439"),
             ("requires_overflow promise", "not sure", "solver-no-proof", "no sum-of-squares proof found", "a stopped requires cannot establish a witness"),
             ("c1_pugh promise", "Proved", "", "proved", "F26-4, proved by branching and cutting planes"),
-            ("g1_seven_unknowns promise", "Proved", "", "proved", "D-425"),
-            ("g5_schur promise", "not sure", "solver-out-of-steps", "the algebra solver ran out of steps", "D-419"),
+            ("g9_nine_unknowns promise", "not sure", "solver-too-many-unknowns", "too many unknowns for the algebra solver: 9 (most 8)", "D-425"),
+            ("g5_schur promise", "not sure", "solver-out-of-steps", "the algebra solver ran out of steps", "D-443"),
         ];
         Check.SameItems(rows.Select(static r => r.Row).Order(StringComparer.Ordinal), found.Select(static r => r.Function).Order(StringComparer.Ordinal), "every promise has one row");
         foreach ((string row, string verdict, string code, string says, string piece) in rows)

@@ -1,28 +1,33 @@
 using Agni.Obligations;
 using Agni.TestRunner;
+using Agni.Tests.Foundation;
 using static Agni.Tests.Solvers.SolversKit;
 
 namespace Agni.Tests.Solvers;
 
 internal static class SolverScaleTests
 {
-    private const string Larger = "degree above the D-425 limit";
+    private const string Larger = "F26-6 (larger problems, D-425)";
 
     [Test]
-    private static async Task Solver_supports_larger_problems_within_the_degree_and_work_limits(CancellationToken cancellationToken)
+    private static async Task Larger_problems_are_proved_within_eight_unknowns_and_degree_eight(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifySampleAsync("scale", cancellationToken).ConfigureAwait(false);
         Row[] rows =
         [
             new("g2_three_quartic", Today.Proved, Works),
             new("e1_chain_five", Today.Proved, Works),
-            new("g1_seven_unknowns", Today.Proved, Works),
-            new("g3_degree_eight", Today.Proved, Works),
-            new("g4_chain_long", Today.NotSure, Larger, "solver-too-large"),
-            new("g5_schur", Today.NotSure, "deterministic work limit", "solver-out-of-steps"),
-            new("e2_chain_eight", Today.Proved, Works),
+            new("g1_seven_unknowns", Today.Proved, Larger),
+            new("g3_degree_eight", Today.Proved, Larger),
+            new("g4_chain_long", Today.Proved, Larger),
+            new("e2_chain_eight", Today.Proved, Larger),
+            new("c6_cubes_zero", Today.Proved, Larger + ", a smaller basis after rounding fails (D-439)"),
+            new("g5_schur", Today.NotSure, "Schur needs a proof the solver does not find within degree 8", "solver-out-of-steps"),
         ];
         CheckRows(report, rows);
+        string stored = await File.ReadAllTextAsync(Path.Combine(Repo.Root, "tests", "F26-solvers", "Samples", "f26-scale-c6.certificate"), cancellationToken).ConfigureAwait(false);
+        ObligationResult c6 = report.Results.Single(static r => r.Proved && r.Obligation.Function == "c6_cubes_zero" && r.Obligation.Kind == ObligationKind.Ensures);
+        Check.Equal(stored.ReplaceLineEndings("\n"), c6.Certificate!, "the c6 certificate is the same text on every machine");
     }
 
     [Test]

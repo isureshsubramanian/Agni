@@ -8,7 +8,10 @@ public sealed record ExactSdpSolution(
     BigInteger Denominator,
     int Iteration);
 
-public sealed record RoundingSearch(SdpOutcome Outcome, string Reason, ExactSdpSolution? Solution, int Iterations, int ExactChecks, long Work);
+public sealed record RoundingSearch(SdpOutcome Outcome, string Reason, ExactSdpSolution? Solution, int Iterations, int ExactChecks, long Work)
+{
+    public long ExactWork { get; init; }
+}
 
 public static class Rounding
 {
@@ -62,16 +65,19 @@ public static class Rounding
     {
         ArgumentNullException.ThrowIfNull(problem);
         ArgumentNullException.ThrowIfNull(blocks);
-        return new Projector(problem).Apply(blocks);
+        return new Projector(problem, ExactMeter.Unlimited()).Apply(blocks);
     }
 
     public static ExactSdpSolution? TryExact(SdpProblem problem, IReadOnlyList<double[][]> x, BigInteger denominator, int iteration)
     {
         ArgumentNullException.ThrowIfNull(problem);
-        return TryExact(new Projector(problem), problem, x, denominator, iteration);
+        ExactMeter meter = ExactMeter.Unlimited();
+        return TryExact(new Projector(problem, meter), problem, x, denominator, iteration, meter);
     }
 
     private const string Contradiction = "the conditions on the squares contradict each other";
+
+    private const string RoundingWorkSpent = "the algebra solver ran out of steps (exact rounding work)";
 
     public static RoundingSearch Search(SdpProblem problem, SdpLimits limits)
     {
@@ -82,6 +88,51 @@ public static class Rounding
             return new RoundingSearch(SdpOutcome.NotRepresentable, Contradiction, null, 0, 0, 0);
         }
 
+        var meter = new ExactMeter(limits.MaxExactWork);
+        SmallerBasis current = SmallerBasis.Whole(problem);
+        Attempt first = Try(problem, limits, meter);
+        int iterations = first.Iterations;
+        int checks = first.Checks;
+        long work = first.Work;
+        if (first.Found is not null)
+        {
+            return new RoundingSearch(SdpOutcome.Found, "found", first.Found, iterations, checks, work) { ExactWork = meter.Used };
+        }
+
+        Attempt latest = first;
+        for (int retry = 0; retry < limits.SmallerBasisRetries && latest.Closest is not null && !meter.Spent && !latest.Contradicts && work < limits.MaxWork; retry++)
+        {
+            SmallerBasis? smaller = current.Shrink(latest.Closest, meter.Charge);
+            if (smaller is null || meter.Spent)
+            {
+                break;
+            }
+
+            latest = Try(smaller.Problem, limits with { MaxWork = limits.MaxWork - work }, meter);
+            iterations += latest.Iterations;
+            checks += latest.Checks;
+            work += latest.Work;
+            if (latest.Found is not null)
+            {
+                ExactSdpSolution whole = smaller.Expand(problem.BlockSizes, latest.Found);
+                return new RoundingSearch(SdpOutcome.Found, "found", whole, iterations, checks, work) { ExactWork = meter.Used };
+            }
+
+            current = smaller;
+        }
+
+        if (meter.Spent)
+        {
+            return new RoundingSearch(SdpOutcome.OutOfSteps, RoundingWorkSpent, null, iterations, checks, work) { ExactWork = meter.Used };
+        }
+
+        return new RoundingSearch(first.Outcome, first.Reason, null, iterations, checks, work) { ExactWork = meter.Used };
+    }
+
+    private sealed record Attempt(SdpOutcome Outcome, string Reason, ExactSdpSolution? Found, IReadOnlyList<double[][]>? Closest, bool Contradicts, int Iterations, int Checks, long Work);
+
+    private static Attempt Try(SdpProblem problem, SdpLimits limits, ExactMeter meter)
+    {
         Projector? projector = null;
         int checks = 0;
         ExactSdpSolution? found = null;
@@ -89,25 +140,27 @@ public static class Rounding
         SdpNumericResult numeric = Sdp.Solve(problem, limits, Observe);
         if (found is not null)
         {
-            return new RoundingSearch(SdpOutcome.Found, "found", found, numeric.Iterations, checks, numeric.Work);
+            return new Attempt(SdpOutcome.Found, "found", found, null, false, numeric.Iterations, checks, numeric.Work);
         }
 
         if (projector is { Consistent: false })
         {
-            return new RoundingSearch(SdpOutcome.NotRepresentable, Contradiction, null, numeric.Iterations, checks, numeric.Work);
+            return new Attempt(SdpOutcome.NotRepresentable, Contradiction, null, null, true, numeric.Iterations, checks, numeric.Work);
         }
 
+        IReadOnlyList<double[][]>? closest = numeric.Outcome == SdpOutcome.Converged ? numeric.X : null;
         string reason = numeric.Outcome switch
         {
             SdpOutcome.TooLarge => $"too many square terms for the algebra solver: {problem.LargestSide} (most {limits.MaxSide})",
             SdpOutcome.Infeasible => "the numeric search points to no sum of squares of this shape",
             SdpOutcome.Breakdown => "the numeric search lost precision",
             SdpOutcome.OutOfSteps => "the algebra solver ran out of steps",
+            _ when meter.Spent => RoundingWorkSpent,
             _ when exhausted => "the algebra solver ran out of steps (rounding attempts)",
             _ => "no exact sum of squares was found near the numeric answer",
         };
         SdpOutcome outcome = numeric.Outcome == SdpOutcome.Converged ? SdpOutcome.NoExactSolution : numeric.Outcome;
-        return new RoundingSearch(outcome, reason, null, numeric.Iterations, checks, numeric.Work);
+        return new Attempt(outcome, reason, null, closest, false, numeric.Iterations, checks, numeric.Work);
 
         bool Observe(SdpIterate iterate)
         {
@@ -116,8 +169,13 @@ public static class Rounding
                 return false;
             }
 
-            projector ??= new Projector(problem);
-            if (!projector.Consistent)
+            if (meter.Spent)
+            {
+                return true;
+            }
+
+            projector ??= new Projector(problem, meter);
+            if (!projector.Consistent || meter.Spent)
             {
                 return true;
             }
@@ -131,10 +189,15 @@ public static class Rounding
                 }
 
                 checks++;
-                ExactSdpSolution? solution = TryExact(projector, problem, iterate.X, denominator, iterate.Iteration);
+                ExactSdpSolution? solution = TryExact(projector, problem, iterate.X, denominator, iterate.Iteration, meter);
                 if (solution is not null)
                 {
                     found = solution;
+                    return true;
+                }
+
+                if (meter.Spent)
+                {
                     return true;
                 }
             }
@@ -143,7 +206,18 @@ public static class Rounding
         }
     }
 
-    private static ExactSdpSolution? TryExact(Projector projector, SdpProblem problem, IReadOnlyList<double[][]> x, BigInteger denominator, int iteration)
+    private sealed class ExactMeter(long limit)
+    {
+        public long Used { get; private set; }
+
+        public bool Spent => Used > limit;
+
+        public static ExactMeter Unlimited() => new(long.MaxValue);
+
+        public void Charge(long units) => Used += Math.Max(0, units);
+    }
+
+    private static ExactSdpSolution? TryExact(Projector projector, SdpProblem problem, IReadOnlyList<double[][]> x, BigInteger denominator, int iteration, ExactMeter meter)
     {
         ArgumentNullException.ThrowIfNull(x);
         if (x.Count != problem.BlockSizes.Count)
@@ -177,11 +251,12 @@ public static class Rounding
                 }
             }
 
+            meter.Charge((long)n * n);
             rounded.Add(block);
         }
 
         IReadOnlyList<IReadOnlyList<IReadOnlyList<Rational>>>? projected = projector.Apply(rounded);
-        if (projected is null)
+        if (projected is null || meter.Spent)
         {
             return null;
         }
@@ -189,6 +264,7 @@ public static class Rounding
         var factors = new List<LdlResult>(projected.Count);
         foreach (IReadOnlyList<IReadOnlyList<Rational>> block in projected)
         {
+            meter.Charge((long)block.Count * block.Count * block.Count / 3);
             LdlResult factor = Ldl.Decompose(block);
             if (factor.Kind == Definiteness.Indefinite)
             {
@@ -208,10 +284,12 @@ public static class Rounding
         private readonly Rational[][]? transform;
         private readonly int[]? pivotColumn;
         private readonly int rank;
+        private readonly ExactMeter meter;
 
-        internal Projector(SdpProblem problem)
+        internal Projector(SdpProblem problem, ExactMeter meter)
         {
             this.problem = problem;
+            this.meter = meter;
             int m = problem.Constraints.Count;
             var owner = new Dictionary<(int, int, int), List<(int Constraint, Rational Value)>>();
             for (int k = 0; k < m; k++)
@@ -242,7 +320,9 @@ public static class Rounding
                 foreach (SdpEntry entry in problem.Constraints[k].Entries)
                 {
                     Rational weight = entry.Row == entry.Column ? Rational.One : Rational.FromInteger(2);
-                    foreach ((int l, Rational value) in owner[(entry.Block, entry.Row, entry.Column)])
+                    List<(int, Rational)> sharing = owner[(entry.Block, entry.Row, entry.Column)];
+                    meter.Charge(sharing.Count);
+                    foreach ((int l, Rational value) in sharing)
                     {
                         gram[k][l] += weight * entry.Value * value;
                         if (l != k)
@@ -281,6 +361,12 @@ public static class Rounding
             int row = 0;
             for (int column = 0; column < m && row < m; column++)
             {
+                if (meter.Spent)
+                {
+                    Unfinished = true;
+                    break;
+                }
+
                 int pivot = -1;
                 for (int r = row; r < m; r++)
                 {
@@ -309,6 +395,7 @@ public static class Rounding
                     }
 
                     Rational factor = gram[r][column];
+                    meter.Charge(2L * m);
                     SubtractRow(gram[r], gram[row], factor);
                     SubtractRow(transform[r], transform[row], factor);
                 }
@@ -322,14 +409,17 @@ public static class Rounding
 
         internal bool Consistent { get; }
 
+        private bool Unfinished { get; }
+
         internal IReadOnlyList<IReadOnlyList<IReadOnlyList<Rational>>>? Apply(IReadOnlyList<IReadOnlyList<IReadOnlyList<Rational>>> blocks)
         {
-            if (!Consistent || blocks.Count != problem.BlockSizes.Count)
+            if (!Consistent || Unfinished || blocks.Count != problem.BlockSizes.Count)
             {
                 return null;
             }
 
             int m = problem.Constraints.Count;
+            meter.Charge(((long)m * m) + (2L * problem.Constraints.Sum(static c => (long)c.Entries.Count)));
             var residual = new Rational[m];
             for (int k = 0; k < m; k++)
             {

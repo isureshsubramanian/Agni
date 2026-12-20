@@ -211,6 +211,8 @@ internal static class PositivstellensatzTests
             ("SDP side", limits.Sdp.MaxSide, 120),
             ("SDP rounding checks", limits.Sdp.MaxExactChecks, 240),
             ("SDP work", limits.Sdp.MaxWork, 8_000_000),
+            ("SDP exact rounding work", limits.Sdp.MaxExactWork, 4_000_000),
+            ("SDP retries with a smaller basis", limits.Sdp.SmallerBasisRetries, 3),
             ("LP pivots", limits.Simplex.MaxSteps, 20_000),
             ("LP columns", limits.Simplex.MaxColumns, 2_000),
             ("products", limits.MaxProducts, 2_000),
@@ -230,6 +232,7 @@ internal static class PositivstellensatzTests
         [
             ("the algebra solver ran out of steps (rounding attempts)", "solver-out-of-steps"),
             (GroebnerStop.Steps.Reason(), "solver-out-of-steps"),
+            ("the algebra solver ran out of steps (exact rounding work)", "solver-out-of-steps"),
             ("too many unknowns for the algebra solver: 9 (most 8)", "solver-too-many-unknowns"),
             ("too many square terms for the algebra solver: 130 (most 120)", "solver-too-large"),
             ("too many products of facts for the algebra solver: 2100 (most 2000)", "solver-too-large"),

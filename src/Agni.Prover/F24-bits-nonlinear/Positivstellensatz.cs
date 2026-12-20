@@ -149,6 +149,8 @@ public static class Positivstellensatz
 
         private bool wholeRing;
 
+        private int[]? reducedDegrees;
+
         private long reductions;
 
         public string Reason { get; private set; } = NoCertificate;
@@ -184,7 +186,7 @@ public static class Positivstellensatz
                 return linear;
             }
 
-            int highest = Math.Max(1, problem.Inequalities.Select(static g => g.TotalDegree).DefaultIfEmpty(1).Max());
+            int highest = Math.Max(1, Enumerable.Range(0, problem.Inequalities.Count).Select(DegreeOf).DefaultIfEmpty(1).Max());
             int lowest = 2 * ((highest + 1) / 2);
             if (lowest > limits.MaxDegree)
             {
@@ -231,6 +233,20 @@ public static class Positivstellensatz
             }
 
             return true;
+        }
+
+        private int DegreeOf(int inequality)
+        {
+            if (reducedDegrees is null)
+            {
+                reducedDegrees = new int[problem.Inequalities.Count];
+                for (int i = 0; i < reducedDegrees.Length; i++)
+                {
+                    reducedDegrees[i] = Math.Max(0, Math.Min(problem.Inequalities[i].TotalDegree, Normal(problem.Inequalities[i]).TotalDegree));
+                }
+            }
+
+            return reducedDegrees[inequality];
         }
 
         private Poly Normal(Poly value)
@@ -335,7 +351,7 @@ public static class Positivstellensatz
             int count = problem.Inequalities.Count;
             for (int i = 0; i < count; i++)
             {
-                if (problem.Inequalities[i].TotalDegree <= limits.MaxDegree)
+                if (DegreeOf(i) <= limits.MaxDegree)
                 {
                     products.Add([i]);
                 }
@@ -345,7 +361,7 @@ public static class Positivstellensatz
             {
                 for (int j = i + 1; j < count; j++)
                 {
-                    if (problem.Inequalities[i].TotalDegree + problem.Inequalities[j].TotalDegree <= limits.MaxDegree)
+                    if (DegreeOf(i) + DegreeOf(j) <= limits.MaxDegree)
                     {
                         products.Add([i, j]);
                     }
@@ -416,7 +432,7 @@ public static class Positivstellensatz
             foreach (IReadOnlyList<int> product in products.Prepend([]))
             {
                 Poly factor = ProductOf(problem, product);
-                int room = (2 * half) - factor.TotalDegree;
+                int room = (2 * half) - product.Sum(DegreeOf);
                 if (room >= 0)
                 {
                     blocks.Add(new Block(product, factor, Monomials(problem.Unknowns, room / 2)));
@@ -500,9 +516,9 @@ public static class Positivstellensatz
             }
 
             long sdpWork = Math.Min(limits.Sdp.MaxWork / NumericWorkPerUnit, Remaining) * NumericWorkPerUnit;
-            var sdp = limits.Sdp with { MaxWork = sdpWork };
+            var sdp = limits.Sdp with { MaxWork = sdpWork, MaxExactWork = Math.Min(limits.Sdp.MaxExactWork, Remaining) };
             RoundingSearch search = Rounding.Search(new SdpProblem(sizes, constraints), sdp);
-            Spend(search.Iterations + (search.Work / NumericWorkPerUnit));
+            Spend(search.Iterations + (search.Work / NumericWorkPerUnit) + search.ExactWork);
             if (search.Solution is null)
             {
                 Reason = search.Reason;
