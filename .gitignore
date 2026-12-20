@@ -1,9 +1,3 @@
-# Owner decision D-78: no design documents go to GitHub. They stay on this machine.
-reports/
-backup/
-owner/
-CLAUDE.md
-.claude/
 .DS_Store
 
 # Build output

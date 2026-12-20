@@ -1,5 +1,4 @@
 <Project>
-  <!-- Engineering rules for every project in the Agni compiler (design document, sections 3 and 5). -->
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <LangVersion>latest</LangVersion>
