@@ -136,19 +136,7 @@ internal sealed partial class Walker
             case CoreOperation.ListLength when values[0] is ListSym list:
                 return new IntSym(list.Length);
             case CoreOperation.ListGet when values is [ListSym list, IntSym index]:
-                ListGuard(primitive, Inside(list, index.Term), [index.Term], path, promise);
-                if (list.HasTexts)
-                {
-                    return TextItem(At(list.List, Term.Add(list.Start, index.Term)), path);
-                }
-
-                if (!list.HasNumbers)
-                {
-                    path.Note(ItemsLimit(list.Element));
-                    return FreshReal(list.Element, null, "item", path);
-                }
-
-                return new IntSym(At(list.List, Term.Add(list.Start, index.Term)));
+                return ReadListItem(list, index.Term, path, promise, primitive);
             case CoreOperation.ListSlice when values is [ListSym list, IntSym from, IntSym to]:
                 ListGuard(
                     primitive,
@@ -193,6 +181,44 @@ internal sealed partial class Walker
             default:
                 return null;
         }
+    }
+
+    private Sym ReadListItem(ListSym list, Term index, PathState path, bool promise, CorePrimitive? primitive = null)
+    {
+        Formula inside = Inside(list, index);
+        if (primitive is null)
+        {
+            Guard(inside, path, promise);
+        }
+        else
+        {
+            ListGuard(primitive, inside, [index], path, promise);
+        }
+
+        Term position = Term.Add(list.Start, index);
+        if (ParallelItemAt(list, position, inside, path, promise) is { } result)
+        {
+            return result;
+        }
+
+        Term item = At(list.List, position);
+        if (list.HasTexts)
+        {
+            return TextItem(item, path);
+        }
+
+        if (list.Element.Kind == CoreTypeKind.FloatType)
+        {
+            return FloatItem(item, path);
+        }
+
+        if (list.HasNumbers)
+        {
+            return new IntSym(item);
+        }
+
+        path.Note(ItemsLimit(list.Element));
+        return FreshReal(list.Element, null, "item", path);
     }
 
     private ListSym Copied(ListSym list, Term? changed, Term length, PathState path)

@@ -115,6 +115,47 @@ internal static class ParallelProvedTests
             GeneratedKit.Survives(report, "twice");
             GeneratedKit.Survives(report, "both");
         }, cancellationToken).ConfigureAwait(false);
+
+        await TestRows.RunAsync("a generated failing test compiles in a file with a parallel block", async token =>
+        {
+            using CliKit kit = CliKit.Open("f31-generated-broken");
+            await kit.WriteAsync("broken.agni", Honest, token).ConfigureAwait(false);
+            ProcessResult generated = await kit.AgniAsync(token, "test", "broken.agni", "--generated").ConfigureAwait(false);
+            Check.Equal(1, generated.ExitCode, generated.Output + generated.Error);
+            Check.Contains("saved as the test \"guard generated failing input\"", generated.Output);
+            ProcessResult replay = await kit.AgniAsync(token, "test", "broken.agni", "guard generated failing input").ConfigureAwait(false);
+            Check.Equal(1, replay.ExitCode, replay.Output + replay.Error);
+            Check.Contains("FAIL  guard generated failing input", replay.Output);
+            Check.Contains("assert failed in n > 5", replay.Output);
+        }, cancellationToken).ConfigureAwait(false);
+
+        await TestRows.RunAsync("a saved test awaits the broken function that runs a parallel block", async token =>
+        {
+            using CliKit kit = CliKit.Open("f31-generated-async");
+            const string source = """
+                async fn note(n: Int) {
+                    print("{n}")
+                }
+
+                async fn broken(n: Int) -> Int
+                    ensures result != n
+                {
+                    let (kept, _) = await parallel { n, note(n) }
+                    return kept
+                }
+
+                """;
+            string path = await kit.WriteAsync("broken.agni", source, token).ConfigureAwait(false);
+            ProcessResult generated = await kit.AgniAsync(token, "test", "broken.agni", "--generated").ConfigureAwait(false);
+            Check.Equal(1, generated.ExitCode, generated.Output + generated.Error);
+            Check.Contains("saved as the test \"broken generated failing input\"", generated.Output + generated.Error);
+            string saved = await File.ReadAllTextAsync(path, token).ConfigureAwait(false);
+            Check.Contains("let _ = await broken(", saved);
+            ProcessResult replay = await kit.AgniAsync(token, "test", "broken.agni").ConfigureAwait(false);
+            Check.Equal(1, replay.ExitCode, replay.Output + replay.Error);
+            Check.Contains("FAIL  broken generated failing input", replay.Output);
+            Check.Contains("broken broke its promise ensures result != n", replay.Output);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     [Test]
@@ -152,7 +193,12 @@ internal static class ParallelProvedTests
             Check.Equal("Broken", requires.GetProperty("verdict").GetString(), "half(x) for any item x, replayed by running halves");
             Check.Contains("the call on line 11, column 44 in halves fails when run with xs = [0]", requires.GetProperty("reason").GetString() ?? string.Empty);
             JsonElement length = promises.Single(static p => p.GetProperty("function").GetString() == "halves");
-            Check.Equal("not sure", length.GetProperty("verdict").GetString(), "the result list of parallel for");
+            Check.Equal("Proved", length.GetProperty("verdict").GetString(), "the result list of parallel for");
+            JsonElement[] increments = [.. document.RootElement.GetProperty("arithmetic").EnumerateArray()
+                .Where(static a => a.GetProperty("function").GetString() == "halves")];
+            Check.Equal(2, increments.Length, "one check per counter increment");
+            Check.True(increments[0].GetProperty("column").GetInt32() != increments[1].GetProperty("column").GetInt32(),
+                "the counter increments have distinct source locations");
         }, cancellationToken).ConfigureAwait(false);
     }
 }

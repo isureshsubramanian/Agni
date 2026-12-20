@@ -234,6 +234,7 @@ internal sealed partial class Walker
                         new Continuation(new BodyEndFrame(test.Loop, test.Measure), new Continuation(new LoopExitFrame(test.Loop), next.Tail)));
                     Run(inside, body);
                     path.Assume(Formula.Negate(condition));
+                    FinishParallelLoop(test.Loop, path);
                     next = next.Tail;
                     break;
                 }

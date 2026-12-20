@@ -91,7 +91,7 @@ internal sealed partial class FunctionLowerer
         TextSpan at = node.Span;
         CoreType givenType = TypeOf(node);
         CoreType result = givenType.Kind == CoreTypeKind.List ? givenType.Arguments[0] : CoreType.Nothing;
-        CoreExpression items = LoopItems(syntax.Source, into);
+        CoreRead items = LoopItems(syntax.Source, into);
         CoreType item = items.Type.Arguments[0];
         CoreType started = CoreType.StartedOf(result);
         CoreType handleList = CoreType.ListOf(started);
@@ -113,7 +113,10 @@ internal sealed partial class FunctionLowerer
         CoreLocal handle = Handle(started, syntax.Body.Span);
         startBody.Add(Set(handle, new CorePrimitive(CoreOperation.TaskStart, [task], started, syntax.Body.Span), syntax.Body.Span));
         startBody.Add(Set(handles, new CorePrimitive(CoreOperation.ListPush, [new CoreRead(handles, at), new CoreRead(handle, at)], handleList, at), at));
-        into.Add(CountedLoop(index, count, startBody, at));
+        into.Add(CountedLoop(index, count, startBody, syntax.Name.Span) with
+        {
+            Parallel = new CoreParallelLoop(items.Local, handles, null, null),
+        });
 
         CoreLocal waitIndex = Temporary(CoreType.IntType, at);
         into.Add(Set(waitIndex, new CoreConstant(CoreType.IntType, 0L, at), at));
@@ -125,7 +128,7 @@ internal sealed partial class FunctionLowerer
         if (result == CoreType.Nothing)
         {
             waitBody.Add(new CoreDo(awaited, expression.Span));
-            into.Add(CountedLoop(waitIndex, waitCount, waitBody, at));
+            into.Add(CountedLoop(waitIndex, waitCount, waitBody, syntax.Body.LastToken.Span));
             return CallAlreadyDone;
         }
 
@@ -134,7 +137,10 @@ internal sealed partial class FunctionLowerer
         CoreLocal one = Temporary(result, at);
         waitBody.Add(Set(one, awaited, expression.Span));
         waitBody.Add(Set(results, new CorePrimitive(CoreOperation.ListPush, [new CoreRead(results, at), new CoreRead(one, at)], givenType, at), at));
-        into.Add(CountedLoop(waitIndex, waitCount, waitBody, at));
+        into.Add(CountedLoop(waitIndex, waitCount, waitBody, syntax.Body.LastToken.Span) with
+        {
+            Parallel = new CoreParallelLoop(items.Local, results, value, task),
+        });
         return new CoreRead(results, at);
     }
 

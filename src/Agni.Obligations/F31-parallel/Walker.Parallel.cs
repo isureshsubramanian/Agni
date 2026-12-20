@@ -122,6 +122,73 @@ internal sealed partial class Walker
 
     private ParallelTasks Tasks => parallelTasks ??= ParallelTasks.Of(program);
 
+    private readonly Dictionary<Term, ParallelList> parallelLists = [];
+
+    private void FinishParallelLoop(CoreLoop loop, PathState path)
+    {
+        if (loop.Parallel is not { } parallel
+            || Read(parallel.Source, null, path) is not ListSym source
+            || Read(parallel.Output, null, path) is not ListSym output)
+        {
+            return;
+        }
+
+        path.Assume(Formula.Equal(output.Length, source.Length));
+        if (parallel is { Task: { } task, Item: { } item }
+            && (Tasks.IsInlined(task.Function) || Tasks.IsValueOnly(task.Function))
+            && program.FindFunction(task.Function) is { } lifted)
+        {
+            parallelLists.Add(output.List, new ParallelList(source, item, task, lifted, path.Locals));
+        }
+    }
+
+    private Sym? ParallelItemAt(ListSym list, Term index, Formula inside, PathState path, bool promise)
+    {
+        if (!parallelLists.TryGetValue(list.List, out ParallelList? mapped))
+        {
+            return null;
+        }
+
+        PathState probe = path.Copy();
+        probe.Assume(inside);
+        int known = probe.Facts.Count;
+        int found = Found.Count;
+        PromiseSite? outerChecking = checking;
+        List<Formula>? outerGuards = guards;
+        checking = null;
+        guards = null;
+        try
+        {
+            Sym item = ReadListItem(mapped.Source, index, probe, promise: false);
+            probe.Locals = mapped.Locals.SetItem(mapped.Item.Index, item);
+            List<Sym>? captured = TaskArguments(mapped.Task, null, probe, promise: false);
+            if (captured is null)
+            {
+                return null;
+            }
+
+            probe.Locals = ImmutableDictionary<int, Sym>.Empty;
+            Sym? result = RunItem(mapped.Function, captured, probe, completed: true);
+            if (result is not null)
+            {
+                foreach (Formula fact in probe.Facts.Skip(known))
+                {
+                    path.Assume(promise ? Formula.IfThen(inside, fact) : fact);
+                }
+            }
+
+            return result;
+        }
+        finally
+        {
+            checking = outerChecking;
+            guards = outerGuards;
+            Found.RemoveRange(found, Found.Count - found);
+        }
+    }
+
+    private sealed record ParallelList(ListSym Source, CoreLocal Item, CoreFunctionValue Task, CoreFunction Function, ImmutableDictionary<int, Sym> Locals);
+
     private OpaqueSym StartTask(CorePrimitive start, Dictionary<int, Sym>? scope, PathState path, bool promise)
     {
         var handle = new OpaqueSym(++opaque, start.Type);
@@ -136,15 +203,7 @@ internal sealed partial class Walker
             return handle;
         }
 
-        var captured = new List<Sym>();
-        if (task.Captures is CorePrimitive { Operation: CoreOperation.CaptureMake } made)
-        {
-            foreach (CoreExpression part in made.Arguments)
-            {
-                captured.Add(Eval(part, scope, path, promise));
-            }
-        }
-        else if (task.Captures is not null)
+        if (TaskArguments(task, scope, path, promise) is not { } captured)
         {
             return handle;
         }
@@ -182,7 +241,15 @@ internal sealed partial class Walker
         return handle;
     }
 
-    private Sym? RunItem(CoreFunction lifted, List<Sym> captured, PathState path)
+    private List<Sym>? TaskArguments(CoreFunctionValue task, Dictionary<int, Sym>? scope, PathState path, bool promise) =>
+        task.Captures switch
+        {
+            CorePrimitive { Operation: CoreOperation.CaptureMake } made => [.. made.Arguments.Select(part => Eval(part, scope, path, promise))],
+            null => [],
+            _ => null,
+        };
+
+    private Sym? RunItem(CoreFunction lifted, List<Sym> captured, PathState path, bool completed = false)
     {
         var unused = new Continuation(new EndFrame(), null);
         foreach (CoreStatement statement in lifted.Body)
@@ -197,6 +264,9 @@ internal sealed partial class Walker
                     return null;
                 case CoreJump { Kind: CoreJumpKind.Return } jump:
                     return jump.Value is null ? NothingSym.Value : Eval(jump.Value, null, path, promise: false);
+                case CoreCheck check when completed:
+                    path.Assume(Truth(check.Condition, null, path, promise: false));
+                    break;
                 default:
                     Execute(statement, path, unused);
                     break;

@@ -59,8 +59,12 @@ public sealed record CoreLoop(
 
     public CoreLoopCounter? Counter { get; init; }
 
+    public CoreParallelLoop? Parallel { get; init; }
+
     public CoreQuantifierLoop? Quantifier { get; init; }
 }
+
+public sealed record CoreParallelLoop(CoreLocal Source, CoreLocal Output, CoreLocal? Item, CoreFunctionValue? Task);
 
 public sealed record CoreLoopPromise(bool IsInvariant, string Helper, IReadOnlyList<CoreExpression> Arguments, string Text, TextSpan Span);
 

@@ -31,6 +31,10 @@ internal sealed partial class Walker
             Term now = AsTerm(Read(counted.Counter, null, path), path);
             path.Assume(Formula.AtMost(start, now));
             path.Assume(Formula.Either(Formula.Equal(now, start), Formula.AtMost(now, end)));
+            if (loop.Parallel is { } parallel && Read(parallel.Output, null, path) is ListSym prefix)
+            {
+                path.Assume(Formula.Equal(prefix.Length, now));
+            }
         }
 
         foreach (CoreLoopPromise invariant in invariants)

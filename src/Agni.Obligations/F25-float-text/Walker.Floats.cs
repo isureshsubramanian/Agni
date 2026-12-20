@@ -270,13 +270,10 @@ internal sealed partial class Walker
     private string? FloatLimit(Term part) =>
         part.Kind == TermKind.Apply && (FloatTerms.IsHead(part.Head) || part.Head == XorHead) && floatLimits.TryGetValue(part.Text, out string? limit) ? limit : null;
 
-    private Sym? FloatList(CorePrimitive primitive, List<Sym> values, PathState path, bool promise)
+    private ListSym? FloatList(CorePrimitive primitive, List<Sym> values, PathState path, bool promise)
     {
         switch (primitive.Operation)
         {
-            case CoreOperation.ListGet when values is [ListSym { Element.Kind: CoreTypeKind.FloatType } list, IntSym index]:
-                ListGuard(primitive, Inside(list, index.Term), [index.Term], path, promise);
-                return FloatItem(At(list.List, Term.Add(list.Start, index.Term)), path);
             case CoreOperation.ListMake when primitive.Type.Arguments is [{ Kind: CoreTypeKind.FloatType } element]:
             {
                 Term list = Term.Name(names.Fresh("list"));
