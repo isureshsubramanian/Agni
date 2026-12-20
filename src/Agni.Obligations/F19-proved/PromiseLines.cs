@@ -15,7 +15,7 @@ internal static class PromiseLines
             return results;
         }
 
-        List<ObligationResult> settled = ProofSteps.Settle(program, set, results).Results;
+        List<ObligationResult> settled = ProofSteps.Settle(program, set, results, o => prove([o])[0]).Results;
         var holds = new Dictionary<(string Function, int Group, string Helper), bool>();
         var final = new List<ObligationResult>(results);
         foreach (int i in Enumerable.Range(0, results.Count).OrderBy(i => results[i].Obligation.Leans.Count))

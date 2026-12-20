@@ -34,8 +34,8 @@ internal sealed partial class Walker
         return value;
     }
 
-    private Formula? FieldsWhen(CoreDataType data, Term tag, CoreCase dataCase) =>
-        rangeWhen is not { } when ? null
+    private static Formula? FieldsWhen(Formula? outer, CoreDataType data, Term tag, CoreCase dataCase) =>
+        outer is not { } when ? null
             : data.IsChoice ? Formula.Both(when, Formula.Equal(tag, Term.Number(dataCase.Index)))
             : when;
 

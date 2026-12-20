@@ -59,7 +59,28 @@ public sealed record Obligation(
     public IReadOnlyList<PromiseLean> Leans { get; init; } = [];
 
     public IReadOnlyList<Formula>? Alone { get; init; }
+
+    internal IReadOnlyList<StepFacts> StepFacts { get; init; } = [];
+
+    internal Obligation WithoutSteps(IReadOnlyCollection<CoreProof> steps)
+    {
+        var removed = new HashSet<Formula>(ReferenceEqualityComparer.Instance);
+        foreach (StepFacts own in StepFacts.Where(f => steps.Contains(f.Step)))
+        {
+            removed.UnionWith(own.Facts);
+        }
+
+        return this with
+        {
+            Assumptions = [.. Assumptions.Where(a => !removed.Contains(a))],
+            Alone = Alone is null ? null : [.. Alone.Where(a => !removed.Contains(a))],
+            ReliesOn = [.. ReliesOn.Where(s => !steps.Contains(s))],
+            StepFacts = [.. StepFacts.Where(f => !steps.Contains(f.Step))],
+        };
+    }
 }
+
+internal sealed record StepFacts(CoreProof Step, IReadOnlyList<Formula> Facts);
 
 public sealed record PromiseLean(string Helper, string Text);
 

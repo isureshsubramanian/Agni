@@ -61,6 +61,15 @@ internal static class ProvedCallTests
                         new("withdraw", "requires amount > 0"),
                         new("withdraw", "requires amount <= balance", "the call on " + Position(MaybeTooLittle, "withdraw(total") + " in pay"),
                     ]),
+                new("promise calling functions with their own promises",
+                    "type Amount = Int where value >= 0 and value <= 1000000\n\ntype Rate = Int where value >= 0 and value <= 10000\n\nrecord Bill {\n    sub: Int\n    off: Int\n    tax: Int\n}\n\nchoice Cut {\n    NoCut\n    Half\n}\n\n"
+                    + "fn tax(amount: Amount, rate: Rate) -> Int\n    ensures result * 10000 <= amount * rate + 5000\n{\n    return (amount * rate + 5000) / 10000\n}\n\n"
+                    + "fn off(amount: Amount, cut: Cut) -> Int\n    ensures result >= 0 and result <= amount\n    ensures match cut {\n        NoCut => result == 0\n        Half => result * 2 <= amount\n    }\n{\n    return match cut {\n        NoCut => 0\n        Half => amount / 2\n    }\n}\n\n"
+                    + "fn price(sub: Amount, cut: Cut, rate: Rate) -> Bill\n    ensures result.off == off(result.sub, cut)\n    ensures result.tax == tax(result.sub - result.off, rate)\n{\n    let o = off(sub, cut)\n    let t = tax(sub - o, rate)\n    return Bill(sub: sub, off: o, tax: t)\n}\n",
+                    [
+                        new("price", "ensures result.off == off(result.sub, cut)", "it depends on a promise that calls a function with its own promises"),
+                        new("price", "ensures result.tax == tax(result.sub - result.off, rate)", "it depends on a promise that calls a function with its own promises"),
+                    ]),
                 new("requires at repeated calls",
                     "fn withdraw(balance: Int, amount: Int) -> Int\n    requires amount > 0\n    requires amount <= balance\n    ensures result == balance - amount\n{\n    return balance - amount\n}\n\n"
                     + "fn main() {\n    let a = withdraw(10, 3)\n    let b = withdraw(a, 7)\n    print(\"{b}\")\n}\n",

@@ -52,6 +52,18 @@ internal static class ProvedDataTests
                         new("round", "ensures result != Dot"),
                         new("radius_of", "ensures result == 5")
                     ]),
+                new("range rules of choice case fields",
+                    "type Cents = Int where value >= 0 and value <= 10000000\n\ntype Percent = Int where value >= 0 and value <= 100\n\ntype OrderCents = Int where value >= 0 and value <= 10000000000000\n\n"
+                    + "choice Discount {\n    NoDiscount\n    PercentOff(percent: Percent)\n    AmountOff(cents: Cents)\n}\n\n"
+                    + "fn discount_amount(amount: OrderCents, discount: Discount) -> Int\n    ensures result >= 0 and result <= amount\n"
+                    + "{\n    return match discount {\n        NoDiscount => 0\n        PercentOff(p) => amount * p / 100\n        AmountOff(c) => if c > amount { amount } else { c }\n    }\n}\n\n"
+                    + "fn pick(discount: Discount) -> Int\n    ensures result >= 0 and result <= 10000000\n    ensures match discount {\n        NoDiscount => result == 0\n        PercentOff(p) => result >= 0 and result <= 100\n        AmountOff(c) => result >= 0 and result <= 10000000\n    }\n"
+                    + "{\n    return match discount {\n        NoDiscount => 0\n        PercentOff(p) => p\n        AmountOff(c) => c\n    }\n}\n",
+                    [
+                        new("discount_amount", "ensures result >= 0 and result <= amount"),
+                        new("pick", "ensures result >= 0 and result <= 10000000"),
+                        new("pick", "ensures match discount { NoDiscount => result == 0 PercentOff(p) => result >= 0 and result <= 100 AmountOff(c) => result >= 0 and result <= 10000000 }")
+                    ], OverflowFunction: "discount_amount", Replay: true),
             ],
             cancellationToken);
     }

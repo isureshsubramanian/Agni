@@ -43,7 +43,8 @@ public static class ProofSteps
         }
     }
 
-    internal static (List<ObligationResult> Results, List<ProofStepVerdict> Verdicts) Settle(CoreProgram program, ObligationSet set, IReadOnlyList<ObligationResult> found)
+    internal static (List<ObligationResult> Results, List<ProofStepVerdict> Verdicts) Settle(CoreProgram program, ObligationSet set, IReadOnlyList<ObligationResult> found,
+        Func<Obligation, ObligationResult>? unaided = null)
     {
         var owners = new List<(string Function, CoreProof Step)>();
         foreach (CoreFunction function in program.Functions)
@@ -102,20 +103,38 @@ public static class ProofSteps
                     continue;
                 }
 
-                foreach (CoreProof step in result.Obligation.ReliesOn)
+                var weak = result.Obligation.ReliesOn.Where(s => judge.Status(s) is not null).ToList();
+                if (weak.Count == 0)
                 {
-                    if (judge.Status(step) is not null)
-                    {
-                        results[i] = result with { Proved = false, Reason = "it relies on " + judge.Describe(judge.Root(step)) + ", which is not proved", Certificate = null };
-                        changed = true;
-                        break;
-                    }
+                    continue;
                 }
+
+                if (unaided is not null && Unaided(result, weak, unaided) is { } alone)
+                {
+                    results[i] = alone;
+                    continue;
+                }
+
+                results[i] = result with { Proved = false, Reason = "it relies on " + judge.Describe(judge.Root(weak[0])) + ", which is not proved", Certificate = null };
+                changed = true;
             }
         }
 
         judge.Reset(results);
         return (results, judge.Verdicts());
+    }
+
+    private static ObligationResult? Unaided(ObligationResult result, List<CoreProof> weak, Func<Obligation, ObligationResult> prove)
+    {
+        if (result.Obligation.StepFacts.Count == 0 || weak.Any(static s => s.Kind != CoreProofKind.LemmaCall)
+            || result.Obligation.ReliesOn.Any(static s => s.Kind == CoreProofKind.Hole))
+        {
+            return null;
+        }
+
+        Obligation alone = result.Obligation.WithoutSteps(weak);
+        ObligationResult retried = prove(alone);
+        return retried.Proved ? retried with { Obligation = alone } : null;
     }
 
     private sealed class StepJudge

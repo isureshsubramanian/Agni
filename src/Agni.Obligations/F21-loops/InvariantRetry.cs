@@ -17,7 +17,7 @@ internal static class InvariantRetry
         CancellationToken cancellationToken)
     {
         var crowded = LoopVerdicts.Crowded(set).Keys.ToHashSet(StringComparer.Ordinal);
-        List<ObligationResult> settled = ProofSteps.Settle(program, set, first).Results;
+        List<ObligationResult> settled = ProofSteps.Settle(program, set, first, o => prove([o])[0]).Results;
         List<LoopVerdict> weak = [.. LoopVerdicts.Judge(program, set, settled)
             .Where(l => l.Promise.IsInvariant && !l.Proved && !crowded.Contains(l.Function)
                 && !string.Equals(l.Reason, LoopVerdicts.NotReached, StringComparison.Ordinal))];
@@ -44,7 +44,7 @@ internal static class InvariantRetry
             again = prove(retried.Obligations);
             List<ObligationResult> probe = Merge(program, first, settled, again, weak, unproved, dropped, only, unusable);
             var probeSet = new ObligationSet([.. probe.Select(static r => r.Obligation)], set.Functions) { Tests = set.Tests, Trusts = set.Trusts };
-            List<ObligationResult> probeSettled = ProofSteps.Settle(program, probeSet, probe).Results;
+            List<ObligationResult> probeSettled = ProofSteps.Settle(program, probeSet, probe, o => prove([o])[0]).Results;
             var newly = LoopVerdicts.Judge(program, probeSet, probeSettled)
                 .Where(l => l.Promise.IsInvariant && !l.Proved && only.Contains(l.Function) && !unusable.Contains(l.Function) && !dropped.Contains(l.Promise.Helper))
                 .Select(static l => l.Promise.Helper)

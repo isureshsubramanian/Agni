@@ -55,6 +55,10 @@ internal static class BrokenTests
             ("choice",
                 "choice Discount {\n    NoDiscount\n    Fixed(cents: Int)\n}\n\nfn discount_cents(discount: Discount, price: Int) -> Int\n    requires price >= 0 and price <= 1_000_000\n    ensures result >= 0\n{\n    match discount {\n        NoDiscount => return 0\n        Fixed(cents) => return cents\n    }\n}\n",
                 "discount_cents", "ensures result >= 0", "discount = Fixed(cents: -1), price = 0", null),
+            ("range-typed choice case field",
+                "type Cents = Int where value >= 0 and value <= 10000000\n\ntype Percent = Int where value >= 0 and value <= 100\n\nchoice Discount {\n    NoDiscount\n    PercentOff(percent: Percent)\n    AmountOff(cents: Cents)\n}\n\n"
+                    + "fn discount_amount(amount: Int, discount: Discount) -> Int\n    requires amount >= 0\n    ensures result >= 0 and result <= amount\n{\n    return match discount {\n        NoDiscount => 0\n        PercentOff(p) => amount * p / 100\n        AmountOff(c) => c\n    }\n}\n",
+                "discount_amount", "ensures result >= 0 and result <= amount", "amount = 0, discount = AmountOff(cents: 1)", "discount_amount broke its promise"),
             ("byte",
                 "fn small(b: Byte) -> Int\n    ensures result < 200\n{\n    return b.to_int()\n}\n",
                 "small", "ensures result < 200", "b = 200", null),

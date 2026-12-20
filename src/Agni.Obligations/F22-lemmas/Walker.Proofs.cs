@@ -124,6 +124,7 @@ internal sealed partial class Walker
         var kept = new List<Formula>(obligation.Assumptions.Count);
         var open = new List<CoreProof>();
         var relies = new List<CoreProof>();
+        var within = new Dictionary<CoreProof, List<Formula>>(ReferenceEqualityComparer.Instance);
         bool any = false;
         foreach (Formula fact in obligation.Assumptions)
         {
@@ -147,6 +148,16 @@ internal sealed partial class Walker
             }
 
             kept.Add(fact);
+            foreach (CoreProof proof in open)
+            {
+                if (!within.TryGetValue(proof, out List<Formula>? facts))
+                {
+                    facts = [];
+                    within[proof] = facts;
+                }
+
+                facts.Add(fact);
+            }
         }
 
         if (!any)
@@ -159,6 +170,7 @@ internal sealed partial class Walker
             Assumptions = kept,
             Proof = obligation.Proof ?? open.LastOrDefault(),
             ReliesOn = relies,
+            StepFacts = [.. relies.Select(r => new StepFacts(r, within.TryGetValue(r, out List<Formula>? facts) ? facts : []))],
         };
     }
 

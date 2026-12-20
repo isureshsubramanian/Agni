@@ -210,7 +210,9 @@ internal sealed class PathState
     public static PathState Empty() =>
         new(ImmutableDictionary<int, Sym>.Empty, [], ImmutableDictionary<string, Sym>.Empty.WithComparers(StringComparer.Ordinal), [], afterLoop: false);
 
-    public PathState Copy() => new(Locals, Facts, Memo, Limits, AfterLoop) { Proving = Proving, Lines = Lines, KeeperFields = KeeperFields, KeepersVisited = KeepersVisited };
+    public int NestedNotes { get; set; }
+
+    public PathState Copy() => new(Locals, Facts, Memo, Limits, AfterLoop) { Proving = Proving, Lines = Lines, KeeperFields = KeeperFields, KeepersVisited = KeepersVisited, NestedNotes = NestedNotes };
 
     public void Assume(Formula fact)
     {
@@ -222,6 +224,11 @@ internal sealed class PathState
 
     public void Note(string limit)
     {
+        if (string.Equals(limit, Obligations.Limits.NestedPromise, StringComparison.Ordinal))
+        {
+            NestedNotes++;
+        }
+
         if (!Limits.Contains(limit))
         {
             Limits = Limits.Add(limit);

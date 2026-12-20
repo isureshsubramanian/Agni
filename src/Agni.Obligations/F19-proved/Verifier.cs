@@ -248,7 +248,7 @@ public static partial class Verifier
             set = set with { Obligations = [.. results.Select(static r => r.Obligation)] };
         }
 
-        (results, List<ProofStepVerdict> steps) = Obligations.ProofSteps.Settle(program, set, results);
+        (results, List<ProofStepVerdict> steps) = Obligations.ProofSteps.Settle(program, set, results, alone => Run([alone], null)[0]);
         if (pending is { Count: > 0 } && effort.CertificateStore is { } store)
         {
             foreach (ObligationResult result in results)
@@ -832,7 +832,7 @@ public static partial class Verifier
 
         if ((mine.FirstOrDefault(static r => !r.Proved && !r.ReliesOnUnproved) ?? mine.FirstOrDefault(static r => !r.Proved)) is { } failed)
         {
-            return new PromiseVerdict(function.Name, promise, false, failed.ReliesOnUnproved ? failed.Reason : "at the return on " + Where(program, failed.Obligation.Check?.Condition.Span ?? failed.Obligation.Span) + ": " + failed.Reason);
+            return new PromiseVerdict(function.Name, promise, false, failed.ReliesOnUnproved ? failed.Reason : AtReturn(program, function, failed.Obligation.Check?.Condition.Span ?? failed.Obligation.Span) + ": " + failed.Reason);
         }
 
         if (summary.MayNotFinish is { } open)
@@ -985,6 +985,12 @@ public static partial class Verifier
         result.Counterexample is { } broken
             ? new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, false, (result.Obligation.Kind switch { ObligationKind.DivisorNotZero => "it divides by zero ", ObligationKind.ShiftCount => "its shift count is outside 0 to 63 ", ObligationKind.TextInRange => "its text index is out of range ", ObligationKind.ListInRange => "its list index is out of range ", _ => "it overflows " }) + (broken.FixedCall ? "when " + broken.CalledText + " is run" : "when run with " + broken.Shown)) { Counterexample = broken }
             : new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, result.Proved, result.Reason);
+
+    private static string AtReturn(CoreProgram program, CoreFunction function, TextSpan span) =>
+        function.IsLemma && span.Length <= 1 && span.Start + span.Length == function.Span.Start + function.Span.Length
+            && CoreWalk.Statements(function.Body).OfType<CoreJump>().All(j => j.Kind != CoreJumpKind.Return || j.Span == span)
+            ? "at the end of the lemma " + program.ShownName(function.Name) + " on " + Where(program, function.NameSpan)
+            : "at the return on " + Where(program, span);
 
     public static string Where(CoreProgram program, TextSpan span)
     {

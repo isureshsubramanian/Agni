@@ -436,6 +436,7 @@ internal sealed partial class Walker
     private void CheckOther(CoreCheck check, PathState path)
     {
         int known = path.Limits.Count;
+        int nested = path.NestedNotes;
         checking = check.Kind is CoreCheckKind.Requires or CoreCheckKind.Ensures
             ? new PromiseSite(check.Kind == CoreCheckKind.Requires ? ObligationKind.Requires : ObligationKind.Ensures, (check.Condition as CoreCall)?.Function, check.Span, check)
             : null;
@@ -452,7 +453,9 @@ internal sealed partial class Walker
         if (check.Kind is CoreCheckKind.Requires or CoreCheckKind.Ensures)
         {
             string? helper = (check.Condition as CoreCall)?.Function;
-            string? limit = Limits.Sharpen(path.Limits.Count > known ? path.Limits[known] : path.Limits.FirstOrDefault(), condition);
+            string? limit = path.NestedNotes > nested
+                ? Limits.NestedPromise
+                : Limits.Sharpen(path.Limits.Count > known ? path.Limits[known] : path.Limits.FirstOrDefault(), condition);
             Found.Add(Leaning(
                 new Obligation(
                     function.Name,
@@ -613,7 +616,7 @@ internal sealed partial class Walker
                 {
                     foreach (CoreCase dataCase in data.Cases)
                     {
-                        Formula? when = FieldsWhen(data, tag, dataCase);
+                        Formula? when = FieldsWhen(outerWhen, data, tag, dataCase);
                         rangeWhen = when;
                         var made = new List<Sym>();
                         foreach (CoreField field in dataCase.Fields)

@@ -55,6 +55,23 @@ internal static class LemmaVerifyTests
                 Check.Contains("the lemma wrong is not proved itself", step.Reason);
                 Check.True(report.Promises.All(static p => !p.Reason.Contains("broken", StringComparison.OrdinalIgnoreCase) || p.Proved), "a lemma is never replayed, so nothing is Broken");
             }),
+            ("unproved lemma inside a loop", static async rowToken =>
+            {
+                await Task.Yield();
+                VerificationReport report = Verify(
+                    SlowDouble + "lemma wrong(i: Int)\n    requires i >= 0\n    ensures slow_double(i) == i * 3\n{}\n\n"
+                    + "fn count(n: Int) -> Int\n    requires n >= 0 and n <= 1000\n    ensures result == n\n{\n    var i = 0\n    while i < n\n        invariant 0 <= i and i <= n\n        decreases n - i\n    {\n        wrong(i)\n        i += 1\n    }\n    return i\n}\n\n"
+                    + "fn caller(n: Int) -> Int\n    requires n >= 0 and n <= 1000\n    ensures result == n\n{\n    return count(n)\n}\n\n"
+                    + "fn needs(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n * 3\n{\n    wrong(n)\n    return slow_double(n)\n}\n",
+                    rowToken);
+                NotSure(report, "wrong", "ensures slow_double(i) == i * 3", "at the end of the lemma wrong on line 11, column 7");
+                Check.True(!Step(report, "count", "lemma call wrong(i)").Proved, "the call of the unproved lemma is not sure");
+                Check.True(report.Loops.Where(static l => l.Function == "count").All(static l => l.Proved), "the invariant and decreases need nothing from the lemma");
+                Check.True(report.Overflows.Single(static o => o.Function == "count").Proved, "i += 1 needs nothing from the lemma");
+                IsProved(report, "count", "ensures result == n");
+                IsProved(report, "caller", "ensures result == n");
+                NotSure(report, "needs", "ensures result == n * 3", "relies on the lemma call wrong(n)");
+            }),
             ("unmet requires", static async rowToken =>
             {
                 await Task.Yield();
