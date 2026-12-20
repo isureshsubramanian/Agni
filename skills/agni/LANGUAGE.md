@@ -172,6 +172,7 @@ async fn main() {
 - A .NET method whose last parameter is an optional `CancellationToken` is bound without it;
   Agni passes "no cancelling": `async fn ReadAllTextAsync(path: Text) -> Result<Text, ForeignError>`
   in `foreign "System.IO.File"`.
+- Network calls are possible through bound .NET objects, such as awaiting `HttpClient.GetStringAsync`.
 
 ## Absent values and failures: `T?` and `Result`
 
@@ -760,6 +761,7 @@ tests pass `agni test`, and all are in the standard layout.
 
 | File | Shows |
 |---|---|
+| `network/main.agni` | fetches a URL with `HttpClient` (the recording uses a loopback server returning `hello from loopback`) |
 | `hello.agni` | the smallest program |
 | `greeting.agni` | text, inserted values, escapes, named arguments, an `if` that gives a value |
 | `fizz_buzz.agni` | `for` over a range, `if` / `else if` / `else` |

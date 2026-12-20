@@ -45,14 +45,8 @@ internal static class ObjectBindingTests
         (string Label, string Source, string Expected, bool UsesFixture)[] rows =
         [
             ("constructor and getter", Builder + "fn main() {\n    print(\"{Length(new())}\")\n}\n", "0\n", false),
-            ("instance result is the same handle", Builder + """
-                fn main() {
-                    let builder = new()
-                    let alias = Append(builder, "abc")
-                    let appended = Append(alias, "de")
-                    print("{Length(builder)} {Length(appended)}")
-                }
-                """, "5 5\n", false),
+            ("instance result is the same handle",
+                File.ReadAllText(Path.Combine(Repo.Root, "tests", "F34-nuget-build", "Samples", "objects.agni")), "5 5\n", false),
             ("setter", Builder + "fn main() {\n    let builder = new()\n    set_Capacity(builder, 100)\n    print(\"{Capacity(builder)}\")\n}\n", "100\n", false),
             ("nullable object result", Fixture + """
                 fn main() {

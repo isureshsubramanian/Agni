@@ -150,8 +150,7 @@ internal static class LibraryReaderTests
         using ReferenceCatalog catalog = opened.Value;
         (string Name, string Binding, string Functions, string Body, string Output, bool Stops)[] rows =
         [
-            ("func-capture", "Apply(callback: fn(Int) -> Int, input: Int) -> Int", "",
-                "    let offset = 4\n    let add = fn(n: Int) -> Int { n + offset }\n    print(\"{Apply(add, 9)}\")", "13\n", false),
+            ("func-capture", "", "", "", "13\n", false),
             ("comparison", "Compare(callback: fn(Int, Int) -> Int) -> Int",
                 "fn difference(a: Int, b: Int) -> Int { return a - b }\n",
                 "    print(\"{Compare(difference)}\")", "5\n", false),
@@ -167,7 +166,9 @@ internal static class LibraryReaderTests
         {
             await TestRows.RunAsync(row.Name, async token =>
             {
-                string source = "foreign \"Agni.LibraryReaderFixture.DelegateFixture\" {\n    fn " + row.Binding + "\n}\n"
+                string source = row.Name == "func-capture"
+                    ? await File.ReadAllTextAsync(Path.Combine(Repo.Root, "tests", "F34-nuget-build", "Samples", "delegates.agni"), token).ConfigureAwait(false)
+                    : "foreign \"Agni.LibraryReaderFixture.DelegateFixture\" {\n    fn " + row.Binding + "\n}\n"
                     + row.Functions + "fn main() {\n" + row.Body + "\n}\n";
                 string folder = Path.Combine(Repo.Root, "artifacts", "DelegateParameters", row.Name);
                 string path = Path.Combine(folder, row.Name + ".agni");

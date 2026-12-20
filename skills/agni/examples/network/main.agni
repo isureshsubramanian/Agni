@@ -1,0 +1,14 @@
+foreign "System.Net.Http.HttpClient" {
+    type Client
+    fn new() -> Client
+    async fn GetStringAsync(client: Client, url: Text) -> Result<Text, ForeignError>
+}
+
+async fn main() {
+    let url = "http://127.0.0.1:8080/"
+    let client = new()
+    match await GetStringAsync(client, url) {
+        Ok(text) => print(text)
+        Err(problem) => print("{problem}")
+    }
+}

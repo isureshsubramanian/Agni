@@ -17,22 +17,12 @@ internal static class PackageTests
 {
     private const string Fixture = "Agni.PackageFixture";
 
-    private const string Program = """
-        use package "Agni.PackageFixture"
+    private static string Program => ReadPackageSample("main.agni");
 
-        foreign "Agni.PackageFixture.Greeter" {
-            fn Greet(name: Text) -> Text
-            fn Twice(n: Int) -> Int
-        }
+    private static string Listed => ReadPackageSample("agni.toml");
 
-        fn main() {
-            print(Greet("Ana"))
-            print("{Twice(21)}")
-        }
-
-        """;
-
-    private const string Listed = "name = \"shop\"\n\n[packages]\nAgni.PackageFixture = \"1.0.0\"\n";
+    private static string ReadPackageSample(string name) =>
+        File.ReadAllText(Path.Combine(Repo.Root, "tests", "F34-nuget-build", "Samples", "package", name));
 
     [Test]
     private static Task Packages_are_restored_locked_and_used(CancellationToken cancellationToken) =>
