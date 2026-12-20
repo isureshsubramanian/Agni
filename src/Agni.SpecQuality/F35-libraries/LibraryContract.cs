@@ -1,0 +1,32 @@
+namespace Agni.SpecQuality;
+
+public sealed record LibraryPromise(string Kind, string Text, Verdict Verdict)
+{
+    public int? Bound { get; init; }
+
+    public string? Broken { get; init; }
+}
+
+public sealed record LibraryFunction(string Name, string Header, IReadOnlyList<string> Intent, IReadOnlyList<LibraryPromise> Promises, Verdict Verdict);
+
+public sealed record LibraryType(string Kind, string Name, string Header, IReadOnlyList<string> Members);
+
+public sealed record LibraryInterface(string Name, string Header, IReadOnlyList<LibraryFunction> Members);
+
+public sealed record LibraryRule(string Name, string Text, string Reading, IReadOnlyList<string> Uses);
+
+public sealed record LibraryContract(
+    string Library,
+    IReadOnlyList<LibraryFunction> Functions,
+    IReadOnlyList<LibraryType> Types,
+    IReadOnlyList<LibraryInterface> Interfaces,
+    IReadOnlyList<LibraryRule> TypeRules,
+    IReadOnlyList<LibraryRule> KeeperRules)
+{
+    public const int CurrentFormatVersion = 1;
+}
+
+public sealed record LibraryContractRead(LibraryContract? Contract, IReadOnlyList<string> Problems)
+{
+    public bool IsValid => Contract is not null && Problems.Count == 0;
+}
