@@ -421,6 +421,8 @@ internal sealed class Checker
                 return BitRules.Apply(rule, reader, Fact, ref polyWork);
             case "plin" or "mul" or "sq" or "divt":
                 return NonLinearRules.Apply(rule, reader, Fact, polyForms, ref polyWork);
+            case "fkind" or "fspecial" or "fround" or "fnear" or "fmono" or "fconv":
+                return FloatRules.Apply(rule, reader);
             case "tbasic" or "tjoin" or "tpart" or "tchar" or "text" or "tord" or "ttrans":
                 return TextRules.Apply(rule, reader);
 
