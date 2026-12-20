@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Agni.Diagnostics;
 using Agni.Tests.Tooling;
@@ -23,12 +24,31 @@ internal static class SamplesTests
         {
             string code = SamplesKit.CodeOf(name);
             string text = await SamplesKit.ReadSampleAsync(name, cancellationToken).ConfigureAwait(false);
+            string expected = (await File.ReadAllTextAsync(SamplesKit.ExpectedPath(name), cancellationToken).ConfigureAwait(false)).ReplaceLineEndings("\n");
+            if (code == "AGNI3619")
+            {
+                await kit.WriteAsync(name, text, cancellationToken).ConfigureAwait(false);
+                ProcessResult msbuild = await kit.AgniAsync(cancellationToken, "build", name, "--msbuild").ConfigureAwait(false);
+                using JsonDocument snapshot = JsonDocument.Parse(expected);
+                string? message = snapshot.RootElement.GetProperty("message").GetString();
+                (int msbuildLine, int msbuildColumn, _) = SamplesKit.DocumentedPositions[code];
+                string diagnostic = string.Create(CultureInfo.InvariantCulture,
+                    $"{name}({msbuildLine},{msbuildColumn}): error {code}: {message}\n");
+                string written = msbuild.Error.ReplaceLineEndings("\n");
+                Check.Equal(1, msbuild.ExitCode, name + " exit code");
+                Check.Equal(string.Empty, msbuild.Output, name + " standard output");
+                Check.True(written.EndsWith(diagnostic, StringComparison.Ordinal), name + " MSBuild diagnostic: " + written);
+                string shownPath = written[..^(diagnostic.Length - name.Length)];
+                Check.True(Path.IsPathRooted(shownPath) && File.Exists(shownPath)
+                    && string.Equals(File.ReadAllText(shownPath), text, StringComparison.Ordinal), name + " MSBuild path: " + shownPath);
+                continue;
+            }
+
             ProcessResult result = await SamplesKit.AgniOnCopyAsync(kit, name, text, cancellationToken, "--json").ConfigureAwait(false);
             bool onlyNote = DiagnosticCodes.Find(code) is { } found && SamplesKit.NoteCodes.Contains(found.Code, StringComparer.Ordinal);
             bool usage = SamplesKit.IsUsageCode(code);
             Check.Equal(usage ? 2 : onlyNote ? 0 : 1, result.ExitCode, name + " exit code");
             Check.Equal(string.Empty, result.Error, name + " standard error");
-            string expected = (await File.ReadAllTextAsync(SamplesKit.ExpectedPath(name), cancellationToken).ConfigureAwait(false)).ReplaceLineEndings("\n");
             Check.Equal(expected, result.Output, name + " json");
 
             using JsonDocument doc = JsonDocument.Parse(result.Output);

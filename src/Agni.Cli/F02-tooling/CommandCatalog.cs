@@ -28,7 +28,13 @@ public static class CommandCatalog
     public static IReadOnlyList<CommandInfo> All { get; } =
     [
         new("new", "create a new Agni project", "F02", [], "<name>"),
-        new("build", "compile a project", "F02", [LibraryBuild.Pack, ProofCache.NoCache], "[path]"),
+        new("build", "compile a project", "F02", [
+                LibraryBuild.Pack,
+                ProofCache.NoCache,
+                new("--msbuild", null, "write diagnostics in MSBuild format"),
+                new("--assembly-name", "<name>", "set the program assembly name for an MSBuild build"),
+                new("--get-target-name", null, "print the assembly name without building; requires --msbuild and --assembly-name"),
+            ], "[path]"),
         new("run", "build and run a program", "F02", [], "<file.agni>"),
         new("test", "run the tests of a project", "F03",
             [

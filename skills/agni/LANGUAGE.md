@@ -1,10 +1,6 @@
 # Agni language details
 
-This file goes with `SKILL.md`: read that first. It holds the language beyond the basics:
-calling .NET with `foreign`, `async` and `await`, absent values and failures, records and
-choices, lists, maps and sets, function values, `mut`, `owned` and `frozen`, keepers, parallel work, the
-built-in functions and the list of examples. Promises and proofs are in [PROOFS.md](PROOFS.md); mistakes
-and stops are in [ERRORS.md](ERRORS.md).
+Read `SKILL.md` first. This file covers calls to .NET with `foreign`, `async` and `await`, absent values and failures, records and choices, lists, maps and sets, function values, `mut`, `owned` and `frozen`, keepers, parallel work, built-in functions and examples. See [PROOFS.md](PROOFS.md) for promises and proofs, and [ERRORS.md](ERRORS.md) for mistakes and stops.
 
 ## Programs of several files
 
@@ -81,6 +77,20 @@ A call from C# that breaks a `requires` line or a range rule stops the whole pro
 
 With `kind = "library"` in `agni.toml`, `agni build file.agni` builds a library: no `main` is needed, and the output is `bin/<name>.dll` beside `agni.toml`, named after the project. It runs `agni verify` first, and the DLL carries the library contract (the `pub` functions, records, choices and interfaces, each promise with its verdict, the type and keeper rules) as the resource `Agni.Contract.json`. `agni build file.agni --pack` also writes the NuGet package `bin/<name>.<version>.nupkg`: the DLL under `lib/<target>/`, a `.nuspec` depending on `Agni.Runtime` and on each `[packages]` entry, the `.agni` files under `agni/source/`, and under `agni/certificates/` one file per goal of each Proved promise with its kernel certificate. The same files give the same package bytes. A library needs a `name` (`AGNI3620`), `--pack` a `version` (`AGNI3621`) and `kind = "library"` (`AGNI3622`).
 
+## Building with dotnet build
+
+Put `shop.agniproj` beside `agni.toml` and the entry file `main.agni`:
+
+```xml
+<Project Sdk="Agni.Sdk/1.0.0" />
+```
+
+Once the SDK version is available from a configured NuGet source, run `dotnet build shop.agniproj`. For a program, the project file stem names the DLL, so run `dotnet bin/shop.dll`. For a library, set `kind = "library"` in `agni.toml`, leave out `main` and expose functions with `pub`. The TOML `name` names the DLL, which carries the same embedded contract as `agni build`. A C# project can add `<ProjectReference Include="../shop/shop.agniproj" />`. The build writes the DLL, PDB, Agni runtime library and runtime configuration in `bin/`. Use `dotnet clean shop.agniproj` to remove these outputs.
+
+The SDK uses its executable in `tools/` when present and otherwise finds `agni` on PATH. Set `AgniCommand` to override it. The SDK calls `agni build main.agni --msbuild` with the project file stem as the program assembly name. The CLI emits errors as `path(line,column): error AGNIxxxx: message`. The SDK queries the CLI for the assembly name so MSBuild can locate the DLL.
+
+The tests zip the SDK text files into `Agni.Sdk.1.0.0.nupkg`, clear package sources with `NuGet.Config`, add only the fixture's local feed, and set `AgniCommand` to the freshly built CLI.
+
 ## Refinement and twins
 
 Write `refines simple_sum` as the first code line, before any `use` lines. This also imports the simple module. Give each of its public functions a public counterpart with the same signature, including parameter names, types and markers. Keep extra functions private. Use the same data types, qualifying types from the simple module as needed. The simple module must be an ordinary module that has no refinement of its own.
@@ -138,10 +148,7 @@ Bind an unconstrained generic method with `fn Name<T>(...)`. A call infers its c
 
 ## Waiting: `async` and `await`
 
-A function that may pause while it waits for something slow (a .NET method that finishes later,
-such as a timer) is written `async fn`. Every call of it is written with `await` in front, so a
-reader sees each place where the program can pause. An `async fn` or a test can use `await`. A calling function is
-`async` too, up to `async fn main()`.
+A function that may pause while it waits for something slow (a .NET method that finishes later, such as a timer) is written `async fn`. Every call of it is written with `await` in front, so a reader sees each place where the program can pause. An `async fn` or a test can use `await`. A calling function is `async` too, up to `async fn main()`.
 
 ```agni
 foreign "System.Threading.Tasks.Task" {
@@ -159,38 +166,22 @@ async fn main() {
 }
 ```
 
-- `await` goes right in front of the call: `await load(path)`. A `?` after it applies to the
-  waited value: `let text = await read(path)?` passes a failure on, exactly as without `await`.
-- A call of an `async fn` without `await` is refused (`AGNI2700`), and so is `await` in a
-  function that is not `async` (`AGNI2701`) and `await` in front of anything that does not wait
-  (`AGNI2702`). Each `await` waits until its call is done before the next line runs; to wait for
-  several things at once, use a `parallel` block (see [Parallel work](#parallel-work-await-parallel)).
+- `await` goes right in front of the call: `await load(path)`. A `?` after it applies to the waited value: `let text = await read(path)?` passes a failure on, exactly as without `await`.
+- A call of an `async fn` without `await` is refused (`AGNI2700`), and so is `await` in a function that is not `async` (`AGNI2701`) and `await` in front of anything that does not wait (`AGNI2702`). Each `await` waits until its call is done before the next line runs; to wait for several things at once, use a `parallel` block (see [Parallel work](#parallel-work-await-parallel)).
 - A record's own function may be `async fn`; call it with `await basket.total()`.
-- A .NET method that gives back a `Task` or `ValueTask` is bound with `async fn`, and one that
-  answers at once without it (`AGNI2703`). Its failure arrives at the `await`, as a `Result` or as
-  a stop, the same as for a method that answers at once.
-- `async fn main()` gives back nothing; `async fn main() -> Int` gives back the exit code. A test
-  may wait: `assert await load() == 5`.
+- A .NET method that gives back a `Task` or `ValueTask` is bound with `async fn`, and one that answers at once without it (`AGNI2703`). Its failure arrives at the `await`, as a `Result` or as a stop, the same as for a method that answers at once.
+- `async fn main()` gives back nothing; `async fn main() -> Int` gives back the exit code. A test may wait: `assert await load() == 5`.
 - An `async fn` cannot have a `mut` parameter, and there is no `async mut fn` (`AGNI2704`).
-- A .NET method whose last parameter is an optional `CancellationToken` is bound without it;
-  Agni passes "no cancelling": `async fn ReadAllTextAsync(path: Text) -> Result<Text, ForeignError>`
-  in `foreign "System.IO.File"`.
+- A .NET method whose last parameter is an optional `CancellationToken` is bound without it; Agni passes "no cancelling": `async fn ReadAllTextAsync(path: Text) -> Result<Text, ForeignError>` in `foreign "System.IO.File"`.
 - Network calls are possible through bound .NET objects, such as awaiting `HttpClient.GetStringAsync`.
 
 ## Absent values and failures: `T?` and `Result`
 
-Agni has no `null` and no exceptions. A value that may be missing has type `T?`: it is `Some(x)`
-or `None`. Something that can fail gives back `Result<T, E>`: `Ok(x)` or `Err(e)`. Neither can be
-used as a plain value; handle it first:
+Agni has no `null` and no exceptions. A value that may be missing has type `T?`: it is `Some(x)` or `None`. Something that can fail gives back `Result<T, E>`: `Ok(x)` or `Err(e)`. Neither can be used as a plain value; handle it first:
 
 - `match` on it: `Some(x) => ...`, `None => ...`, `Ok(x) => ...`, `Err(e) => ...`.
-- `?` after it passes `None` or `Err(e)` straight back to the caller. It is allowed only in a
-  function that gives back the same kind: `?` on a `T?` inside a function that gives back a `U?`,
-  `?` on a `Result<T, E>` inside one that gives back a `Result<U, E>` with the same `E`. It never
-  turns one into the other, and `main` and tests cannot use it.
-- `.unwrap()` takes the value out of a `T?` and stops the program if it is absent. On a
-  `Result` it takes the success value and, on a failure, stops with
-  `Agni stopped the program: unwrapped a failure: <the failure> at file:line:col` (exit 70).
+- `?` after it passes `None` or `Err(e)` straight back to the caller. It is allowed only in a function that gives back the same kind: `?` on a `T?` inside a function that gives back a `U?`, `?` on a `Result<T, E>` inside one that gives back a `Result<U, E>` with the same `E`. It never turns one into the other, and `main` and tests cannot use it.
+- `.unwrap()` takes the value out of a `T?` and stops the program if it is absent. On a `Result` it takes the success value and, on a failure, stops with `Agni stopped the program: unwrapped a failure: <the failure> at file:line:col` (exit 70).
 - `?` may stand on its own line when the success is not needed: `check(n)?`.
 
 ```agni
@@ -224,13 +215,10 @@ fn main() {
 ```
 
 - A `Result` must not be left unused (`AGNI2402`); write `let _ = ` in front to ignore it on purpose.
-- Write `Some(5)`, never a bare `5`, where an `Int?` is wanted; `return 5` from an `Int?` function
-  is refused with a safe fix to `return Some(5)`.
+- Write `Some(5)`, never a bare `5`, where an `Int?` is wanted; `return 5` from an `Int?` function is refused with a safe fix to `return Some(5)`.
 - `parse(7).unwrap()` gives the `Int` of a `Result<Int, Text>`, or stops the program.
-- `None`, `Ok` and `Err` need a known type: `let x = None` is refused (`AGNI2405`); write
-  `let x: Int? = None`. `Some(5)` alone is fine.
-- `Result` always has two types, and `Nothing` only as the first: `Result<Nothing, Text>`, whose
-  success is written `Ok()` and matched with `Ok()`.
+- `None`, `Ok` and `Err` need a known type: `let x = None` is refused (`AGNI2405`); write `let x: Int? = None`. `Some(5)` alone is fine.
+- `Result` always has two types, and `Nothing` only as the first: `Result<Nothing, Text>`, whose success is written `Ok()` and matched with `Ok()`.
 - `==` and text insertion work on both: `"{find("tea")}"` gives `Some(250)`.
 
 ## Records, choices and `match`

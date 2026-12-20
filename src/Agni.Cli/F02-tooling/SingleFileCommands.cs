@@ -42,7 +42,7 @@ internal static class SingleFileCommands
         _ => null,
     };
 
-    public static IReadOnlyList<string> CheckOperands(string command, IReadOnlyList<string> operands)
+    public static IReadOnlyList<string> CheckOperands(string command, IReadOnlyList<string> operands, bool requireFile = true)
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(operands);
@@ -74,7 +74,7 @@ internal static class SingleFileCommands
         {
             problems.Add($"'{path}' is a folder, not a file. 'agni {command}' takes one .agni file.");
         }
-        else if (!File.Exists(path))
+        else if (requireFile && !File.Exists(path))
         {
             problems.Add($"The file '{path}' was not found.");
         }
@@ -129,7 +129,24 @@ internal static class SingleFileCommands
             return await EditCommand.RunAsync(input, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        IReadOnlyList<string> problems = CheckOperands(command.Name, fileOperands);
+        bool msbuild = command.Name == "build" && input.Options.ContainsKey("--msbuild");
+        string? assemblyName = input.Options.GetValueOrDefault("--assembly-name");
+        bool getTargetName = input.Options.ContainsKey("--get-target-name");
+        if ((msbuild && input.Json) || (assemblyName is not null && !msbuild)
+            || (getTargetName && (!msbuild || assemblyName is null)))
+        {
+            return await AgniCommandLine.ReportUsageAsync(
+                ["--msbuild and --json are mutually exclusive. --assembly-name requires --msbuild. --get-target-name requires --msbuild and --assembly-name."],
+                input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        IReadOnlyList<string> problems = CheckOperands(command.Name, fileOperands, requireFile: !getTargetName);
+        if (assemblyName is not null && (string.IsNullOrWhiteSpace(assemblyName)
+            || assemblyName is "." or ".." || assemblyName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+            || assemblyName.Any(char.IsControl)))
+        {
+            problems = [.. problems, "The assembly name must be a valid file name."];
+        }
         if (input.Options.TryGetValue(CommandCatalog.Report.Name, out string? reportOption) && reportOption is not null && Directory.Exists(reportOption))
         {
             problems = [.. problems, $"'{reportOption}' is a folder, not a file. '--report' takes a file path."];
@@ -148,16 +165,24 @@ internal static class SingleFileCommands
             problems = [.. problems, docProblem];
         }
 
+        string path = fileOperands[0];
         if (problems.Count > 0)
         {
-            return await AgniCommandLine.ReportUsageAsync(problems, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            return await ReportInputProblemsAsync(path, problems, msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        string path = fileOperands[0];
-        (ProjectFound? project, IReadOnlyList<string> projectProblems) = await ProjectForAsync(path, cancellationToken).ConfigureAwait(false);
+        (ProjectFound? project, IReadOnlyList<Diagnostic> diagnostics, string? projectReadError) =
+            await ReadProjectAsync(path, cancellationToken).ConfigureAwait(false);
+        if (msbuild && diagnostics.Count > 0)
+        {
+            await WriteBuildDiagnosticsAsync(error, path, diagnostics, [], cancellationToken).ConfigureAwait(false);
+            return ExitCodes.Usage;
+        }
+
+        IReadOnlyList<string> projectProblems = ProjectProblems(diagnostics, projectReadError);
         if (projectProblems.Count > 0)
         {
-            return await AgniCommandLine.ReportUsageAsync(projectProblems, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            return await ReportInputProblemsAsync(path, projectProblems, msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         if (project is not null)
@@ -167,22 +192,29 @@ internal static class SingleFileCommands
 
         if (command.Name == "build" && LibraryBuild.UsageProblem(input, project is null ? null : ProjectTarget.Project) is { } libraryProblem)
         {
-            return await AgniCommandLine.ReportUsageAsync([libraryProblem], input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            return await ReportInputProblemsAsync(project?.FullPath ?? path, [libraryProblem], msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        bool library = project is not null && LibraryBuild.IsLibrary(ProjectTarget.Project);
+        if (getTargetName)
+        {
+            string targetName = library ? project!.File.Name! : assemblyName!;
+            await output.WriteLineAsync(targetName.AsMemory(), cancellationToken).ConfigureAwait(false);
+            return ExitCodes.Success;
         }
 
         try
         {
-            bool library = project is not null && LibraryBuild.IsLibrary(ProjectTarget.Project);
-            return await RunFileCommandAsync(command, input, path, subject, library, output, error, cancellationToken).ConfigureAwait(false);
+            return await RunFileCommandAsync(command, input, path, subject, library, msbuild, output, error, cancellationToken).ConfigureAwait(false);
         }
         catch (PackageProblemsException refused)
         {
-            return await AgniCommandLine.ReportUsageAsync(refused.Problems, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            return await ReportInputProblemsAsync(project?.FullPath ?? path, refused.Problems, msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
     }
 
     private static async Task<int> RunFileCommandAsync(
-        CommandInfo command, CommandLineInput input, string path, ExplainSubject? subject, bool library, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        CommandInfo command, CommandLineInput input, string path, ExplainSubject? subject, bool library, bool msbuild, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         byte[] bytes;
         try
@@ -191,7 +223,7 @@ internal static class SingleFileCommands
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return await AgniCommandLine.ReportUsageAsync([$"The file '{path}' could not be read: {exception.Message}"], input.Json, output, error, cancellationToken)
+            return await ReportInputProblemsAsync(path, [$"The file '{path}' could not be read: {exception.Message}"], msbuild, input.Json, output, error, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -202,7 +234,7 @@ internal static class SingleFileCommands
         }
         catch (DecoderFallbackException)
         {
-            return await AgniCommandLine.ReportUsageAsync(["The input file is not valid UTF-8."], input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            return await ReportInputProblemsAsync(path, ["The input file is not valid UTF-8."], msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
         CheckedProgram? program = null;
         if (command.Name is "check" or "build" or "run" or "test" or "verify" or "contracts" or "fmt" or "audit" or "spec" or "doc")
@@ -213,8 +245,17 @@ internal static class SingleFileCommands
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                return await AgniCommandLine.ReportUsageAsync([exception.Message], input.Json, output, error, cancellationToken).ConfigureAwait(false);
+                return await ReportInputProblemsAsync(path, [exception.Message], msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
             }
+        }
+
+        if (msbuild && program is { HasErrors: false }
+            && library == program.Files.Values.Any(file => file.Main is not null && !ProofCode.IsProofFile(file.Tree.File.Path)))
+        {
+            await WriteBuildDiagnosticsAsync(error, path, [],
+                [library ? "An Agni library cannot have a main function." : "The Agni program has no main function."],
+                cancellationToken).ConfigureAwait(false);
+            return ExitCodes.Failures;
         }
 
         if (command.Name == "build" && library && program is not null)
@@ -385,7 +426,8 @@ internal static class SingleFileCommands
     {
         bool json = input.Json;
         string folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(source.Path)) ?? ".", "bin");
-        if (await RefuseLockedAsync("build", source, modules, json, output, error, cancellationToken).ConfigureAwait(false) is int locked)
+        bool msbuild = input.Options.ContainsKey("--msbuild");
+        if (await RefuseLockedAsync("build", source, modules, json, output, error, msbuild, cancellationToken).ConfigureAwait(false) is int locked)
         {
             return locked;
         }
@@ -394,11 +436,16 @@ internal static class SingleFileCommands
         CompileResult result;
         try
         {
-            result = await CompileAsync(source, modules, folder, allowLibrary: true, store, cancellationToken).ConfigureAwait(false);
+            result = await CompileAsync(source, modules, folder, allowLibrary: true, store, input.Options.GetValueOrDefault("--assembly-name"), cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             ProofCache.Close(store);
+        }
+
+        if (msbuild)
+        {
+            return await ReportBuildResultAsync(source.Path, result, error, cancellationToken).ConfigureAwait(false);
         }
 
         if (!result.Succeeded)
@@ -436,7 +483,7 @@ internal static class SingleFileCommands
         TextWriter error,
         CancellationToken cancellationToken)
     {
-        if (await RefuseLockedAsync("run", source, modules, json, output, error, cancellationToken).ConfigureAwait(false) is int locked)
+        if (await RefuseLockedAsync("run", source, modules, json, output, error, false, cancellationToken).ConfigureAwait(false) is int locked)
         {
             return locked;
         }
@@ -444,7 +491,7 @@ internal static class SingleFileCommands
         string folder = Path.Combine(Path.GetTempPath(), "agni-run", Guid.NewGuid().ToString("N"));
         try
         {
-            CompileResult result = await CompileAsync(source, modules, folder, allowLibrary: false, null, cancellationToken).ConfigureAwait(false);
+            CompileResult result = await CompileAsync(source, modules, folder, allowLibrary: false, null, null, cancellationToken).ConfigureAwait(false);
             if (!result.Succeeded)
             {
                 return await ReportRefusedAsync("run", source.Path, result, json, output, error, cancellationToken).ConfigureAwait(false);
@@ -481,7 +528,7 @@ internal static class SingleFileCommands
     }
 
     internal static async Task<int?> RefuseLockedAsync(
-        string command, SourceInput source, CheckedProgram? modules, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        string command, SourceInput source, CheckedProgram? modules, bool json, TextWriter output, TextWriter error, bool msbuild, CancellationToken cancellationToken)
     {
         IReadOnlyList<Diagnostic> refused = modules is null
             ? await ContractsCommand.LockAsync(source, cancellationToken).ConfigureAwait(false)
@@ -491,7 +538,11 @@ internal static class SingleFileCommands
             return null;
         }
 
-        if (json)
+        if (msbuild)
+        {
+            await WriteBuildDiagnosticsAsync(error, source.Path, refused, [], cancellationToken).ConfigureAwait(false);
+        }
+        else if (json)
         {
             await WriteJsonAsync(output, command, source.Path, command == "run" ? "not-built" : "errors", ExitCodes.Failures, refused, [], _ => { }, cancellationToken)
                 .ConfigureAwait(false);
@@ -582,10 +633,21 @@ internal static class SingleFileCommands
 
     internal static async Task<(ProjectFound? Project, IReadOnlyList<string> Problems)> ProjectForAsync(string sourcePath, CancellationToken cancellationToken)
     {
+        (ProjectFound? project, IReadOnlyList<Diagnostic> diagnostics, string? problem) =
+            await ReadProjectAsync(sourcePath, cancellationToken).ConfigureAwait(false);
+        return (project, ProjectProblems(diagnostics, problem));
+    }
+
+    private static IReadOnlyList<string> ProjectProblems(IReadOnlyList<Diagnostic> diagnostics, string? problem) =>
+        problem is null ? [.. diagnostics.Select(ProjectProblem)] : [problem];
+
+    private static async Task<(ProjectFound? Project, IReadOnlyList<Diagnostic> Diagnostics, string? Problem)> ReadProjectAsync(
+        string sourcePath, CancellationToken cancellationToken)
+    {
         string? found = ProjectFileReader.Find(sourcePath);
         if (found is null)
         {
-            return (null, []);
+            return (null, [], null);
         }
 
         string shown = ProjectFileReader.ShownPath(sourcePath, found);
@@ -596,16 +658,16 @@ internal static class SingleFileCommands
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return (null, [$"The project file '{shown}' could not be read: {exception.Message}"]);
+            return (null, [], $"The project file '{shown}' could not be read: {exception.Message}");
         }
 
         ProjectFileReading reading = ProjectFileReader.Read(shown, bytes);
         if (reading.Project is null)
         {
-            return (null, [.. reading.Diagnostics.Select(ProjectProblem)]);
+            return (null, reading.Diagnostics, null);
         }
 
-        return (new ProjectFound(reading.Project, found, shown, Utf8NoMark.GetString(bytes).TrimStart('\uFEFF')), []);
+        return (new ProjectFound(reading.Project, found, shown, Utf8NoMark.GetString(bytes).TrimStart('\uFEFF')), [], null);
     }
 
     internal static string ProjectProblem(Diagnostic diagnostic)
@@ -623,13 +685,14 @@ internal static class SingleFileCommands
     }
 
     private static Task<CompileResult> CompileAsync(SourceInput source, CheckedProgram? modules, string folder,
-        bool allowLibrary, Agni.Cache.ICertificateStore? store, CancellationToken cancellationToken)
+        bool allowLibrary, Agni.Cache.ICertificateStore? store, string? assemblyName, CancellationToken cancellationToken)
     {
         var options = new CompileOptions
         {
             NamespaceName = ProjectTarget.Namespace,
             Libraries = ProjectTarget.Project?.Libraries,
             CertificateStore = store,
+            AssemblyName = assemblyName,
         };
         return modules is null
             ? AgniCompiler.CompileAsync(source.Text, source.Path, folder, ProjectTarget.Current, options, CompileRoot(), cancellationToken)
@@ -658,6 +721,47 @@ internal static class SingleFileCommands
         }
 
         return ExitCodes.Failures;
+    }
+
+    internal static async Task<int> ReportBuildResultAsync(string path, CompileResult result, TextWriter error, CancellationToken cancellationToken)
+    {
+        await WriteBuildDiagnosticsAsync(error, path, result.Diagnostics, result.Problems, cancellationToken).ConfigureAwait(false);
+        return result.Succeeded ? ExitCodes.Success : ExitCodes.Failures;
+    }
+
+    internal static async Task<int> ReportInputProblemsAsync(string path, IReadOnlyList<string> problems, bool msbuild,
+        bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        if (!msbuild)
+        {
+            return await AgniCommandLine.ReportUsageAsync(problems, json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        await WriteBuildDiagnosticsAsync(error, path, [], problems, cancellationToken).ConfigureAwait(false);
+        return ExitCodes.Usage;
+    }
+
+    private static async Task WriteBuildDiagnosticsAsync(TextWriter writer, string path, IReadOnlyList<Diagnostic> diagnostics,
+        IReadOnlyList<string> problems, CancellationToken cancellationToken)
+    {
+        foreach (Diagnostic diagnostic in diagnostics)
+        {
+            LinePosition start = diagnostic.Location.Start;
+            string line = string.Create(CultureInfo.InvariantCulture,
+                $"{Path.GetFullPath(diagnostic.Location.File.Path)}({start.Line},{start.Column}): {DiagnosticText.SeverityWord(diagnostic.Severity)} {diagnostic.Code}: {diagnostic.Message}");
+            await writer.WriteLineAsync(line.ReplaceLineEndings(" ").AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        foreach (string problem in problems)
+        {
+            int separator = problem.IndexOf(": ", StringComparison.Ordinal);
+            string code = separator == 8 && DiagnosticCodes.All.Any(info => info.Code == problem[..separator])
+                ? problem[..separator]
+                : DiagnosticCodes.BuildFailed.Code;
+            string message = code == DiagnosticCodes.BuildFailed.Code ? problem : problem[(separator + 2)..];
+            string line = $"{Path.GetFullPath(path)}(1,1): error {code}: {message}";
+            await writer.WriteLineAsync(line.ReplaceLineEndings(" ").AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
     }
 
     internal static bool HasErrors(IReadOnlyList<Diagnostic> diagnostics, IReadOnlyList<string> problems) =>

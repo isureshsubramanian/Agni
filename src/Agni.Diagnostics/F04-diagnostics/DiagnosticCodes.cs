@@ -1558,6 +1558,11 @@ public static class DiagnosticCodes
         "The file is not a NuGet package written by agni build --pack: it is not a zip file, or its .nuspec, its library "
         + "or its Agni sources are missing or damaged. The message names the problem; pack the library again.");
 
+    public static readonly DiagnosticCodeInfo BuildFailed = new(
+        "AGNI3619",
+        "Build failed",
+        "Agni could not build the project. Correct the problem reported in the build message.");
+
     public static readonly DiagnosticCodeInfo AssistNeedsModel = new(
         "AGNI3650",
         "Assist needs a model connection",
@@ -1953,6 +1958,7 @@ public static class DiagnosticCodes
         ForeignObjectInTypeRule,
         ForeignObjectDeclarationWrong,
         ForeignObjectInClosure,
+        BuildFailed,
         LibraryNeedsName,
         LibraryPackNeedsVersion,
         PackNeedsLibrary,

@@ -40,6 +40,8 @@ public sealed record CompileOptions
     public ICertificateStore? CertificateStore { get; init; }
 
     public LibraryOutput? Library { get; init; }
+
+    public string? AssemblyName { get; init; }
 }
 
 public sealed record LibraryOutput(string AssemblyName, IReadOnlyList<EmbeddedResource> Resources);
@@ -210,7 +212,7 @@ public static class AgniCompiler
         }
 
         using ReferenceCatalog references = catalog.Value;
-        string programName = CodeGenerator.ProgramNameFor(program.Main is { } main ? program.SourceOf(main).Path : program.Source.Path);
+        string programName = options.AssemblyName ?? CodeGenerator.ProgramNameFor(program.Main is { } main ? program.SourceOf(main).Path : program.Source.Path);
         if (CodeGenerator.LibraryNameClash(programName, references) is { } clash)
         {
             return Refused(diagnostics, [clash]);

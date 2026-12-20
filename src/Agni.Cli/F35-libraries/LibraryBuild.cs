@@ -72,8 +72,9 @@ internal static class LibraryBuild
         ProjectPackages project = ProjectTarget.Project!;
         string name = project.Project.Name!;
         bool json = input.Json;
+        bool msbuild = input.Options.ContainsKey("--msbuild");
         string folder = Path.Combine(Path.GetDirectoryName(project.FullPath) ?? ".", "bin");
-        if (await SingleFileCommands.RefuseLockedAsync("build", source, checkedProgram, json, output, error, cancellationToken).ConfigureAwait(false) is int locked)
+        if (await SingleFileCommands.RefuseLockedAsync("build", source, checkedProgram, json, output, error, msbuild, cancellationToken).ConfigureAwait(false) is int locked)
         {
             return locked;
         }
@@ -96,6 +97,11 @@ internal static class LibraryBuild
             checkedProgram, folder, ProjectTarget.Current, SingleFileCommands.CompileRoot(), ProjectTarget.Namespace, library, cancellationToken).ConfigureAwait(false);
         if (!result.Succeeded)
         {
+            if (msbuild)
+            {
+                return await SingleFileCommands.ReportBuildResultAsync(source.Path, result, error, cancellationToken).ConfigureAwait(false);
+            }
+
             return await SingleFileCommands.ReportRefusedAsync("build", source.Path, result, json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
@@ -109,9 +115,14 @@ internal static class LibraryBuild
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                return await AgniCommandLine.ReportUsageAsync([$"The package could not be written into '{folder}': {exception.Message}"], json, output, error, cancellationToken)
+                return await SingleFileCommands.ReportInputProblemsAsync(source.Path, [$"The package could not be written into '{folder}': {exception.Message}"], msbuild, json, output, error, cancellationToken)
                     .ConfigureAwait(false);
             }
+        }
+
+        if (msbuild)
+        {
+            return await SingleFileCommands.ReportBuildResultAsync(source.Path, result, error, cancellationToken).ConfigureAwait(false);
         }
 
         if (json)

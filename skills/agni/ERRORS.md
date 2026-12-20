@@ -279,6 +279,12 @@ problem: the code, then `agni.toml:line:column`, then the message.
 | `AGNI3617` | Declare one fresh name for a supported .NET reference type per foreign block. |
 | `AGNI3618` | Pass the object explicitly to a named function. |
 
+## MSBuild
+
+| Code | Fix |
+|---|---|
+| `AGNI3619` | Correct the project or build problem named in the diagnostic. |
+
 ## Libraries
 
 `agni build` of a library project (see [Libraries](LANGUAGE.md#libraries)) stops with exit code
