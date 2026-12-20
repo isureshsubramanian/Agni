@@ -134,17 +134,17 @@ internal static class ParallelSyntaxTests
                 Body("let t = await parallel for order orders { total(order) }", "let u = await parallel for x in xs", "print(t)"),
                 DiagnosticCodes.MissingToken.Code + "," + DiagnosticCodes.MissingToken.Code,
                 static tree => Check.Equal(2, All(tree, SyntaxKind.ParallelForExpression).Count, "both kept")),
-            ("the checker still refuses parallel and let patterns until their checks land",
+            ("the checker checks parallel blocks and let patterns",
                 Body("let (a, b) = await parallel { total(xs), count(xs) }"),
                 string.Empty,
                 static tree =>
                 {
                     CheckedFile file = CheckText(tree.File.Text);
-                    Check.True(file.AllDiagnostics.Any(d => d.Code == DiagnosticCodes.NotYetSupported.Code), "not yet supported: " + Codes(file));
-                    CheckedFile alone = CheckText("async fn f() -> Int {\n    1\n}\n\nasync fn main() {\n    await parallel { f(), f() }\n}\n");
-                    Check.True(alone.AllDiagnostics.Any(d => d.Code == DiagnosticCodes.NotYetSupported.Code && d.Message.Contains("'parallel'", StringComparison.Ordinal)), "parallel refused: " + Codes(alone));
+                    Check.True(file.AllDiagnostics.All(d => d.Code != DiagnosticCodes.NotYetSupported.Code), "no longer refused: " + Codes(file));
+                    CheckedFile alone = CheckText("async fn f() -> Int {\n    return 1\n}\n\nasync fn main() {\n    let (a, b) = await parallel { f(), f() }\n    print(\"{a + b}\")\n}\n");
+                    Check.Equal(string.Empty, Codes(alone), "parallel accepted");
                     CheckedFile each = CheckText("async fn f(n: Int) -> Int {\n    return n\n}\n\nasync fn main() {\n    let all = await parallel for x in [1, 2] { f(x) }\n    print(\"done\")\n}\n");
-                    Check.Equal(DiagnosticCodes.NotYetSupported.Code, Codes(each), "parallel for refused");
+                    Check.Equal(string.Empty, Codes(each), "parallel for accepted");
                 }),
         ];
         foreach (var row in rows)

@@ -1,0 +1,8 @@
+async fn load(n: Int) -> Int {
+    return n
+}
+
+async fn both() -> Int {
+    let (a, b) = await load(1)
+    return 0
+}

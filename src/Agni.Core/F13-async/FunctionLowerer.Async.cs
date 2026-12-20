@@ -6,6 +6,11 @@ internal sealed partial class FunctionLowerer
 {
     private CoreExpression LowerAwait(SyntaxNode expression, SyntaxNode operand, List<CoreStatement> into)
     {
+        if (TryLowerParallel(expression, operand, into, out CoreExpression parallel))
+        {
+            return parallel;
+        }
+
         CoreExpression call = Compute(operand, into);
         if (call is not (CoreCall or CoreForeignCall))
         {

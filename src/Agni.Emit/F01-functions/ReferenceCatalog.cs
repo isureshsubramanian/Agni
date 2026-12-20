@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 
 namespace Agni.Emit;
 
-public sealed class ReferenceCatalog : IDisposable
+public sealed partial class ReferenceCatalog : IDisposable
 {
     private readonly List<LibraryFile> _files;
     private readonly Dictionary<string, TypeEntry> _types;

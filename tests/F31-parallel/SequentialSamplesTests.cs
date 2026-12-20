@@ -70,6 +70,14 @@ internal static class SequentialSamplesTests
         && int.TryParse(code.AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture, out int number)
         && number is >= FirstThreadCode and <= LastThreadCode;
 
+    private static bool IsThreadCodeSample(string path)
+    {
+        string name = Path.GetFileName(path);
+        int dash = name.IndexOf('-', StringComparison.Ordinal);
+        return string.Equals(Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(path))), "F04-diagnostics", StringComparison.Ordinal)
+            && dash > 0 && IsThreadCode(name[..dash]);
+    }
+
     private static string[] SamplePaths(string testsRoot) =>
     [
         .. Directory.EnumerateDirectories(testsRoot)
@@ -77,6 +85,7 @@ internal static class SequentialSamplesTests
             .Select(static folder => Path.Combine(folder, "Samples"))
             .Where(Directory.Exists)
             .SelectMany(static folder => Directory.EnumerateFiles(folder, "*.agni", SearchOption.AllDirectories))
+            .Where(static path => !IsThreadCodeSample(path))
             .Order(StringComparer.Ordinal),
     ];
 

@@ -23,6 +23,8 @@ public sealed class MethodTarget
 
     public IReadOnlyList<ClrType> Parameters { get; }
 
+    public IReadOnlyList<ClrType> TypeArguments { get; init; } = [];
+
     public override string ToString() =>
         DeclaringType.Key + "." + Name + "(" + string.Join(", ", Parameters.Select(static p => p.Key)) + ") : " + ReturnType.Key
         + " in " + (DeclaringType.Library?.ToString() ?? DeclaringType.Element?.Library?.ToString() ?? "?");

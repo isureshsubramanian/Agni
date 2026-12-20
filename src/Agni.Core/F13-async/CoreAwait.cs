@@ -12,7 +12,16 @@ public enum CoreWait
     ValueTask,
 }
 
-public sealed record CoreAwait(CoreExpression Call, TextSpan Span) : CoreExpression(Call.Type, Span);
+public sealed record CoreAwait(CoreExpression Call, TextSpan Span) : CoreExpression(Waited(Call), Span)
+{
+    public bool WaitsForStarted => Call.Type.Kind == CoreTypeKind.Started;
+
+    private static CoreType Waited(CoreExpression call)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        return call.Type.Kind == CoreTypeKind.Started ? call.Type.Arguments[0] : call.Type;
+    }
+}
 
 public static partial class CorePrinter
 {

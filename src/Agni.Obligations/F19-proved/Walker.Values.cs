@@ -93,6 +93,9 @@ internal sealed partial class Walker
                 }
 
                 return Limited(Limits.Foreign, foreign.Type, "dotnet", path);
+            case CoreAwait { WaitsForStarted: true } awaited:
+                Eval(awaited.Call, scope, path, promise);
+                return Limited(Limits.Unknown, awaited.Type, "value", path);
             case CoreAwait awaited:
                 return Eval(awaited.Call, scope, path, promise);
             default:

@@ -15,6 +15,8 @@ internal sealed class OwnershipFlow
     private readonly HashSet<Symbol> _reportedMoved = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Symbol> _reportedFrozen = new(ReferenceEqualityComparer.Instance);
     private readonly List<Place> _changing = [];
+    private readonly HashSet<TextSpan> _taskHandOvers = [];
+    private readonly HashSet<Symbol> _reportedTaskShares = new(ReferenceEqualityComparer.Instance);
     private int _silent;
 
     public OwnershipFlow(
@@ -64,6 +66,11 @@ internal sealed class OwnershipFlow
                 if (_symbols.TryGetValue(statement, out Symbol? declared))
                 {
                     state?.Forget(declared);
+                }
+
+                if (statement.ChildNode(SyntaxKind.LetPattern) is { } pattern)
+                {
+                    state?.ForgetDeclaredIn(pattern.Span);
                 }
 
                 return state;
@@ -192,6 +199,16 @@ internal sealed class OwnershipFlow
 
             case SyntaxKind.CallExpression:
                 return Call(expression, state);
+            case SyntaxKind.ParallelExpression:
+                return Parallel(expression, state);
+            case SyntaxKind.ParallelForExpression:
+            {
+                var loop = new ParallelForSyntax(expression);
+                FlowState? afterSource = Value(TreeReader.IsExpression(loop.Source.Kind) ? loop.Source : null, state);
+                Symbol? item = _symbols.TryGetValue(expression, out Symbol? loopValue) ? loopValue : null;
+                return Loop(null, item, loop.Body, afterSource);
+            }
+
             case SyntaxKind.IfExpression:
                 return If(expression, state);
             case SyntaxKind.MatchExpression:
@@ -302,6 +319,62 @@ internal sealed class OwnershipFlow
         }
 
         return current;
+    }
+
+    private FlowState Parallel(SyntaxNode block, FlowState state)
+    {
+        SyntaxNode[] items = [.. new ParallelSyntax(block).Items];
+        var results = new List<FlowState?>();
+        var handed = new List<List<Symbol>>();
+        foreach (SyntaxNode item in items)
+        {
+            FlowState after = Value(item, state.Copy()) ?? state.Copy();
+            results.Add(after);
+            handed.Add([.. after.Moved.Keys.Where(symbol => !state.Moved.ContainsKey(symbol))]);
+        }
+
+        for (int i = 0; i < items.Length; i++)
+        {
+            foreach (Symbol symbol in handed[i])
+            {
+                for (int j = 0; j < items.Length; j++)
+                {
+                    if (j != i && FirstMention(items[j], symbol) is { } other)
+                    {
+                        ReportTaskShare(symbol, other, results[i]!.Moved[symbol]);
+                        break;
+                    }
+                }
+            }
+        }
+
+        FlowState joined = FlowState.Join(results) ?? state.Copy();
+        TextSpan keyword = block.ChildTokens().First().Span;
+        _taskHandOvers.Add(keyword);
+        foreach (Symbol symbol in handed.SelectMany(list => list))
+        {
+            joined.Moved[symbol] = keyword;
+        }
+
+        return joined;
+    }
+
+    private SyntaxNode? FirstMention(SyntaxNode item, Symbol symbol) =>
+        item.DescendantNodesAndSelf().FirstOrDefault(node => node.Kind == SyntaxKind.NameExpression
+            && _symbols.TryGetValue(node, out Symbol? found) && ReferenceEquals(found, symbol));
+
+    private void ReportTaskShare(Symbol symbol, SyntaxNode at, TextSpan handedOver)
+    {
+        if (_silent > 0 || !_reportedTaskShares.Add(symbol))
+        {
+            return;
+        }
+
+        _report(
+            DiagnosticCodes.OwnedInTwoTasks,
+            at.Span,
+            $"'{symbol.Name}' is handed over with 'owned' to another item of this 'parallel' block on line {LineOf(handedOver)}, so this item cannot use it: the two tasks run at the same time. Hand it to one item only, or give the other item a copy.",
+            [new RelatedLocation(new SourceLocation(_file, handedOver), "handed over here")]);
     }
 
     private static ParameterMarker MarkerOf(ArgumentSyntax argument, FunctionSymbol? function, int index)
@@ -452,10 +525,13 @@ internal sealed class OwnershipFlow
             return;
         }
 
+        string message = _taskHandOvers.Contains(handedOver)
+            ? $"'{symbol.Name}' was handed over with 'owned' to a task of the 'parallel' block on line {LineOf(handedOver)}, so it can no longer be used here. Use it before the block, or pass the task a copy."
+            : $"'{symbol.Name}' was handed over with 'owned' on line {LineOf(handedOver)}, so it can no longer be used here. Use it before that line, or pass it without 'owned' if the function does not need to keep it.";
         _report(
             DiagnosticCodes.UsedAfterHandedOver,
             name.Span,
-            $"'{symbol.Name}' was handed over with 'owned' on line {LineOf(handedOver)}, so it can no longer be used here. Use it before that line, or pass it without 'owned' if the function does not need to keep it.",
+            message,
             [new RelatedLocation(new SourceLocation(_file, handedOver), "handed over here")]);
     }
 
@@ -601,6 +677,19 @@ internal sealed class OwnershipFlow
         {
             Moved.Remove(symbol);
             foreach (FrozenPlace place in Frozen.Keys.Where(k => ReferenceEquals(k.Root, symbol)).ToList())
+            {
+                Frozen.Remove(place);
+            }
+        }
+
+        public void ForgetDeclaredIn(TextSpan span)
+        {
+            foreach (Symbol symbol in Moved.Keys.Where(k => k.NameSpan.Start >= span.Start && k.NameSpan.End <= span.End).ToList())
+            {
+                Forget(symbol);
+            }
+
+            foreach (FrozenPlace place in Frozen.Keys.Where(k => k.Root.NameSpan.Start >= span.Start && k.Root.NameSpan.End <= span.End).ToList())
             {
                 Frozen.Remove(place);
             }

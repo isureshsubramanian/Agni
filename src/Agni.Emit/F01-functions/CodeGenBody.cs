@@ -347,7 +347,7 @@ internal sealed partial class CodeGenBody
 
     private void WritePrimitive(CorePrimitive primitive)
     {
-        if (WriteSequencePrimitive(primitive) || WriteCollection(primitive, quietFirst: false))
+        if (WriteSequencePrimitive(primitive) || WriteCollection(primitive, quietFirst: false) || WriteParallel(primitive))
         {
             return;
         }

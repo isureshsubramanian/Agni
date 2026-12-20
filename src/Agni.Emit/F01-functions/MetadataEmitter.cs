@@ -250,6 +250,10 @@ internal sealed partial class MetadataEmitter
                 case CallOwnInstruction call:
                     encoder.Call(_ownMethods[call.Target]);
                     break;
+                case CallExternalInstruction { Target.TypeArguments.Count: > 0 } call:
+                    encoder.OpCode(call.Operation);
+                    encoder.Token(MethodSpecification(MemberReference(call.Target), call.Target.TypeArguments));
+                    break;
                 case CallExternalInstruction call:
                     encoder.OpCode(call.Operation);
                     encoder.Token(MemberReference(call.Target));
@@ -353,7 +357,7 @@ internal sealed partial class MetadataEmitter
     private MemberReferenceHandle MemberReference(MethodTarget target)
     {
         string key = (_sequenceInstance ? "sequence:" : string.Empty) + target.DeclaringType.Key + "::" + target.Name + "(" + string.Join(",", target.Parameters.Select(static p => p.Key)) + ")"
-            + target.ReturnType.Key + (target.IsStatic ? "static" : "instance");
+            + target.ReturnType.Key + (target.IsStatic ? "static" : "instance") + "`" + target.TypeArguments.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (_members.TryGetValue(key, out MemberReferenceHandle existing))
         {
             return existing;
@@ -362,7 +366,7 @@ internal sealed partial class MetadataEmitter
         EntityHandle parent = TypeHandle(target.DeclaringType);
         var signature = new BlobBuilder();
         new BlobEncoder(signature)
-            .MethodSignature(SignatureCallingConvention.Default, 0, isInstanceMethod: !target.IsStatic)
+            .MethodSignature(SignatureCallingConvention.Default, target.TypeArguments.Count, isInstanceMethod: !target.IsStatic)
             .Parameters(target.Parameters.Count, out ReturnTypeEncoder returns, out ParametersEncoder parameters);
         EncodeReturn(returns, target.ReturnType);
         foreach (ClrType parameter in target.Parameters)

@@ -1,0 +1,17 @@
+async fn load(n: Int) -> Int {
+    return n
+}
+
+fn keep(owned word: Text) -> Int {
+    return 1
+}
+
+fn size(word: Text) -> Int {
+    return 2
+}
+
+async fn both() -> Int {
+    let word = "tea"
+    let (a, b) = await parallel { keep(owned word), size(word) }
+    return a + b
+}

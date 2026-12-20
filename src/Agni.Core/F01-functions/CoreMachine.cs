@@ -265,7 +265,7 @@ internal sealed partial class CoreMachine
             case CorePrimitive primitive:
                 return Apply(primitive, EvaluateAll(primitive.Arguments, frame));
             case CoreAwait awaited:
-                return Evaluate(awaited.Call, frame);
+                return Waited(Evaluate(awaited.Call, frame));
             case CoreForeignCall foreign:
                 ForeignOutcome outcome = ForeignInvoker.Invoke(foreign, EvaluateAll(foreign.Arguments, frame), _program, _output, _cancellationToken);
                 return outcome.StopMessage is null ? outcome.Value : throw new StopSignal(outcome.StopMessage);
@@ -386,6 +386,8 @@ internal sealed partial class CoreMachine
             case CoreOperation.TextLength or CoreOperation.TextPart or CoreOperation.TextAt
                 or CoreOperation.TextContains or CoreOperation.TextStartsWith or CoreOperation.TextEndsWith:
                 return ApplyText(primitive, a);
+            case CoreOperation.TaskStart or CoreOperation.DeepShare:
+                return ApplyParallel(primitive, a);
             default:
                 return ApplyCollection(primitive, a);
         }

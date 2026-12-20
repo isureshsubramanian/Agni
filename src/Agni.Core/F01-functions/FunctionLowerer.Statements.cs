@@ -76,6 +76,11 @@ internal sealed partial class FunctionLowerer
 
     private void LowerBinding(SyntaxNode statement, CoreLocalKind kind, List<CoreStatement> into)
     {
+        if (TryLowerLetPattern(statement, into))
+        {
+            return;
+        }
+
         SyntaxNode value = Expression(statement);
         if (_file.SymbolOf(statement) is not LocalSymbol symbol)
         {

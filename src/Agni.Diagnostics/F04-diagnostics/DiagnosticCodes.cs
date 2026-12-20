@@ -1121,6 +1121,73 @@ public static class DiagnosticCodes
         + "'ensures' line. Fix the errors first; a person approves promise changes with 'agni contracts --approve'. The "
         + "file was not changed.");
 
+    public static readonly DiagnosticCodeInfo ParallelWithoutAwait = new(
+        "AGNI3420",
+        "'parallel' is written after 'await'",
+        "A 'parallel' block starts its items at once and then waits for all of them, so it is always written right "
+        + "after 'await', as in 'let (a, b) = await parallel { total(xs), count(xs) }'. Like every 'await', it can be "
+        + "used only inside an 'async' function or a test. Write 'await' in front of 'parallel'.");
+
+    public static readonly DiagnosticCodeInfo ParallelNeedsTwoItems = new(
+        "AGNI3421",
+        "A 'parallel' block needs two or more items",
+        "A 'parallel' block runs its items at the same time, so it holds two or more expressions separated by commas. "
+        + "With a single item there is nothing to run alongside it: call it directly instead.");
+
+    public static readonly DiagnosticCodeInfo WaitingInsideTask = new(
+        "AGNI3422",
+        "No waiting inside an item of a 'parallel' block",
+        "Each item of a 'parallel' block is a task of its own, and the block already waits for every item. An item that "
+        + "calls an 'async' function is written without 'await', as in 'await parallel { load(a), load(b) }'. 'await' "
+        + "anywhere inside an item, and a call of an 'async' function that is only a part of an item, are refused: make "
+        + "that call an item of its own, or wait for it before the block.");
+
+    public static readonly DiagnosticCodeInfo LeavingInsideTask = new(
+        "AGNI3423",
+        "No leaving early from inside an item of a 'parallel' block",
+        "Each item of a 'parallel' block is a task of its own, and every item must give its result to the block. '?', "
+        + "'return', and a 'break' or 'continue' of a loop outside the item would leave the function or the loop from "
+        + "inside a task, so they are refused there. Take the results apart after the block and use '?' on them there.");
+
+    public static readonly DiagnosticCodeInfo TaskReadsVar = new(
+        "AGNI3424",
+        "A task may not read a 'var'",
+        "A task may only use frozen values or values handed over with 'owned'. A 'var' of the function around the block "
+        + "can change, so an item may not read it. Copy it into a 'let' before the block, as in 'let snapshot = total', "
+        + "and use the copy in the item; or write 'frozen total' in the item.");
+
+    public static readonly DiagnosticCodeInfo TasksShareChangeable = new(
+        "AGNI3425",
+        "Two tasks could change the same value",
+        "Items of a 'parallel' block run at the same time, so none of them may change a value that belongs to the "
+        + "function around the block: no 'mut' argument, no assignment, no 'mut' call, and no use of an 'owned' or "
+        + "'mut' parameter of that function. Anything shared and changeable between tasks belongs in a keeper.");
+
+    public static readonly DiagnosticCodeInfo OwnedInTwoTasks = new(
+        "AGNI3426",
+        "A value handed over to one task is used by another",
+        "'owned x' in an item of a 'parallel' block hands 'x' to that task alone. No other item of the same block may "
+        + "use 'x', and after the block 'x' can no longer be used. Hand it to one item only, or pass a copy.");
+
+    public static readonly DiagnosticCodeInfo ParallelResultsNotTakenApart = new(
+        "AGNI3427",
+        "The results of a 'parallel' block are taken apart with 'let (...)'",
+        "A 'parallel' block whose items give values gives one result per item. They are named in written order with "
+        + "'let (a, b) = await parallel { f(), g() }', using '_' for a result that is not needed. The block cannot be "
+        + "used as one value anywhere else.");
+
+    public static readonly DiagnosticCodeInfo LetPatternOnlyForParallel = new(
+        "AGNI3428",
+        "'let (...)' takes apart only a 'parallel' block",
+        "'let (a, b) = ...' names the results of 'await parallel { ... }', one name or '_' per item. Other values cannot be "
+        + "taken apart this way; use 'let' with a single name.");
+
+    public static readonly DiagnosticCodeInfo LetPatternCountMismatch = new(
+        "AGNI3429",
+        "One name per item of the 'parallel' block",
+        "'let (a, b) = await parallel { ... }' needs exactly one name or '_' for each item of the block, in the same order. "
+        + "Add or remove names so the counts match; write '_' for a result that is not needed.");
+
     public static readonly DiagnosticCodeInfo InterfaceMemberMissing = new(
         "AGNI3500",
         "Missing interface function",
@@ -1441,6 +1508,16 @@ public static class DiagnosticCodes
         EditWouldAddErrors,
         EditFileDoesNotParse,
         EditLockedPromiseWithErrors,
+        ParallelWithoutAwait,
+        ParallelNeedsTwoItems,
+        WaitingInsideTask,
+        LeavingInsideTask,
+        TaskReadsVar,
+        TasksShareChangeable,
+        OwnedInTwoTasks,
+        ParallelResultsNotTakenApart,
+        LetPatternOnlyForParallel,
+        LetPatternCountMismatch,
         InterfaceMemberMissing,
         InterfaceSignatureMismatch,
         InterfaceImplementationRequires,

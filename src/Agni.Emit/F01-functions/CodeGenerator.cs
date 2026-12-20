@@ -149,6 +149,7 @@ public static class CodeGenerator
         CoreTypeKind.TypeParameter => ClrType.MethodParameter(type.Position),
         CoreTypeKind.Set => RuntimeData.Generic("AgniSet", ClrTypeOf(type.Arguments[0])),
         CoreTypeKind.Function => DelegateOf(type),
+        CoreTypeKind.Started => AsyncCode.StartedOf(type),
         CoreTypeKind.Captures => ClrType.ArrayOf(ClrType.FromPrimitive(System.Reflection.Metadata.PrimitiveTypeCode.Object)),
         _ => ClrType.Void,
     };

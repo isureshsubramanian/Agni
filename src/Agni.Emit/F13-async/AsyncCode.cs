@@ -25,6 +25,42 @@ internal static class AsyncCode
         return type.Succeeded ? type.Value : throw new InvalidOperationException(string.Join(" ", type.Problems));
     }
 
+    public static ClrType StartedOf(CoreType started)
+    {
+        ArgumentNullException.ThrowIfNull(started);
+        ClrType result = CodeGenerator.ClrTypeOf(started.Arguments[0]);
+        return result.IsVoid
+            ? ClrType.Runtime("System.Threading.Tasks", "Task")
+            : ClrType.GenericInstance(ClrType.Runtime("System.Threading.Tasks", "Task`1"), [result]);
+    }
+
+    public static ClrType WorkOf(ReferenceCatalog catalog, ClrType result) =>
+        ClrType.GenericInstance(ClrType.Runtime("System", "Func`1"), [TaskOf(catalog, result)]);
+
+    public static MethodTarget StartMethod(ReferenceCatalog catalog, bool waits, ClrType result)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(result);
+        Outcome<ClrType> owner = catalog.FindType("Agni.Runtime.AgniParallel");
+        if (!owner.Succeeded)
+        {
+            throw new InvalidOperationException(string.Join(" ", owner.Problems));
+        }
+
+        string name = waits ? "StartAsync" : "Start";
+        if (result.IsVoid)
+        {
+            ClrType work = waits ? WorkOf(catalog, result) : ClrType.Runtime("System", "Action");
+            return Find(catalog, owner.Value, name, [work]);
+        }
+
+        ClrType open = ClrType.MethodParameter(0);
+        ClrType given = waits ? TaskOf(catalog, open) : open;
+        ClrType openWork = ClrType.GenericInstance(ClrType.Runtime("System", "Func`1"), [given]);
+        Outcome<MethodTarget> start = catalog.FindGenericMethod(owner.Value, name, [result], [openWork]);
+        return start.Succeeded ? start.Value : throw new InvalidOperationException(string.Join(" ", start.Problems));
+    }
+
     public static void WriteWait(MethodWriter method, ReferenceCatalog catalog, CoreWait wait, ClrType result)
     {
         ArgumentNullException.ThrowIfNull(method);

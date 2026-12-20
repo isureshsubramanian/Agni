@@ -96,7 +96,17 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        if (InParallelTask)
+        {
+            return CheckAwaitInsideTask(expression, op, operand);
+        }
+
         SyntaxNode target = TreeReader.Unwrap(operand);
+        if (ThreadRules.IsParallel(target))
+        {
+            return CheckAwaitedParallel(op, operand, target);
+        }
+
         if (target.Kind == SyntaxKind.CallExpression)
         {
             _awaitedCalls.Add(target);
@@ -178,6 +188,11 @@ internal sealed partial class FileChecker
     private bool CheckAwaitedCall(SyntaxNode call, FunctionSymbol function)
     {
         if (!function.IsAsync || function.AsyncHeaderRejected || _awaitedCalls.Contains(call) || AwaitWrittenAfter(call))
+        {
+            return true;
+        }
+
+        if (ReportAsyncCallInsideTask(call, function))
         {
             return true;
         }

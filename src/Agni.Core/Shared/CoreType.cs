@@ -33,6 +33,8 @@ public enum CoreTypeKind
     Seq,
 
     Interface,
+
+    Started,
 }
 
 public sealed record CoreType
@@ -102,6 +104,12 @@ public sealed record CoreType
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(value);
         return new CoreType(CoreTypeKind.Map, "Map<" + key.Name + ", " + value.Name + ">") { Arguments = [key, value] };
+    }
+
+    public static CoreType StartedOf(CoreType result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        return new CoreType(CoreTypeKind.Started, "Started<" + result.Name + ">") { Arguments = [result] };
     }
 
     public static CoreType SetOf(CoreType item)

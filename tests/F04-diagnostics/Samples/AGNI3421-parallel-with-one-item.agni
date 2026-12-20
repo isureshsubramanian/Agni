@@ -1,0 +1,7 @@
+async fn note(n: Int) {
+    print("{n}")
+}
+
+async fn one() {
+    await parallel { note(1) }
+}

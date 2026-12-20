@@ -87,6 +87,7 @@ internal sealed partial class FileChecker
             case SyntaxKind.IndexExpression:
                 return CheckIndex(expression);
             case SyntaxKind.TryExpression:
+                ReportTryInsideTask(expression);
                 return CheckTryInPromise(expression) ?? CheckTry(expression);
             case SyntaxKind.OldExpression:
                 return CheckOld(expression, expected);
@@ -95,9 +96,9 @@ internal sealed partial class FileChecker
             case SyntaxKind.QuantifierExpression:
                 return CheckQuantifier(expression);
             case SyntaxKind.ParallelExpression:
+                return CheckParallel(expression);
             case SyntaxKind.ParallelForExpression:
-                ReportNotYetSupported(expression.ChildTokens().First().Span, "'parallel' blocks are");
-                return AgniType.Error;
+                return CheckParallelFor(expression);
             default:
                 return AgniType.Error;
         }

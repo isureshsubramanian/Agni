@@ -72,6 +72,12 @@ public sealed class CheckedFile
     public IReadOnlyDictionary<SyntaxNode, IReadOnlyList<Symbol>> Captures { get; init; } =
         new Dictionary<SyntaxNode, IReadOnlyList<Symbol>>(ReferenceEqualityComparer.Instance);
 
+    public IReadOnlyDictionary<SyntaxNode, IReadOnlyList<AgniType>> ParallelItemTypes { get; init; } =
+        new Dictionary<SyntaxNode, IReadOnlyList<AgniType>>(ReferenceEqualityComparer.Instance);
+
+    public IReadOnlyDictionary<SyntaxNode, IReadOnlyList<Symbol?>> LetPatternSymbols { get; init; } =
+        new Dictionary<SyntaxNode, IReadOnlyList<Symbol?>>(ReferenceEqualityComparer.Instance);
+
     public IReadOnlySet<SyntaxNode> SnapshotLoops { get; init; } = new HashSet<SyntaxNode>(ReferenceEqualityComparer.Instance);
 
     public IReadOnlyList<Symbol> CapturesOf(SyntaxNode function)

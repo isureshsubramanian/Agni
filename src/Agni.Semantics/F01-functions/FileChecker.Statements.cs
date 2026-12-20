@@ -249,6 +249,7 @@ internal sealed partial class FileChecker
 
     private void CheckStatement(SyntaxNode statement)
     {
+        ReportLeavingTask(statement);
         switch (statement.Kind)
         {
             case SyntaxKind.LetStatement:
@@ -331,6 +332,12 @@ internal sealed partial class FileChecker
         if (expression.Kind == SyntaxKind.MatchExpression)
         {
             CheckMatchStatement(statement, expression);
+            return;
+        }
+
+        if (ThreadRules.ParallelTarget(expression) is { Kind: SyntaxKind.ParallelExpression } parallel)
+        {
+            CheckParallelStatement(expression, parallel);
             return;
         }
 
@@ -443,11 +450,16 @@ internal sealed partial class FileChecker
         {
             if (!_broken.Contains(statement))
             {
-                ReportNotYetSupported(names.Span, "Taking a value apart with 'let (a, b) = ...' is");
+                CheckLetPattern(statement, names);
             }
-            else if (TreeReader.FirstExpression(statement) is { } brokenValue)
+            else
             {
-                CheckBrokenValue(brokenValue);
+                if (TreeReader.FirstExpression(statement) is { } brokenValue)
+                {
+                    CheckBrokenValue(brokenValue);
+                }
+
+                _scope.HasLostName = true;
             }
 
             return;

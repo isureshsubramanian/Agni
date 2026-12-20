@@ -87,6 +87,9 @@ public enum CoreOperation
     FloatIsNaN,
     FloatIsFinite,
     SequenceToList,
+
+    TaskStart,
+    DeepShare,
 }
 
 public static class CoreOperations
@@ -95,10 +98,10 @@ public static class CoreOperations
         CoreOperation.AddInt or CoreOperation.SubtractInt or CoreOperation.MultiplyInt
         or CoreOperation.DivideInt or CoreOperation.RemainderInt or CoreOperation.NegateInt
         or CoreOperation.RoundToInt or CoreOperation.ListGet or CoreOperation.ListSlice or CoreOperation.ListSet or CoreOperation.CallValue
-        or CoreOperation.TextPart or CoreOperation.TextAt or CoreOperation.SequenceToList;
+        or CoreOperation.TextPart or CoreOperation.TextAt or CoreOperation.SequenceToList or CoreOperation.TaskStart;
 
     public static bool HasEffect(CoreOperation operation) => operation is CoreOperation.Print or CoreOperation.CallValue or CoreOperation.FirstVisit
-        or CoreOperation.SequenceToList;
+        or CoreOperation.SequenceToList or CoreOperation.TaskStart;
 
     public static int ArgumentCount(CoreOperation operation) => operation switch
     {
@@ -106,7 +109,8 @@ public static class CoreOperations
             or CoreOperation.FloatIsNaN or CoreOperation.FloatIsFinite or CoreOperation.SequenceToList
             or CoreOperation.IntToFloat or CoreOperation.RoundToInt or CoreOperation.ByteToInt or CoreOperation.TextOf or CoreOperation.Print
             or CoreOperation.QuoteText or CoreOperation.ListLength or CoreOperation.MapLength or CoreOperation.MapKeys
-            or CoreOperation.SetMake or CoreOperation.SetLength or CoreOperation.SetItems or CoreOperation.HashItem or CoreOperation.TextLength => 1,
+            or CoreOperation.SetMake or CoreOperation.SetLength or CoreOperation.SetItems or CoreOperation.HashItem or CoreOperation.TextLength
+            or CoreOperation.TaskStart or CoreOperation.DeepShare => 1,
         CoreOperation.Concat or CoreOperation.ListMake or CoreOperation.MapMake or CoreOperation.CaptureMake or CoreOperation.CallValue => -1,
         CoreOperation.ListSlice or CoreOperation.MapSet or CoreOperation.ListSet or CoreOperation.TextAt => 3,
         CoreOperation.TextPart => 4,
