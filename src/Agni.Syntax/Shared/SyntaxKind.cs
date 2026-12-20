@@ -76,6 +76,8 @@ public enum SyntaxKind
     Pattern,
     QuantifierExpression,
     ParallelExpression,
+    ParallelForExpression,
+    LetPattern,
 
     RecordBody,
     ChoiceBody,

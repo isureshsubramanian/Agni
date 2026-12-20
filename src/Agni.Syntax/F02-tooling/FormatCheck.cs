@@ -13,6 +13,7 @@ internal static class FormatCheck
         LexedFile lexed = Lexer.LexWithoutStatementEnds(file);
         var kept = new List<(TokenKind Kind, string Text)>();
         var open = new Stack<bool>();
+        var parallelGroups = new Stack<bool>();
         foreach (Token token in lexed.Tokens)
         {
             if (token.Kind == TokenKind.EndOfFile)
@@ -25,16 +26,19 @@ internal static class FormatCheck
                 continue;
             }
 
+            bool closesParallelGroup = false;
             if (token.Kind is TokenKind.OpenBrace or TokenKind.OpenParen or TokenKind.OpenBracket)
             {
                 open.Push(token.Kind == TokenKind.OpenBrace && OpensDataBody(kept));
+                parallelGroups.Push(token.Kind == TokenKind.OpenBrace && kept.Count > 0 && kept[^1].Kind == TokenKind.ParallelKeyword);
             }
             else if (token.Kind is TokenKind.CloseBrace or TokenKind.CloseParen or TokenKind.CloseBracket && open.Count > 0)
             {
                 open.Pop();
+                closesParallelGroup = parallelGroups.Pop() && token.Kind == TokenKind.CloseBrace;
             }
 
-            if (token.Kind is TokenKind.CloseParen or TokenKind.CloseBracket or TokenKind.Greater && kept.Count > 0 && kept[^1].Kind == TokenKind.Comma)
+            if ((closesParallelGroup || token.Kind is TokenKind.CloseParen or TokenKind.CloseBracket or TokenKind.Greater) && kept.Count > 0 && kept[^1].Kind == TokenKind.Comma)
             {
                 kept.RemoveAt(kept.Count - 1);
             }

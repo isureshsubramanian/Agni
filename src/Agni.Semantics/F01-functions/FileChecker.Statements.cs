@@ -439,7 +439,7 @@ internal sealed partial class FileChecker
 
     private void CheckBinding(SyntaxNode statement, SymbolKind kind)
     {
-        if (statement.ChildNode(SyntaxKind.LetNameList) is { } names)
+        if (statement.ChildNode(SyntaxKind.LetPattern) is { } names)
         {
             if (!_broken.Contains(statement))
             {

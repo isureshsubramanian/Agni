@@ -94,6 +94,10 @@ internal sealed partial class FileChecker
                 return CheckFunctionExpression(expression);
             case SyntaxKind.QuantifierExpression:
                 return CheckQuantifier(expression);
+            case SyntaxKind.ParallelExpression:
+            case SyntaxKind.ParallelForExpression:
+                ReportNotYetSupported(expression.ChildTokens().First().Span, "'parallel' blocks are");
+                return AgniType.Error;
             default:
                 return AgniType.Error;
         }

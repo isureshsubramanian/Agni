@@ -424,17 +424,12 @@ public sealed partial class Parser
         var children = new List<SyntaxElement> { Take() };
         if (Kind == TokenKind.OpenParen)
         {
-            SyntaxToken open = Take();
-            var names = new List<SyntaxElement> { open };
-            ParseSeparated(names, TokenKind.CloseParen, ExpectName, kind => kind is TokenKind.Name or TokenKind.TypeName);
-            names.Add(Expect(TokenKind.CloseParen, open));
-            children.Add(new SyntaxNode(SyntaxKind.LetNameList, names));
-        }
-        else
-        {
-            AddBindingName(children, "a 'let' value");
+            children.Add(ParseLetPattern());
+            FinishLetPattern(children);
+            return new SyntaxNode(SyntaxKind.LetStatement, children);
         }
 
+        AddBindingName(children, "a 'let' value");
         FinishBinding(children);
         return new SyntaxNode(SyntaxKind.LetStatement, children);
     }

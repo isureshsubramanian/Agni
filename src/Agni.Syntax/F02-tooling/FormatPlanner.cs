@@ -157,6 +157,7 @@ internal sealed partial class FormatPlanner
             case SyntaxKind.ArgumentList:
             case SyntaxKind.ParameterList:
             case SyntaxKind.LetNameList:
+            case SyntaxKind.LetPattern:
             case SyntaxKind.ListExpression:
             case SyntaxKind.MapExpression:
                 AnnotateGroup(node);
@@ -170,6 +171,12 @@ internal sealed partial class FormatPlanner
             case SyntaxKind.OldExpression:
             case SyntaxKind.FunctionTypeParameters:
                 AnnotateBrackets(node, TokenKind.OpenParen, TokenKind.CloseParen, ItemFlags.NoSpaceBefore);
+                break;
+            case SyntaxKind.ParallelExpression:
+                AnnotateParallel(node);
+                break;
+            case SyntaxKind.ParallelForExpression:
+                AnnotateParallelFor(node);
                 break;
             case SyntaxKind.FunctionExpression:
                 if (node.ChildNode(SyntaxKind.Block) is { } body)

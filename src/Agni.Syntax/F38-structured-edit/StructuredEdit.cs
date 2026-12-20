@@ -239,7 +239,7 @@ public static class StructuredEdit
         {
             IEnumerable<SyntaxToken> names = node.Kind switch
             {
-                SyntaxKind.LetStatement or SyntaxKind.VarStatement or SyntaxKind.ForStatement or SyntaxKind.LetNameList => node.ChildTokens(),
+                SyntaxKind.LetStatement or SyntaxKind.VarStatement or SyntaxKind.ForStatement or SyntaxKind.LetNameList or SyntaxKind.LetPattern or SyntaxKind.ParallelForExpression => node.ChildTokens(),
                 _ => [],
             };
             declared.AddRange(names.Where(t => t.Kind == TokenKind.Name && tree.TextOf(t) == from));

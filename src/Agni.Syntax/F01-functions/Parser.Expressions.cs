@@ -384,7 +384,7 @@ public sealed partial class Parser
             case TokenKind.WithKeyword:
                 return ParseWith(SyntaxKind.WithExpression);
             case TokenKind.ParallelKeyword:
-                return ParseNotYetSupportedGroup("'parallel' blocks are", TokenKind.CloseBrace);
+                return ParseParallel();
             case TokenKind.ForallKeyword:
             case TokenKind.ExistsKeyword:
                 return ParseQuantifier();
@@ -568,15 +568,6 @@ public sealed partial class Parser
         }
 
         return new SyntaxNode(SyntaxKind.IfExpression, children);
-    }
-
-    private SyntaxNode ParseNotYetSupportedGroup(string what, TokenKind closing)
-    {
-        SyntaxToken keyword = Take();
-        ReportNotYetSupported(keyword, what);
-        var children = new List<SyntaxElement> { keyword };
-        children.AddRange(TakeBalanced(stopAtComma: true, stopAfterClosing: closing));
-        return new SyntaxNode(SyntaxKind.NotYetSupported, children);
     }
 
     private SyntaxNode ParseOld()
