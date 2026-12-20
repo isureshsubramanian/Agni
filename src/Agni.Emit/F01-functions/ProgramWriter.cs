@@ -56,6 +56,8 @@ public sealed partial class ProgramWriter
 
     public Version Version { get; }
 
+    public string RootNamespace { get; init; } = string.Empty;
+
     public MethodWriter? EntryPoint { get; private set; }
 
     public IReadOnlyList<ClassWriter> Classes => _classes;

@@ -44,6 +44,39 @@ Under `[packages]` each line names a .NET package and one exact version; today t
 checked, not downloaded or used. A broken `agni.toml` stops the command with exit code `2` and
 codes `AGNI3600` to `AGNI3609` ([ERRORS.md](ERRORS.md#the-project-file-agnitoml)).
 
+## Calling Agni from C#
+
+A built Agni program or library is a .NET DLL that C# can reference, with `Agni.Runtime.dll` next to it. Each source file becomes one public static class named like the file (`orders.agni` gives `orders`), and only its `pub` functions, records, choices, interfaces and keepers are public. In a project the classes go into a namespace equal to the project `name` with its first letter capitalised: `name = "pricing"` gives `Pricing`, so C# calls `Pricing.orders.total_cents(...)`. A record, choice or keeper is a class nested in its file's class (`Pricing.orders.Line`), a choice case a class nested in the choice, and an interface sits in the namespace itself (`Pricing.Priced`). Without `agni.toml` there is no namespace.
+
+Agni's own types are classes of the `Agni.Runtime` namespace: `Int` is `long`, `Float` `double`, `Bool` `bool`, `Text` `string`, `Byte` `byte`; `T?` is `AgniOption<T>` (`AgniSome<T>` with `Value`, or `AgniNone<T>`); `Result<T, E>` is `AgniResult<T, E>` (`AgniOk<T, E>` with `Value`, or `AgniErr<T, E>` with `Error`), and `Result<Nothing, E>` is `AgniResult<E>`; `List<T>` is `AgniList<T>`, `Map<K, V>` `AgniMap<K, V>`, `Set<T>` `AgniSet<T>`.
+
+```agni
+// Accepts a quantity of at least one.
+pub fn parse_qty(count: Int) -> Result<Int, Text> {
+    if count <= 0 {
+        return Err("not a quantity")
+    }
+    return Ok(count)
+}
+```
+
+```csharp
+using Agni.Runtime;
+
+AgniResult<long, string> outcome = Pricing.orders.parse_qty(12);
+switch (outcome)
+{
+    case AgniOk<long, string> ok:
+        System.Console.WriteLine(ok.Value);
+        break;
+    case AgniErr<long, string> failed:
+        System.Console.WriteLine("refused: " + failed.Error);
+        break;
+}
+```
+
+A call from C# that breaks a `requires` line or a range rule stops the whole program with exit code `70` and names the caller ([PROOFS.md](PROOFS.md#checking-promises-agni-verify-and-agni-test---generated)).
+
 ## Refinement and twins
 
 Write `refines simple_sum` as the first code line, before any `use` lines. This

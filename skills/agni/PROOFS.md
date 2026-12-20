@@ -464,12 +464,9 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
   and a broken call in `main` is already in the file, so nothing is added for them). A `Broken`
   inside a function value stays `Broken` with `--compiled` or `--save`, with a note that it could not
   be confirmed in compiled code or saved as a test (a test cannot call a function value by name). The summary line reads `N of M promises proved; N of M arithmetic
-  checks proved.`, and `--json` lists each arithmetic check under `"arithmetic"`. Proved arithmetic
-  checks are left out of the built program, except in `pub fn`s and every function a `pub fn` can
-  reach (through calls, or through a call of a function value), which keep them. In the built
-  .NET program only `pub fn`s are public methods; every other function (including `main`) is an
-  `internal` method that C# code cannot call, so a .NET caller can reach Agni code only through a
-  `pub fn` and its kept checks. When .NET code calls a `pub fn`, it first checks every value it
+  checks proved.`, and `--json` lists each arithmetic check under `"arithmetic"`. In the built .NET program only `pub fn`s are public methods; every other function (including `main`) is an `internal` method that C# code cannot call, so a .NET caller can reach Agni code only through a `pub fn`'s checked entry.
+  Proved arithmetic checks are left out wherever the code can only be entered through a checked entry or from Agni code; a check that is not `Proved` always stays. They are kept in each way in that the entry cannot fully guard, and in every function it can reach (through calls, or a call of a function value): a `pub fn` with a `mut` parameter or a parameter holding a list, set, map, `Seq`, interface, keeper or a record that provides an interface (C# can change these after the check); every `pub fn` when the program has a `pub interface` (C# can implement it); interface members; public range rules; and function values made in code a `pub fn` can reach (C# may call them with any value).
+  When .NET code calls a `pub fn`, it first checks every `requires` line (a break stops with `the caller broke the promise requires ...` at the `pub fn`) and every value it
   receives that has a range type: plain range parameters and range-typed fields inside records,
   choices, `T?`, `Result`, lists, sets and maps, at any depth with no limit (a chain of records
   100,000 levels deep is checked without running out of stack). A value from C# that breaks a rule

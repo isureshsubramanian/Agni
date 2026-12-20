@@ -46,8 +46,8 @@ internal static class CompiledTests
             ("public arithmetic", "d276same", publicSource, "30 3 -11 6 35\n", 0, null,
                 [
                     ("add_fee", 0, "a function that is not pub still drops its proved check"),
-                    ("scale", 3, "pub scale keeps the checks of *, - and negation although they are proved"),
-                    ("fee", 2, "pub fee keeps both proved checks"),
+                    ("scale", 0, "pub scale is entered only through its checked entry or from Agni, so its proved checks of *, - and negation are left out"),
+                    ("fee", 0, "pub fee is entered only through its checked entry or from Agni, so both proved checks are left out"),
                 ]),
             ("overflowing addition", "f19agree", overflowingSource, "30 -11 301 45\n", 70,
                 "Agni stopped the program: whole-number overflow in 9223372036854775807 + 1 at f19agree.agni:9:14", []),
@@ -105,7 +105,7 @@ internal static class CompiledTests
         }
     }
 
-    private static int CountCalls(MethodInfo method, Func<MethodBase, bool> matches)
+    internal static int CountCalls(MethodInfo method, Func<MethodBase, bool> matches)
     {
         byte[] il = method.GetMethodBody()?.GetILAsByteArray() ?? [];
         int count = 0;

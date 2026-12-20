@@ -15,32 +15,51 @@ internal static class CheckedReach
             allValues.UnionWith(found.Values);
         }
 
-        var reached = new HashSet<string>(StringComparer.Ordinal);
-        var waiting = new Stack<string>();
+        bool dotnetMayImplement = program.Interfaces.Any(static i => i.IsPublic);
+        var waysOut = new List<string>();
+        var uncheckedWaysIn = new List<string>();
         foreach (CoreFunction function in program.Functions.Where(static f => f.IsPublic))
         {
-            waiting.Push(function.Name);
+            waysOut.Add(function.Name);
+            if (dotnetMayImplement || !EntryChecksEverything(function, program))
+            {
+                uncheckedWaysIn.Add(function.Name);
+            }
         }
 
         foreach (CoreRangeType range in program.RangeTypes.Where(static r => r.IsPublic))
         {
-            waiting.Push(range.Helper);
+            waysOut.Add(range.Helper);
+            uncheckedWaysIn.Add(range.Helper);
         }
 
         foreach (string implementation in program.InterfaceImplementations.Values)
         {
-            waiting.Push(implementation);
+            waysOut.Add(implementation);
+            uncheckedWaysIn.Add(implementation);
         }
 
-        bool valuesAdded = CoreForeignTargets.Of(program).Any(static target => target.ParameterTypes.Any(static p => p.Kind == CoreTypeKind.Function));
-        if (valuesAdded)
+        if (CoreForeignTargets.Of(program).Any(static target => target.ParameterTypes.Any(static p => p.Kind == CoreTypeKind.Function)))
         {
-            foreach (string value in allValues)
+            uncheckedWaysIn.AddRange(allValues);
+        }
+
+        foreach (string name in Reach(waysOut, uses, allValues))
+        {
+            if (uses.TryGetValue(name, out Uses? found))
             {
-                waiting.Push(value);
+                uncheckedWaysIn.AddRange(found.Values);
             }
         }
 
+        return Reach(uncheckedWaysIn, uses, allValues);
+    }
+
+    private static HashSet<string> Reach(IEnumerable<string> roots, Dictionary<string, Uses> uses, HashSet<string> allValues)
+    {
+        var reached = new HashSet<string>(StringComparer.Ordinal);
+        var waiting = new Stack<string>(roots);
+        bool valuesAdded = false;
         while (waiting.Count > 0)
         {
             string name = waiting.Pop();
@@ -65,6 +84,39 @@ internal static class CheckedReach
         }
 
         return reached;
+    }
+
+    private static bool EntryChecksEverything(CoreFunction function, CoreProgram program) =>
+        function.Kind == CoreFunctionKind.Function && !function.IsLemma && !function.IsPromise
+        && function.Parameters.All(p => p.Kind != CoreLocalKind.MutParameter
+            && !MayChangeAfterEntry(p.Type, program, new HashSet<string>(StringComparer.Ordinal)));
+
+    private static bool MayChangeAfterEntry(CoreType type, CoreProgram program, HashSet<string> seen)
+    {
+        if (type.Kind is CoreTypeKind.List or CoreTypeKind.Map or CoreTypeKind.Set or CoreTypeKind.Seq or CoreTypeKind.Interface)
+        {
+            return true;
+        }
+
+        if (type.Arguments.Any(a => MayChangeAfterEntry(a, program, seen)))
+        {
+            return true;
+        }
+
+        if (type.Kind is not (CoreTypeKind.Record or CoreTypeKind.Choice) || !seen.Add(type.Name))
+        {
+            return false;
+        }
+
+        if (program.FindDataType(type.Name) is not { } data)
+        {
+            return true;
+        }
+
+        return data.IsKeeper
+            || program.ProvidedInterfaces.ContainsKey(data.Name)
+            || (data.GenericDefinition is { } definition && program.ProvidedInterfaces.ContainsKey(definition))
+            || data.Cases.SelectMany(static c => c.Fields).Any(f => MayChangeAfterEntry(f.Type, program, seen));
     }
 
     private sealed record Uses(HashSet<string> Calls, HashSet<string> Values, bool CallsValue);

@@ -12,6 +12,12 @@ public static class CodeGenerator
         return string.IsNullOrWhiteSpace(name) ? "program" : name;
     }
 
+    public static string? NamespaceFor(string? projectName) =>
+        string.IsNullOrEmpty(projectName) ? null : char.ToUpperInvariant(projectName[0]) + projectName[1..];
+
+    public static bool IsNamespaceName(string name) =>
+        name is { Length: > 0 } && (char.IsAsciiLetter(name[0]) || name[0] == '_') && name.All(static c => char.IsAsciiLetterOrDigit(c) || c == '_');
+
     public static string? LibraryNameClash(string programName, ReferenceCatalog references)
     {
         ArgumentNullException.ThrowIfNull(programName);
@@ -42,7 +48,8 @@ public static class CodeGenerator
         return problems;
     }
 
-    public static Outcome<ProgramWriter> Generate(CoreProgram program, ReferenceCatalog catalog, TargetProfile profile, string programName, bool allowLibrary = false)
+    public static Outcome<ProgramWriter> Generate(CoreProgram program, ReferenceCatalog catalog, TargetProfile profile, string programName, bool allowLibrary = false,
+        string? namespaceName = null)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(catalog);
@@ -58,14 +65,14 @@ public static class CodeGenerator
             return Outcome.Failed<ProgramWriter>(string.Join(" ", library.Problems));
         }
 
-        var writer = new ProgramWriter(catalog, profile, programName, new Version(1, 0, 0, 0));
+        var writer = new ProgramWriter(catalog, profile, programName, new Version(1, 0, 0, 0)) { RootNamespace = namespaceName ?? string.Empty };
         var classes = new Dictionary<string, ClassWriter>(StringComparer.Ordinal);
         IReadOnlyDictionary<string, SourceFile> sources = program.Modules?.Sources
             ?? new Dictionary<string, SourceFile>(StringComparer.Ordinal) { [programName] = program.Source };
         foreach ((string module, SourceFile source) in sources)
         {
             SourceDocument document = writer.AddDocument(Path.GetFullPath(source.Path), source.Text);
-            classes.Add(module, writer.DefineStaticClass(string.Empty, module, document));
+            classes.Add(module, writer.DefineStaticClass(writer.RootNamespace, module, document));
         }
 
         SourceFile host = program.Main is { } entryFunction ? program.SourceOf(entryFunction) : program.Source;

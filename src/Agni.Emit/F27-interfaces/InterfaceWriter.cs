@@ -60,7 +60,7 @@ internal sealed partial class MetadataEmitter
         {
             _metadata.AddTypeDefinition(TypeAttributes.Interface | TypeAttributes.Abstract
                 | (iface.IsPublic ? TypeAttributes.Public : TypeAttributes.NotPublic),
-                default, _metadata.GetOrAddString(iface.Name), default,
+                _program.RootNamespace.Length == 0 ? default : _metadata.GetOrAddString(_program.RootNamespace), _metadata.GetOrAddString(iface.Name), default,
                 MetadataTokens.FieldDefinitionHandle(_nextFieldRow), _interfaceStarts[iface.Name]);
             foreach (CoreInterfaceMember member in iface.Members)
             {

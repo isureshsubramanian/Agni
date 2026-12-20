@@ -38,6 +38,16 @@ public static class AgniCompiler
         string sourceText, string fileName, string outputFolder, TargetProfile profile, string dotnetRoot, CancellationToken cancellationToken) =>
         CompileAsync(sourceText, fileName, outputFolder, profile, dotnetRoot, DefaultRuntimeLibraryPath, cancellationToken);
 
+    public static Task<CompileResult> CompileAsync(
+        string sourceText,
+        string fileName,
+        string outputFolder,
+        TargetProfile profile,
+        string dotnetRoot,
+        string runtimeLibraryPath,
+        CancellationToken cancellationToken) =>
+        CompileAsync(sourceText, fileName, outputFolder, profile, dotnetRoot, runtimeLibraryPath, namespaceName: null, cancellationToken);
+
     public static async Task<CompileResult> CompileAsync(
         string sourceText,
         string fileName,
@@ -45,6 +55,7 @@ public static class AgniCompiler
         TargetProfile profile,
         string dotnetRoot,
         string runtimeLibraryPath,
+        string? namespaceName,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(sourceText);
@@ -58,7 +69,7 @@ public static class AgniCompiler
         if (UsesModules(tree))
         {
             CheckedProgram modules = await LoadProgramAsync(tree.File, profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
-            return await CompileAsync(modules, outputFolder, profile, dotnetRoot, runtimeLibraryPath, allowLibrary: true, cancellationToken)
+            return await CompileAsync(modules, outputFolder, profile, dotnetRoot, runtimeLibraryPath, allowLibrary: true, namespaceName, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -70,7 +81,7 @@ public static class AgniCompiler
         }
 
         CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
-        return await WriteAsync(program, diagnostics, outputFolder, profile, dotnetRoot, runtimeLibraryPath, allowLibrary: false, cancellationToken)
+        return await WriteAsync(program, diagnostics, outputFolder, profile, dotnetRoot, runtimeLibraryPath, allowLibrary: false, namespaceName, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -97,10 +108,14 @@ public static class AgniCompiler
 
     public static Task<CompileResult> CompileAsync(CheckedProgram program, string outputFolder, TargetProfile profile,
         string dotnetRoot, bool allowLibrary, CancellationToken cancellationToken) =>
-        CompileAsync(program, outputFolder, profile, dotnetRoot, DefaultRuntimeLibraryPath, allowLibrary, cancellationToken);
+        CompileAsync(program, outputFolder, profile, dotnetRoot, DefaultRuntimeLibraryPath, allowLibrary, namespaceName: null, cancellationToken);
+
+    public static Task<CompileResult> CompileAsync(CheckedProgram program, string outputFolder, TargetProfile profile,
+        string dotnetRoot, bool allowLibrary, string? namespaceName, CancellationToken cancellationToken) =>
+        CompileAsync(program, outputFolder, profile, dotnetRoot, DefaultRuntimeLibraryPath, allowLibrary, namespaceName, cancellationToken);
 
     private static async Task<CompileResult> CompileAsync(CheckedProgram program, string outputFolder, TargetProfile profile,
-        string dotnetRoot, string runtimeLibraryPath, bool allowLibrary, CancellationToken cancellationToken)
+        string dotnetRoot, string runtimeLibraryPath, bool allowLibrary, string? namespaceName, CancellationToken cancellationToken)
     {
         Diagnostic[] diagnostics = [.. program.AllDiagnostics];
         if (program.HasErrors)
@@ -109,13 +124,18 @@ public static class AgniCompiler
         }
 
         CoreProgram lowered = await DeepWork.RunAsync(() => CoreLowering.Lower(program), cancellationToken).ConfigureAwait(false);
-        return await WriteAsync(lowered, diagnostics, outputFolder, profile, dotnetRoot, runtimeLibraryPath, allowLibrary, cancellationToken)
+        return await WriteAsync(lowered, diagnostics, outputFolder, profile, dotnetRoot, runtimeLibraryPath, allowLibrary, namespaceName, cancellationToken)
             .ConfigureAwait(false);
     }
 
     private static async Task<CompileResult> WriteAsync(CoreProgram program, Diagnostic[] diagnostics, string outputFolder,
-        TargetProfile profile, string dotnetRoot, string runtimeLibraryPath, bool allowLibrary, CancellationToken cancellationToken)
+        TargetProfile profile, string dotnetRoot, string runtimeLibraryPath, bool allowLibrary, string? namespaceName, CancellationToken cancellationToken)
     {
+        if (namespaceName is not null && !CodeGenerator.IsNamespaceName(namespaceName))
+        {
+            return Refused(diagnostics, ["'" + namespaceName + "' cannot be a .NET namespace."]);
+        }
+
         IReadOnlyList<string> programProblems = await DeepWork.RunAsync(() => CodeGenerator.CheckProgram(program, allowLibrary), cancellationToken).ConfigureAwait(false);
         if (programProblems.Count != 0)
         {
@@ -154,7 +174,7 @@ public static class AgniCompiler
             return Refused(diagnostics, [clash]);
         }
 
-        Outcome<ProgramWriter> writer = await DeepWork.RunAsync(() => CodeGenerator.Generate(program, references, profile, programName, allowLibrary), cancellationToken).ConfigureAwait(false);
+        Outcome<ProgramWriter> writer = await DeepWork.RunAsync(() => CodeGenerator.Generate(program, references, profile, programName, allowLibrary, namespaceName), cancellationToken).ConfigureAwait(false);
         if (!writer.Succeeded)
         {
             return Refused(diagnostics, writer.Problems);

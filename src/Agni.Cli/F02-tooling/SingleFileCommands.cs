@@ -114,7 +114,7 @@ internal static class SingleFileCommands
         {
             if (File.Exists(fileOperands[0]))
             {
-                (TargetProfile? editTarget, IReadOnlyList<string> editProblems) = await ProjectForAsync(fileOperands[0], cancellationToken).ConfigureAwait(false);
+                (ProjectFile? editTarget, IReadOnlyList<string> editProblems) = await ProjectForAsync(fileOperands[0], cancellationToken).ConfigureAwait(false);
                 if (editProblems.Count > 0)
                 {
                     return await AgniCommandLine.ReportUsageAsync(editProblems, input.Json, output, error, cancellationToken).ConfigureAwait(false);
@@ -154,7 +154,7 @@ internal static class SingleFileCommands
         }
 
         string path = fileOperands[0];
-        (TargetProfile? target, IReadOnlyList<string> projectProblems) = await ProjectForAsync(path, cancellationToken).ConfigureAwait(false);
+        (ProjectFile? target, IReadOnlyList<string> projectProblems) = await ProjectForAsync(path, cancellationToken).ConfigureAwait(false);
         if (projectProblems.Count > 0)
         {
             return await AgniCommandLine.ReportUsageAsync(projectProblems, input.Json, output, error, cancellationToken).ConfigureAwait(false);
@@ -529,7 +529,7 @@ internal static class SingleFileCommands
         return code;
     }
 
-    internal static async Task<(TargetProfile? Target, IReadOnlyList<string> Problems)> ProjectForAsync(string sourcePath, CancellationToken cancellationToken)
+    internal static async Task<(ProjectFile? Project, IReadOnlyList<string> Problems)> ProjectForAsync(string sourcePath, CancellationToken cancellationToken)
     {
         string? found = ProjectFileReader.Find(sourcePath);
         if (found is null)
@@ -554,7 +554,7 @@ internal static class SingleFileCommands
             return (null, [.. reading.Diagnostics.Select(ProjectProblem)]);
         }
 
-        return (reading.Project.Target, []);
+        return (reading.Project, []);
     }
 
     internal static string ProjectProblem(Diagnostic diagnostic)
@@ -574,8 +574,9 @@ internal static class SingleFileCommands
     private static Task<CompileResult> CompileAsync(SourceInput source, CheckedProgram? modules, string folder,
         bool allowLibrary, CancellationToken cancellationToken) =>
         modules is null
-            ? AgniCompiler.CompileAsync(source.Text, source.Path, folder, ProjectTarget.Current, CompileRoot(), cancellationToken)
-            : AgniCompiler.CompileAsync(modules, folder, ProjectTarget.Current, CompileRoot(), allowLibrary, cancellationToken);
+            ? AgniCompiler.CompileAsync(source.Text, source.Path, folder, ProjectTarget.Current, CompileRoot(), AgniCompiler.DefaultRuntimeLibraryPath,
+                ProjectTarget.Namespace, cancellationToken)
+            : AgniCompiler.CompileAsync(modules, folder, ProjectTarget.Current, CompileRoot(), allowLibrary, ProjectTarget.Namespace, cancellationToken);
 
     private static async Task<int> ReportRefusedAsync(
         string command,

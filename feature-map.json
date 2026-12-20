@@ -7,6 +7,7 @@
     "src/Agni.Core/F01-functions/FunctionLowerer.cs": ["F01-functions", "F35-libraries"],
     "src/Agni.Core/F09-records/FunctionLowerer.Records.cs": ["F09-records", "F35-libraries"],
     "src/Agni.Core/F14-promises/FunctionLowerer.Promises.cs": ["F14-promises", "F35-libraries"],
+    "src/Agni.Emit/F01-functions/CheckedReach.cs": ["F01-functions", "F19-proved", "F35-libraries"],
     "src/Agni.Cache": ["F36-cache"],
     "tests/F36-cache": ["F36-cache"],
     "src/Agni.SpecQuality/F17-contracts-lock": ["F17-contracts-lock", "F29-refinement"],
