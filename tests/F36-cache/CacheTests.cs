@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text.Json;
 using Agni.Cache;
 using Agni.Core;
@@ -16,6 +17,8 @@ internal static class CacheTests
 {
     private const string Fee =
         "fn add_fee(amount: Int) -> Int\n    requires amount >= 0 and amount <= 1_000_000\n    ensures result > amount\n{\n    return amount + 25\n}\n";
+
+    private const string Two = "fn two() -> Int\n    ensures result == 2\n{\n    return 1 + 1\n}\n";
 
     [Test]
     private static Task Key_cases(CancellationToken cancellationToken)
@@ -81,6 +84,290 @@ internal static class CacheTests
         }
 
         return Task.CompletedTask;
+    }
+
+    [Test]
+    private static Task Must_refuse_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("flipped certificate byte", token => CheckHostileAsync(Damage.Flipped, warm: false, token)),
+                ("truncated entry", token => CheckHostileAsync(Damage.Truncated, warm: false, token)),
+                ("wrong checksum", token => CheckHostileAsync(Damage.Checksum, warm: false, token)),
+                ("certificate from another goal", token => CheckHostileAsync(Damage.Swapped, warm: false, token)),
+                ("older kernel key", token => CheckHostileAsync(Damage.Kernel, warm: false, token)),
+                ("older format key", token => CheckHostileAsync(Damage.Format, warm: false, token)),
+                ("over character limit within byte limit", token => CheckHostileAsync(Damage.Characters, warm: false, token)),
+                ("over byte limit", token => CheckHostileAsync(Damage.Bytes, warm: false, token)),
+            ],
+            cancellationToken);
+
+    [Test]
+    private static Task Refused_entry_is_replaced_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("structurally invalid entry among warm entries", token => CheckHostileAsync(Damage.Truncated, warm: true, token)),
+                ("kernel-refused entry among warm entries", token => CheckHostileAsync(Damage.Swapped, warm: true, token)),
+                ("oversized entry among warm entries", token => CheckHostileAsync(Damage.Characters, warm: true, token)),
+            ],
+            cancellationToken);
+
+    [Test]
+    private static Task Concurrent_writers_cases(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("two processes writing the same keys", token => CheckWritersAsync(sameKeys: true, token)),
+                ("two processes writing disjoint keys", token => CheckWritersAsync(sameKeys: false, token)),
+            ],
+            cancellationToken);
+
+    private static Task CheckHostileAsync(Damage damage, bool warm, CancellationToken cancellationToken)
+    {
+        string folder = NewFolder();
+        try
+        {
+            var disk = new FolderCertificateStore(folder);
+            CoreProgram program = CoreKit.Lower(Fee, "cache.agni");
+            VerificationReport plain = Verifier.Verify(program, cancellationToken);
+            Dictionary<CacheKey, ObligationResult> proofs = Proofs(plain);
+            Check.True(proofs.Count > 1, "the fixture has distinct proved obligations");
+            var target = proofs.First();
+            if (warm)
+            {
+                foreach (var proof in proofs)
+                {
+                    disk.Write(proof.Key, proof.Value.Certificate!);
+                }
+            }
+            else
+            {
+                disk.Write(target.Key, target.Value.Certificate!);
+            }
+
+            string path = EntryPath(folder, target.Key);
+            byte[] original = File.ReadAllBytes(path);
+            string? swapped = DamageEntry(damage, folder, target.Value, proofs.Values);
+            Check.Equal(swapped, disk.Read(target.Key), "only an intact, wrong-goal certificate reaches the kernel");
+
+            var observed = new ObservedStore(disk);
+            VerificationReport repaired = Verifier.Verify(program, new VerifyOptions { CertificateStore = observed }, cancellationToken);
+            Check.Equal(Json(plain), Json(repaired), "repaired verdicts and proof JSON equal the no-cache run");
+            Check.True(repaired.ProofWork > 0, "the bad entry caused fresh proof work");
+            Check.True(observed.Writes.ToHashSet().SetEquals(warm ? [target.Key] : proofs.Keys), "the verifier rewrites exactly the missing or refused proofs");
+            Check.True(File.ReadAllBytes(path).AsSpan().SequenceEqual(original), "the current entry was restored byte for byte");
+
+            var after = new ObservedStore(disk);
+            VerificationReport reused = Verifier.Verify(program, new VerifyOptions { CertificateStore = after }, cancellationToken);
+            Check.Equal(Json(plain), Json(reused), "repaired cache is reusable with identical JSON");
+            Check.True(after.Hits.ToHashSet().SetEquals(proofs.Keys), "all restored proofs were read");
+            Check.Equal(0, after.Writes.Count, "reusing the restored entries requires no writes");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static string? DamageEntry(Damage damage, string folder, ObligationResult target, IEnumerable<ObligationResult> proofs)
+    {
+        CacheKey key = KeyOf(target.Obligation);
+        string path = EntryPath(folder, key);
+        switch (damage)
+        {
+            case Damage.Flipped:
+            case Damage.Truncated:
+            case Damage.Checksum:
+                byte[] bytes = File.ReadAllBytes(path);
+                if (damage == Damage.Truncated)
+                {
+                    File.WriteAllBytes(path, bytes.AsSpan(0, bytes.Length - 1));
+                }
+                else
+                {
+                    bytes[damage == Damage.Flipped ? bytes.Length - 1 : sizeof(int)] ^= 1;
+                    File.WriteAllBytes(path, bytes);
+                }
+
+                break;
+            case Damage.Swapped:
+                ObligationResult other = proofs.First(proof => KeyOf(proof.Obligation) != key
+                    && !Verifier.Judge(target.Obligation, proof.Certificate!, ProofKernel.DefaultStepBudget).Proved);
+                var disk = new FolderCertificateStore(folder);
+                CacheKey otherKey = KeyOf(other.Obligation);
+                string otherPath = EntryPath(folder, otherKey);
+                bool wasPresent = File.Exists(otherPath);
+                disk.Write(otherKey, other.Certificate!);
+                File.Copy(otherPath, path, overwrite: true);
+                if (!wasPresent)
+                {
+                    File.Delete(otherPath);
+                }
+
+                return other.Certificate;
+            case Damage.Kernel:
+            case Damage.Format:
+                Obligation obligation = target.Obligation;
+                CacheKey older = CacheKey.Of(obligation.Goal.Text, [.. obligation.Assumptions.Select(static a => a.Text)],
+                    damage == Damage.Format ? 0 : 1, damage == Damage.Kernel ? "agni-certificate 0" : ProofKernel.Header);
+                File.Move(path, EntryPath(folder, older));
+                Check.Equal(target.Certificate, new FolderCertificateStore(folder).Read(older), "the intact entry exists under the historical key");
+                break;
+            case Damage.Characters:
+            case Damage.Bytes:
+                string oversized = new(damage == Damage.Characters ? 'x' : '界', ProofKernel.MaxCertificateChars + 1);
+                WriteRawEntry(path, oversized);
+                if (damage == Damage.Characters)
+                {
+                    var memory = new MemoryCertificateStore();
+                    memory.Write(key, target.Certificate!);
+                    memory.Write(key, oversized);
+                    Check.Equal(target.Certificate, memory.Read(key), "an oversized write preserves a valid memory entry");
+                    Check.True(!Verifier.Judge(target.Obligation, oversized, ProofKernel.DefaultStepBudget).Proved, "the kernel also refuses the oversized certificate");
+                }
+
+                break;
+        }
+
+        return null;
+    }
+
+    private static void WriteRawEntry(string path, string certificate)
+    {
+        CertificateEntry entry = CertificateEntry.Create(certificate);
+        using FileStream file = File.Create(path);
+        Span<byte> length = stackalloc byte[sizeof(int)];
+        BinaryPrimitives.WriteInt32LittleEndian(length, entry.Length);
+        file.Write(length);
+        file.Write(entry.Sha256);
+        file.Write(entry.Text);
+    }
+
+    private static async Task CheckWritersAsync(bool sameKeys, CancellationToken cancellationToken)
+    {
+        string folder = NewFolder();
+        try
+        {
+            string[] writers = ["fee", sameKeys ? "fee-peer" : "two"];
+            var expected = new Dictionary<CacheKey, string>();
+            string entries = Path.Combine(folder, "entries");
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Task<ProcessResult>[] jobs = [.. writers.Select(writer => ProcessRun.RunAsync(ProcessRun.DotnetPath(),
+                [typeof(CacheTests).Assembly.Location, "--cache-writer", folder, writer], folder, environment: null, stop.Token))];
+            try
+            {
+                await WaitForWritersAsync(folder, writers, jobs, cancellationToken).ConfigureAwait(false);
+                Check.True(!Directory.Exists(entries), "both processes are ready before any cache writes");
+                File.WriteAllBytes(Path.Combine(folder, "start"), []);
+                ProcessResult[] runs = await Task.WhenAll(jobs).ConfigureAwait(false);
+                for (int i = 0; i < writers.Length; i++)
+                {
+                    Check.Equal(0, runs[i].ExitCode, runs[i].Error);
+                    CoreProgram program = WriterProgram(writers[i]);
+                    VerificationReport plain = Verifier.Verify(program, cancellationToken);
+                    Check.Equal(Json(plain), runs[i].Output, "writer JSON equals the no-cache run");
+                    Dictionary<CacheKey, ObligationResult> proofs = Proofs(plain);
+                    if (i == 1)
+                    {
+                        Check.True(sameKeys ? expected.Keys.ToHashSet().SetEquals(proofs.Keys) : !expected.Keys.Any(proofs.ContainsKey),
+                            "the fixtures have the intended key overlap");
+                    }
+
+                    foreach (var proof in proofs)
+                    {
+                        expected[proof.Key] = proof.Value.Certificate!;
+                    }
+
+                    var observed = new ObservedStore(new FolderCertificateStore(entries));
+                    VerificationReport warm = Verifier.Verify(program, new VerifyOptions { CertificateStore = observed }, cancellationToken);
+                    Check.Equal(Json(plain), Json(warm), "concurrent entries give identical verifier JSON");
+                    Check.True(observed.Hits.ToHashSet().SetEquals(proofs.Keys), "the warm run reads every expected proof");
+                    Check.Equal(0, observed.Writes.Count, "the warm run repairs no entries");
+                }
+
+                Check.True(expected.Keys.Select(key => EntryPath(entries, key)).ToHashSet(StringComparer.Ordinal)
+                    .SetEquals(Directory.GetFileSystemEntries(entries)), "only the expected whole entry files remain");
+                var disk = new FolderCertificateStore(entries);
+                foreach (var proof in expected)
+                {
+                    Check.Equal(proof.Value, disk.Read(proof.Key), "the file has a complete envelope and certificate");
+                }
+            }
+            finally
+            {
+                await stop.CancelAsync().ConfigureAwait(false);
+                try
+                {
+                    await Task.WhenAll(jobs).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested)
+                {
+                }
+            }
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static async Task WaitForWritersAsync(string folder, string[] writers, Task<ProcessResult>[] jobs, CancellationToken cancellationToken)
+    {
+        while (writers.Any(writer => !File.Exists(Path.Combine(folder, writer + ".ready"))))
+        {
+            foreach (Task<ProcessResult> job in jobs.Where(static job => job.IsCompleted))
+            {
+                ProcessResult run = await job.ConfigureAwait(false);
+                throw new CheckFailedException("A cache writer exited before the start signal. " + run.Error);
+            }
+
+            await Task.Delay(10, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    internal static async Task RunWriterAsync(string folder, string writer, CancellationToken cancellationToken)
+    {
+        var memory = new MemoryCertificateStore();
+        var staged = new ObservedStore(memory);
+        VerificationReport report = Verifier.Verify(WriterProgram(writer), new VerifyOptions { CertificateStore = staged }, cancellationToken);
+        Check.True(staged.Writes.Count > 0, "the writer has fresh certificates to publish");
+        File.WriteAllBytes(Path.Combine(folder, writer + ".ready"), []);
+        while (!File.Exists(Path.Combine(folder, "start")))
+        {
+            await Task.Delay(10, cancellationToken).ConfigureAwait(false);
+        }
+
+        var disk = new FolderCertificateStore(Path.Combine(folder, "entries"));
+        foreach (CacheKey key in staged.Writes)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            disk.Write(key, memory.Read(key)!);
+        }
+
+        Console.Write(Json(report));
+    }
+
+    private static CoreProgram WriterProgram(string writer) => CoreKit.Lower(writer == "two" ? Two : Fee, "cache.agni");
+
+    private static Dictionary<CacheKey, ObligationResult> Proofs(VerificationReport report) =>
+        report.Results.Where(static result => result.Proved).DistinctBy(static result => KeyOf(result.Obligation))
+            .ToDictionary(static result => KeyOf(result.Obligation));
+
+    private static string NewFolder() =>
+        Directory.CreateDirectory(Path.Combine(Repo.Root, "artifacts", "cache-tests", Guid.NewGuid().ToString("N"))).FullName;
+
+    private static string EntryPath(string folder, CacheKey key) => Path.Combine(folder, key.Hex + ".cert");
+
+    private enum Damage
+    {
+        Flipped,
+        Truncated,
+        Checksum,
+        Swapped,
+        Kernel,
+        Format,
+        Characters,
+        Bytes,
     }
 
     [Test]

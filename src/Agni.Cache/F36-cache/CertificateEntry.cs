@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Agni.Kernel;
 
 namespace Agni.Cache;
 
@@ -22,7 +23,8 @@ internal sealed record CertificateEntry(int Length, byte[] Sha256, byte[] Text)
 
         try
         {
-            return Utf8.GetString(Text);
+            string certificate = Utf8.GetString(Text);
+            return certificate.Length <= ProofKernel.MaxCertificateChars ? certificate : null;
         }
         catch (DecoderFallbackException)
         {

@@ -1,4 +1,12 @@
 using Agni.TestRunner;
+using Agni.Tests.Cache;
+
+if (args is ["--cache-writer", string folder, string writer])
+{
+    using var timeout = new CancellationTokenSource(RunnerOptions.DefaultTimeout);
+    await CacheTests.RunWriterAsync(folder, writer, timeout.Token).ConfigureAwait(false);
+    return 0;
+}
 
 return await TestHost.RunFromMainAsync(
     args,

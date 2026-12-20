@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Agni.Kernel;
 
 namespace Agni.Cache;
 
@@ -12,6 +13,10 @@ public sealed class MemoryCertificateStore : ICertificateStore
     public void Write(CacheKey key, string certificate)
     {
         ArgumentNullException.ThrowIfNull(key);
-        entries[key] = CertificateEntry.Create(certificate);
+        ArgumentNullException.ThrowIfNull(certificate);
+        if (certificate.Length <= ProofKernel.MaxCertificateChars)
+        {
+            entries[key] = CertificateEntry.Create(certificate);
+        }
     }
 }
