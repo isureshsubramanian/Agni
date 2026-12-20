@@ -21,10 +21,18 @@ internal static class TwinTests
 
     private static readonly string PowerFast = Fixture(3, "fast.agni");
 
+    private const string LoopSum = "pub fn sum_to(n: Int) -> Int\n    requires n >= 0 and n <= 5\n{\n    var s = 0\n    for i in 0..n {\n        s += i + 1\n    }\n    return s\n}";
+    private const string FormulaSum = "pub fn sum_to(n: Int) -> Int {\n    return n * (n + 1) / 2\n}";
+    private const string CountUp = "pub fn count_up(n: Int) -> Seq<Int>\n    requires n >= 0 and n <= 10\n{\n    for i in 0..n {\n        yield i\n    }\n}";
+    private const string CountSame = "pub fn count_up(n: Int) -> Seq<Int> {\n    var i = 0\n    while i < n\n        decreases n - i\n    {\n        yield i\n        i += 1\n    }\n}";
+    private const string CountOneMore = "pub fn count_up(n: Int) -> Seq<Int> {\n    for i in 0..n + 1 {\n        yield i\n    }\n}";
+
+    private const string NestedSequence = "pub fn answer() -> Seq<Seq<Int>> { yield inner() }\nfn inner() -> Seq<Int> { yield 1 }";
+
     private const string SameMut = "pub fn update(mut n: Int) { n = 2 }";
     private const string DifferentMut = "pub fn update(mut n: Int) { n = 3 }";
 
-    [Test]
+    [Test(TimeoutSeconds = 180)]
     private static Task Verify_twins(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
             [
@@ -40,6 +48,24 @@ internal static class TwinTests
                     "pub fn answer() -> Int { while false {}\n return 0 }",
                     "pub fn answer() -> Int { return 0 }", "not sure", token, "--all-proved")),
                 ("R1 loop and formula", SumAsync),
+                ("a bound past every loop of both twins is Proved", token => VerifyAsync(LoopSum, FormulaSum, "Proved", token, "--bounded", "6")),
+                ("a bound inside the simple twin's loop stays Bounded", async token =>
+                {
+                    JsonElement twin = await VerifyAsync(LoopSum, FormulaSum, "Bounded", token, "--bounded", "3").ConfigureAwait(false);
+                    string reason = twin.GetProperty("reason").GetString()!;
+                    Check.Contains("the two versions are not compared while the program runs", reason);
+                    Check.True(!reason.Contains("still checked when the program runs", StringComparison.Ordinal), reason);
+                }),
+                ("a cutoff in a private callee prevents a full twin proof", async token =>
+                {
+                    await VerifyAsync(
+                        "pub fn answer() -> Int { return 0 }",
+                        "pub fn answer() -> Int { check_rounds()\n return 0 }\nfn check_rounds() { for i in 0..3 { assert i < 2 } }",
+                        "Bounded", token, "--bounded", "1").ConfigureAwait(false);
+                }),
+                ("equal sequence twins stay open with a bound", token => VerifyAsync(CountUp, CountSame, "not sure", token, "--bounded", "12")),
+                ("nested sequence twins stay open", token => VerifyAsync(NestedSequence, NestedSequence, "not sure", token)),
+                ("sequence twins are compared by their items", token => VerifyAsync(CountUp, CountOneMore, "Broken", token)),
             ], cancellationToken);
 
     [Test]
@@ -53,6 +79,9 @@ internal static class TwinTests
                     "pub fn update(mut n: Int) -> Int { n = 2\n return 0 }",
                     "pub fn update(mut n: Int) -> Int { n = 2\n return 1 }", "broken", token)),
                 ("refines dependency is tested", DependencyAsync),
+                ("sequence twins with one item too many", token => GeneratedAsync(CountUp, CountOneMore, "broken", token)),
+                ("nested sequence items are not tested", token => GeneratedAsync(NestedSequence, NestedSequence, "not-tested", token)),
+                ("sequence twins with the same items", token => GeneratedAsync(CountUp, CountSame, "tested", token)),
             ], cancellationToken);
 
     private static async Task SumAsync(CancellationToken cancellationToken)

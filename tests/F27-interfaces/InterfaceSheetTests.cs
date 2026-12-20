@@ -38,6 +38,15 @@ internal static class InterfaceSheetTests
             [
                 ("text sheet and runtime parity", TextAndRunAsync),
                 ("JSON uses declaration order and keeps added promises on the implementation", JsonAsync),
+                ("check counts promises that come only from an interface", async token =>
+                {
+                    using CliKit kit = CliKit.Open("f27-interface-count");
+                    await kit.WriteAsync(SourceName, Intro + Low + "}\nrecord Square: Shape {\n    side: Int\n    fn area() -> Int {\n        return 4\n    }\n}\n"
+                        + "fn main() {\n    print(\"{Square(side: 2).area()}\")\n}\n", token).ConfigureAwait(false);
+                    ProcessResult check = await kit.AgniAsync(token, "check", SourceName).ConfigureAwait(false);
+                    Check.Equal(0, check.ExitCode, check.Error);
+                    Check.Contains("Promises: 1 of 1 promise proved", check.Output);
+                }),
                 LockRow("changed", Approved, Intro + Low.Replace("0", "1", StringComparison.Ordinal) + High + End,
                     "3:9", "AGNI3040", "changed interface promise"),
                 LockRow("added to a file with an older baseline", Intro + End, Intro + Low + End,

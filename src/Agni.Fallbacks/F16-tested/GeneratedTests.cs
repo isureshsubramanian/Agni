@@ -138,10 +138,10 @@ public static class GeneratedTests
         GeneratedFunctionReport Skip(string reason) => new(name, GeneratedOutcome.NotTested, promises, 0, 0, reason) { TwinSource = twinSource };
 
         if (simple is not null && (TwinReplay.Unsupported(simple, reach) is { } ||
-            !TwinReplay.SupportsEquality(program, function.ReturnType)
+            !TwinReplay.SupportsReturnEquality(program, function)
             || function.Parameters.Any(p => p.Kind == CoreLocalKind.MutParameter && !TwinReplay.SupportsEquality(program, p.Type))))
         {
-            return Skip(TwinReplay.Unsupported(simple, reach) ?? "the comparison does not support the type of an answer yet");
+            return Skip(TwinReplay.Unsupported(simple, reach) ?? TwinReplay.UnsupportedEquality);
         }
 
         if (function.Parameters.Any(static p => p.Type.Kind == CoreTypeKind.Seq))

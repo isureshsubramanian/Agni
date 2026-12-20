@@ -139,6 +139,11 @@ internal static class NotSureTests
                         new("half", "ensures result == x / 2.0", "how much a decimal result was rounded"),
                         new("hello", "ensures result.length < 30", "decimals or text outside the prover's arithmetic model")
                     ]),
+                new("text printed before a call is not blamed for its requires",
+                    "fn take(xs: List<Int>)\n    requires xs.length < 1000\n{\n    print(\"{xs.length}\")\n}\n\nfn grow(mut xs: List<Int>) {\n    if xs.length < 5 {\n        mut xs.push(1)\n    }\n}\n\nfn main() {\n    var xs: List<Int> = []\n    print(\"{xs}\")\n    grow(mut xs)\n    take(xs)\n}\n",
+                    [
+                        new("take", "requires xs.length < 1000", "the call on line 17, column 5 in main: the prover found a case it could not rule out")
+                    ]),
                 new("map",
                     "fn size(m: Map<Text, Int>) -> Int\n    ensures result >= 0\n{\n    return m.length\n}\n",
                     [

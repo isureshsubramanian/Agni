@@ -13,6 +13,7 @@ public sealed partial class Parser
     private int _position;
 
     private readonly HashSet<string> _reservedDeclared = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _reservedModules = new(StringComparer.Ordinal);
     private int _depth;
     private bool _reportedTooDeep;
     private bool _arrowSkippedInParameters;

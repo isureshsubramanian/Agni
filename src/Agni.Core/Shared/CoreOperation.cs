@@ -149,6 +149,7 @@ public static class CoreOperations
         CoreOperation.Greater => ">",
         CoreOperation.GreaterEqual => ">=",
         CoreOperation.Not => "not",
+        CoreOperation.RoundToInt => ".round()",
         _ => operation.ToString(),
     };
 }

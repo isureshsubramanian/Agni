@@ -1,0 +1,6 @@
+use price
+
+fn main() {
+    let item = price.Item(cents: 5)
+    print("{item.size()}")
+}

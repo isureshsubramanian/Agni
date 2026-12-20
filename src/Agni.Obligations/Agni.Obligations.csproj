@@ -6,6 +6,7 @@
     <ProjectReference Include="../Agni.Cache/Agni.Cache.csproj" />
     <ProjectReference Include="../Agni.Diagnostics/Agni.Diagnostics.csproj" />
     <ProjectReference Include="../Agni.Core/Agni.Core.csproj" />
+    <ProjectReference Include="../Agni.Kernel.Second/Agni.Kernel.Second.csproj" />
     <ProjectReference Include="../Agni.Kernel/Agni.Kernel.csproj" />
     <ProjectReference Include="../Agni.Prover/Agni.Prover.csproj" />
   </ItemGroup>

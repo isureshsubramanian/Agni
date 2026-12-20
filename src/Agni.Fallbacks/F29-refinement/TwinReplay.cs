@@ -14,7 +14,7 @@ internal static class TwinReplay
 {
     public static string? Unsupported(CoreFunction simple, ForeignReach reach) =>
         simple.IsAsync ? "it is an async fn" :
-        simple.IsSequence ? "it returns a sequence" :
+        simple.IsSequence && simple.Parameters.Any(static p => p.Kind == CoreLocalKind.MutParameter) ? "it returns a sequence and changes a mut parameter" :
         reach.Reaches(simple.Name) ? "the simple function can call .NET" :
         null;
 
@@ -45,6 +45,21 @@ internal static class TwinReplay
     private static Task<CoreRunResult> CallAsync(CoreProgram program, CoreFunction target, object[] values,
         CoreRunLimits limits, CancellationToken cancellationToken)
     {
+        if (target.IsSequence)
+        {
+            const string listed = "$replay_twin_list";
+            var at = target.NameSpan;
+            var produce = new CoreCall(target.Name, [.. target.Parameters.Select(p => new CoreRead(p, at))], target.ReturnType, at);
+            var items = new CorePrimitive(CoreOperation.SequenceToList, [produce], CoreType.ListOf(target.ReturnType.Arguments[0]), at);
+            var collect = new CoreFunction(listed, CoreFunctionKind.Function, false, target.Parameters, items.Type, target.Locals,
+                [new CoreJump(CoreJumpKind.Return, null, items, at)], at, at)
+            {
+                EntryChecks = [.. target.EntryChecks, .. target.SequenceEntryChecks],
+            };
+            return CoreInterpreter.CallAsync(program with { Functions = [.. program.Functions, collect] }, listed, values,
+                TextWriter.Null, limits, cancellationToken);
+        }
+
         if (!target.Parameters.Any(static p => p.Kind == CoreLocalKind.MutParameter))
         {
             return CoreInterpreter.CallAsync(program, target.Name, values, TextWriter.Null, limits, cancellationToken);
@@ -73,6 +88,11 @@ internal static class TwinReplay
             && a.Fields.Zip(b.Fields).All(pair => AgniOrder.Equal(pair.First, pair.Second, EqualData)),
         _ => Equals(left, right),
     };
+
+    public const string UnsupportedEquality = "the comparison needs answers and mut outputs that support equality. Sequence collection is limited to the outer return";
+
+    public static bool SupportsReturnEquality(CoreProgram program, CoreFunction function) =>
+        SupportsEquality(program, function.IsSequence ? function.ReturnType.Arguments[0] : function.ReturnType);
 
     public static bool SupportsEquality(CoreProgram program, CoreType type) => SupportsEquality(program, type, new HashSet<string>(StringComparer.Ordinal));
 

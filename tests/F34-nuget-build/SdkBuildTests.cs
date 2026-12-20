@@ -11,12 +11,13 @@ namespace Agni.Tests.NugetBuild;
 
 internal static class SdkBuildTests
 {
-    [Test]
+    [Test(TimeoutSeconds = 300)]
     private static Task Dotnet_build_uses_the_Agni_SDK(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
             [
                 ("build, run and clean a program", BuildProgramAsync),
                 ("report an error at its source location", ReportErrorAsync),
+                ("report a missing agni.toml, an ignored TargetFramework and failed builds without MSBuild's own lines", ReportProjectMistakesAsync),
                 ("build and call an Agni library from C#", BuildReferenceAsync),
                 ("report the failing C# list item and field at its parameter", ReportListFieldAsync),
                 ("call a program built from main.agni in inventory.agniproj from C# as Inventory.main", CallProgramByFileClassAsync),
@@ -60,6 +61,56 @@ internal static class SdkBuildTests
         result = await kit.DotnetAsync(["build", project], cancellationToken).ConfigureAwait(false);
         Check.True(result.ExitCode != 0, "a missing entry file fails the MSBuild project");
         Check.Contains(ShownPaths.Slashes(Path.Combine(kit.Folder, "shop", "main.agni")) + "(1,1): error AGNI3619:", result.Output);
+    }
+
+    private static async Task ReportProjectMistakesAsync(CancellationToken cancellationToken)
+    {
+        using var kit = new SdkFixture();
+        string project = await kit.ProjectAsync("fn main() {\n    print(missing)\n}\n", "", cancellationToken).ConfigureAwait(false);
+        ProcessResult failed = await kit.DotnetAsync(["build", project], cancellationToken).ConfigureAwait(false);
+        Check.True(failed.ExitCode != 0, "the Agni error fails the MSBuild project");
+        Check.Contains("shop.agniproj : error AGNI3619: Agni found the errors above, so shop.agniproj was not built.", failed.Output);
+        Check.DoesNotContain("MSB3073", failed.Output);
+        Check.DoesNotContain("Sdk.targets", failed.Output);
+
+        File.Delete(Path.Combine(kit.Folder, "shop", "agni.toml"));
+        ProcessResult noToml = await kit.DotnetAsync(["build", project], cancellationToken).ConfigureAwait(false);
+        Check.True(noToml.ExitCode != 0, "a missing agni.toml fails the MSBuild project");
+        Check.Contains("shop.agniproj : error AGNI3619: There is no agni.toml beside shop.agniproj.", noToml.Output);
+        Check.DoesNotContain("MSB4064", noToml.Output);
+
+        await kit.WriteAsync("shop/agni.toml", "name = \"shop\"\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("shop/main.agni", "fn main() { print(\"x\") }\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("shop/shop.agniproj", """
+            <Project Sdk="Agni.Sdk/1.0.0">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+            </Project>
+            """, cancellationToken).ConfigureAwait(false);
+        ProcessResult target = await kit.DotnetAsync(["build", project], cancellationToken).ConfigureAwait(false);
+        Check.True(target.ExitCode != 0, "a TargetFramework Agni does not use fails the MSBuild project");
+        Check.Contains("error AGNI3607: shop.agniproj sets TargetFramework to net10.0, but Agni does not use it", target.Output);
+
+        await kit.WriteAsync("shop/shop.agniproj", """
+            <Project Sdk="Agni.Sdk/1.0.0">
+              <PropertyGroup>
+                <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
+              </PropertyGroup>
+            </Project>
+            """, cancellationToken).ConfigureAwait(false);
+        ProcessResult targets = await kit.DotnetAsync(["build", project], cancellationToken).ConfigureAwait(false);
+        Check.True(targets.ExitCode != 0, "TargetFrameworks fails the MSBuild project");
+        Check.Contains("error AGNI3607: shop.agniproj sets TargetFrameworks to net11.0;net10.0, but Agni does not use it", targets.Output);
+
+        await kit.WriteAsync("shop/shop.agniproj", """
+            <Project Sdk="Agni.Sdk/1.0.0">
+              <PropertyGroup>
+                <TargetFrameworks />
+              </PropertyGroup>
+            </Project>
+            """, cancellationToken).ConfigureAwait(false);
+        await kit.SucceedAsync(["build", project], cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task BuildReferenceAsync(CancellationToken cancellationToken)

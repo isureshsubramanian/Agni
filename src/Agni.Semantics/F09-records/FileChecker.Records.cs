@@ -841,7 +841,7 @@ internal sealed partial class FileChecker
         }
 
         if (_fileScope.Modules?.FileOf(member.Function) is { } module
-            && !CheckModuleMember(module, nameToken, member.Function, DiagnosticCodes.UnknownName, "function"))
+            && !CheckModuleMember(module, nameToken, member.Function, DiagnosticCodes.UnknownName, "function", member.Owner.Name))
         {
             return AgniType.Error;
         }

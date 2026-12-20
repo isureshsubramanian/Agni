@@ -99,7 +99,7 @@ internal sealed partial class Walker
 
         if (test.Round >= Mode.Bound)
         {
-            if (Mode.Nested)
+            if (Mode.Nested && !(readingTwin && Mode.TwinListLength is null))
             {
                 Mode.Tally.LoopCut = true;
             }

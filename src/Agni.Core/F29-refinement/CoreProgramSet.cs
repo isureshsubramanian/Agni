@@ -45,6 +45,9 @@ internal sealed class CoreNames(CheckedProgram? program)
 
     public string Data(DataTypeSymbol data) => Qualify(data.Definition, data.Name);
 
+    public MemberFunction? MemberOf(FunctionSymbol function) =>
+        FileOf(function)?.DataTypes.SelectMany(data => data.Members).FirstOrDefault(member => ReferenceEquals(member.Function, function));
+
     public string Member(MemberFunction member) => Qualify(member.Owner.Definition, member.QualifiedName);
 
     public string? Range(AgniType type) => type.Range is { } range ? Qualify(range, range.Name) : null;

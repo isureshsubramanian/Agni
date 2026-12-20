@@ -146,6 +146,12 @@ public static class SavedTest
         var (fastSetup, runFast) = CallOf(fastCall, inputs);
         var (simpleSetup, runSimple) = CallOf(simpleCall, inputs);
         runSimple = simple.Name[..(simple.Name.IndexOf('.', StringComparison.Ordinal) + 1)] + runSimple;
+        if (fast.IsSequence)
+        {
+            runFast += ".to_list()";
+            runSimple += ".to_list()";
+        }
+
         var lines = new List<string>(fastSetup.Concat(simpleSetup));
         bool givesValue = fast.ReturnType != CoreType.Nothing;
         string fastLine = givesValue ? "let fast_answer = " + runFast : runFast;

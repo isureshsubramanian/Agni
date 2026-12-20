@@ -1,6 +1,7 @@
 using System.Globalization;
 using Agni.Core;
 using Agni.Kernel;
+using Agni.Kernel.Second;
 using Agni.Prover;
 
 namespace Agni.Obligations;
@@ -156,7 +157,9 @@ public static class BoundedVerifier
                 {
                     (ObligationResult proved, long spent) = Verifier.ProveWithWork(cutoff, effort, cancellationToken);
                     work += spent;
-                    ends = proved.Proved;
+                    ends = proved is { Proved: true, Certificate: { } certificate }
+                        && SecondChecker.Check(cutoff.Goal.Text, [.. cutoff.Assumptions.Select(static a => a.Text)],
+                            certificate, effort.StepBudget).Accepted;
                 }
 
                 tried.Add(key, ends);
@@ -199,6 +202,7 @@ public static class BoundedVerifier
         ArgumentNullException.ThrowIfNull(plain);
         ArgumentNullException.ThrowIfNull(bounded);
         var promises = new List<PromiseVerdict>();
+        var facts = new ProgramFacts(program);
         foreach (PromiseVerdict before in plain.Promises)
         {
             PromiseVerdict? found = bounded.Report.Promises.FirstOrDefault(p => string.Equals(p.Function, before.Function, StringComparison.Ordinal)
@@ -239,14 +243,26 @@ public static class BoundedVerifier
                 continue;
             }
 
-            string? cut = Judged(mine.Select(static r => r.Obligation.Function), bounded);
-            if (found.Proved && cut is null && !found.IsTwin)
+            IEnumerable<string> owners = mine.Select(static r => r.Obligation.Function);
+            if (found.IsTwin && program.FindFunction(found.Function) is { } fast && TwinPromises.SimpleOf(program, fast) is { } simple)
+            {
+                owners = Verifier.TwinSafetyFunctions(program, facts, fast, simple).Select(static f => f.Name);
+            }
+
+            string? cut = Judged(owners, bounded);
+            if (found.Proved && cut is null)
             {
                 promises.Add(found with { Reason = Verifier.ProvedReason });
                 continue;
             }
 
-            string reason = (cut ?? Reason(bounded.Bound, loops: true, recursion: false)) + (found.Proved ? string.Empty : "; " + found.Reason);
+            cut ??= Reason(bounded.Bound, loops: true, recursion: false);
+            if (found.IsTwin)
+            {
+                cut = cut.Replace(CheckedWhenRun, TwinNotRun, StringComparison.Ordinal);
+            }
+
+            string reason = cut + (found.Proved ? string.Empty : "; " + found.Reason);
             promises.Add(Reachable(mine, bounded.Effort) ? before with { Bound = bounded.Bound, Reason = reason } : before with { Reason = before.Reason + Unreached(bounded.Bound) });
         }
 
@@ -384,6 +400,10 @@ public static class BoundedVerifier
             (false, true) => "recursive calls nest at most " + n + " deep",
             _ => "each loop runs at most " + n + " times",
         };
-        return "no input breaks it while " + what + "; beyond that bound it is not proved, and it is still checked when the program runs";
+        return "no input breaks it while " + what + "; beyond that bound it is not proved" + CheckedWhenRun;
     }
+
+    private const string CheckedWhenRun = ", and it is still checked when the program runs";
+
+    private const string TwinNotRun = "; the two versions are not compared while the program runs";
 }

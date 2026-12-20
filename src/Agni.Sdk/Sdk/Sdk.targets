@@ -7,13 +7,22 @@
   <Import Project="$(MSBuildToolsPath)/NuGet.targets" />
 
   <Target Name="_AgniResolveTarget">
-    <Error Condition="!Exists('$(MSBuildProjectDirectory)/agni.toml')" File="$(MSBuildProjectDirectory)/agni.toml" LineNumber="1" ColumnNumber="1"
-           Code="AGNI3619" Text="Place agni.toml beside the .agniproj file." />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)/agni.toml')" File="$(MSBuildProjectFullPath)"
+           Code="AGNI3619" Text="There is no agni.toml beside $(MSBuildProjectFile). Place agni.toml in $(MSBuildProjectDirectory), with at least a line such as name = &quot;$(MSBuildProjectName)&quot;." />
+    <Error Condition="'$(TargetFramework)' != '$(_AgniSdkTargetFramework)'" File="$(MSBuildProjectFullPath)"
+           Code="AGNI3607" Text="$(MSBuildProjectFile) sets TargetFramework to $(TargetFramework), but Agni does not use it: the target comes from agni.toml and is $(_AgniSdkTargetFramework) today. Remove TargetFramework from $(MSBuildProjectFile)." />
+    <Error Condition="'$(TargetFrameworks)' != ''" File="$(MSBuildProjectFullPath)"
+           Code="AGNI3607" Text="$(MSBuildProjectFile) sets TargetFrameworks to $(TargetFrameworks), but Agni does not use it: an Agni project builds for one target, which comes from agni.toml and is $(_AgniSdkTargetFramework) today. Remove TargetFrameworks from $(MSBuildProjectFile)." />
     <Message Importance="Low" Text="Agni command: $(AgniCommand)" />
     <Exec Command="$(AgniCommand) build main.agni --msbuild --assembly-name &quot;$(MSBuildProjectName)&quot; --get-target-name"
-          WorkingDirectory="$(MSBuildProjectDirectory)" EchoOff="true" ConsoleToMSBuild="true" StandardOutputImportance="Low">
+          WorkingDirectory="$(MSBuildProjectDirectory)" EchoOff="true" ConsoleToMSBuild="true" StandardOutputImportance="Low" IgnoreExitCode="true">
       <Output TaskParameter="ConsoleOutput" PropertyName="_AgniTargetName" />
+      <Output TaskParameter="ExitCode" PropertyName="_AgniNameExitCode" />
     </Exec>
+    <Error Condition="'$(_AgniNameExitCode)' != '0' And $(_AgniTargetName.Contains(': error '))" File="$(MSBuildProjectFullPath)"
+           Code="AGNI3619" Text="Agni found the errors above, so $(MSBuildProjectFile) was not built." />
+    <Error Condition="'$(_AgniNameExitCode)' != '0' And !$(_AgniTargetName.Contains(': error '))" File="$(MSBuildProjectFullPath)"
+           Code="AGNI3619" Text="Agni could not read the project in $(MSBuildProjectDirectory) (exit code $(_AgniNameExitCode)); run agni build there to see why." />
     <PropertyGroup>
       <_AgniOutputStem>$(MSBuildProjectDirectory)/bin/$(_AgniTargetName)</_AgniOutputStem>
       <TargetPath>$(_AgniOutputStem).dll</TargetPath>
@@ -22,8 +31,15 @@
 
   <Target Name="Build" DependsOnTargets="GetTargetPath" Returns="@(_AgniTargetPath)">
     <Exec Command="$(AgniCommand) build main.agni --msbuild --assembly-name &quot;$(MSBuildProjectName)&quot; --log-entry-file"
-          WorkingDirectory="$(MSBuildProjectDirectory)" EchoOff="true" StandardOutputImportance="Normal" />
-    <Error Condition="!Exists('$(TargetPath)')" File="$(MSBuildProjectFullPath)" LineNumber="1" ColumnNumber="1"
+          WorkingDirectory="$(MSBuildProjectDirectory)" EchoOff="true" StandardOutputImportance="Normal" IgnoreExitCode="true" ConsoleToMSBuild="true">
+      <Output TaskParameter="ExitCode" PropertyName="_AgniBuildExitCode" />
+      <Output TaskParameter="ConsoleOutput" PropertyName="_AgniBuildOutput" />
+    </Exec>
+    <Error Condition="'$(_AgniBuildExitCode)' != '0' And $(_AgniBuildOutput.Contains(': error '))" File="$(MSBuildProjectFullPath)"
+           Code="AGNI3619" Text="Agni found the errors above, so $(MSBuildProjectFile) was not built." />
+    <Error Condition="'$(_AgniBuildExitCode)' != '0' And !$(_AgniBuildOutput.Contains(': error '))" File="$(MSBuildProjectFullPath)"
+           Code="AGNI3619" Text="agni build stopped with exit code $(_AgniBuildExitCode) without naming an error; run agni build in $(MSBuildProjectDirectory) to see why." />
+    <Error Condition="'$(_AgniBuildExitCode)' == '0' And !Exists('$(TargetPath)')" File="$(MSBuildProjectFullPath)"
            Code="AGNI3619" Text="Agni did not produce $(TargetPath)." />
   </Target>
 

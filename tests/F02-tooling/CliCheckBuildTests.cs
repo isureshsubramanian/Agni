@@ -161,6 +161,303 @@ internal static class CliCheckBuildTests
 
                 Check.True(files.GetProperty("program").GetString()!.EndsWith(Path.Combine("bin", "cli-exit-code.dll"), StringComparison.Ordinal), "program path");
             }),
+            ("build into a folder it cannot write gives AGNI3680, leaves bin/ as it was, and keeps a BROKEN verdict", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("build-read-only");
+                await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
+                await kit.WriteAsync("half.agni", "fn half_up(n: Int) -> Int\n    requires n >= 0 and n <= 1000\n    ensures result * 2 >= n\n{\n    return n / 2\n}\n\nfn main() {\n    print(\"{half_up(7)}\")\n}\n", cancellationToken).ConfigureAwait(false);
+                string bin = Path.Combine(kit.Folder, "bin");
+                Directory.CreateDirectory(bin);
+                Directory.CreateDirectory(Path.Combine(kit.Folder, ".agni"));
+                string old = Path.Combine(bin, "cli-hello.dll");
+                await File.WriteAllTextAsync(old, "old", cancellationToken).ConfigureAwait(false);
+                if (OperatingSystem.IsWindows())
+                {
+                    return;
+                }
+
+                UnixFileMode open = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+                File.SetUnixFileMode(bin, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+                File.SetUnixFileMode(kit.Folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+                try
+                {
+                    string probe = Path.Combine(bin, "probe");
+                    try
+                    {
+                        await File.WriteAllTextAsync(probe, "x", cancellationToken).ConfigureAwait(false);
+                        File.Delete(probe);
+                        return;
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                    }
+
+                    ProcessResult result = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
+                    Check.Equal(2, result.ExitCode, "exit code: " + result.Error);
+                    Check.Contains("error AGNI3680: agni could not write 'bin', so the command stopped: ", result.Error);
+                    Check.DoesNotContain("internal error", result.Error);
+                    Check.SameItems(["cli-hello.dll"], Directory.EnumerateFiles(bin).Select(p => Path.GetFileName(p)), "bin/ is left as it was");
+                    Check.Equal("old", await File.ReadAllTextAsync(old, cancellationToken).ConfigureAwait(false), "the old program is kept");
+                    ProcessResult json = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni", "--json").ConfigureAwait(false);
+                    using JsonDocument doc = JsonDocument.Parse(json.Output);
+                    Check.Equal("not-written", doc.RootElement.GetProperty("status").GetString(), "status");
+                    Check.Equal("AGNI3680", doc.RootElement.GetProperty("code").GetString(), "code");
+                    File.SetUnixFileMode(Path.Combine(kit.Folder, "half.agni"), UnixFileMode.UserRead);
+                    ProcessResult generated = await kit.AgniAsync(cancellationToken, "test", "half.agni", "--generated").ConfigureAwait(false);
+                    Check.Equal(1, generated.ExitCode, "a BROKEN function keeps exit code 1: " + generated.Output + generated.Error);
+                    Check.Contains("BROKEN", generated.Output);
+                    Check.Contains("not saved: 'half.agni' could not be written", generated.Output);
+                }
+                finally
+                {
+                    File.SetUnixFileMode(kit.Folder, open);
+                    File.SetUnixFileMode(bin, open);
+                    File.SetUnixFileMode(Path.Combine(kit.Folder, "half.agni"), UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                }
+            }),
+            ("a failed lock open leaves writable output alone", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("build-lock-unavailable");
+                await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
+                string bin = Directory.CreateDirectory(Path.Combine(kit.Folder, "bin")).FullName;
+                Directory.CreateDirectory(Path.Combine(kit.Folder, ".agni", "bin.lock"));
+                string program = await kit.WriteAsync("bin/cli-hello.dll", "old", cancellationToken).ConfigureAwait(false);
+                ProcessResult failed = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
+                Check.Equal(2, failed.ExitCode, failed.Error);
+                Check.Contains("AGNI3680", failed.Error);
+                Check.Contains("bin.lock", failed.Error);
+                Check.Equal("old", await File.ReadAllTextAsync(program, cancellationToken).ConfigureAwait(false));
+                Check.SameItems([program], Directory.GetFileSystemEntries(bin), "the build leaves bin alone");
+            }),
+            ("an alias uses the resolved output lock before touching staging", static async cancellationToken =>
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    return;
+                }
+
+                using CliKit kit = CliKit.Open("build-lock-alias");
+                await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
+                string real = Directory.CreateDirectory(Path.Combine(kit.Folder, "real")).FullName;
+                string output = Directory.CreateDirectory(Path.Combine(real, "output")).FullName;
+                string staging = Path.Combine(output, ".agni-new-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(staging);
+                Directory.CreateSymbolicLink(Path.Combine(kit.Folder, "alias"), real);
+                Directory.CreateSymbolicLink(Path.Combine(kit.Folder, "bin"), Path.Combine("alias", "output"));
+                Directory.CreateDirectory(Path.Combine(real, ".agni", "output.lock"));
+                ProcessResult failed = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
+                Check.Equal(2, failed.ExitCode, failed.Output + failed.Error);
+                Check.Contains("AGNI3680", failed.Error);
+                Check.Contains("real/.agni/output.lock", failed.Error);
+                Check.True(Directory.Exists(staging), "publication never touches another build's staging");
+
+                string link = Path.Combine(kit.Folder, "bin");
+                Directory.Delete(link);
+                Directory.CreateSymbolicLink(link, Path.Combine("alias", "output", "..", "output"));
+                ProcessResult ambiguous = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
+                Check.Equal(2, ambiguous.ExitCode, ambiguous.Output + ambiguous.Error);
+                Check.Contains("AGNI3680", ambiguous.Error);
+                Check.Contains("an output symbolic link contains '..' after a directory name", ambiguous.Error);
+                Check.True(Directory.Exists(staging), "the refused alias leaves staging in place");
+            }),
+            ("a stale lock without write permission must be made writable before publishing", static async cancellationToken =>
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    return;
+                }
+
+                using CliKit kit = CliKit.Open("build-lock-permissions");
+                await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
+                Directory.CreateDirectory(Path.Combine(kit.Folder, ".agni"));
+                string path = await kit.WriteAsync(".agni/bin.lock", string.Empty, cancellationToken).ConfigureAwait(false);
+                File.SetUnixFileMode(path, UnixFileMode.UserRead);
+                ProcessResult failed = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
+                Check.Equal(2, failed.ExitCode, failed.Output + failed.Error);
+                Check.Contains("AGNI3680", failed.Error);
+                Check.Contains(".agni/bin.lock", failed.Error);
+                Check.True(!Directory.Exists(Path.Combine(kit.Folder, "bin")), "no output is published");
+
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                ProcessResult rebuilt = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
+                Check.Equal(0, rebuilt.ExitCode, rebuilt.Output + rebuilt.Error);
+            }),
+            ("a Unix build refuses publication with file locking disabled", static async cancellationToken =>
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    return;
+                }
+
+                using CliKit kit = CliKit.Open("build-lock-disabled");
+                await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
+                var environment = new Dictionary<string, string?>(CliKit.NoModelEnvironment, StringComparer.Ordinal)
+                {
+                    ["DOTNET_SYSTEM_IO_DISABLEFILELOCKING"] = "1",
+                };
+                ProcessResult failed = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [Agni.Program, "build", "cli-hello.agni"],
+                    kit.Folder, environment, cancellationToken).ConfigureAwait(false);
+                Check.Equal(2, failed.ExitCode, failed.Error);
+                Check.Contains("AGNI3680", failed.Error);
+                Check.Contains("exclusive file locking is unavailable", failed.Error);
+                Check.True(!Directory.Exists(Path.Combine(kit.Folder, "bin")), "no output is published");
+            }),
+            ("a PDB directory leaves the prior DLL in place", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("build-pdb-directory");
+                await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
+                string bin = Directory.CreateDirectory(Path.Combine(kit.Folder, "bin")).FullName;
+                Directory.CreateDirectory(Path.Combine(bin, "cli-hello.pdb"));
+                string old = await kit.WriteAsync("bin/cli-hello.dll", "old", cancellationToken).ConfigureAwait(false);
+                ProcessResult failed = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
+                Check.Equal(2, failed.ExitCode, failed.Error);
+                Check.Contains("AGNI3680", failed.Error);
+                Check.Contains("cli-hello.pdb", failed.Error);
+                Check.Equal("old", await File.ReadAllTextAsync(old, cancellationToken).ConfigureAwait(false));
+            }),
+            ("an interrupted publication preserves backups until recovery can finish", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("build-recovery");
+                await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
+                string staging = Path.Combine("bin", ".agni-new-" + Guid.NewGuid().ToString("N"));
+                string pending = Path.Combine(staging, ".pending", "cli-hello.dll");
+                Directory.CreateDirectory(Path.Combine(kit.Folder, pending));
+                string prior = await kit.WriteAsync(Path.Combine(pending, "previous"), "old", cancellationToken).ConfigureAwait(false);
+                string placed = Path.Combine(kit.Folder, "bin", "cli-hello.dll");
+                Directory.CreateDirectory(placed);
+                await kit.WriteAsync(Path.Combine(staging, "cli-hello.dll"), "next", cancellationToken).ConfigureAwait(false);
+                ProcessResult blocked = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
+                Check.Equal(2, blocked.ExitCode, blocked.Error);
+                Check.Contains("the previous build could not be restored", blocked.Error);
+                Check.Contains("move any conflicting output file or folder outside the output folder before retrying", blocked.Error);
+                Check.Equal("old", await File.ReadAllTextAsync(prior, cancellationToken).ConfigureAwait(false));
+
+                Directory.Delete(placed);
+                await kit.WriteAsync("bin/cli-hello.dll", "written by another tool", cancellationToken).ConfigureAwait(false);
+                ProcessResult collision = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
+                Check.Equal(2, collision.ExitCode, collision.Error);
+                Check.Contains("move any conflicting output file or folder outside the output folder before retrying", collision.Error);
+                Check.Equal("written by another tool", await File.ReadAllTextAsync(placed, cancellationToken).ConfigureAwait(false));
+                Check.Equal("old", await File.ReadAllTextAsync(prior, cancellationToken).ConfigureAwait(false));
+                File.Move(placed, Path.Combine(kit.Folder, "moved-output.dll"));
+                string pdb = Directory.CreateDirectory(Path.Combine(kit.Folder, "bin", "cli-hello.pdb")).FullName;
+                ProcessResult recovered = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
+                Check.Equal(2, recovered.ExitCode, recovered.Error);
+                Check.Contains("cli-hello.pdb", recovered.Error);
+                Check.Equal("old", await File.ReadAllTextAsync(placed, cancellationToken).ConfigureAwait(false));
+                Check.True(!Directory.Exists(Path.Combine(kit.Folder, staging)), "the recovered journal is removed");
+
+                Directory.Delete(pdb);
+                ProcessResult rebuilt = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
+                Check.Equal(0, rebuilt.ExitCode, rebuilt.Error);
+            }),
+            ("compiled confirmation write errors preserve failing verdicts and source", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("confirmation-write-failure");
+                const string source = "fn half_up(n: Int) -> Int\n    requires n >= 0 and n <= 1000\n    ensures result * 2 >= n\n{\n    return n / 2\n}\n\nfn main() { print(\"{half_up(7)}\") }\n";
+                string path = await kit.WriteAsync("half.agni", source, cancellationToken).ConfigureAwait(false);
+                await kit.WriteAsync("agni-test", "blocks creation of the confirmation folder", cancellationToken).ConfigureAwait(false);
+                var environment = new Dictionary<string, string?>(CliKit.NoModelEnvironment, StringComparer.Ordinal)
+                {
+                    ["TMPDIR"] = kit.Folder,
+                    ["TMP"] = kit.Folder,
+                    ["TEMP"] = kit.Folder,
+                };
+                (string[] Arguments, string Verdict)[] commands =
+                [
+                    (["test", "half.agni", "--generated", "--save"], "BROKEN"),
+                    (["verify", "half.agni", "--save"], "Broken"),
+                ];
+                foreach (var command in commands)
+                {
+                    ProcessResult failed = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [Agni.Program, .. command.Arguments],
+                        kit.Folder, environment, cancellationToken).ConfigureAwait(false);
+                    Check.Equal(1, failed.ExitCode, failed.Output + failed.Error);
+                    Check.True(failed.Output.Contains(command.Verdict, StringComparison.Ordinal), failed.Output + failed.Error);
+                    Check.Contains("compiled confirmation could not write", failed.Output);
+                    Check.Equal(source, await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false));
+                }
+            }),
+            ("recovery restores a deleted published file and leaves legacy backups for manual recovery", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("build-deleted-output");
+                await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
+                string staging = Path.Combine("bin", ".agni-new-" + Guid.NewGuid().ToString("N"));
+                string entry = Path.Combine(staging, ".pending", "cli-hello.dll");
+                Directory.CreateDirectory(Path.Combine(kit.Folder, entry));
+                await kit.WriteAsync(Path.Combine(entry, "previous"), "old", cancellationToken).ConfigureAwait(false);
+                string obstacle = Directory.CreateDirectory(Path.Combine(kit.Folder, "bin", "cli-hello.pdb")).FullName;
+                ProcessResult recovered = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
+                Check.Equal(2, recovered.ExitCode, recovered.Output + recovered.Error);
+                Check.Contains("cli-hello.pdb", recovered.Error);
+                Check.Equal("old", await File.ReadAllTextAsync(Path.Combine(kit.Folder, "bin", "cli-hello.dll"), cancellationToken).ConfigureAwait(false));
+                Check.True(!Directory.Exists(Path.Combine(kit.Folder, staging)), "the recovered journal is removed");
+
+                Directory.Delete(obstacle);
+                Directory.CreateDirectory(Path.Combine(kit.Folder, staging, ".old"));
+                string backup = await kit.WriteAsync(Path.Combine(staging, ".old", "cli-hello.dll"), "legacy", cancellationToken).ConfigureAwait(false);
+                ProcessResult legacy = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
+                Check.Equal(2, legacy.ExitCode, legacy.Output + legacy.Error);
+                Check.Contains("move the entire recovery folder outside the output folder", legacy.Error);
+                Check.Equal("legacy", await File.ReadAllTextAsync(backup, cancellationToken).ConfigureAwait(false));
+            }),
+            ("a writable failing source can be replaced by either save command", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("save-writable-source");
+                const string source = "fn half_up(n: Int) -> Int\n    requires n >= 0 and n <= 1000\n    ensures result * 2 >= n\n{\n    return n / 2\n}\n";
+                (string[] Arguments, string TestName, string Output)[] commands =
+                [
+                    (["test", "half.agni", "--generated", "--save"], "half_up generated failing input", "saved as the test"),
+                    (["verify", "half.agni", "--save"], "half_up verify failing input", "Compiled confirmation:"),
+                ];
+                foreach (var command in commands)
+                {
+                    string path = await kit.WriteAsync("half.agni", source, cancellationToken).ConfigureAwait(false);
+                    ProcessResult saved = await kit.AgniAsync(cancellationToken, command.Arguments).ConfigureAwait(false);
+                    Check.Equal(1, saved.ExitCode, saved.Output + saved.Error);
+                    Check.Contains(command.Output, saved.Output);
+                    Check.DoesNotContain("not saved", saved.Output);
+                    Check.Contains("test \"" + command.TestName + "\"", await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false));
+                }
+            }),
+            ("run cleans up its private output lock", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("run-lock-cleanup");
+                await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
+                var environment = new Dictionary<string, string?>(CliKit.NoModelEnvironment, StringComparer.Ordinal)
+                {
+                    ["TMPDIR"] = kit.Folder,
+                    ["TMP"] = kit.Folder,
+                    ["TEMP"] = kit.Folder,
+                };
+                ProcessResult ran = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [Agni.Program, "run", "cli-hello.agni"],
+                    kit.Folder, environment, cancellationToken).ConfigureAwait(false);
+                Check.Equal(0, ran.ExitCode, ran.Error);
+                Check.SameItems([], Directory.EnumerateFileSystemEntries(Path.Combine(kit.Folder, "agni-run")), "all private run files are removed");
+            }),
+            ("two builds of one folder at once both succeed and leave a working program", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("build-twice");
+                await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
+                ProcessResult[] results = await Task.WhenAll(
+                    kit.AgniAsync(cancellationToken, "build", "cli-hello.agni"),
+                    kit.AgniAsync(cancellationToken, "build", "cli-hello.agni"),
+                    kit.AgniAsync(cancellationToken, "build", "cli-hello.agni")).ConfigureAwait(false);
+                foreach (ProcessResult result in results)
+                {
+                    Check.Equal(0, result.ExitCode, "exit code: " + result.Error);
+                }
+
+                string bin = Path.Combine(kit.Folder, "bin");
+                Check.SameItems(
+                    ["Agni.Runtime.dll", "cli-hello.dll", "cli-hello.pdb", "cli-hello.runtimeconfig.json"],
+                    Directory.EnumerateFiles(bin).Select(p => Path.GetFileName(p)).Order(StringComparer.Ordinal),
+                    "only the program's files are in bin/");
+                Check.SameItems([], Directory.EnumerateDirectories(bin), "no staging folder is left in bin/");
+                ProcessResult run = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [Path.Combine(bin, "cli-hello.dll")], kit.Folder, environment: null, cancellationToken).ConfigureAwait(false);
+                Check.Equal(0, run.ExitCode, run.Error);
+                Check.Equal("hello from agni\ntotal 10\n", run.Output.ReplaceLineEndings("\n"), "the built program runs");
+            }),
         ];
         foreach (var row in rows)
         {

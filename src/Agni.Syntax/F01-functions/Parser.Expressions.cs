@@ -342,6 +342,11 @@ public sealed partial class Parser
 
     private SyntaxNode ParsePrimary(bool negated)
     {
+        if (TokenFacts.IsKeyword(Kind) && PeekKind(1) == TokenKind.Dot && _reservedModules.Contains(TextOf(Current)))
+        {
+            return new SyntaxNode(SyntaxKind.SkippedTokens, [Take()]);
+        }
+
         switch (Kind)
         {
             case TokenKind.IntegerLiteral:

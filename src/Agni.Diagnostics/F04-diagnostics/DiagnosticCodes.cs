@@ -1728,6 +1728,13 @@ public static class DiagnosticCodes
         "Command keeps no proof cache",
         "--no-cache turns off the proof cache, which only agni check, agni verify and agni build use. Remove --no-cache from other commands.");
 
+    public static readonly DiagnosticCodeInfo FileNotWritten = new(
+        "AGNI3680",
+        "A file could not be written",
+        "agni could not write a file it needs, such as the output in bin/, a saved test or a baseline, because the folder or file "
+        + "is read-only or another program is using it. The message names the file. Make it writable, or wait for the other "
+        + "program to finish, and run the command again.");
+
     public static readonly DiagnosticCodeInfo ForeignGenericBinding = new(
         "AGNI3690",
         "Invalid generic .NET binding",
@@ -2009,6 +2016,7 @@ public static class DiagnosticCodes
         PackageNoLibrary,
         PackageLockNotUnderstood,
         PackageVersionConflict,
+        FileNotWritten,
         ForeignGenericBinding,
     ];
 

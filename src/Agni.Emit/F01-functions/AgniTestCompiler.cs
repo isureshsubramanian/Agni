@@ -10,7 +10,10 @@ public sealed record TestBuild(
     IReadOnlyList<string> Problems,
     ProgramFiles? Files,
     IReadOnlyList<string> TestNames,
-    bool Refused);
+    bool Refused)
+{
+    public string? RuntimeAssetProblem { get; init; }
+}
 
 public static class AgniTestCompiler
 {
@@ -92,30 +95,22 @@ public static class AgniTestCompiler
             return Refuse(diagnostics, writer.Problems);
         }
 
-        ProgramFiles files = await writer.Value.SaveAsync(outputFolder, cancellationToken).ConfigureAwait(false);
-        string runtimeCopy = Path.Combine(outputFolder, AgniCompiler.RuntimeLibraryName);
-        if (!string.Equals(Path.GetFullPath(runtimeCopy), Path.GetFullPath(runtimeLibraryPath), StringComparison.Ordinal))
+        try
         {
-            await CopyAsync(runtimeLibraryPath, runtimeCopy, cancellationToken).ConfigureAwait(false);
+            ProgramFiles files = await OutputFiles.WriteAsync(outputFolder,
+                token => writer.Value.SaveAsync(outputFolder, token), cancellationToken).ConfigureAwait(false);
+            string runtimeCopy = Path.Combine(outputFolder, AgniCompiler.RuntimeLibraryName);
+            await OutputFiles.CopyRuntimeAsync(runtimeLibraryPath, runtimeCopy, cancellationToken).ConfigureAwait(false);
+            await PackageLibraries.CopyRuntimeAsync(outputFolder, cancellationToken).ConfigureAwait(false);
+            return new TestBuild(diagnostics, [], files, names, Refused: false);
         }
-
-        await PackageLibraries.CopyRuntimeAsync(outputFolder, cancellationToken).ConfigureAwait(false);
-        return new TestBuild(diagnostics, [], files, names, Refused: false);
+        catch (RuntimeAssetReadException exception)
+        {
+            return Refuse(diagnostics, [exception.Message]) with { RuntimeAssetProblem = exception.Message };
+        }
     }
 
     private static TestBuild Refuse(IReadOnlyList<Diagnostic> diagnostics, IReadOnlyList<string>? problems = null) =>
         new(diagnostics, problems ?? [], null, [], Refused: true);
 
-    private static async Task CopyAsync(string from, string to, CancellationToken cancellationToken)
-    {
-        var source = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
-        await using (source.ConfigureAwait(false))
-        {
-            var target = new FileStream(to, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-            await using (target.ConfigureAwait(false))
-            {
-                await source.CopyToAsync(target, cancellationToken).ConfigureAwait(false);
-            }
-        }
-    }
 }

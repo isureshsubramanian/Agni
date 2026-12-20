@@ -83,6 +83,10 @@ internal static class KitAndJsonTests
             Check.Equal(verdict, row.GetProperty("verdict").GetString(), function);
             Check.Equal(code, actual, function + ": " + row.GetProperty("reason").GetString());
             Check.Contains(reason, row.GetProperty("reason").GetString() ?? "");
+            if (section == "arithmetic" && function is "rounded" or "whole" or "unchecked")
+            {
+                Check.Equal(".round()", row.GetProperty("operation").GetString(), function + " names '.round()' as written");
+            }
         }
     }
 }

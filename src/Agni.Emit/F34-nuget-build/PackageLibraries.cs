@@ -58,7 +58,10 @@ public static class PackageLibraries
     internal static Task CopyRuntimeAsync(string outputFolder, CancellationToken cancellationToken) =>
         CopyRuntimeAsync(outputFolder, Current, cancellationToken);
 
-    internal static async Task CopyRuntimeAsync(string outputFolder, PackageLibrarySet libraries, CancellationToken cancellationToken)
+    internal static Task CopyRuntimeAsync(string outputFolder, PackageLibrarySet libraries, CancellationToken cancellationToken) =>
+        CopyRuntimeAsync(outputFolder, outputFolder, libraries, cancellationToken);
+
+    internal static async Task CopyRuntimeAsync(string outputFolder, string writeFolder, PackageLibrarySet libraries, CancellationToken cancellationToken)
     {
         foreach (string library in libraries.Runtime)
         {
@@ -68,15 +71,7 @@ public static class PackageLibraries
                 continue;
             }
 
-            var source = new FileStream(library, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
-            await using (source.ConfigureAwait(false))
-            {
-                var copy = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-                await using (copy.ConfigureAwait(false))
-                {
-                    await source.CopyToAsync(copy, cancellationToken).ConfigureAwait(false);
-                }
-            }
+            await OutputFiles.CopyRuntimeAsync(library, Path.Combine(writeFolder, Path.GetFileName(library)), cancellationToken).ConfigureAwait(false);
         }
     }
 }

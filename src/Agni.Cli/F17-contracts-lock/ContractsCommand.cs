@@ -345,6 +345,10 @@ internal static class ContractsCommand
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(temporary, path, overwrite: true);
         }
+        catch (Exception exception) when (FileWriteException.IsWriteFailure(exception))
+        {
+            throw FileWriteException.From(path, exception);
+        }
         finally
         {
             File.Delete(temporary);

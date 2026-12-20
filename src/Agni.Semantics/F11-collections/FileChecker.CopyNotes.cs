@@ -459,7 +459,7 @@ internal sealed partial class FileChecker
     {
         SyntaxNode place = change.Place!;
         AgniType type = _types.GetValueOrDefault(place) ?? AgniType.Error;
-        string what = type.Kind == TypeKind.Map ? "map" : "list";
+        string what = type.Kind switch { TypeKind.Map => "map", TypeKind.Set => "set", _ => "list" };
         string name = TextOf(place);
         if (origin is { Kind: CopyEventKind.Alias })
         {

@@ -468,7 +468,9 @@ internal sealed partial class Walker
             string? helper = (check.Condition as CoreCall)?.Function;
             string? limit = path.NestedNotes > nested
                 ? Limits.NestedPromise
-                : Limits.Sharpen(PathLimit(path, known, Logic.NamesOf(condition)), condition);
+                : path.Limits.Count <= known && path.Limits.FirstOrDefault() is Limits.DecimalsAndText
+                    ? LimitOf(Logic.TermsOf(condition), path, division: false)
+                    : Limits.Sharpen(PathLimit(path, known, Logic.NamesOf(condition)), condition);
             Found.Add(Leaning(
                 new Obligation(
                     function.Name,

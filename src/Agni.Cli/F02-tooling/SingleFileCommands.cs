@@ -434,7 +434,8 @@ internal static class SingleFileCommands
     private static async Task<(string Counts, bool Broken)?> ProofCountsAsync(CoreProgram program, Agni.Cache.ICertificateStore? store, CancellationToken cancellationToken)
     {
         if (!program.Functions.Concat(program.Lemmas).Any(static f => f.Promises.Count > 0)
-            && !program.Functions.Any(static f => f.Name.Contains("$invariant$", StringComparison.Ordinal)))
+            && !program.Functions.Any(static f => f.Name.Contains("$invariant$", StringComparison.Ordinal))
+            && !(program.InterfaceImplementations.Count > 0 && program.InterfaceContracts.Values.Any(static c => c.Count > 0)))
         {
             return null;
         }
@@ -465,7 +466,9 @@ internal static class SingleFileCommands
         CompileResult result;
         try
         {
-            result = await CompileAsync(source, modules, folder, allowLibrary: true, store, input.Options.GetValueOrDefault("--assembly-name"), cancellationToken).ConfigureAwait(false);
+            string shownFolder = FileProblem.Shown(folder);
+            result = await CompileAsync(source, modules, folder, allowLibrary: true, store, input.Options.GetValueOrDefault("--assembly-name"), cancellationToken,
+                waiting: () => error.WriteLine($"Waiting for another agni build that is writing {shownFolder} to finish.")).ConfigureAwait(false);
         }
         finally
         {
@@ -520,7 +523,8 @@ internal static class SingleFileCommands
         string folder = Path.Combine(Path.GetTempPath(), "agni-run", Guid.NewGuid().ToString("N"));
         try
         {
-            CompileResult result = await CompileAsync(source, modules, folder, allowLibrary: false, null, null, cancellationToken).ConfigureAwait(false);
+            CompileResult result = await CompileAsync(source, modules, folder, allowLibrary: false, null, null, cancellationToken,
+                lockPath: Path.Combine(folder, ".agni-run.lock")).ConfigureAwait(false);
             if (!result.Succeeded)
             {
                 return await ReportRefusedAsync("run", source.Path, result, json, output, error, cancellationToken).ConfigureAwait(false);
@@ -714,7 +718,8 @@ internal static class SingleFileCommands
     }
 
     private static Task<CompileResult> CompileAsync(SourceInput source, CheckedProgram? modules, string folder,
-        bool allowLibrary, Agni.Cache.ICertificateStore? store, string? assemblyName, CancellationToken cancellationToken)
+        bool allowLibrary, Agni.Cache.ICertificateStore? store, string? assemblyName, CancellationToken cancellationToken,
+        string? lockPath = null, Action? waiting = null)
     {
         var options = new CompileOptions
         {
@@ -722,6 +727,8 @@ internal static class SingleFileCommands
             Libraries = ProjectTarget.Project?.Libraries,
             CertificateStore = store,
             AssemblyName = assemblyName,
+            LockPath = lockPath,
+            Waiting = waiting,
         };
         return modules is null
             ? AgniCompiler.CompileAsync(source.Text, source.Path, folder, ProjectTarget.Current, options, CompileRoot(), cancellationToken)

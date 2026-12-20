@@ -146,7 +146,7 @@ internal sealed partial class FileChecker
             : AgniType.Error;
     }
 
-    private bool CheckModuleMember(CheckedFile module, SyntaxToken token, Symbol? symbol, DiagnosticCodeInfo unknown, string kind)
+    private bool CheckModuleMember(CheckedFile module, SyntaxToken token, Symbol? symbol, DiagnosticCodeInfo unknown, string kind, string? owner = null)
     {
         string? moduleName = module.ModuleName;
         if (moduleName?.StartsWith(PackageContractModule.ModulePrefix, StringComparison.Ordinal) == true)
@@ -175,9 +175,10 @@ internal sealed partial class FileChecker
 
         SourceFile source = module.Tree.File;
         var insertion = new SourceLocation(source, new TextSpan(declaration.Declaration!.FirstToken.Span.Start, 0));
-        Report(DiagnosticCodes.ModuleMemberPrivate, token.Span, $"'{moduleName}.{symbol.Name}' is private.",
+        Report(DiagnosticCodes.ModuleMemberPrivate, token.Span, $"'{moduleName}.{(owner is null ? string.Empty : owner + ".")}{symbol.Name}' is private.",
             [new RelatedLocation(new SourceLocation(source, declaration.NameSpan), "declared here")],
-            [new SuggestedFix($"Add 'pub' to '{declaration.Name}' in {Path.GetFileName(source.Path)}",
+            [new SuggestedFix($"Add 'pub' to '{declaration.Name}' in {Path.GetFileName(source.Path)}"
+                + (declaration is FunctionSymbol ? ", and write its intent line, a comment directly above it saying what it is for" : string.Empty),
                 [new TextEdit(insertion, "pub ")], isMachineSafe: false)]);
         return false;
     }

@@ -6,8 +6,7 @@ internal static class Termination
 {
     public static string? Open(CoreFunction function, ProgramFacts facts)
     {
-        if (CoreWalk.Statements(function.Body).Any(static s => s is CoreSequenceLoop
-            || s is CoreLoop { Counter: null, Quantifier: null } loop
+        if (CoreWalk.Statements(function.Body).Any(static s => s is CoreLoop { Counter: null, Quantifier: null } loop
             && !loop.Promises.Any(static p => !p.IsInvariant)))
         {
             return Limits.MayNotFinish;
@@ -27,11 +26,15 @@ internal static class Termination
             }
         }
 
+        if (CoreWalk.Statements(function.Body).Any(static s => s is CoreSequenceLoop)
+            || CoreWalk.Expressions(function.Body).Any(static e => e is CorePrimitive { Operation: CoreOperation.SequenceToList }))
+        {
+            return Limits.MayNotFinishSequence;
+        }
+
         return CoreWalk.Expressions(function.Body).Any(static e => e is CorePrimitive { Operation: CoreOperation.CallValue })
             ? Limits.MayNotFinishValue
-            : CoreWalk.Expressions(function.Body).Any(static e => e is CorePrimitive { Operation: CoreOperation.SequenceToList })
-                ? Limits.MayNotFinish
-                : null;
+            : null;
     }
 
     public static bool IsTermination(ObligationKind kind) => kind is ObligationKind.DecreasesBounded or ObligationKind.DecreasesShrinks;

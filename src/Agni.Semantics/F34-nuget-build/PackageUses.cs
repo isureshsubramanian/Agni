@@ -25,7 +25,7 @@ public static class PackageUses
     {
         ArgumentNullException.ThrowIfNull(tree);
         var uses = new List<PackageUse>();
-        foreach (SyntaxNode line in tree.Root.ChildNodes().Where(static n => n.Kind == SyntaxKind.UseLine && n.ChildNodes().Any()))
+        foreach (SyntaxNode line in tree.Root.ChildNodes().Where(static n => n.Kind == SyntaxKind.UseLine && n.ChildNodes().Any(static c => c.Kind != SyntaxKind.SkippedTokens)))
         {
             SyntaxNode text = line.ChildNodes().First();
             var location = new SourceLocation(tree.File, text.Span);

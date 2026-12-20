@@ -13,6 +13,8 @@ namespace Agni.Tests.Refinement;
 
 internal static class ModuleRunTests
 {
+    private static readonly string Note = new string('/', 2) + " Does its part.\n";
+
     [Test]
     private static Task Modules_run_and_build_together(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
@@ -51,6 +53,29 @@ internal static class ModuleRunTests
                     [("fast", "refines simple\npub fn answer() -> Int { return 3 }"),
                      ("simple", "pub fn answer() -> Int { return 9 }")],
                     "3\n", token)),
+                ("record functions and interface members across modules", token => RunAsync(
+                    "use shapes\nfn main() {\n let g = shapes.Gift(label: \"card\")\n var w = shapes.Wallet(balance: 10)\n mut w.spend(3)\n"
+                    + " var total = shapes.price_of(g)\n for _ in 0..3 {\n  total += 1\n }\n print(\"{total} {g.size()} {w.balance}\")\n}",
+                    [("shapes", "pub interface Priced {\n" + Note + " fn price() -> Int\n  ensures result >= 0\n}\n"
+                        + "pub record Gift: Priced {\n label: Text\n fn price() -> Int {\n  return 3\n }\n" + Note + " pub fn size() -> Int {\n  return 1\n }\n}\n"
+                        + "pub record Wallet {\n balance: Int\n" + Note + " pub mut fn spend(n: Int) {\n  balance = balance - n\n }\n}\n"
+                        + Note + "pub fn price_of(p: Priced) -> Int\n ensures result >= 0\n{\n return p.price()\n}")],
+                    "6 1 7\n", token)),
+                ("an interface promise broken in another module still stops the program", async token =>
+                {
+                    using CliKit kit = CliKit.Open("module-promise");
+                    await WriteAsync(kit, "use shapes\nfn main() {\n let g = shapes.Gift(label: \"card\")\n print(\"{shapes.price_of(g)}\")\n}",
+                        [("shapes", "pub interface Priced {\n" + Note + " fn price() -> Int\n  ensures result >= 0\n}\n"
+                            + "pub record Gift: Priced {\n label: Text\n fn price() -> Int {\n  return -1\n }\n}\n"
+                            + "pub fn price_of(p: Priced) -> Int {\n return p.price()\n}")], token).ConfigureAwait(false);
+                    ProcessResult verify = await kit.AgniAsync(token, "verify", "app.agni").ConfigureAwait(false);
+                    Check.Equal(1, verify.ExitCode, verify.Output + verify.Error);
+                    Check.Contains("Broken", verify.Output);
+                    ProcessResult run = await kit.AgniAsync(token, "run", "app.agni").ConfigureAwait(false);
+                    Check.True(run.ExitCode != 0, "the broken promise stops the program: " + run.Output + run.Error);
+                    Check.Contains("ensures result >= 0", run.Error);
+                    Check.DoesNotContain("internal error", run.Error);
+                }),
                 ("kit refinement example", KitExampleAsync),
                 ("library assembly follows the starting file", BuildLibraryAsync),
             ],
@@ -181,7 +206,7 @@ internal static class ModuleRunTests
                 continue;
             }
 
-            if (name == "<Module>")
+            if (name == "<Module>" || type.Attributes.HasFlag(TypeAttributes.Interface))
             {
                 continue;
             }
@@ -192,6 +217,11 @@ internal static class ModuleRunTests
                 MethodDefinition method = metadata.GetMethodDefinition(methodHandle);
                 string methodName = metadata.GetString(method.Name);
                 MethodDebugInformation debug = pdb.GetMethodDebugInformation(methodHandle);
+                if (debug.Document.IsNil && method.Attributes.HasFlag(MethodAttributes.Abstract))
+                {
+                    continue;
+                }
+
                 Check.Equal(name + ".agni", Path.GetFileName(pdb.GetString(pdb.GetDocument(debug.Document).Name)));
                 if (methodName == "unit" && name == "price" && hasMain)
                 {

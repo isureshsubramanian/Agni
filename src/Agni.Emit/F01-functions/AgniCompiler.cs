@@ -42,6 +42,10 @@ public sealed record CompileOptions
     public LibraryOutput? Library { get; init; }
 
     public string? AssemblyName { get; init; }
+
+    public string? LockPath { get; init; }
+
+    public Action? Waiting { get; init; }
 }
 
 public sealed record LibraryOutput(string AssemblyName, IReadOnlyList<EmbeddedResource> Resources);
@@ -269,30 +273,40 @@ public static class AgniCompiler
             writer.Value.AddResource(resource.Name, resource.Content);
         }
 
-        ProgramFiles files = await writer.Value.SaveAsync(outputFolder, cancellationToken).ConfigureAwait(false);
-        string runtimeCopy = Path.Combine(outputFolder, RuntimeLibraryName);
-        if (!string.Equals(Path.GetFullPath(runtimeCopy), Path.GetFullPath(runtimeLibraryPath), StringComparison.Ordinal))
+        string publicationFolder = OutputLock.ResolveOutputFolder(outputFolder);
+        using IDisposable exclusive = await OutputLock.TakeAsync(
+            options.LockPath ?? OutputLock.PathBeside(publicationFolder), options.Waiting, cancellationToken).ConfigureAwait(false);
+        string staging = OutputFiles.Stage(publicationFolder);
+        try
         {
-            await CopyAsync(runtimeLibraryPath, runtimeCopy, cancellationToken).ConfigureAwait(false);
-        }
+            ProgramFiles staged = await OutputFiles.WriteAsync(outputFolder,
+                token => writer.Value.SaveAsync(staging, token), cancellationToken).ConfigureAwait(false);
+            string runtimeCopy = Path.Combine(outputFolder, RuntimeLibraryName);
+            if (!string.Equals(Path.Combine(publicationFolder, RuntimeLibraryName), Path.GetFullPath(runtimeLibraryPath), StringComparison.Ordinal)
+                && !string.Equals(Path.GetFullPath(runtimeCopy), Path.GetFullPath(runtimeLibraryPath), StringComparison.Ordinal))
+            {
+                await OutputFiles.CopyRuntimeAsync(runtimeLibraryPath, Path.Combine(staging, RuntimeLibraryName), cancellationToken).ConfigureAwait(false);
+            }
 
-        await PackageLibraries.CopyRuntimeAsync(outputFolder, libraries, cancellationToken).ConfigureAwait(false);
-        return new CompileResult(diagnostics, [], files, runtimeCopy);
+            await PackageLibraries.CopyRuntimeAsync(publicationFolder, staging, libraries, cancellationToken).ConfigureAwait(false);
+            OutputFiles.Commit(staging, publicationFolder);
+            var files = new ProgramFiles(
+                Path.Combine(outputFolder, Path.GetFileName(staged.ProgramPath)),
+                Path.Combine(outputFolder, Path.GetFileName(staged.PdbPath)),
+                Path.Combine(outputFolder, Path.GetFileName(staged.RuntimeConfigPath)));
+            return new CompileResult(diagnostics, [], files, runtimeCopy);
+        }
+        catch (RuntimeAssetReadException exception)
+        {
+            return Refused(diagnostics, [exception.Message]);
+        }
+        finally
+        {
+            OutputFiles.Remove(staging);
+        }
     }
 
     private static CompileResult Refused(IReadOnlyList<Diagnostic> diagnostics, IReadOnlyList<string>? problems = null) =>
         new(diagnostics, problems ?? [], files: null, runtimeLibraryPath: null);
 
-    private static async Task CopyAsync(string from, string to, CancellationToken cancellationToken)
-    {
-        var source = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
-        await using (source.ConfigureAwait(false))
-        {
-            var target = new FileStream(to, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-            await using (target.ConfigureAwait(false))
-            {
-                await source.CopyToAsync(target, cancellationToken).ConfigureAwait(false);
-            }
-        }
-    }
 }

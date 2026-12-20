@@ -154,6 +154,31 @@ internal static class SequenceProofTests
             VerificationReport verified = await Counterexamples.VerifyAsync(program, runMain: false, token).ConfigureAwait(false);
             Check.Contains(skipped.Reason, verified.Promises.Single().Reason);
         }),
+        ("a promise of a function that reads a sequence names the sequence, not a while loop", token =>
+        {
+            VerificationReport report = Verifier.Verify(CoreKit.Lower("""
+                fn first_n(source: Seq<Int>, count: Int) -> List<Int>
+                    requires count >= 0
+                    ensures result.length <= count
+                {
+                    var taken: List<Int> = []
+                    for n in source
+                        invariant taken.length <= count
+                    {
+                        if taken.length >= count {
+                            break
+                        }
+                        mut taken.push(n)
+                    }
+                    return taken
+                }
+                """), token);
+            PromiseVerdict promise = report.Promises.Single(p => p.Promise.Text == "ensures result.length <= count");
+            Check.True(!promise.Proved, "a sequence may never end");
+            Check.Contains("it reads a sequence, and a sequence may never end", promise.Reason);
+            Check.DoesNotContain("while loop", promise.Reason);
+            return Task.CompletedTask;
+        }),
         ("sheet shows the sequence return type and reading", _ =>
         {
             var function = ContractsKit.CheckedSheet("fn items() -> Seq<Int> { yield 1 }").Functions.Single();

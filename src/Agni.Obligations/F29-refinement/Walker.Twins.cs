@@ -73,6 +73,7 @@ internal sealed partial class Walker
 {
     private CoreFunction? twin;
     private List<Sym> twinInputs = [];
+    private List<Formula> twinRequires = [];
     private List<ReturnedPath>? twinReturns;
     private bool readingTwin;
 
@@ -90,9 +91,12 @@ internal sealed partial class Walker
         }
 
         twinInputs = arguments;
+        twinRequires = [];
         foreach (CorePromise requirement in twin.Promises.Where(static p => p.Kind == CorePromiseKind.Requires))
         {
-            path.Assume(Inline(requirement.Helper, arguments, path));
+            Formula required = Inline(requirement.Helper, arguments, path);
+            twinRequires.Add(required);
+            path.Assume(required);
         }
 
         if (Mode.Bound == 0)
@@ -179,8 +183,17 @@ internal sealed partial class Walker
             other.entryMeasure = other.InlineTerm(decreases.Helper, twinInputs, entry);
         }
 
+        if (Mode.Bound > 0 && Mode.TwinListLength is null)
+        {
+            foreach (Formula required in twinRequires)
+            {
+                entry.Assume(required);
+            }
+        }
+
         other.Run(entry, new Continuation(new SequenceFrame(simple.Body, 0), new Continuation(new BodyDoneFrame(), null)));
         opaque = other.opaque;
+        Cutoffs.AddRange(other.Cutoffs.Select(cutoff => cutoff with { Function = function.Name }));
         if (Mode.TwinListLength is not null)
         {
             CorePromise promise = TwinPromises.Describe(function, simple);

@@ -252,6 +252,14 @@ internal sealed partial class FileChecker
             }
             else
             {
+                if (_fileScope.Modules?.Contains(name) == true)
+                {
+                    Report(DiagnosticCodes.ModuleNameConflict, nameToken!.Span,
+                        $"'{name}' is already the name of a module used by this file, so '{name}(...)' and '{name}.' would mean two things.",
+                        fixes: [new SuggestedFix("Rename the local declaration that shares a name with an imported module",
+                            [new TextEdit(Location(nameToken.Span), name + "_value")], isMachineSafe: false)]);
+                }
+
                 _fileScope.TryDeclare(function);
                 _functions.Add(function);
             }

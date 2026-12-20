@@ -319,6 +319,18 @@ public sealed partial class Parser
             children.Add(Take());
             children.Add(ParseText());
         }
+        else if (TokenFacts.IsKeyword(Kind) && PeekKind(1) is TokenKind.NewLine or TokenKind.EndOfFile)
+        {
+            SyntaxToken word = Take();
+            string text = TextOf(word.Token);
+            _reservedModules.Add(text);
+            Report(
+                DiagnosticCodes.MissingToken,
+                word.Span,
+                $"'{text}' is a reserved word in Agni, so a file named {text}.agni cannot be used as a module. Rename the file, for example to {text}_tools.agni, and write 'use {text}_tools'.");
+            children.Add(new SyntaxNode(SyntaxKind.SkippedTokens, [word]));
+            children.Add(SyntaxToken.Missing(TokenKind.Name, word.Span.End));
+        }
         else
         {
             children.Add(ExpectName());

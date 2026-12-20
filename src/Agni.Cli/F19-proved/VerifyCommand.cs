@@ -206,6 +206,10 @@ internal static class VerifyCommand
         public string Text { get; set; } = source.Text.ReplaceLineEndings("\n");
 
         public HashSet<string> Taken { get; } = taken;
+
+        public List<int> SavedResults { get; } = [];
+
+        public List<int> SavedLoops { get; } = [];
     }
 
     private static async Task<(List<ObligationResult> Results, List<LoopVerdict> Loops)> ConfirmResultsAsync(
@@ -266,11 +270,17 @@ internal static class VerifyCommand
             }
 
             Saving saving = await SavingForAsync(function, cancellationToken).ConfigureAwait(false);
-            string? problem = await ConfirmCaseAsync(function with { Name = program.NameInFile(function) }, broken, save, saving, cancellationToken).ConfigureAwait(false);
-            results.Add(problem is null ? result : result with
+            string before = saving.Text;
+            Confirmation confirmation = await ConfirmCaseAsync(function with { Name = program.NameInFile(function) }, broken, save, saving, cancellationToken).ConfigureAwait(false);
+            if (!ReferenceEquals(before, saving.Text))
             {
-                Counterexample = null,
-                Reason = "the compiled program did not fail the same way: " + problem,
+                saving.SavedResults.Add(results.Count);
+            }
+
+            results.Add(result with
+            {
+                Counterexample = confirmation.Apply(broken),
+                Reason = confirmation.Mismatch is { } mismatch ? "the compiled program did not fail the same way: " + mismatch : result.Reason,
             });
         }
 
@@ -286,11 +296,11 @@ internal static class VerifyCommand
             if (broken.Test is { } test && program.FindTest(test) is { } writtenTest)
             {
                 Saving saved = await SavingForAsync(writtenTest, cancellationToken).ConfigureAwait(false);
-                string? failed = await RepeatsAsync(saved, saved.Original, program.NameInFile(writtenTest), broken, cancellationToken).ConfigureAwait(false);
-                confirmedLoops.Add(failed is null ? loop : loop with
+                Confirmation repeated = await RepeatsAsync(saved, saved.Original, program.NameInFile(writtenTest), broken, cancellationToken).ConfigureAwait(false);
+                confirmedLoops.Add(loop with
                 {
-                    Counterexample = null,
-                    Reason = "the compiled test \"" + test + "\" did not stop the same way when run as 'agni test' runs it, so it is not reported as broken",
+                    Counterexample = repeated.Apply(broken),
+                    Reason = repeated.Mismatch is null ? loop.Reason : TestMismatch(test),
                 });
                 continue;
             }
@@ -302,11 +312,17 @@ internal static class VerifyCommand
             }
 
             Saving saving = await SavingForAsync(function, cancellationToken).ConfigureAwait(false);
-            string? problem = await ConfirmCaseAsync(function with { Name = program.NameInFile(function) }, broken, save, saving, cancellationToken).ConfigureAwait(false);
-            confirmedLoops.Add(problem is null ? loop : loop with
+            string before = saving.Text;
+            Confirmation confirmation = await ConfirmCaseAsync(function with { Name = program.NameInFile(function) }, broken, save, saving, cancellationToken).ConfigureAwait(false);
+            if (!ReferenceEquals(before, saving.Text))
             {
-                Counterexample = null,
-                Reason = "the compiled program did not fail the same way: " + problem,
+                saving.SavedLoops.Add(confirmedLoops.Count);
+            }
+
+            confirmedLoops.Add(loop with
+            {
+                Counterexample = confirmation.Apply(broken),
+                Reason = confirmation.Mismatch is { } mismatch ? "the compiled program did not fail the same way: " + mismatch : loop.Reason,
             });
         }
 
@@ -315,13 +331,43 @@ internal static class VerifyCommand
             SingleFileCommands.SourceInput input = saving.Source;
             string written = SavedTestBodies.Written(input.Text, saving.Original, saving.Text);
             byte[] mark = input.HasByteOrderMark ? [0xEF, 0xBB, 0xBF] : [];
-            await File.WriteAllBytesAsync(input.Path, [.. mark, .. new UTF8Encoding(false).GetBytes(written)], cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await SavedTestBodies.ReplaceAsync(input.Path, input.Text, [.. mark, .. new UTF8Encoding(false).GetBytes(written)], cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
+            {
+                string note = "the failing test was not saved: " + FileProblem.NotWritten(input.Path, exception);
+                foreach (int index in saving.SavedResults)
+                {
+                    if (results[index].Counterexample is { } broken)
+                    {
+                        results[index] = results[index] with { Counterexample = broken with { Note = Joined(broken.Note, note) } };
+                    }
+                }
+
+                foreach (int index in saving.SavedLoops)
+                {
+                    if (confirmedLoops[index].Counterexample is { } broken)
+                    {
+                        confirmedLoops[index] = confirmedLoops[index] with { Counterexample = broken with { Note = Joined(broken.Note, note) } };
+                    }
+                }
+            }
         }
 
         return (results, confirmedLoops);
     }
 
-    private static async Task<string?> ConfirmCaseAsync(
+    private static string Joined(string? first, string second) => first is null ? second : first + "; " + second;
+
+    private readonly record struct Confirmation(string? Mismatch, string? Unavailable = null)
+    {
+        public Counterexample? Apply(Counterexample broken) => Mismatch is not null ? null
+            : Unavailable is { } note ? broken with { Note = Joined(broken.Note, note) } : broken;
+    }
+
+    private static async Task<Confirmation> ConfirmCaseAsync(
         CoreFunction function, Counterexample broken, bool save, Saving saving, CancellationToken cancellationToken)
     {
         string body = broken.TwinBody ?? SavedTest.Body(function, [.. broken.Inputs.Select(static value => value.Text)]);
@@ -333,17 +379,17 @@ internal static class VerifyCommand
         }
 
         string candidate = SavedTest.Append(saving.Text, name, body);
-        string? problem = await RepeatsAsync(saving, candidate, name, broken, cancellationToken).ConfigureAwait(false);
-        if (save && problem is null && !broken.FixedCall && !saving.Text.Contains(" {\n" + body + "}", StringComparison.Ordinal))
+        Confirmation confirmation = await RepeatsAsync(saving, candidate, name, broken, cancellationToken).ConfigureAwait(false);
+        if (save && confirmation is { Mismatch: null, Unavailable: null } && !broken.FixedCall && !saving.Text.Contains(" {\n" + body + "}", StringComparison.Ordinal))
         {
             saving.Text = candidate;
             saving.Taken.Add(name);
         }
 
-        return problem;
+        return confirmation;
     }
 
-    private static async Task<string?> RepeatsAsync(Saving saving, string text, string test, Counterexample broken, CancellationToken cancellationToken)
+    private static async Task<Confirmation> RepeatsAsync(Saving saving, string text, string test, Counterexample broken, CancellationToken cancellationToken)
     {
         using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timer.CancelAfter(TestCommand.DefaultTimeLimit);
@@ -357,24 +403,32 @@ internal static class VerifyCommand
                     : key.Replace(" of " + prefix, " of ", StringComparison.Ordinal);
             }
 
-            return await GeneratedTestCommand.RepeatsAsync(saving.Source.Path, text, test, key, timer.Token).ConfigureAwait(false);
+            (string? mismatch, string? unavailable) = await GeneratedTestCommand.RepeatsAsync(saving.Source.Path, text, test, key, timer.Token).ConfigureAwait(false);
+            return new Confirmation(mismatch, unavailable);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return "compiled confirmation timed out";
+            return new Confirmation("compiled confirmation timed out");
+        }
+        catch (FileWriteException exception)
+        {
+            return new Confirmation(null, GeneratedTestCommand.ConfirmationWriteProblem(exception));
         }
     }
 
     private static async Task<ObligationResult> ConfirmTestAsync(
         Saving saving, ObligationResult result, string test, Counterexample failing, CancellationToken cancellationToken)
     {
-        string? problem = await RepeatsAsync(saving, saving.Original, test, failing, cancellationToken).ConfigureAwait(false);
-        return problem is null ? result : result with
+        Confirmation confirmation = await RepeatsAsync(saving, saving.Original, test, failing, cancellationToken).ConfigureAwait(false);
+        return result with
         {
-            Counterexample = null,
-            Reason = "the compiled test \"" + test + "\" did not stop the same way when run as 'agni test' runs it, so it is not reported as broken",
+            Counterexample = confirmation.Apply(failing),
+            Reason = confirmation.Mismatch is null ? result.Reason : TestMismatch(test),
         };
     }
+
+    private static string TestMismatch(string test) =>
+        "the compiled test \"" + test + "\" did not stop the same way when run as 'agni test' runs it, so it is not reported as broken";
 
     internal static Task<(CoreProgram? Program, VerificationReport? Report)> VerifyAsync(
         CheckedProgram checkedProgram, ReplayRuns runs, Action<ProofProgress>? progress, CancellationToken cancellationToken) =>

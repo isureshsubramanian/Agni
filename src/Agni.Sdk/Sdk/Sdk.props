@@ -1,6 +1,7 @@
 <Project>
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
+    <_AgniSdkTargetFramework>net11.0</_AgniSdkTargetFramework>
     <RestoreProjectStyle>None</RestoreProjectStyle>
     <AgniCommand Condition="'$(AgniCommand)' == '' And '$(OS)' == 'Windows_NT' And Exists('$(MSBuildThisFileDirectory)../tools/agni.exe')">&quot;$(MSBuildThisFileDirectory)../tools/agni.exe&quot;</AgniCommand>
     <AgniCommand Condition="'$(AgniCommand)' == '' And Exists('$(MSBuildThisFileDirectory)../tools/agni')">&quot;$(MSBuildThisFileDirectory)../tools/agni&quot;</AgniCommand>

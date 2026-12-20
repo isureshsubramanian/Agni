@@ -431,15 +431,15 @@ internal sealed partial class Replay
         choice.Ran = true;
         if (obligation.Kind == ObligationKind.Twin && TwinPromises.SimpleOf(program, function) is { } simple)
         {
-            if (TwinReplay.Unsupported(simple, reach) is not null || function.IsAsync || function.IsSequence || reach.Reaches(function.Name))
+            if (TwinReplay.Unsupported(simple, reach) is not null || function.IsAsync || function.IsSequence != simple.IsSequence || reach.Reaches(function.Name))
             {
                 return (null, "the two functions could not be compared safely");
             }
 
-            if (!TwinReplay.SupportsEquality(program, function.ReturnType)
+            if (!TwinReplay.SupportsReturnEquality(program, function)
                 || function.Parameters.Any(p => p.Kind == CoreLocalKind.MutParameter && !TwinReplay.SupportsEquality(program, p.Type)))
             {
-                return (null, "the comparison does not support the type of an answer yet");
+                return (null, TwinReplay.UnsupportedEquality);
             }
 
             TwinRun pair = await TwinReplay.CompareAsync(program, function, simple, values, limits, cancellationToken).ConfigureAwait(false);

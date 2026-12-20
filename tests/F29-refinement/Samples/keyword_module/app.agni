@@ -1,0 +1,5 @@
+use calc
+
+fn main() {
+    print("{calc.total()}")
+}

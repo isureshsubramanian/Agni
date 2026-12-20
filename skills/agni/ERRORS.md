@@ -36,6 +36,8 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
     reason is in `"reason"`; the file was not changed)
   - a command that is not built yet: `not-available`
   - any command, when `agni` itself has a bug: `internal-error` (exit code `70`)
+  - a command that could not write its output or baseline (a read-only folder, or a file another
+    program is using): `not-written` with `"code": "AGNI3680"` (exit code `2`)
 
 ## The mistakes you will meet most
 
@@ -102,7 +104,7 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
 | `AGNI2900` | `[]` or `[:]` where its type is not known | write the type: `var names: List<Text> = []` |
 | `AGNI2901` | the wrong types in `< >`: `Map<Text>`, `List`, `Int<Text>` | `List<Item>`, `Map<Key, Value>` |
 | `AGNI2902` | a call of a generic function where no argument tells a type parameter | pass an argument whose type names it |
-| `AGNI2903` | a note, not an error: this line copies a list or map that was shared | change it before sharing it, if the copy matters |
+| `AGNI2903` | a note, not an error: this line copies a list, set or map that was shared | change it before sharing it, if the copy matters |
 | `AGNI2904` | `for` over something that is not a range, a list or a set: `for c in 5` | loop over a range `0..n` or a list |
 | `AGNI2905` | an inline function reads or changes a `var`, `mut` or `owned` value around it | copy it into a `let` first, or pass it in as an argument |
 | `AGNI2906` | a generic function used as a value where its types are not known: `let f = same` | write the type: `let f: fn(Int) -> Int = same` |
@@ -261,7 +263,7 @@ problem: the code, then `agni.toml:line:column`, then the message.
 | `AGNI3604` | Use `[packages]`, the only section. |
 | `AGNI3605` | Start the name with an English letter; use letters, digits and underscores, at most 64 characters. |
 | `AGNI3606` | Write the version as three whole numbers, as in `"1.0.0"`. |
-| `AGNI3607` | Use a supported target; the message lists them (today `net11.0`). |
+| `AGNI3607` | Use a supported target; the message lists them (today `net11.0`). Under `dotnet build`, fix an evaluated `TargetFramework` that differs from the SDK target (`net11.0`) or an evaluated nonempty `TargetFrameworks`: the target comes from `agni.toml`. |
 | `AGNI3608` | Write `kind = "program"` or `kind = "library"`, or leave the line out for a program. |
 | `AGNI3609` | Give each package one exact version, as in `Humanizer = "2.14.1"`; no ranges or `*`. |
 
@@ -283,7 +285,48 @@ problem: the code, then `agni.toml:line:column`, then the message.
 
 | Code | Fix |
 |---|---|
-| `AGNI3619` | Place `agni.toml` beside the `.agniproj` and fix the reported build failure or missing output. A library needs exactly one entry file, the `.agni` file no other file there uses. |
+| `AGNI3619` | Place `agni.toml` beside the `.agniproj` and fix the reported build failure or missing output. A library needs exactly one entry file, the `.agni` file no other file there uses. After Agni's own errors, one `AGNI3619` line on the `.agniproj` says the project was not built: fix the errors above it. |
+
+## Writing files
+
+A command that cannot write its output or a baseline written by `--approve` stops with
+`AGNI3680` and exit code `2`. An unreadable runtime dependency is a build failure that names
+the asset. A build stages its outputs before replacing individual files. If publication fails,
+Agni attempts to restore the previous files. If restoration fails, Agni reports the recovery
+folder and keeps the backups. The next build attempts to recover an interrupted publication
+before writing new output. Other programs opening files in `bin/` during publication can see
+intermediate changes.
+
+If recovery reports a conflict, stop builds and other programs using the output. Make the output
+and the named recovery folder writable. Move the conflicting file or directory out of the output
+folder, leave the recovery folder in place, and rerun the build. For an old-format recovery
+folder containing `.old`, stop programs using the output and move the entire named recovery
+folder out of the output folder. Copy any needed backups from its `.old` directory back to their
+original names in the output folder before building again.
+
+A build requires an exclusive lock at `.agni/<output-folder-name>.lock` beside the resolved
+output folder. Paths that reach the same output folder through symbolic links use the same lock.
+A link target with `..` after a directory name is refused. Point the link directly at the
+destination or use leading `..` components.
+A build encountering a held lock waits up to ten minutes. If Agni cannot open the lock or establish
+exclusion, it stops with `AGNI3680` before publishing. After all builds using that output have
+stopped, grant your account read and write access to the named lock file, or remove it so Agni can
+create it again. If another account owns the lock and permissions prevent either action, ask that
+account's owner or an administrator to do it. When the lock file does not exist yet, Agni also
+needs write access to the lock directory to create it.
+If the error says exclusive file locking is unavailable, run the build on a filesystem that
+supports it and, on Unix, unset `DOTNET_SYSTEM_IO_DISABLEFILELOCKING` if it is enabled.
+
+When compiled test confirmation cannot read a runtime asset or write its files,
+`test --generated` and `verify --compiled` keep the interpreter's failing verdict and report the
+confirmation problem. `verify --save` also requests compiled confirmation. If confirmation is
+unavailable or the source cannot be written, the failing test is not saved. Source updates are
+staged beside the source before replacement. If the file was changed by another program during
+the run, Agni leaves it as it is and says so; run the command again.
+
+| Code | Fix |
+|---|---|
+| `AGNI3680` | Make the named folder and its files writable, or wait until the other program using the file has finished, and run the command again. |
 
 ## Libraries
 

@@ -40,6 +40,13 @@ internal static class CollectionCheckTests
                     Only(CheckText("record Shop {\n    orders: List<Int>\n}\n\nfn main() {\n    var shop = Shop(orders: [])\n    mut shop.orders.push(1)\n}\n"), DiagnosticCodes.CollectionCopied);
                     Only(CheckBody("    var xs: List<Int> = []\n    for i in 0..3 {\n        mut xs.push(i)\n        let copy = xs\n    }"), DiagnosticCodes.CollectionCopied);
                 }),
+            ("a set kept in a record is called a set",
+                "record Basket {\n    seen: Set<Text>\n}\n\nfn main() {\n    var b = Basket(seen: Set([\"a\"]))\n    mut b.seen.add(\"b\")\n    print(\"{b}\")\n}\n",
+                static source =>
+                {
+                    Diagnostic note = Only(CheckText(source), DiagnosticCodes.CollectionCopied);
+                    Check.Contains("This line copies the set 'b.seen': a set kept inside a record", note.Message);
+                }),
             ("mutation without sharing",
                 "    var xs: List<Int> = []\n    for i in 0..3 {\n        mut xs.push(i)\n    }\n    print(\"{xs.length} {xs[0]} {xs.contains(1)}\")\n    let part = xs[0..1]\n    mut xs.push(9)",
                 static source =>

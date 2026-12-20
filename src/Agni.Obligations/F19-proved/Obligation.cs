@@ -237,6 +237,7 @@ public static class Limits
 
     public const string MayNotFinish = "the promise holds whenever the function finishes, but that it always finishes is not proved: a while loop has no decreases line";
 
+    public const string MayNotFinishSequence = "the promise holds whenever the function finishes, but that it always finishes is not proved: it reads a sequence, and a sequence may never end; where the promise must be Proved, work on a List instead of a Seq";
     public const string MayNotFinishCalls = "the promise holds whenever the function finishes, but that it always finishes is not proved: it calls itself and has no decreases line";
 
     public const string MayNotFinishOthers = "the promise holds whenever the function finishes, but that it always finishes is not proved: it calls itself through another function, and every function in that circle needs a decreases line that gets smaller at each call around the circle";

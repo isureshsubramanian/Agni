@@ -95,6 +95,12 @@ agni test double.agni     runs the test "doubles"
   and cannot name a variable, parameter, field or case (`AGNI1102`), and the later uses of that
   name add no further errors, so fix the declaration. Pick another name: `outcome`, `amount`,
   `answer`, `found`.
+- **Keywords cannot name anything either, and that includes file names used as modules.** The
+  keywords are `fn let var record choice interface type use pub test foreign keeper lemma if else
+  match for in while return break continue yield and or not requires ensures invariant decreases
+  forall exists assert where calc refines mut owned frozen with parallel async await`. A file such
+  as `calc.agni` cannot be loaded with `use calc` (`AGNI1102` says so); rename it, for example to
+  `calc_tools.agni`.
 - Inside one function a name means one thing: you cannot declare the same name twice, not even
   in an inner block. Use a new name.
 - Braces are always written: `if ready { ... }`. No parentheses are needed around a condition.

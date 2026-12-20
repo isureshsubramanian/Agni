@@ -9,10 +9,22 @@ internal sealed partial class CoreMachine
         object? target = Evaluate(call.Target, frame);
         object?[] arguments = [target, .. EvaluateAll(call.Arguments, frame)];
         CoreDataValue record = Data(target is Cell reference ? reference.Value : target);
-        string implementation = _program.InterfaceImplementations.TryGetValue((record.Case, call.Interface, call.Member), out string? found)
-            ? found
-            : throw new InvalidOperationException($"'{record.Type}' does not provide '{call.Interface}.{call.Member}'.");
+        string implementation = FindImplementation(record, call.Interface, call.Member)
+            ?? throw new InvalidOperationException($"'{record.Type}' does not provide '{call.Interface}.{call.Member}'.");
         return Invoke(_functions[implementation], arguments);
+    }
+
+    private string? FindImplementation(CoreDataValue record, string iface, string member)
+    {
+        string type = record.Type;
+        int open = type.IndexOf('<', StringComparison.Ordinal);
+        string plain = open < 0 ? type : type[..open];
+        if (_program.InterfaceImplementations.TryGetValue((plain, iface, member), out string? found))
+        {
+            return found;
+        }
+
+        return _program.InterfaceImplementations.TryGetValue((record.Case, iface, member), out found) ? found : null;
     }
 
     private string FormatInterfaceValue(object? value, bool quoteText = false) => value switch

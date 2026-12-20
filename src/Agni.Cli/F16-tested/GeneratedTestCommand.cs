@@ -145,11 +145,16 @@ internal static class GeneratedTestCommand
             string? problem;
             try
             {
-                problem = await RepeatsAsync(source.Path, candidate, name, function.StopKey, timeLimit).ConfigureAwait(false);
+                (string? mismatch, string? unavailable) = await RepeatsAsync(source.Path, candidate, name, function.StopKey, timeLimit).ConfigureAwait(false);
+                problem = unavailable ?? mismatch;
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
                 problem = "the time limit for the whole run ran out while the test Agni wrote for it was being run again, so it was not saved";
+            }
+            catch (FileWriteException exception)
+            {
+                problem = ConfirmationWriteProblem(exception);
             }
 
             if (problem is not null)
@@ -169,9 +174,19 @@ internal static class GeneratedTestCommand
             string written = SavedTestBodies.Written(source.Text, original, text);
             byte[] mark = source.HasByteOrderMark ? [0xEF, 0xBB, 0xBF] : [];
             byte[] bytes = [.. mark, .. Utf8NoMark.GetBytes(written)];
-            await File.WriteAllBytesAsync(source.Path, bytes, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await SavedTestBodies.ReplaceAsync(source.Path, source.Text, bytes, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
+            {
+                string reason = FileProblem.NotWritten(source.Path, exception);
+                foreach (string name in saved.Where(entry => entry.Value.Kind == SaveKind.Saved && failures.Any(f => f.Name == entry.Key)).Select(entry => entry.Key).ToList())
+                {
+                    saved[name] = new Saving(SaveKind.NotSaved, string.Empty, reason);
+                }
+            }
         }
-
     }
 
     internal static bool UsesWindowsLineEndings(string text)
@@ -202,7 +217,12 @@ internal static class GeneratedTestCommand
         _ => null,
     };
 
-    internal static async Task<string?> RepeatsAsync(string path, string text, string name, string expected, CancellationToken cancellationToken)
+    internal static string ConfirmationWriteProblem(FileWriteException exception) =>
+        "the failing input was not confirmed in a compiled run, and no test was saved, because compiled confirmation could not write its files. "
+        + FileProblem.NotWritten(exception.Target, exception);
+
+    internal static async Task<(string? Mismatch, string? Unavailable)> RepeatsAsync(
+        string path, string text, string name, string expected, CancellationToken cancellationToken)
     {
         string folder = Path.Combine(Path.GetTempPath(), "agni-test", Guid.NewGuid().ToString("N"));
         try
@@ -210,17 +230,22 @@ internal static class GeneratedTestCommand
             TestBuild build = await AgniTestCompiler
                 .CompileAsync(text, path, folder, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken)
                 .ConfigureAwait(false);
+            if (build.RuntimeAssetProblem is { } asset)
+            {
+                return (null, "the failing test could not be confirmed in a compiled run. " + asset);
+            }
+
             if (build.Refused || build.Files is null)
             {
                 Diagnostic? first = build.Diagnostics.FirstOrDefault(static d => d.Severity == Severity.Error);
                 string why = first is null ? string.Join("; ", build.Problems) : first.Code;
-                return "the test Agni wrote for it does not compile (" + why + "), so it was not saved; this is a bug in agni, please report it";
+                return ("the test Agni wrote for it does not compile (" + why + "), so it was not saved; this is a bug in agni, please report it", null);
             }
 
             int index = build.TestNames.ToList().IndexOf(name);
             if (index < 0)
             {
-                return "the test Agni wrote for it was not found after compiling, so it was not saved; this is a bug in agni, please report it";
+                return ("the test Agni wrote for it was not found after compiling, so it was not saved; this is a bug in agni, please report it", null);
             }
 
             using var printed = new StringWriter(CultureInfo.InvariantCulture);
@@ -236,11 +261,11 @@ internal static class GeneratedTestCommand
             string again = StopReason.Key(stopped.ToString());
             if (code == Agni.Runtime.ProgramStop.ExitCode && string.Equals(again, expected, StringComparison.Ordinal))
             {
-                return null;
+                return (null, null);
             }
 
             string seen = code == 0 && again.Length == 0 ? "it passed" : "it stopped with: " + (again.Length == 0 ? "exit code " + code.ToString(CultureInfo.InvariantCulture) : again);
-            return "the test Agni wrote for it did not fail the same way when compiled and run as 'agni test' runs it (" + seen + "), so it was not saved; this is a bug in agni, please report it";
+            return ("the test Agni wrote for it did not fail the same way when compiled and run as 'agni test' runs it (" + seen + "), so it was not saved; this is a bug in agni, please report it", null);
         }
         finally
         {

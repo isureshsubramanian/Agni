@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
@@ -24,11 +25,57 @@ internal static class PackageTests
     private static string ReadPackageSample(string name) =>
         File.ReadAllText(Path.Combine(Repo.Root, "tests", "F34-nuget-build", "Samples", "package", name));
 
-    [Test]
+    [Test(TimeoutSeconds = 240)]
     private static Task Packages_are_restored_locked_and_used(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
             [
                 ("found", A_listed_package_runs_interpreted_and_built),
+                ("unreadable runtime asset is a build failure", UnreadableRuntimeAsync),
+                ("unreadable runtime asset leaves the failing promise visible", static async token =>
+                {
+                    using CliKit kit = await PackageKitAsync("f34-runtime-confirmation", token).ConfigureAwait(false);
+                    string packed = await PackAsync(kit, "Package", Fixture, "1.0.0", token).ConfigureAwait(false);
+                    await PackAsync(kit, "PackageExtra", null, "1.0.0", token).ConfigureAwait(false);
+                    string asset = Path.Combine("net11.0", Fixture + ".dll");
+                    using (ZipArchive package = ZipFile.Open(packed, ZipArchiveMode.Update))
+                    {
+                        ZipArchiveEntry library = package.GetEntry("lib/" + asset.Replace('\\', '/'))
+                            ?? throw new CheckFailedException("The package fixture has no runtime DLL.");
+                        await using Stream bytes = library.Open();
+                        await using Stream reference = package.CreateEntry("ref/" + asset.Replace('\\', '/')).Open();
+                        await bytes.CopyToAsync(reference, token).ConfigureAwait(false);
+                    }
+
+                    await kit.WriteAsync("agni.toml", Listed.Replace(Fixture, Fixture + ".Extra", StringComparison.Ordinal), token).ConfigureAwait(false);
+                    const string source = "use package \"Agni.PackageFixture.Extra\"\n\nfn half_up(n: Int) -> Int\n    requires n >= 0 and n <= 1000\n    ensures result * 2 >= n\n{\n    return n / 2\n}\n\nfn main() { print(\"ready\") }\n";
+                    string path = await kit.WriteAsync("main.agni", source, token).ConfigureAwait(false);
+                    ProcessResult initial = await kit.AgniAsync(token, "check", "main.agni").ConfigureAwait(false);
+                    Check.Equal(0, initial.ExitCode, initial.Output + initial.Error);
+                    string cache = Path.Combine(kit.Folder, "cache", "agni.packagefixture", "1.0.0");
+                    Check.True(File.Exists(Path.Combine(cache, "ref", asset)), "the package reference is available");
+                    string runtime = Path.Combine(cache, "lib", asset);
+                    using var unreadable = new FileStream(runtime, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                    ProcessResult build = await kit.AgniAsync(token, "build", "main.agni").ConfigureAwait(false);
+                    Check.Equal(1, build.ExitCode, build.Output + build.Error);
+                    Check.Contains("Could not read runtime asset '" + runtime + "'", build.Output + build.Error);
+
+                    (string[] Arguments, string Verdict)[] commands =
+                    [
+                        (["verify", "main.agni", "--compiled"], "Broken"),
+                        (["verify", "main.agni", "--save"], "Broken"),
+                        (["test", "main.agni", "--generated", "--save"], "BROKEN"),
+                    ];
+                    foreach (var command in commands)
+                    {
+                        ProcessResult result = await kit.AgniAsync(token, command.Arguments).ConfigureAwait(false);
+                        Check.Equal(1, result.ExitCode, result.Output + result.Error);
+                        Check.Contains(command.Verdict, result.Output);
+                        Check.Contains("the failing test could not be confirmed in a compiled run", result.Output);
+                        Check.Contains("Could not read runtime asset", result.Output);
+                        Check.DoesNotContain("bug in agni", result.Output + result.Error);
+                        Check.Equal(source, await File.ReadAllTextAsync(path, token).ConfigureAwait(false));
+                    }
+                }),
                 ("not listed", A_used_package_must_be_listed_in_the_project_file),
                 ("missing package", A_missing_package_or_library_is_reported),
                 ("version conflict", Conflicting_package_versions_are_reported),
@@ -80,6 +127,31 @@ internal static class PackageTests
         CoreRunResult interpreted = await CoreInterpreter.RunMainAsync(CoreLowering.Lower(program), printed, null, cancellationToken).ConfigureAwait(false);
         Check.Equal(CoreRunOutcome.Finished, interpreted.Outcome, "interpreted run " + interpreted.StopMessage);
         Check.Equal("Hello, Ana!\n42\n", printed.ToString().ReplaceLineEndings("\n"), "the interpreter loads the package library by path");
+    }
+
+    private static async Task UnreadableRuntimeAsync(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await PackageKitAsync("f34-runtime-read", cancellationToken).ConfigureAwait(false);
+        await PackAsync(kit, "Package", Fixture, "1.0.0", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("agni.toml", Listed, cancellationToken).ConfigureAwait(false);
+        string source = await kit.WriteAsync("main.agni", Program, cancellationToken).ConfigureAwait(false);
+        ProcessResult initial = await kit.AgniAsync(cancellationToken, "build", "main.agni").ConfigureAwait(false);
+        Check.Equal(0, initial.ExitCode, initial.Error);
+        string reference = Path.Combine(kit.Folder, "cache", "agni.packagefixture", "1.0.0", "lib", "net11.0", Fixture + ".dll");
+        string root = ProcessRun.DotnetRoot() ?? throw new CheckFailedException("The .NET folder was not found.");
+        PackageLibraries.Begin().Use([reference], [reference]);
+        CheckedProgram checkedProgram = await AgniCompiler.LoadProgramAsync(new SourceFile(source, Program), TargetProfiles.Default, root, cancellationToken).ConfigureAwait(false);
+        string runtime = Directory.CreateDirectory(Path.Combine(kit.Folder, "runtime", Fixture + ".dll")).FullName;
+        string output = Path.Combine(kit.Folder, "bin");
+        byte[] prior = await File.ReadAllBytesAsync(Path.Combine(output, "main.dll"), cancellationToken).ConfigureAwait(false);
+        var libraries = new PackageLibrarySet();
+        libraries.Use([reference], [runtime]);
+        CompileResult failed = await AgniCompiler.CompileAsync(checkedProgram, output, TargetProfiles.Default,
+            new CompileOptions { Libraries = libraries }, root, allowLibrary: false, cancellationToken).ConfigureAwait(false);
+        Check.True(!failed.Succeeded, "a runtime read failure refuses the build");
+        Check.Contains("Could not read runtime asset '" + runtime + "'", string.Join("\n", failed.Problems));
+        byte[] after = await File.ReadAllBytesAsync(Path.Combine(output, "main.dll"), cancellationToken).ConfigureAwait(false);
+        Check.True(prior.AsSpan().SequenceEqual(after), "the existing program survives");
     }
 
     private static async Task A_used_package_must_be_listed_in_the_project_file(CancellationToken cancellationToken)

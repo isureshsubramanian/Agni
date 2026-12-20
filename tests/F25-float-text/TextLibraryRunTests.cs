@@ -205,7 +205,7 @@ internal static class TextLibraryRunTests
         + Public("pub fn maker() -> fn(Text) -> Text {\n    return echo\n}\n\n")
         + "fn generic_echo<T>(sample: T) -> fn(T) -> T {\n    let _ = sample\n    return fn(t: T) -> T { t }\n}\n\n"
         + Public("pub fn generic_maker() -> fn(Text) -> Text {\n    return generic_echo(\"\")\n}\n\n")
-        + "record Box {\n    items: List<Text>\n}\n\n"
+        + "pub record Box {\n    items: List<Text>\n}\n\n"
         + Public("pub fn unpack(box: Box) -> Text {\n    return box.items[0]\n}\n\n")
         + Public("pub fn is_nan(x: Float) -> Bool {\n    return x.is_nan()\n}\n\n")
         + Public("pub fn is_finite(x: Float) -> Bool {\n    return x.is_finite()\n}\n\n")

@@ -9,6 +9,11 @@ public static partial class Verifier
     {
         CorePromise promise = TwinPromises.Describe(function, simple);
         PromiseVerdict verdict = Ensures(program, function, promise, summaries[function.Name], results, ObligationKind.Twin) with { IsTwin = true };
+        string atName = "at the return on " + Where(program, function.NameSpan) + ": ";
+        if (verdict.Reason.StartsWith(atName, StringComparison.Ordinal))
+        {
+            verdict = verdict with { Reason = "comparing the two results: " + verdict.Reason[atName.Length..] };
+        }
         if (results.FirstOrDefault(r => r.Obligation.Kind == ObligationKind.Twin && r.Obligation.Function == function.Name
             && r.Counterexample is not null) is { Counterexample: { } broken })
         {
@@ -35,6 +40,23 @@ public static partial class Verifier
             verdict = verdict with { Proved = true, Reason = ProvedReason };
         }
 
+        foreach (CoreFunction current in TwinSafetyFunctions(program, facts, function, simple))
+        {
+            string? reason = !Finishes(program, facts, summaries, current, results) ? "always finishes"
+                : results.Exists(r => r.Obligation.Function == current.Name && r.Obligation.Kind is not (ObligationKind.Twin or ObligationKind.TwinLemma or ObligationKind.ProofStep)
+                    && r.Obligation.Proof is null && !r.Proved) ? "runs without stopping" : null;
+            if (reason is not null)
+            {
+                return verdict with { Proved = false, Reason = "it is not proved that " + current.Name + " " + reason };
+            }
+        }
+
+        return LoopVerdicts.Relying(program, verdict, true, results, loops);
+    }
+
+    internal static IEnumerable<CoreFunction> TwinSafetyFunctions(
+        CoreProgram program, ProgramFacts facts, CoreFunction function, CoreFunction simple)
+    {
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var pending = new Queue<CoreFunction>([function, simple]);
         while (pending.TryDequeue(out CoreFunction? current))
@@ -44,21 +66,12 @@ public static partial class Verifier
                 continue;
             }
 
-            string? reason = !Finishes(program, facts, summaries, current, results) ? "always finishes"
-                : results.Exists(r => r.Obligation.Function == current.Name && r.Obligation.Kind is not (ObligationKind.Twin or ObligationKind.TwinLemma or ObligationKind.ProofStep)
-                    && r.Obligation.Proof is null && !r.Proved) ? "runs without stopping" : null;
-            if (reason is not null)
-            {
-                return verdict with { Proved = false, Reason = "it is not proved that " + current.Name + " " + reason };
-            }
-
+            yield return current;
             foreach (CoreFunction callee in program.Functions.Where(f => !f.IsLemma && !CoreWalk.IsPromiseHelper(f.Name)
                 && !CoreDataNames.IsHelper(f.Name) && facts.Calls(current.Name, f.Name)))
             {
                 pending.Enqueue(callee);
             }
         }
-
-        return LoopVerdicts.Relying(program, verdict, true, results, loops);
     }
 }
