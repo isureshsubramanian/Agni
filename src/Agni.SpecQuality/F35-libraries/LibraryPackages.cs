@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.IO.Compression;
 using System.Text;
@@ -18,7 +19,16 @@ public sealed record LibraryPackageContent(
     IReadOnlyList<LibraryPackageDependency> Dependencies,
     ImmutableArray<byte> Library,
     IReadOnlyList<LibraryPackageFile> Sources,
-    IReadOnlyList<LibraryPackageFile> Certificates);
+    IReadOnlyList<LibraryPackageFile> Certificates)
+{
+    public string? Authors { get; init; }
+
+    public string? Description { get; init; }
+
+    public string? License { get; init; }
+
+    public string? Repository { get; init; }
+}
 
 public sealed record LibraryPackage(
     string Id,
@@ -31,6 +41,8 @@ public sealed record LibraryPackage(
 
 public sealed record LibraryPackageRead(LibraryPackage? Package, IReadOnlyList<string> Problems)
 {
+    public ReadOnlyMemory<byte> StoredContract { get; init; }
+
     public bool IsValid => Package is not null && Problems.Count == 0;
 }
 
@@ -77,6 +89,17 @@ public static class LibraryPackages
             entries.Add(CertificateFolder + CheckedName(certificate.Name), Utf8NoMark.GetBytes(certificate.Text));
         }
 
+        if (entries.Count > MostEntries)
+        {
+            throw new InvalidDataException("The package holds more than 10,000 files.");
+        }
+
+        long total = 0;
+        foreach ((string name, byte[] bytes) in entries)
+        {
+            CheckEntrySize(name, bytes.LongLength, ref total);
+        }
+
         using var buffer = new MemoryStream();
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
         {
@@ -90,7 +113,53 @@ public static class LibraryPackages
             }
         }
 
-        return buffer.ToArray();
+        if (buffer.Length > LargestPackageBytes)
+        {
+            throw new InvalidDataException("The package is larger than 256 MiB.");
+        }
+
+        byte[] package = buffer.ToArray();
+        MarkReadableFiles(package);
+        return package;
+    }
+
+    private static void MarkReadableFiles(byte[] package)
+    {
+        const uint EndSignature = 0x06054b50;
+        const uint EntrySignature = 0x02014b50;
+        const byte UnixMadeBy = 3;
+        const uint ReadableFile = 0x81A4u << 16;
+        int end = -1;
+        for (int at = package.Length - 22; at >= 0; at--)
+        {
+            if (BinaryPrimitives.ReadUInt32LittleEndian(package.AsSpan(at)) == EndSignature)
+            {
+                end = at;
+                break;
+            }
+        }
+
+        if (end < 0)
+        {
+            throw new InvalidOperationException("The package has no zip directory.");
+        }
+
+        int count = BinaryPrimitives.ReadUInt16LittleEndian(package.AsSpan(end + 10));
+        int offset = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(package.AsSpan(end + 16)));
+        for (int index = 0; index < count; index++)
+        {
+            if (offset + 46 > package.Length || BinaryPrimitives.ReadUInt32LittleEndian(package.AsSpan(offset)) != EntrySignature)
+            {
+                throw new InvalidOperationException("The package's zip directory is not readable.");
+            }
+
+            package[offset + 5] = UnixMadeBy;
+            BinaryPrimitives.WriteUInt32LittleEndian(package.AsSpan(offset + 38, 4), ReadableFile);
+            int nameLength = BinaryPrimitives.ReadUInt16LittleEndian(package.AsSpan(offset + 28));
+            int extraLength = BinaryPrimitives.ReadUInt16LittleEndian(package.AsSpan(offset + 30));
+            int commentLength = BinaryPrimitives.ReadUInt16LittleEndian(package.AsSpan(offset + 32));
+            offset += 46 + nameLength + extraLength + commentLength;
+        }
     }
 
     private static string CheckedName(string name)
@@ -112,12 +181,31 @@ public static class LibraryPackages
             group.Add(new XElement(Nuspec + "dependency", new XAttribute("id", dependency.Id), new XAttribute("version", dependency.Version)));
         }
 
-        var document = new XDocument(
-            new XElement(Nuspec + "package",
-                new XElement(Nuspec + "metadata",
-                    new XElement(Nuspec + "id", content.Id),
-                    new XElement(Nuspec + "version", content.Version),
-                    new XElement(Nuspec + "dependencies", group))));
+        var metadata = new XElement(Nuspec + "metadata",
+            new XElement(Nuspec + "id", content.Id),
+            new XElement(Nuspec + "version", content.Version));
+        if (content.Authors is { } authors)
+        {
+            metadata.Add(new XElement(Nuspec + "authors", authors));
+        }
+
+        if (content.Description is { } description)
+        {
+            metadata.Add(new XElement(Nuspec + "description", description));
+        }
+
+        if (content.License is { } license)
+        {
+            metadata.Add(new XElement(Nuspec + "license", new XAttribute("type", "expression"), license));
+        }
+
+        if (content.Repository is { } repository)
+        {
+            metadata.Add(new XElement(Nuspec + "repository", new XAttribute("url", repository)));
+        }
+
+        metadata.Add(new XElement(Nuspec + "dependencies", group));
+        var document = new XDocument(new XElement(Nuspec + "package", metadata));
         using var buffer = new MemoryStream();
         var settings = new XmlWriterSettings { Encoding = Utf8NoMark, Indent = true, IndentChars = "  ", NewLineChars = "\n", NewLineHandling = NewLineHandling.Replace };
         using (var writer = XmlWriter.Create(buffer, settings))
@@ -138,7 +226,7 @@ public static class LibraryPackages
             var info = new FileInfo(path);
             if (info.Exists && info.Length > LargestPackageBytes)
             {
-                return Refused("The package '" + path + "' is larger than 256 MB.");
+                return Refused("The package '" + path + "' is larger than 256 MiB.");
             }
 
             bytes = File.ReadAllBytes(path);
@@ -153,6 +241,11 @@ public static class LibraryPackages
 
     public static LibraryPackageRead Read(ReadOnlyMemory<byte> package)
     {
+        if (package.Length > LargestPackageBytes)
+        {
+            return Refused("The package is larger than 256 MiB.");
+        }
+
         Dictionary<string, byte[]> entries;
         try
         {
@@ -202,7 +295,28 @@ public static class LibraryPackages
 
         return problems.Count > 0
             ? new LibraryPackageRead(null, problems)
-            : new LibraryPackageRead(new LibraryPackage(id!, version!, target!, dependencies, contract.Contract, sources, certificates), []);
+            : new LibraryPackageRead(new LibraryPackage(id!, version!, target!, dependencies, contract.Contract, sources, certificates), []) { StoredContract = contract.StoredContract };
+    }
+
+    public static byte[]? LibraryBytes(ReadOnlyMemory<byte> package, string id, string target)
+    {
+        try
+        {
+            return Entries(package).GetValueOrDefault(LibraryPath(id, target));
+        }
+        catch (Exception exception) when (exception is InvalidDataException or NotSupportedException or IOException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private static void CheckEntrySize(string name, long length, ref long total)
+    {
+        total += length;
+        if (length > LargestEntryBytes || total > LargestPackageBytes)
+        {
+            throw new InvalidDataException("the file " + name + " is too large");
+        }
     }
 
     private static Dictionary<string, byte[]> Entries(ReadOnlyMemory<byte> package)
@@ -223,10 +337,7 @@ public static class LibraryPackages
                 continue;
             }
 
-            if (entry.Length > LargestEntryBytes || (total += entry.Length) > LargestPackageBytes)
-            {
-                throw new InvalidDataException("the file " + entry.FullName + " is too large");
-            }
+            CheckEntrySize(entry.FullName, entry.Length, ref total);
 
             using Stream content = entry.Open();
             using var copy = new MemoryStream();

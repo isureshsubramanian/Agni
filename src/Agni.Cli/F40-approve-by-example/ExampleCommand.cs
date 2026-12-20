@@ -62,7 +62,7 @@ internal static class ExampleCommand
             return await ReportErrorsAsync(source.Path, diagnostics, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
+        CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
         IReadOnlyList<ExampleFunction> functions = await ExampleCases.MakeAsync(program, cancellationToken).ConfigureAwait(false);
         var known = functions.SelectMany(static f => f.Cases).ToDictionary(static c => c.Id, StringComparer.Ordinal);
         string[] unknown = [.. answers.Keys.Where(id => !known.ContainsKey(id)).Order(StringComparer.Ordinal)];
@@ -284,7 +284,7 @@ internal static class ExampleCommand
             return "the test Agni wrote for it does not compile (" + first.Code + "), so it was not saved; this is a bug in agni, please report it";
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
+        CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
         CoreRunResult run = await CoreInterpreter
             .RunTestAsync(program, name, TextWriter.Null, new CoreRunLimits { StepBudget = GeneratedTestOptions.DefaultStepBudget }, cancellationToken)
             .ConfigureAwait(false);
@@ -409,7 +409,7 @@ internal static class ExampleCommand
             {
                 w.WriteStartObject();
                 w.WriteString("test", example.Test);
-                w.WriteString("file", path);
+                w.WriteString("file", ShownPaths.Source(path));
                 w.WriteNumber("line", example.Line);
                 w.WriteString("message", example.Message);
                 w.WriteEndObject();
@@ -423,7 +423,7 @@ internal static class ExampleCommand
     {
         w.WriteStartObject();
         w.WriteString("name", function.Name);
-        w.WriteString("file", path);
+        w.WriteString("file", ShownPaths.Source(path));
         w.WriteStartArray("promises");
         foreach (string promise in function.Promises)
         {
@@ -442,7 +442,7 @@ internal static class ExampleCommand
             CaseReport report = reports[example.Id];
             w.WriteStartObject();
             w.WriteString("id", example.Id);
-            w.WriteString("file", path);
+            w.WriteString("file", ShownPaths.Source(path));
             w.WriteStartArray("inputs");
             foreach (GeneratedInput input in example.Inputs)
             {

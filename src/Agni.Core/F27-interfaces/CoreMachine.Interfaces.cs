@@ -24,7 +24,10 @@ internal sealed partial class CoreMachine
             return found;
         }
 
-        return _program.InterfaceImplementations.TryGetValue((record.Case, iface, member), out found) ? found : null;
+        return _program.InterfaceImplementations.TryGetValue((record.Case, iface, member), out found)
+            || _program.InterfaceImplementations.TryGetValue((record.Type, iface, member), out found)
+            ? found
+            : null;
     }
 
     private string FormatInterfaceValue(object? value, bool quoteText = false) => value switch

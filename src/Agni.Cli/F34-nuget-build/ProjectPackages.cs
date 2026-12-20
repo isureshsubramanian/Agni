@@ -204,7 +204,7 @@ internal sealed class ProjectPackages
         }
 
         (IReadOnlyList<UsedLibrary> contracts, IReadOnlyList<string> contractProblems) = LibraryImports.Read(
-            reached.Where(p => used.Contains(p.Name, StringComparer.OrdinalIgnoreCase)), ShownPath);
+            reached.Where(p => used.Contains(p.Name, StringComparer.OrdinalIgnoreCase)), ShownPath, reached);
         if (contractProblems.Count > 0)
         {
             return new PackagePreparation(contractProblems, []);

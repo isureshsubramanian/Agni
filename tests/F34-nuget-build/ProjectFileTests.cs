@@ -10,6 +10,8 @@ namespace Agni.Tests.NugetBuild;
 
 internal static class ProjectFileTests
 {
+    private static readonly string Slashes = new('/', 2);
+
     private const string Example = """
         # The shop project
         name = "shop"
@@ -49,6 +51,10 @@ internal static class ProjectFileTests
         Check.True(empty.Succeeded, "an empty project file is read");
         Check.Equal(TargetProfiles.Default.Moniker, empty.Project!.Target.Moniker, "the default target");
         Check.Equal("library", ProjectFileReader.Read("agni.toml", "kind = \"library\"\n").Project?.Kind, "a library");
+        ProjectFile? described = ProjectFileReader.Read("agni.toml",
+            "authors = \"Asha Rao\"\ndescription = \"Prices for a small shop.\"\nlicense = \"(Apache-2.0 OR MIT) AND GPL-2.0-only WITH Classpath-exception-2.0\"\nrepository = \"https:" + Slashes + "example.com/shop\"\n").Project;
+        Check.Equal("Asha Rao|Prices for a small shop.|(Apache-2.0 OR MIT) AND GPL-2.0-only WITH Classpath-exception-2.0|https:" + Slashes + "example.com/shop",
+            $"{described?.Authors}|{described?.Description}|{described?.License}|{described?.Repository}", "package details");
         return Task.CompletedTask;
     }
 
@@ -96,6 +102,12 @@ internal static class ProjectFileTests
             ("[packages]\nHumanizer = \"2.*\"\n", "AGNI3609", 2, 13),
             ("[packages]\nHumanizer = \"[2.0,3.0)\"\n", "AGNI3609", 2, 13),
             ("[packages]\nHumanizer = \"2.14\"\n", "AGNI3609", 2, 13),
+            ("authors = \"\"\n", "AGNI3603", 1, 11),
+            ("license = \"MIT; rm\"\n", "AGNI3603", 1, 11),
+            ("repository = \"ftp:" + Slashes + "example.com/shop\"\n", "AGNI3603", 1, 14),
+            ("description = \"a\u0001b\"\n", "AGNI3603", 1, 15),
+            ("repository = \"https:" + Slashes + "user:token@example.com/shop\"\n", "AGNI3603", 1, 14),
+            ("license = \"MIT OR\"\n", "AGNI3603", 1, 11),
         ];
         foreach ((string text, string code, int line, int column) in rows)
         {
@@ -117,7 +129,7 @@ internal static class ProjectFileTests
         Check.True(!reading.Succeeded, "unknown settings are refused");
         Check.SameItems(["AGNI3601", "AGNI3601"], reading.Diagnostics.Select(static d => d.Code), "one problem for each unknown setting");
         Check.Equal(new LinePosition(2, 3), reading.Diagnostics[0].Location.Start, "position");
-        Check.Equal("'edition' is not a setting of agni.toml. The settings are name, version, target and kind; packages go under [packages].", reading.Diagnostics[0].Message, "message");
+        Check.Equal("'edition' is not a setting of agni.toml. The settings are name, version, target, kind, authors, description, license and repository; packages go under [packages].", reading.Diagnostics[0].Message, "message");
         return Task.CompletedTask;
     }
 

@@ -12,7 +12,16 @@ public sealed record ProjectFile(
     string? Version,
     TargetProfile Target,
     string Kind,
-    IReadOnlyList<ProjectPackage> Packages);
+    IReadOnlyList<ProjectPackage> Packages)
+{
+    public string? Authors { get; init; }
+
+    public string? Description { get; init; }
+
+    public string? License { get; init; }
+
+    public string? Repository { get; init; }
+}
 
 public sealed record ProjectFileReading(ProjectFile? Project, IReadOnlyList<Diagnostic> Diagnostics)
 {
@@ -33,7 +42,7 @@ public static class ProjectFileReader
 
     private static readonly UTF8Encoding Utf8NoMark = new(false, true);
 
-    private static readonly string[] Keys = ["name", "version", "target", "kind"];
+    private static readonly string[] Keys = ["name", "version", "target", "kind", "authors", "description", "license", "repository"];
 
     public static string? Find(string sourcePath)
     {
@@ -117,7 +126,13 @@ public static class ProjectFileReader
             state.Values.GetValueOrDefault("version"),
             state.Target,
             state.Values.GetValueOrDefault("kind") ?? ProgramKind,
-            state.Packages);
+            state.Packages)
+        {
+            Authors = state.Values.GetValueOrDefault("authors"),
+            Description = state.Values.GetValueOrDefault("description"),
+            License = state.Values.GetValueOrDefault("license"),
+            Repository = state.Values.GetValueOrDefault("repository"),
+        };
         return new ProjectFileReading(project, []);
     }
 
@@ -125,6 +140,139 @@ public static class ProjectFileReader
         name is { Length: > 0 and <= LongestName }
         && char.IsAsciiLetter(name[0])
         && name.All(static c => char.IsAsciiLetterOrDigit(c) || c == '_');
+
+    public const int LongestPackageText = 4000;
+
+    private static readonly string Web = "https:" + new string('/', 2);
+
+    internal static bool IsLicense(string value)
+    {
+        if (value.Length is 0 or > 200)
+        {
+            return false;
+        }
+
+        var tokens = new List<string>();
+        int i = 0;
+        while (i < value.Length)
+        {
+            char c = value[i];
+            if (c == ' ')
+            {
+                i++;
+            }
+            else if (c is '(' or ')')
+            {
+                tokens.Add(c.ToString());
+                i++;
+            }
+            else
+            {
+                int start = i;
+                while (i < value.Length && value[i] is not (' ' or '(' or ')'))
+                {
+                    i++;
+                }
+
+                tokens.Add(value[start..i]);
+            }
+        }
+
+        int at = 0;
+        return Expression(tokens, ref at, 0) && at == tokens.Count;
+    }
+
+    private static bool Expression(List<string> tokens, ref int at, int depth)
+    {
+        if (depth > 20 || !Term(tokens, ref at, depth))
+        {
+            return false;
+        }
+
+        while (at < tokens.Count && tokens[at] is "AND" or "OR")
+        {
+            at++;
+            if (!Term(tokens, ref at, depth))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool Term(List<string> tokens, ref int at, int depth)
+    {
+        if (at >= tokens.Count)
+        {
+            return false;
+        }
+
+        if (tokens[at] == "(")
+        {
+            at++;
+            if (!Expression(tokens, ref at, depth + 1) || at >= tokens.Count || tokens[at] != ")")
+            {
+                return false;
+            }
+
+            at++;
+            return true;
+        }
+
+        if (!IsLicenseId(tokens[at], allowPlus: true))
+        {
+            return false;
+        }
+
+        at++;
+        if (at < tokens.Count && tokens[at] == "WITH")
+        {
+            at++;
+            if (at >= tokens.Count || !IsLicenseId(tokens[at], allowPlus: false))
+            {
+                return false;
+            }
+
+            at++;
+        }
+
+        return true;
+    }
+
+    private static bool IsLicenseId(string token, bool allowPlus)
+    {
+        string id = allowPlus && token.EndsWith('+') ? token[..^1] : token;
+        return id.Length > 0 && id is not ("AND" or "OR" or "WITH")
+            && id.All(static c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.');
+    }
+
+    private static bool IsRepository(string value) =>
+        value.Length <= 2000
+        && Uri.TryCreate(value, UriKind.Absolute, out Uri? address)
+        && (address.Scheme == Uri.UriSchemeHttps || address.Scheme == Uri.UriSchemeHttp)
+        && !value.Any(char.IsWhiteSpace);
+
+    private static bool HasUserPart(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out Uri? address) && address.UserInfo.Length > 0;
+
+    internal static bool IsPackageText(string value)
+    {
+        if (value.Any(char.IsControl))
+        {
+            return false;
+        }
+
+        try
+        {
+            System.Xml.XmlConvert.VerifyXmlChars(value);
+            return true;
+        }
+        catch (System.Xml.XmlException)
+        {
+            return false;
+        }
+    }
 
     public static bool IsProjectVersion(string? version)
     {
@@ -305,7 +453,7 @@ public static class ProjectFileReader
         if (!Keys.Contains(key, StringComparer.Ordinal))
         {
             state.Add(DiagnosticCodes.ProjectFileUnknownKey, keyStart, keyEnd,
-                $"'{key}' is not a setting of agni.toml. The settings are name, version, target and kind; packages go under [packages].");
+                $"'{key}' is not a setting of agni.toml. The settings are name, version, target, kind, authors, description, license and repository; packages go under [packages].");
             return;
         }
 
@@ -326,6 +474,30 @@ public static class ProjectFileReader
             case "version" when !IsProjectVersion(value):
                 state.Add(DiagnosticCodes.ProjectVersionInvalid, valueStart, valueEnd,
                     $"'{value}' is not a project version. Write three whole numbers separated by dots, as in 1.0.0.");
+                return;
+            case "authors" or "description" or "license" or "repository" when !IsPackageText(value):
+                state.Add(DiagnosticCodes.ProjectFileValueNotText, valueStart, valueEnd,
+                    $"'{key}' holds a control character or another character a package cannot hold. Write plain text on one line.");
+                return;
+            case "authors" or "description" when value.Length > LongestPackageText:
+                state.Add(DiagnosticCodes.ProjectFileValueNotText, valueStart, valueEnd,
+                    $"'{key}' is longer than {LongestPackageText} characters, which nuget.org refuses. Write a shorter text.");
+                return;
+            case "authors" or "description" when string.IsNullOrWhiteSpace(value):
+                state.Add(DiagnosticCodes.ProjectFileValueNotText, valueStart, valueEnd,
+                    $"'{key}' is empty. Write some text, as in {key} = \"{(key == "authors" ? "Asha Rao" : "Prices for a small shop.")}\".");
+                return;
+            case "license" when !IsLicense(value):
+                state.Add(DiagnosticCodes.ProjectFileValueNotText, valueStart, valueEnd,
+                    $"'{value}' is not an SPDX license expression. Write license names joined by AND, OR or WITH, such as MIT or Apache-2.0 OR MIT.");
+                return;
+            case "repository" when HasUserPart(value):
+                state.Add(DiagnosticCodes.ProjectFileValueNotText, valueStart, valueEnd,
+                    "The repository address holds a user name or password before '@'. A package is public, so write the address without them.");
+                return;
+            case "repository" when !IsRepository(value):
+                state.Add(DiagnosticCodes.ProjectFileValueNotText, valueStart, valueEnd,
+                    $"'{value}' is not a web address. Write the repository address starting with {Web}, as in {Web}example.com/shop.");
                 return;
             case "kind" when value is not (ProgramKind or LibraryKind):
                 state.Add(DiagnosticCodes.ProjectKindInvalid, valueStart, valueEnd,

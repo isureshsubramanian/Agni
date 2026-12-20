@@ -16,7 +16,7 @@ internal static class LibraryPackTests
 {
     private static readonly string Note = new('/', 2);
 
-    private const string Project = "name = \"shop\"\nversion = \"1.2.0\"\nkind = \"library\"\n\n[packages]\nHumanizer = \"2.14.1\"\n";
+    private const string Project = "name = \"shop\"\nversion = \"1.2.0\"\nkind = \"library\"\nauthors = \"Agni tests\"\ndescription = \"A library for the Agni tests.\"\n\n[packages]\nHumanizer = \"2.14.1\"\n";
 
     private static readonly string Source =
         Note + " Keeps a number inside the range from low to high.\n"
@@ -25,7 +25,7 @@ internal static class LibraryPackTests
         + Note + " Gives a number one larger, kept below the top.\n"
         + "pub fn next(n: Int) -> Int\n    requires n < 1000\n    ensures result > n\n{\n    return n + 1\n}\n";
 
-    [Test]
+    [Test(TimeoutSeconds = 120)]
     private static async Task Pack_writes_what_the_package_holds(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
@@ -115,6 +115,9 @@ internal static class LibraryPackTests
             ("a mutating record function refuses the package", Mutating_record_function_refuses_the_package),
             ("public record function names cannot clash in a package", Record_function_name_clash_refuses_the_package),
             ("a record promise cannot refer to a private helper", Private_record_promise_refuses_the_package),
+            ("a long library name with List in its signatures packs", Long_name_with_lists_packs),
+            ("a two-file library gives identical packages in two folders", Two_file_library_is_identical_in_two_folders),
+            ("a refused pack writes nothing into bin/", Refused_pack_writes_nothing),
         ];
         foreach ((string label, Func<CancellationToken, Task> checkCase) in rows)
         {
@@ -194,6 +197,222 @@ internal static class LibraryPackTests
         Check.True(!File.Exists(Path.Combine(kit.Folder, "bin", "shop.1.2.0.nupkg")), "no package is written");
     }
 
+    private static async Task Long_name_with_lists_packs(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("long-name-lists");
+        await kit.WriteAsync("agni.toml", "name = \"pricing\"\nversion = \"1.0.0\"\nkind = \"library\"\nauthors = \"Agni tests\"\ndescription = \"A library for the Agni tests.\"\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("pricing.agni", "pub type Qty = Int where value >= 1 and value <= 1000\n\n"
+            + "pub record Basket {\n    counts: List<Int>\n}\n\n"
+            + "pub choice Off {\n    NoOff\n    Dots(xs: List<Int>)\n}\n\n"
+            + Note + " Counts items.\npub fn count(xs: List<Qty>) -> Int {\n    return xs.length\n}\n\n"
+            + Note + " Counts words.\npub fn words(xs: List<Text>) -> Int {\n    return xs.length\n}\n\n"
+            + Note + " Counts rows.\npub fn rows(xs: List<List<Int>>) -> Int {\n    return xs.length\n}\n\n"
+            + Note + " Counts the basket.\npub fn size(b: Basket, o: Off) -> Int {\n    return b.counts.length\n}\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult packed = await kit.AgniAsync(cancellationToken, "build", "pricing.agni", "--pack").ConfigureAwait(false);
+        Check.Equal(0, packed.ExitCode, packed.Output + packed.Error);
+        Check.Contains("Packed pricing 1.0.0 into bin/pricing.1.0.0.nupkg.", packed.Output);
+    }
+
+    private static async Task Two_file_library_is_identical_in_two_folders(CancellationToken cancellationToken)
+    {
+        string units = "pub type Qty = Int where value >= 1 and value <= 1000\n\npub record Line {\n    name: Text\n    qty: Qty\n}\n\n"
+            + Note + " Makes a quantity from a count.\npub fn qty(n: Int) -> Qty\n    requires n >= 1 and n <= 1000\n{\n    return n\n}\n";
+        string store = "use units\nuse orders\n\npub interface Counted {\n    " + Note + " Gives a size.\n    fn size_of() -> units.Qty\n        ensures result < 10\n}\n\n" + Note + " Makes a line.\npub fn line(name: Text, q: units.Qty) -> units.Line {\n    return units.Line(name: name, qty: q)\n}\n\n"
+            + Note + " Counts the lines.\npub fn count(lines: List<units.Line>) -> Int {\n    return lines.length\n}\n\n"
+            + Note + " Keeps a quantity below ten.\npub fn keep(q: units.Qty) -> Int\n    requires q < 10\n    ensures result == q\n{\n    return q\n}\n";
+        string orders = "pub record Box {\n    qty: Int\n}\n\n" + Note + " Gives the box's count.\npub fn get(units: Box) -> Int\n    ensures result == units.qty\n{\n    return units.qty\n}\n";
+        units += "\n" + Note + " Tells whether a quantity is below a limit.\npub fn below(q: Qty, limit: Int) -> Bool {\n    return q < limit\n}\n";
+        using CliKit first = CliKit.Open("two-file-here");
+        using CliKit second = CliKit.Open("two-file-somewhere-else-much-deeper");
+        foreach (CliKit kit in new[] { first, second })
+        {
+            await kit.WriteAsync("agni.toml", "name = \"store\"\nversion = \"1.0.0\"\nkind = \"library\"\nauthors = \"Agni tests\"\ndescription = \"A library for the Agni tests.\"\n", cancellationToken).ConfigureAwait(false);
+            await kit.WriteAsync("units.agni", units, cancellationToken).ConfigureAwait(false);
+            await kit.WriteAsync("orders.agni", orders, cancellationToken).ConfigureAwait(false);
+            await kit.WriteAsync("store.agni", store, cancellationToken).ConfigureAwait(false);
+            string entry = ReferenceEquals(kit, first) ? "store.agni" : Path.Combine(kit.Folder, OperatingSystem.IsWindows() ? "STORE.agni" : "store.agni");
+            ProcessResult packed = await kit.AgniAsync(cancellationToken, "build", entry, "--pack").ConfigureAwait(false);
+            Check.Equal(0, packed.ExitCode, packed.Output + packed.Error);
+        }
+
+        foreach (string file in new[] { "store.dll", "store.pdb", "store.1.0.0.nupkg" })
+        {
+            byte[] here = await File.ReadAllBytesAsync(Path.Combine(first.Folder, "bin", file), cancellationToken).ConfigureAwait(false);
+            byte[] there = await File.ReadAllBytesAsync(Path.Combine(second.Folder, "bin", file), cancellationToken).ConfigureAwait(false);
+            Check.True(here.AsSpan().SequenceEqual(there), file + " is byte-identical in both folders");
+        }
+
+        byte[] dll = await File.ReadAllBytesAsync(Path.Combine(first.Folder, "bin", "store.dll"), cancellationToken).ConfigureAwait(false);
+        Check.True(dll.AsSpan().IndexOf(Encoding.Unicode.GetBytes("units.agni")) >= 0, "a stop in the second file names it");
+        Check.True(dll.AsSpan().IndexOf(Encoding.Unicode.GetBytes(first.Folder)) < 0, "the DLL holds no folder of the build machine");
+        Check.True(dll.AsSpan().IndexOf(Encoding.UTF8.GetBytes(first.Folder)) < 0, "the DLL holds no folder of the build machine in UTF-8");
+        byte[] pdb = await File.ReadAllBytesAsync(Path.Combine(first.Folder, "bin", "store.pdb"), cancellationToken).ConfigureAwait(false);
+        Check.True(pdb.AsSpan().IndexOf(Encoding.UTF8.GetBytes(first.Folder)) < 0, "the debug information holds no folder of the build machine");
+        LibraryContract contract = LibraryAssemblies.ReadContract(Path.Combine(first.Folder, "bin", "store.dll")).Contract!;
+        Check.SameItems(["pub fn below(q: Qty, limit: Int) -> Bool", "pub fn count(lines: List<Line>) -> Int", "pub fn get(units: Box) -> Int", "pub fn keep(q: Qty) -> Int", "pub fn line(name: Text, q: Qty) -> Line", "pub fn qty(n: Int) -> Qty"],
+            contract.Functions.Select(static f => f.Header).Order(StringComparer.Ordinal), "the other file's types are named as the package shows them");
+        Check.Equal("requires q < 10", contract.Functions.Single(static f => f.Name == "keep").Promises[0].Text, "a same-file promise on an exported type is kept");
+        Check.Equal("ensures result == units.qty", contract.Functions.Single(static f => f.Name == "get").Promises[0].Text, "a parameter named like another file keeps its field access");
+        Check.Equal("ensures result < 10", contract.Interfaces.Single().Members.Single().Promises[0].Text, "a same-file interface promise is kept");
+        foreach (var (original, foreign) in new[] { ("requires q < 10", "requires units.below(q, 10)"), ("ensures result < 10", "ensures units.below(result, 10)") })
+        {
+            await TestRows.RunAsync(foreign, async ct =>
+            {
+                await first.WriteAsync("store.agni", store.Replace(original, foreign, StringComparison.Ordinal), ct).ConfigureAwait(false);
+                ProcessResult refused = await first.AgniAsync(ct, "build", "store.agni", "--pack").ConfigureAwait(false);
+                Check.Equal(2, refused.ExitCode, refused.Output + refused.Error);
+                Check.Contains("AGNI3627: The promise '" + foreign + "'", refused.Error);
+                Check.Contains("from another file or package", refused.Error);
+            }, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task Refused_pack_writes_nothing(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("refused-pack");
+        await kit.WriteAsync("agni.toml", "name = \"kmap\"\nversion = \"1.0.0\"\nkind = \"library\"\nauthors = \"Agni tests\"\ndescription = \"A library for the Agni tests.\"\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("kmap.agni", Note + " Counts the prices.\npub fn size(prices: Map<Text, Int>) -> Int {\n    return prices.length\n}\n", cancellationToken).ConfigureAwait(false);
+        string bin = Path.Combine(kit.Folder, "bin");
+        foreach (string[] options in new[] { Array.Empty<string>(), ["--json"] })
+        {
+            ProcessResult refused = await kit.AgniAsync(cancellationToken, ["build", "kmap.agni", "--pack", .. options]).ConfigureAwait(false);
+            Check.Equal(2, refused.ExitCode, refused.Output + refused.Error);
+            Check.Contains("AGNI3627", refused.Output + refused.Error);
+            Check.Contains("cannot be imported.", refused.Output + refused.Error);
+            Check.True(!Directory.Exists(bin) || !Directory.EnumerateFileSystemEntries(bin).Any(), string.Join(" ", options) + " writes nothing into bin/");
+        }
+
+        await kit.WriteAsync("agni.toml", "name = \"kmap\"\nversion = \"1.0.0\"\nkind = \"library\"\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("kmap.agni", Note + " Counts.\npub fn size(n: Int) -> Int {\n    return n\n}\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult unnamed = await kit.AgniAsync(cancellationToken, "build", "kmap.agni", "--pack").ConfigureAwait(false);
+        Check.Equal(2, unnamed.ExitCode, unnamed.Output + unnamed.Error);
+        Check.Contains("AGNI3631: agni.toml: --pack needs an authors line and a description line.", unnamed.Error);
+        Check.True(!Directory.Exists(bin) || !Directory.EnumerateFileSystemEntries(bin).Any(), "a pack without authors writes nothing into bin/");
+
+        await kit.WriteAsync("agni.toml", "name = \"kmap\"\nversion = \"1.0.0\"\nkind = \"library\"\nauthors = \"Agni tests\"\ndescription = \"A library for the Agni tests.\"\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("a.agni", "fn minimum() -> Int {\n    return 5\n}\n\n" + Note + " Gives the floor.\npub fn floor(n: Int) -> Int\n    requires n >= minimum()\n    ensures result >= minimum()\n{\n    return minimum()\n}\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("b.agni", Note + " Gives the least.\npub fn minimum() -> Int {\n    return 100\n}\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("kmap.agni", "use a\nuse b\n\n" + Note + " Counts.\npub fn size(n: Int) -> Int {\n    return n\n}\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult rebound = await kit.AgniAsync(cancellationToken, "build", "kmap.agni", "--pack").ConfigureAwait(false);
+        Check.Equal(2, rebound.ExitCode, rebound.Output + rebound.Error);
+        Check.Contains("AGNI3627: The promise 'requires n >= minimum()' of 'floor' at a.agni:7 names 'minimum', which is not pub", rebound.Error);
+        Check.Contains("Make 'minimum' pub with a name no other file of the library uses", rebound.Error);
+        Check.True(!Directory.Exists(bin) || !Directory.EnumerateFileSystemEntries(bin).Any(), "a promise naming a private function writes nothing into bin/");
+
+        await TestRows.RunAsync("private interface helper cannot be rebound to a public helper", async ct =>
+        {
+            await kit.WriteAsync("a.agni", "fn minimum() -> Int { return 10 }\npub interface Priced {\n    " + Note
+                + " Gives a price.\n    fn price(n: Int) -> Int\n        requires n >= minimum()\n}\n", ct).ConfigureAwait(false);
+            await kit.WriteAsync("b.agni", Note + " Gives the least.\npub fn minimum() -> Int { return 0 }\n", ct).ConfigureAwait(false);
+            ProcessResult refused = await kit.AgniAsync(ct, "build", "kmap.agni", "--pack").ConfigureAwait(false);
+            Check.Equal(2, refused.ExitCode, refused.Output + refused.Error);
+            Check.Contains("AGNI3627: The promise 'requires n >= minimum()' of 'Priced.price'", refused.Error);
+        }, cancellationToken).ConfigureAwait(false);
+
+        await TestRows.RunAsync("oversized source entry is refused", async ct =>
+        {
+            await kit.WriteAsync("kmap.agni", Note + new string('x', checked((int)LibraryPackages.LargestEntryBytes))
+                + "\n" + Note + " Counts.\npub fn size(n: Int) -> Int { return n }\n", ct).ConfigureAwait(false);
+            ProcessResult refused = await kit.AgniAsync(ct, "build", "kmap.agni", "--pack").ConfigureAwait(false);
+            Check.Equal(2, refused.ExitCode, refused.Output + refused.Error);
+            Check.Contains("agni/source/kmap.agni is too large", refused.Error);
+            Check.True(!Directory.Exists(bin) || !Directory.EnumerateFileSystemEntries(bin).Any(), "oversized source writes nothing into bin/");
+        }, cancellationToken).ConfigureAwait(false);
+
+        await TestRows.RunAsync("oversized embedded contract is refused", async ct =>
+        {
+            await kit.WriteAsync("kmap.agni", Note + " " + new string('x', LibraryAssemblies.LargestContractBytes)
+                + "\npub fn size(n: Int) -> Int { return n }\n", ct).ConfigureAwait(false);
+            ProcessResult refused = await kit.AgniAsync(ct, "build", "kmap.agni", "--pack").ConfigureAwait(false);
+            Check.Equal(2, refused.ExitCode, refused.Output + refused.Error);
+            Check.Contains("AGNI3624", refused.Error);
+            Check.True(!Directory.Exists(bin) || !Directory.EnumerateFileSystemEntries(bin).Any(), "oversized contract writes nothing into bin/");
+        }, cancellationToken).ConfigureAwait(false);
+
+        await TestRows.RunAsync("oversized archive names the size in MiB", async ct =>
+        {
+            string archive = Path.Combine(kit.Folder, "oversized.nupkg");
+            await using (var file = File.Create(archive))
+            {
+                file.SetLength(LibraryPackages.LargestPackageBytes + 1);
+            }
+
+            ProcessResult refused = await kit.AgniAsync(ct, "contracts", "oversized.nupkg").ConfigureAwait(false);
+            Check.Equal(2, refused.ExitCode, refused.Output + refused.Error);
+            Check.Contains("is larger than 256 MiB.", refused.Error);
+        }, cancellationToken).ConfigureAwait(false);
+
+        await TestRows.RunAsync("an interrupted publication is rolled back and a concurrent pack is refused", async ct =>
+        {
+            string state = Path.Combine(kit.Folder, ".agni");
+            string staging = Path.Combine(state, "pack-stage");
+            Directory.CreateDirectory(staging);
+            await File.WriteAllTextAsync(Path.Combine(staging, "stale.dll"), "stale", ct).ConfigureAwait(false);
+            string transaction = Path.Combine(bin, ".agni-pack-" + Guid.NewGuid().ToString("N"));
+            string outputs = Directory.CreateDirectory(Path.Combine(transaction, "outputs")).FullName;
+            string backup = Directory.CreateDirectory(Path.Combine(transaction, "backup")).FullName;
+            Directory.CreateDirectory(Path.Combine(transaction, "incoming"));
+            Directory.CreateDirectory(Path.Combine(transaction, "backing-up"));
+            Directory.CreateDirectory(Path.Combine(transaction, "installing"));
+            await File.WriteAllTextAsync(Path.Combine(outputs, "kmap.dll"), "", ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(outputs, "new-only.dll"), "", ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(backup, "kmap.dll"), "previous", ct).ConfigureAwait(false);
+            string target = Path.Combine(bin, "kmap.dll");
+            await File.WriteAllTextAsync(target, "partial", ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(bin, "new-only.dll"), "partial", ct).ConfigureAwait(false);
+            await kit.WriteAsync("kmap.agni", Note + " Counts.\npub fn size(n: Int) -> Int\n    ensures result > 0\n{ return 0 }\n", ct).ConfigureAwait(false);
+            using (File.Open(Path.Combine(state, "pack.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
+            {
+                ProcessResult busy = await kit.AgniAsync(ct, "build", "kmap.agni", "--pack").ConfigureAwait(false);
+                Check.Equal(2, busy.ExitCode, busy.Output + busy.Error);
+                Check.Contains("pack.lock", busy.Error);
+                Check.Equal("partial", await File.ReadAllTextAsync(target, ct).ConfigureAwait(false));
+            }
+
+            ProcessResult recovered = await kit.AgniAsync(ct, "build", "kmap.agni", "--pack").ConfigureAwait(false);
+            Check.Equal(1, recovered.ExitCode, recovered.Output + recovered.Error);
+            Check.Contains("AGNI3630", recovered.Error);
+            Check.Equal("previous", await File.ReadAllTextAsync(target, ct).ConfigureAwait(false));
+            Check.True(!File.Exists(Path.Combine(bin, "new-only.dll")), "an output with no previous version is removed");
+            Check.True(!Directory.Exists(transaction) && !Directory.Exists(staging), "stale publication and staging are removed");
+            File.Delete(target);
+        }, cancellationToken).ConfigureAwait(false);
+
+        await TestRows.RunAsync("publication failure preserves the previous build", async ct =>
+        {
+            await kit.WriteAsync("kmap.agni", Note + " Counts.\npub fn size(n: Int) -> Int { return n }\n", ct).ConfigureAwait(false);
+            ProcessResult first = await kit.AgniAsync(ct, "build", "kmap.agni", "--pack").ConfigureAwait(false);
+            Check.Equal(0, first.ExitCode, first.Output + first.Error);
+            var before = Directory.GetFiles(bin).ToDictionary(static path => path, File.ReadAllBytes, StringComparer.Ordinal);
+            await kit.WriteAsync("kmap.agni", Note + " Counts.\npub fn size(n: Int) -> Int { return 0 }\n", ct).ConfigureAwait(false);
+            string blocked = Path.Combine(bin, "kmap.1.0.1.nupkg");
+            FileStream? held = null;
+            if (OperatingSystem.IsWindows())
+            {
+                held = File.Open(Path.Combine(bin, "kmap.pdb"), FileMode.Open, FileAccess.Read, FileShare.Read);
+            }
+            else
+            {
+                Directory.CreateDirectory(blocked);
+                string project = await File.ReadAllTextAsync(Path.Combine(kit.Folder, "agni.toml"), ct).ConfigureAwait(false);
+                await kit.WriteAsync("agni.toml", project.Replace("1.0.0", "1.0.1", StringComparison.Ordinal), ct).ConfigureAwait(false);
+            }
+
+            using (held)
+            {
+                ProcessResult refused = await kit.AgniAsync(ct, "build", "kmap.agni", "--pack").ConfigureAwait(false);
+                Check.Equal(2, refused.ExitCode, refused.Output + refused.Error);
+            }
+
+            foreach ((string path, byte[] bytes) in before)
+            {
+                Check.True(bytes.AsSpan().SequenceEqual(File.ReadAllBytes(path)), Path.GetFileName(path) + " was preserved");
+            }
+
+            Check.True(!Directory.EnumerateDirectories(bin, ".agni-pack-*").Any(), "temporary files were removed");
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     private static async Task<CliKit> LibraryAsync(string name, CancellationToken cancellationToken)
     {
         CliKit kit = CliKit.Open(name);
@@ -216,6 +435,7 @@ internal static class LibraryPackTests
             string[] names = [.. zip.Entries.Select(static e => e.FullName)];
             Check.SameItems(names.Order(StringComparer.Ordinal), names, "entries are sorted");
             Check.True(zip.Entries.All(static e => e.LastWriteTime.Year == 2000), "fixed timestamps");
+            Check.True(zip.Entries.All(static e => e.ExternalAttributes == unchecked((int)0x81A40000)), "every entry is an ordinary readable file");
             Check.SameItems(["agni/source/shop.agni", "lib/net11.0/shop.dll", "shop.nuspec"],
                 names.Where(static n => !n.StartsWith("agni/certificates/", StringComparison.Ordinal)), "the source, the library and the .nuspec");
             using var nuspecReader = new StreamReader(zip.GetEntry("shop.nuspec")!.Open(), Encoding.UTF8);
@@ -225,6 +445,25 @@ internal static class LibraryPackTests
             Check.Contains("<group targetFramework=\"net11.0\">", nuspec);
             Check.Contains("<dependency id=\"Agni.Runtime\" version=\"" + typeof(Agni.Runtime.SourceLocation).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0] + "\" />", nuspec);
             Check.Contains("<dependency id=\"Humanizer\" version=\"2.14.1\" />", nuspec);
+            Check.Contains("<authors>Agni tests</authors>", nuspec);
+            Check.Contains("<description>A library for the Agni tests.</description>", nuspec);
+        }
+
+        foreach (string file in new[] { "bin/shop.1.2.0.nupkg", "bin/shop.dll" })
+        {
+            ProcessResult sheet = await kit.AgniAsync(cancellationToken, "contracts", file).ConfigureAwait(false);
+            Check.Equal(0, sheet.ExitCode, sheet.Output + sheet.Error);
+            Check.Contains(file.EndsWith(".nupkg", StringComparison.Ordinal) ? "Package shop 1.2.0: 2 public functions" : "Package shop: 2 public functions", sheet.Output);
+            Check.Contains("ensures result >= low and result <= high    Proved", sheet.Output);
+            Check.Contains("    " + Note + " Keeps a number inside the range from low to high.", sheet.Output);
+            ProcessResult json = await kit.AgniAsync(cancellationToken, "contracts", file, "--json").ConfigureAwait(false);
+            Check.Contains("\"status\":\"package\"", json.Output);
+            using JsonDocument view = JsonDocument.Parse(json.Output);
+            ReadOnlyMemory<byte> stored = file.EndsWith(".nupkg", StringComparison.Ordinal)
+                ? LibraryPackages.Read(Path.Combine(kit.Folder, file)).StoredContract
+                : LibraryAssemblies.ReadContract(Path.Combine(kit.Folder, file)).StoredContract;
+            using JsonDocument resource = JsonDocument.Parse(stored);
+            Check.True(JsonElement.DeepEquals(resource.RootElement, view.RootElement.GetProperty("contract")), "JSON uses the parsed artifact's resource");
         }
 
         LibraryPackageRead read = LibraryPackages.Read(packagePath);

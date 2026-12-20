@@ -60,8 +60,21 @@ public static class LibraryAssemblies
 
         LibraryContractRead read = LibraryContracts.Read(json);
         return read.Contract is not null && read.Problems.Count == 0
-            ? read
+            ? read with { StoredContract = json }
             : new LibraryContractRead(null, [.. read.Problems.Select(static p => DiagnosticCodes.LibraryContractUnreadable.Code + ": " + p)]);
+    }
+
+    public static byte[]? StoredContract(ReadOnlyMemory<byte> library)
+    {
+        try
+        {
+            using var reader = new PEReader(ImmutableArray.Create(library.Span));
+            return reader.HasMetadata ? FindContract(reader) : null;
+        }
+        catch (Exception exception) when (exception is BadImageFormatException or InvalidOperationException or ArgumentException)
+        {
+            return null;
+        }
     }
 
     private static byte[]? FindContract(PEReader reader)

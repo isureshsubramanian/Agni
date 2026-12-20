@@ -75,7 +75,7 @@ internal static class FailureFeedback
         ArgumentNullException.ThrowIfNull(flag);
         if (flag.File is { } file)
         {
-            writer.WriteString("file", file);
+            writer.WriteString("file", ShownPaths.Source(file));
         }
 
         writer.WriteString("function", flag.Function);

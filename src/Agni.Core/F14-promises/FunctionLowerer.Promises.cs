@@ -251,7 +251,7 @@ internal sealed partial class FunctionLowerer
                     group.Promiser is null ? PromiseText(group.File, group.Lines[i]) : RefinementPromiseText(group.File, group.Lines[i]),
                     span)
                 {
-                    Promiser = group.Promiser ?? group.Owner,
+                    Promiser = Agni.Semantics.PackageContractModule.WithoutMark(group.Promiser ?? group.Owner),
                 });
             }
         }

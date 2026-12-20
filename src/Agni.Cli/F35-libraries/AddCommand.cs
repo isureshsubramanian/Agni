@@ -77,7 +77,12 @@ internal static class AddCommand
                     }
                 }
 
-                string updated = Edit(text, shown, name, existing, version);
+                if (Edit(text, shown, name, existing, version) is not { } updated)
+                {
+                    return await RefuseAsync([lines.Section(DiagnosticCodes.ProjectFileLineNotUnderstood,
+                        $"The line of '{name}' under [packages] could not be found to change its version. Write the new version on that line by hand.")]).ConfigureAwait(false);
+                }
+
                 ProjectFile candidate = ProjectFileReader.Read(shown, updated).Project!;
                 byte[]? lockBytes = File.Exists(lockPath) ? await File.ReadAllBytesAsync(lockPath, cancellationToken).ConfigureAwait(false) : null;
                 PackageLockReading locked = PackageLock.Read(shownLock, lockBytes is null ? string.Empty : Utf8.GetString(lockBytes).TrimStart('\uFEFF'));
@@ -140,7 +145,7 @@ internal static class AddCommand
     private static bool SameVersion(ProjectPackage? package, string version) =>
         string.Equals(package?.Version, version, StringComparison.OrdinalIgnoreCase);
 
-    private static string Edit(string text, string path, string name, ProjectPackage? existing, string version)
+    private static string? Edit(string text, string path, string name, ProjectPackage? existing, string version)
     {
         int bom = text.StartsWith('\uFEFF') ? 1 : 0;
         var source = new SourceFile(path, text[bom..]);
@@ -157,9 +162,21 @@ internal static class AddCommand
             int equals = row.IndexOf('=');
             if (hasSection && existing is not null && equals > 0 && row[..equals].Trim().Equals(existing.Name, StringComparison.OrdinalIgnoreCase))
             {
-                int start = equals + 2 + row[(equals + 1)..].IndexOf('"');
+                int quote = row[(equals + 1)..].IndexOf('"');
+                int start = equals + 2 + quote;
+                if (quote < 0 || start + existing.Version.Length > row.Length
+                    || !row.Slice(start, existing.Version.Length).SequenceEqual(existing.Version))
+                {
+                    continue;
+                }
+
                 return text.Remove(bom + span.Start + start, existing.Version.Length).Insert(bom + span.Start + start, version);
             }
+        }
+
+        if (existing is not null)
+        {
+            return null;
         }
 
         int breakAt = text.IndexOfAny(['\r', '\n']);

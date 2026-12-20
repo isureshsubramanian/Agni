@@ -66,6 +66,7 @@ internal static class SpecCommand
         {
             Check = static (probeTree, token) => ForeignCheck.CheckAsync(probeTree, ProjectTarget.Current, SingleFileCommands.CompileRoot(), token),
             CheckProgram = ProgramCommands.LoadAsync,
+            PrepareVerification = static program => LibraryProvided.ForProjectVerification(program, ProjectTarget.Project),
         };
         var budget = new SpecBudget();
         (string Name, FunctionSyntax Function)[] functions =
@@ -78,7 +79,7 @@ internal static class SpecCommand
             reports.Add(await InspectAsync(spec, tree, name, function, budget, findings, cancellationToken).ConfigureAwait(false));
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
+        CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
         Dictionary<string, ExampleFunction> examples = (await ExampleCases.MakeAsync(program, entryFileOnly: true, cancellationToken).ConfigureAwait(false))
             .GroupBy(static e => e.Name, StringComparer.Ordinal)
             .ToDictionary(static g => g.Key, static g => g.First(), StringComparer.Ordinal);
@@ -204,6 +205,7 @@ internal static class SpecCommand
         {
             Check = static (probeTree, token) => ForeignCheck.CheckAsync(probeTree, ProjectTarget.Current, SingleFileCommands.CompileRoot(), token),
             CheckProgram = ProgramCommands.LoadAsync,
+            PrepareVerification = static program => LibraryProvided.ForProjectVerification(program, ProjectTarget.Project),
         };
         var budget = new SpecBudget();
         var findings = new List<SpecFinding>();

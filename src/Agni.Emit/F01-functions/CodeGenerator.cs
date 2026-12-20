@@ -75,10 +75,9 @@ public static class CodeGenerator
         var classes = new Dictionary<string, ClassWriter>(StringComparer.Ordinal);
         IReadOnlyDictionary<string, SourceFile> sources = program.Modules?.Sources
             ?? new Dictionary<string, SourceFile>(StringComparer.Ordinal) { [programName] = program.Source };
-        IReadOnlyDictionary<string, string> documentNames = DocumentPaths.Map(sources.Values.Select(static s => s.Path));
         foreach ((string module, SourceFile source) in sources)
         {
-            SourceDocument document = writer.AddDocument(DocumentPaths.MapOne(source.Path, documentNames), source.Text);
+            SourceDocument document = writer.AddDocument(DocumentPaths.Root + CoreProgram.ShownPath(source), source.Text);
             classes.Add(module, writer.DefineStaticClass(writer.RootNamespace, module, document));
         }
 

@@ -30,24 +30,117 @@ public static class LibraryContracts
         var interfaces = new List<LibraryInterface>();
         var typeRules = new List<LibraryRule>();
         var keeperRules = new List<LibraryRule>();
-        foreach ((SyntaxTree tree, ContractSheet sheet) in files.OrderBy(static f => f.Sheet.Path, StringComparer.Ordinal))
+        (SyntaxTree Tree, ContractSheet Sheet)[] ordered = [.. files
+            .OrderBy(static f => Path.GetFileName(f.Sheet.Path), StringComparer.Ordinal)
+            .ThenBy(static f => f.Sheet.Path, StringComparer.Ordinal)];
+        Dictionary<string, HashSet<string>> exported = ordered.Length < 2 ? new(StringComparer.Ordinal) : ordered
+            .GroupBy(static f => Path.GetFileNameWithoutExtension(f.Tree.File.Path), StringComparer.Ordinal)
+            .ToDictionary(static g => g.Key, static g => g.SelectMany(static f => PublicNames(f.Tree)).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
+        foreach ((SyntaxTree tree, ContractSheet sheet) in ordered)
         {
             ArgumentNullException.ThrowIfNull(tree);
             ArgumentNullException.ThrowIfNull(sheet);
+            HashSet<string> used = UsedModules(tree);
+            Dictionary<string, HashSet<string>> visible = exported.Where(pair => used.Contains(pair.Key))
+                .ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal);
+            string Plain(string text) => visible.Count == 0 ? text : WithoutOwnModules(text, visible);
+            LibraryFunction PlainFunction(LibraryFunction function) => function with
+            {
+                Header = Plain(function.Header),
+            };
             HashSet<int> publicNames = PublicFunctionNames(tree);
             Dictionary<TextSpan, string> matchPromises = tree.Root.DescendantNodesAndSelf()
                 .Where(static n => n.Kind == SyntaxKind.Promise && n.DescendantNodesAndSelf().Any(static part => part.Kind == SyntaxKind.MatchBody))
                 .ToDictionary(static n => n.Span, n => tree.TextOf(n).Trim());
-            functions.AddRange(sheet.Functions.Where(f => publicNames.Contains(f.NameSpan.Start)).Select(f => Function(f, matchPromises)));
-            types.AddRange(PublicTypes(tree));
+            functions.AddRange(sheet.Functions.Where(f => publicNames.Contains(f.NameSpan.Start)).Select(f => PlainFunction(Function(f, matchPromises))));
+            types.AddRange(PublicTypes(tree).Select(t => t with { Header = Plain(t.Header), Members = [.. t.Members.Select(Plain)] }));
             HashSet<string> publicInterfaces = new(new FileSyntax(tree.Root).Interfaces.Where(static i => i.IsPublic).Select(i => tree.TextOf(i.Name)), StringComparer.Ordinal);
             interfaces.AddRange(sheet.Interfaces.Where(i => publicInterfaces.Contains(i.Name))
-                .Select(i => new LibraryInterface(i.Name, i.Header, [.. i.Members.Select(f => Function(f, matchPromises))])));
-            typeRules.AddRange(sheet.TypeFacts.Concat(sheet.RulesOutsideTypeFacts()).Select(Rule));
-            keeperRules.AddRange(sheet.KeeperRules.Select(Rule));
+                .Select(i => new LibraryInterface(i.Name, Plain(i.Header), [.. i.Members.Select(f => PlainFunction(Function(f, matchPromises)))])));
+            typeRules.AddRange(sheet.TypeFacts.Concat(sheet.RulesOutsideTypeFacts()).Select(Rule)
+                .Select(r => r with { Name = Plain(r.Name), Text = Plain(r.Text), Reading = Plain(r.Reading) }));
+            keeperRules.AddRange(sheet.KeeperRules.Select(Rule).Select(r => r with { Text = Plain(r.Text), Reading = Plain(r.Reading) }));
         }
 
-        return new LibraryContract(library, functions, types, interfaces, typeRules, keeperRules);
+        if (ordered.Length < 2)
+        {
+            return new LibraryContract(library, functions, types, interfaces, typeRules, keeperRules);
+        }
+
+        return new LibraryContract(
+            library,
+            functions,
+            types,
+            interfaces,
+            [.. typeRules
+                .GroupBy(static r => (r.Name, r.Text, r.Reading))
+                .Select(static g => g.First() with { Uses = [.. g.SelectMany(static r => r.Uses).Distinct(StringComparer.Ordinal)] })],
+            keeperRules);
+    }
+
+    private static HashSet<string> UsedModules(SyntaxTree tree) =>
+        new(tree.Root.ChildNodes()
+            .Where(static n => n.Kind is SyntaxKind.UseLine or SyntaxKind.RefinesLine && !n.ChildNodes().Any())
+            .Select(static n => n.ChildTokens().FirstOrDefault(static t => t.Kind == TokenKind.Name && !t.IsMissing)).OfType<SyntaxToken>()
+            .Select(tree.TextOf), StringComparer.Ordinal);
+
+    private static IEnumerable<string> PublicNames(SyntaxTree tree)
+    {
+        foreach (SyntaxNode item in new FileSyntax(tree.Root).Items)
+        {
+            switch (item.Kind)
+            {
+                case SyntaxKind.FunctionDeclaration when new FunctionSyntax(item) is { IsPublic: true } function:
+                    yield return tree.TextOf(function.Name);
+                    break;
+                case SyntaxKind.TypeDeclaration when new RangeTypeSyntax(item) is { IsPublic: true, Name: { } range }:
+                    yield return tree.TextOf(range);
+                    break;
+                case SyntaxKind.InterfaceDeclaration when new InterfaceSyntax(item) is { IsPublic: true } iface:
+                    yield return tree.TextOf(iface.Name);
+                    break;
+                case SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration when item.ChildToken(TokenKind.PubKeyword) is not null
+                    && item.ChildTokens().FirstOrDefault(static t => t.Kind == TokenKind.TypeName) is { } name:
+                    yield return tree.TextOf(name);
+                    foreach (SyntaxNode choiceCase in item.ChildNodes().Where(static n => n.Kind == SyntaxKind.ChoiceBody)
+                        .SelectMany(static n => n.ChildNodes()).Where(static n => n.Kind == SyntaxKind.ChoiceCase))
+                    {
+                        if (choiceCase.ChildTokens().FirstOrDefault(static t => t.Kind is TokenKind.TypeName or TokenKind.Name) is { } caseName)
+                        {
+                            yield return tree.TextOf(caseName);
+                        }
+                    }
+
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+    private static string WithoutOwnModules(string text, Dictionary<string, HashSet<string>> exported)
+    {
+        LexedFile lexed = Lexer.LexWithoutStatementEnds(new SourceFile("contract.agni", text));
+        IReadOnlyList<Token> tokens = lexed.Tokens;
+        var result = new System.Text.StringBuilder(text.Length);
+        int copied = 0;
+        for (int i = 0; i + 2 < tokens.Count; i++)
+        {
+            Token module = tokens[i];
+            Token dot = tokens[i + 1];
+            Token member = tokens[i + 2];
+            if (module.Kind == TokenKind.Name && dot.Kind == TokenKind.Dot && member.Kind is TokenKind.Name or TokenKind.TypeName
+                && (i == 0 || tokens[i - 1].Kind != TokenKind.Dot)
+                && module.Span.End == dot.Span.Start && dot.Span.End == member.Span.Start
+                && exported.TryGetValue(lexed.TextOf(module), out HashSet<string>? names) && names.Contains(lexed.TextOf(member)))
+            {
+                result.Append(text, copied, module.Span.Start - copied);
+                copied = dot.Span.End;
+            }
+        }
+
+        result.Append(text, copied, text.Length - copied);
+        return result.ToString();
     }
 
     private static LibraryFunction Function(SheetFunction function, Dictionary<TextSpan, string> matchPromises)
@@ -157,6 +250,17 @@ public static class LibraryContracts
                 writer.WriteString("name", type.Name);
                 writer.WriteString("header", type.Header);
                 WriteTexts(writer, "members", type.Members);
+                if (type.Provides.Count > 0)
+                {
+                    writer.WriteStartArray("provides");
+                    foreach (LibraryFunction provided in type.Provides)
+                    {
+                        WriteFunction(writer, provided);
+                    }
+
+                    writer.WriteEndArray();
+                }
+
                 writer.WriteEndObject();
             }
 
@@ -180,6 +284,11 @@ public static class LibraryContracts
             writer.WriteEndArray();
             WriteRules(writer, "typeRules", contract.TypeRules);
             WriteRules(writer, "keeperRules", contract.KeeperRules);
+            if (contract.ExternalInterfaces is { } external)
+            {
+                WriteTexts(writer, "externalInterfaces", external);
+            }
+
             writer.WriteEndObject();
         }
 

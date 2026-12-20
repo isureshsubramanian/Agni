@@ -276,6 +276,7 @@ internal static class SamplesKit
         ["AGNI3621"] = ["--pack"],
         ["AGNI3622"] = ["--pack"],
         ["AGNI3630"] = ["--pack"],
+        ["AGNI3631"] = ["--pack"],
     };
 
     public static readonly string[] BuildDiagnosticCodes = ["AGNI3630"];

@@ -57,7 +57,8 @@ internal static class PackageTests
                     using var unreadable = new FileStream(runtime, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
                     ProcessResult build = await kit.AgniAsync(token, "build", "main.agni").ConfigureAwait(false);
                     Check.Equal(1, build.ExitCode, build.Output + build.Error);
-                    Check.Contains("Could not read runtime asset '" + runtime + "'", build.Output + build.Error);
+                    Check.Contains("Could not read runtime asset '", build.Output + build.Error);
+                    Check.Contains(Path.Combine("agni.packagefixture", "1.0.0", "lib", asset) + "'", build.Output + build.Error);
 
                     (string[] Arguments, string Verdict)[] commands =
                     [

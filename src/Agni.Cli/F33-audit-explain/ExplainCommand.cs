@@ -149,7 +149,7 @@ internal static class ExplainCommand
                     writer.WriteStartObject();
                     if (severalFiles)
                     {
-                        writer.WriteString("file", Shown(goal.File));
+                        writer.WriteString("file", ShownPaths.Source(Shown(goal.File)));
                     }
 
                     writer.WriteString("id", goal.Id);

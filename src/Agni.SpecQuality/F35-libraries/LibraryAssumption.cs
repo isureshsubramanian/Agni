@@ -8,7 +8,8 @@ public sealed record LibraryAssumption(string Library, string Version, string Fu
     public string Reading => $"{Library} {Version}, {Function}, {Promise} ({Verdict})";
 
     public static IReadOnlyList<LibraryAssumption> From(IEnumerable<CoreLibraryFunction> calls) =>
-        [.. calls.SelectMany(f => f.ProvedEnsures.Select(p => new LibraryAssumption(f.Package, f.Version, f.Member, p, "Proved")))
+        [.. calls.SelectMany(f => f.ProvedEnsures.Select(p => new LibraryAssumption(f.Package, f.Version, f.Member, p, "Proved"))
+                .Concat(f.UnprovedInterfaceEnsures.Select(p => new LibraryAssumption(f.Package, f.Version, f.Member, p, "Guarded"))))
             .Distinct().OrderBy(static item => item.Reading, StringComparer.Ordinal)];
 
     public static void Write(Utf8JsonWriter writer, IReadOnlyList<LibraryAssumption> assumptions)

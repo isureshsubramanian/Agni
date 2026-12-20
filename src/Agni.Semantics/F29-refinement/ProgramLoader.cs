@@ -38,7 +38,7 @@ public static class ProgramLoader
         IReadOnlyList<PackageContractModule>? contracts = null, IReadOnlyDictionary<string, string>? sources = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(entryPath);
-        string path = Path.GetFullPath(entryPath);
+        string path = ShownPaths.ExistingPath(entryPath);
         string folder = Path.GetDirectoryName(path)!;
         string entryName = Path.GetFileNameWithoutExtension(path);
         var checkedFiles = new Dictionary<string, CheckedFile>(StringComparer.Ordinal);
@@ -46,9 +46,18 @@ public static class ProgramLoader
         var contractModules = new Dictionary<string, PackageContractModule>(StringComparer.Ordinal);
         foreach (PackageContractModule contract in contracts ?? [])
         {
-            string name = PackageContractModule.ModulePrefix + contract.Alias;
+            string name = PackageContractModule.ModuleName(contract.Alias);
             SyntaxTree tree = Parser.Parse(new SourceFile($"package {contract.Package} {contract.Version}", contract.Source));
-            CheckedFile file = Checker.Run(tree, references, new ModuleScope(new(StringComparer.Ordinal), declarations, null));
+            var imports = new Dictionary<string, CheckedFile?>(StringComparer.Ordinal);
+            foreach ((string qualifier, string used) in contract.Imports)
+            {
+                if (checkedFiles.TryGetValue(PackageContractModule.ModuleName(used), out CheckedFile? dependency))
+                {
+                    imports[qualifier] = dependency;
+                }
+            }
+
+            CheckedFile file = Checker.Run(tree, references, new ModuleScope(imports, declarations, null));
             file.ModuleName = name;
             file.PackageContract = contract;
             checkedFiles.Add(name, file);
@@ -80,7 +89,7 @@ public static class ProgramLoader
             stack.Add(new PendingModule(name, tree));
         }
 
-        await PushAsync(entryName, entryText is null ? path : entryPath, cancellationToken, entryText).ConfigureAwait(false);
+        await PushAsync(entryName, entryText is null || (OperatingSystem.IsWindows() && sources is null && File.Exists(entryPath)) ? path : entryPath, cancellationToken, entryText).ConfigureAwait(false);
         while (stack.Count > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -96,7 +105,7 @@ public static class ProgramLoader
                 foreach (PackageUse packageUse in PackageUses.Collect(current.Tree).DistinctBy(static use => use.Name, StringComparer.OrdinalIgnoreCase))
                 {
                     PackageContractModule? contract = contracts?.FirstOrDefault(c => string.Equals(c.Package, packageUse.Name, StringComparison.OrdinalIgnoreCase));
-                    if (contract is not null && !current.Imports.TryAdd(contract.Alias, checkedFiles[PackageContractModule.ModulePrefix + contract.Alias]))
+                    if (contract is not null && !current.Imports.TryAdd(contract.Alias, checkedFiles[PackageContractModule.ModuleName(contract.Alias)]))
                     {
                         current.Report(DiagnosticCodes.LibraryImportInvalid, packageUse.Location.Span,
                             $"The library alias '{contract.Alias}' conflicts with another import.", "Remove one of these imports", packageUse.Location.Span);

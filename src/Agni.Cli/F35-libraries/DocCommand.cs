@@ -78,12 +78,12 @@ internal static class DocCommand
             return ExitCodes.Failures;
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
+        CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
         VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: false, cancellationToken).ConfigureAwait(false);
         var files = ProgramCommands.InFileOrder(checkedProgram)
             .Select(file => (file.Tree, ContractsCommand.Sheet(checkedProgram, file, program, report)))
             .ToArray();
-        LibraryReference reference = LibraryReference.Build(LibraryName(source.Path), files);
+        LibraryReference reference = LibraryReference.Build(LibraryName(source.Path), files, contract => LibraryProvided.WithImplementations(contract, program, report));
         if (input.Json)
         {
             await SingleFileCommands.WriteJsonAsync(output, "doc", source.Path, "listed", ExitCodes.Success, diagnostics, [], reference.Write, cancellationToken)

@@ -85,7 +85,7 @@ internal static class AuditReport
         List<SyntaxNode> holeNodes = [.. tree.Root.DescendantNodesAndSelf().Where(IsWellFormedHole)];
         List<AuditedAcceptedLower> acceptedLower = CollectAcceptedLower(baseline);
 
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
+        CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
         bool needsVerify = holeNodes.Count > 0
             || program.Functions.Concat(program.Lemmas).Any(static f => f.Promises.Count > 0);
         VerificationReport? report = needsVerify

@@ -1,3 +1,4 @@
+using Agni.Core;
 using Agni.Semantics;
 using Agni.Syntax;
 
@@ -28,6 +29,8 @@ public sealed record SpecSource(string Path, string Text)
     public Func<string, string, CancellationToken, Task<CheckedProgram>>? CheckProgram { get; init; }
 
     public Func<SyntaxTree, CancellationToken, Task<CheckedFile>>? Check { get; init; }
+
+    public Func<CoreProgram, CoreProgram>? PrepareVerification { get; init; }
 }
 
 public sealed class SpecBudget
