@@ -61,12 +61,15 @@ public static class ExampleCases
 
     public static string TestPrefix(string function) => function + " approved example ";
 
-    public static async Task<IReadOnlyList<ExampleFunction>> MakeAsync(CoreProgram program, CancellationToken cancellationToken)
+    public static Task<IReadOnlyList<ExampleFunction>> MakeAsync(CoreProgram program, CancellationToken cancellationToken) =>
+        MakeAsync(program, entryFileOnly: false, cancellationToken);
+
+    public static async Task<IReadOnlyList<ExampleFunction>> MakeAsync(CoreProgram program, bool entryFileOnly, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         var functions = new List<ExampleFunction>();
         var reach = new ForeignReach(program);
-        foreach (CoreFunction function in GeneratedTests.Candidates(program))
+        foreach (CoreFunction function in GeneratedTests.Candidates(program).Where(f => !entryFileOnly || program.SourceAt(f.Span) == program.Source))
         {
             functions.Add(await ForAsync(program, function, reach, null, null, cancellationToken).ConfigureAwait(false));
         }

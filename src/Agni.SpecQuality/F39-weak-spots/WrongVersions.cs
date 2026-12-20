@@ -41,22 +41,19 @@ public static class WrongVersions
         ArgumentNullException.ThrowIfNull(function);
         ArgumentNullException.ThrowIfNull(budget);
         cancellationToken.ThrowIfCancellationRequested();
-        Func<SyntaxTree, CancellationToken, Task<CheckedFile>> checkAsync = source.Check
-            ?? (static (tree, token) => DeepWork.RunAsync(() => Checker.Check(tree), token));
         SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(source.Path, source.Text)), cancellationToken).ConfigureAwait(false);
-        CheckedFile file = await checkAsync(tree, cancellationToken).ConfigureAwait(false);
-        if (file.HasErrors)
+        SpecCheck check = await SpecCopies.CheckAsync(source, tree, cancellationToken).ConfigureAwait(false);
+        if (check.HasErrors)
         {
             return new WrongVersionReport([], [], new WrongVersionScore(0, 0), SpecProbes.FileHasErrors);
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(file), cancellationToken).ConfigureAwait(false);
-        return await InspectAsync(file, program, function, budget, checkAsync, cancellationToken).ConfigureAwait(false);
+        CoreProgram program = await DeepWork.RunAsync(check.Lower, cancellationToken).ConfigureAwait(false);
+        return await InspectAsync(source, check.File, program, function, budget, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<WrongVersionReport> InspectAsync(
-        CheckedFile file, CoreProgram program, string name, SpecBudget budget,
-        Func<SyntaxTree, CancellationToken, Task<CheckedFile>> checkAsync, CancellationToken cancellationToken)
+        SpecSource source, CheckedFile file, CoreProgram program, string name, SpecBudget budget, CancellationToken cancellationToken)
     {
         var versions = new List<WrongVersion>();
         var findings = new List<SpecFinding>();
@@ -79,7 +76,8 @@ public static class WrongVersions
             return Finish(unsupported);
         }
 
-        if (program.FindFunction(name) is not { } function)
+        string coreName = SpecCopies.CoreName(program, name);
+        if (program.FindFunction(coreName) is not { } function)
         {
             return Finish("the function has no runnable body");
         }
@@ -116,7 +114,7 @@ public static class WrongVersions
                 continue;
             }
 
-            CoreRunResult run = await RunAsync(program, name, input.Values, false, cancellationToken).ConfigureAwait(false);
+            CoreRunResult run = await RunAsync(program, coreName, input.Values, false, cancellationToken).ConfigureAwait(false);
             if (run.Outcome == CoreRunOutcome.Finished && Show(run.Value, function.ReturnType, program) is { } result)
             {
                 samples.Add((input, result));
@@ -147,8 +145,9 @@ public static class WrongVersions
             }
 
             SyntaxTree edited = Parser.Parse(new SourceFile(tree.File.Path, text));
-            CheckedFile checkedCopy = await checkAsync(edited, cancellationToken).ConfigureAwait(false);
-            if (checkedCopy.HasErrors || FindSymbol(checkedCopy, name)?.Declaration?.ChildNode(SyntaxKind.Block) is not { } replacement)
+            SpecCheck copyCheck = await SpecCopies.CheckAsync(source, edited, cancellationToken).ConfigureAwait(false);
+            CheckedFile checkedCopy = copyCheck.File;
+            if (copyCheck.HasErrors || FindSymbol(checkedCopy, name)?.Declaration?.ChildNode(SyntaxKind.Block) is not { } replacement)
             {
                 continue;
             }
@@ -160,8 +159,9 @@ public static class WrongVersions
             }
 
             attempted++;
-            CoreProgram copy = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedCopy), cancellationToken).ConfigureAwait(false);
-            if (!WrongVersionInputs.CanRun(copy, copy.FindFunction(name)!))
+            CoreProgram copy = await DeepWork.RunAsync(copyCheck.Lower, cancellationToken).ConfigureAwait(false);
+            string copyName = SpecCopies.CoreName(copy, name);
+            if (copy.FindFunction(copyName) is not { } copied || !WrongVersionInputs.CanRun(copy, copied))
             {
                 continue;
             }
@@ -177,7 +177,7 @@ public static class WrongVersions
                     break;
                 }
 
-                CoreRunResult run = await RunAsync(copy, name, input.Values, true, cancellationToken).ConfigureAwait(false);
+                CoreRunResult run = await RunAsync(copy, copyName, input.Values, true, cancellationToken).ConfigureAwait(false);
                 if (run.Outcome != CoreRunOutcome.Finished || Show(run.Value, function.ReturnType, copy) is not { } changed)
                 {
                     completed = false;
@@ -211,13 +211,13 @@ public static class WrongVersions
             {
                 var options = new VerifyOptions
                 {
-                    OnlyFunctions = new HashSet<string>([name], StringComparer.Ordinal),
+                    OnlyFunctions = new HashSet<string>([copyName], StringComparer.Ordinal),
                     FileWorkBudget = Math.Min(Verifier.FileWorkBudget, budget.Remaining),
                 };
                 VerificationReport proof = await Counterexamples.VerifyAsync(copy, options, runMain: false, new ReplayRuns(), null, SolverBudget.Default, cancellationToken)
                     .ConfigureAwait(false);
                 budget.Spend(proof.TotalWork);
-                PromiseVerdict[] ensures = [.. proof.Promises.Where(p => p.Function == name && p.Promise.Kind == CorePromiseKind.Ensures)];
+                PromiseVerdict[] ensures = [.. proof.Promises.Where(p => p.Function == copyName && p.Promise.Kind == CorePromiseKind.Ensures)];
                 if (ensures.Any(static p => p.IsBroken))
                 {
                     verdict = WrongVersionVerdict.Caught;

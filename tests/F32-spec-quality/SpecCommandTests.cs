@@ -218,6 +218,18 @@ internal static class SpecCommandTests
                     Check.Equal(ExitCodes.Failures, run.Code, "exit code");
                     Check.Contains("[impossible-requires] impossible: the requires lines can never all be true", run.Out);
                 }),
+                ("an entry file that calls a module function gets a score instead of errors", static async token =>
+                {
+                    using CliKit kit = CliKit.Open("f32-spec-modules");
+                    await kit.WriteAsync("values.agni", Note + " Returns the given amount.\npub fn get_value(n: Int) -> Int\n    requires n >= 0\n    ensures result == n\n{\n    return n\n}\n", token).ConfigureAwait(false);
+                    string path = await kit.WriteAsync("app.agni", "use values\n\nfn bump(k: Int) -> Int\n    requires k >= 0\n    ensures result == k + 1\n{\n    return values.get_value(k) + 1\n}\n", token).ConfigureAwait(false);
+                    SpecRun run = await RunAsync([], ["spec", path], token).ConfigureAwait(false);
+                    Check.Equal(ExitCodes.Success, run.Code, "exit code: " + run.Out + run.Err);
+                    Check.DoesNotContain("AGNI", run.Err);
+                    Check.Contains("bump: ok\n  score: caught 7 of 7 wrong versions: strong\n", run.Out);
+                    Check.DoesNotContain("get_value", run.Out);
+                    Check.Contains("1 function checked: 0 impossible, 0 weak, 0 gaps; 0 suggestions.", run.Out);
+                }),
                 ("usage errors exit 2", static async token =>
                 {
                     using CliKit kit = CliKit.Open("f32-spec-usage");

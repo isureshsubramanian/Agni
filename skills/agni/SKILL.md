@@ -358,10 +358,10 @@ test "squares a negative number" {
 | `agni build file.agni` | writes the program into a `bin` folder next to the file |
 | `agni contracts file.agni` | the contract sheet: every function's first line and promises, each with a plain reading, every `foreign` binding, and the type facts (see `PROOFS.md`); no code inside the functions |
 | `agni contracts file.agni --examples` | up to 3 example cases per function with an `ensures` line, each with an id such as `total-1-a3f9`, for a person to confirm (see "The approval lock" in `PROOFS.md`) |
-| `agni spec file.agni [--second-opinion] [--json] [--report <file>]` | reviews promise quality and shows findings, suggestions, scores and examples |
+| `agni spec file.agni [--second-opinion] [--json] [--report <file>]` | reviews promise quality and shows findings, suggestions, scores and examples for the functions in this file; functions it calls from other files of the program count with their promises |
 | `agni audit file.agni [--stability] [--stops <file>] [--json] [--report <file>]` | lists re-review flags, approvals and trusted facts. Use `--stability` to compare verdicts across three extra fixed proof orders, or `--stops` to import runtime stops recorded with `AGNI_STOP_REPORT` |
-| `agni explain file.agni:12 [--json]` | shows goals on line 12 with their known facts, verdicts, reasons and breaking inputs where available |
-| `agni explain file.agni:<id> [--json]` | explains goals by id from `agni verify file.agni --json`. The id alone also works in a folder with exactly one Agni file |
+| `agni explain file.agni:12 [--json]` | shows goals on line 12 with their known facts, verdicts, reasons and breaking inputs where available. For a file another file uses, the goals are judged in the whole program that uses it |
+| `agni explain file.agni:<id> [--json]` | explains goals by id from `agni verify file.agni --json`. The id alone also works in a folder with exactly one Agni file, or exactly one that no other file uses, and then searches every file of that program |
 | `agni check file.agni --report <file>` or `agni verify file.agni --report <file>` | writes a SARIF 2.1.0 report, as do the report options on `spec` and `audit` |
 | `agni edit file.agni <instruction> ...` | changes the file by one instruction and writes it back in the standard layout (see "Editing with `agni edit`" in `PROOFS.md`) |
 | `agni edit file.agni <instruction> ... --dry-run` | changes nothing; prints the change as a diff |

@@ -289,7 +289,7 @@ public static class Suggestions
         return text[..at] + "\n    ensures " + line + text[at..];
     }
 
-    private static SpecSource Copy(SpecSource source, string text) => new(source.Path, text) { Check = source.Check };
+    private static SpecSource Copy(SpecSource source, string text) => source with { Text = text };
 
     private static SpecSource Appended(SpecSource source, string text, string function) =>
         Copy(source, text.TrimEnd('\n') + "\n\n" + function);
@@ -564,22 +564,21 @@ public static class Suggestions
         string call = Function(runner, [], subject.ResultTypeText, [], [], "{\n    return " + function + "(" + string.Join(", ", arguments) + ")\n}");
         string copy = subject.Text.TrimEnd('\n') + "\n\n" + call;
         SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(source.Path, copy)), cancellationToken).ConfigureAwait(false);
-        CheckedFile checkedFile = source.Check is { } check
-            ? await check(tree, cancellationToken).ConfigureAwait(false)
-            : await DeepWork.RunAsync(() => Checker.Check(tree), cancellationToken).ConfigureAwait(false);
-        if (checkedFile.AllDiagnostics.Any(static d => d.Severity == Severity.Error))
+        SpecCheck check = await SpecCopies.CheckAsync(source, tree, cancellationToken).ConfigureAwait(false);
+        if (check.FirstError is not null)
         {
             return null;
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
-        if (program.FindFunction(function) is not { } real || program.FindFunction(runner) is null)
+        CoreProgram program = await DeepWork.RunAsync(check.Lower, cancellationToken).ConfigureAwait(false);
+        string runnerName = SpecCopies.CoreName(program, runner);
+        if (program.FindFunction(SpecCopies.CoreName(program, function)) is not { } real || program.FindFunction(runnerName) is null)
         {
             return null;
         }
 
         CoreRunResult run = await CoreInterpreter
-            .CallAsync(program, runner, [], TextWriter.Null, new CoreRunLimits { StepBudget = GeneratedTestOptions.DefaultStepBudget }, cancellationToken)
+            .CallAsync(program, runnerName, [], TextWriter.Null, new CoreRunLimits { StepBudget = GeneratedTestOptions.DefaultStepBudget }, cancellationToken)
             .ConfigureAwait(false);
         return run.Outcome == CoreRunOutcome.Finished ? ExampleCases.Source(run.Value, real.ReturnType, program) : null;
     }

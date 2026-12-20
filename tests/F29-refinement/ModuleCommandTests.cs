@@ -56,7 +56,44 @@ internal static class ModuleCommandTests
                 ("format only the entry", FormatAsync),
                 ("run only the entry tests", TestAsync),
                 ("build and run agree with the interpreter", RunAsync),
+                ("explain a line in the imported module within the whole program", ExplainModuleLineAsync),
+                ("a bare explain id is found in the imported module", ExplainBareIdAsync),
             ], cancellationToken);
+
+    private static async Task ExplainModuleLineAsync(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("app.agni", Entry.Replace("values.get_value(7)", "values.get_value(-1)", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "explain", "values.agni:3").ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, result.Output + result.Error);
+        Check.True(result.Output.StartsWith("values.agni:3:5 [values.get_value]\n  Goal: requires n >= 0\n", StringComparison.Ordinal), result.Output);
+        Check.Contains("Verdict: Broken", result.Output);
+        Check.Contains("app.agni", result.Output);
+
+        result = await kit.AgniAsync(cancellationToken, "explain", "app.agni:4", "--json").ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, result.Output + result.Error);
+        using JsonDocument json = JsonDocument.Parse(result.Output);
+        JsonElement goal = json.RootElement.GetProperty("goals").EnumerateArray().Single();
+        Check.Equal("app.agni", FileOf(goal));
+        Check.Equal(4, goal.GetProperty("line").GetInt32());
+        Check.Equal("ensures", goal.GetProperty("kind").GetString());
+    }
+
+    private static async Task ExplainBareIdAsync(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        ProcessResult verified = await kit.AgniAsync(cancellationToken, "verify", "app.agni", "--json").ConfigureAwait(false);
+        using JsonDocument report = JsonDocument.Parse(verified.Output);
+        JsonElement original = report.RootElement.GetProperty("promises").EnumerateArray().First(p => FileOf(p) == "values.agni");
+        string id = original.GetProperty("id").GetString()!;
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "explain", id, "--json").ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, result.Output + result.Error);
+        using JsonDocument explained = JsonDocument.Parse(result.Output);
+        JsonElement[] goals = [.. explained.RootElement.GetProperty("goals").EnumerateArray()];
+        Check.Equal(2, goals.Length, result.Output);
+        Check.True(goals.All(g => FileOf(g) == "values.agni" && g.GetProperty("id").GetString() == id), result.Output);
+        Check.Equal(original.GetProperty("verdict").GetString(), goals[0].GetProperty("verdict").GetString());
+    }
 
     private static async Task DependencyDiagnosticsAsync(CancellationToken cancellationToken)
     {

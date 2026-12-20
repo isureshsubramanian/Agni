@@ -14,7 +14,7 @@ internal static class ExplainCommand
         "Use file.agni:12 to explain goals on line 12, or file.agni:total to explain goals with the id total from agni verify --json. "
         + "When the current folder contains exactly one .agni file, an id alone also works.";
 
-    public static (ExplainSubject? Subject, string? Problem) ParseSubject(IReadOnlyList<string> operands)
+    public static async Task<(ExplainSubject? Subject, string? Problem)> ParseSubjectAsync(IReadOnlyList<string> operands, CancellationToken cancellationToken)
     {
         string malformed = DiagnosticCodes.ExplainSubjectMalformed.Code + ": 'agni explain' takes one subject. " + Detail;
         if (operands.Count != 1 || string.IsNullOrWhiteSpace(operands[0]))
@@ -45,6 +45,11 @@ internal static class ExplainCommand
         try
         {
             string[] paths = [.. Directory.EnumerateFiles(".", "*.agni").Where(static p => p.EndsWith(".agni", StringComparison.Ordinal)).Take(2)];
+            if (paths.Length > 1)
+            {
+                paths = [.. await ExplainProgram.EntriesAsync(".", null, cancellationToken).ConfigureAwait(false)];
+            }
+
             return paths.Length == 1
                 ? (new ExplainSubject(Path.GetFileName(paths[0]), null, subject), null)
                 : (null, malformed + " Give the file with the id when there is no single .agni file in the current folder.");
@@ -68,14 +73,29 @@ internal static class ExplainCommand
         CheckedProgram checkedProgram;
         try
         {
-            checkedProgram = await ProgramCommands.LoadAsync(source.Path, source.Text, cancellationToken).ConfigureAwait(false);
+            string folder = Path.GetDirectoryName(Path.GetFullPath(source.Path)) ?? ".";
+            IReadOnlyList<string> entries = await ExplainProgram.EntriesAsync(folder, Path.GetFileNameWithoutExtension(source.Path), cancellationToken).ConfigureAwait(false);
+            if (entries.Count == 1)
+            {
+                byte[] bytes = await File.ReadAllBytesAsync(entries[0], cancellationToken).ConfigureAwait(false);
+                checkedProgram = await ProgramCommands.LoadAsync(entries[0], new SingleFileCommands.SourceInput(entries[0], bytes).Text, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                checkedProgram = await ProgramCommands.LoadAsync(source.Path, source.Text, cancellationToken).ConfigureAwait(false);
+            }
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
             return await AgniCommandLine.ReportUsageAsync([exception.Message], json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        CheckedFile checkedFile = checkedProgram.EntryFile;
+        string namedPath = Path.GetFullPath(source.Path);
+        CheckedFile checkedFile = checkedProgram.Files.Values.FirstOrDefault(file => Same(file.Tree.File.Path, namedPath)) ?? checkedProgram.EntryFile;
+        bool severalFiles = checkedProgram.Files.Count > 1;
+        string Shown(SourceFile file) => Same(file.Path, namedPath) || !severalFiles
+            ? source.Path
+            : Path.Combine(Path.GetDirectoryName(source.Path) ?? string.Empty, Path.GetFileName(file.Path));
         var (program, report) = await VerifyCommand.VerifyAsync(checkedProgram, new ReplayRuns(), null, cancellationToken).ConfigureAwait(false);
         Diagnostic[] diagnostics = [.. checkedProgram.AllDiagnostics];
         if (program is null || report is null)
@@ -95,18 +115,21 @@ internal static class ExplainCommand
 
         var (goals, matches) = await DeepWork.RunAsync(() =>
         {
-            IReadOnlyList<ExplainGoal> all = ExplainView.Collect(checkedFile, program, report);
+            IReadOnlyList<ExplainGoal> all = ExplainView.Collect(checkedProgram, program, report);
             var selected = new List<(ExplainGoal Goal, IReadOnlyList<string> Known)>();
             foreach (ExplainGoal goal in all)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (subject.Line is int line ? goal.Line <= line && line <= goal.EndLine : goal.Id == subject.Id)
+                if (subject.Line is int line
+                    ? goal.Line <= line && line <= goal.EndLine && Same(goal.File.Path, checkedFile.Tree.File.Path)
+                    : goal.Id == subject.Id)
                 {
                     selected.Add((goal, goal.Known()));
                 }
             }
 
-            return (all, selected);
+            IReadOnlyList<ExplainGoal> inFile = [.. all.Where(goal => Same(goal.File.Path, checkedFile.Tree.File.Path))];
+            return (inFile, selected);
         }, cancellationToken).ConfigureAwait(false);
         if (matches.Count == 0)
         {
@@ -124,6 +147,11 @@ internal static class ExplainCommand
                 foreach (var (goal, known) in matches)
                 {
                     writer.WriteStartObject();
+                    if (severalFiles)
+                    {
+                        writer.WriteString("file", Shown(goal.File));
+                    }
+
                     writer.WriteString("id", goal.Id);
                     writer.WriteString("function", goal.ShownFunction);
                     writer.WriteString("kind", goal.Kind);
@@ -154,7 +182,7 @@ internal static class ExplainCommand
             foreach (var (goal, known) in matches)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                text.AppendLine(CultureInfo.InvariantCulture, $"{source.Path}:{goal.Line}:{goal.Column} [{goal.Id}]");
+                text.AppendLine(CultureInfo.InvariantCulture, $"{Shown(goal.File)}:{goal.Line}:{goal.Column} [{goal.Id}]");
                 text.AppendLine("  Goal: " + goal.Goal);
                 text.AppendLine("  Known: " + (known.Count == 0 ? "nothing yet" : string.Join("; ", known)));
                 text.AppendLine("  Verdict: " + goal.Verdict);
@@ -175,6 +203,9 @@ internal static class ExplainCommand
 
         return ExitCodes.Success;
     }
+
+    private static bool Same(string first, string second) =>
+        string.Equals(Path.GetFullPath(first), Path.GetFullPath(second), StringComparison.Ordinal);
 
     private static string Nearby(IReadOnlyList<ExplainGoal> goals, int? line)
     {

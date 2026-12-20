@@ -8,6 +8,7 @@ using Agni.Syntax;
 namespace Agni.Cli;
 
 internal sealed record ExplainGoal(
+    SourceFile File,
     string ShownFunction,
     string Id,
     string Kind,
@@ -22,12 +23,13 @@ internal sealed record ExplainGoal(
 
 internal static class ExplainView
 {
-    public static IReadOnlyList<ExplainGoal> Collect(CheckedFile checkedFile, CoreProgram program, VerificationReport report)
+    public static IReadOnlyList<ExplainGoal> Collect(CheckedProgram checkedProgram, CoreProgram program, VerificationReport report)
     {
-        ArgumentNullException.ThrowIfNull(checkedFile);
+        ArgumentNullException.ThrowIfNull(checkedProgram);
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(report);
-        IReadOnlyList<HoleView> realHoles = ProofCode.Holes(checkedFile);
+        var files = new ExplainFiles(checkedProgram, program);
+        IReadOnlyList<HoleView> realHoles = ProgramCommands.Holes(checkedProgram, program);
         var goals = new List<ExplainGoal>();
 
         foreach (PromiseVerdict promise in report.Promises)
@@ -38,9 +40,10 @@ internal static class ExplainView
                 ? VerifyCommand.NoCallerWord
                 : VerifyCommand.Word(promise.Proved, promise.Counterexample, bound);
             Func<IReadOnlyList<string>> known = () => promise.Promise.Kind == CorePromiseKind.Ensures
-                ? EnsuresKnown(checkedFile, promise, report.Results)
-                : RequiresKnown(checkedFile, promise, report.Results);
+                ? EnsuresKnown(files, promise, report.Results)
+                : RequiresKnown(files, promise, report.Results);
             goals.Add(new ExplainGoal(
+                program.SourceAt(promise.Promise.Span),
                 program.ShownName(promise.Function),
                 VerifyCommand.StableId(program, promise.Function),
                 promise.Promise.Kind == CorePromiseKind.Requires ? "requires" : "ensures",
@@ -58,6 +61,7 @@ internal static class ExplainView
         {
             (int line, int column, int endLine) = Place(program, loop.Promise.Span);
             goals.Add(new ExplainGoal(
+                program.SourceAt(loop.Promise.Span),
                 program.ShownName(loop.Function),
                 VerifyCommand.StableId(program, loop.Function),
                 loop.Promise.IsInvariant ? "invariant" : "decreases",
@@ -65,7 +69,7 @@ internal static class ExplainView
                 column,
                 endLine,
                 loop.Promise.Text,
-                () => LoopKnown(checkedFile, loop, report.Results),
+                () => LoopKnown(files, loop, report.Results),
                 VerifyCommand.Word(loop.Proved, loop.Counterexample, null),
                 loop.Reason,
                 loop.Counterexample));
@@ -75,6 +79,7 @@ internal static class ExplainView
         {
             (int line, int column, int endLine) = Place(program, assert.Check.Span);
             goals.Add(new ExplainGoal(
+                program.SourceAt(assert.Check.Span),
                 program.ShownName(assert.Function),
                 VerifyCommand.StableId(program, assert.Function),
                 "assert",
@@ -82,7 +87,7 @@ internal static class ExplainView
                 column,
                 endLine,
                 "assert " + assert.Check.Description,
-                () => KnownBefore(checkedFile, assert.Check.Span),
+                () => files.KnownBefore(assert.Check.Span),
                 VerifyCommand.Word(assert.Proved, assert.Counterexample, assert.IsBounded ? assert.Bound : null),
                 assert.Reason,
                 assert.Counterexample));
@@ -93,14 +98,15 @@ internal static class ExplainView
             (int line, int column, int endLine) = Place(program, overflow.Operation.Span);
             int? bound = overflow.IsBounded ? overflow.Bound : null;
             goals.Add(new ExplainGoal(
+                program.SourceAt(overflow.Operation.Span),
                 program.ShownName(overflow.Function),
                 VerifyCommand.StableId(program, overflow.Function),
                 "arithmetic",
                 line,
                 column,
                 endLine,
-                ArithmeticGoal(checkedFile.Tree, program, overflow),
-                () => KnownBefore(checkedFile, overflow.Operation.Span),
+                ArithmeticGoal(files, program, overflow),
+                () => files.KnownBefore(overflow.Operation.Span),
                 VerifyCommand.Word(overflow.Proved, overflow.Counterexample, bound),
                 overflow.Reason,
                 overflow.Counterexample));
@@ -124,8 +130,9 @@ internal static class ExplainView
                 : step.Text;
             Func<IReadOnlyList<string>> known = () => realHole is not null
                 ? realHole.Known
-                : KnownBefore(checkedFile, step.Span);
+                : files.KnownBefore(step.Span);
             goals.Add(new ExplainGoal(
+                program.SourceAt(step.Span),
                 program.ShownName(step.Function),
                 VerifyCommand.StableId(program, step.Function),
                 kind,
@@ -139,19 +146,18 @@ internal static class ExplainView
                 null));
         }
 
-        return [.. goals.OrderBy(static g => g.Line).ThenBy(static g => g.Column)];
+        return [.. goals.OrderBy(static g => Path.GetFileName(g.File.Path), StringComparer.Ordinal).ThenBy(static g => g.Line).ThenBy(static g => g.Column)];
     }
 
     private static (int Line, int Column, int EndLine) Place(CoreProgram program, TextSpan span)
     {
-        int length = program.Source.Text.Length;
-        LinePosition start = program.Source.GetPosition(Math.Min(span.Start, length));
+        LinePosition start = program.PositionAt(span.Start, span);
         int endOffset = span.Length > 0 ? Math.Max(span.Start, span.End - 1) : span.Start;
-        LinePosition end = program.Source.GetPosition(Math.Min(endOffset, length));
+        LinePosition end = program.PositionAt(endOffset, span);
         return (start.Line, start.Column, end.Line);
     }
 
-    private static string ArithmeticGoal(SyntaxTree tree, CoreProgram program, OverflowVerdict overflow)
+    private static string ArithmeticGoal(ExplainFiles files, CoreProgram program, OverflowVerdict overflow)
     {
         string symbol = overflow.Operation.Operation switch
         {
@@ -169,7 +175,9 @@ internal static class ExplainView
             CoreOperation.TextPart or CoreOperation.TextAt => " stays inside the text",
             _ => " cannot overflow",
         };
-        SyntaxNode? owner = FindOperatorOwner(tree.Root, overflow.Operation.Span);
+        (CheckedFile file, TextSpan local) = files.Locate(overflow.Operation.Span);
+        SyntaxTree tree = file.Tree;
+        SyntaxNode? owner = FindOperatorOwner(tree.Root, local);
         if (owner is null)
         {
             return "'" + symbol + "' at " + Verifier.Where(program, overflow.Operation.Span) + rule;
@@ -198,27 +206,27 @@ internal static class ExplainView
     }
 
     private static IReadOnlyList<string> EnsuresKnown(
-        CheckedFile checkedFile,
+        ExplainFiles files,
         PromiseVerdict promise,
         IReadOnlyList<ObligationResult> results)
     {
         List<ObligationResult> mine = [.. results.Where(r => r.Obligation.Kind == ObligationKind.Ensures
             && string.Equals(r.Obligation.Function, promise.Function, StringComparison.Ordinal)
             && string.Equals(r.Obligation.Helper, promise.Promise.Helper, StringComparison.Ordinal))];
-        return KnownAtSites(checkedFile, mine);
+        return KnownAtSites(files, mine);
     }
 
     private static IReadOnlyList<string> RequiresKnown(
-        CheckedFile checkedFile,
+        ExplainFiles files,
         PromiseVerdict promise,
         IReadOnlyList<ObligationResult> results)
     {
         List<ObligationResult> calls = [.. results.Where(r => r.Obligation.Kind == ObligationKind.Requires
             && string.Equals(r.Obligation.Helper, promise.Promise.Helper, StringComparison.Ordinal))];
-        return KnownAtSites(checkedFile, calls);
+        return KnownAtSites(files, calls);
     }
 
-    private static IReadOnlyList<string> KnownAtSites(CheckedFile checkedFile, List<ObligationResult> sites)
+    private static IReadOnlyList<string> KnownAtSites(ExplainFiles files, List<ObligationResult> sites)
     {
         if (sites.Count == 0)
         {
@@ -230,14 +238,14 @@ internal static class ExplainView
             ?? sites.FirstOrDefault(static r => !r.Proved);
         if (failed is not null)
         {
-            return KnownBefore(checkedFile, failed.Obligation.Span);
+            return files.KnownBefore(failed.Obligation.Span);
         }
 
         TextSpan[] spans = [.. sites.Select(static c => c.Obligation.Span).Distinct()];
-        IReadOnlyList<string> shared = KnownBefore(checkedFile, spans[0]);
+        IReadOnlyList<string> shared = files.KnownBefore(spans[0]);
         for (int i = 1; i < spans.Length && shared.Count > 0; i++)
         {
-            var next = new HashSet<string>(KnownBefore(checkedFile, spans[i]), StringComparer.Ordinal);
+            var next = new HashSet<string>(files.KnownBefore(spans[i]), StringComparer.Ordinal);
             shared = [.. shared.Where(next.Contains)];
         }
 
@@ -245,18 +253,19 @@ internal static class ExplainView
     }
 
     private static IReadOnlyList<string> LoopKnown(
-        CheckedFile checkedFile,
+        ExplainFiles files,
         LoopVerdict loop,
         IReadOnlyList<ObligationResult> results)
     {
-        SyntaxNode? declaration = FindDeclaration(checkedFile.Tree.Root, loop.Promise.Span);
+        (CheckedFile checkedFile, TextSpan promiseSpan) = files.Locate(loop.Promise.Span);
+        SyntaxNode? declaration = FindDeclaration(checkedFile.Tree.Root, promiseSpan);
         if (declaration is null)
         {
             return [];
         }
 
         SyntaxNode? loopNode = declaration.DescendantNodesAndSelf()
-            .LastOrDefault(n => n.Kind is SyntaxKind.WhileStatement or SyntaxKind.ForStatement && Contains(n.Span, loop.Promise.Span));
+            .LastOrDefault(n => n.Kind is SyntaxKind.WhileStatement or SyntaxKind.ForStatement && Contains(n.Span, promiseSpan));
         if (loopNode is not null)
         {
             if ((!loop.Promise.IsInvariant || loop.Failure == LoopFailure.Kept)
@@ -265,20 +274,20 @@ internal static class ExplainView
                 return KnownAtEndOfBlock(checkedFile, declaration, loopBody);
             }
 
-            return KnownBefore(checkedFile, loop.Promise.Span);
+            return KnownBefore(checkedFile, promiseSpan);
         }
 
         List<ObligationResult> mine = [.. results.Where(r => string.Equals(r.Obligation.Helper, loop.Promise.Helper, StringComparison.Ordinal))];
         ObligationResult? failedCall = mine.FirstOrDefault(r => !r.Proved && r.Obligation.Span != loop.Promise.Span);
         if (failedCall is not null)
         {
-            return KnownBefore(checkedFile, failedCall.Obligation.Span);
+            return files.KnownBefore(failedCall.Obligation.Span);
         }
 
         List<TextSpan> callSpans = [.. mine.Select(static r => r.Obligation.Span).Where(s => s != loop.Promise.Span).Distinct()];
         if (callSpans.Count == 1)
         {
-            return KnownBefore(checkedFile, callSpans[0]);
+            return files.KnownBefore(callSpans[0]);
         }
 
         if (declaration.Kind == SyntaxKind.FunctionDeclaration)
@@ -549,4 +558,18 @@ internal static class ExplainView
 
     private static bool Contains(TextSpan outer, TextSpan inner) =>
         outer.Start <= inner.Start && inner.End <= outer.End;
+}
+
+internal sealed class ExplainFiles(CheckedProgram checkedProgram, CoreProgram program)
+{
+    public (CheckedFile File, TextSpan Span) Locate(TextSpan span) =>
+        program.ModuleAt(span) is { } module && checkedProgram.Files.GetValueOrDefault(module.Name) is { } file
+            ? (file, new TextSpan(span.Start - module.Offset, span.Length))
+            : (checkedProgram.EntryFile, span);
+
+    public IReadOnlyList<string> KnownBefore(TextSpan span)
+    {
+        (CheckedFile file, TextSpan local) = Locate(span);
+        return ExplainView.KnownBefore(file, local);
+    }
 }

@@ -79,7 +79,7 @@ internal static class SpecCommand
         }
 
         CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
-        Dictionary<string, ExampleFunction> examples = (await ExampleCases.MakeAsync(program, cancellationToken).ConfigureAwait(false))
+        Dictionary<string, ExampleFunction> examples = (await ExampleCases.MakeAsync(program, entryFileOnly: true, cancellationToken).ConfigureAwait(false))
             .GroupBy(static e => e.Name, StringComparer.Ordinal)
             .ToDictionary(static g => g.Key, static g => g.First(), StringComparer.Ordinal);
 

@@ -304,7 +304,7 @@ public static class Gaps
     }
 
     private static SpecSource WithFunction(SpecSource source, ProbeSubject subject, string function) =>
-        new(source.Path, subject.Text.TrimEnd('\n') + "\n\n" + function) { Check = source.Check };
+        source with { Text = subject.Text.TrimEnd('\n') + "\n\n" + function };
 
     private static string Function(
         string name,

@@ -736,7 +736,7 @@ This holds for every declared type rule, even one no function uses: adding one i
 ## Promise quality
 
 Run `agni spec file.agni` to find conflicting requirements, promises that admit any result,
-and gaps in input cases or result parts. Each wrong version shown differs from the real body
+and gaps in input cases or result parts, for that file's functions; calls into other files of the program use their promises. Each wrong version shown differs from the real body
 on a tried input yet meets the promise in proof or generated tests; a Tested-only version is
 labelled “not proved”. The score counts the wrong versions caught: all is strong, at least
 half fair, fewer weak, none tried no rating. Suggestions give a checked stronger promise or

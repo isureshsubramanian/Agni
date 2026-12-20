@@ -87,7 +87,7 @@ internal static class SingleFileCommands
         IReadOnlyList<string> fileOperands = input.Operands;
         if (command.Name == "explain")
         {
-            (subject, string? problem) = ExplainCommand.ParseSubject(input.Operands);
+            (subject, string? problem) = await ExplainCommand.ParseSubjectAsync(input.Operands, cancellationToken).ConfigureAwait(false);
             if (problem is not null)
             {
                 return await AgniCommandLine.ReportUsageAsync([problem], input.Json, output, error, cancellationToken).ConfigureAwait(false);
