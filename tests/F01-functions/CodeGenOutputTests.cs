@@ -1,6 +1,9 @@
+using System.IO.Compression;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
+using System.Security.Cryptography;
+using System.Text;
 using Agni.Diagnostics;
 using Agni.Emit;
 using Agni.TestRunner;
@@ -101,10 +104,36 @@ internal static class CodeGenOutputTests
                     using CodeGenKit kit = CodeGenKit.Open(input);
                     ProgramFiles files = await kit.CompileOrFailAsync(MappedSource, "pdbmap.agni", cancellationToken).ConfigureAwait(false);
                     (string document, int[] lines, string[] locals) = ReadDebugInfo(files, "main");
-                    Check.True(Path.IsPathFullyQualified(document), "the debug file records the full path (D-171); got " + document);
-                    Check.Equal(Path.GetFullPath("pdbmap.agni"), document, "the source document named in the debug file");
+                    Check.Equal(DocumentPaths.Root + "pdbmap.agni", document, "the source document is named under the fixed root in the debug file");
                     Check.SameItems([2, 3, 4, 5, 7, 8], lines, "lines with a sequence point in main");
                     Check.SameItems(["a", "b"], locals, "local names in the debug file");
+                    string larger = MappedSource + string.Concat(Enumerable.Range(1, 20).Select(static i => "\nfn spare" + i + "() -> Int {\n    return " + i + "\n}\n"));
+                    ProgramFiles big = await kit.CompileOrFailAsync(larger, "pdbbig.agni", cancellationToken).ConfigureAwait(false);
+                    foreach ((ProgramFiles built, string text, int format) in new[] { (files, MappedSource, 0), (big, larger, Encoding.UTF8.GetByteCount(larger)) })
+                    {
+                        using MetadataReaderProvider provider = MetadataReaderProvider.FromPortablePdbImage([.. await File.ReadAllBytesAsync(built.PdbPath, cancellationToken).ConfigureAwait(false)]);
+                        MetadataReader pdb = provider.GetMetadataReader();
+                        DocumentHandle handle = pdb.Documents.Single();
+                        CustomDebugInformation[] embedded = [.. pdb.GetCustomDebugInformation(handle).Select(pdb.GetCustomDebugInformation)
+                            .Where(info => pdb.GetGuid(info.Kind) == AgniLanguage.EmbeddedSource)];
+                        Check.Equal(1, embedded.Length, "the debug file carries the source once");
+                        byte[] blob = pdb.GetBlobBytes(embedded[0].Value);
+                        Check.Equal(format, BitConverter.ToInt32(blob, 0), "0 for a small source, else the uncompressed length");
+                        byte[] content = blob[4..];
+                        if (format != 0)
+                        {
+                            using var inflated = new MemoryStream();
+                            using (var deflate = new DeflateStream(new MemoryStream(content), CompressionMode.Decompress))
+                            {
+                                await deflate.CopyToAsync(inflated, cancellationToken).ConfigureAwait(false);
+                            }
+
+                            content = inflated.ToArray();
+                        }
+
+                        Check.Equal(text, Encoding.UTF8.GetString(content), "the embedded source equals the file text");
+                        Check.Equal(Convert.ToHexString(SHA256.HashData(content)), Convert.ToHexString(pdb.GetBlobBytes(pdb.GetDocument(handle).Hash)), "the embedded source matches the checksum");
+                    }
                 }),
             (
                 "Type error is returned and nothing is written",

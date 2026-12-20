@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.IO.Compression;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
@@ -39,11 +40,15 @@ internal sealed partial class MetadataEmitter
 
         foreach (SourceDocument document in _program.Documents)
         {
-            _pdb.AddDocument(
+            DocumentHandle handle = _pdb.AddDocument(
                 _pdb.GetOrAddDocumentName(document.Name),
                 document.ContentHash.IsEmpty ? default : _pdb.GetOrAddGuid(AgniLanguage.Sha256HashAlgorithm),
                 document.ContentHash.IsEmpty ? default : _pdb.GetOrAddBlob(document.ContentHash),
                 _pdb.GetOrAddGuid(AgniLanguage.Id));
+            if (!document.ContentHash.IsEmpty)
+            {
+                _pdb.AddCustomDebugInformation(handle, _pdb.GetOrAddGuid(AgniLanguage.EmbeddedSource), _pdb.GetOrAddBlob(EmbeddedSourceBlob(document.Content)));
+            }
         }
 
         ImportScopeHandle rootScope = _pdb.AddImportScope(default, _pdb.GetOrAddBlob(ImmutableArray<byte>.Empty));
@@ -141,6 +146,29 @@ internal sealed partial class MetadataEmitter
         new BlobWriter(mvid.Content).WriteGuid(peId.Guid);
 
         return new ProgramImage(name, [.. peBlob.ToArray()], [.. pdbBlob.ToArray()], RuntimeConfigWriter.Write(_program.Profile));
+    }
+
+    private const int SmallSource = 200;
+
+    private static byte[] EmbeddedSourceBlob(ImmutableArray<byte> content)
+    {
+        using var blob = new MemoryStream();
+        Span<byte> length = stackalloc byte[4];
+        if (content.Length <= SmallSource)
+        {
+            blob.Write(length);
+            blob.Write(content.AsSpan());
+            return blob.ToArray();
+        }
+
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(length, content.Length);
+        blob.Write(length);
+        using (var deflate = new DeflateStream(blob, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            deflate.Write(content.AsSpan());
+        }
+
+        return blob.ToArray();
     }
 
     private static byte[] HashOf(IEnumerable<Blob> blobs)

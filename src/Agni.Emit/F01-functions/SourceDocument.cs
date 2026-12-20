@@ -9,6 +9,8 @@ public static class AgniLanguage
     public static readonly Guid Id = new("47eafd58-e931-4471-939b-e1680efdd133");
 
     public static readonly Guid Sha256HashAlgorithm = new("8829d00f-11b8-4213-878b-770e8597ac16");
+
+    public static readonly Guid EmbeddedSource = new("0e8a571b-6926-466e-b4ad-8ab04611f5fe");
 }
 
 public sealed class SourceDocument
@@ -18,8 +20,11 @@ public sealed class SourceDocument
         Program = program;
         Row = row;
         Name = name;
-        ContentHash = sourceText is null ? [] : [.. SHA256.HashData(Encoding.UTF8.GetBytes(sourceText))];
+        Content = sourceText is null ? [] : [.. Encoding.UTF8.GetBytes(sourceText)];
+        ContentHash = sourceText is null ? [] : [.. SHA256.HashData(Content.AsSpan())];
     }
+
+    public ImmutableArray<byte> Content { get; }
 
     public string Name { get; }
 

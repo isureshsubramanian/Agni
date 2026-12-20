@@ -33,6 +33,7 @@ internal static class LibraryPackTests
             ("what the package holds", Package_holds_the_library_sources_and_certificates),
             ("the contract read back from the built library", Contract_reads_back_from_the_built_library),
             ("a library without main builds", Library_without_main_builds),
+            ("same sources in two folders give identical packages", Same_sources_in_two_folders_give_identical_packages),
         ];
         foreach ((string label, Func<CancellationToken, Task> checkCase) in rows)
         {
@@ -165,5 +166,22 @@ internal static class LibraryPackTests
         ProcessResult program = await kit.AgniAsync(cancellationToken, "build", "shop.agni").ConfigureAwait(false);
         Check.Equal(1, program.ExitCode, "a program project still needs main");
         Check.Contains("has no main, so there is no program to build", program.Error);
+    }
+
+    private static async Task Same_sources_in_two_folders_give_identical_packages(CancellationToken cancellationToken)
+    {
+        using CliKit first = await LibraryAsync("l8-here", cancellationToken).ConfigureAwait(false);
+        using CliKit second = await LibraryAsync("l8-somewhere-else-deeper", cancellationToken).ConfigureAwait(false);
+
+        ProcessResult one = await first.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
+        Check.Equal(0, one.ExitCode, "first exit code: " + one.Error);
+        ProcessResult two = await second.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
+        Check.Equal(0, two.ExitCode, "second exit code: " + two.Error);
+        foreach (string file in new[] { "shop.dll", "shop.pdb", "shop.1.2.0.nupkg" })
+        {
+            byte[] here = await File.ReadAllBytesAsync(Path.Combine(first.Folder, "bin", file), cancellationToken).ConfigureAwait(false);
+            byte[] there = await File.ReadAllBytesAsync(Path.Combine(second.Folder, "bin", file), cancellationToken).ConfigureAwait(false);
+            Check.True(here.AsSpan().SequenceEqual(there), file + " is byte-identical in both folders");
+        }
     }
 }

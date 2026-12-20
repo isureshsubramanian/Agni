@@ -1,5 +1,7 @@
 using System.Reflection.Metadata;
+using System.Text;
 using System.Text.Json;
+using Agni.Emit;
 using Agni.TestRunner;
 
 namespace Agni.Tests.Tooling;
@@ -210,7 +212,7 @@ internal static class Owner171CliTests
         Check.True(!root.TryGetProperty("output", out _), "nothing ran, so there is no program output");
     }
 
-    internal static async Task D171_debug_file_records_the_full_path_and_stop_message_keeps_the_typed_path(CancellationToken cancellationToken)
+    internal static async Task D171_debug_file_maps_the_path_and_stop_message_keeps_the_typed_path(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("pdb-path");
         Directory.CreateDirectory(Path.Combine(kit.Folder, "shop"));
@@ -226,9 +228,9 @@ internal static class Owner171CliTests
         {
             MetadataReader pdb = provider.GetMetadataReader();
             string name = pdb.GetString(pdb.GetDocument(pdb.Documents.Single()).Name);
-            Check.True(Path.IsPathFullyQualified(name), "the debug file records a full path; got " + name);
-            Check.True(name.EndsWith(Path.Combine("shop", "cli-stop.agni"), StringComparison.Ordinal), "the full path ends with the file; got " + name);
-            Check.True(File.Exists(name), "a debugger finds the Agni file at the recorded path: " + name);
+            Check.Equal(DocumentPaths.Root + "cli-stop.agni", name, "the debug file names the file under the fixed root");
+            Check.Equal(-1, pdbBytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes(Path.GetFileName(kit.Folder))), "the build folder is not written into the debug file");
+            Check.True(File.Exists(Path.Combine(kit.Folder, "shop", name[DocumentPaths.Root.Length..])), "the mapped name leads back to the Agni file from the source folder: " + name);
         }
 
         ProcessResult run = await kit.AgniAsync(cancellationToken, "run", "shop/cli-stop.agni").ConfigureAwait(false);

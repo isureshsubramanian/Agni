@@ -15,7 +15,7 @@ internal static class CliRunTests
                 ("Output and exit code", Run_reports_program_results_and_leaves_no_files),
                 ("Diagnostics and stops", Run_reports_diagnostics_and_program_stops),
                 ("JSON build failure", Owner171CliTests.D169_run_in_json_of_a_file_with_errors_says_not_built),
-                ("Paths in debug files and stops", Owner171CliTests.D171_debug_file_records_the_full_path_and_stop_message_keeps_the_typed_path),
+                ("Paths in debug files and stops", Owner171CliTests.D171_debug_file_maps_the_path_and_stop_message_keeps_the_typed_path),
             ],
             static row => row.Label,
             static (row, token) => row.Verify(token),
