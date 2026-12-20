@@ -401,7 +401,7 @@ These notes go with the commands table in `SKILL.md`.
   On a long run `agni verify` shows a progress line on the terminal (`checked 40 of 120 checks...`),
   which it clears before the results; the answers never depend on time (the prover counts steps),
   and nothing extra is printed with `--json` or when the error output is not a terminal.
-  With `--all-proved`, verify exits 1 unless every promise, loop line and arithmetic check is
+  With `--all-proved`, verify exits 1 unless every promise, loop line, assert and arithmetic check is
   `Proved`, and prints `Not everything is Proved, so --all-proved fails.`; without it the exit codes
   are unchanged. Fix the code or
   tighten a `requires`; do not weaken the promise to make it pass. A `not sure` line may say that
@@ -430,6 +430,14 @@ These notes go with the commands table in `SKILL.md`.
   parameter or result, or a record field inside one) points at the checked method, so .NET calls
   through it are checked too. `agni check` counts promises on its
   `Promises:` line and the contract sheet shows the breaking inputs under the promise.
+- `agni verify` also lists each `assert` in a function (not in a `test` block or a lemma) after
+  the loop lines, as `Proved`, `Broken` or `not sure`, for example
+  `Broken    wrong  assert x != 42 at line 11, column 5`, then `it fails when run with x = 42` and
+  the stop. It is proved from what is known at that line (`requires`, earlier code and asserts,
+  loop invariants); `Broken` means Agni ran the function with those inputs and saw it stop at
+  that assert. Every assert is still checked each time the program runs, Proved or not. The
+  summary adds `N of M asserts proved` when the file has any, and `--json` lists them under
+  `"asserts"`.
 - When Agni code calls a function value that can come from C# (its type appears in a `pub`
   signature, at any depth), the value it gives back is checked against every range rule it holds
   before Agni uses it. A broken rule stops at the call: `a value does not fit Qty where value > 0`.

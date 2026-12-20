@@ -100,6 +100,11 @@ internal static class ProofTrustTests
             VerificationReport report = Verify(source, cancellationToken);
             PromiseVerdict verdict = Promise(report, lemma, ensures);
             Check.Equal(trusted, verdict.Proved, lemma + " '" + ensures + "': " + verdict.Reason);
+            if (report.Asserts.Count > 0)
+            {
+                Check.Equal(trusted, report.Asserts.All(static a => a.Proved), lemma + ": verify lists each assert, and the lemma trusts the function only when they are all Proved (D-358, D-426)");
+            }
+
             if (!trusted)
             {
                 Check.Contains("only made as the program runs", verdict.Reason);

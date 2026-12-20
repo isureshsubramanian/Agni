@@ -434,8 +434,9 @@ internal sealed partial class Walker
             return;
         }
 
-        if (check.Kind is CoreCheckKind.Assert or CoreCheckKind.Present or CoreCheckKind.RangeRule or CoreCheckKind.Failed
-            && ProofCalls.Of(program).Contains(function.Name))
+        if ((check.Kind is CoreCheckKind.Assert && function.Kind == CoreFunctionKind.Function && !function.IsLemma)
+            || (check.Kind is CoreCheckKind.Assert or CoreCheckKind.Present or CoreCheckKind.RangeRule or CoreCheckKind.Failed
+                && ProofCalls.Of(program).Contains(function.Name)))
         {
             Formula goal = check.Kind == CoreCheckKind.Failed ? Formula.False : condition;
             string? limit = Limits.Sharpen(path.Limits.Count > known ? path.Limits[known] : path.Limits.FirstOrDefault(), goal);

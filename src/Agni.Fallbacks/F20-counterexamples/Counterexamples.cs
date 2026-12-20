@@ -130,7 +130,7 @@ internal sealed partial class Replay
 
     public async Task<ObligationResult> JudgeAsync(ObligationResult result, int position, CancellationToken cancellationToken)
     {
-        if (result.Counterexample is not null || result.Obligation.Kind == ObligationKind.InnerCheck
+        if (result.Counterexample is not null || (result.Obligation.Kind == ObligationKind.InnerCheck && result.Obligation.Check?.Kind != CoreCheckKind.Assert)
             || result.Obligation.Limitation == Limits.FloatClassification)
         {
             return result;
@@ -155,7 +155,7 @@ internal sealed partial class Replay
         }
 
         if (runMain && !result.Proved
-            && result.Obligation is { Test: null, Kind: ObligationKind.Overflow or ObligationKind.DivisorNotZero or ObligationKind.ShiftCount }
+            && result.Obligation is { Test: null, Kind: ObligationKind.Overflow or ObligationKind.DivisorNotZero or ObligationKind.ShiftCount or ObligationKind.InnerCheck }
             && program.FindFunction(result.Obligation.Function) is { Parameters.Count: 0 } alone)
         {
             (Counterexample? stopped, string why) = await FixedAsync(result.Obligation, alone, cancellationToken).ConfigureAwait(false);
@@ -483,6 +483,12 @@ internal sealed partial class Replay
         if (obligation.Check is not { } check)
         {
             return false;
+        }
+
+        if (obligation.Kind == ObligationKind.InnerCheck)
+        {
+            return check.Kind == CoreCheckKind.Assert
+                && string.Equals(ProgramStop.Format(StopKind.AssertFailed, program.Locate(check.Span), check.Description).Trim(), stop, StringComparison.Ordinal);
         }
 
         if (obligation.Kind is ObligationKind.Requires or ObligationKind.Ensures && OwnShiftStop(obligation.Helper, stop))

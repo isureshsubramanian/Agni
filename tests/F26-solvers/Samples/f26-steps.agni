@@ -1,6 +1,6 @@
 // Asserts. S1 and S2 are proof steps inside lemmas. TWICE's assert is checked because the lemma S3 calls it (D-358).
-// F26_EXAMPLE and F26_EXAMPLE_WRONG hold F26's example as an assert in ordinary code: verify does not list it today;
-// D-426 makes verify report it (Proved, and Broken for the wrong one).
+// F26_EXAMPLE and F26_EXAMPLE_WRONG hold F26's example as an assert in ordinary code: verify reports it (D-426),
+// Proved, and Broken with failing inputs for the wrong one.
 
 lemma s1_assert_step(a: Int, b: Int)
     ensures true

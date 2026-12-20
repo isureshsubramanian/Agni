@@ -174,8 +174,16 @@ public static class BoundedVerifier
             }
         }
 
+        var asserts = new List<AssertVerdict>();
+        foreach (AssertVerdict before in plain.Asserts)
+        {
+            AssertVerdict? found = bounded.Report.Asserts.FirstOrDefault(a => ReferenceEquals(a.Check, before.Check)
+                && string.Equals(a.Function, before.Function, StringComparison.Ordinal));
+            asserts.Add(!before.Proved && !before.IsBroken && found is { IsBroken: true } ? found with { Reason = found.Reason + Within(bounded.Bound) } : before);
+        }
+
         List<ObligationResult> results = [.. plain.Results, .. bounded.Report.Results.Where(static r => r.Counterexample is not null)];
-        return new VerificationReport(promises, overflows, results) { Functions = plain.Functions, Loops = plain.Loops, ProofSteps = plain.ProofSteps };
+        return new VerificationReport(promises, overflows, results) { Functions = plain.Functions, Loops = plain.Loops, ProofSteps = plain.ProofSteps, Asserts = asserts };
     }
 
     private static bool Untried(string reason) =>

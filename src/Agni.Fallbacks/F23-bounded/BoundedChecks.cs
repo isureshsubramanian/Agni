@@ -22,7 +22,7 @@ public static class BoundedChecks
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(plain);
         ArgumentNullException.ThrowIfNull(runs);
-        if (plain.Promises.All(static p => p.Proved || p.IsBroken) && plain.Overflows.All(static o => o.Proved || o.IsBroken))
+        if (plain.Promises.All(static p => p.Proved || p.IsBroken) && plain.Overflows.All(static o => o.Proved || o.IsBroken) && plain.Asserts.All(static a => a.Proved || a.IsBroken))
         {
             return null;
         }

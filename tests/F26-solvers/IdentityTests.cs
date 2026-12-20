@@ -36,7 +36,7 @@ internal static class IdentityTests
     }
 
     [Test]
-    private static async Task Asserts_are_checked_as_proof_steps_and_asserts_in_ordinary_code_wait_for_D426(CancellationToken cancellationToken)
+    private static async Task Asserts_are_checked_as_proof_steps_and_asserts_in_ordinary_code_are_reported(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifySampleAsync("steps", cancellationToken).ConfigureAwait(false);
         Row[] rows =
@@ -61,11 +61,11 @@ internal static class IdentityTests
         Check.True(
             report.Results.Any(static r => r.Obligation.Function == "twice" && r.Obligation.Kind == ObligationKind.InnerCheck && r.Proved),
             "twice's assert is proved because the lemma s3_uses_twice calls it (D-358)");
-        foreach (string function in (string[])["f26_example", "f26_example_wrong"])
+        foreach ((string function, string verdict) in (ValueTuple<string, string>[])[("f26_example", "Proved"), ("f26_example_wrong", "Broken")])
         {
-            Check.True(
-                !report.ProofSteps.Any(s => s.Function == function) && !report.Results.Any(r => r.Obligation.Function == function && r.Obligation.Kind is ObligationKind.ProofStep or ObligationKind.InnerCheck),
-                function + ": verify does not list an assert in ordinary code today; D-426 makes it Proved (f26_example) or Broken (f26_example_wrong)");
+            AssertVerdict found = report.Asserts.Single(a => string.Equals(a.Function, function, StringComparison.Ordinal));
+            Check.Equal(verdict, found.IsBroken ? "Broken" : found.Proved ? "Proved" : "not sure", function + ": verify reports an assert in ordinary code (D-426); reason: " + found.Reason);
+            Check.True(!report.ProofSteps.Any(s => s.Function == function), function + ": an assert in ordinary code is not a proof step");
             Check.True(ProvedKit.Overflows(report, function).All(static o => o.Proved), function + ": every operation of the assert is proved to fit");
         }
     }

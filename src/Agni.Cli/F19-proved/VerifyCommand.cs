@@ -18,6 +18,7 @@ internal static class VerifyCommand
     public const string Detail =
         "Tries to prove every promise of one file, and that no whole-number arithmetic can overflow or divide by zero (the arithmetic checks), with no proof lines written. "
         + "Each promise is listed as Proved, Broken or not sure with the reason; a requires that nothing in the file calls, test blocks included, is listed as no caller yet. A proof counts only when the proof kernel accepted its certificate. "
+        + "Each 'assert' in a function (not in a test) is listed too, as Proved, Broken or not sure; it is still checked every time the program runs, Proved or not. "
         + "Broken means the prover's case was turned into concrete inputs and the function really failed when run with them on the reference interpreter; the inputs and the stop are shown. "
         + "A call in a test block that breaks a requires is Broken too, named by the test, once the test block was run and stopped there; --save adds nothing for it, as the test is already in the file. "
         + "An unproved promise is still checked every time the program runs (Guarded), so it never blocks a build. "
@@ -154,7 +155,8 @@ internal static class VerifyCommand
         ArgumentNullException.ThrowIfNull(report);
         return report.Promises.All(static p => p.Proved && !p.IsBroken && !p.IsBounded && !p.NoCaller)
             && report.Loops.All(static l => l.Proved)
-            && report.Overflows.All(static o => o.Proved && !o.IsBroken && !o.IsBounded);
+            && report.Overflows.All(static o => o.Proved && !o.IsBroken && !o.IsBounded)
+            && report.Asserts.All(static a => a.Proved);
     }
 
     public static string NotConfirmedNote(string shown) =>
@@ -342,13 +344,28 @@ internal static class VerifyCommand
         int loopBroken = report.Loops.Count(static l => l.IsBroken);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{proved} of {report.Promises.Count} {(report.Promises.Count == 1 ? "promise" : "promises")} proved{BoundedCount(bounded)}{BrokenCount(broken)}; {overflowProved} of {report.Overflows.Count} arithmetic {(report.Overflows.Count == 1 ? "check" : "checks")} proved{BoundedCount(overflowBounded)}{BrokenCount(overflowBroken)}{LoopBrokenCount(loopBroken)}{ProofOutput.Count(report)}.");
+            $"{proved} of {report.Promises.Count} {(report.Promises.Count == 1 ? "promise" : "promises")} proved{BoundedCount(bounded)}{BrokenCount(broken)}; {overflowProved} of {report.Overflows.Count} arithmetic {(report.Overflows.Count == 1 ? "check" : "checks")} proved{BoundedCount(overflowBounded)}{BrokenCount(overflowBroken)}{LoopBrokenCount(loopBroken)}{AssertCount(report)}{ProofOutput.Count(report)}.");
     }
 
     public static bool AnyBroken(VerificationReport report)
     {
         ArgumentNullException.ThrowIfNull(report);
-        return report.Promises.Any(static p => p.IsBroken) || report.Overflows.Any(static o => o.IsBroken) || report.Loops.Any(static l => l.IsBroken);
+        return report.Promises.Any(static p => p.IsBroken) || report.Overflows.Any(static o => o.IsBroken) || report.Loops.Any(static l => l.IsBroken)
+            || report.Asserts.Any(static a => a.IsBroken);
+    }
+
+    private static string AssertCount(VerificationReport report)
+    {
+        if (report.Asserts.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        int proved = report.Asserts.Count(static a => a.Proved);
+        int broken = report.Asserts.Count(static a => a.IsBroken);
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"; {proved} of {report.Asserts.Count} {(report.Asserts.Count == 1 ? "assert" : "asserts")} proved{BrokenCount(broken)}");
     }
 
     private static string LoopBrokenCount(int broken) =>
@@ -394,6 +411,11 @@ internal static class VerifyCommand
         foreach (LoopVerdict loop in report.Loops)
         {
             Line(text, loop.Proved, loop.Counterexample, program.ShownName(loop.Function) + "  " + loop.Promise.Text, loop.Reason, null);
+        }
+
+        foreach (AssertVerdict assert in report.Asserts)
+        {
+            Line(text, assert.Proved, assert.Counterexample, program.ShownName(assert.Function) + "  " + AssertText(program, assert), assert.Reason, null);
         }
 
         foreach (OverflowVerdict overflow in report.Overflows)
@@ -488,6 +510,9 @@ internal static class VerifyCommand
             + position.Line.ToString(CultureInfo.InvariantCulture) + ":" + position.Column.ToString(CultureInfo.InvariantCulture);
     }
 
+    private static string AssertText(CoreProgram program, AssertVerdict assert) =>
+        "assert " + assert.Check.Description + " at " + Verifier.Where(program, assert.Check.Span);
+
     private static string OverflowText(CoreProgram program, OverflowVerdict overflow) =>
         "'" + CoreOperations.Symbol(overflow.Operation.Operation) + "' at " + Verifier.Where(program, overflow.Operation.Span) + overflow.Operation.Operation switch
         {
@@ -563,6 +588,22 @@ internal static class VerifyCommand
             writer.WriteString("reason", overflow.Reason);
             WriteReasonCode(writer, overflow.Reason);
             WriteCounterexample(writer, program, overflow.Counterexample);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteStartArray("asserts");
+        foreach (AssertVerdict assert in report.Asserts)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("function", program.ShownName(assert.Function));
+            writer.WriteString("id", StableId(program, assert.Function));
+            writer.WriteString("text", assert.Check.Description);
+            WritePlace(writer, program, assert.Check.Span);
+            writer.WriteString("verdict", Word(assert.Proved, assert.Counterexample, null));
+            writer.WriteString("reason", assert.Reason);
+            WriteReasonCode(writer, assert.Reason);
+            WriteCounterexample(writer, program, assert.Counterexample);
             writer.WriteEndObject();
         }
 

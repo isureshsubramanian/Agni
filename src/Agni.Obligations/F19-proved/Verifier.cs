@@ -41,6 +41,13 @@ public sealed record OverflowVerdict(string Function, CorePrimitive Operation, b
     public bool IsBroken => Counterexample is not null;
 }
 
+public sealed record AssertVerdict(string Function, CoreCheck Check, bool Proved, string Reason)
+{
+    public Counterexample? Counterexample { get; init; }
+
+    public bool IsBroken => Counterexample is not null;
+}
+
 public sealed record VerificationReport(
     IReadOnlyList<PromiseVerdict> Promises,
     IReadOnlyList<OverflowVerdict> Overflows,
@@ -52,6 +59,8 @@ public sealed record VerificationReport(
     public IReadOnlyList<FunctionSummary> Tests { get; init; } = [];
 
     public IReadOnlyList<ProofStepVerdict> ProofSteps { get; init; } = [];
+
+    public IReadOnlyList<AssertVerdict> Asserts { get; init; } = [];
 
     public IReadOnlySet<CoreExpression> ProvedSafe
     {
@@ -177,7 +186,7 @@ public static class Verifier
 
         (results, List<ProofStepVerdict> steps) = Obligations.ProofSteps.Settle(program, set, results);
         List<LoopVerdict> loops = [.. LoopVerdicts.Judge(program, set, results).Select(l => retried.Contains(l.Function) ? l with { OthersRetried = true } : l)];
-        return new VerificationReport(Promises(program, set.Functions, set.Tests, results, loops), Overflows(results), results) { Functions = set.Functions, Loops = loops, Tests = set.Tests, ProofSteps = steps };
+        return new VerificationReport(Promises(program, set.Functions, set.Tests, results, loops), Overflows(results), results) { Functions = set.Functions, Loops = loops, Tests = set.Tests, ProofSteps = steps, Asserts = Asserts(program, set.Functions, results, loops) };
 
         List<ObligationResult> Run(IReadOnlyList<Obligation> obligations, Action<ProofProgress>? report)
         {
@@ -239,7 +248,7 @@ public static class Verifier
         ArgumentNullException.ThrowIfNull(results);
         program = Obligations.ProofSteps.View(program);
         List<ObligationResult> all = [.. results];
-        return new VerificationReport(Promises(program, report.Functions, report.Tests, all, [.. report.Loops]), Overflows(all), all) { Functions = report.Functions, Loops = report.Loops, Tests = report.Tests, ProofSteps = report.ProofSteps };
+        return new VerificationReport(Promises(program, report.Functions, report.Tests, all, [.. report.Loops]), Overflows(all), all) { Functions = report.Functions, Loops = report.Loops, Tests = report.Tests, ProofSteps = report.ProofSteps, Asserts = Asserts(program, report.Functions, all, report.Loops) };
     }
 
     public static ObligationResult Prove(Obligation obligation, int stepBudget) =>
@@ -481,6 +490,86 @@ public static class Verifier
         return (calls.FirstOrDefault(static r => !r.Proved && !r.ReliesOnUnproved) ?? calls.FirstOrDefault(static r => !r.Proved)) is { } failed
             ? new PromiseVerdict(function.Name, promise, false, failed.ReliesOnUnproved ? failed.Reason : "the call on " + Where(program, failed.Obligation.Span) + " in " + program.ShownName(failed.Obligation.Function) + ": " + failed.Reason)
             : new PromiseVerdict(function.Name, promise, true, ProvedReason);
+    }
+
+    public static IEnumerable<CoreCheck> AssertsOf(CoreFunction function)
+    {
+        ArgumentNullException.ThrowIfNull(function);
+        return function.Kind != CoreFunctionKind.Function || function.IsLemma ? [] : Outside(function.Body);
+
+        static IEnumerable<CoreCheck> Outside(IEnumerable<CoreStatement> statements)
+        {
+            foreach (CoreStatement statement in statements)
+            {
+                IEnumerable<CoreCheck> inner = statement switch
+                {
+                    CoreCheck { Kind: CoreCheckKind.Assert } check => [check],
+                    CoreIf choice => Outside(choice.Then.Concat(choice.Else)),
+                    CoreLoop loop => Outside(loop.Before.Concat(loop.Body).Concat(loop.Next)),
+                    _ => [],
+                };
+                foreach (CoreCheck check in inner)
+                {
+                    yield return check;
+                }
+            }
+        }
+    }
+
+    private static List<AssertVerdict> Asserts(CoreProgram program, IReadOnlyList<FunctionSummary> functions, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops)
+    {
+        var verdicts = new List<AssertVerdict>();
+        var summaries = functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
+        foreach (CoreFunction function in program.Functions)
+        {
+            if (!summaries.TryGetValue(function.Name, out FunctionSummary? summary))
+            {
+                continue;
+            }
+
+            foreach (CoreCheck check in AssertsOf(function))
+            {
+                verdicts.Add(Assert(program, function, check, summary, results, loops));
+            }
+        }
+
+        return verdicts;
+    }
+
+    private static AssertVerdict Assert(CoreProgram program, CoreFunction function, CoreCheck check, FunctionSummary summary, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops)
+    {
+        if (summary.TooComplex is { } crowded)
+        {
+            return new AssertVerdict(function.Name, check, false, crowded);
+        }
+
+        var mine = results.Where(r => r.Obligation.Kind == ObligationKind.InnerCheck && r.Obligation.Test is null
+            && ReferenceEquals(r.Obligation.Check, check)
+            && string.Equals(r.Obligation.Function, function.Name, StringComparison.Ordinal)).ToList();
+        if (mine.Count == 0)
+        {
+            return new AssertVerdict(function.Name, check, false, Limits.NoPathToAssert);
+        }
+
+        if (mine.FirstOrDefault(static r => r.Counterexample is not null) is { } broken)
+        {
+            Counterexample found = broken.Counterexample!;
+            return new AssertVerdict(function.Name, check, false, "it fails " + (found.FixedCall ? "when " + found.CalledText + " is run" : "when run with " + found.Shown))
+            {
+                Counterexample = found,
+            };
+        }
+
+        if ((mine.FirstOrDefault(static r => !r.Proved && !r.ReliesOnUnproved) ?? mine.FirstOrDefault(static r => !r.Proved)) is { } failed)
+        {
+            return new AssertVerdict(function.Name, check, false, failed.Reason);
+        }
+
+        LoopVerdict? weak = loops.FirstOrDefault(l => l.Promise.IsInvariant && !l.Proved && !l.OthersRetried
+            && string.Equals(l.Function, function.Name, StringComparison.Ordinal));
+        return weak is null
+            ? new AssertVerdict(function.Name, check, true, ProvedReason)
+            : new AssertVerdict(function.Name, check, false, "it relies on '" + weak.Promise.Text + "' in " + program.ShownName(weak.Function) + ", which is not proved");
     }
 
     private static List<OverflowVerdict> Overflows(List<ObligationResult> results)
