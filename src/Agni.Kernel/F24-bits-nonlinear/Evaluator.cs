@@ -24,6 +24,8 @@ internal static class Evaluator
             Kind.Bor => Value(term.A, values) | Value(term.B, values),
             Kind.Bxor => Value(term.A, values) ^ Value(term.B, values),
             Kind.Shl or Kind.Shr => Shift(term.Kind, Value(term.A, values), Value(term.B, values)),
+            Kind.Primitive when TextCoding.Handles(term.Head) => TextCoding.Value(term.Head, [.. term.Args.Select(arg => Value(arg, values))]),
+            Kind.Primitive => throw new Refusal($"the kernel cannot yet work out '({term.Head} ...)'"),
             _ => throw new Refusal($"a function application such as '({term.Head} ...)' cannot be worked out"),
         };
         Refusal.Unless(BigInteger.Abs(v) < Limit, $"a value worked out is 2^{ProofKernel.MaxBits} or more in size");

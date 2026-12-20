@@ -421,6 +421,8 @@ internal sealed class Checker
                 return BitRules.Apply(rule, reader, Fact, ref polyWork);
             case "plin" or "mul" or "sq" or "divt":
                 return NonLinearRules.Apply(rule, reader, Fact, polyForms, ref polyWork);
+            case "tbasic" or "tjoin" or "tpart" or "tchar" or "text" or "tord" or "ttrans":
+                return TextRules.Apply(rule, reader);
 
             default:
                 throw new Refusal($"'{rule}' is not a rule of the kernel");
