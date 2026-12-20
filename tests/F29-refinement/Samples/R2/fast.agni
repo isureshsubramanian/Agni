@@ -1,0 +1,19 @@
+refines simple
+
+// Implements the operation for this module.
+pub fn contains(xs: List<Int>, target: Int) -> Bool {
+    var lo = 0
+    var hi = xs.length
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if xs[mid] == target {
+            return true
+        }
+        if xs[mid] < target {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return false
+}

@@ -101,7 +101,18 @@ public static class ApprovalLock
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(file);
         var diagnostics = new List<Diagnostic>();
-        CompareEntries(sheet.Functions, baseline.Functions, file, diagnostics, interfaceMembers: false);
+        if (CompareRefinement(sheet.Refinement, baseline.Refines, file) is { } refinement)
+        {
+            diagnostics.Add(refinement);
+            CompareEntries(
+                sheet.Functions.Select(f => f with { Promises = [.. f.Promises.Where(p => p.InheritedFrom is null)] }),
+                [.. baseline.Functions.Select(f => f with { Promises = [.. f.Promises.Where(p => p.InheritedFrom is null)] })],
+                file, diagnostics, interfaceMembers: false);
+        }
+        else
+        {
+            CompareEntries(sheet.Functions, baseline.Functions, file, diagnostics, interfaceMembers: false);
+        }
         CompareEntries(sheet.Interfaces.SelectMany(iface => iface.Members), baseline.InterfaceMembers, file, diagnostics, interfaceMembers: true);
 
         CompareTypeFacts(sheet, baseline, file, diagnostics);
@@ -158,6 +169,38 @@ public static class ApprovalLock
 
         diagnostics.AddRange(Importance.Check(sheet, baseline, file));
         return [.. diagnostics.OrderBy(d => d.Location.Span.Start)];
+    }
+
+    private static Diagnostic? CompareRefinement(SheetRefinement? current, string? approved, SourceFile file)
+    {
+        if (current?.Target == approved)
+        {
+            return null;
+        }
+
+        const string approval = " A person must approve it with 'agni contracts <file> --approve'.";
+        if (current is null)
+        {
+            SourceLocation start = Start(file);
+            return new Diagnostic(DiagnosticCodes.PromiseRemovedSinceApproval.Code, Severity.Error,
+                $"The approved refinement 'refines {approved}' was removed." + approval, start,
+                fixes: [new SuggestedFix("Restore the approved refinement", [new TextEdit(start, $"refines {approved}\n")], isMachineSafe: false)]);
+        }
+
+        var location = new SourceLocation(file, current.Span);
+        if (approved is not null)
+        {
+            return new Diagnostic(DiagnosticCodes.PromiseChangedSinceApproval.Code, Severity.Error,
+                $"The approved refinement changed from 'refines {approved}' to 'refines {current.Target}'." + approval, location,
+                fixes: [new SuggestedFix("Restore the approved refinement target", [new TextEdit(location, approved)], isMachineSafe: false)]);
+        }
+
+        int first = file.GetLineSpan(location.Start.Line).Start;
+        int end = location.Start.Line < file.LineCount ? file.GetLineSpan(location.Start.Line + 1).Start : file.Text.Length;
+        var line = new SourceLocation(file, new TextSpan(first, end - first));
+        return new Diagnostic(DiagnosticCodes.PromiseNotApproved.Code, Severity.Error,
+            $"The refinement 'refines {current.Target}' is new." + approval, location,
+            fixes: [new SuggestedFix("Remove the new refinement line", [new TextEdit(line, string.Empty)], isMachineSafe: false)]);
     }
 
     private static void CompareEntries(
@@ -359,9 +402,9 @@ public static class ApprovalLock
     {
         ArgumentNullException.ThrowIfNull(approved);
         ArgumentNullException.ThrowIfNull(now);
-        return approved.Key is not null && now.Key is not null
+        return approved.InheritedFrom == now.InheritedFrom && (approved.Key is not null && now.Key is not null
             ? string.Equals(approved.Key, now.Key, StringComparison.Ordinal)
-            : string.Equals(approved.Text, now.Text, StringComparison.Ordinal);
+            : string.Equals(approved.Text, now.Text, StringComparison.Ordinal));
     }
 
     public static bool SameFact(BaselineTypeFact approved, SheetTypeFact now)

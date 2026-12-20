@@ -41,6 +41,8 @@ public static class Verdicts
 
 public sealed record SheetPromise(string Kind, string Text, Verdict Verdict, string Reading, TextSpan Span)
 {
+    public string? InheritedFrom { get; init; }
+
     public bool AcceptedLower { get; init; }
 
     public string? Broken { get; init; }
@@ -62,8 +64,25 @@ public sealed record SheetFunction(
     string Reading,
     TextSpan NameSpan)
 {
+    public SheetTwin? Twin { get; init; }
+
     public IReadOnlyList<string> KeepsPromisesOf { get; init; } = [];
 }
+
+public sealed record SheetTwin(string Target, string Verdict)
+{
+    public int? Bound { get; init; }
+
+    public string? Reason { get; init; }
+
+    public string? Broken { get; init; }
+
+    public string Reading => "gives the same answers as " + Target;
+
+    public string? RuntimeNote => Verdict is "Proved" or "Bounded" ? null : "not checked while the program runs";
+}
+
+public sealed record SheetRefinement(string Target, TextSpan Span);
 
 public sealed record SheetInterface(string Name, string Header, IReadOnlyList<SheetFunction> Members);
 
@@ -86,6 +105,8 @@ public sealed record ContractSheet(
     public const int SheetVersion = 1;
 
     public IReadOnlyList<SheetInterface> Interfaces { get; init; } = [];
+
+    public SheetRefinement? Refinement { get; init; }
 
     public int ProofHoles { get; init; }
 

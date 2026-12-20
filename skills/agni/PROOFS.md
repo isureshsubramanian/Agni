@@ -432,8 +432,6 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
 
 ## Checking promises: `agni verify` and `agni test --generated`
 
-These notes go with the commands table in `SKILL.md`.
-
 - `agni test file.agni --generated` runs no written tests. For each function with an `ensures`
   line it makes up to 100 inputs that meet its `requires` lines (the same inputs every run: the seed
   is 1 and shown in the result; `--seed <n>` changes it) and calls it. `TESTED` means no input broke a promise (the verdict Tested, not a
@@ -454,15 +452,11 @@ These notes go with the commands table in `SKILL.md`.
   another) is confirmed the same way, by running that function once: `Broken`
   (`it overflows when main() is run`) only when the run stops at that very check. Only
   `agni verify` runs these functions for this; `agni check` and `agni contracts` never do.
-  On a long run `agni verify` shows a progress line on the terminal (`checked 40 of 120 checks...`),
-  which it clears before the results; the answers never depend on time (the prover counts steps),
-  and nothing extra is printed with `--json` or when the error output is not a terminal.
+  Long runs show terminal progress (`checked 40 of 120 checks...`) and clear it before printing results.
+  The prover counts steps, so answers never depend on time. Progress is hidden with `--json` or when stderr is not a terminal.
   With `--all-proved`, verify exits 1 unless every promise, loop line, assert and arithmetic check is
-  `Proved`, and prints `Not everything is Proved, so --all-proved fails.`; without it the exit codes
-  are unchanged. Fix the code or
-  tighten a `requires`; do not weaken the promise to make it pass. A `not sure` line may say that
-  candidate inputs were run and did not fail. Unproved and broken promises are still checked every
-  time the program runs. `agni verify` exits with 1 if anything is Broken, otherwise 0, so a
+  `Proved` and prints `Not everything is Proved, so --all-proved fails.`. Fix the code or tighten a `requires` without weakening the promise.
+  A `not sure` line may say candidate inputs ran without failing. Unproved or broken ordinary promises retain their run-time checks. `agni verify` exits with 1 if anything is Broken, otherwise 0, so a
   file that is mostly `not sure` still exits 0: read the summary line, or pass `--all-proved` to
   make anything that is not Proved fail the command.
   Agents may use Broken inputs to fix code. Use `--save` only when asked; it confirms inputs
@@ -498,8 +492,7 @@ These notes go with the commands table in `SKILL.md`.
   signature, at any depth), the value it gives back is checked against every range rule it holds
   before Agni uses it. A broken rule stops at the call: `a value does not fit Qty where value > 0`.
   Function values whose type never reaches C# are not checked.
-- Entry checks accept values that hold themselves (for example, a list that contains its own
-  record). Each object is checked once.
+- Entry checks accept cycles, such as a list containing its own record, and check each object once.
 - Loops without written invariants: the prover tries simple range facts by itself (such as
   `0 <= i` or `i <= n` for a counter) and uses one only after the kernel checked that it holds when
   the loop starts and stays true each time round. `--bounded n` gives `Bounded` with the bound
@@ -508,6 +501,13 @@ These notes go with the commands table in `SKILL.md`.
 - A `not sure` line under a `requires` names the call the prover could not check, such as
   `the call on line 8, column 13 in main: the prover found a case it could not rule out`: it could
   not show that this call meets the `requires`. Look at what that caller knows about its arguments.
+
+### Twin verdicts
+
+`agni verify fast_sum.agni` lists one twin verdict per public refining function, and `--all-proved` requires each twin to be `Proved`. A proof file can import both modules and prove a lemma equating the two calls for every input allowed by the simple function.
+`Bounded` covers the stated limits only. For example, bounded binary search reports a list-length limit as well as the loop bound. `not sure` means the comparison remains open. `Broken` shows inputs replayed against both twins that gave different results or final `mut` values.
+`agni test fast_sum.agni --generated` uses the inherited requirements, reports `Tested` when the generated inputs agree, and shrinks any difference it finds. Add `--save` when asked to save a failing twin as a repeatable test.
+`agni contracts fast_sum.agni` starts with `refines simple_sum` and marks inherited lines `(from simple_sum)`. It shows the twin’s verdict and says “not checked while the program runs” for an open or broken twin. Ordinary inherited promises keep their usual checks. Changing, adding or removing the `refines` line requires approval under `AGNI3040`, `AGNI3041` or `AGNI3042`, respectively.
 
 ### Parallel blocks
 

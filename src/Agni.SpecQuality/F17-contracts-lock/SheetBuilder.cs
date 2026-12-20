@@ -71,9 +71,12 @@ public static class SheetBuilder
             }
         }
 
+        SyntaxToken? target = tree.Root.ChildNode(SyntaxKind.RefinesLine)?.ChildTokens()
+            .FirstOrDefault(token => !token.IsMissing && token.Kind is TokenKind.Name or TokenKind.TypeName);
         return new ContractSheet(tree.File.Path, functions, foreign)
         {
             Interfaces = interfaces,
+            Refinement = target is null ? null : new SheetRefinement(tree.TextOf(target), target.Span),
             TypeFacts = TypeFacts.Collect(tree, checkedFile, used, program),
             DeclaredTypeRules = TypeFacts.Declared(tree, checkedFile, program),
             KeeperRules = keeperRules,
@@ -107,7 +110,28 @@ public static class SheetBuilder
     private static SheetFunction Function(SyntaxTree tree, SyntaxNode node, string? owner, Func<SyntaxNode, Verdict> verdict, Func<SyntaxNode, int?> bound, CheckedFile? checkedFile, CheckedProgram? program)
     {
         var function = new FunctionSyntax(node);
-        return Entry(tree, node, owner, function.Name, Promises(tree, function.Promises, verdict, bound, checkedFile, program));
+        var promises = new List<SheetPromise>();
+        FunctionSymbol? symbol = owner is null ? checkedFile?.Functions.FirstOrDefault(f => ReferenceEquals(f.Declaration, node)) : null;
+        foreach (InheritedPromise inherited in symbol?.InheritedPromises ?? [])
+        {
+            if (inherited.SimpleModule is not { ModuleName: { } module } simple)
+            {
+                continue;
+            }
+
+            string origin = " (from " + module + ")";
+            promises.AddRange(Promises(simple.Tree, [new PromiseSyntax(inherited.Line)], _ => Verdict.Guarded, _ => null, simple, program)
+                .Select(promise => promise with
+                {
+                    Text = promise.Text + origin,
+                    Reading = promise.Reading + origin,
+                    Span = function.Name.Span,
+                    InheritedFrom = module,
+                }));
+        }
+
+        promises.AddRange(Promises(tree, function.Promises, verdict, bound, checkedFile, program));
+        return Entry(tree, node, owner, function.Name, promises);
     }
 
     private static Dictionary<SyntaxNode, string[]> ProvidedMembers(CheckedFile? file) =>

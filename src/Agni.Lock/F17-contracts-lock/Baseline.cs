@@ -5,6 +5,8 @@ namespace Agni.Lock;
 
 public sealed record BaselinePromise(string Kind, string Text, Verdict Verdict)
 {
+    public string? InheritedFrom { get; init; }
+
     public bool AcceptedLower { get; init; }
 
     public int? Bound { get; init; }
@@ -35,6 +37,8 @@ public sealed record Baseline(
     IReadOnlyList<string> Foreign,
     int AssumptionCount)
 {
+    public string? Refines { get; init; }
+
     public JsonElement? RejectedExamples { get; init; }
 
     public IReadOnlyList<BaselineFunction> InterfaceMembers { get; init; } = [];
@@ -93,6 +97,12 @@ public sealed record Baseline(
             problems.Add("its \"sheetVersion\" is not 1");
         }
 
+        string? refines = StringOf(root, "refines");
+        if (root.TryGetProperty("refines", out _) && string.IsNullOrWhiteSpace(refines))
+        {
+            problems.Add("its \"refines\" must name a module");
+        }
+
         List<BaselineFunction> functions = ReadFunctions(root, problems);
         List<BaselineFunction> interfaceMembers = ReadInterfaceMembers(root, problems);
         List<string> foreign = ReadForeign(root, problems);
@@ -146,7 +156,7 @@ public sealed record Baseline(
         }
         return problems.Count > 0
             ? (null, problems)
-            : (new Baseline(functions, foreign, count) { InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, KeeperRules = keeperRules, Important = important, Flags = flags, Approvals = approvals, Quality = quality, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
+            : (new Baseline(functions, foreign, count) { Refines = refines, InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, KeeperRules = keeperRules, Important = important, Flags = flags, Approvals = approvals, Quality = quality, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
     }
 
     private static List<BaselineFunction> ReadFunctions(JsonElement root, List<string> problems)
@@ -262,7 +272,7 @@ public sealed record Baseline(
                 int? bound = verdict == Verdict.Bounded && promise.TryGetProperty("bound", out JsonElement limit) && limit.ValueKind == JsonValueKind.Number
                     && limit.TryGetInt32(out int n) && n >= 1 ? n : null;
                 string? key = StringOf(promise, "key");
-                promises.Add(new BaselinePromise(kind, text, verdict) { AcceptedLower = acceptedLower, Bound = bound, Key = key, Helpers = ReadHelpers(promise, $"the promise '{text}' of {name}", problems) });
+                promises.Add(new BaselinePromise(kind, text, verdict) { InheritedFrom = StringOf(promise, "inheritedFrom"), AcceptedLower = acceptedLower, Bound = bound, Key = key, Helpers = ReadHelpers(promise, $"the promise '{text}' of {name}", problems) });
             }
 
             entries.Add(new BaselineFunction(name, promises) { Header = header });

@@ -9,6 +9,15 @@ public static class BaselineChanges
     {
         ArgumentNullException.ThrowIfNull(sheet);
         var lines = new List<string>();
+        string? nowRefines = sheet.Refinement?.Target;
+        string? oldRefines = old?.Refines;
+        if (nowRefines != oldRefines)
+        {
+            lines.Add(oldRefines is null ? $"added refinement: refines {nowRefines}"
+                : nowRefines is null ? $"removed refinement: refines {oldRefines}"
+                : $"changed refinement: was 'refines {oldRefines}', now 'refines {nowRefines}'");
+        }
+
         Entries(sheet.Functions, old?.Functions ?? [], lines, interfaceMembers: false);
         Entries(sheet.Interfaces.SelectMany(iface => iface.Members), old?.InterfaceMembers ?? [], lines, interfaceMembers: true);
 

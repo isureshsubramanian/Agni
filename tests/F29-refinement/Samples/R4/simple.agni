@@ -1,0 +1,9 @@
+// Implements the operation for this module.
+pub fn abs_diff(a: Int, b: Int) -> Int
+    requires -100 <= a and a <= 100 and -100 <= b and b <= 100
+{
+    if a >= b {
+        return a - b
+    }
+    return b - a
+}

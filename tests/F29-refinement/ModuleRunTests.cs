@@ -51,9 +51,20 @@ internal static class ModuleRunTests
                     [("fast", "refines simple\npub fn answer() -> Int { return 3 }"),
                      ("simple", "pub fn answer() -> Int { return 9 }")],
                     "3\n", token)),
+                ("kit refinement example", KitExampleAsync),
                 ("library assembly follows the starting file", BuildLibraryAsync),
             ],
             cancellationToken);
+
+    private static async Task KitExampleAsync(CancellationToken cancellationToken)
+    {
+        string folder = Path.Combine(Repo.Root, "skills", "agni", "examples", "refinement");
+        string app = await File.ReadAllTextAsync(Path.Combine(folder, "app.agni"), cancellationToken).ConfigureAwait(false);
+        string fast = await File.ReadAllTextAsync(Path.Combine(folder, "fast_sum.agni"), cancellationToken).ConfigureAwait(false);
+        string simple = await File.ReadAllTextAsync(Path.Combine(folder, "simple_sum.agni"), cancellationToken).ConfigureAwait(false);
+        string output = await File.ReadAllTextAsync(Path.Combine(folder, "app.out"), cancellationToken).ConfigureAwait(false);
+        await RunAsync(app, [("fast_sum", fast), ("simple_sum", simple)], output, cancellationToken).ConfigureAwait(false);
+    }
 
     private static async Task RunAsync(string entry, (string Module, string Source)[] imports, string expected,
         CancellationToken cancellationToken, string assembly = "app", string? stopIn = null)

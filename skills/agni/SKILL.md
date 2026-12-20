@@ -23,6 +23,7 @@ choices, lists, maps, sequences, function values or `mut`, read `LANGUAGE.md`. B
 
 | Section | Read it when |
 |---|---|
+| [Programs of several files](LANGUAGE.md#programs-of-several-files) and [Refinement and twins](LANGUAGE.md#refinement-and-twins) | you use a neighboring module or write a twin |
 | [Calling .NET: `foreign`](LANGUAGE.md#calling-net-foreign) in `LANGUAGE.md` | you call a .NET method |
 | [Waiting: `async` and `await`](LANGUAGE.md#waiting-async-and-await) in `LANGUAGE.md` | a function waits for something slow |
 | [Absent values and failures](LANGUAGE.md#absent-values-and-failures-t-and-result) in `LANGUAGE.md` | you use `T?`, `Result`, `?` or `.unwrap()` |
@@ -119,8 +120,8 @@ type Copies = Int where value >= 0 and value <= 1000
 type Day = Int where value >= 0 and value <= 100000
 ```
 
-- `use` lines at the top of a file are the one exception: they stand together with no blank line
-  between them, and one blank line follows the last of them.
+- A `refines` line and any `use` lines stand together at the top of the file, with one blank line
+  after the last header line.
 - Inside a function, at most one blank line in a row, and none right after `{` or right before `}`.
 - When `agni fmt --check` fails, it prints the first line that differs from the standard layout:
   `file.agni:2: first line that differs from the standard layout:` then `file has:` (the line as
@@ -247,8 +248,7 @@ for _ in 0..3 {         // _ when the loop value is not needed
   may be any Int expression: `for i in 1..n + 1` (spaces around `+`, none around `..`).
 - `break` leaves the loop; `continue` goes to the next lap. Both work only inside a loop.
 
-A leading `use things` line is accepted by single-file `check` and `run`. This alone does not
-show that the named module is loaded.
+A leading `use things` line loads the neighboring `things.agni`. See “Programs of several files” in `LANGUAGE.md`.
 
 ## Functions
 
@@ -349,7 +349,7 @@ test "squares a negative number" {
 | `agni test file.agni` | runs every test |
 | `agni test file.agni part` | runs the tests whose name contains `part` (capital letters count) |
 | `agni test file.agni --time-limit 30s` | changes the time limit for the whole run (`30s`, `5m`, `1h`; 1 second to 24 hours; default 10 minutes) |
-| `agni test file.agni --generated` | makes up inputs for every function with an `ensures` line and hunts for a broken promise (see `PROOFS.md`) |
+| `agni test file.agni --generated` | makes up inputs to check `ensures` lines and twins (see `PROOFS.md`) |
 | `agni verify file.agni` | tries to prove every promise, and that no whole-number arithmetic overflows or divides by zero (the arithmetic checks): each is `Proved`, `Broken` (with the inputs that break it) or `not sure` (with the reason); only `verify` runs the algebra solver for non-linear promises |
 | `agni verify file.agni --bounded 8` | (n from 1 to 1,000) also follows every loop up to 8 times and recursive calls up to 8 deep: a promise true on all those paths is `Bounded 8` (true only for inputs within that bound); a bug on one of them is `Broken` with real inputs |
 | `agni verify file.agni --all-proved` | the same list, but exits 1 unless everything is `Proved`: `not sure`, `no caller yet`, `Bounded` and `Broken` all fail it; works with `--bounded`, `--compiled`, `--save` and `--json` |
@@ -392,5 +392,5 @@ From lowest to highest: Guarded, Tested, Bounded, Proved. Broken and the reasons
 | `Tested` | `agni test --generated` made up inputs and none broke it; not a proof | aim for `Proved` |
 | `Guarded` | not proved, only checked each time the program runs (a broken one stops it); the lowest level, named in `AGNI3043` | aim for `Proved`; the run-time check stays |
 
-Every promise and arithmetic check that is not `Proved` keeps its run-time check.
+Unproved ordinary promises and arithmetic checks keep their run-time checks. Twin comparisons run during verification and generated testing.
 

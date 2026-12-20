@@ -228,6 +228,25 @@ Codes `AGNI3442` through `AGNI3449` appear in the SARIF report from `agni spec -
 | `AGNI3505` | Give the type parameter the limit the operation needs, such as `<T: Ordered>` for `<`, or change the operation. |
 | `AGNI3506` | Pass an argument whose type provides the required interface or supports the required built-in limit. When forwarding a type parameter, give it a compatible limit. |
 
+## Modules and refinements
+
+| Code | Fix |
+|---|---|
+| `AGNI3540` | Provide the missing public function from the simple module. |
+| `AGNI3541` | Match the simple function’s signature, including parameter names, types and markers. |
+| `AGNI3542` | Remove the refining function’s `requires` line so it inherits the simple function’s requirements. |
+| `AGNI3543` | Make the extra function private or provide a public counterpart in the simple module. |
+| `AGNI3544` | Choose an ordinary module that has no `refines` line of its own. Neither module can be a proof file. |
+| `AGNI3545` | Write one `refines name` line before all imports and declarations. |
+| `AGNI3560` | Create the named `name.agni` in the same folder or correct the module name. |
+| `AGNI3561` | Remove a dependency in the reported module circle. |
+| `AGNI3562` | Rename the local declaration that shares a name with an imported module. |
+| `AGNI3563` | Use a public item, or mark the declaration `pub` if it should be shared. |
+| `AGNI3564` | Use public types in a public function’s signature, or make the function private. |
+
+When a baseline exists, a changed refinement (`AGNI3040`), a new refinement
+(`AGNI3041`) or a removed refinement (`AGNI3042`) needs a person’s approval.
+
 ## Not available yet
 
 These are designed and will come, but the compiler refuses them today. Do not write them:
@@ -239,7 +258,7 @@ These are designed and will come, but the compiler refuses them today. Do not wr
 - .NET objects (methods on them, properties, creating them)
 - async limits listed under [Waiting: `async` and `await`](LANGUAGE.md#waiting-async-and-await) in `LANGUAGE.md`
 - `requires` on `main`, `decreases` on a `for` loop, `forall` / `exists` over a map, `value` outside a type's rule, promises on
-  `foreign` lines; and `refines`
+  `foreign` lines
 - the function value limits listed under [Function values](LANGUAGE.md#function-values) in `LANGUAGE.md`
 - text functions such as `find`, `split`, `trim`, and `to_upper`
 

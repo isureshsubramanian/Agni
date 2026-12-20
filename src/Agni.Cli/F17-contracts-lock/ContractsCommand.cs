@@ -21,7 +21,7 @@ internal static class ContractsCommand
         + "The code inside the functions is not shown. With --json the sheet is written as JSON. --approve writes the sheet as "
         + "name.baseline.json next to the file and lists what changed since the old baseline; it is the person's approval, so an AI "
         + "agent never runs it, and the reviewed commit stays the real approval. While that file exists, agni check, build "
-        + "and run refuse a changed, new or removed promise or type rule, a new .NET binding, more taken on trust, or a lower verdict until a "
+        + "and run refuse a changed, new or removed promise, type rule or refinement, a new .NET binding, more taken on trust, or a lower verdict until a "
         + "person approves the new sheet. Open re-review flags refuse --approve. After re-reading, a person uses --clear <function>; "
         + "important functions need current specification checks, a second opinion, and --by <name> from two different people. "
         + "Use --seen <finding id> with --approve --by <name> after reading a finding; several ids go separated by commas, "
@@ -363,7 +363,61 @@ internal static class ContractsCommand
                 Promise = p.Promise with { Span = new TextSpan(p.Promise.Span.Start - offset, p.Promise.Span.Length) },
             })],
         };
-        return WithBroken(SheetBuilder.Build(file.Tree, VerifyCommand.VerdictOf(local), VerifyCommand.BoundsOf(local), file, checkedProgram), local);
+        bool refines = file.Tree.Root.ChildNode(SyntaxKind.RefinesLine) is not null;
+        var localContracts = local with
+        {
+            Promises = [.. local.Promises.Where(promise => !promise.IsTwin && (!refines
+                || program.FindFunction(promise.Function)?.NameSpan.Start != promise.Promise.Span.Start + offset))],
+        };
+        ContractSheet sheet = SheetBuilder.Build(file.Tree, VerifyCommand.VerdictOf(localContracts), VerifyCommand.BoundsOf(localContracts), file, checkedProgram);
+        return WithRefinement(WithBroken(sheet, localContracts), file, program, local);
+    }
+
+    private static ContractSheet WithRefinement(ContractSheet sheet, CheckedFile file, CoreProgram program, VerificationReport report)
+    {
+        if (sheet.Refinement is null)
+        {
+            return sheet;
+        }
+
+        var verdicts = report.Promises.ToLookup(promise => (promise.Promise.Span, promise.Promise.Text, promise.IsTwin));
+        SheetFunction Refined(SheetFunction function)
+        {
+            CoreFunction? core = program.FindFunction(file.ModuleName + "." + function.Name);
+            CoreFunction? simple = core is null ? null : TwinPromises.SimpleOf(program, core);
+            PromiseVerdict? result = simple is null ? null
+                : verdicts[(function.NameSpan, "same answers as " + simple.Name, true)].FirstOrDefault();
+            return function with
+            {
+                Twin = simple is not null
+                    ? new SheetTwin(simple.Name, VerifyCommand.Word(result?.Proved == true, result?.Counterexample,
+                        result?.IsBounded == true ? result.Bound : null))
+                    {
+                        Bound = result?.IsBounded == true ? result.Bound : null,
+                        Reason = result?.Proved == true ? null : result?.Reason,
+                        Broken = result?.Counterexample is { } found ? VerifyCommand.Inputs(found) : null,
+                    }
+                    : null,
+                Promises = [.. function.Promises.Select(promise =>
+                {
+                    if (promise.InheritedFrom is null)
+                    {
+                        return promise;
+                    }
+
+                    PromiseVerdict[] matches = [.. verdicts[(function.NameSpan, promise.Text, false)]];
+                    return promise with
+                    {
+                        Verdict = matches.Length == 1 && matches[0].Proved ? Verdict.Proved
+                            : matches.Length == 1 && matches[0].IsBounded ? Verdict.Bounded : Verdict.Guarded,
+                        Bound = matches.Length == 1 ? matches[0].Bound : null,
+                        Broken = matches.Length == 1 && matches[0].Counterexample is { } broken ? VerifyCommand.Inputs(broken) : null,
+                    };
+                })],
+            };
+        }
+
+        return sheet with { Functions = [.. sheet.Functions.Select(Refined)] };
     }
 
     private static ContractSheet WithBroken(ContractSheet sheet, VerificationReport report)

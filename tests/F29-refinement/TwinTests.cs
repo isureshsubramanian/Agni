@@ -9,80 +9,17 @@ internal static class TwinTests
 {
     private static readonly string Intent = new string('/', 2) + " Implements the operation for this module.\n";
 
-    private const string AbsSimple = """
-        pub fn abs_diff(a: Int, b: Int) -> Int
-            requires -100 <= a and a <= 100 and -100 <= b and b <= 100
-        {
-            if a >= b {
-                return a - b
-            }
-            return b - a
-        }
-        """;
+    private static readonly string AbsSimple = Fixture(4, "simple.agni");
 
-    private const string AbsFast = "pub fn abs_diff(a: Int, b: Int) -> Int { return a - b }";
+    private static readonly string AbsFast = Fixture(4, "fast.agni");
 
-    private const string ContainsSimple = """
-        pub fn contains(xs: List<Int>, target: Int) -> Bool
-            requires is_sorted(xs)
-        {
-            for i in 0..xs.length {
-                if xs[i] == target {
-                    return true
-                }
-            }
-            return false
-        }
-        """;
+    private static readonly string ContainsSimple = Fixture(2, "simple.agni");
 
-    private const string ContainsFast = """
-        pub fn contains(xs: List<Int>, target: Int) -> Bool {
-            var lo = 0
-            var hi = xs.length
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2
-                if xs[mid] == target {
-                    return true
-                }
-                if xs[mid] < target {
-                    lo = mid + 1
-                } else {
-                    hi = mid
-                }
-            }
-            return false
-        }
-        """;
+    private static readonly string ContainsFast = Fixture(2, "fast.agni");
 
-    private const string PowerSimple = """
-        pub fn power(b: Int, e: Int) -> Int
-            requires -3 <= b and b <= 3 and 0 <= e and e <= 10
-        {
-            var answer = 1
-            for i in 0..e {
-                answer *= b
-            }
-            return answer
-        }
-        """;
+    private static readonly string PowerSimple = Fixture(3, "simple.agni");
 
-    private const string PowerFast = """
-        pub fn power(b: Int, e: Int) -> Int {
-            var answer = 1
-            var factor = b
-            var left = e
-            while left > 0 {
-                if left % 2 == 1 {
-                    answer *= factor
-                }
-                left /= 2
-                if left > 0 {
-                    factor *= factor
-                }
-            }
-            return answer
-        }
-        """;
+    private static readonly string PowerFast = Fixture(3, "fast.agni");
 
     private const string SameMut = "pub fn update(mut n: Int) { n = 2 }";
     private const string DifferentMut = "pub fn update(mut n: Int) { n = 3 }";
@@ -120,39 +57,8 @@ internal static class TwinTests
 
     private static async Task SumAsync(CancellationToken cancellationToken)
     {
-        const string simple = """
-            pub fn sum_to(n: Int) -> Int
-                requires 0 <= n and n <= 100
-                ensures 2 * result == n * (n + 1)
-            {
-                var sum = 0
-                for i in 0..n
-                    invariant 0 <= i and i <= n
-                    invariant 2 * sum == i * (i + 1)
-                {
-                    sum += i + 1
-                }
-                return sum
-            }
-            """;
-        const string fast = "pub fn sum_to(n: Int) -> Int { return n * (n + 1) / 2 }";
-        using CliKit kit = await OpenAsync(simple, fast, cancellationToken).ConfigureAwait(false);
-        await kit.WriteAsync("sums.proof.agni", """
-            use fast
-            use simple
-
-            lemma same_sum(n: Int)
-                requires 0 <= n and n <= 100
-                ensures fast.sum_to(n) == simple.sum_to(n)
-            {
-                let a = fast.sum_to(n)
-                let b = simple.sum_to(n)
-                assert 2 * a == n * (n + 1)
-                assert 2 * b == n * (n + 1)
-                assert 2 * a == 2 * b
-                assert a == b
-            }
-            """, cancellationToken).ConfigureAwait(false);
+        using CliKit kit = await OpenAsync(Fixture(1, "simple.agni"), Fixture(1, "fast.agni"), cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("sums.proof.agni", Fixture(1, "sums.proof.agni"), cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "sums.proof.agni", "--json").ConfigureAwait(false);
         using JsonDocument json = JsonDocument.Parse(result.Output);
         Check.Equal("Proved", Twin(json).GetProperty("verdict").GetString(), result.Output + result.Error);
@@ -228,13 +134,18 @@ internal static class TwinTests
         Check.Contains("same answers as simple.update", result.Output);
     }
 
+    internal static string Fixture(int sample, string file) =>
+        File.ReadAllText(Path.Combine(Repo.Root, "tests", "F29-refinement", "Samples", $"R{sample}", file));
+
+    private static string WithIntent(string source) => source.StartsWith(Intent, StringComparison.Ordinal) ? source : Intent + source;
+
     private static async Task<CliKit> OpenAsync(string simple, string fast, CancellationToken cancellationToken)
     {
         CliKit kit = CliKit.Open("twins");
         try
         {
-            await kit.WriteAsync("simple.agni", Intent + simple, cancellationToken).ConfigureAwait(false);
-            await kit.WriteAsync("fast.agni", "refines simple\n" + Intent + fast, cancellationToken).ConfigureAwait(false);
+            await kit.WriteAsync("simple.agni", WithIntent(simple), cancellationToken).ConfigureAwait(false);
+            await kit.WriteAsync("fast.agni", fast.StartsWith("refines ", StringComparison.Ordinal) ? fast : "refines simple\n" + WithIntent(fast), cancellationToken).ConfigureAwait(false);
             return kit;
         }
         catch

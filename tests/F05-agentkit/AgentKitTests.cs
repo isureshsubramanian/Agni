@@ -158,11 +158,12 @@ internal static class AgentKitTests
     private static async Task The_grammar_accepts_every_example(CancellationToken cancellationToken)
     {
         GrammarReader reader = KitFiles.Grammar();
-        foreach (Example example in KitFiles.Examples())
+        string folder = Path.Combine(KitFiles.SkillFolder, "examples");
+        foreach (string path in Directory.EnumerateFiles(folder, "*.agni", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
         {
-            string text = await File.ReadAllTextAsync(example.SourcePath, cancellationToken).ConfigureAwait(false);
+            string text = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
             GrammarVerdict verdict = reader.Read(text);
-            Check.True(verdict.Accepted, $"{example.FileName}: {verdict.Reason}");
+            Check.True(verdict.Accepted, $"{Path.GetRelativePath(folder, path)}: {verdict.Reason}");
         }
     }
 

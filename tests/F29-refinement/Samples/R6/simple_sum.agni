@@ -1,0 +1,9 @@
+// Implements the operation for this module.
+pub fn sum_to(n: Int) -> Int
+    ensures result >= 0
+{
+    return 0
+}
+
+// Implements the operation for this module.
+pub fn extra() {}

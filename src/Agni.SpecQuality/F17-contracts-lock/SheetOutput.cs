@@ -10,6 +10,11 @@ public static class SheetOutput
     {
         ArgumentNullException.ThrowIfNull(sheet);
         var text = new StringBuilder();
+        if (sheet.Refinement is { } refinement)
+        {
+            text.Append("refines ").Append(refinement.Target).Append('\n');
+        }
+
         text.Append(CultureInfo.InvariantCulture, $"Contract sheet for {sheet.Path}: {Count(sheet.Functions.Count, "function")}, ");
         if (sheet.Interfaces.Count > 0)
         {
@@ -127,6 +132,31 @@ public static class SheetOutput
             Calls(text, indent + "      ", promise.Helpers);
         }
 
+        if (function.Twin is { } twin)
+        {
+            text.Append(indent).Append("    ").Append(twin.Reading).Append(" (").Append(twin.Verdict);
+            if (twin.Bound is { } limit)
+            {
+                text.Append(CultureInfo.InvariantCulture, $" {limit}");
+            }
+
+            text.Append(")\n");
+            if (twin.RuntimeNote is { } note)
+            {
+                text.Append(indent).Append("      ").Append(note).Append('\n');
+            }
+
+            if (twin.Broken is { } inputs)
+            {
+                text.Append(indent).Append("      Broken: fails when run as ").Append(inputs).Append('\n');
+            }
+
+            if (twin.Reason is { Length: > 0 } reason)
+            {
+                text.Append(indent).Append("      ").Append(reason).Append('\n');
+            }
+        }
+
         if (!interfaceMember)
         {
             text.Append(indent).Append("Reading. ").Append(function.Reading).Append('\n');
@@ -149,6 +179,11 @@ public static class SheetOutput
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(sheet);
         writer.WriteNumber("sheetVersion", ContractSheet.SheetVersion);
+        if (sheet.Refinement is { } refinement)
+        {
+            writer.WriteString("refines", refinement.Target);
+        }
+
         writer.WriteStartArray("functions");
         foreach (SheetFunction function in sheet.Functions)
         {
@@ -242,6 +277,11 @@ public static class SheetOutput
                 writer.WriteNumber("bound", bound);
             }
             writer.WriteString("reading", promise.Reading);
+            if (promise.InheritedFrom is { } origin)
+            {
+                writer.WriteString("inheritedFrom", origin);
+            }
+
             if (promise.AcceptedLower)
             {
                 writer.WriteBoolean("acceptedLower", true);
@@ -262,6 +302,35 @@ public static class SheetOutput
         }
 
         writer.WriteEndArray();
+        if (function.Twin is { } twin)
+        {
+            writer.WriteStartObject("twin");
+            writer.WriteString("target", twin.Target);
+            writer.WriteString("verdict", twin.Verdict);
+            writer.WriteString("reading", twin.Reading);
+            if (twin.Bound is { } bound)
+            {
+                writer.WriteNumber("bound", bound);
+            }
+
+            if (twin.RuntimeNote is { } note)
+            {
+                writer.WriteString("runtimeNote", note);
+            }
+
+            if (twin.Broken is { } inputs)
+            {
+                writer.WriteString("broken", inputs);
+            }
+
+            if (twin.Reason is { Length: > 0 } reason)
+            {
+                writer.WriteString("reason", reason);
+            }
+
+            writer.WriteEndObject();
+        }
+
         string reading = function.KeepsPromisesOf.Count == 0 ? function.Reading
             : string.Join(". ", function.KeepsPromisesOf.Select(PlainReading.KeepsPromiseOf)) + ". " + function.Reading;
         writer.WriteString("reading", reading);

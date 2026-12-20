@@ -6,6 +6,41 @@ choices, lists, maps and sets, function values, `mut`, `owned` and `frozen`, kee
 built-in functions and the list of examples. Promises and proofs are in [PROOFS.md](PROOFS.md); mistakes
 and stops are in [ERRORS.md](ERRORS.md).
 
+## Programs of several files
+
+Write `use prices` at the top of a file to load `prices.agni` from the same folder.
+Use `prices.total(4)` to call a public function and `prices.Item` to name a public
+type. Declare shared items with `pub`. For example, a public record can be made
+with `prices.Item(cents: 25)`. A public function’s signature must use types visible
+to callers. Keep module names lowercase with underscores and choose different
+names for local declarations. Dependencies can share another module, but they
+cannot lead back to a file already on the chain.
+
+Give the command an entry file. Agni loads its dependencies, reports errors at
+their source files, and builds one program DLL with one .NET class per module.
+Use one `main` across the program. Each source file keeps its own approval baseline.
+
+## Refinement and twins
+
+Write `refines simple_sum` as the first code line, before any `use` lines. This
+also imports the simple module. Give each of its public functions a public
+counterpart with the same signature, including parameter names, types and
+markers. Keep extra functions private. Use the same data types, qualifying
+types from the simple module as needed. The simple module must be an ordinary
+module that has no refinement of its own.
+
+Each counterpart inherits the simple function’s `requires` and `ensures`
+lines. It may add `ensures` lines. A written `requires` is an error. The two
+functions are twins: on inputs meeting the inherited requirements, they
+promise the same return value and final values of `mut` arguments. Verify
+or generate tests for this comparison. Programs still check ordinary
+promises according to their usual rules, and twin comparisons run only in
+verification and generated tests.
+
+Run `agni run app.agni` in `examples/refinement/` to see the formula-based
+sum print `55`. Run `agni contracts fast_sum.agni` to see the inherited lines
+and the twin verdict.
+
 ## Calling .NET: `foreign`
 
 A `foreign` block binds stand-alone (static) .NET methods. Name the .NET type in quotes, then
@@ -686,6 +721,7 @@ tests pass `agni test`, and all are in the standard layout.
 | `promises.agni` | `requires`, `ensures`, `result`, `old(...)`, and a broken promise stopping the program |
 | `largest.agni` | a `while` loop with `invariant` and `decreases`, `forall` and `exists` in promises, proved by `agni verify` |
 | `doubling.agni` | a lemma proved by induction, a lemma call and a `calc` step making "the fast version equals the slow one" Proved |
+| `refinement/app.agni` | imports a refining module and calls its public sum function |
 | `sum_to.agni` | a function that calls itself with `decreases`; an upper-bound `ensures` makes every promise and arithmetic check Proved |
 | `sum_list.agni` | adding up a list: item bounds in `requires forall`, `invariant sum <= 100000 * i`, every `+` Proved; a record `mut fn` with `old(...)` called through a `mut` parameter |
 | `quantities.agni` | a range type, its rule checked inside the program, `Quantity.from` turning outside text into a `Result`, and `quantity * unit_cents` proved to fit because both sides have known limits |

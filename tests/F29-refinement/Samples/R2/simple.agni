@@ -1,0 +1,11 @@
+// Implements the operation for this module.
+pub fn contains(xs: List<Int>, target: Int) -> Bool
+    requires is_sorted(xs)
+{
+    for i in 0..xs.length {
+        if xs[i] == target {
+            return true
+        }
+    }
+    return false
+}

@@ -1,0 +1,10 @@
+// Implements the operation for this module.
+pub fn power(b: Int, e: Int) -> Int
+    requires -3 <= b and b <= 3 and 0 <= e and e <= 10
+{
+    var answer = 1
+    for i in 0..e {
+        answer *= b
+    }
+    return answer
+}

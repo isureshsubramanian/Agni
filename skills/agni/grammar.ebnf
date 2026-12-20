@@ -184,13 +184,14 @@ GOES_ON_BEFORE = "else" | "{" | "." | "requires" | "ensures" | "invariant" | "de
 
 (* ---------- The program: tokens ---------- *)
 
-file          = { use_line NL } { item NL } ;
+file          = [ refines_line NL ] { use_line NL } { item NL } ;
+refines_line  = "refines" NAME ;
 use_line      = "use" ( NAME | "package" TEXT ) ;
 item          = function | lemma | test | foreign | record | choice | range_type | keeper | interface_decl ;
 
 (* type Quantity = Int where value >= 1 and value <= 1000 gives a kind of value its rule once.
    Quantity.from(n) gives Ok(n) when n keeps the rule and Err(message) when it does not. *)
-range_type    = [ "pub" ] "type" TYPENAME "=" ( "Int" | "Float" | "Text" | "Byte" | TYPENAME ) "where" expr ;
+range_type    = [ "pub" ] "type" TYPENAME "=" ( "Int" | "Float" | "Text" | "Byte" | qualified_type ) "where" expr ;
 
 function      = [ "pub" ] [ "async" ] "fn" NAME [ type_params ] "(" [ parameters ] ")" [ "->" type ] { promise } [ decreases ] block ;
 type_params   = "<" type_param { "," type_param } [ "," ] ">" ;
@@ -220,7 +221,9 @@ decreases     = "decreases" expr ;
 parameters    = parameter { "," parameter } [ "," ] ;
 parameter     = [ "mut" | "owned" ] NAME ":" type ;
 type          = ( "Result" "<" type "," type ">" | "List" "<" type ">" | "Map" "<" type "," type ">"
-                | "Set" "<" type ">" | "Seq" "<" type ">" | fn_type | TYPENAME [ "<" type { "," type } [ "," ] ">" ] ) [ "?" ] ;
+                | "Set" "<" type ">" | "Seq" "<" type ">" | fn_type | qualified_type [ "<" type { "," type } [ "," ] ">" ] ) [ "?" ] ;
+
+qualified_type = [ NAME "." ] TYPENAME ;
 
 (* fn(Int, Text) -> Bool is the type of a function value; fn(Text) gives back nothing. Its
    parameters have types but no names, and no mut or owned (not decided yet). *)
@@ -312,7 +315,8 @@ sum           = product { ( "+" | "-" ) product } ;
 product       = unary { ( "*" | "/" | "%" ) unary } ;
 unary         = ( "-" | "~" | "frozen" ) unary | awaited | postfix ;
 postfix       = primary { access | "?" | "[" bit_or [ ".." bit_or ] "]" } ;
-access        = "." NAME [ "(" [ arguments ] ")" ] ;
+(* A module prefix qualifies functions, types, constructors and choice cases. *)
+access        = "." ( NAME | TYPENAME ) [ "(" [ arguments ] ")" ] ;
 
 (* await waits for the call right after it; a ? after the call applies to the waited value:
    await read(path)? is (await read(path))? . *)
@@ -374,6 +378,6 @@ pattern       = "_" | NAME | [ "-" ] INT | TEXT | "true" | "false"
      owned in front of a field or a mut parameter, a type line without where, a range type over another
      type than Int, Float, Text or Byte,
      methods and properties of .NET objects, creating .NET objects,
-     decreases on a for loop, forall / exists over a map, refines. *)
+     decreases on a for loop, forall / exists over a map. *)
 
 map_loop_binding = "(" ( NAME | "_" ) "," ( NAME | "_" ) ")" ;

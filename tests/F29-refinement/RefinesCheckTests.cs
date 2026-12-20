@@ -33,6 +33,9 @@ internal static class RefinesCheckTests
             [
                 ("inherits promises and imports public types", token => AcceptAsync(explicitUse: false, token)),
                 ("explicit use shares the implicit import", token => AcceptAsync(explicitUse: true, token)),
+                ("R5 weakened promise", token => RejectFixtureAsync(5, DiagnosticCodes.RefiningFunctionRequires, token)),
+                ("R6 missing public function", token => RejectFixtureAsync(6, DiagnosticCodes.RefiningFunctionMissing, token)),
+                ("R7 missing module", token => RejectFixtureAsync(7, DiagnosticCodes.ModuleFileMissing, token)),
                 ("missing function", token => RejectAsync("", Simple, DiagnosticCodes.RefiningFunctionMissing, "simple_sum", token)),
                 ("private counterpart", token => RejectAsync(Fast.Replace("pub ", ""), Simple, DiagnosticCodes.RefiningFunctionMissing, "sum_to", token)),
                 ("different parameter name", token => RejectAsync(Fast.Replace("n:", "x:").Replace(" n ", " x ").Replace("(n ", "(x "), Simple, DiagnosticCodes.RefiningSignatureMismatch, "sum_to", token)),
@@ -59,6 +62,22 @@ internal static class RefinesCheckTests
                     "ensures result >= old(n) (from simple_sum)", token)),
             ],
             cancellationToken);
+
+    private static async Task RejectFixtureAsync(int sample, DiagnosticCodeInfo expected, CancellationToken cancellationToken)
+    {
+        using CodeGenKit kit = CodeGenKit.Open("refines-sample");
+        string path = Path.Combine(kit.Folder, "fast.agni");
+        await File.WriteAllTextAsync(path, TwinTests.Fixture(sample, "fast.agni"), cancellationToken).ConfigureAwait(false);
+        if (sample != 7)
+        {
+            await File.WriteAllTextAsync(Path.Combine(kit.Folder, "simple_sum.agni"), TwinTests.Fixture(sample, "simple_sum.agni"), cancellationToken).ConfigureAwait(false);
+        }
+
+        CheckedProgram checkedProgram = await ProgramLoader.LoadAsync(path, cancellationToken).ConfigureAwait(false);
+        Diagnostic error = checkedProgram.AllDiagnostics.Single(diagnostic => diagnostic.Severity == Severity.Error);
+        Check.Equal(expected.Code, error.Code, error.Message);
+        Check.Equal(path, error.Location.File.Path);
+    }
 
     private static async Task AcceptAsync(bool explicitUse, CancellationToken cancellationToken)
     {

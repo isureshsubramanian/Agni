@@ -1,0 +1,6 @@
+refines simple_sum
+
+// Adds the integers from 1 through n using the sum formula.
+pub fn sum_to(n: Int) -> Int {
+    return n * (n + 1) / 2
+}
