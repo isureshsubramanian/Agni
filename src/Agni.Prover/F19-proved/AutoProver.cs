@@ -236,7 +236,8 @@ internal sealed class Branch
         Universals = [.. other.Universals];
         Instances = new HashSet<string>(other.Instances, StringComparer.Ordinal);
         Ground = new Dictionary<string, Term>(other.Ground, StringComparer.Ordinal);
-        Bounded = new HashSet<string>(other.Bounded, StringComparer.Ordinal);
+        Bounded = new Dictionary<string, (BigInteger Least, BigInteger Most)>(other.Bounded, StringComparer.Ordinal);
+        BoundedQuotients = new HashSet<string>(other.BoundedQuotients, StringComparer.Ordinal);
         Rounds = other.Rounds;
         TextRequests = new HashSet<string>(other.TextRequests, StringComparer.Ordinal);
         TextShifted = new HashSet<string>(other.TextShifted, StringComparer.Ordinal);
@@ -265,7 +266,9 @@ internal sealed class Branch
 
     public HashSet<string> Checked { get; } = new(StringComparer.Ordinal);
 
-    public HashSet<string> Bounded { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, (BigInteger Least, BigInteger Most)> Bounded { get; } = new(StringComparer.Ordinal);
+
+    public HashSet<string> BoundedQuotients { get; } = new(StringComparer.Ordinal);
 
     public int Rounds { get; set; }
 

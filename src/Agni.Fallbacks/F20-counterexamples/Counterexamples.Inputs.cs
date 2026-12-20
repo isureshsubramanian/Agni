@@ -213,7 +213,7 @@ internal sealed partial class Replay
 
         int length = (int)count;
         var slots = new Generated?[length];
-        bool numbers = list.Element.Kind is CoreTypeKind.IntType or CoreTypeKind.Byte;
+        bool numbers = list.Element.Kind is CoreTypeKind.IntType or CoreTypeKind.Byte or CoreTypeKind.FloatType;
         if (numbers)
         {
             foreach (Term atom in candidate.Atoms.Values)
@@ -229,9 +229,12 @@ internal sealed partial class Replay
                     continue;
                 }
 
-                Generated? made = list.Element.Kind == CoreTypeKind.Byte
-                    ? (item >= byte.MinValue && item <= byte.MaxValue ? ValueMaker.OfByte((byte)item) : null)
-                    : (item >= long.MinValue && item <= long.MaxValue ? ValueMaker.OfInt((long)item) : null);
+                Generated? made = list.Element.Kind switch
+                {
+                    CoreTypeKind.Byte => item >= byte.MinValue && item <= byte.MaxValue ? ValueMaker.OfByte((byte)item) : null,
+                    CoreTypeKind.FloatType => item >= long.MinValue && item <= long.MaxValue ? Decimal(BitConverter.Int64BitsToDouble((long)item)) : null,
+                    _ => item >= long.MinValue && item <= long.MaxValue ? ValueMaker.OfInt((long)item) : null,
+                };
                 if (made is null)
                 {
                     return (null, "the prover's case needs item " + at.ToString(CultureInfo.InvariantCulture) + " of the " + what + " to be " + item.ToString(CultureInfo.InvariantCulture)
@@ -465,7 +468,7 @@ internal sealed partial class Replay
         _ => null,
     };
 
-    internal static Generated Decimal(double value) => new(value, AgniText.OfFloat(value)) { Type = CoreType.FloatType };
+    internal static Generated Decimal(double value) => new(value, AgniText.OfFloat(value)) { Source = ValueMaker.FloatText(value), Type = CoreType.FloatType };
 
     private static string LetterWord(int k)
     {

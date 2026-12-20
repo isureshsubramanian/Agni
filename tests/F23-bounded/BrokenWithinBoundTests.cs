@@ -40,6 +40,35 @@ internal static class BrokenWithinBoundTests
                 Check.Equal("n = 6", broken.Counterexample!.Shown, "failing input");
                 Check.Contains("found while following loops and recursive calls up to 8 times", broken.Reason);
             }),
+            ("a callee whose loop always finishes lets the caller's promise be Proved",
+                "type Steps = Int where value >= 0 and value <= 4\n\nchoice Plan {\n    Idle\n    Repeat(times: Steps)\n}\n\n"
+                + "fn run_plan(p: Plan) -> Int\n    ensures result >= 0 and result <= 4\n{\n    return match p {\n        Idle => 0\n        Repeat(t) => loop_count(t)\n    }\n}\n\n"
+                + "fn loop_count(t: Steps) -> Int\n    ensures result == t\n{\n    var k = 0\n    while k < t {\n        k += 1\n    }\n    return k\n}\n",
+                8, static report => ProvedKit.IsProved(report, "run_plan", "ensures result >= 0 and result <= 4")),
+            ("a callee that invokes a function value cannot establish termination",
+                "fn forever(n: Int) -> Int { return forever(n) }\n\nfn apply(job: fn() -> Int) -> Int { return job() }\n\n"
+                + "fn checked(job: fn() -> Int) -> Int\n    ensures result == 0\n{\n    let ignored = apply(job)\n    return 0\n}\n\n"
+                + "fn main() {\n    print(\"{checked(fn() -> Int { forever(0) })}\")\n}\n",
+                8, static report => NotBounded(report, "checked", "ensures result == 0")),
+            ("a direct function-value call with a bounded-loop callee cannot establish termination",
+                "fn forever(n: Int) -> Int { return forever(n) }\n\ntype Steps = Int where value >= 0 and value <= 4\n\n"
+                + "fn count_up(t: Steps) -> Int {\n    var k = 0\n    while k < t {\n        k += 1\n    }\n    return k\n}\n\n"
+                + "fn checked(job: fn() -> Int) -> Int\n    ensures result == 0\n{\n    let steps = count_up(2)\n    let ignored = job()\n    return 0\n}\n\n"
+                + "fn main() {\n    print(\"{checked(fn() -> Int { forever(0) })}\")\n}\n",
+                8, static report =>
+                {
+                    NotBounded(report, "checked", "ensures result == 0");
+                    Check.Contains("calls a function value", ProvedKit.Promise(report, "checked", "ensures result == 0").Reason);
+                }),
+            ("a direct function-value call without a loop stays not sure",
+                "fn forever(n: Int) -> Int { return forever(n) }\n\n"
+                + "fn checked(job: fn() -> Int) -> Int\n    ensures result == 0\n{\n    let ignored = job()\n    return 0\n}\n\n"
+                + "fn main() {\n    print(\"{checked(fn() -> Int { forever(0) })}\")\n}\n",
+                8, static report =>
+                {
+                    NotBounded(report, "checked", "ensures result == 0");
+                    Check.Contains("calls a function value", ProvedKit.Promise(report, "checked", "ensures result == 0").Reason);
+                }),
             ("false product claim within bound is Broken and never Bounded", WrongProduct, 3, static report =>
             {
                 AssertVerdict assertVerdict = AssertOf(report, "wrong_product_assert", "t == i");

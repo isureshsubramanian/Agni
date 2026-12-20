@@ -252,10 +252,10 @@ internal sealed class Shrinker(CoreProgram program)
                 return ValueMaker.OfText(string.Empty);
             case CoreTypeKind.List:
                 return ValueMaker.OfList(type, []);
-            case CoreTypeKind.Map:
-                return ValueMaker.OfMap(type, []);
             case CoreTypeKind.Set:
                 return ValueMaker.OfSet(type, []);
+            case CoreTypeKind.Map:
+                return ValueMaker.OfMap(type, []);
             case CoreTypeKind.Record or CoreTypeKind.Choice:
                 CoreDataType? data = program.FindDataType(type.Name);
                 if (data is null || data.Cases.Count == 0 || depth > SimplestDepth)

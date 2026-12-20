@@ -26,14 +26,19 @@ internal static class Termination
             }
         }
 
-        if (CoreWalk.Statements(function.Body).Any(static s => s is CoreSequenceLoop)
-            || CoreWalk.Expressions(function.Body).Any(static e => e is CorePrimitive { Operation: CoreOperation.SequenceToList }))
+        return Untracked(function);
+    }
+
+    public static string? Untracked(CoreFunction function)
+    {
+        if (CoreWalk.Expressions(function.Body).Any(static e => e is CorePrimitive { Operation: CoreOperation.CallValue }))
         {
-            return Limits.MayNotFinishSequence;
+            return Limits.MayNotFinishValue;
         }
 
-        return CoreWalk.Expressions(function.Body).Any(static e => e is CorePrimitive { Operation: CoreOperation.CallValue })
-            ? Limits.MayNotFinishValue
+        return CoreWalk.Statements(function.Body).Any(static s => s is CoreSequenceLoop)
+            || CoreWalk.Expressions(function.Body).Any(static e => e is CorePrimitive { Operation: CoreOperation.SequenceToList })
+            ? Limits.MayNotFinishSequence
             : null;
     }
 

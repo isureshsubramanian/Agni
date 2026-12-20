@@ -115,7 +115,7 @@ public static class BoundedVerifier
             cutoffs.AddRange(walker.Cutoffs.Select(c => (function.Name, c)));
             trusts.AddRange(walker.Trusts);
             tallies[function.Name] = tally;
-            summaries.Add(new FunctionSummary(function.Name, null, null));
+            summaries.Add(new FunctionSummary(function.Name, Termination.Untracked(function), null));
         }
 
         List<FunctionSummary> tests = ObligationGenerator.TestCallers(program, facts, obligations, trusts);
@@ -219,11 +219,30 @@ public static class BoundedVerifier
                 continue;
             }
 
+            if (found.Reason.StartsWith(Limits.MayNotFinishValue, StringComparison.Ordinal))
+            {
+                promises.Add(before);
+                continue;
+            }
+
             List<ObligationResult> mine = [.. bounded.Report.Results.Where(r => string.Equals(r.Obligation.Helper, found.Promise.Helper, StringComparison.Ordinal)
                 && (found.Promise.Kind == CorePromiseKind.Ensures
                     ? r.Obligation.Kind == (found.IsTwin ? ObligationKind.Twin : ObligationKind.Ensures) && string.Equals(r.Obligation.Function, found.Function, StringComparison.Ordinal)
                     : r.Obligation.Kind == ObligationKind.Requires))];
             bool allProved = mine.Count > 0 && mine.All(static r => r.Proved);
+            if (!found.Proved && allProved && found.Reason.StartsWith(Limits.CalleeMayNotFinish, StringComparison.Ordinal))
+            {
+                if (CalleesFinish(program, found.Function, bounded, [.. plain.Results]))
+                {
+                    found = found with { Proved = true, Reason = Verifier.ProvedReason };
+                }
+                else if (Judged(mine.Select(static r => r.Obligation.Function), bounded) is null)
+                {
+                    promises.Add(before);
+                    continue;
+                }
+            }
+
             if (!found.Proved && (!allProved || Untried(found.Reason) || string.Equals(found.Reason, Limits.UncheckedCaller, StringComparison.Ordinal)
                 || string.Equals(found.Reason, Limits.NoCaller, StringComparison.Ordinal)))
             {
@@ -342,6 +361,21 @@ public static class BoundedVerifier
             Keepers = KeeperVerdicts.Merge(plain.Keepers, bounded, owners => Judged(owners, bounded), mine => Reachable(mine, bounded.Effort), Untried, bounded.Bound),
             SolverWork = plain.SolverWork + (bounded.Effort.Account?.Used ?? bounded.Report.SolverWork),
         };
+    }
+
+    private static bool CalleesFinish(CoreProgram program, string function, BoundedRun bounded, List<ObligationResult> results)
+    {
+        if (program.FindFunction(function) is not { } caller || Termination.Untracked(caller) is not null)
+        {
+            return false;
+        }
+
+        var facts = new ProgramFacts(program);
+        var none = new Dictionary<string, FunctionSummary>(StringComparer.Ordinal);
+        return facts.MayNotFinish(function, callee =>
+            callee.Library is null && bounded.Functions.TryGetValue(callee.Name, out BoundedFunction? walked)
+                ? walked.Complete && Termination.Untracked(callee) is null
+                : Verifier.Finishes(program, facts, none, callee, results)) is null;
     }
 
     private static bool Untried(string reason) =>

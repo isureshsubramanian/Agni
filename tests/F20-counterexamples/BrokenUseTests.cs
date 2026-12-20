@@ -18,20 +18,22 @@ internal static class BrokenUseTests
 
     private static async Task Verify_reports_exit_and_preserves_source(CancellationToken cancellationToken)
     {
-        (string Label, string Options, bool Broken, bool Twice, bool Crlf)[] cases =
+        (string Label, string Options, bool Broken, bool Twice, bool Crlf, string Decimal)[] cases =
         [
-            ("broken", "", true, false, false),
-            ("proved", "", false, false, false),
-            ("compiled", "--compiled", true, false, false),
-            ("plain CRLF", "", true, false, true),
-            ("compiled CRLF", "--compiled", true, false, true),
+            ("broken", "", true, false, false, ""),
+            ("proved", "", false, false, false, ""),
+            ("compiled", "--compiled", true, false, false, ""),
+            ("plain CRLF", "", true, false, true, ""),
+            ("compiled CRLF", "--compiled", true, false, true, ""),
+            ("compiled NaN stays broken", "--compiled", true, false, false, NaNSource),
+            ("compiled Infinity stays broken", "--compiled", true, false, false, InfinitySource),
         ];
         foreach (var row in cases)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                await RunAsync(row.Options, row.Broken, row.Twice, row.Crlf, cancellationToken).ConfigureAwait(false);
+                await RunAsync(row.Options, row.Broken, row.Twice, row.Crlf, row.Decimal, cancellationToken).ConfigureAwait(false);
             }
             catch (CheckFailedException failure)
             {
@@ -43,19 +45,21 @@ internal static class BrokenUseTests
     [Test]
     private static async Task Saving_a_counterexample_respects_existing_source(CancellationToken cancellationToken)
     {
-        (string Label, string Options, bool Broken, bool Twice, bool Crlf)[] cases =
+        (string Label, string Options, bool Broken, bool Twice, bool Crlf, string Decimal)[] cases =
         [
-            ("add a test", "--save", true, false, false),
-            ("save twice", "--save", true, true, false),
-            ("CRLF", "--save", true, false, true),
-            ("proved", "--save", false, false, false),
+            ("add a test", "--save", true, false, false, ""),
+            ("save twice", "--save", true, true, false, ""),
+            ("CRLF", "--save", true, false, true, ""),
+            ("proved", "--save", false, false, false, ""),
+            ("NaN is saved as 0.0 / 0.0", "--save", true, false, false, NaNSource),
+            ("Infinity is saved as 1.0 / 0.0", "--save", true, false, false, InfinitySource),
         ];
         foreach (var row in cases)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                await RunAsync(row.Options, row.Broken, row.Twice, row.Crlf, cancellationToken).ConfigureAwait(false);
+                await RunAsync(row.Options, row.Broken, row.Twice, row.Crlf, row.Decimal, cancellationToken).ConfigureAwait(false);
             }
             catch (CheckFailedException failure)
             {
@@ -77,7 +81,7 @@ internal static class BrokenUseTests
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                await RunAsync(row.Options, row.Broken, row.Twice, row.Crlf, cancellationToken).ConfigureAwait(false);
+                await RunAsync(row.Options, row.Broken, row.Twice, row.Crlf, string.Empty, cancellationToken).ConfigureAwait(false);
             }
             catch (CheckFailedException failure)
             {
@@ -95,10 +99,16 @@ internal static class BrokenUseTests
         Check.Contains("not sure", result.Output);
     }
 
-    private static async Task RunAsync(string options, bool broken, bool twice, bool crlf, CancellationToken cancellationToken)
+    private const string NaNSource = "fn clamp(x: Float) -> Float\n    ensures result >= 0.0\n{\n    if x < 0.0 {\n        return 0.0\n    }\n    return x\n}\n";
+
+    private const string InfinitySource = "fn inv(x: Float) -> Float\n    ensures result != 0.0\n{\n    return 1.0 / x\n}\n";
+
+    private static async Task RunAsync(string options, bool broken, bool twice, bool crlf, string decimals, CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("broken-use");
-        string source = "fn less(n: Int) -> Int\n    requires n > 0 and n < 100\n    ensures result " + (broken ? ">" : "<") + " n\n{\n    return n - 1\n}\n";
+        string source = decimals.Length > 0 ? decimals
+            : "fn less(n: Int) -> Int\n    requires n > 0 and n < 100\n    ensures result " + (broken ? ">" : "<") + " n\n{\n    return n - 1\n}\n";
+        string function = decimals.Length == 0 ? "less" : decimals == NaNSource ? "clamp" : "inv";
         if (crlf)
         {
             source = source.ReplaceLineEndings("\r\n");
@@ -119,6 +129,11 @@ internal static class BrokenUseTests
         if (broken && options.Contains("--save", StringComparison.Ordinal))
         {
             Check.Contains("verify failing input", written);
+            if (decimals.Length > 0)
+            {
+                Check.Contains(decimals == NaNSource ? "clamp(0.0 / 0.0)" : "inv(1.0 / 0.0)", written);
+            }
+
             Check.Equal(2, written.Split("test \"", StringSplitOptions.None).Length, "one test");
             if (crlf)
             {
@@ -134,7 +149,7 @@ internal static class BrokenUseTests
 
             ProcessResult test = await kit.AgniAsync(cancellationToken, "test", "case.agni").ConfigureAwait(false);
             Check.Equal(1, test.ExitCode, test.Output + test.Error);
-            Check.Contains("less broke its promise", test.Output + test.Error);
+            Check.Contains(function + " broke its promise", test.Output + test.Error);
         }
         else
         {

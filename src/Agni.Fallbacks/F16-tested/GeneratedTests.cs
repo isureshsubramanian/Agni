@@ -73,7 +73,7 @@ public sealed record GeneratedReport(ulong Seed, int InputsPerFunction, IReadOnl
     public int NotTested => Functions.Count(static f => f.Outcome == GeneratedOutcome.NotTested);
 }
 
-public static class GeneratedTests
+public static partial class GeneratedTests
 {
     public static IReadOnlyList<CoreFunction> Candidates(CoreProgram program)
     {
@@ -168,28 +168,48 @@ public static class GeneratedTests
         }
 
         var random = new SplitMix(seed);
-        var maker = new ValueMaker(program, random);
+        var maker = new ValueMaker(program, random) { WrittenNumbers = WrittenNumbers(program, function) };
         var limits = new CoreRunLimits { StepBudget = options.StepBudget };
         CorePromise[] requires = [.. function.Promises.Concat(function.InheritedPromises).Where(static p => p.Kind == CorePromiseKind.Requires)];
         string inputRules = requires.Length > 0 ? "its requires lines or type rules" : "its type rules";
+        bool requiresAny = requires.Length > 0;
         int tried = 0;
         int skipped = 0;
         int attempts = 0;
         bool incomplete = false;
         int packageSkips = 0;
         int most = options.Inputs * GeneratedTestOptions.DiscardFactor;
-        while (tried < options.Inputs && attempts < most)
+        bool[] collections = [.. function.Parameters.Select(p => ValueMaker.IsCollection(p.Type) && (requiresAny || p.RangeShape is not null || p.RangeType is not null))];
+        var metLengths = new List<int?[]>();
+        List<int?[]> explicitLengths = ExplicitLengths(program, function, requires, out bool tooLarge);
+        int nextLength = 0;
+        bool lengthUnavailable = false;
+        while (nextLength < explicitLengths.Count || (tried < options.Inputs && attempts < most))
         {
-            attempts++;
-            int size = 1 + (tried * 99 / Math.Max(1, options.Inputs - 1));
+            cancellationToken.ThrowIfCancellationRequested();
+            bool explicitLength = nextLength < explicitLengths.Count;
+            if (!explicitLength)
+            {
+                attempts++;
+            }
+
+            int size = 1 + (Math.Min(tried, options.Inputs) * 99 / Math.Max(1, options.Inputs - 1));
+            int?[] lengths = explicitLength ? explicitLengths[nextLength++] : PlanLengths(random, collections, metLengths, skipped > tried);
             Generated[] inputs;
             try
             {
-                inputs = await maker.MakeInputsAsync(function, size, options.StepBudget, cancellationToken).ConfigureAwait(false);
+                inputs = await maker.MakeInputsAsync(function, size, options.StepBudget, lengths, cancellationToken).ConfigureAwait(false);
             }
             catch (CannotGenerateException cannot)
             {
                 return Skip(cannot.Message);
+            }
+
+            if (explicitLength && inputs.Where((input, i) => lengths[i] is int wanted && InputLength(input) != wanted).Any())
+            {
+                lengthUnavailable = true;
+                skipped++;
+                continue;
             }
 
             object[] values = [.. inputs.Select(static i => i.Value!)];
@@ -228,6 +248,11 @@ public static class GeneratedTests
             }
 
             tried++;
+            if (collections.Any(static c => c))
+            {
+                metLengths.Add([.. inputs.Select((input, i) => collections[i] ? input.Parts.Count : (int?)null)]);
+            }
+
             if (run.Outcome != CoreRunOutcome.Finished)
             {
                 (Generated[] smallest, string message) = await ShrinkAsync(
@@ -244,6 +269,13 @@ public static class GeneratedTests
             }
         }
 
+        if (tooLarge || lengthUnavailable)
+        {
+            string reason = tooLarge ? "a requires length exceeds the generation limit of " + MostExplicitLength.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : "an exact size requested by a requires line could not be generated";
+            return new GeneratedFunctionReport(name, GeneratedOutcome.NotTested, promises, tried, skipped, reason) { TwinSource = twinSource, PackageSkipped = packageSkips };
+        }
+
         if (tried == 0)
         {
             return new GeneratedFunctionReport(name, GeneratedOutcome.NotTested, promises, 0, skipped,
@@ -255,6 +287,41 @@ public static class GeneratedTests
 
         return new GeneratedFunctionReport(name, GeneratedOutcome.Tested, promises, tried, skipped, string.Empty) { TwinSource = twinSource, InputRules = inputRules, PackageSkipped = packageSkips };
     }
+
+    private static long[] WrittenNumbers(CoreProgram program, CoreFunction function)
+    {
+        IEnumerable<CoreFunction> parts = [function, .. function.Promises.Select(p => program.FindFunction(p.Helper)).OfType<CoreFunction>()];
+        var numbers = new List<long>();
+        foreach (long value in parts.SelectMany(static f => Replay.Statements(f.Body)).SelectMany(ValueMaker.Constants).Select(static c => c.Value).OfType<long>())
+        {
+            foreach (long near in (long[])[value, value == long.MinValue ? value : value - 1, value == long.MaxValue ? value : value + 1])
+            {
+                if (!numbers.Contains(near))
+                {
+                    numbers.Add(near);
+                }
+            }
+        }
+
+        return [.. numbers];
+    }
+
+    private static int?[] PlanLengths(SplitMix random, bool[] collections, List<int?[]> met, bool struggling)
+    {
+        if (!struggling || !collections.Any(static c => c))
+        {
+            return new int?[collections.Length];
+        }
+
+        if (met.Count > 0 && random.Below(4) != 0)
+        {
+            return met[random.Below(met.Count)];
+        }
+
+        return [.. collections.Select(c => c ? random.Below(MostPlannedLength + 1) : (int?)null)];
+    }
+
+    private const int MostPlannedLength = 10;
 
     private static async Task<CoreRunResult> RunInputAsync(CoreProgram program, CoreFunction function, CoreFunction? simple,
         object[] values, CoreRunLimits limits, CancellationToken cancellationToken)

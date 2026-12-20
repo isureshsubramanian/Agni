@@ -25,6 +25,7 @@ internal static class ExplainTests
                 return n
             }
             """, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("range.agni", "type Parts = Int where value >= 1 and value <= 12\n\nfn rest(n: Int, p: Parts) -> Int\n    requires n >= 0\n    ensures result < 11\n{\n    return n % p\n}\n", cancellationToken).ConfigureAwait(false);
         (string[] Args, string[] Expected, string? Absent)[] rows =
         [
             (["explain", "goals.agni:3"], ["Goal: ensures result > 0", "n == x + 1", "n > 0", "Verdict: Proved", "Reason:"], "Breaking input:"),
@@ -33,6 +34,7 @@ internal static class ExplainTests
             (["explain", "goals.agni:23"], ["Goal: assert x + 1 > 0", "'+' in x + 1", "x >= 0 and x <= 100"], null),
             (["explain", "goals.agni:2"], ["Goal: requires x >= 0 and x <= 100", "Known: nothing yet", "Verdict: no caller yet", "Reason:"], "Breaking input:"),
             (["explain", "goals.agni:29"], ["Goal: '.round()' in x.round()", "must produce a value that fits in Int"], "RoundToInt"),
+            (["explain", "range.agni:5"], ["Goal: ensures result < 11", "p is a Parts (value >= 1 and value <= 12)", "n >= 0", "Verdict: Broken"], "Known: nothing yet"),
             (["verify", "match.agni", "--no-cache"], ["ensures match n {\n              0 => result == 0\n              _ => result == n\n          }"], null),
         ];
 
@@ -51,7 +53,7 @@ internal static class ExplainTests
             }
         }
 
-        Check.SameItems(["goals.agni", "match.agni"], kit.FileNames());
+        Check.SameItems(["goals.agni", "match.agni", "range.agni"], kit.FileNames());
     }
 
     [Test]

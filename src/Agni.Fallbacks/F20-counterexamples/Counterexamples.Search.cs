@@ -1,4 +1,3 @@
-using System.Globalization;
 using Agni.Core;
 using Agni.Obligations;
 using Agni.Prover;
@@ -7,7 +6,7 @@ namespace Agni.Fallbacks;
 
 internal sealed record SearchSlot(IReadOnlyList<Generated> Values, int Plain);
 
-internal sealed record SearchOutcome(Counterexample? Broken, int Tried);
+internal sealed record SearchOutcome(Counterexample? Broken, IReadOnlyList<string> Tried);
 
 internal sealed partial class Replay
 {
@@ -27,12 +26,77 @@ internal sealed partial class Replay
 
     private long searchSteps;
 
-    private static bool Searchable(Obligation obligation) =>
+    private bool Searchable(Obligation obligation) =>
         obligation.Inputs.Any(static input => input.Shape is FloatInput or TextInput or LimitedInput
-            || InputShapes.HasDecimal(input.Shape) || HasCollection(input.Shape));
+            || InputShapes.HasDecimal(input.Shape) || HasCollection(input.Shape))
+        || NumbersSearched(obligation);
 
     private static bool HasCollection(InputShape shape) => shape.Type.Kind is CoreTypeKind.Map or CoreTypeKind.Set
         || shape is DataInput data && data.Fields.SelectMany(static fields => fields).Any(HasCollection);
+
+    private bool NumbersSearched(Obligation obligation) =>
+        obligation.Inputs.Any(static input => input.Shape is NumberInput)
+        && program.FindFunction(obligation.Function) is { } function
+        && Statements(function.Body).Any(e => HidesCase(e));
+
+    private bool HidesCase(CoreExpression expression) => expression switch
+    {
+        CoreCall call => (program.FindFunction(call.Function) is { IsLemma: false } callee && !callee.Name.Contains('$', StringComparison.Ordinal))
+            || call.Arguments.Any(HidesCase),
+        CorePrimitive { Operation: CoreOperation.DivideInt or CoreOperation.RemainderInt, Arguments: [_, var divisor] } primitive =>
+            divisor is not CoreConstant || primitive.Arguments.Any(HidesCase),
+        CorePrimitive primitive => primitive.Arguments.Any(HidesCase),
+        CoreChoose choice => HidesCase(choice.Condition) || HidesCase(choice.WhenTrue) || HidesCase(choice.WhenFalse),
+        _ => false,
+    };
+
+    private IEnumerable<Generated> NumberValues(NumberInput number, Candidate candidate, CoreRangeShape? range, CoreFunction function)
+    {
+        var numbers = new List<long>();
+        void Add(long value)
+        {
+            if (!numbers.Contains(value))
+            {
+                numbers.Add(value);
+            }
+        }
+
+        if (candidate.Numbers.TryGetValue(number.Name, out var chosen) && chosen >= long.MinValue && chosen <= long.MaxValue)
+        {
+            Add((long)chosen);
+        }
+
+        for (long small = 0; small <= MostSmallNumber; small++)
+        {
+            Add(small);
+            Add(-small);
+        }
+
+        IEnumerable<long> written = WrittenConstants(function).Concat(RangeConstants(range?.Range, number.Type))
+            .Where(static c => c.Value is long or byte)
+            .Select(static c => c.Value is byte small ? small : (long)c.Value);
+        foreach (long value in written.ToList())
+        {
+            Add(value);
+            if (value > long.MinValue)
+            {
+                Add(value - 1);
+            }
+
+            if (value < long.MaxValue)
+            {
+                Add(value + 1);
+            }
+        }
+
+        Add(long.MaxValue);
+        Add(long.MinValue);
+        return number.Type.Kind == CoreTypeKind.Byte
+            ? numbers.Where(static n => n is >= byte.MinValue and <= byte.MaxValue).Select(static n => ValueMaker.OfByte((byte)n))
+            : numbers.Select(ValueMaker.OfInt);
+    }
+
+    private const int MostSmallNumber = 16;
 
     private static bool Special(Generated value) => (value.Value is double number && !double.IsFinite(number)) || value.Parts.Any(Special);
 
@@ -42,13 +106,13 @@ internal sealed partial class Replay
             || reach.Reaches(function.Name) || function.Parameters.Any(static p => p.Type.Kind == CoreTypeKind.Captures)
             || searchSteps >= MostFileSearchSteps)
         {
-            return new SearchOutcome(null, 0);
+            return new SearchOutcome(null, []);
         }
 
         List<SearchSlot>? slots = await SlotsAsync(obligation, function, candidate, cancellationToken).ConfigureAwait(false);
         if (slots is null)
         {
-            return new SearchOutcome(null, 0);
+            return new SearchOutcome(null, []);
         }
 
         List<int[]> tuples = Tuples(slots, special);
@@ -56,13 +120,12 @@ internal sealed partial class Replay
         CoreProgram screenProgram = function.IsSequence ? WithSequenceReplay(program, function) : program;
         string screenFunction = function.IsSequence ? SequenceReplayName : function.Name;
         int from = 0;
-        int tried = 0;
+        var tried = new List<string>();
         long budget = Math.Min(MostSearchSteps, MostFileSearchSteps - searchSteps);
         for (int confirm = 0; confirm < MostSearchConfirms && from < tuples.Count && budget > 0; confirm++)
         {
-            (int found, int screened, long steps) = await CoreInterpreter.ScreenAsync(
-                screenProgram, PassOver(obligation, relying), call => Screen(call, obligation, function, screenFunction, requires, slots, tuples, from, budget, cancellationToken), cancellationToken).ConfigureAwait(false);
-            tried += screened;
+            (int found, long steps) = await CoreInterpreter.ScreenAsync(
+                screenProgram, PassOver(obligation, relying), call => Screen(call, obligation, function, screenFunction, requires, slots, tuples, from, budget, tried, cancellationToken), cancellationToken).ConfigureAwait(false);
             budget -= steps;
             searchSteps += steps;
             if (found < 0)
@@ -71,7 +134,7 @@ internal sealed partial class Replay
             }
 
             List<Generated> made = Made(slots, tuples[found]);
-            string shown = string.Join(", ", obligation.Inputs.Select((input, i) => Shown(function, input.Parameter) + " = " + made[i].Text));
+            string shown = tried[^1];
             (Counterexample? broken, _) = await RunAsync(obligation, function, made, shown, new FillChoice(0) { Relying = relying }, cancellationToken).ConfigureAwait(false);
             if (broken is not null)
             {
@@ -84,15 +147,13 @@ internal sealed partial class Replay
         return new SearchOutcome(null, tried);
     }
 
-    private (int Found, int Screened, long Steps) Screen(
-        CoreScreenCall call, Obligation obligation, CoreFunction function, string screenFunction, CorePromise[] requires, List<SearchSlot> slots, List<int[]> tuples, int from, long budget, CancellationToken cancellationToken)
+    private (int Found, long Steps) Screen(
+        CoreScreenCall call, Obligation obligation, CoreFunction function, string screenFunction, CorePromise[] requires, List<SearchSlot> slots, List<int[]> tuples, int from, long budget, List<string> tried, CancellationToken cancellationToken)
     {
         long steps = 0;
-        int screened = 0;
         for (int t = from; t < tuples.Count && steps < budget; t++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            screened++;
             List<Generated> made = Made(slots, tuples[t]);
             if (!ValueMaker.ConsistentTypes(function, made))
             {
@@ -118,15 +179,16 @@ internal sealed partial class Replay
             }
 
             CoreRunResult run = call(screenFunction, values, Math.Min(Counterexamples.StepBudget, budget - steps));
+            tried.Add(string.Join(", ", obligation.Inputs.Select((input, i) => Shown(function, input.Parameter) + " = " + made[i].Text)));
             steps += run.Steps;
             string stop = (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
             if (run.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, stop, run.TextIndexPromise))
             {
-                return (t, screened, steps);
+                return (t, steps);
             }
         }
 
-        return (-1, screened, steps);
+        return (-1, steps);
     }
 
     private async Task<List<SearchSlot>?> SlotsAsync(Obligation obligation, CoreFunction function, Candidate candidate, CancellationToken cancellationToken)
@@ -158,6 +220,10 @@ internal sealed partial class Replay
                 {
                     values = DecimalVariants(initial).Concat(values.Skip(1));
                 }
+            }
+            else if (input.Shape is NumberInput number && number.Type.Kind is CoreTypeKind.IntType or CoreTypeKind.Byte && NumbersSearched(obligation))
+            {
+                values = NumberValues(number, candidate, range, function);
             }
             else
             {
@@ -331,14 +397,32 @@ internal sealed partial class Replay
 
     private static List<Generated> Made(List<SearchSlot> slots, int[] ranks) => [.. slots.Select((slot, i) => slot.Values[ranks[i]])];
 
-    private IEnumerable<object> Written(CoreFunction function)
+    private IEnumerable<object> Written(CoreFunction function) =>
+        WrittenConstants(function).Select(static constant => constant.Value);
+
+    private IEnumerable<CoreConstant> WrittenConstants(CoreFunction function)
     {
-        IEnumerable<CoreFunction> parts = [function, .. function.Promises.Concat(function.InheritedPromises).Select(p => program.FindFunction(p.Helper)).OfType<CoreFunction>()];
-        return parts.SelectMany(static f => Statements(f.Body)).SelectMany(ValueMaker.Constants)
-            .Select(static c => c.Value);
+        IEnumerable<CoreFunction> parts = [function, .. function.Promises.Concat(function.InheritedPromises)
+            .Select(p => program.FindFunction(p.Helper)).OfType<CoreFunction>()];
+        return parts.SelectMany(static f => Statements(f.Body)).SelectMany(SearchConstants);
     }
 
-    private static IEnumerable<CoreExpression> Statements(IReadOnlyList<CoreStatement> statements)
+    private static IEnumerable<CoreConstant> SearchConstants(CoreExpression expression) => expression switch
+    {
+        CoreConstant constant => [constant],
+        CorePrimitive primitive => primitive.Arguments.SelectMany(SearchConstants),
+        CoreChoose choice => SearchConstants(choice.Condition).Concat(SearchConstants(choice.WhenTrue)).Concat(SearchConstants(choice.WhenFalse)),
+        CoreCall call => call.Arguments.SelectMany(SearchConstants),
+        CoreInterfaceCall call => SearchConstants(call.Target).Concat(call.Arguments.SelectMany(SearchConstants)),
+        CoreForeignCall call => call.Arguments.SelectMany(SearchConstants),
+        CoreAwait awaited => SearchConstants(awaited.Call),
+        CoreConstruct made => made.Fields.SelectMany(SearchConstants),
+        CoreGetField field => SearchConstants(field.Value),
+        CoreIsCase check => SearchConstants(check.Value),
+        _ => [],
+    };
+
+    internal static IEnumerable<CoreExpression> Statements(IReadOnlyList<CoreStatement> statements)
     {
         foreach (CoreStatement statement in statements)
         {
@@ -389,7 +473,7 @@ internal sealed partial class Replay
         }
     }
 
-    private static string SearchNote(string function, int tried) =>
-        "a search also ran " + function + " with " + tried.ToString(CultureInfo.InvariantCulture)
-        + " input combinations, nearest zero and shortest first, with infinities and NaN last, and none broke it";
+    private static string SearchNote(string function, IEnumerable<string> tried) =>
+        "a search also ran " + function + " with " + string.Join(", ", tried.Select(static tuple => "(" + tuple + ")"))
+        + " and did not confirm a break";
 }

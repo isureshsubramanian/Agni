@@ -342,7 +342,7 @@ internal sealed class ModelSearch
         }
 
         var names = atoms.Values.Where(static a => a.Kind == TermKind.Name).Select(static a => a.Text).ToHashSet(StringComparer.Ordinal);
-        this.inputs = [.. inputs.Where(names.Contains).Distinct(StringComparer.Ordinal)];
+        this.inputs = [.. inputs.Where(i => names.Contains(i) || (atoms.TryGetValue(i, out Term? atom) && atom.Kind == TermKind.Apply && !KnownBits.IsBitTerm(atom))).Distinct(StringComparer.Ordinal)];
         var rest = new List<string>();
         foreach (Formula literal in literals)
         {

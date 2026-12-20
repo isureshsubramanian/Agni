@@ -55,6 +55,12 @@ internal static class CounterexampleTests
                 "fn hasx(t: Text) -> Bool\n    ensures result\n{\n    return not t.contains(\"xyz\")\n}\n", "hasx", "ensures result", "t = \"xyz\""),
             ("D-438: a promise that stops at its own text index",
                 "fn firsttwo(t: Text) -> Text\n    ensures t[0..2].length == 2\n{\n    return t\n}\n", "firsttwo", "ensures t[0..2].length == 2", "t = \"\""),
+            ("a NaN list item breaks a square at least zero",
+                "fn first_positive(xs: List<Float>) -> Float\n    requires xs.length > 0\n    ensures result >= 0.0\n{\n    return xs[0] * xs[0]\n}\n", "first_positive", "ensures result >= 0.0", "xs = [NaN]"),
+            ("a NaN list item leaves a pair unsorted",
+                "fn sorted_pair(xs: List<Float>) -> List<Float>\n    requires xs.length == 2\n    ensures is_sorted(result)\n{\n    if xs[0] <= xs[1] {\n        return xs\n    }\n    return [xs[1], xs[0]]\n}\n", "sorted_pair", "ensures is_sorted(result)", "xs = [0.0, NaN]"),
+            ("a written decimal list item outside the requires",
+                "fn ftotal(xs: List<Float>) -> Int\n    requires forall x in xs: x >= 0.0 and x <= 1000.0\n{\n    return xs.length\n}\n\nfn main() {\n    print(\"{ftotal([1.5, 2000.0])}\")\n}\n", "ftotal", "requires forall x in xs: x >= 0.0 and x <= 1000.0", ""),
             ("a whole number and a decimal together",
                 "fn mixed(n: Int, x: Float) -> Float\n    requires n > 3 and n < 5\n    ensures result > x\n{\n    return x + n.to_float()\n}\n", "mixed", "ensures result > x", "n = 4, x = 4.611686018427388e18"),
         ];

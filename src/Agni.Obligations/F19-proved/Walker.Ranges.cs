@@ -121,6 +121,9 @@ internal sealed partial class Walker
         }
     }
 
+    private static bool ExactTextRule(Sym value, string limit) =>
+        value is TextSym && string.Equals(limit, Limits.DecimalsAndText, StringComparison.Ordinal);
+
     private Formula? RuleOf(string rangeType, Sym value, PathState path)
     {
         PathState probe = path.Copy();
@@ -159,7 +162,7 @@ internal sealed partial class Walker
             checking = outerSite;
         }
 
-        if (probe.Limits.Count > known || rules.Count == 0)
+        if (rules.Count == 0 || probe.Limits.Skip(known).Any(limit => !ExactTextRule(value, limit)))
         {
             return null;
         }

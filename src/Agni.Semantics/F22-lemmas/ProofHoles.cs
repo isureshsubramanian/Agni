@@ -67,6 +67,7 @@ public static partial class ProofCode
         {
             var function = new FunctionSyntax(item);
             owner = (function.IsLemma ? "lemma '" : "function '") + tree.TextOf(function.Name) + "'";
+            known.AddRange(ParameterRules(tree, symbolOf, function));
             foreach (PromiseSyntax promise in function.Promises.Where(static p => p.Condition is not null))
             {
                 (promise.IsRequires ? known : goal).Add(Formatter.OneLine(tree, promise.Condition!));
@@ -118,6 +119,21 @@ public static partial class ProofCode
         }
 
         return new HoleView(hole.Span, owner, goal, known);
+    }
+
+    private static IEnumerable<string> ParameterRules(SyntaxTree tree, Func<SyntaxNode, Symbol?> symbolOf, FunctionSyntax function)
+    {
+        IReadOnlyList<ParameterSymbol> symbols = symbolOf(function.Node) is FunctionSymbol known ? known.Parameters : [];
+        int index = 0;
+        foreach (ParameterSyntax parameter in function.Parameters)
+        {
+            Symbol? symbol = symbolOf(parameter.Node) ?? (index < symbols.Count ? symbols[index] : null);
+            index++;
+            if (symbol?.Type.Range is { } range)
+            {
+                yield return tree.TextOf(parameter.Name) + " is a " + range.Name + " (" + range.RuleText + ")";
+            }
+        }
     }
 
     private static List<SyntaxNode> PathTo(SyntaxNode root, SyntaxNode target)

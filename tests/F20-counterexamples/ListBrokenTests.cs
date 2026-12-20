@@ -357,7 +357,7 @@ internal static class ListBrokenTests
             ("invalid list item",
                 """
                 fn small(n: Int) -> Bool {
-                    return n >= 1 and n <= 100
+                    return n >= 1 and n <= 100 and "{n}".length <= 3
                 }
 
                 type Percent = Int where small(value)

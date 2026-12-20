@@ -311,11 +311,8 @@ fn main() {
     print("{value_of(Number(number: 4))} {value_of(Plus)}")      // 4 -1
 }
 ```
-- A record cannot hold itself in a field, directly or through other records: no value of it
-  could ever be made.
-- Records and choices can have type parameters, as in `record Box<T> { item: T }` or a
-  `choice Maybe<T>` with a case `Yes(value_of: T)`; `Box(item: 3)` fills `T` in. Naming such a type
-  from another file (`lib.Box<Int>`) is not available yet (`AGNI1108`).
+- A record cannot hold itself in a field, directly or through other records: no value of it could ever be made.
+- Records and choices can have type parameters, as in `record Box<T> { item: T }` or a `choice Maybe<T>` with a case `Yes(value_of: T)`; `Box(item: 3)` fills `T` in (see "Interfaces and limits" below). Naming such a type from another file (`lib.Box<Int>`) is not available yet (`AGNI1108`).
 
 ## Lists, maps and generic functions
 
@@ -412,19 +409,10 @@ fn main() {
 
 This program prints `0`, `2`, and `4` on separate lines, then `again: 0, 2, 4`.
 
-- `yield` belongs in the body of a named, synchronous function returning
-  `Seq<T>`. Ordinary functions, `main`, tests, lemmas, and inline functions
-  cannot use it. A sequence function cannot use `async`, `await`, or a
-  `return` with a value.
-- A sequence function accepts ordinary parameters and `requires` lines.
-  The checker refuses `mut` and `owned` parameters and `ensures` lines.
-- Sequences have no equality or text form. You cannot compare them with
-  `==` or `!=`, print them directly, interpolate them into text, or use
-  them as the source of `forall` or `exists`. These equality and printing
-  restrictions also apply to values such as a list containing sequences.
-- A sequence loop may have an `invariant`. It cannot have a `decreases`
-  line or change the sequence variable it is reading. Use another binding
-  or change that variable after the loop.
+- `yield` belongs in the body of a named, synchronous function returning `Seq<T>`. Ordinary functions, `main`, tests, lemmas, and inline functions cannot use it. A sequence function cannot use `async`, `await`, or a `return` with a value.
+- A sequence function accepts ordinary parameters and `requires` lines. The checker refuses `mut` and `owned` parameters and `ensures` lines.
+- Sequences have no equality or text form. You cannot compare them with `==` or `!=`, print them directly, interpolate them into text, or use them as the source of `forall` or `exists`. These equality and printing restrictions also apply to values such as a list containing sequences.
+- A sequence loop may have an `invariant`. It cannot have a `decreases` line or change the sequence variable it is reading. Use another binding or change that variable after the loop.
 - The only sequence method is `.to_list()`, which takes no arguments.
 
 See [The mistakes you will meet most](ERRORS.md#the-mistakes-you-will-meet-most)
@@ -469,8 +457,11 @@ fn area_of<T: Shape>(shape: T) -> Float
 - `T: Equal` allows `==` and `!=` and accepts types that already support equality. Neither
   built-in limit can appear in a record's provided list.
 - `sort(xs)` takes a `List<T>` with `T: Ordered` and returns a new list in ascending order,
-  preserving the input order of ties. Float NaNs move to the end. `is_sorted(xs)` uses
-  comparisons between adjacent items, so an adjacent comparison involving NaN makes it false.
+  preserving the input order of ties. Float NaNs move to the end, so a sorted list that holds a
+  NaN is not `is_sorted`. `is_sorted(xs)` uses comparisons between adjacent items, and a list that
+  holds a NaN anywhere is never sorted, even a one-item list `[0.0 / 0.0]`; this runtime rule applies to both
+  generic and concrete calls. The prover models NaN for concrete Float lists. In generic code,
+  proof support for `is_sorted` and `same_items` on `List<T>` is limited as described in `PROOFS.md`.
   `same_items(a, b)` needs `T: Equal` and compares item counts using equality.
 
 ## Function values
@@ -743,7 +734,8 @@ Items run at the same time, so they share only values that cannot change:
 | `t[a..b]`, `t[i]` | gives the Text from `a` up to but excluding `b`, or one character at `i`. Positions count code points from zero. The program stops outside `0 <= a <= b <= t.length` or `0 <= i < t.length` |
 | `t.contains(part)`, `t.starts_with(prefix)`, `t.ends_with(suffix)` | gives a Bool using exact matching, with no case or accent rules. Every Text contains, starts with, and ends with `""` |
 | `compare_text(a, b)` | -1 when `a` comes first, 0 when equal, 1 when `b` comes first; by Unicode code point on every machine, so `"Zebra"` comes before `"apple"` |
-| `is_sorted(xs)` | true when adjacent items in a list with an `Ordered` item type are in ascending order (see "Named properties" in `PROOFS.md`) |
+| `sort(xs)` | gives a new list of an `Ordered` item type in ascending order, keeping the order of equal items; Float NaNs go to the end. The prover treats the result as a fresh list with ordinary length bounds. Promises that depend on what sorting did, such as ordering or preserving the input items, can stay `not sure` |
+| `is_sorted(xs)` | true when adjacent items in a list with an `Ordered` item type are in ascending order; false for any list that holds a Float NaN (see "Named properties" in `PROOFS.md`) |
 | `same_items(a, b)` | compares list lengths and item counts using `==` (see "Named properties" in `PROOFS.md`) |
 
 `.round()` rounds to the nearest Int, with halves away from zero. The program stops if the rounded value falls outside the Int range or the input is NaN or infinite. When Agni proves the result fits, the compiled program leaves out that check, as it does for proved whole-number overflow checks; the interpreter checks every round.

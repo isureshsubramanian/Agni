@@ -650,11 +650,21 @@ internal sealed partial class Refuter
                 continue;
             }
 
-            Term start = Zero;
+            Term? start = null;
+            int characters = 0;
             for (int k = 0; k < from; k++)
             {
-                start = k == 0 ? Length(pieces[k]) : Plus(start, Length(pieces[k]));
+                if (pieces[k] is { Kind: TermKind.Apply, Head: "tone" })
+                {
+                    characters++;
+                    continue;
+                }
+
+                start = start is null ? Length(pieces[k]) : Plus(start, Length(pieces[k]));
             }
+
+            Term counted = Term.Number(characters);
+            start = start is null ? counted : characters == 0 ? start : Plus(counted, start);
 
             found.Add(start);
         }

@@ -39,7 +39,8 @@ internal static class ReasonTests
             Check.Contains(says, entry.Says);
             if (string.Equals(verdict, "not sure", StringComparison.Ordinal))
             {
-                Check.Contains("at the return on line ", entry.Says);
+                Check.True(entry.Says.StartsWith("at the end of the lemma " + entry.Function.Split(' ')[0] + " on line ", StringComparison.Ordinal),
+                    label + " names the end of the lemma, which has no return: " + entry.Says);
             }
         }
     }

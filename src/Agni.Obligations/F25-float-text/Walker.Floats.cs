@@ -286,7 +286,11 @@ internal sealed partial class Walker
                     }
                 }
 
-                return new ListSym(list, Zero, Len(list), element) { Written = values.Count };
+                return new ListSym(list, Zero, Len(list), element)
+                {
+                    Written = values.Count,
+                    Items = values.All(static v => v is FloatSym) ? [.. values] : null,
+                };
             }
 
             case CoreOperation.ListPush when values is [ListSym { Element.Kind: CoreTypeKind.FloatType } list, Sym pushed]:

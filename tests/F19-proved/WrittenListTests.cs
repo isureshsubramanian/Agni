@@ -12,6 +12,12 @@ internal static class WrittenListTests
 
     private const string Forall = "requires forall p in prices: p >= 0 and p <= 100000";
 
+    private const string Nested = "exists a in [\"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\"]: exists b in [\"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\"]: "
+        + "exists c in [\"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\"]: exists d in [\"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\"]: "
+        + "exists e in [\"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\"]: exists f in [\"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\"]: "
+        + "exists g in [\"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\"]: exists h in [\"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\"]: "
+        + "exists i in [\"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\"]: ";
+
     private static string MainOf(string body) => "fn main() {\n" + body + "}\n";
 
     private static string Items(int count) => string.Join(", ", Enumerable.Range(1, count));
@@ -35,11 +41,22 @@ internal static class WrittenListTests
                     [
                         new("total", Forall)
                     ], Replay: true),
+                new("written decimal and text items satisfy the requires",
+                    "fn ftotal(xs: List<Float>) -> Int\n    requires forall x in xs: x >= 0.0 and x <= 1000.0\n{\n    return xs.length\n}\n\n"
+                    + "fn named(xs: List<Text>) -> Int\n    requires forall t in xs: t.length >= 1\n{\n    return xs.length\n}\n\n"
+                    + MainOf("    let names = [\"a\", \"bc\"]\n    print(\"{ftotal([1.5, 2.5])} {named(names)}\")\n"),
+                    [
+                        new("ftotal", "requires forall x in xs: x >= 0.0 and x <= 1000.0"),
+                        new("named", "requires forall t in xs: t.length >= 1")
+                    ], Replay: true),
                 new("one written item satisfies bounds",
                     SomeBig + MainOf("    print(\"{some_big([1, 20, 3])}\")\n"),
                     [
                         new("some_big", "requires exists x in xs: x > 10")
                     ], Replay: true),
+                new("a decisive first witness stops nested expansion",
+                    "fn nested() -> Int\n    ensures " + Nested + "true\n{\n    return 0\n}\n",
+                    [new("nested", "ensures " + Nested + "true")], Replay: true),
             ],
             cancellationToken);
     }
@@ -51,6 +68,16 @@ internal static class WrittenListTests
         [
             ("quantifier has no proof", null,
                 [
+                    new("a later Text witness cannot hide an earlier failed lookup",
+                        "fn check(xs: List<Int>) -> Int\n    ensures exists t in [\"\", \"ok\"]: t == \"ok\" or xs[0] == 7\n{\n    return 0\n}\n"
+                        + MainOf("    print(\"{check([])}\")\n"),
+                        [new("check", "ensures exists t in [\"\", \"ok\"]: t == \"ok\" or xs[0] == 7", "at the return on line")]),
+                    new("a negated Float universal cannot turn a failed lookup into false",
+                        "fn check(xs: List<Int>) -> Int\n    ensures not (forall t in [0.0, 1.0]: t == 0.0 and xs[0] == 7)\n{\n    return 0\n}\n",
+                        [new("check", "ensures not (forall t in [0.0, 1.0]: t == 0.0 and xs[0] == 7)", "at the return on line")]),
+                    new("nested written items share the walk budget",
+                        "fn nested(flag: Bool) -> Int\n    ensures " + Nested + "flag\n{\n    return 0\n}\n",
+                        [new("nested", "ensures " + Nested + "flag", Limits.TooManyPaths)]),
                     new("negative item", Total + MainOf("    print(\"{total([120, -5, 75])}\")\n"),
                         [new("total", Forall, "the call on line 8")]),
                     new("item above upper limit", Total + MainOf("    print(\"{total([100001])}\")\n"),

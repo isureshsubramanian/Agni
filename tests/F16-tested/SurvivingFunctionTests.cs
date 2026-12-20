@@ -28,6 +28,61 @@ internal static class SurvivingFunctionTests
                 ("fixed seed", Correct_functions_survive_with_a_fixed_seed),
                 ("repeatability", The_same_seed_gives_the_same_answer),
                 ("requires filter", Requires_lines_filter_the_inputs),
+                ("ordinary collection length cap", static async rowToken =>
+                {
+                    const string source = "fn count(xs: List<Int>) -> Int\n    requires xs.length <= 10\n    ensures result != 9\n{\n    return xs.length\n}\n";
+                    GeneratedReport report = await RunAsync(source, rowToken).ConfigureAwait(false);
+                    Check.Equal(0, Only(report, "count").InputsSkipped, "every generated input meets the length upper bound");
+                    Agni.Core.CoreProgram program = Functions.CoreKit.Lower(
+                        source + "\nfn main() { print(\"{count([0, 0, 0, 0, 0, 0, 0, 0, 0])}\") }\n", "gen.agni");
+                    Agni.Core.CoreRunResult run = await Agni.Core.CoreInterpreter.RunMainAsync(program, TextWriter.Null, null, rowToken).ConfigureAwait(false);
+                    Check.Equal(Agni.Core.CoreRunOutcome.Stopped, run.Outcome, "a nine-item input breaks the sampled promise");
+                    Check.Contains("count broke its promise ensures result != 9", run.StopMessage ?? string.Empty);
+                }),
+                ("explicit list and set lengths", static async rowToken =>
+                {
+                    GeneratedReport report = await RunAsync("""
+                        fn list_edge(xs: List<Int>) -> Int
+                            requires xs.length <= 9
+                            ensures result != 9
+                        { return xs.length }
+
+                        fn set_exact(xs: Set<Int>) -> Int
+                            requires xs.length == 7
+                            ensures result != 7
+                        { return xs.length }
+                        """, rowToken, Options with { Inputs = 1 }).ConfigureAwait(false);
+                    Check.Equal(1, Caught(report, "list_edge", "ensures result != 9").InputsTried, "list endpoint is tried before sampling");
+                    Check.Equal(1, Caught(report, "set_exact", "ensures result != 7").InputsTried, "exact set length is tried before sampling");
+                }),
+                ("both map and text range endpoints", static async rowToken =>
+                {
+                    GeneratedReport report = await RunAsync("""
+                        fn map_low(xs: Map<Int, Int>) -> Int
+                            requires 7 <= xs.length and xs.length <= 9
+                            ensures result != 7
+                        { return xs.length }
+
+                        fn map_high(xs: Map<Int, Int>) -> Int
+                            requires 7 <= xs.length and xs.length <= 9
+                            ensures result != 9
+                        { return xs.length }
+
+                        fn text_low(xs: Text) -> Int
+                            requires xs.length >= 9 and xs.length < 12
+                            ensures result != 9
+                        { return xs.length }
+
+                        fn text_high(xs: Text) -> Int
+                            requires xs.length >= 9 and xs.length < 12
+                            ensures result != 11
+                        { return xs.length }
+                        """, rowToken, Options with { Inputs = 1 }).ConfigureAwait(false);
+                    Check.Equal(1, Caught(report, "map_low", "ensures result != 7").InputsTried, "map lower endpoint");
+                    Check.Equal(2, Caught(report, "map_high", "ensures result != 9").InputsTried, "map upper endpoint");
+                    Check.Equal(1, Caught(report, "text_low", "ensures result != 9").InputsTried, "text lower endpoint");
+                    Check.Equal(2, Caught(report, "text_high", "ensures result != 11").InputsTried, "text upper endpoint");
+                }),
                 ("async functions", Async_functions_are_run_to_the_end_and_tested),
             ], cancellationToken);
 

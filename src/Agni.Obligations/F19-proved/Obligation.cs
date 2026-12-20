@@ -233,6 +233,10 @@ public static class Limits
 
     public const string Unknown = "it depends on a construct the prover does not model yet";
 
+    public const string Sorted = "it depends on the list that sort(...) gives, and the prover does not follow sort yet";
+
+    public const string GenericProperty = "it uses is_sorted or same_items on items of a type parameter, which the prover does not follow yet";
+
     public const string Old = "it depends on old(...) inside a called function's promise, which is not followed yet";
 
     public const string MayNotFinish = "the promise holds whenever the function finishes, but that it always finishes is not proved: a while loop has no decreases line";

@@ -18,6 +18,8 @@ internal sealed partial class Walker
 
     private readonly HashSet<string> inlining = new(StringComparer.Ordinal);
 
+    private int writtenItemVisits;
+
     private static Term Len(Term list) => Term.Apply(LengthName, [list]);
 
     private static Term At(Term list, Term index) => Term.Apply(ItemName, [list, index]);
@@ -124,7 +126,11 @@ internal sealed partial class Walker
                     }
                 }
 
-                var written = new ListSym(list, Zero, Len(list), element) { Written = values.Count };
+                var written = new ListSym(list, Zero, Len(list), element)
+                {
+                    Written = values.Count,
+                    Items = element.Kind == CoreTypeKind.Text && values.All(static v => v is TextSym) ? [.. values] : null,
+                };
                 if (values.All(static v => v is IntSym or TextSym))
                 {
                     CountsOfWritten(written, values.Count, path);
@@ -138,13 +144,15 @@ internal sealed partial class Walker
             case CoreOperation.ListGet when values is [ListSym list, IntSym index]:
                 return ReadListItem(list, index.Term, path, promise, primitive);
             case CoreOperation.ListSlice when values is [ListSym list, IntSym from, IntSym to]:
-                ListGuard(
-                    primitive,
-                    Formula.AllOf([Formula.AtMost(Zero, from.Term), Formula.AtMost(from.Term, to.Term), Formula.AtMost(to.Term, list.Length)]),
-                    [from.Term, to.Term],
-                    path,
-                    promise);
-                return new ListSym(list.List, Term.Add(list.Start, from.Term), Term.Subtract(to.Term, from.Term), list.Element);
+            {
+                Formula valid = Formula.AllOf([Formula.AtMost(Zero, from.Term), Formula.AtMost(from.Term, to.Term), Formula.AtMost(to.Term, list.Length)]);
+                ListGuard(primitive, valid, [from.Term, to.Term], path, promise);
+                return new ListSym(list.List, Term.Add(list.Start, from.Term), Term.Subtract(to.Term, from.Term), list.Element)
+                {
+                    ElementRange = list.ElementRange,
+                    ViewValid = Formula.Both(list.ViewValid, valid),
+                };
+            }
             case CoreOperation.ListPush when values is [ListSym list, Sym pushed]:
             {
                 ListSym made = Copied(list, null, Term.Add(list.Length, Term.Number(BigInteger.One)), path);
@@ -185,7 +193,7 @@ internal sealed partial class Walker
 
     private Sym ReadListItem(ListSym list, Term index, PathState path, bool promise, CorePrimitive? primitive = null)
     {
-        Formula inside = Inside(list, index);
+        Formula inside = Formula.Both(list.ViewValid, Inside(list, index));
         if (primitive is null)
         {
             Guard(inside, path, promise);
@@ -202,19 +210,37 @@ internal sealed partial class Walker
         }
 
         Term item = At(list.List, position);
+        Sym? read = null;
         if (list.HasTexts)
         {
-            return TextItem(item, path);
+            read = TextItem(item, path);
+        }
+        else if (list.Element.Kind == CoreTypeKind.FloatType)
+        {
+            read = FloatItem(item, path);
+        }
+        else if (list.HasNumbers)
+        {
+            if (binders.Count == 0 && list.Element.Kind == CoreTypeKind.Byte)
+            {
+                path.Assume(promise ? Formula.IfThen(inside, Ranges.Within(item, BigInteger.Zero, 255)) : Ranges.Within(item, BigInteger.Zero, 255));
+            }
+            else if (binders.Count == 0 && !Proving(path))
+            {
+                path.Assume(promise ? Formula.IfThen(inside, Ranges.Int(item)) : Ranges.Int(item));
+            }
+
+            read = new IntSym(item);
         }
 
-        if (list.Element.Kind == CoreTypeKind.FloatType)
+        if (read is not null)
         {
-            return FloatItem(item, path);
-        }
+            if (binders.Count == 0)
+            {
+                AssumeRange(list.ElementRange, read, promise ? inside : Formula.True, path);
+            }
 
-        if (list.HasNumbers)
-        {
-            return new IntSym(item);
+            return read;
         }
 
         path.Note(ItemsLimit(list.Element));
@@ -293,6 +319,11 @@ internal sealed partial class Walker
                 written = count;
             }
 
+            if (written is not null && list.Items is { } known && known.Count == written)
+            {
+                return EachWrittenItem(helper, quantifier, known, scope, path);
+            }
+
             range = Formula.Both(Formula.AtMost(list.Start, k), Formula.Below(k, list.End));
             scope[quantifier.Item.Index] = list.HasNumbers ? new IntSym(At(list.List, k))
                 : list.HasTexts ? new TextSym(At(list.List, k))
@@ -356,6 +387,46 @@ internal sealed partial class Walker
 
         Formula some = Formula.Both(range, inner);
         return new BoolSym(some.Kind == FormulaKind.False ? Formula.False : Formula.Exists(k.Text, some));
+    }
+
+    private Sym EachWrittenItem(CoreFunction helper, CoreQuantifierLoop quantifier, IReadOnlyList<Sym> items, Dictionary<int, Sym> scope, PathState path)
+    {
+        Formula result = quantifier.IsForall ? Formula.True : Formula.False;
+        foreach (Sym item in items)
+        {
+            Formula reached = quantifier.IsForall ? result : Formula.Negate(result);
+            if (Logic.Value(reached) == false)
+            {
+                break;
+            }
+
+            if (++writtenItemVisits > ObligationGenerator.MaxPaths || Found.Count > ObligationGenerator.MaxObligations)
+            {
+                throw new TooManyPaths();
+            }
+
+            var itemScope = new Dictionary<int, Sym>(scope) { [quantifier.Item.Index] = item };
+            Formula? body = null;
+            Conditioned(reached, path, () =>
+            {
+                if (!Statements(helper, quantifier.BodyPrelude, itemScope, path, top: false, out _))
+                {
+                    return false;
+                }
+
+                body = AsFormula(Eval(quantifier.Body, itemScope, path, promise: true), path);
+                return true;
+            });
+            if (body is null)
+            {
+                path.Note(Limits.Quantifier);
+                return Fresh(CoreType.Bool, "all", path, 0);
+            }
+
+            result = quantifier.IsForall ? Formula.Both(result, body) : Formula.Either(result, body);
+        }
+
+        return new BoolSym(result);
     }
 
     private static Formula EachItem(Formula inner, string k, int count, bool all)
@@ -457,11 +528,13 @@ internal sealed partial class Walker
     private bool Conditioned(Formula condition, PathState path, Func<bool> run)
     {
         var saved = path.Facts;
+        var memo = path.Memo;
         int known = guards?.Count ?? 0;
         path.Facts = saved.Add(condition);
         bool done = run();
         var added = path.Facts.Skip(saved.Count + 1).ToList();
         path.Facts = saved;
+        path.Memo = memo;
         path.Assume(Formula.IfThen(condition, Formula.AllOf(added)));
         WrapGuards(condition, known);
         return done;

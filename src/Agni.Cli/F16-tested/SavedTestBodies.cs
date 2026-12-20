@@ -67,25 +67,30 @@ internal static class SavedTestBodies
         }
         finally
         {
-            try
+            PutBack(staged, target);
+        }
+    }
+
+    private static void PutBack(string staged, string target)
+    {
+        try
+        {
+            if (!File.Exists(target) && File.Exists(staged))
             {
-                if (!File.Exists(target) && File.Exists(staged))
-                {
-                    File.Move(staged, target);
-                }
-                else
-                {
-                    File.Delete(staged);
-                }
+                File.Move(staged, target);
             }
-            catch (Exception exception) when ((exception is IOException or UnauthorizedAccessException) && !File.Exists(target) && File.Exists(staged))
+            else
             {
-                throw new IOException("the file could not be put back; its new text is in '" + staged + "'", exception);
+                File.Delete(staged);
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                _ = exception;
-            }
+        }
+        catch (Exception exception) when ((exception is IOException or UnauthorizedAccessException) && !File.Exists(target) && File.Exists(staged))
+        {
+            throw new IOException("the file could not be put back; its new text is in '" + staged + "'", exception);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _ = exception;
         }
     }
 

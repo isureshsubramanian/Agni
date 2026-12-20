@@ -91,6 +91,11 @@ public static class AgniOrder
         }
 
         T previous = steps.Current;
+        if (previous is double number && double.IsNaN(number))
+        {
+            return false;
+        }
+
         while (steps.MoveNext())
         {
             if (!LessOrEqual(previous, steps.Current))

@@ -70,6 +70,12 @@ internal static class ShrinkTests
             ("short",
                 "fn short(t: Text) -> Text\n    ensures result == \"\"\n{\n    return t\n}\n",
                 static text => Check.Equal("\"a\"", text, "one letter")),
+            ("few_items",
+                "fn few_items(s: Set<Int>) -> Int\n    ensures result < 3\n{\n    return s.length\n}\n",
+                static text => Check.Equal("Set([0, 1, 2])", text, "a set of three different items")),
+            ("pair_only",
+                "fn pair_only(xs: List<Int>) -> Int\n    requires xs.length == 2\n    ensures result < 0\n{\n    return xs.length\n}\n",
+                static text => Check.Equal("[0, 0]", text, "a list of the length the requires asks for")),
             ("cost",
                 "record Item {\n    price: Int\n    count: Int\n}\n\nfn cost(item: Item) -> Int\n    ensures result < 20\n{\n    return item.price + item.count\n}\n",
                 static text =>

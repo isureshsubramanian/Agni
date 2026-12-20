@@ -52,6 +52,36 @@ internal static class ProvedDataTests
                         new("round", "ensures result != Dot"),
                         new("radius_of", "ensures result == 5")
                     ]),
+                new("list items keep their item type's limits",
+                    "type Level = Int where value >= 0 and value <= 100\n\n"
+                    + "fn top(xs: List<Level>) -> Int\n    requires xs.length > 0\n    ensures result <= 100\n{\n    return xs[0]\n}\n\n"
+                    + "fn sum2(xs: List<Level>) -> Int\n    requires xs.length >= 2\n    ensures result >= 0 and result <= 200\n{\n    return xs[0] + xs[1]\n}\n\n"
+                    + "fn first_byte(xs: List<Byte>) -> Int\n    requires xs.length > 0\n    ensures result <= 255\n{\n    return xs[0].to_int()\n}\n",
+                    [
+                        new("top", "ensures result <= 100"),
+                        new("sum2", "ensures result >= 0 and result <= 200"),
+                        new("first_byte", "ensures result <= 255")
+                    ], OverflowFunction: "sum2", Replay: true),
+                new("an item rule never assumed for a promise read outside the list",
+                    "fn low(n: Int) -> Bool {\n    return n < 3\n}\n\ntype Never = Int where value > 5 and low(value)\n\n"
+                    + "fn pick(xs: List<Never>) -> Int\n    ensures xs[0] == 7\n{\n    return 0\n}\n\nfn main() {\n    print(\"{pick([])}\")\n}\n",
+                    [
+                        new("pick", "ensures xs[0] == 7", "the prover found a case it could not rule out")
+                    ]),
+                new("a slice needs a valid source before its item rule applies",
+                    "fn low(n: Int) -> Bool { return n < 3 }\ntype Never = Int where value > 5 and low(value)\n"
+                    + "fn pick(xs: List<Never>) -> Int\n    ensures xs[0..1][0] == 7\n{\n    return 0\n}\n\nfn main() {\n    print(\"{pick([])}\")\n}\n",
+                    [new("pick", "ensures xs[0..1][0] == 7", "the prover found a case it could not rule out")]),
+                new("nested slices also need a valid source",
+                    "fn low(n: Int) -> Bool { return n < 3 }\ntype Never = Int where value > 5 and low(value)\n"
+                    + "fn pick(xs: List<Never>) -> Int\n    ensures xs[0..2][0..1][0] == 7\n{\n    return 0\n}\n",
+                    [new("pick", "ensures xs[0..2][0..1][0] == 7", "the prover found a case it could not rule out")]),
+                new("sort results have ordinary list length bounds",
+                    "fn order(xs: List<Int>) -> List<Int>\n    ensures result.length >= 0\n{\n    return sort(xs)\n}\n",
+                    [new("order", "ensures result.length >= 0")], Replay: true),
+                new("a whole-number list item halved cannot overflow",
+                    "fn halves(xs: List<Int>) -> Int\n    requires xs.length >= 1\n{\n    return xs[0] / 2\n}\n",
+                    [], OverflowFunction: "halves", Replay: true),
                 new("range rules of choice case fields",
                     "type Cents = Int where value >= 0 and value <= 10000000\n\ntype Percent = Int where value >= 0 and value <= 100\n\ntype OrderCents = Int where value >= 0 and value <= 10000000000000\n\n"
                     + "choice Discount {\n    NoDiscount\n    PercentOff(percent: Percent)\n    AmountOff(cents: Cents)\n}\n\n"

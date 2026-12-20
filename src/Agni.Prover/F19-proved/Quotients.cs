@@ -22,7 +22,7 @@ internal sealed partial class Refuter
         bool progress = false;
         foreach (Term quotient in quotients)
         {
-            if (branch.Bounded.Contains(quotient.Text)
+            if (branch.BoundedQuotients.Contains(quotient.Text)
                 || !branch.Tried.Add(quotient.Text + "|" + branch.Literals.Count.ToString(CultureInfo.InvariantCulture)))
             {
                 continue;
@@ -30,7 +30,7 @@ internal sealed partial class Refuter
 
             if (QuotientBounds(branch, quotient) is { } fact)
             {
-                branch.Bounded.Add(quotient.Text);
+                branch.BoundedQuotients.Add(quotient.Text);
                 queue.Enqueue(fact);
                 progress = true;
             }

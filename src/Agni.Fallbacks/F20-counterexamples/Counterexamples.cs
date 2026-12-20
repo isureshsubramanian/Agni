@@ -209,15 +209,14 @@ internal sealed partial class Replay
                 SearchOutcome near = await SearchAsync(result.Obligation, Candidate.None, special: false, result.ReliesOnUnproved, cancellationToken).ConfigureAwait(false);
                 SearchOutcome far = near.Broken is null
                     ? await SearchAsync(result.Obligation, Candidate.None, special: true, result.ReliesOnUnproved, cancellationToken).ConfigureAwait(false)
-                    : new SearchOutcome(null, 0);
+                    : new SearchOutcome(null, []);
                 if ((near.Broken ?? far.Broken) is { } found)
                 {
                     return Broke(result, found);
                 }
 
-                int tried = near.Tried + far.Tried;
-                return tried > 0
-                    ? result with { Reason = result.Reason + "; " + problem + "; " + SearchNote(program.ShownName(result.Obligation.Function), tried) }
+                return near.Tried.Count + far.Tried.Count > 0
+                    ? result with { Reason = result.Reason + "; " + problem + "; " + SearchNote(program.ShownName(result.Obligation.Function), near.Tried.Concat(far.Tried)) }
                     : result with { Reason = result.Reason + "; " + problem };
             }
 
@@ -234,17 +233,17 @@ internal sealed partial class Replay
             (broken, note) = await TryAsync(result.Obligation, candidate, plain, cancellationToken).ConfigureAwait(false);
         }
 
-        int searched = 0;
+        var searched = new List<string>();
         if (broken is null && searchable)
         {
             SearchOutcome near = await SearchAsync(result.Obligation, candidate, special: false, result.ReliesOnUnproved, cancellationToken).ConfigureAwait(false);
             broken = near.Broken;
-            searched += near.Tried;
+            searched.AddRange(near.Tried);
             if (broken is null)
             {
                 SearchOutcome far = await SearchAsync(result.Obligation, candidate, special: true, result.ReliesOnUnproved, cancellationToken).ConfigureAwait(false);
                 broken = far.Broken;
-                searched += far.Tried;
+                searched.AddRange(far.Tried);
             }
 
             if (broken is null && deferred)
@@ -253,7 +252,7 @@ internal sealed partial class Replay
             }
         }
 
-        if (broken is null && searched > 0 && program.FindFunction(result.Obligation.Function) is { } searchedFunction)
+        if (broken is null && searched.Count > 0 && program.FindFunction(result.Obligation.Function) is { } searchedFunction)
         {
             note += "; " + SearchNote(program.ShownName(searchedFunction.Name), searched);
         }
@@ -444,7 +443,7 @@ internal sealed partial class Replay
 
             TwinRun pair = await TwinReplay.CompareAsync(program, function, simple, values, limits, cancellationToken).ConfigureAwait(false);
             shared.Made += 2;
-            CounterexampleInput[] twinInputs = [.. function.Parameters.Select((p, i) => new CounterexampleInput(Shown(function, p), made[i].Text))];
+            CounterexampleInput[] twinInputs = [.. function.Parameters.Select((p, i) => new CounterexampleInput(Shown(function, p), made[i].Text) { Source = made[i].Source })];
             return pair.Difference is { } difference
                 ? (new Counterexample(function.Name, twinInputs, difference)
                 {
@@ -813,10 +812,10 @@ internal sealed partial class Replay
         string name = Shown(function, input.Parameter);
         if (made.Value is CoreKeeperValue && input.Shape is DataInput { Data: { IsKeeper: true, Cases: [CoreCase fields, ..] } } && fields.Fields.Count == made.Parts.Count)
         {
-            return fields.Fields.Select((field, i) => new CounterexampleInput(name + "." + field.Name, made.Parts[i].Text));
+            return fields.Fields.Select((field, i) => new CounterexampleInput(name + "." + field.Name, made.Parts[i].Text) { Source = made.Parts[i].Source });
         }
 
-        return [new CounterexampleInput(name, made.Text)];
+        return [new CounterexampleInput(name, made.Text) { Source = made.Source }];
     }
 
     private static string Shown(CoreFunction function, CoreLocal parameter) =>

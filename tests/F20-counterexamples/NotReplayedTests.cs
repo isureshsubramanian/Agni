@@ -14,6 +14,67 @@ internal static class NotReplayedTests
         CaseRows.RunAsync(
             [
                 ("finishes at runtime", A_candidate_that_finishes_when_run_stays_not_sure),
+                ("only inputs that ran are listed", static async token =>
+                {
+                    VerificationReport report = await VerifyAsync("""
+                        fn bump(n: Int) -> Int
+                            requires n >= 0 and n <= 2
+                            ensures result >= n
+                        { return n + 1 }
+
+                        fn use_bump(n: Int) -> Int
+                            requires n >= 0 and n <= 2
+                            ensures result > n
+                        { return bump(n) }
+                        """, token).ConfigureAwait(false);
+                    NotSure(report, "use_bump", "ensures result > n",
+                        "a search also ran use_bump with (n = 0), (n = 1), (n = 2) and did not confirm a break");
+                }),
+                ("number next to a literal in a call argument", static async token =>
+                {
+                    VerificationReport report = await VerifyAsync("""
+                        fn bump(n: Int, marker: Int) -> Int
+                            requires n >= 0 and n <= 20000
+                            ensures result >= n
+                        {
+                            if n - 1 == marker {
+                                return n
+                            }
+                            return n + 1
+                        }
+
+                        fn use_bump(n: Int) -> Int
+                            requires n >= 0 and n <= 20000
+                            ensures result > n
+                        { return bump(n, 12003) }
+                        """, token).ConfigureAwait(false);
+                    IsBroken(report, "use_bump", "ensures result > n", "n = 12004");
+                }),
+                ("number next to a literal in an inherited promise", static async token =>
+                {
+                    VerificationReport report = await VerifyAsync("""
+                        interface Meter {
+                            fn read(n: Int) -> Int
+                                requires n >= 0 and n <= 20000
+                                ensures result > n or n == 12003
+                        }
+
+                        fn bump(n: Int) -> Int
+                            requires n >= 0 and n <= 20000
+                            ensures result >= n
+                        {
+                            if n == 12002 {
+                                return n
+                            }
+                            return n + 1
+                        }
+
+                        record Gauge: Meter {
+                            fn read(n: Int) -> Int { return bump(n) }
+                        }
+                        """, token).ConfigureAwait(false);
+                    IsBroken(report, "Gauge.read", "ensures result > n or n == 12003 (from Meter)", "gauge = Gauge, n = 12002");
+                }),
                 ("unconfirmed function", Unconfirmed_function_candidates_stay_not_sure),
                 ("invalid range", A_candidate_that_breaks_a_range_rule_is_not_reported),
                 ("safe product", A_product_that_cannot_overflow_gets_no_candidate),

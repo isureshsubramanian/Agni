@@ -7,6 +7,8 @@ internal sealed partial class Refuter
 {
     private const int MaxProductDigits = 1000;
 
+    private const int TighterDigits = 6;
+
     private readonly HashSet<string> products = new(StringComparer.Ordinal);
 
     public IReadOnlySet<string> Products => products;
@@ -18,7 +20,7 @@ internal sealed partial class Refuter
         {
             foreach (Term term in Logic.TermsOf(fact))
             {
-                if (Logic.IsProduct(term) && !branch.Bounded.Contains(term.Text) && !found.Contains(term))
+                if (Logic.IsProduct(term) && !found.Contains(term))
                 {
                     found.Add(term);
                 }
@@ -36,7 +38,6 @@ internal sealed partial class Refuter
 
             if (Bound(branch, product) is { } fact)
             {
-                branch.Bounded.Add(product.Text);
                 queue.Enqueue(fact);
                 progress = true;
             }
@@ -62,6 +63,11 @@ internal sealed partial class Refuter
             return null;
         }
 
+        if (branch.Bounded.TryGetValue(product.Text, out var known) && Digits(most - least) >= Digits(known.Most - known.Least) - TighterDigits)
+        {
+            return null;
+        }
+
         int mark = writer.Steps;
         if (Limit(branch, Formula.AtMost(Term.Number(l), a)) is not int lowA
             || Limit(branch, Formula.AtMost(a, Term.Number(h))) is not int highA
@@ -76,6 +82,9 @@ internal sealed partial class Refuter
         string refs = string.Join(' ', new[] { lowA, highA, lowB, highB }.Select(CertificateWriter.Ref));
         int step = writer.Add("mulbound", refs, bounds);
         products.Add(product.Text);
+        branch.Bounded[product.Text] = branch.Bounded.TryGetValue(product.Text, out var before)
+            ? (BigInteger.Max(least, before.Least), BigInteger.Min(most, before.Most))
+            : (least, most);
         return (step, bounds);
     }
 

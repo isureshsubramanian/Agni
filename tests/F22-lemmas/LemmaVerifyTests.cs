@@ -55,6 +55,13 @@ internal static class LemmaVerifyTests
                 Check.Contains("the lemma wrong is not proved itself", step.Reason);
                 Check.True(report.Promises.All(static p => !p.Reason.Contains("broken", StringComparison.OrdinalIgnoreCase) || p.Proved), "a lemma is never replayed, so nothing is Broken");
             }),
+            ("Int item bounds in lemmas", static async rowToken =>
+            {
+                await Task.Yield();
+                VerificationReport report = Verify(
+                    "lemma fits(xs: List<Int>)\n    requires xs.length > 0\n    ensures xs[0] <= 9223372036854775807\n{ }\n", rowToken);
+                Check.True(!Promise(report, "fits", "ensures xs[0] <= 9223372036854775807").Proved, "the lemma uses mathematical integers");
+            }),
             ("unproved lemma inside a loop", static async rowToken =>
             {
                 await Task.Yield();

@@ -172,12 +172,12 @@ internal sealed partial class Walker
             var arguments = new List<Sym>();
             foreach (CoreLocal parameter in function.Parameters)
             {
-                Sym value = FreshReal(parameter.Type, parameter.RangeType, parameter.Name, path);
+                Sym value = WithItemRule(FreshReal(parameter.Type, parameter.RangeType, parameter.Name, path), parameter.RangeShape);
                 if (Mode.TwinListLength is { } count && value is ListSym list)
                 {
                     Term length = Term.Number(count);
                     path.Assume(Formula.Equal(list.Length, length));
-                    value = new ListSym(list.List, list.Start, length, list.Element) { Written = count };
+                    value = new ListSym(list.List, list.Start, length, list.Element) { Written = count, ElementRange = list.ElementRange };
                 }
                 path.Locals = path.Locals.SetItem(parameter.Index, value);
                 arguments.Add(value);
@@ -577,6 +577,21 @@ internal sealed partial class Walker
         path.Assume(range);
     }
 
+    private static Sym WithItemRule(Sym value, CoreRangeShape? shape)
+    {
+        if (shape?.Argument(0)?.Range is not { } rule)
+        {
+            return value;
+        }
+
+        return value switch
+        {
+            ListSym list => new ListSym(list.List, list.Start, list.Length, list.Element) { Written = list.Written, ElementRange = rule },
+            SetSym set => new SetSym(new ListSym(set.Items.List, set.Items.Start, set.Items.Length, set.Items.Element) { Written = set.Items.Written, ElementRange = rule }),
+            _ => value,
+        };
+    }
+
     private Sym Fresh(CoreType type, string hint, PathState path, int depth)
     {
         switch (type.Kind)
@@ -637,7 +652,7 @@ internal sealed partial class Walker
                         var made = new List<Sym>();
                         foreach (CoreField field in dataCase.Fields)
                         {
-                            Sym value = Fresh(field.Type, hint + "_" + field.Name, path, depth + 1);
+                            Sym value = WithItemRule(Fresh(field.Type, hint + "_" + field.Name, path, depth + 1), field.RangeShape);
                             if (when is not null)
                             {
                                 AssumeRange(field.RangeType, value, when, path);

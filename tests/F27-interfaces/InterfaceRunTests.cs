@@ -66,12 +66,14 @@ internal static class InterfaceRunTests
                 let ordered = sort(items)
                 return is_sorted(ordered) and same_items(items, ordered)
             }
+            fn in_order<T: Ordered>(items: List<T>) -> Bool { return is_sorted(items) }
             fn main() {
                 print("{order(1, 2)} {order("", "𐀀")} {order(0.0 / 0.0, 1.0)}")
                 print("{same(Item(number: 1), Item(number: 1))} {same([1, 2], [1, 3])}")
                 print("{sorted([3, 1, 2])} {sorted([0.0 / 0.0, 2.0])}")
+                print("{in_order([0.0 / 0.0])} {in_order([2.0])} {is_sorted([0.0 / 0.0])}")
             }
-            """, "true true false\ntrue false\ntrue false\n", token)),
+            """, "true true false\ntrue false\ntrue false\nfalse true false\n", token)),
         ("direct and widened return", token => AgreesAsync(Shapes + """
             fn make() -> Shape { return Square }
             fn main() {

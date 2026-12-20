@@ -37,7 +37,7 @@ public static class SavedTest
         for (int i = 0; i < function.Parameters.Count; i++)
         {
             CoreLocal parameter = function.Parameters[i];
-            string text = inputs[i].Text;
+            string text = inputs[i].Source;
             if (string.Equals(parameter.Name, SelfName, StringComparison.Ordinal))
             {
                 if (program is not null && KeeperInputs.IsKeeperFunction(program, function))

@@ -50,6 +50,9 @@ internal static class FloatWalkerTests
             ("a written list holds its decimals in order", "fn pick(x: Float) -> Float\n    ensures result == x or result != result\n{\n    let xs = [1.5, x]\n    return xs[1]\n}\n", "pick", "ensures result == x or result != result", true, ""),
             ("a pushed decimal is the last item", "fn grow(xs: List<Float>, x: Float) -> Float\n    requires x > 0.0\n    ensures result > 0.0\n{\n    var ys = xs\n    mut ys.push(x)\n    return ys[ys.length - 1]\n}\n", "grow", "ensures result > 0.0", true, ""),
             ("forall over decimal items", "fn low(xs: List<Float>) -> Float\n    requires xs.length > 0 and (forall x in xs: x >= 2.0)\n    ensures result >= 2.0\n{\n    return xs[0]\n}\n", "low", "ensures result >= 2.0", true, ""),
+            ("a text range rule is a fact", "type Code = Text where value.length == 3\n\nfn code_prefix(c: Code) -> Text\n    ensures result.length == 1\n{\n    return c[0..1]\n}\n", "code_prefix", "ensures result.length == 1", true, ""),
+            ("a joined text contains its parts", "fn greet(name: Text) -> Text\n    ensures result.starts_with(\"Hello, \")\n    ensures result.contains(name)\n{\n    return \"Hello, {name}\"\n}\n", "greet", "ensures result.contains(name)", true, ""),
+            ("a long written text's length is never taken on trust", "fn long_text() -> Bool\n    ensures \"" + new string('a', 2000) + "\".length == 1999\n{\n    return true\n}\n", "long_text", "ensures \"" + new string('a', 2000) + "\".length == 1999", false, ""),
             ("the first item of a sorted Float list is a minimum", "fn smallest(xs: List<Float>) -> Float\n    requires xs.length > 0 and is_sorted(xs)\n    ensures forall x in xs: result <= x\n{\n    return xs[0]\n}\n", "smallest", "ensures forall x in xs: result <= x", true, ""),
         ];
         foreach (var row in rows)

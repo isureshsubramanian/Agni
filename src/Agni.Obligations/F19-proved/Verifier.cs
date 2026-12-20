@@ -727,9 +727,12 @@ public static partial class Verifier
                     ? Ensures(program, function, promise, summary, results)
                     : Requires(program, function.Name, promise, results, crowded.Any(c => facts.Calls(c, function.Name)) || crowdedTests.Any(t => TestCalls(program, t, function.Name)),
                         notVisited || (function.InheritedPromises.Contains(promise) && UncheckedInterfaceCaller(program, summaries, walkedTests, promise.Helper)));
-                if ((verdict.Proved || string.Equals(verdict.Reason, Limits.MayNotFinishValue, StringComparison.Ordinal)) && promise.Kind == CorePromiseKind.Ensures && facts.MayNotFinish(function.Name, f => Finishes(program, facts, summaries, f, results)) is { } endless)
+                bool callsValue = string.Equals(verdict.Reason, Limits.MayNotFinishValue, StringComparison.Ordinal);
+                if ((verdict.Proved || callsValue) && promise.Kind == CorePromiseKind.Ensures
+                    && facts.MayNotFinish(function.Name, f => Finishes(program, facts, summaries, f, results)) is { } endless)
                 {
-                    verdict = verdict with { Proved = false, Reason = Limits.CalleeMayNotFinish + " (" + facts.DescribeCall(function.Name, endless) + ")" };
+                    string callee = Limits.CalleeMayNotFinish + " (" + facts.DescribeCall(function.Name, endless) + ")";
+                    verdict = verdict with { Proved = false, Reason = callsValue ? verdict.Reason + "; also " + callee : callee };
                 }
                 else if (verdict.Proved && promise.Kind == CorePromiseKind.Requires && notVisited)
                 {
@@ -758,7 +761,7 @@ public static partial class Verifier
         return verdicts;
     }
 
-    private static bool Finishes(CoreProgram program, ProgramFacts facts, Dictionary<string, FunctionSummary> walked, CoreFunction callee, List<ObligationResult> results)
+    internal static bool Finishes(CoreProgram program, ProgramFacts facts, Dictionary<string, FunctionSummary> walked, CoreFunction callee, List<ObligationResult> results)
     {
         if (callee.Library is { } imported)
         {

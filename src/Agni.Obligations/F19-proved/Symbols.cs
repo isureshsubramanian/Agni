@@ -94,6 +94,12 @@ internal sealed class ListSym : Sym
 
     public int? Written { get; init; }
 
+    public string? ElementRange { get; init; }
+
+    public Formula ViewValid { get; init; } = Formula.True;
+
+    public IReadOnlyList<Sym>? Items { get; init; }
+
     public bool HasNumbers => Element.Kind is CoreTypeKind.IntType or CoreTypeKind.Byte;
 
     public bool HasTexts => Element.Kind == CoreTypeKind.Text;

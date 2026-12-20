@@ -270,6 +270,10 @@ internal sealed partial class Walker
             case CoreOperation.Less or CoreOperation.LessEqual or CoreOperation.Greater or CoreOperation.GreaterEqual
                 when operand is CoreTypeKind.Text:
                 return Limited(Limits.DecimalsAndText, primitive.Type, "value", path);
+            case CoreOperation.ListSort:
+                return Limited(Limits.Sorted, primitive.Type, "sorted", path);
+            case CoreOperation.ListIsSorted or CoreOperation.ListSameItemsGeneric:
+                return Limited(Limits.GenericProperty, primitive.Type, "value", path);
             default:
                 return Limited(Limits.Unknown, primitive.Type, "value", path);
         }

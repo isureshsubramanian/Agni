@@ -231,11 +231,10 @@ fn insertion_sort(values: List<Int>) -> List<Int>
 
 - `is_sorted` takes a list of Int, Byte or Float (or a range type of these), ordered as `<=`
   orders them, or a list of Text, ordered as `compare_text` orders them; a list of Bool, records,
-  choices or `T?` has no order (`AGNI2005`). Float comparisons with NaN are false. A
-  one-item list is sorted even when the item is NaN, because it has no adjacent pair to check.
+  choices or `T?` has no order (`AGNI2005`). Float comparisons with NaN are false, and a list that holds a NaN anywhere is not sorted, a one-item list `[0.0 / 0.0]` included: `is_sorted` means "holds no NaN and each item is `<=` the next", the rule used at runtime and in proofs over concrete Float lists.
   `same_items` takes two lists of the same item type. It requires equal lengths and counts
   items by `==`, skipping items that compare unequal to themselves, such as NaN. A slice such
-  as `xs[0..i]` works. A `List<T>` inside a generic function is refused (`AGNI1108`).
+  as `xs[0..i]` works. Inside a generic function (`fn f<T: Ordered>(xs: List<T>)`) both run, but the prover does not follow them on items of a type parameter yet, so such a promise stays `not sure` ("it uses is_sorted or same_items on items of a type parameter"); use them on `List<Int>`, `List<Float>` or `List<Text>` to have them proved.
   No function of your own may be named `is_sorted` or `same_items` (`AGNI2003`).
 - The prover follows Int, Byte, Float, and Text item comparisons for `is_sorted`. It can use
   item counts for Int, Byte, and Text in `same_items`. For Float lists it can use identities
@@ -428,19 +427,11 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
 - Check, verify and program builds put kernel-accepted proofs in `.agni/cache` beside the project file
   or beside the source file. The kernel re-checks a cached certificate before use, so
   caching never changes an answer. `--no-cache` and a set `CI` variable disable reads and writes.
-- `agni test file.agni --generated` runs no written tests. For each function with an `ensures`
-  line it makes up to 100 inputs that meet its `requires` lines (the same inputs every run: the seed
-  is 1 and shown in the result; `--seed <n>` changes it) and calls it. `TESTED` means no input broke a promise (the verdict Tested, not a
-  proof); `BROKEN` shows the smallest input that still fails (shrunk) and the stop message, and the failing call is
-  added to the end of the file as an ordinary test named `<function> generated failing input`,
-  so `agni test` repeats it until the function is fixed (if the file cannot be written, the line
-  says `not saved` and why). Any stop counts, overflow included.
-  Generated inputs include whole numbers, floats, text, booleans, bytes, records, choices, lists,
-  maps and sets, including supported nested values and range types. Bound inputs with `requires`
-  (`requires x >= 0 and x <= 1000`). Async functions can be tested too. Functions with
-  unconstrained type parameters, sequence or function inputs, or calls to .NET are `NOT TESTED`.
-  This also applies to inputs with `ForeignError`, keepers declared in another file, or interfaces
-  with no record the generator can provide. The report gives the reason. Exit code 1 when one is broken.
+- `agni test file.agni --generated` runs no written tests. For each function with an `ensures` line it screens inputs against the type rules and `requires` lines, then runs the eligible ones (the same inputs every run: the seed defaults to 1 and is shown in the result; `--seed <n>` changes it). The default target is 100 runs per function; explicit length attempts can exceed it. `TESTED` means no input broke a promise (the verdict Tested, not a proof); `BROKEN` shows the smallest input that still fails (shrunk) and the stop message, and the failing call is added to the end of the file as an ordinary test named `<function> generated failing input`, so `agni test` repeats it until the function is fixed (if the file cannot be written, the line says `not saved` and why). Any stop counts, overflow included. Bound inputs with `requires` (`requires x >= 0 and x <= 1000`).
+
+  Generated tests first try lengths from direct comparisons between a list, set, map or Text parameter's `.length` and a written Int in a `requires` line: the written length for equality and inclusive bounds, the adjacent permitted length for a strict bound, and both ends of a written interval. Text lengths count Unicode code points. These attempts come before ordinary sampling, even when the requested sample count is smaller than the number of length choices. Every candidate still has to pass screening before the function runs. A requested length above 4,096, or one the generator cannot make exactly, leaves the function `NOT TESTED` if no failure is found.
+
+  Generated inputs include whole numbers, floats, text, booleans, bytes, records, choices, `T?`, lists, maps and sets, including supported nested values and range types. Ordinary generation makes lists and sets of up to eight items, maps of up to six entries, and Text of up to eight code points. After input discards outnumber runs, the fallback planner can try sizes from zero to ten for list and set parameters in a function with a `requires` line or for those parameters with range metadata. It can reuse lengths from earlier inputs that ran. Duplicates can reduce ordinary set and map sizes. Range types constrain Int, Float, Text and Byte values. Use `requires` to constrain a collection length. Async functions (`async fn`) can be tested too. Functions with unconstrained type parameters or generic functions whose type parameters lack test examples, sequence (`Seq`) or function inputs, or calls to .NET are `NOT TESTED`. This also applies to inputs with `ForeignError`, keepers declared in another file, or interfaces with no record the generator can provide. The report gives the reason. Exit code 1 when one is broken.
 - `agni verify file.agni`: `Broken` is shown only after Agni ran the function with the inputs it
   found and saw the same stop, for example `Broken    square  '*' at line 5, column 21 cannot overflow`,
   then `it overflows when run with quantity = 3037000500` and the stop message. A call in a `test`
@@ -497,6 +488,7 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
 ### Twin verdicts
 
 `agni verify fast_sum.agni` lists one twin verdict per public refining function, and `--all-proved` requires each twin to be `Proved`. A proof file can import both modules and prove a lemma equating the two calls for every input allowed by the simple function.
+Calling a function value can leave termination unproved, whether the function calls the value directly or through a callee. A loop bound does not establish termination for that call. When that call is the remaining termination gap, the verdict stays `not sure`.
 `Bounded` covers only the stated limits, which can include list length as well as loop and recursion bounds. Full promotion to `Proved` requires equivalent results and final `mut` values, safety and termination for both twins and the functions they call, and no reachable cutoff. Both checkers must accept the certificates that rule out cutoffs.
 Twin comparisons happen only in verification and generated tests. `not sure` leaves the verdict open. `Broken` shows replayed inputs that gave different results or final `mut` values, or stopped in one twin.
 `agni test fast_sum.agni --generated` uses the inherited requirements, reports `Tested` when the generated inputs agree, and shrinks any difference it finds. Add `--save` when asked to save a failing twin as a repeatable test.
@@ -555,10 +547,10 @@ arithmetic check is still checked every time the program runs.
   that depend on it `not sure`.
 - **A range type's rule is a fact for the prover.** Inside `fn f(p: Percent)` with `type Percent =
   Int where value >= 0 and value <= 100`, `p + 1 <= 101` and `p * 10 <= 1000` are Proved with no
-  `requires`. A product of two unknown values needs known limits on both sides (above).
+  `requires`. A product of two unknown values needs known limits on both sides (above). Text rules are facts too: with `type Code = Text where value.length == 3`, `c[0..1]` is Proved to stay inside the text, in a record field or choice case as well.
 - **A `requires forall` or `exists` checked at a call with a written list of more than 32
   items** is `not sure`: the prover checks each item of a written list of up to 32 items (such as
-  `total([120, 250, 75])` in `sum_list.agni`, which is Proved), but not of a longer one. Accept the
+  `total([120, 250, 75])` in `sum_list.agni`, which is Proved; Float and Text items such as `total([1.5, 2.5])` are checked the same way), but not of a longer one. Accept the
   `not sure`; the `requires` is still checked when the program runs.
 - **A promise that depends on what a function value returns** (`return f(x)` for a parameter
   `f: fn(Int) -> Int`) is `not sure`: "it depends on what a call through a function value returns,
@@ -595,7 +587,7 @@ arithmetic check is still checked every time the program runs.
 - **Maps and sets in a case.** Agni chooses map entries itself because the prover does not follow maps.
   Replay tries several fills for a map or set at the top level or in a record or choice field.
   Top-level candidates can use code literals. A collection inside a list is filled from its type.
-- **Lists in a case.** For a `List<Int>` (or `Byte`) the prover's case gives the length and the items the promise reads (`xs[0]`, `xs[2]`); Agni builds a list of that length, puts those items
+- **Lists in a case.** For reads outside a symbolic quantifier, the prover uses 64-bit bounds on `List<Int>` items outside lemmas and proof contexts. For example, `xs[0] - xs[1]` can overflow and `xs[0] / 2` cannot. It uses bounds of 0 to 255 for `List<Byte>` items. It also uses an item’s range rule when the list still carries it, as with a `List<Level>` parameter. A push or set drops that rule from the resulting list. In a promise, these item facts require a valid index and valid slices leading to the read. For a `List<Int>`, `List<Byte>` or `List<Float>` the prover's case gives the length and the items the promise reads (`xs[0]`, `xs[2]`), a Float item may be NaN or an infinity (`xs = [NaN]`); Agni builds a list of that length, puts those items
   in, and fills every other item with a value that meets the item type's range rules (and each field of a record item meets its own). The first fill is the simple one (`0`, `""`, `false`, or a record
   built from such values). If running it breaks the promise the line is `Broken` and shows the list (`xs = [5, 0, 7]`). Items of lists of records or other lists are not taken from the case;
   Agni fills them from their types, including field ranges. When the simple fill does not break the promise, Agni tries up to 8 different fills of the items the case does not constrain (the simple one
@@ -628,8 +620,9 @@ prevents a proof.
 | `float-round-fits` | Whether `.round()` always fits in an Int |
 
 Text proofs can use code-point lengths, slices, positions, joins, equality, and
-`compare_text`. Agni can prove prefix and suffix facts and show containment when
-the substring is one of the joined pieces. It assumes a Text holds at most
+`compare_text`. Agni can prove prefix and suffix facts. Containment of a joined piece (`"Hello, {name}".contains(name)`) is
+often Proved but not always: next to several other text promises on the same function it can stay not sure. An invariant about the
+length of a text joined inside a loop (`invariant acc.length >= i`) stays not sure. It assumes a Text holds at most
 2,147,483,647 code points. Guard an index or slice before evaluating it in a
 promise. If replay reaches an invalid index in the promise itself, verification
 reports Broken with the inputs. The prover leaves numeric interpolation such as
@@ -644,6 +637,12 @@ finite candidates. For Text it starts with the empty string and tries short
 strings and relevant literals. A function promise is Broken when replay observes
 the failure. For example, adding 1.0 to 9007199254740992.0 leaves it unchanged.
 For a fit check, `x = 9.223372036854776e18` can reproduce a `.round()` overflow.
+For whole-number input slots that the breaking-input search varies, its candidates
+include numbers written in the function, its own and inherited promises, and
+arguments to its calls. It includes the whole number one below and one above
+each such number when they fit the input type. A search note for an unconfirmed
+failure lists the input tuples the search actually ran after screening, in run
+order.
 A failed lemma stays `not sure`.
 
 ## Type facts on the contract sheet

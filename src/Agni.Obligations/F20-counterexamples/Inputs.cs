@@ -30,7 +30,16 @@ public sealed record OtherInput(CoreType Type) : InputShape(Type);
 
 public sealed record ParameterInput(CoreLocal Parameter, InputShape Shape);
 
-public sealed record CounterexampleInput(string Name, string Text);
+public sealed record CounterexampleInput(string Name, string Text)
+{
+    private readonly string? _source;
+
+    public string Source
+    {
+        get => _source ?? Text;
+        init => _source = value;
+    }
+}
 
 public sealed record Counterexample(string Function, IReadOnlyList<CounterexampleInput> Inputs, string Stop)
 {
@@ -67,6 +76,40 @@ public static class InputShapes
         }
 
         return names;
+    }
+
+    public static Dictionary<string, bool> ListNames(IReadOnlyList<ParameterInput> inputs)
+    {
+        ArgumentNullException.ThrowIfNull(inputs);
+        var names = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (ParameterInput input in inputs)
+        {
+            CollectLists(input.Shape, names);
+        }
+
+        return names;
+    }
+
+    private static void CollectLists(InputShape shape, Dictionary<string, bool> names)
+    {
+        switch (shape)
+        {
+            case ListInput { List.Kind: TermKind.Name } list:
+                names[list.List.Text] = list.Element.Kind == CoreTypeKind.FloatType;
+                break;
+            case SetInput { Items.List.Kind: TermKind.Name } set:
+                names[set.Items.List.Text] = set.Items.Element.Kind == CoreTypeKind.FloatType;
+                break;
+            case DataInput data:
+                foreach (InputShape field in data.Fields.SelectMany(static f => f))
+                {
+                    CollectLists(field, names);
+                }
+
+                break;
+            default:
+                break;
+        }
     }
 
     public static IReadOnlyList<string> FloatNames(IReadOnlyList<ParameterInput> inputs)
