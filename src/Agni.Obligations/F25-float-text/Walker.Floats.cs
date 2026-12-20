@@ -302,7 +302,7 @@ internal sealed partial class Walker
 
             case CoreOperation.ListSet when values is [ListSym { Element.Kind: CoreTypeKind.FloatType } list, IntSym index, Sym placed]:
             {
-                Guard(Inside(list, index.Term), path, promise);
+                IndexGuard(primitive, Inside(list, index.Term), [index.Term], path, promise);
                 ListSym made = Copied(list, index.Term, list.Length, path);
                 if (placed is FloatSym item)
                 {

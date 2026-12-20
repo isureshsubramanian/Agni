@@ -101,7 +101,7 @@ internal sealed partial class FunctionLowerer
             CollectionOperation.ListSet => CoreOperation.ListSet,
             _ => CoreOperation.MapSet,
         };
-        var result = new CorePrimitive(operation, operands, operands[0].Type, at);
+        var result = new CorePrimitive(operation, operands, operands[0].Type, at) { Written = operation == CoreOperation.ListSet };
         if (place.Kind == SyntaxKind.FieldAccessExpression)
         {
             Rebuild(place, result, call.Span, into);

@@ -30,8 +30,14 @@ internal sealed partial class Walker
         return Mode.Bound > 0 ? Unroll(loop, next) : EnterLoop(loop, path, next);
     }
 
-    private void IndexGuard(CorePrimitive primitive, Formula condition, PathState path, bool promise)
+    private void IndexGuard(CorePrimitive primitive, Formula condition, Term[] indexes, PathState path, bool promise)
     {
+        if (!function.IsSequence && primitive.Written && primitive.Span.Length > 0 && !promise && !Proving(path))
+        {
+            string limit = LimitOf(indexes, path, division: false) ?? Limits.ListInRange;
+            Found.Add(new Obligation(function.Name, ObligationKind.ListInRange, null, primitive, primitive.Span, condition, path.Facts, limit));
+        }
+
         if (function.IsSequence && !promise && !Proving(path))
         {
             Found.Add(new Obligation(function.Name, ObligationKind.ListInRange, null, primitive, primitive.Span,

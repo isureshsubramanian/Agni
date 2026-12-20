@@ -273,8 +273,9 @@ A `for` loop's bound value is not available in its invariant, including the inde
   (`flags | (1 << i)`) checks at run time that the count is 0 to 63; `requires i >= 0 and i < 8`
   makes that check Proved, so it is left out like a Proved arithmetic check. A count that may be -1 is
   Broken (`n = -1`). A count with only a few values (`requires n >= 1 and n <= 3`) is tried value by value.
-- `<<` written in a promise, a loop invariant or a type rule is maths: `x << k` means x × 2^k. When the program runs, it stops if bits would be lost. A type rule must guard the value so no bits can be lost, as in `value >= 0 and value <= 1000 and value << 2 < 4000`.
-- In lemmas and calc, `x << k` with any fixed k ≥ 0 is x × 2^k.
+- **List and text indexes.** Each `xs[i]`, `xs[a..b]`, `mut xs.set(i, v)`, `t[i]` and `t[a..b]` written in a body gets its own check that it stays inside, also on a list field of a record and in loops; indexes Agni adds itself get none.
+  `mut xs.set(2, 0)` is Proved under `requires xs.length >= 3`; without it, Broken with `xs = []` after the run stops with `list index out of range` there.
+- `<<` written in a promise, a loop invariant or a type rule is maths: `x << k` means x × 2^k. When the program runs, it stops if bits would be lost. A type rule must guard the value so no bits can be lost, as in `value >= 0 and value <= 1000 and value << 2 < 4000`. In lemmas and calc, `x << k` with any fixed k ≥ 0 is x × 2^k.
 - **Products of pairs.** The prover multiplies pairs of known facts and adds squares:
   `a * c <= b * c` from `a <= b` and `c >= 0`; `x * x >= 0`; `2 * a * b <= a * a + b * b`;
   `a * (b + c) == a * b + a * c`; for `count > 0`, `total / count` gives
@@ -284,8 +285,7 @@ A `for` loop's bound value is not available in its invariant, including the inde
   from `y == x * x` and `z == y * y`), a square hidden in an expression (`x * (10 - x) <= 25`),
   sums of squares (`(a*c + b*d) * (a*c + b*d) <= (a*a + b*b) * (c*c + d*d)`), and equations
   with inequalities (`x*x + y*y == 25`, `x >= 0`, `y >= 0` give `x + y >= 5 and x + y <= 7`).
-  `agni check` skips it, so it may count such a promise as not proved while `agni verify`
-  proves it.
+  `agni check` skips it, so it may count such a promise as not proved while `agni verify` proves it.
 - A fact about a few whole numbers with small known limits (up to 65,536 combinations in all, at most 3 names) can be proved by trying every value, even without bit operations. Example: `requires x >= 0 and x <= 255` then `ensures x * x % 7 != 3` is Proved.
 - When a promise with `&`, `|`, `^`, `<<` or `>>` is false, verify looks for breaking inputs near the edges of 64 bits (for example x = 4611686018427387904 for `x << 1`) and shows them as Broken after a real run.
 

@@ -79,7 +79,7 @@ internal sealed partial class Walker
     private void UnknownListGuard(CorePrimitive primitive, List<Sym> values, PathState path, bool promise)
     {
         if (promise || Proving(path) || !primitive.Written || primitive.Span.Length == 0
-            || primitive.Operation is not (CoreOperation.ListGet or CoreOperation.ListSlice))
+            || primitive.Operation is not (CoreOperation.ListGet or CoreOperation.ListSlice or CoreOperation.ListSet))
         {
             return;
         }
@@ -88,7 +88,7 @@ internal sealed partial class Walker
         Term[] indexes = [.. values.Skip(1).OfType<IntSym>().Select(static v => v.Term)];
         Formula inside = (primitive.Operation, indexes) switch
         {
-            (CoreOperation.ListGet, [Term index]) => Formula.Both(Formula.AtMost(Zero, index), Formula.Below(index, length)),
+            (CoreOperation.ListGet or CoreOperation.ListSet, [Term index]) => Formula.Both(Formula.AtMost(Zero, index), Formula.Below(index, length)),
             (CoreOperation.ListSlice, [Term from, Term to]) => Formula.AllOf([Formula.AtMost(Zero, from), Formula.AtMost(from, to), Formula.AtMost(to, length)]),
             _ => Formula.False,
         };
@@ -159,7 +159,7 @@ internal sealed partial class Walker
 
             case CoreOperation.ListSet when values is [ListSym list, IntSym index, Sym placed]:
             {
-                IndexGuard(primitive, Inside(list, index.Term), path, promise);
+                IndexGuard(primitive, Inside(list, index.Term), [index.Term], path, promise);
                 ListSym made = Copied(list, index.Term, list.Length, path);
                 if (ItemTerm(placed) is { } item && list.HasCodes)
                 {

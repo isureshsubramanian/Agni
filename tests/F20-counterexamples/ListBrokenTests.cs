@@ -82,6 +82,47 @@ internal static class ListBrokenTests
                 }
                 """,
                 "final_quantity", "items = []"),
+            ("set proved under a requires",
+                """
+                fn put(mut xs: List<Int>)
+                    requires xs.length >= 3
+                {
+                    mut xs.set(2, 0)
+                }
+                """,
+                "put", null),
+            ("set broken with the smallest list",
+                """
+                fn put(mut xs: List<Int>) {
+                    mut xs.set(2, 0)
+                }
+                """,
+                "put", "xs = []"),
+            ("set in a loop with an invariant",
+                """
+                fn clear(mut xs: List<Int>) {
+                    var i = 0
+                    while i < xs.length
+                        invariant 0 <= i and i <= xs.length
+                        decreases xs.length - i
+                    {
+                        mut xs.set(i, 0)
+                        i = i + 1
+                    }
+                }
+                """,
+                "clear", null),
+            ("set on a list field of a record",
+                """
+                record Order {
+                    counts: List<Int>
+                }
+
+                fn reset_first(mut order: Order) {
+                    mut order.counts.set(0, 0)
+                }
+                """,
+                "reset_first", "order = Order(counts: [])"),
         ];
         foreach (var row in cases)
         {
@@ -90,8 +131,8 @@ internal static class ListBrokenTests
             {
                 VerificationReport report = await VerifyAsync(row.Source, cancellationToken).ConfigureAwait(false);
                 OverflowVerdict[] checks = [.. ProvedKit.Overflows(report, row.Function)
-                    .Where(static o => o.Operation.Operation is CoreOperation.ListGet or CoreOperation.ListSlice)];
-                Check.Equal(1, checks.Length, "one in-range check for the list index or slice");
+                    .Where(static o => o.Operation.Operation is CoreOperation.ListGet or CoreOperation.ListSlice or CoreOperation.ListSet)];
+                Check.Equal(1, checks.Length, "one in-range check for the list index, slice or set");
                 if (row.Inputs is null)
                 {
                     Check.True(checks[0].Proved, "the index stays inside the list: " + checks[0].Reason);
