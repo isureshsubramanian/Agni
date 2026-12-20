@@ -172,10 +172,25 @@ internal sealed partial class FunctionLowerer
             return CheckRequires(arguments, span, into, [inherited]);
         }
 
+        return CheckDeclaredRequires(function, owner, arguments, span, into, typeArguments ?? []);
+    }
+
+    private List<CoreExpression> CheckDeclaredRequires(FunctionSymbol function, string owner, List<CoreExpression> arguments, TextSpan span,
+        List<CoreStatement> into, IReadOnlyList<CoreType> typeArguments)
+    {
         PromiseSyntax[] requires = [.. PromisesOf(function).Where(p => p.IsRequires)];
         return requires.Length == 0
             ? arguments
-            : CheckRequires(arguments, span, into, [new RequiresGroup(owner, requires, SkipReceiver: false, typeArguments ?? [], Names.FileOf(function) ?? _file)]);
+            : CheckRequires(arguments, span, into, [new RequiresGroup(owner, requires, SkipReceiver: false, typeArguments, Names.FileOf(function) ?? _file)]);
+    }
+
+    private void AddPublicRequiresEntryChecks(FunctionSymbol function, IReadOnlyList<CoreLocal> parameters, List<CoreStatement> entry)
+    {
+        if (function.IsPublic && !_proofOnly)
+        {
+            TextSpan at = function.NameSpan;
+            CheckDeclaredRequires(function, _owner, [.. parameters.Select(p => new CoreRead(p, at))], at, entry, _ownTypeArguments);
+        }
     }
 
     private List<CoreExpression> CheckRequires(List<CoreExpression> arguments, TextSpan span, List<CoreStatement> into, IReadOnlyList<RequiresGroup> groups)

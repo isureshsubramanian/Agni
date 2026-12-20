@@ -47,6 +47,7 @@ internal sealed partial class FunctionLowerer
         if (returnType.Kind != CoreTypeKind.Seq)
         {
             AddRefinementEntryChecks(function, parameters, entry);
+            AddPublicRequiresEntryChecks(function, parameters, entry);
         }
 
         return new CoreFunction(

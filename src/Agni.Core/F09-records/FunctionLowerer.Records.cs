@@ -33,6 +33,11 @@ internal sealed partial class FunctionLowerer
         List<CoreStatement> sequenceEntry = returnType.Kind == CoreTypeKind.Seq
             ? LowerSequenceEntryChecks(function, _owner, parameters)
             : [];
+        if (returnType.Kind != CoreTypeKind.Seq)
+        {
+            AddPublicRequiresEntryChecks(function, parameters, entry);
+        }
+
         return new CoreFunction(
             _owner,
             CoreFunctionKind.Function,
