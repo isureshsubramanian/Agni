@@ -15,6 +15,8 @@ internal sealed partial class FileChecker
             case SyntaxKind.BreakStatement:
             case SyntaxKind.ContinueStatement:
                 return true;
+            case SyntaxKind.WithStatement:
+                return TreeReader.Block(statement) is { } visit && BlockAlwaysLeaves(visit);
             case SyntaxKind.ExpressionStatement:
                 return TreeReader.FirstExpression(statement) is { } expression
                     && ((expression.Kind == SyntaxKind.IfExpression && IfAlwaysLeaves(expression))

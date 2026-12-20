@@ -27,6 +27,7 @@ public static partial class CoreLowering
                 TypeArguments = type.Arguments,
                 GenericDefinition = data.Arguments.Count == 0 ? null : data.Definition.Name,
                 IsGenericDefinition = data.TypeParameters.Count != 0,
+                IsKeeper = data.Definition.IsKeeper,
             });
         }
 

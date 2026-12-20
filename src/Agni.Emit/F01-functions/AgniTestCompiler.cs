@@ -55,6 +55,11 @@ public static class AgniTestCompiler
             return new TestBuild(diagnostics, [], null, names, Refused: false);
         }
 
+        if (KeepersNotYetBuilt.Check(program) is { Count: > 0 } keepers)
+        {
+            return Refuse([.. diagnostics, .. keepers]);
+        }
+
         if (!File.Exists(runtimeLibraryPath))
         {
             return Refuse(diagnostics, ["The Agni run-time library '" + runtimeLibraryPath + "' was not found; compiled programs need it next to them."]);

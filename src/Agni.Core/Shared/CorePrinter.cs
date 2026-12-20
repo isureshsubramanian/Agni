@@ -137,7 +137,7 @@ public static partial class CorePrinter
                 text.Append('\n');
                 break;
             case CoreCheck check:
-                text.Append("check ").Append(check.Kind.ToString().ToLowerInvariant()).Append(' ');
+                text.Append(check.Proved ? "check proved " : "check ").Append(check.Kind.ToString().ToLowerInvariant()).Append(' ');
                 Expression(text, check.Condition);
                 text.Append('\n');
                 break;

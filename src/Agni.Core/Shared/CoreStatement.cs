@@ -26,6 +26,10 @@ public enum CoreCheckKind
     RangeRule,
 
     Invariant,
+
+    KeeperMade,
+
+    KeeperVisitEnd,
 }
 
 public abstract record CoreStatement(TextSpan Span);
@@ -90,4 +94,6 @@ public sealed record CoreJump(CoreJumpKind Kind, int? Loop, CoreExpression? Valu
 public sealed record CoreCheck(CoreCheckKind Kind, CoreExpression Condition, string Description, TextSpan Span) : CoreStatement(Span)
 {
     public string Promiser { get; init; } = string.Empty;
+
+    public bool Proved { get; init; }
 }

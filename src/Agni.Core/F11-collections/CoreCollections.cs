@@ -57,7 +57,7 @@ public static class CoreCollectionNames
         }
 
         return types.TryGetValue(type.Name, out CoreDataType? data)
-            && data.Cases.SelectMany(c => c.Fields).Any(f => Holds(f.Type, types, printing, seen));
+            && (data.IsKeeper || data.Cases.SelectMany(c => c.Fields).Any(f => Holds(f.Type, types, printing, seen)));
     }
 }
 

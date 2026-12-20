@@ -54,6 +54,8 @@ internal sealed partial class FunctionLowerer
                 return LowerIndex(expression, into);
             case SyntaxKind.MatchExpression:
                 return LowerMatchValue(expression, into);
+            case SyntaxKind.WithExpression:
+                return LowerWithValue(expression, into);
             case SyntaxKind.OldExpression:
                 return ReadOld(expression);
             case SyntaxKind.FunctionExpression:
@@ -412,6 +414,12 @@ internal sealed partial class FunctionLowerer
         {
             CoreExpression result = LowerValue(value, lowered);
             return new ValueBlock(lowered, result, value.Span);
+        }
+
+        if (final.Kind == SyntaxKind.WithStatement && _file.TypeOf(final).Kind is not (TypeKind.Error or TypeKind.Nothing))
+        {
+            CoreRead given = LowerWithValue(final, lowered);
+            return new ValueBlock(lowered, given, final.Span);
         }
 
         LowerStatement(final, lowered);

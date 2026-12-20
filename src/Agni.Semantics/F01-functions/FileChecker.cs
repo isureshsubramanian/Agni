@@ -48,7 +48,6 @@ internal sealed partial class FileChecker
     {
         var bodies = new List<(SyntaxNode Body, BodyContext Context, IReadOnlyList<ParameterSymbol> Parameters)>();
         CollectUnsupportedTypeNames();
-        RefuseKeeperSyntaxUntilChecked();
         DeclareRangeTypes();
         DeclareInterfaceNames();
         DeclareDataTypes(bodies);
@@ -80,9 +79,11 @@ internal sealed partial class FileChecker
             CheckBody(body, context, parameters);
         }
 
+        CheckKeeperInvariants();
         ResolveWrittenValues();
         CheckRangeLoops();
         CheckRuleCalls();
+        CheckKeeperVisits();
         CheckPromiseEffects();
         CheckIntentLines();
         CheckProofCode();
@@ -103,7 +104,7 @@ internal sealed partial class FileChecker
         ReportChangedParameterLists();
         _diagnostics.RemoveAll(_returnedBranchValues.Contains);
 
-        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Effects = _effects, Bindings = _bindings, DataTypes = [.. _dataTypes.Values], Interfaces = [.. _interfaces.Values], TypeArguments = _typeArguments, GenericComparisons = _genericComparisons, RangeTypes = [.. _rangeTypes.Values.OrderBy(r => r.Declaration!.Span.Start)], RangeChecks = _rangeChecks, RangeCheckedAbove = _rangeCheckedAbove, RangeConversions = _rangeConversions, Captures = _captures, SnapshotLoops = _snapshotLoops, ParallelItemTypes = _parallelItemTypes, LetPatternSymbols = _letPatternSymbols };
+        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Effects = _effects, Visits = _visitReasons, Bindings = _bindings, DataTypes = [.. _dataTypes.Values], Interfaces = [.. _interfaces.Values], TypeArguments = _typeArguments, GenericComparisons = _genericComparisons, RangeTypes = [.. _rangeTypes.Values.OrderBy(r => r.Declaration!.Span.Start)], RangeChecks = _rangeChecks, RangeCheckedAbove = _rangeCheckedAbove, RangeConversions = _rangeConversions, Captures = _captures, SnapshotLoops = _snapshotLoops, ParallelItemTypes = _parallelItemTypes, LetPatternSymbols = _letPatternSymbols };
     }
 
     private static HashSet<string> LostDeclarationNames(SyntaxTree tree)
@@ -138,8 +139,7 @@ internal sealed partial class FileChecker
                 TokenKind.RecordKeyword,
                 TokenKind.ChoiceKeyword,
                 TokenKind.InterfaceKeyword,
-                TokenKind.TypeKeyword,
-                TokenKind.KeeperKeyword);
+                TokenKind.TypeKeyword);
             if (keyword is null)
             {
                 continue;

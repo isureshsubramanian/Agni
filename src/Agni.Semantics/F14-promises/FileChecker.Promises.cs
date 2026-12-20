@@ -223,14 +223,19 @@ internal sealed partial class FileChecker
     {
         Dictionary<FunctionSymbol, string> effects = FindEffects();
         _effects = effects;
-        foreach (SyntaxNode promise in _tree.Root.DescendantNodesAndSelf().Where(n => n.Kind is SyntaxKind.Promise or SyntaxKind.LoopPromise || _symbols.GetValueOrDefault(n) is RangeTypeSymbol))
+        foreach (SyntaxNode promise in _tree.Root.DescendantNodesAndSelf().Where(n => n.Kind is SyntaxKind.Promise or SyntaxKind.LoopPromise or SyntaxKind.KeeperInvariant || _symbols.GetValueOrDefault(n) is RangeTypeSymbol))
         {
             if (_rejectedInterfaceRequires.Contains(promise))
             {
                 continue;
             }
 
-            string noun = promise.Kind is SyntaxKind.Promise or SyntaxKind.LoopPromise ? "promise" : "type's rule";
+            string noun = promise.Kind switch
+            {
+                SyntaxKind.Promise or SyntaxKind.LoopPromise => "promise",
+                SyntaxKind.KeeperInvariant => "keeper's invariant",
+                _ => "type's rule",
+            };
             var onTheirOwnLine = new HashSet<SyntaxNode>(ReferenceEqualityComparer.Instance);
             foreach (SyntaxNode node in promise.DescendantNodesAndSelf())
             {
@@ -344,6 +349,11 @@ internal sealed partial class FileChecker
             {
                 effects.TryAdd(imported, reason);
             }
+        }
+
+        foreach ((FunctionSymbol function, string reason) in DirectVisits())
+        {
+            effects.TryAdd(function, reason);
         }
 
         bool changed = true;

@@ -37,6 +37,8 @@ public sealed class CheckedFile
 
     internal IReadOnlyDictionary<FunctionSymbol, string> Effects { get; init; } = new Dictionary<FunctionSymbol, string>();
 
+    internal IReadOnlyDictionary<FunctionSymbol, string> Visits { get; init; } = new Dictionary<FunctionSymbol, string>();
+
     internal bool? EvaluateRule(RangeTypeSymbol range, object value) =>
         new RuleEvaluator(_symbols, _types).Holds(range.Rule, range.Value, value);
 

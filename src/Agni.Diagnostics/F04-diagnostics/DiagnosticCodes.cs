@@ -1188,6 +1188,74 @@ public static class DiagnosticCodes
         "'let (a, b) = await parallel { ... }' needs exactly one name or '_' for each item of the block, in the same order. "
         + "Add or remove names so the counts match; write '_' for a result that is not needed.");
 
+    public static readonly DiagnosticCodeInfo KeeperReachedOutsideWith = new(
+        "AGNI3400",
+        "A keeper's contents are reached only inside 'with'",
+        "A keeper holds values that can change and may be shared by several parts of a program, so its fields and its "
+        + "functions are reached only inside 'with stock { ... }', which lets one visitor in at a time. Outside a 'with' "
+        + "block that names the keeper, reading a field or calling one of its functions is refused. Put the line inside "
+        + "'with', naming the 'let' value or parameter that holds the keeper. An inline function inside 'with' cannot "
+        + "reach the keeper either, because it could run after the visit has ended.");
+
+    public static readonly DiagnosticCodeInfo WithTargetNotAllowed = new(
+        "AGNI3401",
+        "'with' names keeper values by their plain names",
+        "'with' names one or more keepers to visit. Each one is a 'let' value or a parameter whose type is a keeper, "
+        + "written by its plain name. A field path such as 'order.stock', a call, a 'var', a loop's value, or a 'mut' or "
+        + "'owned' parameter cannot be named. To visit a keeper kept somewhere else, first write 'let stock = "
+        + "order.stock', then 'with stock { ... }'.");
+
+    public static readonly DiagnosticCodeInfo WithTargetTwice = new(
+        "AGNI3402",
+        "The same keeper is named twice in 'with'",
+        "Each keeper is named once in a 'with' line; naming it twice adds nothing. Remove the second one.");
+
+    public static readonly DiagnosticCodeInfo WaitingInsideVisit = new(
+        "AGNI3403",
+        "No waiting inside a visit",
+        "While a 'with' block runs, no one else can visit the keepers it names. Waiting there with 'await', starting "
+        + "'parallel' work or pausing with 'yield' would keep everyone else out for as long as the wait lasts, and could "
+        + "leave two parts of the program waiting for each other for ever. Move the 'await' after the 'with' block and "
+        + "pass what it needs in a 'let' value. A keeper's own functions run inside a visit, so they cannot be 'async'.");
+
+    public static readonly DiagnosticCodeInfo NestedVisit = new(
+        "AGNI3404",
+        "A visit cannot contain another visit",
+        "Inside a 'with' block, and inside a keeper's own functions, another 'with' block is refused, and so is a call to "
+        + "a function that visits a keeper, directly or through other calls. Two visits inside each other could leave two "
+        + "parts of the program each waiting for the other's keeper. To use several keepers at once, name them all in "
+        + "one 'with' line: 'with from, to { ... }'.");
+
+    public static readonly DiagnosticCodeInfo KeeperInPromise = new(
+        "AGNI3405",
+        "A promise cannot read a keeper",
+        "A promise ('requires', 'ensures' or a loop's 'invariant') is a condition that must not change what the program "
+        + "does. Reading a keeper needs a visit, which is a side effect, so a promise cannot read a keeper's fields, call "
+        + "its functions or contain a 'with' block. Keep the value in a 'let' inside the function and check it with "
+        + "'assert'. A keeper's own 'invariant' lines are the exception: they read its fields by name.");
+
+    public static readonly DiagnosticCodeInfo VisitInFunctionValue = new(
+        "AGNI3406",
+        "A function value cannot visit a keeper",
+        "An inline function value cannot contain a 'with' block, and a named function that visits a keeper, directly or "
+        + "through other calls, cannot be passed as a value. A function value can be called from anywhere, even inside "
+        + "another visit, so visiting from it could make two parts of the program wait for each other. Call the function "
+        + "directly instead.");
+
+    public static readonly DiagnosticCodeInfo KeeperComparedOrPrinted = new(
+        "AGNI3407",
+        "A keeper cannot be compared or printed",
+        "A keeper is a handle to values that can change, so '==' and '!=' cannot compare it, it cannot be inserted into a "
+        + "text or printed, and a list of keepers has no '.contains()'. This also holds for a record, list or other value "
+        + "that holds a keeper. Inside 'with', compare or print the keeper's fields instead.");
+
+    public static readonly DiagnosticCodeInfo KeeperAssignedWhole = new(
+        "AGNI3408",
+        "A keeper is not replaced as a whole",
+        "A value that holds a keeper always holds the same keeper: a 'var', a field or a parameter of a keeper type is not "
+        + "given a new keeper with '='. Change the keeper's fields inside 'with' instead, or keep the new keeper in a new "
+        + "'let' value.");
+
     public static readonly DiagnosticCodeInfo InterfaceMemberMissing = new(
         "AGNI3500",
         "Missing interface function",
@@ -1508,6 +1576,15 @@ public static class DiagnosticCodes
         EditWouldAddErrors,
         EditFileDoesNotParse,
         EditLockedPromiseWithErrors,
+        KeeperReachedOutsideWith,
+        WithTargetNotAllowed,
+        WithTargetTwice,
+        WaitingInsideVisit,
+        NestedVisit,
+        KeeperInPromise,
+        VisitInFunctionValue,
+        KeeperComparedOrPrinted,
+        KeeperAssignedWhole,
         ParallelWithoutAwait,
         ParallelNeedsTwoItems,
         WaitingInsideTask,

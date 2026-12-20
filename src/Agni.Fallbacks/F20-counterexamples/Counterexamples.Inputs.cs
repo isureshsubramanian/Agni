@@ -64,6 +64,11 @@ internal sealed partial class Replay
 
             case DataInput data:
             {
+                if (data.Data.IsKeeper)
+                {
+                    return MadeInput.Cannot("a keeper such as " + data.Data.Name + " cannot be built from the prover's case yet");
+                }
+
                 BigInteger tag = data.Tag.IsNumber ? data.Tag.Value
                     : candidate.Numbers.TryGetValue(data.Tag.Text, out BigInteger chosen) ? chosen : BigInteger.Zero;
                 if (tag < 0 || tag >= data.Data.Cases.Count || tag >= data.Fields.Count)

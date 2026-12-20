@@ -98,6 +98,11 @@ internal sealed partial class FileChecker
             return true;
         }
 
+        if (ReportKeeperCompared(at, item))
+        {
+            return false;
+        }
+
         if (function == NamedProperties.IsSorted)
         {
             Report(

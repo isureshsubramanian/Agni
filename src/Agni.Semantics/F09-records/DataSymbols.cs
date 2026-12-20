@@ -22,6 +22,8 @@ public sealed partial class DataTypeSymbol : Symbol
 
     public bool IsPublic { get; }
 
+    public bool IsKeeper { get; internal init; }
+
     public IReadOnlyList<CaseSymbol> Cases => Definition == this ? _cases : Definition.HasExpandingFields ? [] : AppliedCases();
 
     public IReadOnlyList<AgniType> Arguments => Definition == this ? TypeParameters : TypeArguments;

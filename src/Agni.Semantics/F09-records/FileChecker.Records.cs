@@ -16,7 +16,7 @@ internal sealed partial class FileChecker
     private void DeclareDataTypes(List<(SyntaxNode, BodyContext, IReadOnlyList<ParameterSymbol>)> bodies)
     {
         var declared = new List<(SyntaxNode Node, DataTypeSymbol Symbol)>();
-        foreach (SyntaxNode item in _tree.Root.ChildNodes().Where(n => n.Kind is SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration))
+        foreach (SyntaxNode item in _tree.Root.ChildNodes().Where(n => n.Kind is SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration or SyntaxKind.KeeperDeclaration))
         {
             if (DeclareDataType(item) is { } symbol)
             {
@@ -53,6 +53,10 @@ internal sealed partial class FileChecker
                     }
                 }
             }
+            else if (symbol.IsKeeper)
+            {
+                DeclareKeeperFields(node, symbol);
+            }
             else if (symbol.Cases.Count == 1)
             {
                 foreach (SyntaxNode field in Members(node, SyntaxKind.RecordBody).Where(n => n.Kind == SyntaxKind.Field))
@@ -69,7 +73,7 @@ internal sealed partial class FileChecker
         DeclareInterfaceMembers();
         foreach ((SyntaxNode node, DataTypeSymbol symbol) in declared.Where(d => !d.Symbol.IsChoice))
         {
-            foreach (SyntaxNode function in Members(node, SyntaxKind.RecordBody).Where(n => n.Kind == SyntaxKind.FunctionDeclaration))
+            foreach (SyntaxNode function in (symbol.IsKeeper ? node.ChildNodes() : Members(node, SyntaxKind.RecordBody)).Where(n => n.Kind == SyntaxKind.FunctionDeclaration))
             {
                 DeclareMember(symbol, function, bodies);
             }
@@ -78,6 +82,11 @@ internal sealed partial class FileChecker
 
     private bool HasBrokenShape(SyntaxNode item)
     {
+        if (item.Kind == SyntaxKind.KeeperDeclaration)
+        {
+            return HasBrokenKeeperShape(item);
+        }
+
         SyntaxNode? body = item.ChildNode(SyntaxKind.RecordBody) ?? item.ChildNode(SyntaxKind.ChoiceBody);
         return body is null
             || body.ChildTokens().Any(t => t.IsMissing)
@@ -98,10 +107,11 @@ internal sealed partial class FileChecker
         }
 
         bool isChoice = item.Kind == SyntaxKind.ChoiceDeclaration;
+        bool isKeeper = item.Kind == SyntaxKind.KeeperDeclaration;
         string name = TextOf(nameToken);
         if (nameToken.Kind == TokenKind.Name)
         {
-            ReportTypeNameStyle(nameToken, isChoice ? "a choice" : "a record");
+            ReportTypeNameStyle(nameToken, isChoice ? "a choice" : isKeeper ? "a keeper" : "a record");
         }
 
         var symbol = new DataTypeSymbol(
@@ -109,7 +119,10 @@ internal sealed partial class FileChecker
             AgniType.ForData(isChoice ? TypeKind.Choice : TypeKind.Record, name),
             TreeReader.Has(item, TokenKind.PubKeyword),
             item,
-            nameToken.Span);
+            nameToken.Span)
+        {
+            IsKeeper = isKeeper,
+        };
         _symbols[item] = symbol;
         if (HasBrokenShape(item))
         {
@@ -205,6 +218,7 @@ internal sealed partial class FileChecker
         {
             CaseSymbol { Owner.IsChoice: true } choiceCase => $"a case of the choice '{choiceCase.Owner.Name}'",
             DataTypeSymbol { IsChoice: true } => $"the choice '{name}'",
+            DataTypeSymbol { IsKeeper: true } => $"the keeper '{name}'",
             InterfaceSymbol => $"the interface '{name}'",
             RangeTypeSymbol => $"the type '{name}'",
             _ => $"the record '{name}'",
@@ -346,7 +360,7 @@ internal sealed partial class FileChecker
                 Report(
                     DiagnosticCodes.FunctionDeclaredTwice,
                     nameToken!.Span,
-                    $"The record '{owner.Name}' already has a function named '{name}'; Agni has no overloading, so rename one of them.",
+                    $"The {DataNoun(owner)} '{owner.Name}' already has a function named '{name}'; Agni has no overloading, so rename one of them.",
                     [Related(earlier.Function.NameSpan, "the first one is here")]);
             }
             else if (owner.Cases[0].FindField(name) is { } field)
@@ -354,7 +368,7 @@ internal sealed partial class FileChecker
                 Report(
                     DiagnosticCodes.FieldDeclaredTwice,
                     nameToken!.Span,
-                    $"The record '{owner.Name}' already has a field named '{name}'; a function of the record needs a different name.",
+                    $"The {DataNoun(owner)} '{owner.Name}' already has a field named '{name}'; a function of the {DataNoun(owner)} needs a different name.",
                     [Related(field, "the field is here")]);
             }
             else
@@ -694,6 +708,7 @@ internal sealed partial class FileChecker
         if (record.FindField(name) is { } field)
         {
             _symbols[expression] = field;
+            ReportKeeperReachedOutsideWith(target, targetType, nameToken);
             return field.Type;
         }
 
@@ -751,6 +766,11 @@ internal sealed partial class FileChecker
                 DiagnosticCodes.CannotChange,
                 place.Span,
                 "Only a field of a 'var' variable can be given a new value, as in 'order.total = 5' where 'order' is declared with 'var'.");
+            return;
+        }
+
+        if (ReportKeeperAssignedWhole(place, targetType) || IsKeeperOutsideVisit(root, symbol))
+        {
             return;
         }
 

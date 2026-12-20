@@ -99,6 +99,8 @@ internal sealed partial class FileChecker
                 return CheckParallel(expression);
             case SyntaxKind.ParallelForExpression:
                 return CheckParallelFor(expression);
+            case SyntaxKind.WithExpression:
+                return CheckWithValue(expression, expected);
             default:
                 return AgniType.Error;
         }
@@ -123,7 +125,7 @@ internal sealed partial class FileChecker
             }
 
             AgniType type = CheckValue(inserted);
-            if (ReportSequencePrinting(inserted, type))
+            if (ReportSequencePrinting(inserted, type) || ReportKeeperPrinted(inserted, type))
             {
                 continue;
             }
@@ -183,10 +185,12 @@ internal sealed partial class FileChecker
         _symbols[expression] = symbol;
         if (symbol is FunctionSymbol function)
         {
+            _functionValueUses.Add((expression, function));
             return CheckFunctionAsValue(expression, token, function, expected);
         }
 
         NoteNameUse(expression, symbol);
+        ReportKeeperFieldInPromise(expression, symbol);
         return symbol.Type;
     }
 
@@ -391,7 +395,8 @@ internal sealed partial class FileChecker
             case TokenKind.EqualEqual:
             case TokenKind.BangEqual:
                 TakeByteLiteralInComparison(left, ref leftType, right, ref rightType);
-                if (ReportInterfaceComparison(op, leftType, rightType) || ReportSequenceComparison(op, left, leftType, right, rightType))
+                if (ReportInterfaceComparison(op, leftType, rightType) || ReportSequenceComparison(op, left, leftType, right, rightType)
+                    || ReportKeeperCompared(op, leftType, rightType))
                 {
                     return AgniType.Error;
                 }
@@ -788,6 +793,7 @@ internal sealed partial class FileChecker
             CheckOwnMutCall(call, function);
         }
 
+        ReportKeeperMemberCalledFromInline(call, function);
         CheckAwaitedCall(call, function);
 
         if (NamedProperties.IsProperty(function) || function == BuiltIns.Sort)
@@ -1054,6 +1060,11 @@ internal sealed partial class FileChecker
 
         string name = TextOf(nameToken);
         AgniType known = CheckValue(receiver);
+        if (CheckKeeperCallOutsideWith(call, receiver, nameToken, arguments, known) is { } refused)
+        {
+            return refused;
+        }
+
         if (known.Kind == TypeKind.TypeParameter)
         {
             return CheckLimitedMemberCall(call, known, nameToken, arguments);
@@ -1279,11 +1290,15 @@ internal sealed partial class FileChecker
             {
                 result = TreeReader.IsAlreadyReported(value) ? (AgniType.Error, value) : (CheckValueOrNothing(value, expected), value);
             }
+            else if (last.Kind == SyntaxKind.WithStatement)
+            {
+                result = CheckWithTail(last, expected);
+            }
             else
             {
                 CheckStatement(last);
                 if (last.Kind is SyntaxKind.ReturnStatement or SyntaxKind.BreakStatement or SyntaxKind.ContinueStatement
-                    or SyntaxKind.NotYetSupported or SyntaxKind.SkippedTokens or SyntaxKind.WithStatement)
+                    or SyntaxKind.NotYetSupported or SyntaxKind.SkippedTokens)
                 {
                     result = (null, null);
                 }

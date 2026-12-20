@@ -1,0 +1,22 @@
+pub keeper Stock {
+    var on_hand: Int
+
+    invariant on_hand >= 0
+
+    // Takes some items out of the stock.
+    pub mut fn take(count: Int) {
+        on_hand -= count
+    }
+}
+
+// Makes a stock with the given number of items.
+pub fn make(count: Int) -> Stock {
+    return Stock(on_hand: count)
+}
+
+// Gives the number of items in the stock.
+pub fn level(stock: Stock) -> Int {
+    return with stock {
+        stock.on_hand
+    }
+}

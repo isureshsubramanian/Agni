@@ -22,6 +22,8 @@ public sealed record CoreDataType(string Name, bool IsChoice, bool IsPublic, IRe
 
     public bool IsGenericDefinition { get; init; }
 
+    public bool IsKeeper { get; init; }
+
     public CoreType Type => CoreType.Data(IsChoice ? CoreTypeKind.Choice : CoreTypeKind.Record, Name, TypeArguments);
 
     public CoreCase? FindCase(string name) => Cases.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal));

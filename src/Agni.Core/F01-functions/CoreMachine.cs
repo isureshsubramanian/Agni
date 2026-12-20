@@ -28,9 +28,11 @@ internal sealed partial class CoreMachine
 
     public CoreRunResult Run(CoreFunction function, object?[] arguments, bool isMain)
     {
+        _openVisit = null;
         try
         {
             object? value = Invoke(function, [.. arguments.Select(TextBoundary.Repair)], fromOutside: true);
+            NoVisitLeftOpen();
             int exitCode = isMain && value is long code ? ExitCode(function, code) : 0;
             return new CoreRunResult(CoreRunOutcome.Finished, exitCode, null, value, _steps);
         }
@@ -176,6 +178,8 @@ internal sealed partial class CoreMachine
                         CoreCheckKind.Ensures => Stop(StopKind.EnsuresBroken, check.Span, PromiseChecks.EnsuresDetails(check.Promiser, check.Description)),
                         CoreCheckKind.Invariant => Stop(StopKind.InvariantBroken, check.Span, PromiseChecks.InvariantDetails(check.Promiser, check.Description)),
                         CoreCheckKind.RangeRule => Stop(StopKind.RangeRuleBroken, check.Span, RangeChecks.RuleDetails(check.Promiser, check.Description)),
+                        CoreCheckKind.KeeperMade => Stop(StopKind.InvariantBroken, check.Span, KeeperChecks.MadeDetails(check.Promiser, check.Description)),
+                        CoreCheckKind.KeeperVisitEnd => Stop(StopKind.InvariantBroken, check.Span, KeeperChecks.VisitDetails(check.Promiser, check.Description)),
                         _ => Stop(StopKind.AssertFailed, check.Span, check.Description),
                     };
                 }
@@ -262,6 +266,8 @@ internal sealed partial class CoreMachine
                 }
 
                 return result;
+            case CorePrimitive { Operation: CoreOperation.KeeperMake or CoreOperation.KeeperGet or CoreOperation.KeeperSet or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave } keeper:
+                return ApplyKeeper(keeper, EvaluateAll(keeper.Arguments, frame));
             case CorePrimitive primitive:
                 return Apply(primitive, EvaluateAll(primitive.Arguments, frame));
             case CoreAwait awaited:

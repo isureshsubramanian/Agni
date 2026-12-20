@@ -35,6 +35,14 @@ internal sealed partial class FileChecker
                     }
 
                     break;
+                case SyntaxKind.KeeperDeclaration:
+                    string? keeper = item.ChildTokens().FirstOrDefault(t => t.Kind == TokenKind.TypeName) is { } keeperName ? TextOf(keeperName) : null;
+                    foreach (SyntaxNode member in item.ChildNodes().Where(n => n.Kind == SyntaxKind.FunctionDeclaration))
+                    {
+                        CheckIntentLine(member, keeper);
+                    }
+
+                    break;
                 default:
                     break;
             }

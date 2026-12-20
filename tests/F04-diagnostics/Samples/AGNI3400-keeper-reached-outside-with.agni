@@ -1,0 +1,8 @@
+keeper Stock {
+    var on_hand: Int
+}
+
+fn main() {
+    let stock = Stock(on_hand: 10)
+    print("{stock.on_hand}")
+}

@@ -1,0 +1,14 @@
+keeper Stock {
+    var on_hand: Int
+}
+
+async fn count_delivery() -> Int {
+    return 5
+}
+
+async fn main() {
+    let stock = Stock(on_hand: 10)
+    with stock {
+        stock.on_hand += await count_delivery()
+    }
+}

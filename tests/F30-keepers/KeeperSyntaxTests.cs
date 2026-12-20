@@ -1,8 +1,6 @@
 using Agni.Diagnostics;
-using Agni.Semantics;
 using Agni.Syntax;
 using Agni.TestRunner;
-using static Agni.Tests.Functions.CheckerKit;
 using static Agni.Tests.Tooling.FormatterKit;
 
 namespace Agni.Tests.Keepers;
@@ -103,13 +101,6 @@ internal static class KeeperSyntaxTests
         Check.Equal("on_hand,reserved", string.Join(",", keeper.Fields.Select(f => f.Name is { } name ? StockKeeper[name.Span.Start..name.Span.End] : "?")), "field names");
         Check.Equal(2, keeper.Invariants.Count(), "invariants");
         Check.Equal(2, keeper.Functions.Count(), "functions");
-
-        CheckedFile refused = CheckText(StockKeeper + "\nfn main() {\n    with stock {\n        print(\"x\")\n    }\n}\n");
-        Check.True(refused.HasErrors, "keepers are refused until the checker knows them");
-        Check.True(
-            refused.AllDiagnostics.All(d => d.Code == DiagnosticCodes.NotYetSupported.Code),
-            "only not-yet-supported errors: " + DiagnosticText.Format(refused.AllDiagnostics));
-        Check.Equal(2, refused.AllDiagnostics.Count(), "one for the keeper and one for the with block");
     }
 
     [Test]

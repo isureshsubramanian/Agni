@@ -90,6 +90,12 @@ public enum CoreOperation
 
     TaskStart,
     DeepShare,
+
+    KeeperMake,
+    KeeperGet,
+    KeeperSet,
+    KeeperEnter,
+    KeeperLeave,
 }
 
 public static class CoreOperations
@@ -101,7 +107,8 @@ public static class CoreOperations
         or CoreOperation.TextPart or CoreOperation.TextAt or CoreOperation.SequenceToList or CoreOperation.TaskStart;
 
     public static bool HasEffect(CoreOperation operation) => operation is CoreOperation.Print or CoreOperation.CallValue or CoreOperation.FirstVisit
-        or CoreOperation.SequenceToList or CoreOperation.TaskStart;
+        or CoreOperation.SequenceToList or CoreOperation.TaskStart or CoreOperation.KeeperMake or CoreOperation.KeeperSet
+        or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave;
 
     public static int ArgumentCount(CoreOperation operation) => operation switch
     {
@@ -111,8 +118,9 @@ public static class CoreOperations
             or CoreOperation.QuoteText or CoreOperation.ListLength or CoreOperation.MapLength or CoreOperation.MapKeys
             or CoreOperation.SetMake or CoreOperation.SetLength or CoreOperation.SetItems or CoreOperation.HashItem or CoreOperation.TextLength
             or CoreOperation.TaskStart or CoreOperation.DeepShare => 1,
-        CoreOperation.Concat or CoreOperation.ListMake or CoreOperation.MapMake or CoreOperation.CaptureMake or CoreOperation.CallValue => -1,
-        CoreOperation.ListSlice or CoreOperation.MapSet or CoreOperation.ListSet or CoreOperation.TextAt => 3,
+        CoreOperation.Concat or CoreOperation.ListMake or CoreOperation.MapMake or CoreOperation.CaptureMake or CoreOperation.CallValue
+            or CoreOperation.KeeperMake or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave => -1,
+        CoreOperation.ListSlice or CoreOperation.MapSet or CoreOperation.ListSet or CoreOperation.TextAt or CoreOperation.KeeperSet => 3,
         CoreOperation.TextPart => 4,
         CoreOperation.ListSameItems => 4,
         _ => 2,

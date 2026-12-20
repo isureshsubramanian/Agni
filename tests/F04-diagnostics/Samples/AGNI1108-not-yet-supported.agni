@@ -1,5 +1,5 @@
+refines pricing
+
 fn main() {
-    let x = 1
-    with x {
-    }
+    print("ready")
 }

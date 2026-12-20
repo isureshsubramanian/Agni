@@ -132,8 +132,9 @@ internal sealed partial class FileChecker
             case SyntaxKind.ReturnStatement:
             case SyntaxKind.NotYetSupported:
             case SyntaxKind.SkippedTokens:
-            case SyntaxKind.WithStatement:
                 return true;
+            case SyntaxKind.WithStatement:
+                return EndsWithReturn(TreeReader.Block(last));
             case SyntaxKind.ExpressionStatement:
                 SyntaxNode? expression = TreeReader.FirstExpression(last);
                 if (expression is null || TreeReader.IsAlreadyReported(expression))
@@ -304,6 +305,9 @@ internal sealed partial class FileChecker
                 break;
             case SyntaxKind.HoleStatement:
                 CheckHole(statement);
+                break;
+            case SyntaxKind.WithStatement:
+                CheckWithStatement(statement);
                 break;
             default:
                 break;
@@ -627,7 +631,7 @@ internal sealed partial class FileChecker
 
         _symbols[place] = symbol;
         AgniType targetType = Record(place, symbol is FunctionSymbol ? AgniType.Error : symbol.Type);
-        if (ReportSequenceLoopChange(place, symbol) || ReportChangeFromInline(place, symbol))
+        if (ReportKeeperAssignedWhole(place, targetType) || ReportSequenceLoopChange(place, symbol) || ReportChangeFromInline(place, symbol))
         {
             return;
         }

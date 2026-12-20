@@ -43,7 +43,7 @@ internal sealed class EntryChecks
         TypeKind.Result => Holds(type.Element!, seen) || Holds(type.Failure!, seen),
         TypeKind.Map => Holds(type.Key!, seen) || Holds(type.Element!, seen),
         TypeKind.Record or TypeKind.Choice when type.Data is { } data =>
-            seen.Add(type.Name) && data.Cases.SelectMany(static c => c.Fields).Any(f => Holds(f.Type, seen)),
+            !data.Definition.IsKeeper && seen.Add(type.Name) && data.Cases.SelectMany(static c => c.Fields).Any(f => Holds(f.Type, seen)),
         _ => false,
     };
 
@@ -69,7 +69,7 @@ internal sealed class EntryChecks
                 Collect(type.Key!, seen, found);
                 Collect(type.Element!, seen, found);
                 break;
-            case TypeKind.Record or TypeKind.Choice when type.Data is { } data && seen.Add(type.Name):
+            case TypeKind.Record or TypeKind.Choice when type.Data is { } data && !data.Definition.IsKeeper && seen.Add(type.Name):
                 foreach (FieldSymbol field in data.Cases.SelectMany(static c => c.Fields))
                 {
                     Collect(field.Type, seen, found);

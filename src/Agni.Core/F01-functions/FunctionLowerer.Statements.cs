@@ -62,6 +62,9 @@ internal sealed partial class FunctionLowerer
             case SyntaxKind.ForStatement:
                 LowerFor(statement, into);
                 break;
+            case SyntaxKind.WithStatement:
+                LowerWith(statement, into, null);
+                break;
             case SyntaxKind.ExpressionStatement:
             case SyntaxKind.MutCallStatement:
                 LowerEffect(Expression(statement), statement.Span, into);
@@ -222,6 +225,12 @@ internal sealed partial class FunctionLowerer
         if (inner.Kind == SyntaxKind.MatchExpression)
         {
             LowerMatchStatement(inner, into);
+            return;
+        }
+
+        if (inner.Kind == SyntaxKind.WithExpression)
+        {
+            LowerWith(inner, into, null);
             return;
         }
 

@@ -13,7 +13,7 @@ internal sealed partial class FunctionLowerer
         SyntaxNode node = member.Declaration;
         FunctionSymbol function = member.Function;
         _owner = member.QualifiedName;
-        var receiver = new CoreLocal(_locals.Count, "$self", CoreLowering.TypeOf(member.Owner.Type), function.ChangesOwner ? CoreLocalKind.MutParameter : CoreLocalKind.Parameter, member.Owner.NameSpan);
+        var receiver = new CoreLocal(_locals.Count, "$self", CoreLowering.TypeOf(member.Owner.Type), function.ChangesOwner && !member.Owner.IsKeeper ? CoreLocalKind.MutParameter : CoreLocalKind.Parameter, member.Owner.NameSpan);
         _locals.Add(receiver);
         _receiver = receiver;
         var parameters = new List<CoreLocal> { receiver };
@@ -59,6 +59,8 @@ internal sealed partial class FunctionLowerer
     {
         CaseSymbol made => new CoreConstruct(CoreLowering.TypeOf(made.Owner.Type), made.Name, [], expression.Span),
         FunctionSymbol function => NamedFunctionValue(expression, function),
+        FieldSymbol field when _keeperFields?.Invoke(field, expression.Span) is { } given => given,
+        FieldSymbol field when _receiver is not null && IsKeeperField(field) => KeeperGet(new CoreRead(_receiver, expression.Span), field, expression.Span),
         FieldSymbol field when _receiver is not null => new CoreGetField(
             new CoreRead(_receiver, expression.Span),
             field.Owner.Name,
@@ -68,16 +70,26 @@ internal sealed partial class FunctionLowerer
         _ => new CoreRead(LocalOf(expression), expression.Span),
     };
 
-    private CoreGetField LowerFieldRead(SyntaxNode expression, List<CoreStatement> into)
+    private CoreExpression LowerFieldRead(SyntaxNode expression, List<CoreStatement> into)
     {
         FieldSymbol field = _file.SymbolOf(expression) as FieldSymbol ?? throw Unexpected(expression, "reads no known field");
         var access = new FieldAccessSyntax(expression);
         CoreExpression target = LowerValue(access.Target, into);
+        if (IsKeeperField(field))
+        {
+            return KeeperGet(target, field, expression.Span);
+        }
+
         return new CoreGetField(target, field.Owner.Name, field.Index, CoreLowering.TypeOf(field.Type), expression.Span);
     }
 
-    private CoreConstruct LowerConstruction(SyntaxNode call, CaseSymbol made, List<CoreStatement> into)
+    private CoreExpression LowerConstruction(SyntaxNode call, CaseSymbol made, List<CoreStatement> into)
     {
+        if (made.Owner.Definition.IsKeeper)
+        {
+            return LowerKeeperMake(call, made, into);
+        }
+
         var parts = new List<Lowered>();
         foreach (ArgumentSyntax argument in new CallSyntax(call).Arguments)
         {
@@ -101,12 +113,12 @@ internal sealed partial class FunctionLowerer
         if (syntax.Callee.Kind == SyntaxKind.FieldAccessExpression)
         {
             SyntaxNode target = new FieldAccessSyntax(syntax.Callee).Target;
-            parts.Add(member.Function.ChangesOwner ? LowerChangedPlace(target, writeBacks) : LowerPart(target));
+            parts.Add(member.Function.ChangesOwner && !member.Owner.IsKeeper ? LowerChangedPlace(target, writeBacks) : LowerPart(target));
         }
         else
         {
             CoreLocal receiver = _receiver ?? throw Unexpected(call, "calls a record's function by its bare name outside the record");
-            parts.Add(new Lowered([], member.Function.ChangesOwner ? new CoreRef(receiver, syntax.Callee.Span) : new CoreRead(receiver, syntax.Callee.Span)));
+            parts.Add(new Lowered([], member.Function.ChangesOwner && !member.Owner.IsKeeper ? new CoreRef(receiver, syntax.Callee.Span) : new CoreRead(receiver, syntax.Callee.Span)));
         }
 
         int index = 0;
@@ -258,6 +270,11 @@ internal sealed partial class FunctionLowerer
         }
 
         FieldSymbol field = _file.SymbolOf(place) as FieldSymbol ?? throw Unexpected(place, "reads no known field");
+        if (IsKeeperField(field))
+        {
+            return KeeperGet(ReadPlace(new FieldAccessSyntax(place).Target), field, place.Span);
+        }
+
         return new CoreGetField(
             ReadPlace(new FieldAccessSyntax(place).Target),
             field.Owner.Name,
@@ -270,6 +287,12 @@ internal sealed partial class FunctionLowerer
     {
         FieldSymbol field = _file.SymbolOf(place) as FieldSymbol ?? throw Unexpected(place, "changes no known field");
         SyntaxNode target = Unwrap(new FieldAccessSyntax(place).Target);
+        if (IsKeeperField(field))
+        {
+            into.Add(KeeperSet(ReadPlace(target), field, changed, span));
+            return;
+        }
+
         CaseSymbol made = field.Owner;
         CoreExpression current = ReadPlace(target);
         var fields = new List<CoreExpression>();

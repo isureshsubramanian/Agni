@@ -420,6 +420,11 @@ internal sealed partial class FileChecker
 
         CheckMutMemberCall(call, method);
         CheckArguments(call, method, arguments, argumentList);
+        if (method.Collection == CollectionOperation.ListContains && ReportKeeperCompared(nameToken, receiverType.Element!))
+        {
+            return AgniType.Error;
+        }
+
         if (method.Collection == CollectionOperation.ListContains && CollectionTypes.CannotCompare(receiverType.Element!))
         {
             ReportNotYetSupported(nameToken.Span, $"'.contains()' on a list of {receiverType.Element} (it needs '==' on the items, and {CollectionTypes.UndecidedPart(receiverType.Element!, printing: false)}) is");

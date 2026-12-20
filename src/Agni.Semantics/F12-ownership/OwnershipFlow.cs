@@ -103,9 +103,22 @@ internal sealed class OwnershipFlow
             case SyntaxKind.MutCallStatement:
             case SyntaxKind.ExpressionStatement:
                 return Value(TreeReader.FirstExpression(statement), state);
+            case SyntaxKind.WithStatement:
+                return Visit(statement, state);
             default:
                 return state;
         }
+    }
+
+    private FlowState? Visit(SyntaxNode visit, FlowState state)
+    {
+        FlowState? current = state;
+        foreach (SyntaxNode target in TreeReader.Expressions(visit))
+        {
+            current = Value(target, current);
+        }
+
+        return current is not null && TreeReader.Block(visit) is { } body ? Block(body, current) : current;
     }
 
     private FlowState? Assignment(SyntaxNode statement, FlowState state)
@@ -213,6 +226,8 @@ internal sealed class OwnershipFlow
                 return If(expression, state);
             case SyntaxKind.MatchExpression:
                 return Match(expression, state);
+            case SyntaxKind.WithExpression:
+                return Visit(expression, state);
             case SyntaxKind.FunctionExpression:
                 foreach (SyntaxNode name in expression.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.NameExpression))
                 {

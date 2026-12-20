@@ -1,0 +1,9 @@
+use store
+
+fn main() {
+    let a = store.make(1)
+    let b = store.make(2)
+    with a {
+        print("{a.on_hand + store.level(b)}")
+    }
+}

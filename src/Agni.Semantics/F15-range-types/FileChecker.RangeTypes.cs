@@ -219,7 +219,7 @@ internal sealed partial class FileChecker
             SyntaxToken? token = item.Kind switch
             {
                 SyntaxKind.TypeDeclaration => new RangeTypeSyntax(item).Name,
-                SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration => TreeReader.NameToken(item),
+                SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration or SyntaxKind.KeeperDeclaration => TreeReader.NameToken(item),
                 _ => null,
             };
             if (token is { IsMissing: false })

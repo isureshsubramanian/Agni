@@ -11,6 +11,7 @@ internal sealed partial class FileChecker
 
     private bool IsChangeable(Symbol symbol) =>
         symbol.IsAssignable
+        || IsVisitedKeeper(symbol)
         || (symbol.Kind == SymbolKind.Field && _body?.Owner is not null && TreeReader.Has(_body.Declaration, TokenKind.MutKeyword));
 
     private void ReportMutFunctionOutsideRecord(SyntaxToken mutKeyword)

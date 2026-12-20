@@ -73,6 +73,11 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
                     return "a ForeignError comes only from .NET, so it is not generated";
                 }
 
+                if (data.IsKeeper)
+                {
+                    return "the keeper " + type.Name + " is not generated yet";
+                }
+
                 return data.Cases.SelectMany(c => c.Fields).Select(f => Unsupported(f.Type, program, seen)).FirstOrDefault(r => r is not null);
             default:
                 return "the type " + type.Name + " is not generated yet";

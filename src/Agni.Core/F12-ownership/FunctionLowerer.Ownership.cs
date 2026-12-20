@@ -97,6 +97,12 @@ internal sealed partial class FunctionLowerer
             return;
         }
 
+        if (IsKeeperField(field))
+        {
+            into.Add(KeeperSet(new CoreRead(_receiver, span), field, value, span));
+            return;
+        }
+
         CaseSymbol made = field.Owner;
         var fields = new List<CoreExpression>();
         for (int i = 0; i < made.Fields.Count; i++)

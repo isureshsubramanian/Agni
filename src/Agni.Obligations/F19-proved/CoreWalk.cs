@@ -143,7 +143,8 @@ internal sealed class ProgramFacts
                     case CoreFunctionValue value:
                         called.Add(value.Function);
                         break;
-                    case CorePrimitive { Operation: CoreOperation.CallValue or CoreOperation.SequenceToList }:
+                    case CorePrimitive { Operation: CoreOperation.CallValue or CoreOperation.SequenceToList or CoreOperation.KeeperMake
+                        or CoreOperation.KeeperGet or CoreOperation.KeeperSet or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave }:
                     case CoreForeignCall or CoreAwait:
                         steady = false;
                         break;
