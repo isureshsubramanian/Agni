@@ -86,9 +86,9 @@ public static class AssistLoop
     private static readonly UTF8Encoding Utf8NoMark = new(false, true);
 
     public static string Rules(string path) =>
-        $"Reply with Agni code only: the whole new or changed functions, lemmas and records for {path}, each complete from its first line to its closing brace, "
+        $"Reply with Agni code only: the whole new or changed functions, lemmas and records, and new type declarations with where rules for {path}, "
         + "and nothing else (no other words, no code fences). A function with the name of an existing one replaces its body and its requires, ensures and decreases lines; "
-        + "its first line (name, markers, parameters and result) must stay the same. A new name is added at the end of the file. Other files are not changed. "
+        + "its first line (name, markers, parameters and result) must stay the same. A new name is added at the end of the file. Keep approved promises on existing functions. New promises on new functions and new type rules wait for human approval. Other files are not changed. "
         + $"A reply may have at most {MostReplyText} characters.";
 
     private const string MostReplyText = "60,000";
@@ -131,6 +131,7 @@ public static class AssistLoop
         }
 
         (Dictionary<string, ContractSheet> before, IReadOnlyList<string> brokenBefore) = await SheetsAsync(start, cancellationToken).ConfigureAwait(false);
+        SyntaxTree originalTree = Parser.Parse(new SourceFile(path, original));
         string current = original;
         IReadOnlyList<string> feedback = [];
         var rounds = new List<AssistRound>();
@@ -192,7 +193,8 @@ public static class AssistLoop
             }
 
             rounds.Add(new AssistRound(number, placement.Changes, [], 0, counts));
-            (IReadOnlyList<Diagnostic> reasons, IReadOnlyList<string> lockChanges) = await GuardAsync(checkedProgram, program, report, before, cancellationToken).ConfigureAwait(false);
+            (IReadOnlyList<Diagnostic> reasons, IReadOnlyList<string> lockChanges, BaselineUpdate? update) =
+                await GuardAsync(checkedProgram, program, report, before, originalTree, entryFull, cancellationToken).ConfigureAwait(false);
             if (reasons.Count > 0)
             {
                 string proposal = await SaveProposalAsync(path, current).ConfigureAwait(false);
@@ -203,22 +205,24 @@ public static class AssistLoop
             }
 
             byte[] nowBytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
-            if (!nowBytes.AsSpan().SequenceEqual(startBytes))
+            if (!nowBytes.AsSpan().SequenceEqual(startBytes)
+                || (update is not null && !await BaselineMatchesAsync(update, cancellationToken).ConfigureAwait(false)))
             {
                 string proposal = await SaveProposalAsync(path, current).ConfigureAwait(false);
                 return new AssistResult(AssistStatus.FileChanged, rounds,
-                    $"{DiagnosticCodes.AssistFileChanged.Code}: {path} changed on disk while agni assist ran, so it was not overwritten; the proposal was saved as {proposal}.",
+                    $"{DiagnosticCodes.AssistFileChanged.Code}: {(nowBytes.AsSpan().SequenceEqual(startBytes) ? update!.Path : path)} changed on disk while agni assist ran, so {path} was not overwritten; the proposal was saved as {proposal}.",
                     false, proposal, [], [], current);
             }
 
             bool changed = !string.Equals(current, original, StringComparison.Ordinal);
             if (changed)
             {
-                await WriteAtomicallyAsync(path, current).ConfigureAwait(false);
+                await WriteAcceptedAsync(path, current, update, cancellationToken).ConfigureAwait(false);
             }
 
             string done = changed
                 ? $"Done in {Count(number)} {(number == 1 ? "round" : "rounds")}: wrote {path}."
+                    + (update is null ? string.Empty : $" Promises were {AssistReviewItem.Status}.")
                 : $"Done in {Count(number)} {(number == 1 ? "round" : "rounds")}: the reply gives the same file, so {path} is unchanged.";
             return new AssistResult(AssistStatus.Done, rounds, done, changed, null, [], [], current);
         }
@@ -334,24 +338,29 @@ public static class AssistLoop
         return (sheets, BrokenPlaces(report));
     }
 
-    private static async Task<(IReadOnlyList<Diagnostic> Reasons, IReadOnlyList<string> Changes)> GuardAsync(
-        CheckedProgram checkedProgram, CoreProgram program, VerificationReport report, Dictionary<string, ContractSheet> before, CancellationToken cancellationToken)
+    private sealed record BaselineUpdate(string Path, string? Previous, string Next);
+
+    private static async Task<(IReadOnlyList<Diagnostic> Reasons, IReadOnlyList<string> Changes, BaselineUpdate? Update)> GuardAsync(
+        CheckedProgram checkedProgram, CoreProgram program, VerificationReport report, Dictionary<string, ContractSheet> before,
+        SyntaxTree original, string entryFull, CancellationToken cancellationToken)
     {
         var reasons = new List<Diagnostic>();
         var changes = new List<string>();
+        BaselineUpdate? update = null;
         foreach (CheckedFile file in ProgramCommands.InFileOrder(checkedProgram))
         {
             ContractSheet after = ContractsCommand.Sheet(checkedProgram, file, program, report);
             ContractSheet earlier = before.GetValueOrDefault(Path.GetFullPath(file.Tree.File.Path)) ?? SheetBuilder.Build(file.Tree);
             string baselinePath = Baseline.PathFor(file.Tree.File.Path);
             Baseline? baseline = null;
+            string? baselineText = null;
             if (ApprovalLock.BaselineMayExist(baselinePath))
             {
                 IReadOnlyList<string> problems;
                 try
                 {
-                    string text = await File.ReadAllTextAsync(baselinePath, cancellationToken).ConfigureAwait(false);
-                    (baseline, problems) = Baseline.Read(text);
+                    baselineText = await File.ReadAllTextAsync(baselinePath, cancellationToken).ConfigureAwait(false);
+                    (baseline, problems) = Baseline.Read(baselineText);
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
@@ -369,12 +378,66 @@ public static class AssistLoop
                 }
             }
 
-            LockGuardResult result = LockGuard.Check(earlier, after, file.Tree.File, baseline);
+            ContractSheet comparison = after;
+            if (Path.GetFullPath(file.Tree.File.Path) == entryFull)
+            {
+                IReadOnlyList<AssistReviewItem> pending;
+                (comparison, pending) = AssistReview.Collect(original, file, after, baseline);
+                if (pending.Count > 0)
+                {
+                    update = new BaselineUpdate(baselinePath, baselineText, AssistReview.BaselineWithPending(baselineText, pending));
+                }
+            }
+
+            LockGuardResult result = LockGuard.Check(earlier, comparison, file.Tree.File, baseline);
             reasons.AddRange(result.Reasons);
             changes.AddRange(result.Changes);
         }
 
-        return (reasons, changes);
+        return (reasons, changes, update);
+    }
+
+    private static async Task<bool> BaselineMatchesAsync(BaselineUpdate update, CancellationToken cancellationToken)
+    {
+        if (!ApprovalLock.BaselineMayExist(update.Path))
+        {
+            return update.Previous is null;
+        }
+
+        return update.Previous is not null
+            && string.Equals(await File.ReadAllTextAsync(update.Path, cancellationToken).ConfigureAwait(false), update.Previous, StringComparison.Ordinal);
+    }
+
+    private static async Task WriteAcceptedAsync(string path, string text, BaselineUpdate? update, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (update is null)
+        {
+            await WriteAtomicallyAsync(path, text).ConfigureAwait(false);
+            return;
+        }
+
+        await WriteAtomicallyAsync(update.Path, update.Next, overwrite: update.Previous is not null).ConfigureAwait(false);
+        try
+        {
+            await WriteAtomicallyAsync(path, text).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            if (string.Equals(await File.ReadAllTextAsync(update.Path, CancellationToken.None).ConfigureAwait(false), update.Next, StringComparison.Ordinal))
+            {
+                if (update.Previous is null)
+                {
+                    File.Delete(update.Path);
+                }
+                else
+                {
+                    await WriteAtomicallyAsync(update.Path, update.Previous).ConfigureAwait(false);
+                }
+            }
+
+            throw;
+        }
     }
 
     private static async Task<string> CheckJsonAsync(string path, IReadOnlyList<Diagnostic> diagnostics, IReadOnlyList<string> problems, int errors, CancellationToken cancellationToken)
@@ -407,13 +470,13 @@ public static class AssistLoop
         return proposal;
     }
 
-    private static async Task WriteAtomicallyAsync(string path, string text)
+    private static async Task WriteAtomicallyAsync(string path, string text, bool overwrite = true)
     {
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             await File.WriteAllTextAsync(temporary, text, Utf8NoMark, CancellationToken.None).ConfigureAwait(false);
-            File.Move(temporary, path, overwrite: true);
+            File.Move(temporary, path, overwrite);
         }
         finally
         {

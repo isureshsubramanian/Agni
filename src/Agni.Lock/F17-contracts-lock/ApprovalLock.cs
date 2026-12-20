@@ -174,6 +174,12 @@ public static class ApprovalLock
                 Start(file)));
         }
 
+        if (baseline.AssistReview.Count > 0)
+        {
+            diagnostics.Add(new Diagnostic(DiagnosticCodes.PromiseNotApproved.Code, Severity.Error,
+                $"Promises were {AssistReviewItem.Status}. A person must approve them with agni contracts --approve.", Start(file)));
+        }
+
         diagnostics.AddRange(Importance.Check(sheet, baseline, file));
         return [.. diagnostics.OrderBy(d => d.Location.Span.Start)];
     }

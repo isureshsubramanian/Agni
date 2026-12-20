@@ -3,6 +3,15 @@ using Agni.SpecQuality;
 
 namespace Agni.Lock;
 
+public sealed record AssistReviewItem(string Declaration, string Promise)
+{
+    public const string Field = "assistReview";
+
+    public const string Status = "added by assist, waiting for review";
+
+    public string Display => $"{Declaration}: {Promise} ({Status})";
+}
+
 public sealed record BaselinePromise(string Kind, string Text, Verdict Verdict)
 {
     public string? InheritedFrom { get; init; }
@@ -54,6 +63,8 @@ public sealed record Baseline(
     public IReadOnlyList<BaselineTypeFact> KeeperRules { get; init; } = [];
 
     public IReadOnlyList<string> Important { get; init; } = [];
+
+    public IReadOnlyList<AssistReviewItem> AssistReview { get; init; } = [];
 
     public IReadOnlyList<ReReviewFlag> Flags { get; init; } = [];
 
@@ -136,6 +147,7 @@ public sealed record Baseline(
         }
 
         (IReadOnlyList<string> important, IReadOnlyList<ReReviewFlag> flags) = Importance.Read(root, problems);
+        IReadOnlyList<AssistReviewItem> assistReview = ReadAssistReview(root, problems);
         var approvals = NamedApprovals.Read(root, problems);
         var quality = QualityRecord.Read(root, problems);
         if (root.TryGetProperty("rejectedExamples", out JsonElement rejections) && rejections.ValueKind != JsonValueKind.Null)
@@ -160,7 +172,37 @@ public sealed record Baseline(
         }
         return problems.Count > 0
             ? (null, problems)
-            : (new Baseline(functions, foreign, count) { Refines = refines, LibraryAssumptions = libraries, InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, KeeperRules = keeperRules, Important = important, Flags = flags, Approvals = approvals, Quality = quality, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
+            : (new Baseline(functions, foreign, count) { Refines = refines, LibraryAssumptions = libraries, InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, KeeperRules = keeperRules, Important = important, Flags = flags, AssistReview = assistReview, Approvals = approvals, Quality = quality, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
+    }
+
+    private static List<AssistReviewItem> ReadAssistReview(JsonElement root, List<string> problems)
+    {
+        if (!root.TryGetProperty(AssistReviewItem.Field, out JsonElement list))
+        {
+            return [];
+        }
+
+        if (list.ValueKind != JsonValueKind.Array)
+        {
+            problems.Add("assistReview must be a list");
+            return [];
+        }
+
+        var entries = new List<AssistReviewItem>();
+        foreach (JsonElement entry in list.EnumerateArray())
+        {
+            if (StringOf(entry, "declaration") is { Length: > 0 } declaration
+                && StringOf(entry, "promise") is { Length: > 0 } promise)
+            {
+                entries.Add(new AssistReviewItem(declaration, promise));
+            }
+            else
+            {
+                problems.Add("an assistReview entry needs a declaration and promise");
+            }
+        }
+
+        return entries;
     }
 
     private static IReadOnlyList<LibraryAssumption> ReadLibraries(JsonElement root, List<string> problems)

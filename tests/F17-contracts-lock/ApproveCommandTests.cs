@@ -38,6 +38,28 @@ internal static class ApproveCommandTests
                 ProcessResult check = await kit.AgniAsync(rowToken, "check", "a.agni").ConfigureAwait(false);
                 Check.Equal(0, check.ExitCode, "the approved file passes: " + check.Error);
             }),
+            ("approve an assist promise", static async rowToken =>
+            {
+                using CliKit kit = CliKit.Open("f17-approve-assist");
+                await kit.WriteAsync("a.agni", "fn one() -> Int\n    ensures result == 1\n{\n    return 1\n}\n", rowToken).ConfigureAwait(false);
+                await kit.WriteAsync("a.baseline.json", """
+                    {"sheetVersion":1,"functions":[],"foreign":[],"assumptionCount":0,
+                     "assistReview":[{"declaration":"one","promise":"ensures result == 1"}]}
+                    """, rowToken).ConfigureAwait(false);
+                ProcessResult before = await kit.AgniAsync(rowToken, "audit", "a.agni", "--json").ConfigureAwait(false);
+                Check.Equal(1, before.ExitCode, before.Error);
+                Check.Contains("added by assist, waiting for review", before.Output);
+                ProcessResult locked = await kit.AgniAsync(rowToken, "check", "a.agni").ConfigureAwait(false);
+                Check.Equal(1, locked.ExitCode, "the promise waits for approval");
+                Check.Contains("AGNI3041", locked.Error);
+                ProcessResult approved = await kit.AgniAsync(rowToken, "contracts", "a.agni", "--approve").ConfigureAwait(false);
+                Check.Equal(0, approved.ExitCode, approved.Error);
+                Check.Contains("added promise of one: ensures result == 1", approved.Output);
+                ProcessResult after = await kit.AgniAsync(rowToken, "audit", "a.agni", "--json").ConfigureAwait(false);
+                Check.Equal(0, after.ExitCode, after.Error);
+                Check.DoesNotContain("assistReview", after.Output);
+                Check.Equal(0, (await kit.AgniAsync(rowToken, "check", "a.agni").ConfigureAwait(false)).ExitCode, "approved file passes the lock");
+            }),
             ("unapproved binding", static async rowToken =>
             {
                 using CliKit kit = CliKit.Open("f17-approve-d193");

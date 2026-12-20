@@ -22,6 +22,7 @@ internal static class AuditCommand
     public const string Detail =
         "Lists the promises waiting for re-review, the important approvals, every .NET binding and the nullability facts trusted for it, "
         + "every ?? proof hole, every promise accepted below Proved, every call that relies on an unproved promise, and what Agni itself trusts. "
+        + "Promises added by agni assist wait in the baseline until a person runs agni contracts --approve. "
         + "When a broken promise stopped a program run with 'agni run', the promise is flagged in "
         + "name.baseline.json, and the flag stays until a person clears it with 'agni contracts name.agni --clear <function>'. It gives 0 when "
         + "nothing waits and 1 when a promise waits, the baseline cannot be used or the file has errors. Never clear a flag yourself: only a person does, with --clear. "
@@ -97,6 +98,15 @@ internal static class AuditCommand
         }
 
         (string status, int code, IReadOnlyList<ReReviewFlag> flags, string header) = FlagsPart(sourcePath, name, baseline);
+        if (baseline?.AssistReview.Count > 0)
+        {
+            status = "waiting";
+            code = ExitCodes.Failures;
+            header = (header.Length == 0 ? string.Empty : header + "\n")
+                + string.Join("\n", baseline.AssistReview.Select(static item => "  " + item.Display))
+                + $"\nA person reviews these promises, then runs 'agni contracts {sourcePath} --approve'.";
+        }
+
         (AuditLists? lists, IReadOnlyList<Diagnostic> errors) = await AuditReport
             .CollectAsync(checkedProgram, baseline, cancellationToken).ConfigureAwait(false);
         if (lists is null)
@@ -108,7 +118,7 @@ internal static class AuditCommand
         if (lists.LibraryChanges.Count > 0)
         {
             code = ExitCodes.Failures;
-            status = flags.Count == 0 ? "library-assumptions-changed" : status;
+            status = status == "waiting" ? status : "library-assumptions-changed";
         }
 
         CoreProgram? program = null;
@@ -122,7 +132,7 @@ internal static class AuditCommand
                 if (!stability.IsStable)
                 {
                     code = ExitCodes.Failures;
-                    if (flags.Count == 0)
+                    if (status != "waiting")
                     {
                         status = "fragile";
                     }
@@ -222,8 +232,10 @@ internal static class AuditCommand
         string namesText = string.Join("\n", baseline.Important.Select(f => f + ": " + (baseline.Approvals.TryGetValue(f, out var names) ? string.Join(", ", names) : "no names")));
         if (baseline.Flags.Count == 0)
         {
-            return ("clear", ExitCodes.Success, [],
-                $"No promise of {sourcePath} waits for re-review." + (namesText.Length == 0 ? string.Empty : "\n" + namesText));
+            string header = baseline.AssistReview.Count == 0
+                ? $"No promise of {sourcePath} waits for re-review." + (namesText.Length == 0 ? string.Empty : "\n" + namesText)
+                : namesText;
+            return ("clear", ExitCodes.Success, [], header);
         }
 
         var text = new StringBuilder(namesText.Length == 0 ? string.Empty : namesText + "\n");
@@ -241,7 +253,7 @@ internal static class AuditCommand
 
     internal static IReadOnlyList<SarifEntry> ToSarifEntries(SingleFileCommands.SourceInput source, Baseline baseline)
     {
-        if (baseline.Flags.Count == 0)
+        if (baseline.Flags.Count == 0 && baseline.AssistReview.Count == 0)
         {
             return [];
         }
@@ -259,6 +271,8 @@ internal static class AuditCommand
             entries.Add(new SarifEntry(DiagnosticCodes.OpenReReviewFlags.Code, Severity.Error, message, source.Path, pos.Line, pos.Column));
         }
 
+        entries.AddRange(baseline.AssistReview.Select(item => new SarifEntry(
+            DiagnosticCodes.PromiseNotApproved.Code, Severity.Error, item.Display, source.Path, 1, 1)));
         return entries;
     }
 
@@ -344,6 +358,21 @@ internal static class AuditCommand
                 }
 
                 w.WriteEndArray();
+                if (baseline?.AssistReview.Count > 0)
+                {
+                    w.WriteStartArray(AssistReviewItem.Field);
+                    foreach (AssistReviewItem item in baseline.AssistReview)
+                    {
+                        w.WriteStartObject();
+                        w.WriteString("declaration", item.Declaration);
+                        w.WriteString("promise", item.Promise);
+                        w.WriteString("status", AssistReviewItem.Status);
+                        w.WriteEndObject();
+                    }
+
+                    w.WriteEndArray();
+                }
+
                 if (lists is not null)
                 {
                     AuditReport.WriteJson(w, lists);

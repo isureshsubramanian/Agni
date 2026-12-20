@@ -679,16 +679,16 @@ Type rules declared in the file that no function header reaches come after the t
 ## The approval lock
 
 People approve promises; you do not. When `name.baseline.json` sits next to `name.agni`, it is
-the sheet a person approved, and `agni check`, `agni build` and `agni run` refuse the file until
-it matches: a changed promise (`AGNI3040`), a new one (`AGNI3041`), a removed one (`AGNI3042`), a
+the approval file. `agni check`, `agni build` and `agni run` refuse the file until
+the sheet matches the approved contracts: a changed promise (`AGNI3040`), a new one (`AGNI3041`), a removed one (`AGNI3042`), a
 lower verdict (`AGNI3043`), a new `foreign` binding (`AGNI3044`), more taken on trust
 (`AGNI3045`), or a baseline that cannot be used (`AGNI3046`). A type rule on the sheet is held the same way: a changed rule is `AGNI3040`, a new one `AGNI3041` and a removed
 one `AGNI3042`. A baseline written before type facts existed has no `"typeFacts"`: it counts as
 approving no type rules, so every type rule on the sheet is reported as new (`AGNI3041`) until a
-person approves the sheet once; `--approve` lists them as added. Spacing and the code inside a
-function do not count, except helpers that promises and type rules call (below). Never write, edit or delete a baseline file: put the approved promise
-back, or stop and ask a person to approve the new sheet. `agni contracts name.agni --approve`
-writes the baseline and lists what changed; it is the person's approval, so never run it. Only people approve. A new `foreign` binding is reported as `AGNI3044` alone.
+person approves the sheet once; `--approve` lists them as added. Spacing and code inside a function do not count, except helpers that promises and type rules call (below).
+Never write, edit or delete a baseline file yourself. Put the approved promise back or ask a person to run `agni contracts name.agni --approve`, which writes the baseline and lists what changed. Only people approve. A new `foreign` binding is reported as `AGNI3044` alone.
+`agni assist` can write checked new functions with `requires`, `ensures`, `invariant` or `decreases` and new `type ... where` rules if verification finds nothing newly Broken and the lock allows the other changes.
+The baseline holds the pending marks. `agni audit` lists them as "added by assist, waiting for review" and exits 1 until a person runs `agni contracts --approve`. New or stronger contracts on existing functions still need prior approval.
 
 Helpers and places are approved too:
 

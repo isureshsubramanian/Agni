@@ -130,6 +130,26 @@ internal static class AssistLoopTests
         CaseRows.RunAsync(
             [
                 ("a weakened approved promise stops the loop and saves the proposal", Lock_refusal_stops),
+                ("new promises are written and listed by audit", static async rowToken =>
+                {
+                    using AssistKit kit = await OpenAsync("assist-review", rowToken).ConfigureAwait(false);
+                    string baseline = await kit.ApproveAsync(rowToken).ConfigureAwait(false);
+                    const string Reply = "type Percent = Int where value >= 0 and value <= 100\n\n"
+                        + "fn one(off: Percent) -> Int\n    ensures result == 1\n{\n    return 1\n}";
+                    AssistResult result = await kit.RunAsync(new RecordedModelConnection("alpha", Reply), rowToken).ConfigureAwait(false);
+                    Check.Equal(AssistStatus.Done, result.Status, result.Message + " " + string.Join(" | ", result.Reasons.Select(d => d.Message)));
+                    Check.True(result.Written, "the reply is written");
+                    Check.Contains("ensures result == 1", await kit.ReadAsync(rowToken).ConfigureAwait(false));
+                    (Baseline? saved, IReadOnlyList<string> problems) = Baseline.Read(await File.ReadAllTextAsync(baseline, rowToken).ConfigureAwait(false));
+                    Check.Equal(0, problems.Count, string.Join(" | ", problems));
+                    Check.True(saved is not null && saved.Functions.All(f => f.Name != "one"), "the new function is absent from the approved entries");
+                    using var output = new StringWriter();
+                    using var error = new StringWriter();
+                    int code = await AgniCommandLine.RunAsync(["audit", kit.Path], output, error, rowToken).ConfigureAwait(false);
+                    Check.Equal(1, code, "audit exit code: " + error);
+                    Check.Contains("one: ensures result == 1 (added by assist, waiting for review)", output.ToString());
+                    Check.Contains("Percent: Int where value >= 0 and value <= 100 (added by assist, waiting for review)", output.ToString());
+                }),
                 ("a harmless change to an approved file carries on and is written", Harmless_change_is_written),
             ],
             cancellationToken);

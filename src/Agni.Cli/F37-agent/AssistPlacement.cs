@@ -27,19 +27,19 @@ public sealed record AssistPlacement(string? Text, IReadOnlyList<string> Changes
             string detail = error is null
                 ? "the parser had to skip some of its text"
                 : $"line {error.Location.Start.Line.ToString(CultureInfo.InvariantCulture)}: {error.Code} {error.Message}";
-            return Malformed($"the reply is not Agni ({detail}); reply with whole functions or records only, with no other words and no code fences");
+            return Malformed($"the reply is not Agni ({detail}); reply with whole functions, records or new type rules only, with no other words and no code fences");
         }
 
         if (items.Length == 0)
         {
-            return Malformed("the reply names nothing to place; reply with whole new or changed functions or records");
+            return Malformed("the reply names nothing to place; reply with whole new or changed functions or records, or new type rules");
         }
 
         foreach (SyntaxNode item in items)
         {
-            if (item.Kind is not (SyntaxKind.FunctionDeclaration or SyntaxKind.RecordDeclaration))
+            if (item.Kind is not (SyntaxKind.FunctionDeclaration or SyntaxKind.RecordDeclaration or SyntaxKind.TypeDeclaration))
             {
-                return NotPlaced($"the reply holds {KindWord(item)}; agni assist places only whole functions, lemmas and records");
+                return NotPlaced($"the reply holds {KindWord(item)}; agni assist places only whole functions, lemmas, records and new type rules");
             }
         }
 
@@ -47,7 +47,7 @@ public sealed record AssistPlacement(string? Text, IReadOnlyList<string> Changes
         string? twice = names.GroupBy(static n => n, StringComparer.Ordinal).FirstOrDefault(static g => g.Count() > 1)?.Key;
         if (twice is not null)
         {
-            return NotPlaced($"the reply gives '{twice}' more than once; give each function or record once");
+            return NotPlaced($"the reply gives '{twice}' more than once; give each item once");
         }
 
         string text = current;
@@ -62,9 +62,9 @@ public sealed record AssistPlacement(string? Text, IReadOnlyList<string> Changes
                 return NotPlaced($"'{name}' is in {otherFile}; agni assist changes only {path}");
             }
 
-            (string? next, string? problem) = item.Kind == SyntaxKind.RecordDeclaration
-                ? PlaceRecord(path, tree, replyTree, item, existing, name, changes)
-                : PlaceFunction(tree, replyTree, item, existing, name, changes);
+            (string? next, string? problem) = item.Kind == SyntaxKind.FunctionDeclaration
+                ? PlaceFunction(tree, replyTree, item, existing, name, changes)
+                : PlaceDeclaration(path, tree, replyTree, item, existing, name, changes);
             if (problem is not null)
             {
                 return NotPlaced(problem);
@@ -157,9 +157,15 @@ public sealed record AssistPlacement(string? Text, IReadOnlyList<string> Changes
         return (text, null);
     }
 
-    private static (string? Text, string? Problem) PlaceRecord(
+    private static (string? Text, string? Problem) PlaceDeclaration(
         string path, SyntaxTree tree, SyntaxTree replyTree, SyntaxNode item, SyntaxNode? existing, string name, List<string> changes)
     {
+        string kind = item.Kind == SyntaxKind.RecordDeclaration ? "record" : "type";
+        if (item.Kind == SyntaxKind.TypeDeclaration && (existing is not null || new RangeTypeSyntax(item).Where is null))
+        {
+            return (null, $"agni assist places only new type declarations with a where rule ('{name}')");
+        }
+
         string whole = WithLeadingNote(replyTree, item);
         string text = tree.File.Text;
         string spliced;
@@ -167,11 +173,11 @@ public sealed record AssistPlacement(string? Text, IReadOnlyList<string> Changes
         {
             if (tree.Root.ChildNodes().Any(n => NameOf(tree, n) == name))
             {
-                return (null, $"the name '{name}' is already used in {path}; choose another name for the record");
+                return (null, $"the name '{name}' is already used in {path}; choose another name for the {kind}");
             }
 
             spliced = text.TrimEnd() + (text.Trim().Length == 0 ? string.Empty : "\n\n") + whole + "\n";
-            changes.Add($"added record {name}");
+            changes.Add($"added {kind} {name}");
         }
         else if (Tokens(tree, existing).SequenceEqual(Tokens(replyTree, item), StringComparer.Ordinal))
         {
@@ -180,16 +186,16 @@ public sealed record AssistPlacement(string? Text, IReadOnlyList<string> Changes
         else
         {
             spliced = text[..existing.Span.Start] + replyTree.TextOf(item) + text[existing.Span.End..];
-            changes.Add($"replaced record {name}");
+            changes.Add($"replaced {kind} {name}");
         }
 
         FormatResult formatted = Formatter.FormatText(spliced, path);
         SyntaxTree landed = Parser.Parse(new SourceFile(path, formatted.Text));
-        SyntaxNode[] same = [.. landed.Root.ChildNodes().Where(n => n.Kind == SyntaxKind.RecordDeclaration && NameOf(landed, n) == name)];
+        SyntaxNode[] same = [.. landed.Root.ChildNodes().Where(n => n.Kind == item.Kind && NameOf(landed, n) == name)];
         if (!formatted.IsFormatted || same.Length != 1 || !Tokens(landed, same[0]).SequenceEqual(Tokens(replyTree, item), StringComparer.Ordinal))
         {
             changes.RemoveAt(changes.Count - 1);
-            return (null, $"record {name} did not stay one item of the file; check that its braces are balanced");
+            return (null, $"{kind} {name} did not stay one item of the file");
         }
 
         return (formatted.Text, null);
@@ -227,7 +233,7 @@ public sealed record AssistPlacement(string? Text, IReadOnlyList<string> Changes
         SyntaxKind.TypeDeclaration => "a type line",
         SyntaxKind.KeeperDeclaration => "a keeper",
         SyntaxKind.ForeignDeclaration => "a foreign block",
-        _ => "an item that is not a function or record",
+        _ => "an unsupported item",
     };
 
     private static AssistPlacement Malformed(string problem) =>
