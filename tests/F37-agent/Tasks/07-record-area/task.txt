@@ -1,0 +1,1 @@
+Write a function area(room: Room) -> Int that gives the room's width times its length, and make main print the area of the kitchen.

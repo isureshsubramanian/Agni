@@ -1,0 +1,1 @@
+Make main wait for load(1), load(2) and load(3) one after the other and print their sum.

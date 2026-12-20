@@ -1,0 +1,1 @@
+Make find_price(name) give Some(250) for tea, Some(300) for cake and None for anything else.

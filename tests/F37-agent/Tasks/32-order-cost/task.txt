@@ -1,0 +1,1 @@
+Write the body of order_cost, quantity times unit_cents, so that agni verify proves the ensures line.

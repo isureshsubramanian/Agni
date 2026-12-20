@@ -1,0 +1,12 @@
+{
+  "file": "half.agni",
+  "output": "4 4\n",
+  "verdicts": [
+    {
+      "function": "half_up",
+      "promise": "ensures result * 2 >= n and result * 2 <= n + 1",
+      "verdict": "Proved"
+    }
+  ],
+  "noLockRefusal": true
+}

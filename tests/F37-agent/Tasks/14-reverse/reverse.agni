@@ -1,0 +1,8 @@
+fn reversed(xs: List<Int>) -> List<Int> {
+    return xs
+}
+
+fn main() {
+    print("{reversed([1, 2, 3])}")
+    print("{reversed([])}")
+}

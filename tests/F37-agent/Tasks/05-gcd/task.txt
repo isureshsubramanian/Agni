@@ -1,0 +1,1 @@
+Make gcd(a, b) give the greatest common divisor of two positive whole numbers, using Euclid's method with a while loop.

@@ -1,0 +1,13 @@
+type Quantity = Int where value >= 1 and value <= 1000
+
+fn order_cost(quantity: Quantity, unit_cents: Int) -> Int
+    requires unit_cents >= 0 and unit_cents <= 100000
+    ensures result >= 0 and result <= 100000000
+{
+    return 0
+}
+
+fn main() {
+    let q: Quantity = 3
+    print("{order_cost(q, 250)}")
+}

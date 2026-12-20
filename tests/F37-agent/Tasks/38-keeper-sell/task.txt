@@ -1,0 +1,1 @@
+Write sell(stock, n) that, inside one visit to the keeper, takes n items when n is more than 0 and enough are on hand and gives true, or otherwise gives false and takes nothing. Make main sell 4 and then 9 from a stock of 10 and print both answers and what is left.

@@ -1,0 +1,1 @@
+Write the body of discounted: the price after taking off the given percentage, rounded down, so that agni verify proves the ensures line.

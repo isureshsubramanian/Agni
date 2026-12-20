@@ -1,0 +1,11 @@
+fn largest(values: List<Int>) -> Int
+    requires values.length > 0
+    ensures forall v in values: v <= result
+    ensures exists v in values: v == result
+{
+    return values[0]
+}
+
+fn main() {
+    print("{largest([3, 9, 4])}")
+}

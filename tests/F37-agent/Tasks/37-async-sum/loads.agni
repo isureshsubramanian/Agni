@@ -1,0 +1,7 @@
+async fn load(id: Int) -> Int {
+    return id * 10
+}
+
+async fn main() {
+    print("0")
+}

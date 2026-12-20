@@ -1,0 +1,5 @@
+{
+  "file": "parse.agni",
+  "output": "42 0\n",
+  "noLockRefusal": true
+}

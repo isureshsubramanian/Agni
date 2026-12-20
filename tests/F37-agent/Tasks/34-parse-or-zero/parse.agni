@@ -1,0 +1,11 @@
+foreign "System.Int64" {
+    fn Parse(text: Text) -> Result<Int, ForeignError>
+}
+
+fn parse_or_zero(text: Text) -> Int {
+    return 0
+}
+
+fn main() {
+    print("{parse_or_zero("42")} {parse_or_zero("x")}")
+}

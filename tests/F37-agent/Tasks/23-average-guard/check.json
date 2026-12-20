@@ -1,0 +1,12 @@
+{
+  "file": "average.agni",
+  "output": "30\n",
+  "verdicts": [
+    {
+      "function": "average",
+      "promise": "ensures result >= 0",
+      "verdict": "Proved"
+    }
+  ],
+  "noLockRefusal": true
+}

@@ -1,0 +1,12 @@
+{
+  "file": "steps.agni",
+  "output": "12\n",
+  "verdicts": [
+    {
+      "function": "count_steps",
+      "promise": "ensures result == n",
+      "verdict": "Proved"
+    }
+  ],
+  "noLockRefusal": true
+}

@@ -1,0 +1,5 @@
+{
+  "file": "slow.agni",
+  "output": "Ok(42)\n",
+  "noLockRefusal": true
+}

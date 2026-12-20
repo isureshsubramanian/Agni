@@ -1,0 +1,12 @@
+foreign "System.Math" {
+    fn Max(a: Int, b: Int) -> Int
+    fn Sqrt(x: Float) -> Float
+}
+
+fn hypotenuse(a: Float, b: Float) -> Float {
+    return 0.0
+}
+
+fn main() {
+    print("maths")
+}

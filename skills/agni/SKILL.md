@@ -368,6 +368,7 @@ test "squares a negative number" {
 | `agni edit file.agni <instruction> ...` | changes the file by one instruction and writes it back in the standard layout (see "Editing with `agni edit`" in `PROOFS.md`) |
 | `agni edit file.agni <instruction> ... --dry-run` | changes nothing; prints the change as a diff |
 | `agni assist file.agni "task" [--rounds n] [--json]` | asks the model named by `AGNI_MODEL_A` to do the task, checks and verifies each reply and sends problems back (at most 8 rounds); writes the file only when check is clean, nothing new is Broken and the approval lock refuses nothing, otherwise saves `file.agni.assist`. Exits 0 written, 1 stopped, 2 usage |
+| `agni assist --tasks folder [--runs n] [--rounds n] [--json]` | measures the model on a task set: each folder inside holds `task.txt`, `check.json` (`file`, and `output`, `exitCode` or `verdicts`, and `noLockRefusal: true`) and the starting files; runs every task n times in a temporary copy, writes `assist-results.json` in the current folder and prints a short table; a reply's last line `cost: <number>` is counted and removed. Exits 0 all solved, 1 not all, 2 usage |
 
 - `audit` lists .NET bindings and their trusted nullability, proof holes, promises accepted below
   Proved, calls that rely on unproved promises, and Agni's own trust assumptions. It exits 1 for

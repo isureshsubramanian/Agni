@@ -1,0 +1,12 @@
+{
+  "file": "discount.agni",
+  "output": "150\n",
+  "verdicts": [
+    {
+      "function": "discounted",
+      "promise": "ensures result >= 0 and result <= price",
+      "verdict": "Proved"
+    }
+  ],
+  "noLockRefusal": true
+}

@@ -82,6 +82,10 @@ public sealed record CommandLineInput(
                     {
                         problems.Add(AssistCommand.RoundsProblem(value));
                     }
+                    else if (arg == AssistCommand.RunsOption && !AssistCommand.TryParseRuns(value, out _))
+                    {
+                        problems.Add(AssistCommand.RunsProblem(value));
+                    }
                     else if (arg == GeneratedTestCommand.SeedOption && !ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out _))
                     {
                         problems.Add($"--seed needs a whole number from 0 up, for example --seed 7, but '{value}' was given.");

@@ -1,0 +1,13 @@
+record Counter {
+    count: Int
+
+    mut fn bump(by: Int)
+        requires by >= 0 and by <= 1000
+        requires count >= 0 and count <= 1000000
+    {}
+}
+
+fn main() {
+    var counter = Counter(count: 0)
+    print("{counter.count}")
+}

@@ -1,0 +1,17 @@
+{
+  "file": "larger.agni",
+  "output": "8\n",
+  "verdicts": [
+    {
+      "function": "larger",
+      "promise": "ensures result >= a and result >= b",
+      "verdict": "Proved"
+    },
+    {
+      "function": "larger",
+      "promise": "ensures result == a or result == b",
+      "verdict": "Proved"
+    }
+  ],
+  "noLockRefusal": true
+}

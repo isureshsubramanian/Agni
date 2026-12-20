@@ -1,0 +1,17 @@
+{
+  "file": "sum_to.agni",
+  "output": "55\n",
+  "verdicts": [
+    {
+      "function": "sum_to",
+      "promise": "ensures result >= n",
+      "verdict": "Proved"
+    },
+    {
+      "function": "sum_to",
+      "promise": "ensures result <= 1000 * n",
+      "verdict": "Proved"
+    }
+  ],
+  "noLockRefusal": true
+}

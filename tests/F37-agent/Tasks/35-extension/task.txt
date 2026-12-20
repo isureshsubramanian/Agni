@@ -1,0 +1,1 @@
+Make extension_of(path) give the extension .NET's GetExtension finds, or the text (none) when .NET gives none back.

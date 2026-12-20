@@ -1,0 +1,7 @@
+fn distinct_count(xs: List<Int>) -> Int {
+    return xs.length
+}
+
+fn main() {
+    print("{distinct_count([4, 1, 4, 2, 1, 4])}")
+}

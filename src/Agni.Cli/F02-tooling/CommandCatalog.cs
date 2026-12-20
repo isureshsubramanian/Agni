@@ -62,7 +62,7 @@ public static class CommandCatalog
         new("explain", "explain a result in plain words", "F33", [], "<subject>"),
         new("add", "add a library", "F35", [], "<library>"),
         new("doc", "produce the reference of a library", "F35", [DocCommand.Out], "[path]"),
-        new("assist", "let an AI model write code, checked and repaired by Agni", "F37", [AssistCommand.Rounds], "<file.agni> \"<task>\""),
+        new("assist", "let an AI model write code, checked and repaired by Agni", "F37", [AssistCommand.Rounds, AssistCommand.Tasks, AssistCommand.Runs], "<file.agni> \"<task>\""),
         new("edit", "change code by structured instruction", "F38", EditCommand.Options, "<file.agni> <instruction>"),
     ];
 

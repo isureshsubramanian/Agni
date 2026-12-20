@@ -1,0 +1,7 @@
+fn top_three(scores: List<Int>) -> List<Int> {
+    return scores[0..3]
+}
+
+fn main() {
+    print("{top_three([40, 95, 12, 77, 88])}")
+}

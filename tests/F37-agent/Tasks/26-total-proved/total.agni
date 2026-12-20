@@ -1,0 +1,10 @@
+fn total(prices: List<Int>) -> Int
+    requires forall p in prices: p >= 0 and p <= 100000
+    ensures result >= 0 and result <= 100000 * prices.length
+{
+    return 0
+}
+
+fn main() {
+    print("{total([120, 250, 75])}")
+}

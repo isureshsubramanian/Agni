@@ -1,0 +1,7 @@
+fn find_price(name: Text) -> Int? {
+    return None
+}
+
+fn main() {
+    print("{find_price("tea")} {find_price("cake")} {find_price("milk")}")
+}

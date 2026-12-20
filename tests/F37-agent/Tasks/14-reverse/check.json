@@ -1,0 +1,5 @@
+{
+  "file": "reverse.agni",
+  "output": "[3, 2, 1]\n[]\n",
+  "noLockRefusal": true
+}

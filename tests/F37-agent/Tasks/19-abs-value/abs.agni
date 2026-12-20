@@ -1,0 +1,11 @@
+fn abs_value(n: Int) -> Int
+    requires n > -1000000 and n < 1000000
+    ensures result >= 0
+    ensures result == n or result == -n
+{
+    return 0
+}
+
+fn main() {
+    print("{abs_value(-7)} {abs_value(4)}")
+}

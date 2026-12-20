@@ -1,0 +1,1 @@
+Write the body of half_up: half of n, rounded up, so that agni verify proves the ensures line.

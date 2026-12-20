@@ -1,0 +1,9 @@
+// Gives the price of one tea in cents.
+pub fn tea_cents() -> Int {
+    return 250
+}
+
+// Gives the price of one cake in cents.
+pub fn cake_cents() -> Int {
+    return 300
+}

@@ -1,0 +1,15 @@
+type Metres = Int where value >= 0 and value <= 10000
+
+record Room {
+    width: Metres
+    length: Metres
+}
+
+fn describe(room: Room) -> Text {
+    return "{room.width} by {room.length}"
+}
+
+fn main() {
+    let kitchen = Room(width: 3, length: 4)
+    print(describe(kitchen))
+}

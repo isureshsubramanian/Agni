@@ -1,0 +1,5 @@
+choice Shape { Circle(radius: Float), Square(side: Float) }
+
+fn main() {
+    print("shapes")
+}

@@ -1,0 +1,9 @@
+fn count_zeros(xs: List<Int>) -> Int
+    ensures result >= 0 and result <= xs.length
+{
+    return 0
+}
+
+fn main() {
+    print("{count_zeros([0, 3, 0, 0, 7])}")
+}

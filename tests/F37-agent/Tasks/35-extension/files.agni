@@ -1,0 +1,11 @@
+foreign "System.IO.Path" {
+    fn GetExtension(path: Text) -> Text?
+}
+
+fn extension_of(path: Text) -> Text {
+    return ""
+}
+
+fn main() {
+    print("{extension_of("notes.txt")}")
+}

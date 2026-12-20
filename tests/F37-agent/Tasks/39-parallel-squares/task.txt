@@ -1,0 +1,1 @@
+Make main compute the squares of xs at the same time with await parallel for and print the list, then compute total(xs) and xs.length at the same time with await parallel and print both.
