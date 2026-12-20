@@ -66,7 +66,7 @@ internal static class PromiseShiftRunTests
                 Spread + Half + Intent("Widens a number.") + "pub fn widen(x: Int, n: Int) -> Int\n    requires n >= 0 and n <= 63\n{\n    return (x << n) + half(x, n)\n}\n\n"
                 + "fn main() {\n    print(\"{widen(3, 2)} {spread(1, 3)}\")\n}\n",
                 "12 8\n",
-                [("widen", 1), ("half", 1), ("spread", 0)]
+                [("widen", 0), ("half", 0), ("spread", 0)]
             ),
         ])
         {
