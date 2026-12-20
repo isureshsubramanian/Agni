@@ -265,6 +265,20 @@ problem: the code, then `agni.toml:line:column`, then the message.
 | `AGNI3608` | Write `kind = "program"` or `kind = "library"`, or leave the line out for a program. |
 | `AGNI3609` | Give each package one exact version, as in `Humanizer = "2.14.1"`; no ranges or `*`. |
 
+## The assist loop
+
+| Code | Meaning and next step |
+|---|---|
+| `AGNI3650` | `agni assist` has no model connection. Set `AGNI_MODEL_A` to the program that answers; nothing was sent. |
+| `AGNI3651` | The model reply was empty, was not Agni or named nothing to place. Reply with whole functions or records only, with no other words and no code fences. |
+| `AGNI3652` | The model reply had more than 60,000 characters and was not read. Reply with only the functions and records that change. |
+| `AGNI3653` | The reply could not be placed: it changed the first line of an existing function, named a function of another file, or held an item that is not a function, lemma or record. |
+| `AGNI3654` | Every round ended with a problem, so the file was not changed. Give a clearer task or fix the reported problems by hand. |
+| `AGNI3655` | The approval lock refused the proposal. The file was not changed; the proposal is in `file.agni.assist`. A person reads it and approves with `agni contracts --approve`. |
+| `AGNI3656` | The model program did not answer, failed, or took more than 120 seconds. Nothing more was sent. |
+| `AGNI3657` | The kit's `SKILL.md` was not found next to `agni` or above it. Nothing was sent. |
+| `AGNI3658` | The file changed on disk while `agni assist` ran, so it was not overwritten; the proposal is in `file.agni.assist`. |
+
 ## Not available yet
 
 These are designed and will come, but the compiler refuses them today. Do not write them:

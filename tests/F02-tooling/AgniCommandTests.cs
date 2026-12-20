@@ -153,9 +153,9 @@ internal static class AgniCommandTests
                 {
                     ["build"] = "F02", ["run"] = "F02", ["test"] = "F03", ["fmt"] = "F02",
                     ["check"] = "F19", ["verify"] = "F19", ["contracts"] = "F17",
-                    ["add"] = "F35", ["doc"] = "F35", ["assist"] = "F37", ["edit"] = "F38",
+                    ["add"] = "F35", ["doc"] = "F35", ["edit"] = "F38",
                 };
-                Check.SameItems(CommandNames.Where(static name => name is not ("new" or "spec" or "audit" or "explain")).ToArray(), expected.Keys.ToArray());
+                Check.SameItems(CommandNames.Where(static name => name is not ("new" or "spec" or "audit" or "explain" or "assist")).ToArray(), expected.Keys.ToArray());
                 foreach ((string name, string feature) in expected)
                 {
                     (int code, string output, string error) = await RunAsync(cancellationToken, name).ConfigureAwait(false);
@@ -176,9 +176,13 @@ internal static class AgniCommandTests
                 (_, string addHelp, _) = await RunAsync(cancellationToken, "add", "--help").ConfigureAwait(false);
                 Check.Contains("Status: not built yet.", addHelp);
             }),
-            ("spec and audit validate file operands", static async cancellationToken =>
+            ("spec, audit and assist validate file operands", static async cancellationToken =>
             {
-                foreach (string command in new[] { "spec", "audit" })
+                (int bare, string bareOutput, string bareError) = await RunAsync(cancellationToken, "assist").ConfigureAwait(false);
+                Check.Equal(ExitCodes.Usage, bare, "assist without a file is a usage error");
+                Check.Equal(string.Empty, bareOutput, "assist standard output");
+                Check.DoesNotContain("not built yet", bareError);
+                foreach (string command in new[] { "spec", "audit", "assist" })
                 {
                     (int code, string output, string error) = await RunAsync(cancellationToken, command, "missing.agni").ConfigureAwait(false);
                     Check.Equal(ExitCodes.Usage, code, command + " exit code");

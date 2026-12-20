@@ -136,7 +136,8 @@ internal static class SamplesTests
         var missing = new List<string>();
         foreach (DiagnosticCodeInfo info in DiagnosticCodes.All)
         {
-            bool listed = SamplesKit.NotProducibleYet.Contains(info.Code, StringComparer.Ordinal);
+            bool listed = SamplesKit.NotProducibleYet.Contains(info.Code, StringComparer.Ordinal)
+                || SamplesKit.ProducedOnlyWithAModel.Contains(info.Code, StringComparer.Ordinal);
             if (!sampled.Contains(info.Code) && !listed)
             {
                 missing.Add(info.Code);
@@ -149,7 +150,7 @@ internal static class SamplesTests
         }
 
         Check.True(missing.Count == 0, "add a sample in tests/F04-diagnostics/Samples for: " + string.Join(", ", missing));
-        foreach (string code in SamplesKit.NotProducibleYet)
+        foreach (string code in SamplesKit.NotProducibleYet.Concat(SamplesKit.ProducedOnlyWithAModel))
         {
             Check.True(DiagnosticCodes.Find(code) is not null, code + " in the not-producible list is a registered code");
         }

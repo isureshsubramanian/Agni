@@ -251,12 +251,19 @@ internal static class SamplesKit
         ["AGNI3451"] = "1",
     };
 
+    public static readonly IReadOnlyDictionary<string, string> AssistTasks = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["AGNI3650"] = "add a function",
+    };
+
+    public static readonly string[] ProducedOnlyWithAModel = ["AGNI3651", "AGNI3652", "AGNI3653", "AGNI3654", "AGNI3655", "AGNI3656", "AGNI3657", "AGNI3658"];
+
     public static readonly string[] NoteCodes = ["AGNI2903", "AGNI3184"];
 
     public static readonly string[] ProjectFileCodes =
         ["AGNI3600", "AGNI3601", "AGNI3602", "AGNI3603", "AGNI3604", "AGNI3605", "AGNI3606", "AGNI3607", "AGNI3608", "AGNI3609"];
 
-    public static bool IsUsageCode(string code) => ExplainSubjects.ContainsKey(code) || ProjectFileCodes.Contains(code, StringComparer.Ordinal);
+    public static bool IsUsageCode(string code) => ExplainSubjects.ContainsKey(code) || AssistTasks.ContainsKey(code) || ProjectFileCodes.Contains(code, StringComparer.Ordinal);
 
     public static string Folder => Path.Combine(Repo.Root, "tests", "F04-diagnostics", "Samples");
 
@@ -310,6 +317,7 @@ internal static class SamplesKit
             : sampleName.StartsWith("AGNI3441", StringComparison.Ordinal) ? ["contracts", sampleName, "--approve", "--by", "Asha", "--seen", "withdraw-says-nothing-0000", .. options]
             : EditArguments.TryGetValue(CodeOf(sampleName), out string[]? edit) ? ["edit", sampleName, .. edit, .. options]
             : ExplainSubjects.TryGetValue(CodeOf(sampleName), out string? subject) ? ["explain", sampleName + ":" + subject, .. options]
+            : AssistTasks.TryGetValue(CodeOf(sampleName), out string? task) ? ["assist", sampleName, task, .. options]
             : ["check", sampleName, .. options];
         return await kit.AgniAsync(cancellationToken, arguments).ConfigureAwait(false);
     }

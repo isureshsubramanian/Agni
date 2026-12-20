@@ -1519,6 +1519,51 @@ public static class DiagnosticCodes
         "Each line under [packages] names one exact version, as in Humanizer = \"2.14.1\": three or four whole numbers "
         + "separated by dots, optionally followed by a label such as -beta.2. Ranges and wildcards are not allowed.");
 
+    public static readonly DiagnosticCodeInfo AssistNeedsModel = new(
+        "AGNI3650",
+        "Assist needs a model connection",
+        "agni assist asks an AI model for code, and no model connection is set. Set AGNI_MODEL_A to the program that answers; nothing was sent.");
+
+    public static readonly DiagnosticCodeInfo AssistReplyMalformed = new(
+        "AGNI3651",
+        "Model reply is not usable Agni",
+        "The model reply was empty, was not Agni, or named nothing to place. The problem is sent back to the model and the round counts.");
+
+    public static readonly DiagnosticCodeInfo AssistReplyTooLong = new(
+        "AGNI3652",
+        "Model reply is too long",
+        "A reply to agni assist may have at most 60,000 characters. The longer reply was not read; the problem is sent back to the model and the round counts.");
+
+    public static readonly DiagnosticCodeInfo AssistReplyNotPlaced = new(
+        "AGNI3653",
+        "Model reply cannot be placed",
+        "agni assist places whole new or changed functions, lemmas and records in the named file. A reply that changes the first line of an existing function, changes another file or holds other items is sent back to the model.");
+
+    public static readonly DiagnosticCodeInfo AssistRoundsUsedUp = new(
+        "AGNI3654",
+        "Assist used up its rounds",
+        "Every round ended with a problem, so the file was not changed. Run again with a clearer task, or fix the reported problems by hand.");
+
+    public static readonly DiagnosticCodeInfo AssistStoppedByLock = new(
+        "AGNI3655",
+        "The approval lock stopped assist",
+        "The proposed code changes what a person approved, so the file was not changed and the proposal was saved beside it as a .assist file. A person reads it and approves with agni contracts --approve.");
+
+    public static readonly DiagnosticCodeInfo AssistModelFailed = new(
+        "AGNI3656",
+        "The model connection failed",
+        "The model program did not answer, failed, or went over its time limit of 120 seconds. Nothing more was sent and the file was not changed.");
+
+    public static readonly DiagnosticCodeInfo AssistKitMissing = new(
+        "AGNI3657",
+        "The Agni kit was not found",
+        "agni assist sends the kit's SKILL.md with every request, and skills/agni/SKILL.md was not found next to agni or above it. Nothing was sent.");
+
+    public static readonly DiagnosticCodeInfo AssistFileChanged = new(
+        "AGNI3658",
+        "The file changed while assist ran",
+        "The file on disk is no longer the one agni assist started from, so it was not overwritten. The proposal was saved beside it as a .assist file.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -1756,6 +1801,15 @@ public static class DiagnosticCodes
         ProjectTargetUnsupported,
         ProjectKindInvalid,
         PackageVersionNotExact,
+        AssistNeedsModel,
+        AssistReplyMalformed,
+        AssistReplyTooLong,
+        AssistReplyNotPlaced,
+        AssistRoundsUsedUp,
+        AssistStoppedByLock,
+        AssistModelFailed,
+        AssistKitMissing,
+        AssistFileChanged,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

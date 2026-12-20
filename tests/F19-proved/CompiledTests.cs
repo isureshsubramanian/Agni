@@ -93,7 +93,8 @@ internal static class CompiledTests
             var counts = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (MethodInfo method in type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly))
             {
-                counts[method.Name] = CountCalls(method, matches);
+                string function = method.Name.StartsWith("$body$", StringComparison.Ordinal) ? method.Name["$body$".Length..] : method.Name;
+                counts[function] = counts.GetValueOrDefault(function) + CountCalls(method, matches);
             }
 
             return counts;

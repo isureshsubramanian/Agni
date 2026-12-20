@@ -609,7 +609,7 @@ internal static class VerifyCommand
             _ => " cannot overflow",
         };
 
-    private static void WriteJson(Utf8JsonWriter writer, CoreProgram program, VerificationReport report, int? bound)
+    internal static void WriteJson(Utf8JsonWriter writer, CoreProgram program, VerificationReport report, int? bound)
     {
         writer.WriteString("summary", Counts(report));
         if (bound is { } n)

@@ -20,7 +20,7 @@ internal static class SingleFileCommands
 
     public const string CheckOption = "--check";
 
-    public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt" or "test" or "contracts" or "spec" or "audit" or "verify" or "edit" or "explain" or "doc";
+    public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt" or "test" or "contracts" or "spec" or "audit" or "verify" or "edit" or "explain" or "doc" or "assist";
 
     public static string? Detail(string name) => name switch
     {
@@ -37,6 +37,7 @@ internal static class SingleFileCommands
         "edit" => EditCommand.Detail,
         "explain" => ExplainCommand.Detail,
         "doc" => DocCommand.Detail,
+        "assist" => AssistCommand.Detail,
         NewCommand.Name => NewCommand.Detail,
         _ => null,
     };
@@ -96,6 +97,11 @@ internal static class SingleFileCommands
             }
 
             fileOperands = [subject!.Path];
+        }
+
+        if (command.Name == "assist")
+        {
+            return await AssistCommand.RunAsync(input, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         if (!IsBuilt(command.Name) || fileOperands.Count == 0

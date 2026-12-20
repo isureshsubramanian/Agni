@@ -1,0 +1,7 @@
+// agni assist AGNI3650-assist-needs-model.agni "add a function": no model connection is set.
+fn half(n: Int) -> Int
+    requires n >= 0
+    ensures result >= 0
+{
+    return n / 2
+}
