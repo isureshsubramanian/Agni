@@ -171,7 +171,7 @@ internal sealed partial class FunctionLowerer
     private CoreLoop CountedLoop(CoreLocal index, CoreLocal count, List<CoreStatement> body, TextSpan at)
     {
         var condition = new CorePrimitive(CoreOperation.Less, [new CoreRead(index, at), new CoreRead(count, at)], CoreType.Bool, at);
-        var step = new CorePrimitive(CoreOperation.AddInt, [new CoreRead(index, at), new CoreConstant(CoreType.IntType, 1L, at)], CoreType.IntType, at);
+        var step = new CorePrimitive(CoreOperation.AddInt, [new CoreRead(index, at), new CoreConstant(CoreType.IntType, 1L, at)], CoreType.IntType, at) { IsLoopIncrement = true };
         return new CoreLoop(_nextLoop++, [], condition, body, [Set(index, step, at)], at)
         {
             Counter = new CoreLoopCounter(index, count),

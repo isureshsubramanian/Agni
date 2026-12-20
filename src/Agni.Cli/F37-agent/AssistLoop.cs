@@ -292,6 +292,7 @@ public static class AssistLoop
             .. report.Overflows.Where(static o => o.IsBroken).Select(static o => $"arithmetic check in {o.Function}"),
             .. report.Asserts.Where(static a => a.IsBroken).Select(static a => $"assert in {a.Function}"),
             .. report.Loops.Where(static l => l.IsBroken).Select(static l => $"loop line in {l.Function}"),
+            .. report.RangeFits.Where(static a => a.IsBroken).Select(static a => $"range fit for {a.Check.Promiser} where {a.Check.Description} in {a.Function}"),
             .. report.Keepers.Where(static k => k.IsBroken).Select(static k => $"keeper rule in {k.Function}"),
         ];
     }

@@ -170,7 +170,7 @@ internal sealed partial class FunctionLowerer
             going,
             new CoreConstant(CoreType.Bool, false, at),
             at);
-        var step = new CorePrimitive(CoreOperation.AddInt, [new CoreRead(index, at), new CoreConstant(CoreType.IntType, 1L, at)], CoreType.IntType, at);
+        var step = new CorePrimitive(CoreOperation.AddInt, [new CoreRead(index, at), new CoreConstant(CoreType.IntType, 1L, at)], CoreType.IntType, at) { IsLoopIncrement = true };
         into.Add(new CoreLoop(_nextLoop++, [], test, statements, [Set(index, step, at)], at)
         {
             Quantifier = new CoreQuantifierLoop(quantifier.IsForall, result, item, items, index, end, condition.Prelude, condition.Value),

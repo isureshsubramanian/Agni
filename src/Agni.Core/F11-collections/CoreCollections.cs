@@ -133,7 +133,7 @@ public static partial class CoreLowering
             [],
             new CorePrimitive(CoreOperation.Less, [new CoreRead(index, at), new CoreRead(count, at)], CoreType.Bool, at),
             [found],
-            [new CoreSet(index, new CorePrimitive(CoreOperation.AddInt, [new CoreRead(index, at), new CoreConstant(CoreType.IntType, 1L, at)], CoreType.IntType, at), at)],
+            [new CoreSet(index, new CorePrimitive(CoreOperation.AddInt, [new CoreRead(index, at), new CoreConstant(CoreType.IntType, 1L, at)], CoreType.IntType, at) { IsLoopIncrement = true }, at)],
             at);
         List<CoreStatement> body =
         [

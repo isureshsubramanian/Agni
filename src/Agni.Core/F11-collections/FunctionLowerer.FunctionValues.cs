@@ -73,7 +73,7 @@ internal sealed partial class FunctionLowerer
         LowerStatements(Block(statement), body);
         _loops.Pop();
         var condition = new CorePrimitive(CoreOperation.Less, [new CoreRead(index, at), new CoreRead(count, at)], CoreType.Bool, at);
-        var step = new CorePrimitive(CoreOperation.AddInt, [new CoreRead(index, at), new CoreConstant(CoreType.IntType, 1L, at)], CoreType.IntType, at);
+        var step = new CorePrimitive(CoreOperation.AddInt, [new CoreRead(index, at), new CoreConstant(CoreType.IntType, 1L, at)], CoreType.IntType, at) { IsLoopIncrement = true };
         List<CoreLoopPromise> promises = LowerLoopPromises(statement, null, null);
         into.Add(new CoreLoop(id, InvariantChecks(promises), condition, body, [Set(index, step, at)], statement.Span)
         {

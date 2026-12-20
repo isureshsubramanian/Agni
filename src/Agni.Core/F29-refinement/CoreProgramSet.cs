@@ -174,7 +174,7 @@ public static partial class CoreLowering
             {
                 refinements.Add(module, file.Tree.TextOf(target));
             }
-            positions.Add(new CoreModuleSource(module, file.Tree.File, offset));
+            positions.Add(new CoreModuleSource(module, file.Tree.File, offset) { IsPackage = program.Contracts.ContainsKey(module) });
             var relocate = new ModulePositions(offset);
             offset = checked(offset + file.Tree.File.Text.Length + 1);
             CoreProgram lowered = LowerFile(file, names, types);

@@ -35,6 +35,81 @@ internal static class LibraryPackTests
             ("a library without main builds", Library_without_main_builds),
             ("same sources in two folders give identical packages", Same_sources_in_two_folders_give_identical_packages),
             ("a Broken promise refuses the library build", Broken_promise_refuses_the_library_build),
+            ("only range fits outside tests can refuse a library build", async token =>
+            {
+                using CliKit kit = await LibraryAsync("test-range-fit", token).ConfigureAwait(false);
+                const string qty = "type Qty = Int where value > 0\n";
+                const string fit = " { var n = 0\n let q: Qty = n\n print(\"{q}\") }\n";
+                (string Declaration, bool Builds)[] cases =
+                [
+                    ("test \"fit\"", true),
+                    ("fn fit()", false),
+                ];
+                foreach (var (declaration, builds) in cases)
+                {
+                    await kit.WriteAsync("shop.agni", qty + declaration + fit, token).ConfigureAwait(false);
+                    foreach (string[] command in new[] { new[] { "build", "shop.agni" }, ["build", "shop.agni", "--pack"] })
+                    {
+                        ProcessResult result = await kit.AgniAsync(token, command).ConfigureAwait(false);
+                        Check.Equal(builds ? 0 : 1, result.ExitCode, result.Output + result.Error);
+                        if (builds)
+                        {
+                            Check.Contains("Built the library shop", result.Output);
+                        }
+                        else
+                        {
+                            Check.Contains("AGNI3630", result.Error);
+                            Check.Contains("value fits Qty where value > 0", result.Error);
+                        }
+                    }
+                }
+            }),
+            ("test calls and test-local functions cannot refuse a library build", async token =>
+            {
+                using CliKit kit = await LibraryAsync("test-only-checks", token).ConfigureAwait(false);
+                await kit.WriteAsync("shop.agni", "type Qty = Int where value > 0\n"
+                    + "fn positive(n: Int) -> Int\n requires n > 0\n{ return n }\n"
+                    + "test \"requires\" { print(\"{positive(0)}\") }\n"
+                    + "test \"lambda\" { let fit = fn(n: Int) -> Qty { return n }\n print(\"{fit(0)}\") }\n"
+                    + "test \"assert\" { assert false }\n"
+                    + "test \"arithmetic\" { var zero = 0\n print(\"{1 / zero}\") }\n", token).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(token, "build", "shop.agni", "--pack").ConfigureAwait(false);
+                Check.Equal(0, result.ExitCode, result.Output + result.Error);
+                Check.Contains("Packed shop", result.Output);
+                Check.DoesNotContain("AGNI3630", result.Error);
+            }),
+            ("a leading test does not hide helpers used by library code", async token =>
+            {
+                using CliKit kit = await LibraryAsync("test-before-library-code", token).ConfigureAwait(false);
+                await kit.WriteAsync("shop.agni", "test \"first\" { print(\"ok\") }\n"
+                    + "fn find() -> Bool\n ensures result\n{ let items = [1, 2]\n return items.contains(0) }\n", token).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(token, "build", "shop.agni", "--pack").ConfigureAwait(false);
+                Check.Equal(1, result.ExitCode, result.Output + result.Error);
+                Check.Contains("AGNI3630", result.Error);
+                Check.Contains("in find, the promise 'ensures result' is Broken", result.Error);
+            }),
+            ("a Broken range fit refuses the library build", async token =>
+            {
+                using CliKit kit = await LibraryAsync("broken-range-fit", token).ConfigureAwait(false);
+                await kit.WriteAsync("shop.agni", "pub type Qty = Int where value > 0\n"
+                    + Note + " Converts a number to a quantity.\npub fn as_qty(n: Int) -> Qty { return n }\n", token).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(token, "build", "shop.agni", "--pack").ConfigureAwait(false);
+                Check.Equal(1, result.ExitCode, result.Output + result.Error);
+                Check.Contains("AGNI3630", result.Error);
+                Check.Contains("value fits Qty where value > 0", result.Error);
+                Check.DoesNotContain("Packed shop", result.Output);
+            }),
+            ("a range fit stop in a requires refuses the library build", async token =>
+            {
+                using CliKit kit = await LibraryAsync("broken-requires-fit", token).ConfigureAwait(false);
+                await kit.WriteAsync("shop.agni", "type Qty = Int where value > 0\nfn take(q: Qty) -> Int { return q }\n"
+                    + Note + " Checks a quantity.\npub fn under_limit(x: Int) -> Int\n    requires x <= 0\n    requires take(x) <= 10\n{ return x }\n", token).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(token, "build", "shop.agni", "--pack").ConfigureAwait(false);
+                Check.Equal(1, result.ExitCode, result.Output + result.Error);
+                Check.Contains("AGNI3630", result.Error);
+                Check.Contains("value fits Qty where value > 0", result.Error);
+                Check.DoesNotContain("Packed shop", result.Output);
+            }),
             ("a private range in a public signature is rejected on the library alone", Private_range_is_rejected),
             ("an unsupported parameter refuses the package", Unsupported_parameter_refuses_the_package),
             ("a mutating record function refuses the package", Mutating_record_function_refuses_the_package),

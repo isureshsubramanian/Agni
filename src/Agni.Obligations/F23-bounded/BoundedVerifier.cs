@@ -312,9 +312,9 @@ public static class BoundedVerifier
         }
 
         var asserts = new List<AssertVerdict>();
-        foreach (AssertVerdict before in plain.Asserts)
+        foreach (AssertVerdict before in plain.Asserts.Concat(plain.RangeFits))
         {
-            AssertVerdict? found = bounded.Report.Asserts.FirstOrDefault(a => ReferenceEquals(a.Check, before.Check)
+            AssertVerdict? found = (before.Check.IsRangeFit ? bounded.Report.RangeFits : bounded.Report.Asserts).FirstOrDefault(a => ReferenceEquals(a.Check, before.Check)
                 && string.Equals(a.Function, before.Function, StringComparison.Ordinal));
             if (before.Proved || before.IsBroken || found is null)
             {
@@ -357,7 +357,8 @@ public static class BoundedVerifier
             Functions = plain.Functions,
             Loops = plain.Loops,
             ProofSteps = plain.ProofSteps,
-            Asserts = asserts,
+            Asserts = [.. asserts.Where(static a => !a.Check.IsRangeFit)],
+            RangeFits = [.. asserts.Where(static a => a.Check.IsRangeFit)],
             Keepers = KeeperVerdicts.Merge(plain.Keepers, bounded, owners => Judged(owners, bounded), mine => Reachable(mine, bounded.Effort), Untried, bounded.Bound),
             SolverWork = plain.SolverWork + (bounded.Effort.Account?.Used ?? bounded.Report.SolverWork),
         };

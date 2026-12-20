@@ -186,7 +186,7 @@ internal static class GeneratedCommandTests
         await CopyAsync(kit, "tested-none.agni", cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "test", "tested-none.agni", "--generated").ConfigureAwait(false);
         Check.Equal(0, result.ExitCode, "exit code");
-        Check.Equal("tested-none.agni has no function with an ensures line, so no generated tests ran.\n", result.Output, "message");
+        Check.Equal("tested-none.agni has no function with an ensures line or a range fit check, so no generated tests ran.\n", result.Output, "message");
         ProcessResult json = await kit.AgniAsync(cancellationToken, "test", "tested-none.agni", "--generated", "--json").ConfigureAwait(false);
         using JsonDocument doc = JsonDocument.Parse(json.Output);
         Check.Equal("no-tests", doc.RootElement.GetProperty("status").GetString(), "status");

@@ -167,11 +167,13 @@ public static class StabilityVerifier
             yield return (key, descriptor, Word(loop.Proved, loop.Counterexample, null), loop.Reason);
         }
 
-        foreach (AssertVerdict assert in report.Asserts)
+        foreach (AssertVerdict assert in report.Asserts.Concat(report.RangeFits))
         {
-            string text = "assert " + assert.Check.Description + " at " + Verifier.Where(program, assert.Check.Span);
-            var key = new ItemKey("assert", assert.Function, assert.Check.Description, assert.Check.Span.Start, assert.Check.Span.Length, 0);
-            var descriptor = new ItemDescriptor(assert.Function, program.ShownName(assert.Function), false, "assert", text, assert.Check.Span);
+            string kind = assert.Check.IsRangeFit ? "range fit" : "assert";
+            string check = assert.Check.IsRangeFit ? "value fits " + assert.Check.Promiser + " where " + assert.Check.Description : "assert " + assert.Check.Description;
+            string text = check + " at " + Verifier.Where(program, assert.Check.Span);
+            var key = new ItemKey(kind, assert.Function, check, assert.Check.Span.Start, assert.Check.Span.Length, 0);
+            var descriptor = new ItemDescriptor(assert.Function, program.ShownName(assert.Function), false, kind, text, assert.Check.Span);
             yield return (key, descriptor, Word(assert.Proved, assert.Counterexample, assert.IsBounded ? assert.Bound : null), assert.Reason);
         }
 

@@ -19,7 +19,7 @@ internal static class GeneratedTestCommand
     public const string SeedOption = "--seed";
 
     public const string Detail =
-        " With --generated it runs no written tests: for every function with an ensures line it makes up to 100 inputs that meet the function's requires lines, from a fixed seed (1, or --seed <n>), calls the function on the reference interpreter, and reports each function as TESTED, BROKEN or NOT TESTED. "
+        " With --generated it runs no written tests: for every function with an ensures line or a range fit check in its body or requires lines it makes up to 100 inputs and checks the requires lines, from a fixed seed (1, or --seed <n>), calls the function on the reference interpreter, and reports each function as TESTED, BROKEN or NOT TESTED. "
         + "The first failing input of a broken function, made as small as possible, is shown and saved as an ordinary test at the end of the file, so 'agni test' repeats it. Twin comparisons are saved when you include --save. It gives 1 when a function is broken.";
 
     private const string Indent = "      ";
@@ -57,7 +57,7 @@ internal static class GeneratedTestCommand
         CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
         if (GeneratedTests.Candidates(program).Count == 0)
         {
-            string message = $"{ShownPaths.Slashes(source.Path)} has no function with an ensures line, so no generated tests ran.";
+            string message = $"{ShownPaths.Slashes(source.Path)} has no function with an ensures line or a range fit check, so no generated tests ran.";
             return await ReportEmptyAsync(source.Path, diagnostics, message, limit, SeedOf(input), input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
@@ -331,7 +331,7 @@ internal static class GeneratedTestCommand
 
     private static async Task<int> NotAvailableAsync(CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
-        string message = "'agni test --generated' with a name filter is not built yet. Today it tests every function with an ensures line, as in 'agni test math.agni --generated'.";
+        string message = "'agni test --generated' with a name filter is not built yet. Run it on all eligible functions, as in 'agni test math.agni --generated'.";
         if (input.Json)
         {
             string json = AgniCommandLine.Json("test", w =>

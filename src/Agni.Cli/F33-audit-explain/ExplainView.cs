@@ -75,18 +75,18 @@ internal static class ExplainView
                 loop.Counterexample));
         }
 
-        foreach (AssertVerdict assert in report.Asserts)
+        foreach (AssertVerdict assert in report.Asserts.Concat(report.RangeFits))
         {
             (int line, int column, int endLine) = Place(program, assert.Check.Span);
             goals.Add(new ExplainGoal(
                 program.SourceAt(assert.Check.Span),
                 program.ShownName(assert.Function),
                 VerifyCommand.StableId(program, assert.Function),
-                "assert",
+                assert.Check.IsRangeFit ? "range fit" : "assert",
                 line,
                 column,
                 endLine,
-                "assert " + assert.Check.Description,
+                VerifyCommand.CheckText(assert.Check),
                 () => files.KnownBefore(assert.Check.Span),
                 VerifyCommand.Word(assert.Proved, assert.Counterexample, assert.IsBounded ? assert.Bound : null),
                 assert.Reason,

@@ -405,7 +405,12 @@ internal sealed partial class Walker
                 && !ProgramFacts.MayHoldFloat(program, ElementOf(left)):
                 return Formula.True;
             default:
-                path.Note(left is OpaqueSym { Type.Kind: CoreTypeKind.List or CoreTypeKind.Map } opaque ? CollectionLimit(opaque.Type) : Limits.DecimalsAndText);
+                path.Note(left switch
+                {
+                    OpaqueSym { Type.Kind: CoreTypeKind.List or CoreTypeKind.Map } opaque => CollectionLimit(opaque.Type),
+                    _ when EqualityUsesDecimalOrText(left) || EqualityUsesDecimalOrText(right) => Limits.DecimalsAndText,
+                    _ => Limits.Unknown,
+                });
                 string fact = names.Fresh("p_same");
                 if (left is OpaqueSym { InputEqualities: { } leftEqualities } && right is OpaqueSym { TextLiteral: { } rightLiteral })
                 {
@@ -419,6 +424,22 @@ internal sealed partial class Walker
                 return Formula.Name(fact);
         }
     }
+
+    private bool EqualityUsesDecimalOrText(Sym value) => value switch
+    {
+        FloatSym or TextSym => true,
+        OpaqueSym opaque => HasDecimalOrText(opaque.Type, []),
+        DataSym data => data.Fields.Any(fields => fields.Any(EqualityUsesDecimalOrText)),
+        ListSym or SetSym => HasDecimalOrText(ElementOf(value), []),
+        _ => false,
+    };
+
+    private bool HasDecimalOrText(CoreType type, HashSet<string> seen) =>
+        type.Kind is CoreTypeKind.FloatType or CoreTypeKind.Text
+        || (type.IsData || type.Kind is CoreTypeKind.List or CoreTypeKind.Set or CoreTypeKind.Map)
+            && type.Arguments.Any(argument => HasDecimalOrText(argument, seen))
+        || type.IsData && seen.Add(type.Name) && program.FindDataType(type.Name) is { } data
+            && data.Cases.Any(item => item.Fields.Any(field => HasDecimalOrText(field.Type, seen)));
 
     private static CoreType ElementOf(Sym collection) => collection switch
     {
@@ -577,7 +598,7 @@ internal sealed partial class Walker
 
         if (facts.Find(call.Function) is not { } callee || CoreDataNames.IsHelper(call.Function))
         {
-            return Limited(CoreDataNames.IsHelper(call.Function) ? Limits.DecimalsAndText : Limits.Unknown, call.Type, "call", path);
+            return Limited(call.Function.StartsWith(CoreDataNames.TextPrefix, StringComparison.Ordinal) ? Limits.DecimalsAndText : Limits.Unknown, call.Type, "call", path);
         }
 
         if (RuleCall(call, callee, values, path) is { } looked)

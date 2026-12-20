@@ -28,7 +28,7 @@ internal static class LibraryBuild
         + "is stored inside the DLL as the resource Agni.Contract.json. With --pack it also writes bin/<name>.<version>.nupkg, a NuGet package holding the DLL, "
         + "a .nuspec that depends on Agni.Runtime and on each package of [packages], the library's .agni files under agni/source/ and, under agni/certificates/, "
         + "one file for each goal of a Proved promise with its kernel certificate. The same input gives the same package bytes. "
-        + "If agni verify finds any Broken verdict in the library, agni build refuses it with AGNI3630 and writes nothing into bin/.";
+        + "A Broken verdict outside a test block makes agni build refuse the library with AGNI3630 and write nothing into bin/.";
 
     private static readonly UTF8Encoding Utf8NoMark = new(false, true);
 
@@ -87,6 +87,16 @@ internal static class LibraryBuild
         if (!checkedProgram.HasErrors)
         {
             CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
+            if (program.Tests.Count > 0)
+            {
+                program = program with
+                {
+                    Functions = [.. program.Functions.Where(function => function.Span.IsEmpty || !program.Tests.Any(test =>
+                        test.Span.Start <= function.Span.Start && function.Span.End <= test.Span.End))],
+                    Tests = [],
+                };
+            }
+
             VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: true, cancellationToken).ConfigureAwait(false);
             Diagnostic[] broken = BrokenVerdicts(program, report);
             if (broken.Length > 0)
@@ -316,7 +326,7 @@ internal static class LibraryBuild
             Add(loop.Function, "the loop promise '" + loop.Promise.Text + "'", loop.Promise.Span, loop.Counterexample);
         }
 
-        foreach (AssertVerdict assert in report.Asserts)
+        foreach (AssertVerdict assert in report.Asserts.Concat(report.RangeFits))
         {
             Add(assert.Function, "the check " + VerifyCommand.AssertText(program, assert), assert.Check.Span, assert.Counterexample);
         }

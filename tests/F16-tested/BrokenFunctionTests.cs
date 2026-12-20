@@ -45,6 +45,14 @@ internal static class BrokenFunctionTests
                 {
                     Check.Equal("9223372036854775807", broken.FailingInput.Single().Text, "the edge value");
                 }),
+            ("as_qty",
+                "type Qty = Int where value > 0\nfn as_qty(x: Int) -> Qty\n    requires x <= 0\n{\n    return x\n}\n",
+                "a value does not fit Qty where value > 0",
+                static broken => Check.Equal("x", broken.FailingInput.Single().Name)),
+            ("under_limit",
+                "type Qty = Int where value > 0\nfn take(q: Qty) -> Int { return q }\nfn under_limit(x: Int) -> Int\n    requires x <= 0\n    requires take(x) <= 10\n{\n    return x\n}\n",
+                "a value does not fit Qty where value > 0",
+                static broken => Check.Equal("x", broken.FailingInput.Single().Name)),
             ("twice",
                 "fn twice(x: Int) -> Int\n    ensures result == x * 2\n{\n    return x + x\n}\n",
                 "whole-number overflow",

@@ -53,7 +53,10 @@ public sealed record CoreFunction(
     public IReadOnlyList<CoreStatement> EntryChecks { get; init; } = [];
 }
 
-public sealed record CoreModuleSource(string Name, SourceFile File, int Offset);
+public sealed record CoreModuleSource(string Name, SourceFile File, int Offset)
+{
+    public bool IsPackage { get; init; }
+}
 
 public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> Functions, IReadOnlyList<CoreFunction> Tests)
 {

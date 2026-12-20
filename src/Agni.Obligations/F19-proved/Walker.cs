@@ -70,7 +70,8 @@ public static class ObligationGenerator
             if (walker.Walk())
             {
                 obligations.AddRange(walker.Found.Where(static o => o.Kind is ObligationKind.Requires or ObligationKind.ProofStep
-                    or ObligationKind.InvariantStart or ObligationKind.InvariantKept or ObligationKind.DecreasesBounded or ObligationKind.DecreasesShrinks)
+                    or ObligationKind.InvariantStart or ObligationKind.InvariantKept or ObligationKind.DecreasesBounded or ObligationKind.DecreasesShrinks
+                    || o.Check is { IsRangeFit: true } && o.Kind == ObligationKind.InnerCheck)
                     .Select(o => o with { Function = caller, Test = test.Name }));
                 trusts.AddRange(walker.Trusts.Select(t => t with { Function = caller }));
                 tests.Add(new FunctionSummary(test.Name, null, null));
@@ -162,6 +163,8 @@ internal sealed partial class Walker
 
     private IReadOnlyList<ParameterInput> screenInputs = [];
 
+    private string? entryFitHelper;
+
     public string? WalkLimit { get; private set; }
 
     public bool Walk()
@@ -188,7 +191,15 @@ internal sealed partial class Walker
 
             foreach (CorePromise promise in function.Promises.Where(static p => p.Kind == CorePromiseKind.Requires))
             {
-                path.Assume(Inline(promise.Helper, arguments, path));
+                entryFitHelper = promise.Helper;
+                try
+                {
+                    path.Assume(Inline(promise.Helper, arguments, path));
+                }
+                finally
+                {
+                    entryFitHelper = null;
+                }
             }
 
             AssumeInheritedRequirements(arguments, path);
@@ -466,8 +477,10 @@ internal sealed partial class Walker
         if (check.Kind is CoreCheckKind.Requires or CoreCheckKind.Ensures)
         {
             string? helper = (check.Condition as CoreCall)?.Function;
+            string? gap = path.Limits.Count == known ? Unbounded(condition, path) : null;
             string? limit = path.NestedNotes > nested
                 ? Limits.NestedPromise
+                : gap is not null ? null
                 : path.Limits.Count <= known && path.Limits.FirstOrDefault() is Limits.DecimalsAndText
                     ? LimitOf(Logic.TermsOf(condition), path, division: false)
                     : Limits.Sharpen(PathLimit(path, known, Logic.NamesOf(condition)), condition);
@@ -484,7 +497,7 @@ internal sealed partial class Walker
                 {
                     Check = check,
                     ScreenInputs = check.Kind == CoreCheckKind.Ensures ? screenInputs : [],
-                    Gap = limit is null ? Unbounded(condition, path) : null,
+                    Gap = limit is null ? gap ?? Unbounded(condition, path) : null,
                 },
                 path));
         }
@@ -500,13 +513,12 @@ internal sealed partial class Walker
             CheckTwinSafety(goal, path, check.Span);
         }
 
-        if ((check.Kind is CoreCheckKind.Assert && function.Kind == CoreFunctionKind.Function && !function.IsLemma)
+        if (check.IsRangeFit || (check.Kind is CoreCheckKind.Assert && function.Kind == CoreFunctionKind.Function && !function.IsLemma)
             || (check.Kind is CoreCheckKind.Assert or CoreCheckKind.Present or CoreCheckKind.RangeRule or CoreCheckKind.Failed
                 && ProofCalls.Of(program).Contains(function.Name)))
         {
             Formula goal = check.Kind == CoreCheckKind.Failed ? Formula.False : condition;
-            string? limit = Limits.Sharpen(PathLimit(path, known, Logic.NamesOf(goal)), goal);
-            Found.Add(new Obligation(function.Name, ObligationKind.InnerCheck, null, null, check.Span, goal, path.Facts, limit) { Check = check, Gap = limit is null ? Unbounded(goal, path) : null });
+            AddInnerCheck(check, goal, path, known);
         }
 
         int count = path.Facts.Count;
@@ -519,6 +531,16 @@ internal sealed partial class Walker
                 lineFacts.Add(path.Facts[^1]);
             }
         }
+    }
+
+    private void AddInnerCheck(CoreCheck check, Formula goal, PathState path, int known)
+    {
+        string? limit = Limits.Sharpen(PathLimit(path, known, Logic.NamesOf(goal)), goal);
+        Found.Add(new Obligation(function.Name, ObligationKind.InnerCheck, null, null, check.Span, goal, path.Facts.AddRange(binders), limit)
+        {
+            Check = check,
+            Gap = limit is null ? Unbounded(goal, path) : null,
+        });
     }
 
     private void PromiseArithmetic(CorePrimitive primitive, List<Sym> values, Term? value, PathState path)

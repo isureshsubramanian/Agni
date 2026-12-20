@@ -1,5 +1,6 @@
-using Agni.Obligations;
 using Agni.Core;
+using Agni.Obligations;
+using Agni.Runtime;
 
 namespace Agni.Fallbacks;
 
@@ -80,13 +81,15 @@ public static partial class GeneratedTests
         ArgumentNullException.ThrowIfNull(program);
         return [.. program.Functions.Where(f =>
             f.Kind == CoreFunctionKind.Function
-            && (TwinPromises.SimpleOf(program, f) is not null || HasEntryPromises(program, f)))];
+            && (TwinPromises.SimpleOf(program, f) is not null || HasGeneratedChecks(program, f)))];
     }
 
-    private static bool HasEntryPromises(CoreProgram program, CoreFunction function) =>
+    private static bool HasGeneratedChecks(CoreProgram program, CoreFunction function) =>
         program.SourceAt(function.Span) == program.Source
         && !function.Name.Contains('$', StringComparison.Ordinal)
-        && function.Promises.Concat(function.InheritedPromises).Any(static p => p.Kind == CorePromiseKind.Ensures);
+        && (Verifier.RangeFitsOf(function).Any()
+            || function.Promises.Concat(function.InheritedPromises).Any(p => p.Kind == CorePromiseKind.Ensures
+                || program.FindFunction(p.Helper) is { } helper && Verifier.RangeFitsOf(helper).Any()));
 
     public static async Task<GeneratedReport> RunAsync(
         CoreProgram program,
@@ -100,7 +103,7 @@ public static partial class GeneratedTests
         var reach = new ForeignReach(program);
         foreach (CoreFunction function in Candidates(program))
         {
-            if (HasEntryPromises(program, function))
+            if (HasGeneratedChecks(program, function))
             {
                 string name = program.NameInFile(function);
                 starting?.Invoke(name);
@@ -154,7 +157,8 @@ public static partial class GeneratedTests
             return Skip("it works for any type, and inputs for a type parameter are not generated yet");
         }
 
-        if (reach.Reaches(function.Name))
+        if (reach.Reaches(function.Name) || function.Promises.Concat(function.InheritedPromises)
+            .Any(p => p.Kind == CorePromiseKind.Requires && reach.Reaches(p.Helper)))
         {
             return Skip("it calls .NET, directly or through another function, and such a call may change things outside the program");
         }
@@ -178,7 +182,7 @@ public static partial class GeneratedTests
         int attempts = 0;
         bool incomplete = false;
         int packageSkips = 0;
-        int most = options.Inputs * GeneratedTestOptions.DiscardFactor;
+        int most = function.Parameters.Count == 0 ? 1 : options.Inputs * GeneratedTestOptions.DiscardFactor;
         bool[] collections = [.. function.Parameters.Select(p => ValueMaker.IsCollection(p.Type) && (requiresAny || p.RangeShape is not null || p.RangeType is not null))];
         var metLengths = new List<int?[]>();
         List<int?[]> explicitLengths = ExplicitLengths(program, function, requires, out bool tooLarge);
@@ -220,20 +224,20 @@ public static partial class GeneratedTests
                 continue;
             }
 
-            bool? meets = await MeetsAsync(program, function, requires, values, limits, cancellationToken).ConfigureAwait(false);
-            if (meets is null)
+            CoreRunResult? rejected = await FirstFailedRequirementAsync(program, function, requires, values, limits, cancellationToken).ConfigureAwait(false);
+            if (rejected?.Outcome == CoreRunOutcome.PackageCall)
             {
                 packageSkips++;
                 continue;
             }
 
-            if (meets is false)
+            if (rejected is not null && (simple is not null || !IsRangeStop(rejected)))
             {
                 skipped++;
                 continue;
             }
 
-            CoreRunResult run = await RunInputAsync(program, function, simple, KeeperInputs.CopyAll(values), limits, cancellationToken).ConfigureAwait(false);
+            CoreRunResult run = rejected ?? await RunInputAsync(program, function, simple, KeeperInputs.CopyAll(values), limits, cancellationToken).ConfigureAwait(false);
             if (run.Outcome == CoreRunOutcome.PackageCall)
             {
                 packageSkips++;
@@ -364,14 +368,20 @@ public static partial class GeneratedTests
                     object[] values = [.. attempt.Select(static i => i.Value!)];
                     if (!ValueMaker.ConsistentTypes(function, attempt)
                         || !await RangeInputs.MeetsAsync(program, function, values, limits, cancellationToken).ConfigureAwait(false)
-                        || !await KeeperInputs.MeetAsync(program, values, limits, cancellationToken).ConfigureAwait(false)
-                        || await MeetsAsync(program, function, requires, values, limits, cancellationToken).ConfigureAwait(false) is not true)
+                        || !await KeeperInputs.MeetAsync(program, values, limits, cancellationToken).ConfigureAwait(false))
                     {
                         steps += 1;
                         continue;
                     }
 
-                    CoreRunResult run = await RunInputAsync(program, function, simple, KeeperInputs.CopyAll(values), limits, cancellationToken).ConfigureAwait(false);
+                    CoreRunResult? rejected = await FirstFailedRequirementAsync(program, function, requires, values, limits, cancellationToken).ConfigureAwait(false);
+                    if (rejected is not null && (simple is not null || !IsRangeStop(rejected)))
+                    {
+                        steps += 1;
+                        continue;
+                    }
+
+                    CoreRunResult run = rejected ?? await RunInputAsync(program, function, simple, KeeperInputs.CopyAll(values), limits, cancellationToken).ConfigureAwait(false);
                     steps += run.Steps + 1;
                     if (run.Outcome == first.Outcome && string.Equals(InputStopKey(run.StopMessage, simple), key, StringComparison.Ordinal))
                     {
@@ -390,25 +400,24 @@ public static partial class GeneratedTests
     private static string InputStopKey(string? message, CoreFunction? simple) =>
         simple is null ? StopReason.Key(message) : message?.Split('\n', 2)[0] ?? string.Empty;
 
-    private static async Task<bool?> MeetsAsync(CoreProgram program, CoreFunction function, CorePromise[] requires, object[] values, CoreRunLimits limits, CancellationToken cancellationToken)
+    private static bool IsRangeStop(CoreRunResult result) =>
+        result.Outcome == CoreRunOutcome.Stopped
+        && result.StopMessage?.StartsWith(ProgramStop.Prefix + "a value does not fit ", StringComparison.Ordinal) == true;
+
+    private static async Task<CoreRunResult?> FirstFailedRequirementAsync(CoreProgram program, CoreFunction function, CorePromise[] requires, object[] values, CoreRunLimits limits, CancellationToken cancellationToken)
     {
         foreach (CorePromise promise in requires)
         {
             CoreRunResult check = await CoreInterpreter
                 .CallAsync(program, promise.Helper, function.InheritedPromises.Contains(promise) ? values[1..] : values, TextWriter.Null, limits, cancellationToken)
                 .ConfigureAwait(false);
-            if (check.Outcome == CoreRunOutcome.PackageCall)
-            {
-                return null;
-            }
-
             if (check.Outcome != CoreRunOutcome.Finished || check.Value is not true)
             {
-                return false;
+                return check;
             }
         }
 
-        return true;
+        return null;
     }
 
     private static GeneratedFunctionReport Broken(

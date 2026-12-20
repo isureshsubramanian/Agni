@@ -206,6 +206,7 @@ internal static class LibraryCallerTests
             ("record functions link in a build", RecordCaller, true, "build", 0, "bin/main.dll"),
             ("a private record function is not pub", RecordCaller.Replace("line.total()", "line.raw()", StringComparison.Ordinal), true, "check", 1, "'raw' inside 'shop.Line' is not pub"),
             ("an unknown record function stays unknown", RecordCaller.Replace("line.total()", "line.missing()", StringComparison.Ordinal), true, "check", 1, "has no function named 'missing'"),
+            ("package helper fits stay in the package", "use package \"Shop\"\nfn main() {}\n", false, "verify --all-proved --json", 0, string.Empty),
             ("unproved ensures are ignored", Caller, false, "verify", 0, "not sure  main.answer  ensures result == 4"),
             ("the checker does not run package code", PackageRun, false, "verify", 0, "main() was run, but it calls package code the checker does not run, so it is not reported as broken"),
             ("generated inputs that reach package code are skipped, others are tried", GeneratedRun, false, "test --generated", 1, "BROKEN      f  (failed on input"),
@@ -219,6 +220,8 @@ internal static class LibraryCallerTests
                 using CliKit kit = CliKit.Open("library-caller");
                 string source = row.Name switch
                 {
+                    "package helper fits stay in the package" => RangeLibrary
+                        + new string('/', 2) + " Returns the supplied count.\npub fn guarded(n: Int) -> Int\n    requires n >= 1 and n <= 10\n    ensures result == keep_qty(n)\n{ return n }\n",
                     "unproved ensures are ignored" or "an unproved package promise gives no limit" => Library.Replace("    return n\n", "    var total = 0\n    while total < n {\n        total = total + 1\n    }\n    return total\n", StringComparison.Ordinal),
                     "guarded record ensures are ignored" => RecordLibrary.Replace("return amount\n", "return raw()\n", StringComparison.Ordinal),
                     _ when row.Source.Contains("shop.Line(amount:", StringComparison.Ordinal) => RecordLibrary,
@@ -240,7 +243,16 @@ internal static class LibraryCallerTests
                 string[] words = row.Command.Split(' ');
                 ProcessResult result = await kit.AgniAsync(ct, [words[0], "main.agni", .. words[1..]]).ConfigureAwait(false);
                 Check.Equal(row.Exit, result.ExitCode, result.Output + result.Error);
-                Check.Contains(row.Expected, result.Output + result.Error);
+                if (row.Name == "package helper fits stay in the package")
+                {
+                    using JsonDocument json = JsonDocument.Parse(result.Output);
+                    Check.Equal(0, json.RootElement.GetProperty("rangeFits").GetArrayLength(), row.Name);
+                }
+                else
+                {
+                    Check.Contains(row.Expected, result.Output + result.Error);
+                }
+
                 Check.True(!(result.Output + result.Error).Contains("$package$", StringComparison.Ordinal), result.Output + result.Error);
             }, cancellationToken).ConfigureAwait(false);
         }

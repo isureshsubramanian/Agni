@@ -199,6 +199,23 @@ same program gives the same bytes on Windows, macOS and Linux.
 | `AGNI2100` | Check the member spelling and call the matching methods with parentheses. |
 | `AGNI3008` | Replace Text indexing in a range rule with a total predicate such as `starts_with`, `ends_with`, or `contains`. |
 
+## Verification reports
+
+These codes appear in the SARIF report from `agni verify --report`.
+
+| Code | What it means and what to do |
+| --- | --- |
+| `AGNI3120` | A replayed input broke a promise. Reproduce the reported call and fix the function, its caller or the promise. |
+| `AGNI3121` | A promise has no complete proof. Read the reason and provide the missing bound or proof fact. |
+| `AGNI3122` | A replayed input broke a loop promise. Use the reported input to fix the loop or its promise. |
+| `AGNI3123` | A loop promise has no proof. Check the initial state and show how the loop body maintains the invariant or decreases the measure. |
+| `AGNI3124` | A replayed input stopped at an arithmetic check. Guard the operation or change the calculation to handle the reported input. |
+| `AGNI3125` | An arithmetic check has no complete proof. Add a guard or show the bounds needed to prove the operation safe. |
+| `AGNI3126` | A replayed input made an assert false. Fix the code or correct the assertion to match the intended condition. |
+| `AGNI3127` | An assert or proof step has no proof. Read the reason and establish the missing fact before that point. |
+| `AGNI3128` | A replayed input failed an implicit conversion into a range type. Use the reported input to correct the value or guard the conversion with the range rule. |
+| `AGNI3129` | An implicit conversion into a range type has no proof. Read the reason and show that the value satisfies the range rule, for example by adding a guard or a proved bound. |
+
 ## Promise quality and explanations
 
 | Code | Meaning and next step |
@@ -346,7 +363,9 @@ reading a built library or package.
 | `AGNI3627` | Check the library alias, contract declaration or DLL signature named in the message. |
 | `AGNI3628` | Rebuild and review the package if a re-verified promise differs from the recorded verdict. |
 | `AGNI3629` | Review the changed library assumptions and approve the caller again. |
-| `AGNI3630` | The library has a Broken verdict (a promise, loop promise, assert, keeper rule or arithmetic check), so `agni build` refused it and wrote nothing into `bin/`: fix what the message names, then build again. |
+| `AGNI3630` | The library has a Broken verdict outside a `test` block (a promise, loop promise, assert, keeper rule, range fit check or arithmetic check). `agni build` refused it and wrote nothing into `bin/`, with or without `--pack`. Fix what the message names, then build again. |
+
+Broken verdicts originating in a `test` block never block a library build or `--pack`. Verify can still report those verdicts.
 
 ## Proof cache
 
@@ -392,6 +411,91 @@ Restore errors can include the message from the .NET SDK.
 | Code | What to do |
 | --- | --- |
 | `AGNI3690` | Match the .NET type and method arity, and use supported type arguments, such as `Int` or `Text`. |
+
+## Additional diagnostic codes
+
+| Code | What it means and what to do |
+| --- | --- |
+| `AGNI0001` | The compiler or its tests reference a NuGet package. Remove the package reference. |
+| `AGNI1001` | A character is invalid outside text and comments. Delete it or put it inside quoted text. |
+| `AGNI1003` | A text literal is missing its closing quote. Add the quote. |
+| `AGNI1004` | A text literal uses an unknown escape. Use a supported escape or escape the backslash itself. |
+| `AGNI1006` | A text interpolation is missing its closing brace. Close the inserted expression. |
+| `AGNI1007` | A whole-number literal is outside the Int range. Use a value that fits. |
+| `AGNI1010` | A number has an underscore in the wrong place. Use underscores only between digits. |
+| `AGNI1101` | The parser found an unexpected token. Follow the expected syntax in the diagnostic. |
+| `AGNI1105` | The parser expected a statement. Write a valid statement at the reported position. |
+| `AGNI1106` | The parser expected a declaration. Move executable statements into a function or test. |
+| `AGNI1111` | A range expression chains range operators. Write one range with a start and an end. |
+| `AGNI1112` | A required type is missing. Supply a type at the reported position. |
+| `AGNI1113` | A `use` directive follows a declaration. Move it before the declarations. |
+| `AGNI1114` | The left side of `=` cannot be assigned to. Assign to a mutable variable or supported mutable member. |
+| `AGNI1115` | The declaration cannot be public. Remove `pub` from that position. |
+| `AGNI1116` | Multiple declarations start on one line. Start each declaration on its own line. |
+| `AGNI1150` | A match arm lacks a pattern. Add a case pattern or a wildcard. |
+| `AGNI1151` | A record field is malformed. Write the field name and its type. |
+| `AGNI1152` | A choice case is malformed. Write a named case with its fields, if any. |
+| `AGNI1153` | A match arm ends with a comma. Remove the comma. |
+| `AGNI1170` | A foreign binding lacks its .NET type name. Supply the qualified .NET type name. |
+| `AGNI1171` | A foreign block contains an unsupported declaration. Keep only `type` and `fn` binding lines in the block. |
+| `AGNI1172` | A foreign function binding has a body. Keep only its signature. |
+| `AGNI2002` | A type name cannot be resolved. Correct the spelling or bring the type into scope. |
+| `AGNI2003` | Two functions use the same name. Rename or remove one. |
+| `AGNI2014` | A `break` or `continue` is outside a loop. Move it into the intended loop or use different control flow. |
+| `AGNI2019` | A test name is not fixed text. Use a text literal without interpolation. |
+| `AGNI2020` | Two tests in the file share a name. Give each test a distinct name. |
+| `AGNI2021` | A declaration uses `_` as a name. Use an identifier or use `_` as a discard where supported. |
+| `AGNI2101` | A match omits a possible case. Add an arm for the case or a wildcard. |
+| `AGNI2102` | A type or case name is declared twice. Rename or remove the duplicate. |
+| `AGNI2103` | A field is declared twice. Give the fields distinct names. |
+| `AGNI2104` | Constructor arguments differ from the declared fields. Supply the required fields with their declared names. |
+| `AGNI2105` | A pattern names a case that belongs to a different type or does not exist. Use a case of the matched type. |
+| `AGNI2106` | A pattern supplies the wrong number of fields. Match the case's field count. |
+| `AGNI2107` | An earlier pattern already handles the values this arm could match. Remove or reorder the arm. |
+| `AGNI2108` | A field read uses `.` directly on a choice. Match its case and bind the field in the pattern. |
+| `AGNI2109` | A choice declaration is empty. Add at least one case. |
+| `AGNI2200` | The bound .NET type was not found in the target references. Check its qualified name and assembly. |
+| `AGNI2201` | The bound .NET method was not found. Check the method name and declaring type. |
+| `AGNI2202` | No .NET overload matches the bound parameters. Match the parameter types of the intended overload. |
+| `AGNI2203` | The binding's return type differs from the .NET method's return type. Correct the bound return type. |
+| `AGNI2204` | The .NET method may return null. Use an optional result such as `Text?` and handle the absent case at the call site. |
+| `AGNI2205` | The failure type in the binding is wrong. Use `ForeignError` for the failure. |
+| `AGNI2206` | A foreign binding name is already in use. Rename one of the bindings. |
+| `AGNI2207` | The foreign binding was not compared with a .NET reference assembly. Run `agni build` or `agni run` to compare it with the .NET method. |
+| `AGNI3005` | A range type lacks a rule. Add a `where` condition on `value`. |
+| `AGNI3006` | A range rule depends on its own type. Express the rule using the underlying value and independent predicates. |
+| `AGNI3007` | Range type rules depend on one another in a cycle. Break the dependency between them. |
+| `AGNI3009` | A range rule calls a function that could stop. Use a total operation or helper in the rule. |
+| `AGNI3043` | A verdict is weaker than the approved baseline. Restore the proof or have the change reviewed for approval. |
+| `AGNI3044` | The baseline does not approve the foreign binding. Review its signature and obtain approval. |
+| `AGNI3045` | The program takes more on trust than the baseline permits. Remove the new assumptions or have them reviewed for approval. |
+| `AGNI3046` | The approved baseline cannot be read. Restore a valid baseline file and retry. |
+| `AGNI3080` | A public function lacks an intent line. Describe what it does in the comment above its declaration. |
+| `AGNI3100` | An important function requires a second approval. Ask another reviewer to approve it. |
+| `AGNI3101` | A configured important function cannot be found. Correct the configured name or restore the declaration. |
+| `AGNI3102` | An approval or flag-clearing command lacks a valid reviewer name. Supply a valid name with `--by`. |
+| `AGNI3103` | A re-review flag is still open. Review the flagged function and clear its flag with `--clear <function> --by <name>`. |
+| `AGNI3180` | A lemma call is used as part of another expression. Invoke it as a standalone proof step. |
+| `AGNI3181` | A lemma body contains ordinary executable code. Use proof steps only. |
+| `AGNI3182` | A lemma header is malformed. Use a function-style lemma signature. |
+| `AGNI3183` | A `calc` chain has an invalid step. Correct the relation or expression at the reported position. |
+| `AGNI3184` | A proof contains a hole. Replace `??` with the missing proof steps. |
+| `AGNI3185` | A proof hole is misspelled. Write `??` or supply the proof. |
+| `AGNI3186` | A proof file contains executable code. Move the declaration into an ordinary source file. |
+| `AGNI3187` | Executable code depends on a declaration in a proof file. Move the needed lemma into the ordinary source file or remove the `use` directive. |
+| `AGNI3380` | The named edit target cannot be found. Check the declaration name and the file. |
+| `AGNI3381` | Multiple locations match the edit target. Use a selector that identifies one place. |
+| `AGNI3382` | The supplied edit text does not fit the target. Use syntax valid at the selected location. |
+| `AGNI3383` | The edit would introduce errors. Fix the proposed text according to the diagnostics. |
+| `AGNI3384` | The file has parse errors before the edit. Fix those errors and retry. |
+| `AGNI3385` | The command cannot edit a locked promise in a file with errors. Fix the errors and retry. |
+| `AGNI3507` | A type-parameter limit is invalid. Use `Ordered`, `Equal` or an interface declared in this file. |
+| `AGNI3510` | The parser expected an interface member. Write a function signature in the interface. |
+| `AGNI3511` | An interface member has a body. Keep the signature in the interface and put the body in the implementation. |
+| `AGNI3512` | Unexpected text follows an interface name. Correct the header before the opening brace. |
+| `AGNI3513` | The record declaration needs an interface name in its interface list. Write the name by itself, as in `record Circle: Shape`. |
+| `AGNI3514` | A generic data type is missing type arguments or has invalid ones. Supply arguments matching the type parameters. |
+| `AGNI3515` | A recursive data type grows its type arguments at each step. Reuse a finite set of argument shapes in the recursion. |
 
 ## Not available yet
 

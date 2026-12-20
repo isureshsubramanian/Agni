@@ -276,6 +276,10 @@ public static class Limits
 
     public const string RuleCycle = "a range rule calls functions that call each other in a cycle or too deeply, so the prover does not look inside them";
 
+    public const string NoPathToRangeFit = "the prover could not reach this range fit check, so it is still checked as the program runs";
+
+    public const string UncheckedPromiseRangeFit = "the prover could not check the conversion inside this promise, so it is still checked as the program runs";
+
     public const string NoPathToAssert = "no path through the function that reaches this assert could be followed, so it is only checked as the program runs";
 
     public const string NoReturn = "no return of the function could be checked";

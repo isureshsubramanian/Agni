@@ -103,5 +103,7 @@ public sealed record CoreCheck(CoreCheckKind Kind, CoreExpression Condition, str
 
     public CoreExpression? RangePath { get; init; }
 
+    public bool IsRangeFit { get; init; }
+
     public bool Proved { get; init; }
 }

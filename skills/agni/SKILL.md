@@ -337,6 +337,8 @@ promise that needs them stays `not sure` (the full list is under
   a promise that calls a function with its own promises; that is not followed yet"). Give helpers
   used in promises no `requires` and plain `Int` parameters; put the condition in an `ensures`
   instead: `ensures not (raw >= 0 and cap >= 0) or result >= 0`.
+- **Range fit checks.** Implicit range conversions have verdicts and count toward `--all-proved`.
+  Broken fits outside test blocks block library builds with AGNI3630. A generated input that stops on a fit check is BROKEN.
 
 A `not sure` here is never a bug report: the promise is still checked every time the program runs.
 
@@ -362,7 +364,7 @@ test "squares a negative number" {
 | `agni new` | Give a project name. Creates its folder with `agni.toml`, a greeting in `main.agni` and `.gitignore`. An existing folder must be empty. |
 | `agni build` | Compile a file into `bin/`. Use `--pack` to write a NuGet package for a library. Use `--no-cache` to bypass the proof cache. For MSBuild, `--msbuild` selects its diagnostic format, `--assembly-name <name>` sets the program DLL name in MSBuild mode (class names still come from the file names), and `--get-target-name` prints the DLL stem without building and requires both preceding options. MSBuild mode and JSON output are mutually exclusive. |
 | `agni run` | Give one `.agni` file to compile and run. The program takes no extra command-line arguments. |
-| `agni test` | Give one file and optionally a case-sensitive substring of a test name. Use `--generated` to generate inputs for promises and twins, `--seed <n>` to change their starting seed (default 1), and `--save` with generated tests to save repeatable twin failures. Use `--time-limit <duration>` for the whole run (1 second to 24 hours, such as `30s`, `5m` or `1h`, default 10 minutes). The catalog lists `--feature <id>` for selecting a feature and `--changed` for selecting affected tests. Both currently report that they are unavailable in this CLI. |
+| `agni test` | Give one file and optionally a case-sensitive substring of a test name. Use `--generated` to generate inputs for promises and twins (one call per eligible parameterless function, including `main`), `--seed <n>` to change their starting seed (default 1), and `--save` with generated tests to save repeatable twin failures. Use `--time-limit <duration>` for the whole run (1 second to 24 hours, such as `30s`, `5m` or `1h`, default 10 minutes). The catalog lists `--feature <id>` for selecting a feature and `--changed` for selecting affected tests. Both currently report that they are unavailable in this CLI. |
 | `agni fmt` | Rewrite a file in the standard layout. Use `--check` to report the first difference without writing. |
 | `agni check` | Check a file and summarize its promise verdicts. Use `--report <file>` for SARIF 2.1.0 and `--no-cache` to bypass the proof cache. |
 | `agni verify` | Prove a file's promises and arithmetic checks, using the algebra solver for non-linear promises. Use `--libraries` to re-verify packaged Agni source, `--bounded <n>` to follow loops and recursive calls up to that bound (1 to 1,000), `--compiled` to confirm Broken inputs in the compiled program, and `--save` to save them as tests (implies compiled confirmation). Use `--all-proved` to exit 1 unless every verdict is Proved, `--report <file>` for SARIF 2.1.0, and `--no-cache` to bypass the proof cache. |
@@ -386,7 +388,7 @@ fragile verdicts in a stability review.
 Run `agni new shop`, enter `shop`, and use `agni add <name>` for each dependency. Declare the
 package use in the source. Run `agni check main.agni`, then `agni verify main.agni` and
 `agni build main.agni`. For a library, set its kind and version in the project file and run
-`agni build main.agni --pack` to create a package. A library with any Broken verdict is refused (`AGNI3630`, exit 1, nothing written).
+`agni build main.agni --pack` to create a package. A Broken verdict outside a `test` block makes the build refuse the library (`AGNI3630`, exit 1, nothing written). Verify can report Broken verdicts from test blocks, and those verdicts do not block a build or package.
 With an [.agniproj using Agni.Sdk](LANGUAGE.md#building-with-dotnet-build), run `dotnet build shop.agniproj`.
 See [Project file](LANGUAGE.md#project-file) and [Packages](LANGUAGE.md#packages).
 

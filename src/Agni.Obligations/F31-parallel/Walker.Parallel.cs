@@ -55,7 +55,7 @@ internal sealed class ParallelTasks
                 continue;
             }
 
-            if (!only.InTest && lifted.Parameters.Count == 1)
+            if (!only.InTest && (lifted.Parameters.Count == 1 || Verifier.RangeFitsOf(lifted).Any()))
             {
                 inlinedOwners.Add(task, only.Owner);
             }

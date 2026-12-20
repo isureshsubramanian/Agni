@@ -25,6 +25,28 @@ internal static class AssistLoopTests
                 ("a right first reply is placed, checked, verified and written", First_reply_is_written),
                 ("check errors go back to the model and the fix is written", Check_errors_go_back),
                 ("a Broken promise goes back to the model with the verify answer", Broken_goes_back),
+                ("an overflow in main goes back to the model with the verify answer", static async rowToken =>
+                {
+                    const string Safe = "fn main() {\n    let a = 3037000500\n    print(\"{a}\")\n}";
+                    const string Overflow = "fn main() {\n    let a = 3037000500\n    print(\"{a * a}\")\n}";
+                    using AssistKit kit = await OpenAsync("main-overflow", rowToken, Layout(Safe + "\n")).ConfigureAwait(false);
+                    var model = new RecordedModelConnection("alpha", Overflow, Safe);
+                    AssistResult result = await kit.RunAsync(model, rowToken).ConfigureAwait(false);
+                    Check.Equal(AssistStatus.Done, result.Status, "status: " + Describe(result));
+                    Check.Equal(2, model.Requests.Count, "the overflow triggers a repair request");
+                    Check.Contains("arithmetic check in main", result.Rounds[0].Problems.Single());
+                    Check.Contains("broken", result.Rounds[0].VerifyCounts ?? string.Empty);
+                    Check.Contains(AssistLoop.VerifyLabel, Sent(model.Requests[1]));
+                    await kit.UnchangedAsync(rowToken, Layout(Safe + "\n")).ConfigureAwait(false);
+
+                    using AssistKit existing = await OpenAsync("main-existing-overflow", rowToken, Layout(Overflow + "\n")).ConfigureAwait(false);
+                    var addition = new RecordedModelConnection("alpha", DoubleFn);
+                    AssistResult accepted = await existing.RunAsync(addition, rowToken).ConfigureAwait(false);
+                    Check.Equal(AssistStatus.Done, accepted.Status, "status: " + Describe(accepted));
+                    Check.Equal(1, addition.Requests.Count, "the existing overflow does not trigger a repair request");
+                    Check.Contains("broken", accepted.Rounds.Single().VerifyCounts ?? string.Empty);
+                    Check.Equal(Layout(Overflow + "\n\n" + DoubleFn + "\n"), await existing.ReadAsync(rowToken).ConfigureAwait(false));
+                }),
                 ("the files the program uses are sent and only the named file changes", Used_files_are_sent),
             ],
             cancellationToken);

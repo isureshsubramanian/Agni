@@ -96,6 +96,7 @@ internal static class ProgramCommands
             Overflows = [.. report.Overflows.Where(o => Here(o.Operation.Span))],
             Loops = [.. report.Loops.Where(l => Here(l.Promise.Span))],
             Asserts = [.. report.Asserts.Where(a => Here(a.Check.Span))],
+            RangeFits = [.. report.RangeFits.Where(a => Here(a.Check.Span))],
             ProofSteps = [.. report.ProofSteps.Where(p => Here(p.Span))],
         };
     }

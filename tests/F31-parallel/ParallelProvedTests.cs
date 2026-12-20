@@ -194,11 +194,13 @@ internal static class ParallelProvedTests
             Check.Contains("the call on line 11, column 44 in halves fails when run with xs = [0]", requires.GetProperty("reason").GetString() ?? string.Empty);
             JsonElement length = promises.Single(static p => p.GetProperty("function").GetString() == "halves");
             Check.Equal("Proved", length.GetProperty("verdict").GetString(), "the result list of parallel for");
-            JsonElement[] increments = [.. document.RootElement.GetProperty("arithmetic").EnumerateArray()
-                .Where(static a => a.GetProperty("function").GetString() == "halves")];
-            Check.Equal(2, increments.Length, "one check per counter increment");
-            Check.True(increments[0].GetProperty("column").GetInt32() != increments[1].GetProperty("column").GetInt32(),
-                "the counter increments have distinct source locations");
+            Check.True(!document.RootElement.GetProperty("arithmetic").EnumerateArray()
+                .Any(static a => a.GetProperty("function").GetString() == "halves"), "the generated increments are hidden");
+            VerificationReport report = ProvedKit.Verify(Spread, token);
+            int[] incrementSites = [.. report.Results
+                .Where(static r => r.Obligation.Function == "halves" && r.Obligation.Operation is { IsLoopIncrement: true })
+                .Select(static r => r.Obligation.Operation!.Span.Start).Distinct()];
+            Check.Equal(2, incrementSites.Length, "both counter increments still have proof results at distinct sites");
         }, cancellationToken).ConfigureAwait(false);
     }
 }

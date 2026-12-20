@@ -172,7 +172,7 @@ public static partial class CoreLowering
             [],
             new CorePrimitive(CoreOperation.Less, [new CoreRead(index, at), new CoreRead(count, at)], CoreType.Bool, at),
             body,
-            [new CoreSet(index, new CorePrimitive(CoreOperation.AddInt, [new CoreRead(index, at), Int(1, at)], CoreType.IntType, at), at)],
+            [new CoreSet(index, new CorePrimitive(CoreOperation.AddInt, [new CoreRead(index, at), Int(1, at)], CoreType.IntType, at) { IsLoopIncrement = true }, at)],
             at);
 
     private static CoreConstant Int(long value, TextSpan at) => new(CoreType.IntType, value, at);

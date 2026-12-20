@@ -15,6 +15,14 @@ internal static class ExplainTests
     {
         using CliKit kit = CliKit.Open("explain-line");
         await kit.WriteAsync("goals.agni", await ReadGoalsAsync(cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("range-fit.agni", """
+            type Qty = Int where value > 0
+            fn main() {
+                var t = 0
+                let q: Qty = t
+                print("{q}")
+            }
+            """, cancellationToken).ConfigureAwait(false);
         await kit.WriteAsync("match.agni", """
             fn pick(n: Int) -> Int
                 ensures match n {
@@ -36,6 +44,7 @@ internal static class ExplainTests
             (["explain", "goals.agni:29"], ["Goal: '.round()' in x.round()", "must produce a value that fits in Int"], "RoundToInt"),
             (["explain", "range.agni:5"], ["Goal: ensures result < 11", "p is a Parts (value >= 1 and value <= 12)", "n >= 0", "Verdict: Broken"], "Known: nothing yet"),
             (["verify", "match.agni", "--no-cache"], ["ensures match n {\n              0 => result == 0\n              _ => result == n\n          }"], null),
+            (["explain", "range-fit.agni:4"], ["Verdict: Broken", "Breaking input: main()"], null),
         ];
 
         foreach (var row in rows)
@@ -53,7 +62,7 @@ internal static class ExplainTests
             }
         }
 
-        Check.SameItems(["goals.agni", "match.agni", "range.agni"], kit.FileNames());
+        Check.SameItems(["goals.agni", "match.agni", "range-fit.agni", "range.agni"], kit.FileNames());
     }
 
     [Test]

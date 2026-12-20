@@ -19,6 +19,86 @@ internal static class VerifyCliTests
                 ("JSON verdicts", Verify_writes_json),
                 ("invalid source", Verify_of_a_file_with_errors_proves_nothing),
                 ("asserts in functions", Verify_lists_each_assert_in_a_function_with_its_verdict),
+                ("range fit verdicts", async token =>
+                {
+                    using CliKit kit = CliKit.Open("f19-range-fits");
+                    (string Name, string Body, string Verdict)[] rows =
+                    [
+                        ("returns", "fn f(n: Int) -> Qty { return n }", "Broken"),
+                        ("arguments", "fn take(q: Qty) -> Int { return q }\nfn f(n: Int) -> Int { return take(n) }", "Broken"),
+                        ("fields", "record Line { qty: Qty }\nfn f(n: Int) -> Line { return Line(qty: n) }", "Broken"),
+                        ("list items", "fn f(n: Int) -> List<Qty> { return [n] }", "Broken"),
+                        ("variables", "fn f(n: Int) -> Int { var q: Qty = 1\n q = n\n return q }", "Broken"),
+                        ("inside an ensures", "fn take(q: Qty) -> Int { return q }\nfn f(n: Int) -> Int\n    ensures result == take(n)\n{ return n }", "Broken"),
+                        ("guarded returns", "fn f(n: Int) -> Qty\n    requires n >= 1 and n <= 10\n{ return n }\nfn main() { print(\"{f(1)}\") }", "Proved"),
+                        ("unknown result", "fn f(give: fn() -> Int) -> Qty { return give() }", "not sure"),
+                    ];
+
+                    foreach (var row in rows)
+                    {
+                        bool proved = row.Verdict == "Proved";
+                        await kit.WriteAsync("fits.agni", "type Qty = Int where value >= 1 and value <= 10\n" + row.Body + "\n", token).ConfigureAwait(false);
+                        ProcessResult result = await kit.AgniAsync(token, "verify", "fits.agni", "--all-proved", "--json").ConfigureAwait(false);
+                        Check.Equal(proved ? 0 : 1, result.ExitCode, row.Name + ": " + result.Output + result.Error);
+                        using JsonDocument document = JsonDocument.Parse(result.Output);
+                        JsonElement fit = document.RootElement.GetProperty("rangeFits").EnumerateArray()
+                            .Single(f => f.GetProperty("function").GetString() == "f");
+                        Check.Equal("Qty", fit.GetProperty("type").GetString(), row.Name);
+                        Check.Equal(row.Verdict, fit.GetProperty("verdict").GetString(), row.Name);
+                        Check.Equal(proved, document.RootElement.GetProperty("allProved").GetBoolean(), row.Name);
+                    }
+                }),
+                ("range fits in additional source sites", async token =>
+                {
+                    using CliKit kit = CliKit.Open("f19-fit-sites");
+                    const string qty = "type Qty = Int where value >= 1 and value <= 10\n";
+                    const string take = "fn take(q: Qty) -> Int\n    ensures result == q\n{ return q }\n";
+                    (string Name, string Source, string Owner, string Type, string Verdict)[] rows =
+                    [
+                        ("Float", "type Prob = Float where value >= 0.0 and value <= 1.0\nfn f(n: Float) -> Prob { return n }", "f", "Prob", "Broken"),
+                        ("Text", "type Short = Text where value.length <= 3\nfn f() -> Short { var text = \"four\"\n return text }", "f", "Short", "Broken"),
+                        ("compound assignment", qty + "fn f(n: Int) -> Int\n requires n >= 0 and n <= 10\n{ var q: Qty = 1\n q += n\n return q }", "f", "Qty", "Broken"),
+                        ("parallel", qty + take + "async fn f(n: Int) -> Int\n requires n >= 1 and n <= 10\n ensures result == n + 1\n{ let (a, b) = await parallel { take(n), 1 }\n return a + b }", "f", "Qty", "Proved"),
+                        ("lambda", qty + "fn f() -> fn(Int) -> Qty { return fn(n: Int) -> Qty { return n } }", "the function value made on line 2", "Qty", "Broken"),
+                        ("test block", qty + "test \"fit replay\" { var n = 0\n let q: Qty = n\n print(\"{q}\") }", "test \"fit replay\"", "Qty", "Broken"),
+                        ("quantified promise", qty + take + "fn f() -> Int\n ensures forall k in 1..4: take(k) >= 1\n{ return 1 }", "f", "Qty", "Proved"),
+                        ("unobserved interface promise", qty + take + "interface Meter {\n fn read(n: Int) -> Int\n ensures result == take(n)\n}", "Meter.read", "Qty", "not sure"),
+                        ("requires screening", qty + take + "fn f(n: Int) -> Int\n requires n <= 0\n requires take(n) <= 10\n{ return n }", "f", "Qty", "Broken"),
+                    ];
+
+                    foreach (var row in rows)
+                    {
+                        await kit.WriteAsync("sites.agni", row.Source + "\n", token).ConfigureAwait(false);
+                        ProcessResult run = await kit.AgniAsync(token, "verify", "sites.agni", "--json").ConfigureAwait(false);
+                        Check.Equal(row.Verdict == "Broken" ? 1 : 0, run.ExitCode, row.Name + " " + run.Output + run.Error);
+                        using JsonDocument json = JsonDocument.Parse(run.Output);
+                        JsonElement root = json.RootElement;
+                        JsonElement fit = root.GetProperty("rangeFits").EnumerateArray()
+                            .Single(f => f.GetProperty("function").GetString() == row.Owner && f.GetProperty("verdict").GetString() == row.Verdict);
+                        Check.Equal(row.Type, fit.GetProperty("type").GetString(), row.Name);
+                        if (row.Name == "parallel")
+                        {
+                            JsonElement ensures = root.GetProperty("promises").EnumerateArray()
+                                .Single(p => p.GetProperty("function").GetString() == "f" && p.GetProperty("kind").GetString() == "ensures");
+                            Check.Equal("Proved", ensures.GetProperty("verdict").GetString(), row.Name);
+                        }
+
+                        if (row.Name == "test block")
+                        {
+                            Check.Contains("when the test is run", fit.GetProperty("reason").GetString()!);
+                        }
+                    }
+                }),
+                ("for counters and rounding display", async token =>
+                {
+                    using CliKit kit = CliKit.Open("f19-fit-display");
+                    await kit.WriteAsync("display.agni", "fn f(x: Float) -> Int {\n for i in 0..3 { print(\"{i}\") }\n return x.round()\n}\n", token).ConfigureAwait(false);
+                    ProcessResult run = await kit.AgniAsync(token, "verify", "display.agni", "--json").ConfigureAwait(false);
+                    using JsonDocument json = JsonDocument.Parse(run.Output);
+                    JsonElement root = json.RootElement;
+                    Check.Equal(".round()", root.GetProperty("arithmetic").EnumerateArray().Single().GetProperty("operation").GetString(), run.Output);
+                    Check.Equal(0, root.GetProperty("rangeFits").GetArrayLength(), "empty fit array");
+                }),
             ],
             cancellationToken);
 

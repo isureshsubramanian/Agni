@@ -64,6 +64,7 @@ public sealed record VerificationReport(
         Promises.All(static p => p.Proved && !p.IsBroken && !p.IsBounded && !p.NoCaller)
             && Loops.All(static l => l.Proved)
             && Overflows.All(static o => o.Proved && !o.IsBroken && !o.IsBounded)
+            && RangeFits.All(static a => a.Proved && !a.IsBroken && !a.IsBounded)
             && Asserts.All(static a => a.Proved && !a.IsBroken && !a.IsBounded)
             && Keepers.All(static k => k.Proved && !k.IsBroken && !k.IsBounded);
 
@@ -84,6 +85,8 @@ public sealed record VerificationReport(
 
     public IReadOnlyList<AssertVerdict> Asserts { get; init; } = [];
 
+    public IReadOnlyList<AssertVerdict> RangeFits { get; init; } = [];
+
     public IReadOnlyList<KeeperVerdict> Keepers { get; init; } = [];
 
     public IReadOnlySet<CoreExpression> ProvedSafe
@@ -98,6 +101,15 @@ public sealed record VerificationReport(
                     or CoreOperation.ShiftLeft or CoreOperation.ShiftRight or CoreOperation.RoundToInt)
                 {
                     safe.Add(overflow.Operation);
+                }
+            }
+
+            foreach (var increment in Results.Where(static r => r.Obligation.Operation is { IsLoopIncrement: true })
+                .GroupBy<ObligationResult, CorePrimitive>(static r => r.Obligation.Operation!, ReferenceEqualityComparer.Instance))
+            {
+                if (increment.All(static r => r.Proved))
+                {
+                    safe.Add(increment.Key);
                 }
             }
 
@@ -279,7 +291,8 @@ public static partial class Verifier
             Loops = shownLoops,
             Tests = set.Tests,
             ProofSteps = shownSteps,
-            Asserts = Asserts(program, set.Functions, results, allLoops, onlyFunctions),
+            Asserts = Checks(program, set.Functions, results, allLoops, onlyFunctions),
+            RangeFits = Checks(program, set.Functions.Concat(TestCheckSummaries(set.Tests)), results, allLoops, onlyFunctions, rangeFits: true),
             Keepers = KeeperVerdicts.Judge(program, set.Functions, results, allLoops, onlyFunctions),
             ProofWork = work,
             SolverWork = effort.Account?.Used ?? 0,
@@ -351,8 +364,9 @@ public static partial class Verifier
             (obligation.ScreenInputs.Count > 0 ? obligation.Helper : null) + "\n"
             + obligation.Limitation + "\n" + obligation.Goal.Text + "\n" + string.Join("\n", obligation.Assumptions.Select(static a => a.Text));
 
-        static (string, ObligationKind, TextSpan, string?) Site(Obligation obligation) =>
-            (obligation.Function, obligation.Kind, obligation.Span, obligation.Test);
+        static (string, ObligationKind, TextSpan, string?, string?) Site(Obligation obligation) =>
+            (obligation.Function, obligation.Kind, obligation.Span, obligation.Test,
+                obligation.Check is { IsRangeFit: true, Condition: CoreCall rule } ? rule.Function : null);
     }
 
     public static VerificationReport Rebuild(CoreProgram program, VerificationReport report, IReadOnlyList<ObligationResult> results)
@@ -369,7 +383,8 @@ public static partial class Verifier
             Loops = report.Loops,
             Tests = report.Tests,
             ProofSteps = report.ProofSteps,
-            Asserts = Asserts(program, report.Functions, all, report.Loops, only),
+            Asserts = Checks(program, report.Functions, all, report.Loops, only),
+            RangeFits = Checks(program, report.Functions.Concat(TestCheckSummaries(report.Tests)), all, report.Loops, only, rangeFits: true),
             Keepers = KeeperVerdicts.Judge(program, report.Functions, all, report.Loops, only),
             ProofWork = report.ProofWork,
             SolverWork = report.SolverWork,
@@ -731,8 +746,11 @@ public static partial class Verifier
                 if ((verdict.Proved || callsValue) && promise.Kind == CorePromiseKind.Ensures
                     && facts.MayNotFinish(function.Name, f => Finishes(program, facts, summaries, f, results)) is { } endless)
                 {
-                    string callee = Limits.CalleeMayNotFinish + " (" + facts.DescribeCall(function.Name, endless) + ")";
-                    verdict = verdict with { Proved = false, Reason = callsValue ? verdict.Reason + "; also " + callee : callee };
+                    string callee = facts.DescribeCall(function.Name, endless);
+                    string calleeReason = facts.Find(endless)?.Library is not null
+                        ? "the package function " + callee + " has no verified guarantee that it finishes"
+                        : Limits.CalleeMayNotFinish + " (" + callee + ")";
+                    verdict = verdict with { Proved = false, Reason = callsValue ? verdict.Reason + "; also " + calleeReason : calleeReason };
                 }
                 else if (verdict.Proved && promise.Kind == CorePromiseKind.Requires && notVisited)
                 {
@@ -886,94 +904,13 @@ public static partial class Verifier
             : new PromiseVerdict(function, promise, true, ProvedReason);
     }
 
-    public static IEnumerable<CoreCheck> AssertsOf(CoreFunction function)
-    {
-        ArgumentNullException.ThrowIfNull(function);
-        return function.Kind != CoreFunctionKind.Function || function.IsLemma ? [] : Outside(function.Body);
-
-        static IEnumerable<CoreCheck> Outside(IEnumerable<CoreStatement> statements)
-        {
-            foreach (CoreStatement statement in statements)
-            {
-                IEnumerable<CoreCheck> inner = statement switch
-                {
-                    CoreCheck { Kind: CoreCheckKind.Assert } check => [check],
-                    CoreIf choice => Outside(choice.Then.Concat(choice.Else)),
-                    CoreSequenceLoop loop => Outside(loop.Before.Concat(loop.Body)),
-                    CoreLoop loop => Outside(loop.Before.Concat(loop.Body).Concat(loop.Next)),
-                    _ => [],
-                };
-                foreach (CoreCheck check in inner)
-                {
-                    yield return check;
-                }
-            }
-        }
-    }
-
-    private static List<AssertVerdict> Asserts(CoreProgram program, IReadOnlyList<FunctionSummary> functions, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops, IReadOnlySet<string>? only = null)
-    {
-        var verdicts = new List<AssertVerdict>();
-        var summaries = functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
-        foreach (CoreFunction function in program.Functions)
-        {
-            if (!summaries.TryGetValue(function.Name, out FunctionSummary? summary) || !IsNamedOrLifted(function.Name, only))
-            {
-                continue;
-            }
-
-            foreach (CoreCheck check in AssertsOf(function))
-            {
-                verdicts.Add(Assert(program, function, check, summary, results, loops));
-            }
-        }
-
-        return verdicts;
-    }
-
-    private static AssertVerdict Assert(CoreProgram program, CoreFunction function, CoreCheck check, FunctionSummary summary, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops)
-    {
-        if (summary.TooComplex is { } crowded)
-        {
-            return new AssertVerdict(function.Name, check, false, crowded);
-        }
-
-        var mine = results.Where(r => r.Obligation.Kind == ObligationKind.InnerCheck && r.Obligation.Test is null
-            && ReferenceEquals(r.Obligation.Check, check)
-            && string.Equals(r.Obligation.Function, function.Name, StringComparison.Ordinal)).ToList();
-        if (mine.Count == 0)
-        {
-            return new AssertVerdict(function.Name, check, false, Limits.NoPathToAssert);
-        }
-
-        if (mine.FirstOrDefault(static r => r.Counterexample is not null) is { } broken)
-        {
-            Counterexample found = broken.Counterexample!;
-            return new AssertVerdict(function.Name, check, false, "it fails " + (found.FixedCall ? "when " + found.CalledText + " is run" : "when run with " + found.Shown))
-            {
-                Counterexample = found,
-            };
-        }
-
-        if ((mine.FirstOrDefault(static r => !r.Proved && !r.ReliesOnUnproved) ?? mine.FirstOrDefault(static r => !r.Proved)) is { } failed)
-        {
-            return new AssertVerdict(function.Name, check, false, failed.Reason);
-        }
-
-        LoopVerdict? weak = loops.FirstOrDefault(l => l.Promise.IsInvariant && !l.Proved && !l.OthersRetried
-            && string.Equals(l.Function, function.Name, StringComparison.Ordinal));
-        return weak is null
-            ? new AssertVerdict(function.Name, check, true, ProvedReason)
-            : new AssertVerdict(function.Name, check, false, "it relies on '" + weak.Promise.Text + "' in " + program.ShownName(weak.Function) + ", which is not proved");
-    }
-
     private static List<OverflowVerdict> Overflows(List<ObligationResult> results, IReadOnlySet<string>? only = null)
     {
         var verdicts = new List<OverflowVerdict>();
         var index = new Dictionary<CorePrimitive, int>(ReferenceEqualityComparer.Instance);
         foreach (ObligationResult result in results)
         {
-            if (result.Obligation.Operation is not { Span.Length: > 0 } operation
+            if (result.Obligation.Operation is not { Span.Length: > 0, IsLoopIncrement: false } operation
                 || !IsNamedOrLifted(result.Obligation.Function, only))
             {
                 continue;

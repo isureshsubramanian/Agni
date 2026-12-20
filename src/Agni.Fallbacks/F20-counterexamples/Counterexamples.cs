@@ -150,12 +150,13 @@ internal sealed partial class Replay
 
     public async Task<ObligationResult> JudgeAsync(ObligationResult result, int position, CancellationToken cancellationToken)
     {
-        if (result.Counterexample is not null || result.Obligation.Kind is ObligationKind.TwinLemma or ObligationKind.TwinSafety || (result.Obligation.Kind == ObligationKind.InnerCheck && result.Obligation.Check?.Kind != CoreCheckKind.Assert))
+        if (result.Counterexample is not null || result.Obligation.Kind is ObligationKind.TwinLemma or ObligationKind.TwinSafety || (result.Obligation.Kind == ObligationKind.InnerCheck && result.Obligation.Check is not ({ Kind: CoreCheckKind.Assert } or { IsRangeFit: true })))
         {
             return result;
         }
 
-        if (!result.Proved && result.Obligation is { Test: { } test, Kind: ObligationKind.Requires })
+        if (!result.Proved && result.Obligation is { Test: { } test }
+            && (result.Obligation.Kind == ObligationKind.Requires || result.Obligation.Check is { IsRangeFit: true }))
         {
             (Counterexample? stopped, string why) = await TestAsync(result.Obligation, test, result.ReliesOnUnproved, cancellationToken).ConfigureAwait(false);
             return stopped is not null
@@ -408,7 +409,7 @@ internal sealed partial class Replay
 
         foreach (CorePromise promise in function.Promises.Concat(function.InheritedPromises).Where(static p => p.Kind == CorePromiseKind.Requires))
         {
-            CoreRunResult check = await CoreInterpreter.CallAsync(program, promise.Helper, function.InheritedPromises.Contains(promise) ? values[1..] : values, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+            CoreRunResult check = await CoreInterpreter.CallAsync(program, promise.Helper, function.InheritedPromises.Contains(promise) ? KeeperInputs.CopyAll(values)[1..] : KeeperInputs.CopyAll(values), TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
             if (check.Outcome == CoreRunOutcome.PackageCall)
             {
                 return (null, "the candidate inputs " + shown + " were not run, because checking '" + promise.Text + "' calls package code the checker does not run");
@@ -416,6 +417,14 @@ internal sealed partial class Replay
 
             if (check.Outcome != CoreRunOutcome.Finished || check.Value is not true)
             {
+                string requirementStop = (check.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
+                if (obligation.Check is { IsRangeFit: true } && check.Outcome == CoreRunOutcome.Stopped
+                    && SameStop(obligation, requirementStop, check.TextIndexPromise))
+                {
+                    CounterexampleInput[] requirementInputs = [.. obligation.Inputs.SelectMany((input, i) => Listed(function, input, made[i]))];
+                    return (new Counterexample(function.Name, requirementInputs, requirementStop), string.Empty);
+                }
+
                 return (null, "the candidate inputs " + shown + " do not meet '" + promise.Text + "', so they are not reported as broken");
             }
         }
@@ -700,6 +709,12 @@ internal sealed partial class Replay
 
         if (obligation.Kind == ObligationKind.InnerCheck)
         {
+            if (check.IsRangeFit)
+            {
+                return string.Equals(ProgramStop.Format(StopKind.RangeRuleBroken, program.Locate(check.Span),
+                    RangeChecks.RuleDetails(check.Promiser, check.Description)).Trim(), stop, StringComparison.Ordinal);
+            }
+
             return check.Kind == CoreCheckKind.Assert
                 && string.Equals(ProgramStop.Format(StopKind.AssertFailed, program.Locate(check.Span), check.Description).Trim(), stop, StringComparison.Ordinal);
         }

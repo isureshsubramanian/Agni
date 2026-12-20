@@ -14,6 +14,8 @@ internal sealed partial class Walker
 
     private List<Formula>? guards;
 
+    private int unmodeledPromiseFits;
+
     private readonly List<Formula> binders = [];
 
     private readonly HashSet<string> inlining = new(StringComparer.Ordinal);
@@ -491,6 +493,26 @@ internal sealed partial class Walker
                 case CoreJump { Kind: CoreJumpKind.Return, Value: { } value } when top:
                     returned = Eval(value, scope, path, promise: true);
                     return true;
+                case CoreCheck { IsRangeFit: true } fit when guards is not null:
+                {
+                    int known = path.Limits.Count;
+                    Formula condition = Truth(fit.Condition, scope, path, promise: true);
+                    bool atEntry = string.Equals(entryFitHelper, helper.Name, StringComparison.Ordinal);
+                    if ((checking is not null || atEntry) && program.ModuleAt(helper.Span)?.IsPackage != true && !Proving(path))
+                    {
+                        AddInnerCheck(fit, condition, path, known);
+                    }
+
+                    if (!atEntry)
+                    {
+                        unmodeledPromiseFits++;
+                        path.Note(Limits.NestedPromise);
+                    }
+
+                    guards.Add(condition);
+                    break;
+                }
+
                 case CoreCheck { Kind: CoreCheckKind.Requires } check when guards is not null:
                     guards.Add(Truth(check.Condition, scope, path, promise: true));
                     break;
@@ -583,6 +605,7 @@ internal sealed partial class Walker
 
         List<Formula>? outer = guards;
         guards = [];
+        int previousFits = unmodeledPromiseFits;
         bool done;
         Sym? value;
         try
@@ -596,7 +619,7 @@ internal sealed partial class Walker
 
         List<Formula> mine = guards;
         guards = outer;
-        if (!done)
+        if (!done || previousFits != unmodeledPromiseFits)
         {
             return null;
         }

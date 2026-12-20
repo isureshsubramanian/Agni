@@ -474,14 +474,14 @@ internal static class VerifyCommand
         int overflowBounded = report.Overflows.Count(static o => o.IsBounded);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{proved} of {report.Promises.Count} {(report.Promises.Count == 1 ? "promise" : "promises")} proved{BoundedCount(bounded)}{BrokenCount(broken)}; {overflowProved} of {report.Overflows.Count} arithmetic {(report.Overflows.Count == 1 ? "check" : "checks")} proved{BoundedCount(overflowBounded)}{BrokenCount(overflowBroken)}{LoopCount(report)}{AssertCount(report)}{KeeperCount(report)}{ProofOutput.Count(report)}.");
+            $"{proved} of {report.Promises.Count} {(report.Promises.Count == 1 ? "promise" : "promises")} proved{BoundedCount(bounded)}{BrokenCount(broken)}; {overflowProved} of {report.Overflows.Count} arithmetic {(report.Overflows.Count == 1 ? "check" : "checks")} proved{BoundedCount(overflowBounded)}{BrokenCount(overflowBroken)}{LoopCount(report)}{CheckCount(report.Asserts, "assert")}{CheckCount(report.RangeFits, "range fit check")}{KeeperCount(report)}{ProofOutput.Count(report)}.");
     }
 
     public static bool AnyBroken(VerificationReport report)
     {
         ArgumentNullException.ThrowIfNull(report);
         return report.Promises.Any(static p => p.IsBroken) || report.Overflows.Any(static o => o.IsBroken) || report.Loops.Any(static l => l.IsBroken)
-            || report.Asserts.Any(static a => a.IsBroken) || report.Keepers.Any(static k => k.IsBroken);
+            || report.Asserts.Concat(report.RangeFits).Any(static a => a.IsBroken) || report.Keepers.Any(static k => k.IsBroken);
     }
 
     private static string KeeperCount(VerificationReport report)
@@ -499,19 +499,19 @@ internal static class VerifyCommand
             $"; {proved} of {report.Keepers.Count} keeper invariant {(report.Keepers.Count == 1 ? "check" : "checks")} proved{BoundedCount(bounded)}{BrokenCount(broken)}");
     }
 
-    private static string AssertCount(VerificationReport report)
+    private static string CheckCount(IReadOnlyList<AssertVerdict> checks, string name)
     {
-        if (report.Asserts.Count == 0)
+        if (checks.Count == 0)
         {
             return string.Empty;
         }
 
-        int proved = report.Asserts.Count(static a => a.Proved);
-        int bounded = report.Asserts.Count(static a => a.IsBounded);
-        int broken = report.Asserts.Count(static a => a.IsBroken);
+        int proved = checks.Count(static a => a.Proved);
+        int bounded = checks.Count(static a => a.IsBounded);
+        int broken = checks.Count(static a => a.IsBroken);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"; {proved} of {report.Asserts.Count} {(report.Asserts.Count == 1 ? "assert" : "asserts")} proved{BoundedCount(bounded)}{BrokenCount(broken)}");
+            $"; {proved} of {checks.Count} {name}{(checks.Count == 1 ? string.Empty : "s")} proved{BoundedCount(bounded)}{BrokenCount(broken)}");
     }
 
     private static string LoopCount(VerificationReport report)
@@ -570,7 +570,7 @@ internal static class VerifyCommand
             Line(text, loop.Proved, loop.Counterexample, program.ShownName(loop.Function) + "  " + loop.Promise.Text, loop.Reason, null);
         }
 
-        foreach (AssertVerdict assert in report.Asserts)
+        foreach (AssertVerdict assert in report.Asserts.Concat(report.RangeFits))
         {
             Line(text, assert.Proved, assert.Counterexample, program.ShownName(assert.Function) + "  " + AssertText(program, assert), assert.Reason, assert.IsBounded ? assert.Bound : null);
         }
@@ -678,7 +678,10 @@ internal static class VerifyCommand
     }
 
     internal static string AssertText(CoreProgram program, AssertVerdict assert) =>
-        "assert " + assert.Check.Description + " at " + Verifier.Where(program, assert.Check.Span);
+        CheckText(assert.Check) + " at " + Verifier.Where(program, assert.Check.Span);
+
+    internal static string CheckText(CoreCheck check) =>
+        check.IsRangeFit ? "value fits " + check.Promiser + " where " + check.Description : "assert " + check.Description;
 
     private static string OperationShown(CoreOperation operation) => operation switch
     {
@@ -690,6 +693,7 @@ internal static class VerifyCommand
     internal static string OverflowText(CoreProgram program, OverflowVerdict overflow) =>
         "'" + OperationShown(overflow.Operation.Operation) + "' at " + Verifier.Where(program, overflow.Operation.Span) + overflow.Operation.Operation switch
         {
+            CoreOperation.RoundToInt => " fits in Int",
             CoreOperation.DivideInt => " cannot overflow or divide by zero",
             CoreOperation.RemainderInt => " cannot divide by zero",
             CoreOperation.ShiftLeft or CoreOperation.ShiftRight => " has a count from 0 to 63",
@@ -769,13 +773,24 @@ internal static class VerifyCommand
         }
 
         writer.WriteEndArray();
-        writer.WriteStartArray("asserts");
-        foreach (AssertVerdict assert in report.Asserts)
+        WriteCheckVerdicts(writer, program, "asserts", report.Asserts);
+        WriteCheckVerdicts(writer, program, "rangeFits", report.RangeFits);
+    }
+
+    private static void WriteCheckVerdicts(Utf8JsonWriter writer, CoreProgram program, string name, IReadOnlyList<AssertVerdict> checks)
+    {
+        writer.WriteStartArray(name);
+        foreach (AssertVerdict assert in checks)
         {
             writer.WriteStartObject();
             writer.WriteString("function", program.ShownName(assert.Function));
             writer.WriteString("id", StableId(program, assert.Function));
             writer.WriteString("text", assert.Check.Description);
+            if (assert.Check.IsRangeFit)
+            {
+                writer.WriteString("type", assert.Check.Promiser);
+            }
+
             WritePlace(writer, program, assert.Check.Span);
             writer.WriteString("verdict", Word(assert.Proved, assert.Counterexample, assert.IsBounded ? assert.Bound : null));
             WriteBound(writer, assert.IsBounded ? assert.Bound : null);
@@ -872,7 +887,7 @@ internal static class VerifyCommand
             entries.Add(new SarifEntry(code, severity, message, filePath, pos.Line, pos.Column, title));
         }
 
-        foreach (AssertVerdict assert in report.Asserts)
+        foreach (AssertVerdict assert in report.Asserts.Concat(report.RangeFits))
         {
             if (assert.Proved && !assert.IsBroken)
             {
@@ -881,10 +896,12 @@ internal static class VerifyCommand
 
             LinePosition pos = program.PositionAt(assert.Check.Span.Start, assert.Check.Span);
             string filePath = program.SourceAt(assert.Check.Span).Path;
-            string code = assert.IsBroken ? "AGNI3126" : "AGNI3127";
-            string title = assert.IsBroken ? "Assert broken" : "Assert not proved";
+            string code = assert.Check.IsRangeFit
+                ? (assert.IsBroken ? "AGNI3128" : "AGNI3129")
+                : (assert.IsBroken ? "AGNI3126" : "AGNI3127");
+            string title = (assert.Check.IsRangeFit ? "Range fit check" : "Assert") + (assert.IsBroken ? " broken" : " not proved");
             Severity severity = assert.IsBroken ? Severity.Error : Severity.Warning;
-            string message = $"{program.ShownName(assert.Function)}: assert {assert.Check.Description} ({assert.Reason})";
+            string message = $"{program.ShownName(assert.Function)}: {CheckText(assert.Check)} ({assert.Reason})";
             entries.Add(new SarifEntry(code, severity, message, filePath, pos.Line, pos.Column, title));
         }
 

@@ -204,7 +204,7 @@ internal sealed partial class FunctionLowerer
             CoreOperation.AddInt,
             [new CoreRead(counter, at), new CoreConstant(CoreType.IntType, 1L, at)],
             CoreType.IntType,
-            ends.Operator.Span);
+            ends.Operator.Span) { IsLoopIncrement = true };
         List<CoreLoopPromise> promises = LowerLoopPromises(statement, symbol, counter);
         into.Add(new CoreLoop(id, InvariantChecks(promises), condition, body, [Set(counter, step, at)], statement.Span)
         {

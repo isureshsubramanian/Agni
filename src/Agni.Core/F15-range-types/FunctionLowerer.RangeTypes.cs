@@ -29,6 +29,7 @@ internal sealed partial class FunctionLowerer
             into.Add(new CoreCheck(CoreCheckKind.RangeRule, new CoreCall(Names.Rule(step), [kept], CoreType.Bool, node.Span), step.RuleText, node.Span)
             {
                 Promiser = step.Name,
+                IsRangeFit = true,
             });
         }
 

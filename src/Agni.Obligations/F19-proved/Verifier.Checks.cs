@@ -1,0 +1,151 @@
+using Agni.Core;
+
+namespace Agni.Obligations;
+
+public static partial class Verifier
+{
+    public static IEnumerable<CoreCheck> AssertsOf(CoreFunction function)
+    {
+        ArgumentNullException.ThrowIfNull(function);
+        return function.Kind != CoreFunctionKind.Function || function.IsLemma
+            ? []
+            : RuntimeChecks(function.Body).Where(static check => check.Kind == CoreCheckKind.Assert);
+    }
+
+    private static IEnumerable<CoreCheck> RuntimeChecks(IEnumerable<CoreStatement> statements)
+    {
+        foreach (CoreStatement statement in statements)
+        {
+            IEnumerable<CoreCheck> inner = statement switch
+            {
+                CoreCheck check => [check],
+                CoreIf choice => RuntimeChecks(choice.Then.Concat(choice.Else)),
+                CoreSequenceLoop loop => RuntimeChecks(loop.Before.Concat(loop.Body)),
+                CoreLoop loop => RuntimeChecks(loop.Before.Concat(loop.Body).Concat(loop.Next)),
+                _ => [],
+            };
+            foreach (CoreCheck check in inner)
+            {
+                yield return check;
+            }
+        }
+    }
+
+    private static IEnumerable<FunctionSummary> TestCheckSummaries(IEnumerable<FunctionSummary> tests) =>
+        tests.Select(static test => test with { Name = LoopVerdicts.TestCaller(test.Name) });
+
+    private static List<AssertVerdict> Checks(CoreProgram program, IEnumerable<FunctionSummary> functions, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops, IReadOnlySet<string>? only, bool rangeFits = false)
+    {
+        var verdicts = new List<AssertVerdict>();
+        var summaries = functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
+        ParallelTasks tasks = ParallelTasks.Of(program);
+        foreach (CoreFunction function in rangeFits ? program.Functions.Concat(program.Tests) : program.Functions)
+        {
+            if (rangeFits && IsPackageCode(program, function))
+            {
+                continue;
+            }
+
+            string owner = function.Kind == CoreFunctionKind.Test ? LoopVerdicts.TestCaller(function.Name) : function.Name;
+            if (rangeFits && !summaries.ContainsKey(owner))
+            {
+                owner = tasks.OwnerOf(owner) ?? owner;
+            }
+
+            if (!summaries.TryGetValue(owner, out FunctionSummary? summary) || !IsNamedOrLifted(owner, only))
+            {
+                continue;
+            }
+
+            IEnumerable<CoreCheck> checks = rangeFits
+                ? RangeFitsOf(function)
+                : AssertsOf(function);
+            foreach (CoreCheck check in checks)
+            {
+                verdicts.Add(JudgeCheck(program, owner, check, summary, results, loops));
+            }
+        }
+
+        if (rangeFits)
+        {
+            var observed = results.Where(static r => r.Obligation is { Kind: ObligationKind.InnerCheck, Check.IsRangeFit: true })
+                .ToLookup<ObligationResult, CoreCheck>(static r => r.Obligation.Check!, ReferenceEqualityComparer.Instance);
+            foreach (CoreFunction helper in program.Functions.Where(static f => f.IsPromise || CoreWalk.IsPromiseHelper(f.Name)))
+            {
+                if (IsPackageCode(program, helper) || summaries.ContainsKey(helper.Name))
+                {
+                    continue;
+                }
+
+                string host = HostOf(helper)?.Name ?? helper.Name;
+                foreach (CoreCheck check in RangeFitsOf(helper))
+                {
+                    string[] owners = [.. observed[check].Select(static r => r.Obligation.Function).Distinct(StringComparer.Ordinal)];
+                    foreach (string caller in owners.Where(c => IsNamedOrLifted(c, only) && summaries.ContainsKey(c)))
+                    {
+                        verdicts.Add(JudgeCheck(program, caller, check, summaries[caller], results, loops));
+                    }
+
+                    if (owners.Length == 0 && IsNamedOrLifted(host, only))
+                    {
+                        verdicts.Add(new AssertVerdict(host, check, false, Limits.UncheckedPromiseRangeFit));
+                    }
+                }
+            }
+        }
+
+        return verdicts;
+
+        CoreFunction? HostOf(CoreFunction helper) =>
+            program.Functions.Where(f => !f.IsPromise && !CoreWalk.IsPromiseHelper(f.Name) && f.Span.Start <= helper.Span.Start && f.Span.End >= helper.Span.End
+                && !string.Equals(f.Name, helper.Name, StringComparison.Ordinal))
+                .MinBy(static f => f.Span.Length);
+    }
+
+    private static bool IsPackageCode(CoreProgram program, CoreFunction function) =>
+        function.Library is not null || program.ModuleAt(function.Span)?.IsPackage == true;
+
+    public static IEnumerable<CoreCheck> RangeFitsOf(CoreFunction function)
+    {
+        ArgumentNullException.ThrowIfNull(function);
+        return function.IsLemma ? [] : RuntimeChecks(function.Body).Where(static c => c.IsRangeFit);
+    }
+
+    private static AssertVerdict JudgeCheck(CoreProgram program, string owner, CoreCheck check, FunctionSummary summary, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops)
+    {
+        if (summary.TooComplex is { } crowded)
+        {
+            return new AssertVerdict(owner, check, false, crowded);
+        }
+
+        var mine = results.Where(r => r.Obligation.Kind == ObligationKind.InnerCheck
+            && ReferenceEquals(r.Obligation.Check, check)
+            && string.Equals(r.Obligation.Function, owner, StringComparison.Ordinal)).ToList();
+        if (mine.Count == 0)
+        {
+            return new AssertVerdict(owner, check, false, check.IsRangeFit ? Limits.NoPathToRangeFit : Limits.NoPathToAssert);
+        }
+
+        if (mine.FirstOrDefault(static r => r.Counterexample is not null) is { } broken)
+        {
+            Counterexample found = broken.Counterexample!;
+            string when = found.Test is not null ? "when the test is run"
+                : found.FixedCall ? "when " + found.CalledText + " is run" : "when run with " + found.Shown;
+            return new AssertVerdict(owner, check, false, "it fails " + when)
+            {
+                Counterexample = found,
+            };
+        }
+
+        if ((mine.FirstOrDefault(static r => !r.Proved && !r.ReliesOnUnproved) ?? mine.FirstOrDefault(static r => !r.Proved)) is { } failed)
+        {
+            return new AssertVerdict(owner, check, false, failed.Reason);
+        }
+
+        LoopVerdict? weak = loops.FirstOrDefault(l => l.Promise.IsInvariant && !l.Proved && !l.OthersRetried
+            && string.Equals(l.Function, owner, StringComparison.Ordinal));
+        return weak is null
+            ? new AssertVerdict(owner, check, true, ProvedReason)
+            : new AssertVerdict(owner, check, false, "it relies on '" + weak.Promise.Text + "' in " + program.ShownName(weak.Function) + ", which is not proved");
+    }
+}

@@ -52,6 +52,24 @@ internal static class StabilityTests
             [
                 ("stable sample gives no finding", Stable_sample_gives_no_finding),
                 ("the same seeds give the same report", Same_seeds_give_the_same_report),
+                ("each seed confirms an overflow in main", static async rowToken =>
+                {
+                    CoreProgram program = CoreKit.Lower("""
+                        fn main() {
+                            let a = 3037000500
+                            print("{a * a}")
+                        }
+                        """, "overflow.agni");
+                    StabilityReport report = await StabilityVerifier.CheckAsync(program, rowToken).ConfigureAwait(false);
+                    StabilityItem item = report.Items.Single();
+                    Check.Equal("main", item.Function);
+                    Check.Equal("arithmetic", item.Kind);
+                    Check.Equal(report.Seeds.Count, item.Verdicts.Count);
+                    foreach (SeedVerdict verdict in item.Verdicts)
+                    {
+                        Check.Equal("Broken", verdict.Verdict, $"seed {verdict.Seed}");
+                    }
+                }),
             ],
             cancellationToken);
 
