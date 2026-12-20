@@ -10,6 +10,9 @@ internal sealed class CliKit : IDisposable
         Folder = folder;
     }
 
+    public static readonly IReadOnlyDictionary<string, string?> NoModelEnvironment =
+        new Dictionary<string, string?>(StringComparer.Ordinal) { ["AGNI_MODEL_A"] = string.Empty, ["AGNI_MODEL_B"] = string.Empty };
+
     public string Folder { get; }
 
     public static CliKit Open(string testName) => new(Repo.NewTempFolder("cli-" + testName));
@@ -37,7 +40,7 @@ internal sealed class CliKit : IDisposable
     public async Task<ProcessResult> AgniAsync(CancellationToken cancellationToken, params string[] arguments)
     {
         ProcessResult run = await ProcessRun
-            .RunAsync(ProcessRun.DotnetPath(), [Agni.Program, .. arguments], Folder, environment: null, cancellationToken)
+            .RunAsync(ProcessRun.DotnetPath(), [Agni.Program, .. arguments], Folder, NoModelEnvironment, cancellationToken)
             .ConfigureAwait(false);
         return new ProcessResult(run.ExitCode, run.Output.ReplaceLineEndings("\n"), run.Error.ReplaceLineEndings("\n"));
     }

@@ -4,6 +4,7 @@ using System.Text;
 using Agni.Core;
 using Agni.Diagnostics;
 using Agni.Emit;
+using Agni.Lock;
 using Agni.Obligations;
 using Agni.Semantics;
 using Agni.SpecQuality;
@@ -57,6 +58,12 @@ internal static class SpecCommand
         }
 
         List<SpecFinding> findings = await InspectAsync(source, tree, cancellationToken).ConfigureAwait(false);
+        ReadBackRun readBack = await ReadBack.RunAllAsync(
+            ModelConnections.FirstFromEnvironment(),
+            tree,
+            SpecReport.CollectFunctions(tree).Where(static f => f.Value.Promises.Any()).Select(static f => (f.Key, f.Value)),
+            cancellationToken).ConfigureAwait(false);
+        findings.AddRange(readBack.Findings);
         if (reportPath is not null)
         {
             IReadOnlyList<SarifEntry> entries = SpecReport.ToSarifEntries(tree, diagnostics, findings);
@@ -70,6 +77,7 @@ internal static class SpecCommand
         int exitCode = hasOpenFindings ? ExitCodes.Failures : ExitCodes.Success;
         if (input.Json)
         {
+            await WriteLinesAsync(error, readBack.Lines, cancellationToken).ConfigureAwait(false);
             await SingleFileCommands.WriteJsonAsync(
                 output,
                 "spec",
@@ -118,7 +126,16 @@ internal static class SpecCommand
 
         await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
         await output.WriteAsync(FormatText(tree, findings).AsMemory(), cancellationToken).ConfigureAwait(false);
+        await WriteLinesAsync(output, readBack.Lines, cancellationToken).ConfigureAwait(false);
         return exitCode;
+    }
+
+    private static async Task WriteLinesAsync(TextWriter writer, IReadOnlyList<string> lines, CancellationToken cancellationToken)
+    {
+        foreach (string line in lines)
+        {
+            await writer.WriteLineAsync(line.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private static async Task<List<SpecFinding>> InspectAsync(
