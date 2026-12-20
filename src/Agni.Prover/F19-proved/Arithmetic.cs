@@ -9,7 +9,7 @@ internal sealed partial class Refuter
 {
     private int? RefuteInteger(Branch branch)
     {
-        if (Account is not { IntegerCuts: true } account)
+        if (Account is not { } account)
         {
             return null;
         }

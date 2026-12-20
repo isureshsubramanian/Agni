@@ -1,5 +1,4 @@
-// Larger problems. Proved today: G2 (sum of squares), E1 (Groebner).
-// Not sure until F26-6 (limits 8 and 8, D-425; sparsity, precision, Groebner chains): G1, G3, E2, G4, G5.
+// Seven unknowns and degree eight are supported. G4 exceeds degree eight and G5 runs out of solver work.
 
 lemma g1_seven_unknowns(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int)
     ensures a*a + b*b + c*c + d*d + e*e + f*f + g*g >= a*b + b*c + c*d + d*e + e*f + f*g

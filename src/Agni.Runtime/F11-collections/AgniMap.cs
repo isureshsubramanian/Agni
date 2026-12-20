@@ -1,6 +1,6 @@
 namespace Agni.Runtime;
 
-public sealed class AgniMap<TKey, TValue> : ISharedValue
+public sealed class AgniMap<TKey, TValue> : ISharedValue, TextBoundary.ICollection
     where TKey : notnull
 {
     private readonly Dictionary<TKey, TValue> _entries;
@@ -18,6 +18,29 @@ public sealed class AgniMap<TKey, TValue> : ISharedValue
     {
         _entries = entries;
         _order = order;
+    }
+
+    object?[] TextBoundary.ICollection.BoundaryItems()
+    {
+        var items = new object?[_order.Count * 2];
+        for (int i = 0; i < _order.Count; i++)
+        {
+            TKey key = _order[i];
+            items[i * 2] = key;
+            items[i * 2 + 1] = _entries[key];
+        }
+
+        return items;
+    }
+
+    TextBoundary.ICollection TextBoundary.ICollection.EmptyCopy() => new AgniMap<TKey, TValue>(_order.Count);
+
+    void TextBoundary.ICollection.Fill(object?[] items)
+    {
+        for (int i = 0; i < items.Length; i += 2)
+        {
+            Put((TKey)items[i]!, (TValue)items[i + 1]!);
+        }
     }
 
     public long Length => _entries.Count;

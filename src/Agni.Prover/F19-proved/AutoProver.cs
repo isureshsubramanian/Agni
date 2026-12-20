@@ -37,6 +37,7 @@ public static class AutoProver
     {
         ArgumentNullException.ThrowIfNull(goal);
         ArgumentNullException.ThrowIfNull(assumptions);
+        solver?.BeginGoal();
         List<int> relevant = Relevant(goal, assumptions);
         ProofAttempt first = Attempt(goal, assumptions, relevant, stepBudget, workBudget, solver, cancellationToken);
         if (first.Found || relevant.Count == assumptions.Count || assumptions.Count > MaxRetryAssumptions)

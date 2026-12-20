@@ -32,6 +32,7 @@ internal static class TextLibraryRunTests
         ("e plus a combining accent counts 2", "{combining.length}", "2"),
         ("an emoji counts 1", "{emoji.length}", "3"),
         ("empty text has length 0", "{empty.length}", "0"),
+        ("raw source text received from a host is repaired", "{\"a\uD800b\uDC00\"}", "a\uFFFDb\uFFFD"),
         ("a written emoji alone", "{\"\\u{1F600}\".length}", "1"),
         ("a part in the middle", "[{plain[1..3]}]", "[el]"),
         ("a part that is one accented letter", "[{accent[1..2]}]", "[\u00E9]"),
@@ -115,49 +116,49 @@ internal static class TextLibraryRunTests
                 "f25head",
                 "fn head(t: Text) -> Text {\n    return t[0..3]\n}\n\nfn main() {\n    print(head(\"abc\"))\n    print(head(\"\"))\n}\n",
                 "abc\n",
-                "Agni stopped the program: text index out of range in t[0..3] at f25head.agni:2:13"
+                "Agni stopped the program: text index out of range in t[0..3] (a text of 0 characters, range 0..3) at f25head.agni:2:13"
             ),
             (
                 "one character just past the end",
                 "f25atend",
                 "fn main() {\n    let t = \"ab\"\n    print(t[1])\n    print(t[2])\n}\n",
                 "b\n",
-                "Agni stopped the program: text index out of range in t[2] at f25atend.agni:4:12"
+                "Agni stopped the program: text index out of range in t[2] (a text of 2 characters, index 2) at f25atend.agni:4:12"
             ),
             (
                 "a negative position",
                 "f25negative",
                 "fn main() {\n    let t = \"ab\"\n    let i = 0 - 1\n    print(t[i])\n}\n",
                 string.Empty,
-                "Agni stopped the program: text index out of range in t[i] at f25negative.agni:4:12"
+                "Agni stopped the program: text index out of range in t[i] (a text of 2 characters, index -1) at f25negative.agni:4:12"
             ),
             (
                 "a part whose end is before its start",
                 "f25backwards",
                 "fn main() {\n    let t = \"abc\"\n    let a = 2\n    print(\"[{t[a..a]}]\")\n    print(t[a..1])\n}\n",
                 "[]\n",
-                "Agni stopped the program: text index out of range in t[a..1] at f25backwards.agni:5:12"
+                "Agni stopped the program: text index out of range in t[a..1] (a text of 3 characters, range 2..1) at f25backwards.agni:5:12"
             ),
             (
                 "emoji count as one character, so four UTF-16 units are only two characters",
                 "f25emojiend",
                 "fn main() {\n    let e = \"\\u{1F600}\\u{1F601}\"\n    print(e[0..2])\n    print(e[0..3])\n}\n",
                 "\U0001F600\U0001F601\n",
-                "Agni stopped the program: text index out of range in e[0..3] at f25emojiend.agni:4:12"
+                "Agni stopped the program: text index out of range in e[0..3] (a text of 2 characters, range 0..3) at f25emojiend.agni:4:12"
             ),
             (
                 "the message rebuilds the expression on one line in standard spacing",
                 "f25spacing",
                 "fn main() {\n    let t = \"abc\"\n    let n = 9\n    print(t[1  ..  n])\n}\n",
                 string.Empty,
-                "Agni stopped the program: text index out of range in t[1..n] at f25spacing.agni:4:12"
+                "Agni stopped the program: text index out of range in t[1..n] (a text of 3 characters, range 1..9) at f25spacing.agni:4:12"
             ),
             (
                 "a part inside a promise stops at the promise",
                 "f25promise",
                 "fn first(t: Text) -> Text\n    ensures result == t[0..1]\n{\n    return t[0..1]\n}\n\nfn main() {\n    print(first(\"xy\"))\n    print(first(\"\"))\n}\n",
                 "x\n",
-                "Agni stopped the program: text index out of range in t[0..1] at f25promise.agni:4:13"
+                "Agni stopped the program: text index out of range in t[0..1] (a text of 0 characters, range 0..1) at f25promise.agni:4:13"
             ),
         ])
         {
@@ -172,15 +173,26 @@ internal static class TextLibraryRunTests
         }
     }
 
-    private const string CallSource =
-        "fn is_nan(x: Float) -> Bool {\n    return x.is_nan()\n}\n\n"
-        + "fn is_finite(x: Float) -> Bool {\n    return x.is_finite()\n}\n\n"
-        + "fn size(t: Text) -> Int {\n    return t.length\n}\n\n"
-        + "fn part(t: Text, a: Int, b: Int) -> Text {\n    return t[a..b]\n}\n\n"
-        + "fn one(t: Text, i: Int) -> Text {\n    return t[i]\n}\n\n"
-        + "fn has(t: Text, p: Text) -> Bool {\n    return t.contains(p)\n}\n\n"
-        + "fn starts(t: Text, p: Text) -> Bool {\n    return t.starts_with(p)\n}\n\n"
-        + "fn ends(t: Text, p: Text) -> Bool {\n    return t.ends_with(p)\n}\n\n"
+    private static string Public(string declaration) => new string('/', 2) + " Reads text from the caller.\n" + declaration;
+
+    private static readonly string CallSource =
+        Public("pub fn size(t: Text) -> Int {\n    return t.length\n}\n\n")
+        + Public("pub fn part(t: Text, a: Int, b: Int) -> Text {\n    return t[a..b]\n}\n\n")
+        + Public("pub fn one(t: Text, i: Int) -> Text {\n    return t[i]\n}\n\n")
+        + Public("pub fn has(t: Text, p: Text) -> Bool {\n    return t.contains(p)\n}\n\n")
+        + Public("pub fn starts(t: Text, p: Text) -> Bool {\n    return t.starts_with(p)\n}\n\n")
+        + Public("pub fn ends(t: Text, p: Text) -> Bool {\n    return t.ends_with(p)\n}\n\n")
+        + Public("pub fn join(a: Text, b: Text) -> Text {\n    return \"{a}{b}\"\n}\n\n")
+        + Public("pub fn joined_length(a: Text, b: Text) -> Int {\n    return join(a, b).length\n}\n\n")
+        + Public("pub fn callback(make: fn() -> Text) -> Text {\n    return make()\n}\n\n")
+        + "fn echo(t: Text) -> Text {\n    return t\n}\n\n"
+        + Public("pub fn maker() -> fn(Text) -> Text {\n    return echo\n}\n\n")
+        + "fn generic_echo<T>(sample: T) -> fn(T) -> T {\n    let _ = sample\n    return fn(t: T) -> T { t }\n}\n\n"
+        + Public("pub fn generic_maker() -> fn(Text) -> Text {\n    return generic_echo(\"\")\n}\n\n")
+        + "record Box {\n    items: List<Text>\n}\n\n"
+        + Public("pub fn unpack(box: Box) -> Text {\n    return box.items[0]\n}\n\n")
+        + Public("pub fn is_nan(x: Float) -> Bool {\n    return x.is_nan()\n}\n\n")
+        + Public("pub fn is_finite(x: Float) -> Bool {\n    return x.is_finite()\n}\n\n")
         + "fn main() {\n    print(\"{size(\"a\")}\")\n}\n";
 
     private static readonly (string Label, string Function, object[] Arguments, object Expected)[] Calls =
@@ -203,13 +215,13 @@ internal static class TextLibraryRunTests
         ("smallest positive double is_finite", "is_finite", [double.Epsilon], true),
         ("negative subnormal is_nan", "is_nan", [-double.Epsilon], false),
         ("negative subnormal is_finite", "is_finite", [-double.Epsilon], true),
-        ("a lone high surrogate counts 1", "size", ["\uD800"], 1L),
-        ("a lone low surrogate between letters counts 1", "size", ["a\uDC00b"], 3L),
+        ("a high surrogate is replaced", "size", ["\uD800"], 1L),
+        ("a low surrogate between letters is replaced", "size", ["a\uDC00b"], 3L),
         ("a low then a high surrogate are two characters", "size", ["\uDC00\uD800"], 2L),
         ("a pair then a lone half", "size", ["\uD83D\uDE00\uD83D"], 2L),
-        ("a part that is the lone half after a pair", "part", ["\uD83D\uDE00\uD83D", 1L, 2L], "\uD83D"),
-        ("a part that is a lone low surrogate", "part", ["x\uDC00", 1L, 2L], "\uDC00"),
-        ("one character that is a lone half", "one", ["\uDC00\uD800", 1L], "\uD800"),
+        ("a part that is the lone half after a pair", "part", ["\uD83D\uDE00\uD83D", 1L, 2L], "\uFFFD"),
+        ("a part that is a lone low surrogate", "part", ["x\uDC00", 1L, 2L], "\uFFFD"),
+        ("one character that is a lone half", "one", ["\uDC00\uD800", 1L], "\uFFFD"),
         ("an emoji does not contain its own low half", "has", ["\uD83D\uDE00", "\uDE00"], false),
         ("an emoji does not contain its own high half", "has", ["\uD83D\uDE00", "\uD83D"], false),
         ("a lone low half after a pair is found", "has", ["\uD83D\uDE00\uDE00", "\uDE00"], true),
@@ -217,11 +229,16 @@ internal static class TextLibraryRunTests
         ("an emoji does not start with its high half", "starts", ["\uD83D\uDE00", "\uD83D"], false),
         ("a lone half starts with itself", "starts", ["\uD800", "\uD800"], true),
         ("an emoji does not end with its low half", "ends", ["\uD83D\uDE00", "\uDE00"], false),
-        ("a lone low half ends with itself", "ends", ["x\uDE00", "\uDE00"], true),
+        ("a repaired low half matches the replacement character", "ends", ["x\uDE00", "\uFFFD"], true),
+        ("an isolated high half is replaced", "one", ["\uD83D", 0L], "\uFFFD"),
+        ("an isolated low half is replaced", "one", ["\uDE00", 0L], "\uFFFD"),
+        ("joining halves from different arguments keeps both replacements", "join", ["\uD83D", "\uDE00"], "\uFFFD\uFFFD"),
+        ("the joined length is the sum of the argument lengths", "joined_length", ["\uD83D", "\uDE00"], 2L),
+        ("a host callback result is repaired", "callback", [new Func<string>(static () => "\uD83D")], "\uFFFD"),
     ];
 
     [Test]
-    private static async Task Text_and_Float_methods_handle_dotnet_edge_values_in_both_runs(CancellationToken cancellationToken)
+    private static async Task Text_and_Float_values_from_dotnet_work_in_both_runs(CancellationToken cancellationToken)
     {
         foreach ((string label, string function, object[] arguments, object expected) in Calls)
         {
@@ -229,6 +246,10 @@ internal static class TextLibraryRunTests
             Check.Equal(CoreRunOutcome.Finished, interpreted.Outcome, label + " (interpreter outcome). " + interpreted.StopMessage);
             Check.Equal(expected, interpreted.Value, label + " (interpreter)");
         }
+
+        var interpretedBox = new CoreDataValue("Box", "Box", [System.Collections.Immutable.ImmutableList.Create<object?>("\uDE00")]);
+        CoreRunResult unpacked = await CoreKit.CallAsync(CallSource, "unpack", [interpretedBox], cancellationToken).ConfigureAwait(false);
+        Check.Equal("\uFFFD", unpacked.Value, "interpreter repairs text in a list in a record");
 
         const string Name = "f25lone";
         using CodeGenKit kit = CodeGenKit.Open(Name);
@@ -241,10 +262,20 @@ internal static class TextLibraryRunTests
             Type type = context.LoadFromStream(stream).GetType(Name) ?? throw new CheckFailedException("the program has no class " + Name);
             foreach ((string label, string function, object[] arguments, object expected) in Calls)
             {
-                MethodInfo method = type.GetMethod(function, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
+                MethodInfo method = type.GetMethod(function, BindingFlags.Public | BindingFlags.Static)
                     ?? throw new CheckFailedException("the program has no method " + function);
                 Check.Equal(expected, method.Invoke(null, arguments), label + " (compiled)");
             }
+            foreach (string factory in (string[])["maker", "generic_maker"])
+            {
+                var echo = (Func<string, string>)type.GetMethod(factory)!.Invoke(null, null)!;
+                Check.Equal("\uFFFD", echo("\uD83D"), factory + " repairs callback arguments from C#");
+            }
+
+            var items = new AgniList<string>(1).Add("\uDE00");
+            object box = type.GetNestedType("Box")!.GetConstructors().Single().Invoke([items]);
+            Check.Equal("\uFFFD", type.GetMethod("unpack")!.Invoke(null, [box]), "compiled repairs text in a list in a record");
+            Check.Equal("\uDE00", items.ItemAt(0), "repair preserves the caller's list");
         }
         finally
         {

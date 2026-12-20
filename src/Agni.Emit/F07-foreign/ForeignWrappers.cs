@@ -214,6 +214,14 @@ internal static class ForeignWrappers
         }
 
         writer.MarkLabel(afterTry);
+        if (raw is not null && rawType.Equals(ClrType.AgniText))
+        {
+            writer.LoadLocal(raw);
+            writer.Call(helpers.Data.Method(ClrType.Runtime("Agni.Runtime", "TextBoundary"), "Repair", ClrType.AnyObject));
+            writer.UnboxAny(rawType);
+            writer.StoreLocal(raw);
+        }
+
         if (raw is not null && target.ChecksAbsentResult)
         {
             writer.LoadLocal(raw);

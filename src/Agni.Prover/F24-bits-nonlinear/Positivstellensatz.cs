@@ -19,6 +19,8 @@ public sealed record AlgebraLimits
 {
     public static AlgebraLimits Default { get; } = SolverBudget.Default.KernelLimits();
 
+    internal long MaxWork { get; init; } = long.MaxValue;
+
     public required int MaxDegree { get; init; }
 
     public required int MaxUnknowns { get; init; }
@@ -139,6 +141,10 @@ public static class Positivstellensatz
 
     private sealed class Run(AlgebraProblem problem, AlgebraLimits limits, CancellationToken cancellationToken)
     {
+        private const int NumericWorkPerUnit = 128;
+
+        private long Remaining => limits.MaxWork - Steps;
+
         private readonly List<Poly> reducers = [];
 
         private bool wholeRing;
@@ -200,7 +206,8 @@ public static class Positivstellensatz
 
         private bool Reduce()
         {
-            GroebnerBasis basis = Groebner.Basis(problem.Equations, limits.KernelBoundGroebner);
+            GroebnerLimits groebner = limits.KernelBoundGroebner;
+            GroebnerBasis basis = Groebner.Basis(problem.Equations, groebner with { MaxSteps = (int)Math.Min(groebner.MaxSteps, Remaining) });
             Spend(basis.Steps);
             if (basis.Stop == GroebnerStop.Steps)
             {
@@ -256,8 +263,14 @@ public static class Positivstellensatz
 
         private void Spend(long units)
         {
-            Steps += units;
             cancellationToken.ThrowIfCancellationRequested();
+            if (units > Remaining)
+            {
+                Steps = limits.MaxWork;
+                throw new OutOfBudget(OutOfSteps);
+            }
+
+            Steps += units;
         }
 
         private void Reduction()
@@ -361,6 +374,8 @@ public static class Positivstellensatz
                 }
             }
 
+            long pivotWork = Math.Max(1, (2L * rows.Count + products.Count + 1) * (rows.Count + 1) / NumericWorkPerUnit);
+            Spend(pivotWork);
             var constraints = new List<LinearConstraint>(rows.Count);
             foreach (Monomial row in rows)
             {
@@ -370,8 +385,9 @@ public static class Positivstellensatz
                     : new LinearConstraint(coefficients, Relation.Equal, Rational.Zero));
             }
 
-            LpResult result = Simplex.Solve(new LinearProgram(products.Count, constraints), limits.Simplex);
-            Spend(result.Steps);
+            var simplex = limits.Simplex with { MaxSteps = (int)Math.Min(limits.Simplex.MaxSteps, Remaining / pivotWork) };
+            LpResult result = Simplex.Solve(new LinearProgram(products.Count, constraints), simplex);
+            Spend(result.Steps * pivotWork);
             if (result.Status == LpStatus.OutOfSteps)
             {
                 throw new OutOfBudget(OutOfSteps);
@@ -415,6 +431,7 @@ public static class Positivstellensatz
                 {
                     for (int j = i; j < block.Basis.Count; j++)
                     {
+                        Spend(1);
                         Poly contribution = Normal(Poly.FromTerm(block.Basis[i] * block.Basis[j], Rational.One) * block.Factor);
                         foreach (AlgebraTerm term in contribution.Terms)
                         {
@@ -482,8 +499,10 @@ public static class Positivstellensatz
                 return null;
             }
 
-            RoundingSearch search = Rounding.Search(new SdpProblem(sizes, constraints), limits.Sdp);
-            Spend(search.Iterations);
+            long sdpWork = Math.Min(limits.Sdp.MaxWork / NumericWorkPerUnit, Remaining) * NumericWorkPerUnit;
+            var sdp = limits.Sdp with { MaxWork = sdpWork };
+            RoundingSearch search = Rounding.Search(new SdpProblem(sizes, constraints), sdp);
+            Spend(search.Iterations + (search.Work / NumericWorkPerUnit));
             if (search.Solution is null)
             {
                 Reason = search.Reason;

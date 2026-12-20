@@ -130,12 +130,16 @@ Agni stopped the program: assert failed in n % 2 == 0 at stopped.agni:3:5
 
 The reasons are: `whole-number overflow`, `division by zero` (Int only), `shift count out of
 range`, `decimal does not fit in a whole number` (from `.round()`), `list index out of range`
-(from `xs[i]` and `xs[a..b]`), `assert failed` and
+(from `xs[i]` and `xs[a..b]`), `text index out of range` (from `t[i]` and `t[a..b]`), `assert failed` and
 `exit code out of range` (from `fn main() -> Int`), a broken promise (`the caller broke the
 promise ...` or `... broke its promise ...`, see Promises in `PROOFS.md`), and for `foreign` calls `a .NET method
 failed`, `a .NET method gave back no value` and `number too big for .NET`, and `a value does not
 fit ...` (a range type's rule, see Range types in `PROOFS.md`). A Float divided by zero does not stop:
 `1.0 / 0.0` is `Infinity`.
+
+A text indexing stop shows the expression, the text length in Unicode code points, and the
+evaluated index or range. For example, `text index out of range in t[i] (a text of 2 characters, index 5)`
+or `text index out of range in t[0..3] (a text of 2 characters, range 0..3)`.
 
 To refuse bad input while the program runs, use `assert`. The stop message shows the condition
 on one line in the standard layout, without comments, so write a clear one: `assert whole > 0`.
@@ -158,7 +162,8 @@ These are designed and will come, but the compiler refuses them today. Do not wr
 - `requires` on `main`, `decreases` on a `for` loop, `forall` / `exists` over a map, `value` outside a type's rule, promises on
   `foreign` lines; and `refines`
 - `keeper`, `parallel`, `with`, `yield`; the function value limits listed under [Function values](LANGUAGE.md#function-values) in `LANGUAGE.md`
-- text functions other than `compare_text`, reading input (files only through `foreign`)
+- text functions other than `.length`, indexing and slicing, `contains`, `starts_with`,
+  `ends_with`, and `compare_text`. Reading input is available through `foreign`
 
 ## Habits to drop
 

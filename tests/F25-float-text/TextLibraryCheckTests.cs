@@ -25,6 +25,8 @@ internal static class TextLibraryCheckTests
         cancellationToken.ThrowIfCancellationRequested();
         foreach ((string label, string body, DiagnosticCodeInfo code, string message) in (ValueTuple<string, string, DiagnosticCodeInfo, string>[])
         [
+            ("surrogate high half escape", "let n = \"\\u{D800}\"", DiagnosticCodes.BadCharacterEscape, "'\\u{D800}' does not name a character"),
+            ("surrogate low half escape", "let n = \"\\u{DFFF}\"", DiagnosticCodes.BadCharacterEscape, "'\\u{DFFF}' does not name a character"),
             ("length with brackets", "let n = t.length()", DiagnosticCodes.NotAFunction, "'length' is the number of characters, read without brackets: 't.length'."),
             ("a misspelt name", "let n = t.lenght", DiagnosticCodes.UnknownField, "A Text has nothing named 'lenght'. It has 'length', 'contains(part)', 'starts_with(prefix)' and 'ends_with(suffix)', and a part is read with 't[a..b]' or 't[i]'."),
             ("a function read without brackets", "let n = t.contains", DiagnosticCodes.UnknownField, "'contains' is a function of a Text; call it with brackets: '.contains(...)'."),
@@ -166,4 +168,34 @@ internal static class TextLibraryCheckTests
         LoopVerdict invariant = replayed.Loops.Single();
         Check.True(!invariant.Proved && !invariant.IsBroken && invariant.Reason == Limits.FloatClassification, "the Float invariant stays open after replay");
     }
+
+    [Test]
+    private static async Task Text_index_stops_break_only_the_promise_that_evaluates_them(CancellationToken cancellationToken)
+    {
+        foreach ((string body, bool broken, bool invariant) in (ValueTuple<string, bool, bool>[])
+        [
+            ("fn f(t: Text) -> Bool\n    ensures t[0] == \"a\" or true\n{\n    return true\n}", true, false),
+            ("fn f(t: Text) -> Text\n    ensures result == t[0]\n{\n    return t[0]\n}", false, false),
+            ("fn f() -> Bool\n    ensures \"\"[0..1] == \"a\" or true\n{\n    return true\n}", true, false),
+            ("fn f(t: Text) {\n    var i = 0\n    while i < 1\n        invariant t[0] == \"a\" or true\n    {\n        i += 1\n    }\n}", true, true),
+            ("fn f() {\n    var i = 0\n    while i < 1\n        invariant \"a\"[i] == \"a\" or true\n    {\n        i += 1\n    }\n}", true, true),
+        ])
+        {
+            VerificationReport report = await Counterexamples.VerifyAsync(CoreKit.Lower(body + "\n\nfn main() {}\n", "text-replay.agni"),
+                runMain: true, cancellationToken).ConfigureAwait(false);
+            Counterexample? example = invariant ? report.Loops.Single(l => l.Promise.IsInvariant).Counterexample
+                : report.Promises.Single(p => p.Function == "f").Counterexample;
+            Check.Equal(broken, example is not null, body);
+            if (example is not null)
+            {
+                Check.Contains("text index out of range", example.Stop);
+                if (body.Contains("t: Text", StringComparison.Ordinal))
+                {
+                    Check.Equal("t", example.Inputs.Single().Name);
+                    Check.Equal("\"\"", example.Inputs.Single().Text);
+                }
+            }
+        }
+    }
+
 }

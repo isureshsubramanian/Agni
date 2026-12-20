@@ -151,6 +151,8 @@ internal sealed partial class Walker
 
     public IReadOnlyList<ParameterInput> Inputs { get; private set; } = [];
 
+    private IReadOnlyList<ParameterInput> screenInputs = [];
+
     public bool Walk()
     {
         try
@@ -178,6 +180,7 @@ internal sealed partial class Walker
 
             if (function.IsLemma)
             {
+                screenInputs = Inputs;
                 Inputs = [];
             }
 
@@ -425,6 +428,7 @@ internal sealed partial class Walker
                     limit)
                 {
                     Check = check,
+                    ScreenInputs = check.Kind == CoreCheckKind.Ensures ? screenInputs : [],
                 },
                 path));
         }

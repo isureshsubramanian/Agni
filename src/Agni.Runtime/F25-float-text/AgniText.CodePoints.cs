@@ -31,7 +31,7 @@ public static partial class AgniText
         string? part = TryPart(text, start, end);
         if (part is null)
         {
-            FailIndex(where, location);
+            FailIndex(RangeDetails(text, start, end, where), location);
         }
 
         return part;
@@ -42,7 +42,7 @@ public static partial class AgniText
         string? part = TryAt(text, index);
         if (part is null)
         {
-            FailIndex(where, location);
+            FailIndex(IndexDetails(text, index, where), location);
         }
 
         return part;
@@ -73,46 +73,19 @@ public static partial class AgniText
     public static bool Contains(string text, string part)
     {
         ArgumentNullException.ThrowIfNull(text);
-        ArgumentNullException.ThrowIfNull(part);
-        if (part.Length == 0)
-        {
-            return true;
-        }
-
-        ReadOnlySpan<char> units = text.AsSpan();
-        int from = 0;
-        while (from <= units.Length - part.Length)
-        {
-            int found = units[from..].IndexOf(part.AsSpan(), StringComparison.Ordinal);
-            if (found < 0)
-            {
-                return false;
-            }
-
-            int at = from + found;
-            if (IsBoundary(units, at) && IsBoundary(units, at + part.Length))
-            {
-                return true;
-            }
-
-            from = at + 1;
-        }
-
-        return false;
+        return text.Contains(part, StringComparison.Ordinal);
     }
 
-    public static bool StartsWith(string text, string part)
+    public static bool StartsWith(string text, string prefix)
     {
         ArgumentNullException.ThrowIfNull(text);
-        ArgumentNullException.ThrowIfNull(part);
-        return text.AsSpan().StartsWith(part.AsSpan(), StringComparison.Ordinal) && IsBoundary(text.AsSpan(), part.Length);
+        return text.StartsWith(prefix, StringComparison.Ordinal);
     }
 
-    public static bool EndsWith(string text, string part)
+    public static bool EndsWith(string text, string suffix)
     {
         ArgumentNullException.ThrowIfNull(text);
-        ArgumentNullException.ThrowIfNull(part);
-        return text.AsSpan().EndsWith(part.AsSpan(), StringComparison.Ordinal) && IsBoundary(text.AsSpan(), text.Length - part.Length);
+        return text.EndsWith(suffix, StringComparison.Ordinal);
     }
 
     private static int UnitOffset(ReadOnlySpan<char> units, long count, int from = 0)
@@ -134,8 +107,11 @@ public static partial class AgniText
     private static bool IsPair(ReadOnlySpan<char> units, int i) =>
         char.IsHighSurrogate(units[i]) && i + 1 < units.Length && char.IsLowSurrogate(units[i + 1]);
 
-    private static bool IsBoundary(ReadOnlySpan<char> units, int at) =>
-        at <= 0 || at >= units.Length || !(char.IsHighSurrogate(units[at - 1]) && char.IsLowSurrogate(units[at]));
+    public static string RangeDetails(string text, long start, long end, string where) =>
+        FormattableString.Invariant($"{where} (a text of {Length(text)} characters, range {start}..{end})");
+
+    public static string IndexDetails(string text, long index, string where) =>
+        FormattableString.Invariant($"{where} (a text of {Length(text)} characters, index {index})");
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]

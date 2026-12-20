@@ -49,5 +49,15 @@ internal static class LeavingFunctions
     }
 
     public static bool Leaves(IReadOnlySet<CoreType> leaving, CoreType type) =>
-        type.HoldsTypeParameter ? leaving.Any(static t => t.HoldsTypeParameter) : leaving.Contains(type);
+        leaving.Contains(type) || leaving.Any(candidate =>
+            (type.HoldsTypeParameter || candidate.HoldsTypeParameter) && Matches(candidate, type));
+
+    private static bool SameTypeConstructor(CoreType left, CoreType right) =>
+        !left.IsData || (CoreBuiltInData.IsOption(left) && CoreBuiltInData.IsOption(right))
+        || (CoreBuiltInData.IsResult(left) && CoreBuiltInData.IsResult(right));
+
+    private static bool Matches(CoreType left, CoreType right) =>
+        left == right || left.Kind == CoreTypeKind.TypeParameter || right.Kind == CoreTypeKind.TypeParameter
+        || (left.Kind == right.Kind && SameTypeConstructor(left, right) && left.Arguments.Count > 0
+            && left.Arguments.Count == right.Arguments.Count && left.Arguments.Zip(right.Arguments, Matches).All(static match => match));
 }

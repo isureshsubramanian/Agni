@@ -108,6 +108,11 @@ internal sealed partial class CoreMachine
             case CoreOperation.CaptureGet:
                 return ((object?[])a[0]!)[(int)(long)a[1]!];
             case CoreOperation.CallValue:
+                if (a[0] is Delegate callback)
+                {
+                    return callback.DynamicInvoke(a[1..]);
+                }
+
                 var closure = (CoreClosure)a[0]!;
                 object?[] arguments = closure.Captures is null ? a[1..] : [closure.Captures, .. a[1..]];
                 return Invoke(closure.Function, arguments);
@@ -116,15 +121,39 @@ internal sealed partial class CoreMachine
         }
     }
 
-    private sealed record CoreMapValue(ImmutableDictionary<object, object?> Values, ImmutableList<object?> Keys)
+    private sealed record CoreMapValue(ImmutableDictionary<object, object?> Values, ImmutableList<object?> Keys) : ITextBoundaryFields
     {
+        IReadOnlyList<object?> ITextBoundaryFields.Fields =>
+            [.. Keys.SelectMany(key => new[] { key, Values[key!] })];
+
+        object ITextBoundaryFields.WithFields(object?[] fields)
+        {
+            CoreMapValue result = Empty;
+            for (int i = 0; i < fields.Length; i += 2)
+            {
+                result = result.Set(fields[i]!, fields[i + 1]);
+            }
+
+            return result;
+        }
+
+
         public static CoreMapValue Empty { get; } = new(ImmutableDictionary<object, object?>.Empty, ImmutableList<object?>.Empty);
 
         public CoreMapValue Set(object key, object? value) =>
             new(Values.SetItem(key, value), Values.ContainsKey(key) ? Keys : Keys.Add(key));
     }
 
-    private sealed record CoreSetValue(ImmutableList<object?> Items, ImmutableHashSet<object> Members);
+    private sealed record CoreSetValue(ImmutableList<object?> Items, ImmutableHashSet<object> Members) : ITextBoundaryFields
+    {
+        IReadOnlyList<object?> ITextBoundaryFields.Fields => Items;
+
+        object ITextBoundaryFields.WithFields(object?[] fields)
+        {
+            ImmutableList<object?> ordered = ImmutableList.CreateRange(fields.Distinct());
+            return new CoreSetValue(ordered, ordered.Select(static item => item!).ToImmutableHashSet());
+        }
+    }
 
     private sealed record CoreClosure(CoreFunction Function, object?[]? Captures);
 }

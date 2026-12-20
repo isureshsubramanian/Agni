@@ -1,6 +1,6 @@
 namespace Agni.Runtime;
 
-public sealed class AgniSet<T>
+public sealed class AgniSet<T> : TextBoundary.ICollection
     where T : notnull
 {
     private readonly HashSet<T> _members;
@@ -38,6 +38,23 @@ public sealed class AgniSet<T>
         result._members.Remove(item);
         result._order.Remove(item);
         return result;
+    }
+
+    object?[] TextBoundary.ICollection.BoundaryItems() =>
+        [.. _order.Select(static item => (object?)item)];
+
+    TextBoundary.ICollection TextBoundary.ICollection.EmptyCopy() => new AgniSet<T>(new AgniList<T>(0));
+
+    void TextBoundary.ICollection.Fill(object?[] items)
+    {
+        foreach (object? value in items)
+        {
+            var item = (T)value!;
+            if (_members.Add(item))
+            {
+                _order.Add(item);
+            }
+        }
     }
 
     public long Length => _order.Count;

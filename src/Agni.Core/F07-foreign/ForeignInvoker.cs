@@ -81,7 +81,7 @@ internal static class ForeignInvoker
                 ProgramStop.Format(StopKind.ForeignGaveAbsent, program.Locate(call.Span), ForeignChecks.AbsentDetails(target.FullMemberName)));
         }
 
-        object? kept = target.NarrowedReturn ? Convert.ToInt64(value, CultureInfo.InvariantCulture) : value;
+        object? kept = target.NarrowedReturn ? Convert.ToInt64(value, CultureInfo.InvariantCulture) : value is string text ? TextBoundary.RepairText(text) : value;
         return new ForeignOutcome(Shaped(call, kept), null);
     }
 

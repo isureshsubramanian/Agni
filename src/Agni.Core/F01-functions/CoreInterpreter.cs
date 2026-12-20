@@ -11,7 +11,10 @@ public enum CoreRunOutcome
     TooDeep,
 }
 
-public sealed record CoreRunResult(CoreRunOutcome Outcome, int? ExitCode, string? StopMessage, object? Value, long Steps);
+public sealed record CoreRunResult(CoreRunOutcome Outcome, int? ExitCode, string? StopMessage, object? Value, long Steps)
+{
+    public string? TextIndexPromise { get; init; }
+}
 
 public sealed record CoreRunLimits
 {
@@ -69,6 +72,21 @@ public static class CoreInterpreter
         }
 
         return RunAsync(program, function, [.. arguments], output, limits, isMain: false, cancellationToken);
+    }
+
+    public static CoreRunResult EvaluatePromise(CoreProgram program, CoreFunction promise, long[] arguments, int stepBudget, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(promise);
+        ArgumentNullException.ThrowIfNull(arguments);
+        ArgumentOutOfRangeException.ThrowIfNegative(stepBudget);
+        if (!promise.IsPromise || arguments.Length != promise.Parameters.Count)
+        {
+            throw new ArgumentException("Expected a promise helper and its arguments.", nameof(promise));
+        }
+
+        var limits = new CoreRunLimits { StepBudget = stepBudget, MaxCallDepth = 1 };
+        return new CoreMachine(program, TextWriter.Null, limits, cancellationToken).Run(promise, [.. arguments.Select(static value => (object)value)], isMain: false);
     }
 
     private static async Task<CoreRunResult> RunAsync(

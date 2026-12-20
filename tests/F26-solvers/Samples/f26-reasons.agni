@@ -1,5 +1,4 @@
-// One not-sure row per reason seen in F26 today, for 'agni verify --json'. F26-7 and F26-8 change these reasons and codes.
-// W01 and W19 are Proved since F26-2 (remainder split).
+// Verified witnesses and solver reasons as shown by agni verify --json.
 
 lemma f1_square_wrong(a: Int, b: Int)
     ensures (a + b) * (a + b) == a*a + b*b
@@ -31,4 +30,14 @@ lemma g1_seven_unknowns(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int)
 lemma g5_schur(x: Int, y: Int, z: Int)
     requires x >= 0 and y >= 0 and z >= 0
     ensures x*(x - y)*(x - z) + y*(y - x)*(y - z) + z*(z - x)*(z - y) >= 0
+{ }
+
+lemma square_not_always_divisible(a: Int, b: Int)
+    requires b > 0
+    ensures (a * a) % b == 0
+{ }
+
+lemma requires_overflow(a: Int)
+    requires a > 0 and ((9223372036854775807 + 1) - 9223372036854775807) == 1
+    ensures a * a < 0
 { }

@@ -70,7 +70,7 @@ public static class BoundedVerifier
         }
 
         List<FunctionSummary> tests = ObligationGenerator.TestCallers(program, facts, obligations, trusts);
-        VerificationReport report = Verifier.ProveAll(program, new ObligationSet(obligations, summaries) { Tests = tests, Trusts = trusts }, ProofEffort.Full.ForFile(), cancellationToken, progress);
+        VerificationReport report = Verifier.ProveAll(program, new ObligationSet(obligations, summaries) { Tests = tests, Trusts = trusts }, ProofEffort.Full, cancellationToken, progress);
         var loopsLeft = new HashSet<string>(StringComparer.Ordinal);
         var tried = new Dictionary<string, bool>(StringComparer.Ordinal);
         foreach ((string name, Obligation cutoff) in cutoffs)

@@ -72,6 +72,7 @@ internal sealed partial class MetadataEmitter
                     objectType,
                     MetadataTokens.FieldDefinitionHandle(fieldRow),
                     baseConstructor);
+                _metadata.AddInterfaceImplementation(self, TypeHandle(ClrType.Runtime("Agni.Runtime", "IAgniData")));
                 _metadata.AddNestedType(self, enclosing);
                 EmitConstructor([], objectConstructor, MethodAttributes.Assembly, ref parameterRow);
                 foreach (DataCaseWriter made in type.Cases)
@@ -91,13 +92,14 @@ internal sealed partial class MetadataEmitter
 
     private void EmitCase(DataCaseWriter made, EntityHandle baseType, EntityHandle baseConstructor, ref int fieldRow, ref int parameterRow)
     {
-        _metadata.AddTypeDefinition(
+        TypeDefinitionHandle row = _metadata.AddTypeDefinition(
             TypeAttributes.NestedPublic | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit | TypeAttributes.Class,
             default,
             _metadata.GetOrAddString(made.Name),
             baseType,
             MetadataTokens.FieldDefinitionHandle(fieldRow),
             _constructorRows[made]);
+        _metadata.AddInterfaceImplementation(row, TypeHandle(ClrType.Runtime("Agni.Runtime", "IAgniData")));
         foreach (NamedParameter field in made.Fields)
         {
             var signature = new BlobBuilder();

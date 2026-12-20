@@ -9,6 +9,8 @@ internal sealed record InvariantStop(CoreFunction? Function, object[] Values, Co
     public string? Test { get; init; }
 
     public string? Called { get; init; }
+
+    public string? TextIndexPromise { get; init; }
 }
 
 internal sealed partial class Replay
@@ -46,7 +48,7 @@ internal sealed partial class Replay
 
             string expected = StopOf(check, check.Description);
             InvariantStop? found = invariantStops.FirstOrDefault(s => string.Equals(s.Stop, expected, StringComparison.Ordinal))
-                ?? invariantStops.FirstOrDefault(s => OwnShiftStop(loop.Promise.Helper, s.Stop));
+                ?? invariantStops.FirstOrDefault(s => OwnPromiseStop(loop.Promise.Helper, s.Stop, s.TextIndexPromise));
             if (found is null)
             {
                 continue;
@@ -72,6 +74,9 @@ internal sealed partial class Replay
 
         return changed is null ? loops : changed;
     }
+
+    private bool OwnPromiseStop(string? helper, string stop, string? textIndexPromise) =>
+        helper is not null && (string.Equals(helper, textIndexPromise, StringComparison.Ordinal) || OwnShiftStop(helper, stop));
 
     private bool OwnShiftStop(string? helper, string stop)
     {
@@ -110,7 +115,10 @@ internal sealed partial class Replay
         {
             CoreRunResult once = await RunCopyAsync(owner, owner with { Body = StartOnly(owner.Body, check) }, found, cancellationToken).ConfigureAwait(false);
             string first = (once.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
-            return once.Outcome == CoreRunOutcome.Stopped && string.Equals(first, found.Stop, StringComparison.Ordinal)
+            return once.Outcome == CoreRunOutcome.Stopped
+                && (found.TextIndexPromise is { } helper
+                    ? string.Equals(helper, once.TextIndexPromise, StringComparison.Ordinal)
+                    : string.Equals(first, found.Stop, StringComparison.Ordinal))
                 ? LoopFailure.Start
                 : LoopFailure.Kept;
         }

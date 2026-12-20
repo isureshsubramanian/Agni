@@ -75,7 +75,9 @@ internal static class PositivstellensatzTests
             ("A7 upper half needs a square", ["(= (+ (* x x) (* y y)) 25)", "(<= 0 x)", "(<= 0 y)", "(<= 8 (+ x y))"], AlgebraLimits.Default, AlgebraMethod.SumOfSquares, "proved"),
             ("a square times a fact", ["(<= 0 (- 1 (* x x)))", "(< 1 (* x (* x (* x x))))"], AlgebraLimits.Default, AlgebraMethod.SumOfSquares, "proved"),
             ("x*x == 2 has real solutions", ["(= (* x x) 2)"], AlgebraLimits.Default, AlgebraMethod.None, "the numeric search points to no sum of squares of this shape"),
-            ("seven unknowns", ["(< (+ (* a b) (+ (* c d) (+ (* e f) g))) 0)", "(<= 0 (* a b))", "(<= 0 (* c d))", "(<= 0 (* e f))", "(<= 0 g)"], AlgebraLimits.Default, AlgebraMethod.None, "too many unknowns for the algebra solver: 7 (most 6)"),
+            ("seven unknowns", ["(< (+ (* a b) (+ (* c d) (+ (* e f) g))) 0)", "(<= 0 (* a b))", "(<= 0 (* c d))", "(<= 0 (* e f))", "(<= 0 g)"], AlgebraLimits.Default, AlgebraMethod.Linear, "proved"),
+            ("eight unknowns", ["(< (+ (* a b) (+ (* c d) (+ (* e f) (* g h)))) 0)", "(<= 0 (* a b))", "(<= 0 (* c d))", "(<= 0 (* e f))", "(<= 0 (* g h))"], AlgebraLimits.Default, AlgebraMethod.Linear, "proved"),
+            ("nine unknowns", ["(< (+ (* a b) (+ (* c d) (+ (* e f) (+ (* g h) i)))) 0)"], AlgebraLimits.Default, AlgebraMethod.None, "too many unknowns for the algebra solver: 9 (most 8)"),
             ("growing coefficients run out of Gröbner work units", ["(= (* a (* a (* b c))) (- (+ (* d e) (* 2 f)) 2))", "(= (* b (* b (* c d))) (- (+ (* e f) (* 3 a)) 3))", "(= (* c (* c (* d e))) (- (+ (* f a) (* 5 b)) 5))", "(= (* d (* d (* e f))) (- (+ (* a b) (* 7 c)) 7))", "(= (* e (* e (* f a))) (- (+ (* b c) (* 11 d)) 11))", "(= (* f (* f (* a b))) (- (+ (* c d) (* 13 e)) 13))", "(= (* a (* b (* c d))) (- (+ e (* f f)) 1))", "(= (* b (* c (* d e))) (- (+ f (* a a)) 1))", "(= (* c (* d (* e f))) (- (+ a (* b b)) 1))", "(= (* d (* e (* f a))) (- (+ b (* c c)) 1))", "(< a 0)"], AlgebraLimits.Default, AlgebraMethod.None, "the algebra solver ran out of steps"),
             ("no SDP iterations", ["(< (+ (* 2 (* x (* x (* x x)))) (* 3 (* y (* y (* y y))))) 0)"], AlgebraLimits.Default with { Sdp = SdpLimits.Default with { MaxIterations = 0 } }, AlgebraMethod.None, "the algebra solver ran out of steps"),
         ];
@@ -140,9 +142,9 @@ internal static class PositivstellensatzTests
 
         (string Function, string Promise, string Code)[] notSure =
         [
-            ("r5", "ensures x * x > 0", "solver-no-proof"),
+            ("r5", "ensures x * x > 0", "false-at-small-values"),
             ("r14", "ensures x * x * x * x * y * y + x * x * y * y * y * y + 1 >= 3 * x * x * y * y", "solver-no-proof"),
-            ("r15", "ensures (a + b) * (a + b) == a * a + b * b", "solver-no-proof"),
+            ("r15", "ensures (a + b) * (a + b) == a * a + b * b", "false-at-small-values"),
             ("r18", "ensures x >= 0", "solver-out-of-steps"),
         ];
         foreach ((string function, string promise, string code) in notSure)
@@ -152,19 +154,26 @@ internal static class PositivstellensatzTests
             Check.Equal(code, SolverReason.CodeIn(verdict.Reason) ?? "", function + " reason code; reason: " + verdict.Reason);
         }
 
-        foreach ((string function, string promise, string inputs) in (ValueTuple<string, string, string>[])
+        foreach ((string function, string promise, string inputs, bool compareFirstReplay) in (ValueTuple<string, string, string, bool>[])
         [
-            ("r6", "ensures a * c <= b * c", "a = 0, b = 1, c = -1"),
-            ("r7", "ensures result * y == x", "x = 1, y = -2"),
-            ("r6wide", "ensures a * c <= b * c", "a = 0, b = 1, c = -1"),
-            ("r7wide", "ensures result * y == x", "x = 1, y = -2"),
-            ("r16", "ensures result << 4 == x * 16", "x = -576460752303423489"),
-            ("r15fn", "ensures result == a * a + b * b", "a = 1, b = -1"),
+            ("r6", "ensures a * c <= b * c", "a = 0, b = 1, c = -1", false),
+            ("r7", "ensures result * y == x", "x = 1, y = -2", false),
+            ("r6wide", "ensures a * c <= b * c", "a = 0, b = 1, c = -1", true),
+            ("r7wide", "ensures result * y == x", "x = 1, y = -2", true),
+            ("r16", "ensures result << 4 == x * 16", "x = -576460752303423489", false),
+            ("r15fn", "ensures result == a * a + b * b", "a = 1, b = -1", false),
         ])
         {
             PromiseVerdict broken = ProvedKit.Promise(verify, function, promise);
             Check.True(broken.IsBroken, function + " is Broken: " + broken.Reason);
             Check.Equal(inputs, broken.Counterexample!.Shown, function + " inputs closest to 0");
+            if (compareFirstReplay)
+            {
+                PromiseVerdict replayed = ProvedKit.Promise(check, function, promise);
+                Check.True(replayed.IsBroken, function + " is Broken without the solver: " + replayed.Reason);
+                Check.Equal(inputs, replayed.Counterexample!.Shown, function + " has the same inputs without the solver");
+                Check.Equal(broken.Reason, replayed.Reason, function + " keeps the reason from the first replay");
+            }
         }
 
         OverflowVerdict r9 = ProvedKit.Overflows(verify, "r9").Single();
@@ -190,8 +199,8 @@ internal static class PositivstellensatzTests
         AlgebraLimits limits = SolverBudget.Default.KernelLimits();
         (string Name, long Actual, long Expected)[] defaults =
         [
-            ("degree", limits.MaxDegree, 6),
-            ("unknowns", limits.MaxUnknowns, 6),
+            ("degree", limits.MaxDegree, 8),
+            ("unknowns", limits.MaxUnknowns, 8),
             ("Gröbner basis", limits.Groebner.MaxBasis, 200),
             ("Gröbner degree", limits.Groebner.MaxDegree, 12),
             ("Gröbner work units", limits.Groebner.MaxSteps, 50_000),
@@ -201,13 +210,14 @@ internal static class PositivstellensatzTests
             ("SDP iterations", limits.Sdp.MaxIterations, 120),
             ("SDP side", limits.Sdp.MaxSide, 120),
             ("SDP rounding checks", limits.Sdp.MaxExactChecks, 240),
-            ("SDP work", limits.Sdp.MaxWork, 20_000_000_000),
+            ("SDP work", limits.Sdp.MaxWork, 8_000_000),
             ("LP pivots", limits.Simplex.MaxSteps, 20_000),
             ("LP columns", limits.Simplex.MaxColumns, 2_000),
             ("products", limits.MaxProducts, 2_000),
             ("reduction work", limits.ReductionWork, 50_000),
             ("large-number skip", limits.LargeNumberBits, 62),
             ("written-number digits from the kernel", limits.KernelMaxDigits, ProofKernel.MaxDigits),
+            ("goal work", SolverBudget.Default.GoalWork, 2_000_000),
             ("file work", SolverBudget.Default.FileWork, 50_000_000),
         ];
         foreach ((string name, long actual, long expected) in defaults)
@@ -220,7 +230,7 @@ internal static class PositivstellensatzTests
         [
             ("the algebra solver ran out of steps (rounding attempts)", "solver-out-of-steps"),
             (GroebnerStop.Steps.Reason(), "solver-out-of-steps"),
-            ("too many unknowns for the algebra solver: 7 (most 6)", "solver-too-many-unknowns"),
+            ("too many unknowns for the algebra solver: 9 (most 8)", "solver-too-many-unknowns"),
             ("too many square terms for the algebra solver: 130 (most 120)", "solver-too-large"),
             ("too many products of facts for the algebra solver: 2100 (most 2000)", "solver-too-large"),
             (GroebnerStop.BasisSize.Reason(), "solver-too-large"),
@@ -251,6 +261,22 @@ internal static class PositivstellensatzTests
         ProofAttempt found = AutoProver.Prove(parrilo, [], AutoProver.DefaultStepBudget, AutoProver.DefaultWorkBudget, account, cancellationToken);
         Check.True(found.Found && found.SolverWork > 0 && account.Used == found.SolverWork, "the solver's work is charged to the file budget: " + account.Used);
         Check.True(started > 0, "the progress hook hears that the solver starts");
+        long charged = account.Used;
+        int searches = started;
+        ProofAttempt repeated = AutoProver.Prove(parrilo, [], AutoProver.DefaultStepBudget, AutoProver.DefaultWorkBudget, account, cancellationToken);
+        Check.Equal(found.Certificate, repeated.Certificate, "the same solver result is emitted again");
+        Check.Equal(charged, account.Used, "reusing an exact branch takes no additional search units");
+        Check.Equal(searches, started, "an exact branch is searched once per run");
+        var fresh = new SolverAccount(SolverBudget.Default);
+        ProofAttempt newRun = AutoProver.Prove(parrilo, [], AutoProver.DefaultStepBudget, AutoProver.DefaultWorkBudget, fresh, cancellationToken);
+        Check.True(newRun.Found && fresh.Used > 0, "a new run searches for its own proof");
+        Formula motzkin = Read("(<= (* 3 (* x (* x (* y y)))) (+ (+ (* x (* x (* x (* x (* y y))))) (* x (* x (* y (* y (* y y)))))) 1))");
+        ProofAttempt open = AutoProver.Prove(motzkin, [], AutoProver.DefaultStepBudget, AutoProver.DefaultWorkBudget, account, cancellationToken);
+        Check.True(!open.Found && open.SolverWork > 0, "Motzkin is searched and stays open");
+        searches = started;
+        ProofAttempt stillOpen = AutoProver.Prove(motzkin, [], AutoProver.DefaultStepBudget, AutoProver.DefaultWorkBudget, account, cancellationToken);
+        Check.Equal(open.SolverReason, stillOpen.SolverReason, "the same negative solver result is reused");
+        Check.Equal(searches, started, "the negative result takes no additional search");
         Check.True(!AutoProver.Prove(parrilo, []).Found, "without a solver budget level 2 never runs");
     }
 

@@ -1,4 +1,5 @@
 using Agni.Diagnostics;
+using Agni.Runtime;
 
 namespace Agni.Core;
 
@@ -30,7 +31,7 @@ public sealed record CoreIsCase(CoreExpression Value, string Case, TextSpan Span
 public sealed record CoreGetField(CoreExpression Value, string Case, int Field, CoreType Type, TextSpan Span)
     : CoreExpression(Type, Span);
 
-public sealed class CoreDataValue
+public sealed class CoreDataValue : ITextBoundaryFields
 {
     private readonly object?[] _fields;
 
@@ -49,6 +50,8 @@ public sealed class CoreDataValue
     public string Case { get; }
 
     public IReadOnlyList<object?> Fields => _fields;
+
+    object ITextBoundaryFields.WithFields(object?[] fields) => new CoreDataValue(Type, Case, fields);
 
     public override string ToString() => Fields.Count == 0 ? Case : Case + "(" + string.Join(", ", Fields) + ")";
 }

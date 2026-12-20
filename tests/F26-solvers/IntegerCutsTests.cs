@@ -1,5 +1,6 @@
 using Agni.Algebra;
 using Agni.Core;
+using Agni.Fallbacks;
 using Agni.Obligations;
 using Agni.Prover;
 using Agni.Tests.Functions;
@@ -57,10 +58,11 @@ internal static class IntegerCutsTests
         Check.True(stopped.Tree is null && stopped.Work < closed.Work, "an incomplete tree has no proof");
 
         CoreProgram program = CoreKit.Lower($"lemma pugh(x: Int, y: Int)\n    requires {Pugh}\n    ensures x == 12345\n{{ }}\n");
-        VerificationReport baseline = Verifier.Verify(program, cancellationToken);
+        VerificationReport baseline = await Counterexamples.VerifyAsync(program, runMain: true, new ReplayRuns(), null, null, cancellationToken).ConfigureAwait(false);
         Check.True(!baseline.Promises.Single(static p => p.Promise.Text.StartsWith("ensures", StringComparison.Ordinal)).Proved,
             "the baseline prover has no integer search");
-        VerificationReport exhausted = Verifier.VerifyAfterReplay(program, baseline, SolverBudget.Default with { LpMaxPivots = 0 }, null, cancellationToken);
+        VerificationReport exhausted = await Counterexamples.VerifyAsync(
+            program, runMain: true, new ReplayRuns(), null, SolverBudget.Default with { LpMaxPivots = 0 }, cancellationToken).ConfigureAwait(false);
         PromiseVerdict verdict = exhausted.Promises.Single(static p => p.Promise.Text.StartsWith("ensures", StringComparison.Ordinal));
         Check.True(!verdict.Proved, "an exhausted solver cannot prove Pugh");
         Check.Contains(SolverReason.OutOfSteps, verdict.Reason);

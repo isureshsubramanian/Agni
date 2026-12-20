@@ -28,13 +28,13 @@ internal sealed partial class CoreMachine
     {
         try
         {
-            object? value = Invoke(function, arguments, fromOutside: true);
+            object? value = Invoke(function, [.. arguments.Select(TextBoundary.Repair)], fromOutside: true);
             int exitCode = isMain && value is long code ? ExitCode(function, code) : 0;
             return new CoreRunResult(CoreRunOutcome.Finished, exitCode, null, value, _steps);
         }
         catch (StopSignal stop)
         {
-            return new CoreRunResult(CoreRunOutcome.Stopped, ProgramStop.ExitCode, stop.Message, null, _steps);
+            return new CoreRunResult(CoreRunOutcome.Stopped, ProgramStop.ExitCode, stop.Message, null, _steps) { TextIndexPromise = stop.TextIndexPromise };
         }
         catch (LimitSignal limit)
         {
@@ -206,6 +206,16 @@ internal sealed partial class CoreMachine
                 object?[] visited = EvaluateAll(visit.Arguments, frame);
                 frame.Visited = VisitedValues.Ensure(frame.Visited);
                 return frame.Visited.First((long)visited[0]!, visited[1]!);
+            case CorePrimitive { Operation: CoreOperation.CallValue } callValue:
+                object?[] arguments = EvaluateAll(callValue.Arguments, frame);
+                object? result = ApplyCollection(callValue, arguments);
+                if (arguments[0] is Delegate && callValue.ResultCheck is { } given)
+                {
+                    Store(frame, given.Value, result);
+                    Execute(given.Checks, frame);
+                }
+
+                return result;
             case CorePrimitive primitive:
                 return Apply(primitive, EvaluateAll(primitive.Arguments, frame));
             case CoreAwait awaited:
@@ -457,7 +467,10 @@ internal sealed partial class CoreMachine
         public VisitedValues? Visited { get; set; }
     }
 
-    private sealed class StopSignal(string message) : Exception(message);
+    private sealed class StopSignal(string message, string? textIndexPromise = null) : Exception(message)
+    {
+        public string? TextIndexPromise { get; } = textIndexPromise;
+    }
 
     private sealed class LimitSignal(CoreRunOutcome outcome, string message) : Exception(message)
     {

@@ -1,6 +1,6 @@
 namespace Agni.Runtime;
 
-public abstract class AgniOption<T>
+public abstract class AgniOption<T> : IAgniData
 {
     private protected AgniOption()
     {
@@ -21,7 +21,7 @@ public sealed class AgniNone<T> : AgniOption<T>
 {
 }
 
-public abstract class AgniResult<T, TError>
+public abstract class AgniResult<T, TError> : IAgniData
 {
     private protected AgniResult()
     {
@@ -48,7 +48,7 @@ public sealed class AgniErr<T, TError> : AgniResult<T, TError>
     public TError Error { get; }
 }
 
-public abstract class AgniResult<TError>
+public abstract class AgniResult<TError> : IAgniData
 {
     private protected AgniResult()
     {

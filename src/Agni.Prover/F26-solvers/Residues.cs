@@ -15,8 +15,14 @@ internal sealed partial class Refuter
             return null;
         }
 
+        long allowance = Math.Min(writer.Remaining / 2, Account?.RemainingGoal ?? long.MaxValue);
+        if (allowance <= 0)
+        {
+            return null;
+        }
+
         long before = writer.Work;
-        CertificateWriter fork = writer.Fork(Math.Max(writer.Remaining / 2, 0));
+        CertificateWriter fork = writer.Fork(allowance);
         int? found = null;
         try
         {
@@ -27,7 +33,7 @@ internal sealed partial class Refuter
         }
 
         long used = Math.Max(fork.Work - before, 0);
-        ChargeSolver(used);
+        ChargeSolver(Math.Min(used, allowance));
         if (found is int step && fork.Text().Length <= ProofKernel.MaxCertificateChars)
         {
             writer.Adopt(fork);

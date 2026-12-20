@@ -34,22 +34,16 @@ public static class Counterexamples
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(runs);
-        VerificationReport report = await Diagnostics.DeepWork.RunAsync(() => Verifier.Verify(program, progress, solver, cancellationToken), cancellationToken).ConfigureAwait(false);
-        return await ReplayAsync(program, report, runMain, runs, cancellationToken).ConfigureAwait(false);
-    }
-
-    public static async Task<VerificationReport> VerifyWithIntegerCutsAsync(
-        CoreProgram program, ReplayRuns runs, Action<ProofProgress>? progress, CancellationToken cancellationToken)
-    {
-        VerificationReport replayed = await VerifyAsync(program, runMain: true, runs, progress, null, cancellationToken).ConfigureAwait(false);
-        if (replayed.Results.All(static result => result.Proved || result.Counterexample is not null))
+        VerificationReport report = await Diagnostics.DeepWork.RunAsync(() => Verifier.Verify(program, progress, cancellationToken), cancellationToken).ConfigureAwait(false);
+        VerificationReport replayed = await ReplayAsync(program, report, runMain, runs, cancellationToken).ConfigureAwait(false);
+        if (solver is null || replayed.Results.All(static result => result.Proved || result.Counterexample is not null))
         {
             return replayed;
         }
 
         VerificationReport solved = await Diagnostics.DeepWork.RunAsync(
-            () => Verifier.VerifyAfterReplay(program, replayed, SolverBudget.Default, progress, cancellationToken), cancellationToken).ConfigureAwait(false);
-        return await ReplayAsync(program, solved, runMain: true, runs, cancellationToken).ConfigureAwait(false);
+            () => Verifier.VerifyAfterReplay(program, replayed, solver, progress, cancellationToken), cancellationToken).ConfigureAwait(false);
+        return await ReplayAsync(program, solved, runMain, runs, cancellationToken).ConfigureAwait(false);
     }
 
     public static Task<VerificationReport> ReplayAsync(CoreProgram program, VerificationReport report, bool runMain, CancellationToken cancellationToken) =>
@@ -85,9 +79,9 @@ public static class Counterexamples
 
 public sealed class ReplayRuns
 {
-    internal Dictionary<string, (CoreRunOutcome Outcome, string Stop)> Tests { get; } = new(StringComparer.Ordinal);
+    internal Dictionary<string, (CoreRunOutcome Outcome, string Stop, string? TextIndexPromise)> Tests { get; } = new(StringComparer.Ordinal);
 
-    internal Dictionary<string, (CoreRunOutcome Outcome, string Stop)> Fixed { get; } = new(StringComparer.Ordinal);
+    internal Dictionary<string, (CoreRunOutcome Outcome, string Stop, string? TextIndexPromise)> Fixed { get; } = new(StringComparer.Ordinal);
 
     public int Made { get; internal set; }
 }
@@ -100,9 +94,9 @@ internal sealed partial class Replay
 
     private readonly Dictionary<string, (Counterexample? Broken, string Note)> seen = new(StringComparer.Ordinal);
 
-    private readonly Dictionary<string, (CoreRunOutcome Outcome, string Stop)> testRuns;
+    private readonly Dictionary<string, (CoreRunOutcome Outcome, string Stop, string? TextIndexPromise)> testRuns;
 
-    private readonly Dictionary<string, (CoreRunOutcome Outcome, string Stop)> fixedRuns;
+    private readonly Dictionary<string, (CoreRunOutcome Outcome, string Stop, string? TextIndexPromise)> fixedRuns;
 
     private const int MostRangeDepth = 64;
 
@@ -145,7 +139,9 @@ internal sealed partial class Replay
         }
 
         if (runMain && !result.Proved
-            && result.Obligation is { Test: null, Kind: ObligationKind.Requires, Check: not null }
+            && result.Obligation.Test is null
+            && (result.Obligation is { Kind: ObligationKind.Requires, Check: not null }
+                || result.Obligation.Kind is ObligationKind.Ensures or ObligationKind.InvariantStart or ObligationKind.InvariantKept)
             && program.FindFunction(result.Obligation.Function) is { Parameters.Count: 0 } caller)
         {
             (Counterexample? stopped, string why) = await FixedAsync(result.Obligation, caller, cancellationToken).ConfigureAwait(false);
@@ -320,14 +316,14 @@ internal sealed partial class Replay
         CoreRunResult run = await CoreInterpreter.CallAsync(program, function.Name, values, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
         string stop = (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
         CounterexampleInput[] inputs = [.. obligation.Inputs.Select((input, i) => new CounterexampleInput(Shown(function, input.Parameter), made[i].Text))];
-        if (run.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, stop))
+        if (run.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, stop, run.TextIndexPromise))
         {
             return (new Counterexample(function.Name, inputs, stop), string.Empty);
         }
 
         if (run.Outcome == CoreRunOutcome.Stopped)
         {
-            invariantStops.Add(new InvariantStop(function, values, inputs, stop));
+            invariantStops.Add(new InvariantStop(function, values, inputs, stop) { TextIndexPromise = run.TextIndexPromise });
         }
 
         string what = run.Outcome switch
@@ -347,13 +343,13 @@ internal sealed partial class Replay
             return (null, "its test could not be found to run it");
         }
 
-        ((CoreRunOutcome Outcome, string Stop) done, string? notRun) = await RunTestAsync(test, cancellationToken).ConfigureAwait(false);
+        ((CoreRunOutcome Outcome, string Stop, string? TextIndexPromise) done, string? notRun) = await RunTestAsync(test, cancellationToken).ConfigureAwait(false);
         if (notRun is not null)
         {
             return (null, notRun);
         }
 
-        if (done.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, done.Stop))
+        if (done.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, done.Stop, done.TextIndexPromise))
         {
             return (new Counterexample(obligation.Function, [], done.Stop) { Test = name }, string.Empty);
         }
@@ -368,7 +364,7 @@ internal sealed partial class Replay
         return (null, "the test was run and " + what + ", so it is not reported as broken");
     }
 
-    private async Task<((CoreRunOutcome Outcome, string Stop) Done, string? NotRun)> RunTestAsync(CoreFunction test, CancellationToken cancellationToken)
+    private async Task<((CoreRunOutcome Outcome, string Stop, string? TextIndexPromise) Done, string? NotRun)> RunTestAsync(CoreFunction test, CancellationToken cancellationToken)
     {
         if (test.IsAsync)
         {
@@ -380,9 +376,9 @@ internal sealed partial class Replay
             return (default, "the test was not run, because it calls .NET, directly or through another function, and such a call may change things outside the program");
         }
 
-        if (testRuns.TryGetValue(test.Name, out (CoreRunOutcome Outcome, string Stop) done))
+        if (testRuns.TryGetValue(test.Name, out (CoreRunOutcome Outcome, string Stop, string? TextIndexPromise) done))
         {
-            NoteStop(done, new InvariantStop(null, [], [], done.Stop) { Test = test.Name });
+            NoteStop(done, new InvariantStop(null, [], [], done.Stop) { Test = test.Name, TextIndexPromise = done.TextIndexPromise });
             return (done, null);
         }
 
@@ -394,20 +390,21 @@ internal sealed partial class Replay
         var limits = new CoreRunLimits { StepBudget = Counterexamples.StepBudget };
         CoreRunResult run = await CoreInterpreter.RunTestAsync(program, test.Name, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
         shared.Made++;
-        done = (run.Outcome, (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim());
+        done = (run.Outcome, (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim(), run.TextIndexPromise);
         testRuns[test.Name] = done;
-        NoteStop(done, new InvariantStop(null, [], [], done.Stop) { Test = test.Name });
+        NoteStop(done, new InvariantStop(null, [], [], done.Stop) { Test = test.Name, TextIndexPromise = done.TextIndexPromise });
 
         return (done, null);
     }
 
-    private void NoteStop((CoreRunOutcome Outcome, string Stop) done, InvariantStop stop)
+    private void NoteStop((CoreRunOutcome Outcome, string Stop, string? TextIndexPromise) done, InvariantStop stop)
     {
         if (done.Outcome == CoreRunOutcome.Stopped
             && !invariantStops.Exists(s => ReferenceEquals(s.Function, stop.Function)
                 && string.Equals(s.Test, stop.Test, StringComparison.Ordinal)
                 && string.Equals(s.Called, stop.Called, StringComparison.Ordinal)
-                && string.Equals(s.Stop, stop.Stop, StringComparison.Ordinal)))
+                && string.Equals(s.Stop, stop.Stop, StringComparison.Ordinal)
+                && string.Equals(s.TextIndexPromise, stop.TextIndexPromise, StringComparison.Ordinal)))
         {
             invariantStops.Add(stop);
         }
@@ -431,7 +428,7 @@ internal sealed partial class Replay
             return (null, called + " was not run, because it calls .NET, directly or through another function, and such a call may change things outside the program");
         }
 
-        if (!fixedRuns.TryGetValue(function.Name, out (CoreRunOutcome Outcome, string Stop) done))
+        if (!fixedRuns.TryGetValue(function.Name, out (CoreRunOutcome Outcome, string Stop, string? TextIndexPromise) done))
         {
             if (++runs > Counterexamples.MostReplays)
             {
@@ -441,13 +438,13 @@ internal sealed partial class Replay
             var limits = new CoreRunLimits { StepBudget = Counterexamples.StepBudget };
             CoreRunResult run = await CoreInterpreter.CallAsync(program, function.Name, [], TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
             shared.Made++;
-            done = (run.Outcome, (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim());
+            done = (run.Outcome, (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim(), run.TextIndexPromise);
             fixedRuns[function.Name] = done;
         }
 
-        NoteStop(done, new InvariantStop(function, [], [], done.Stop) { Called = called });
+        NoteStop(done, new InvariantStop(function, [], [], done.Stop) { Called = called, TextIndexPromise = done.TextIndexPromise });
 
-        if (done.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, done.Stop))
+        if (done.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, done.Stop, done.TextIndexPromise))
         {
             return (new Counterexample(function.Name, [], done.Stop) { FixedCall = true, Called = called }, string.Empty);
         }
@@ -462,7 +459,7 @@ internal sealed partial class Replay
         return (null, called + " was run and " + what + ", so it is not reported as broken");
     }
 
-    private bool SameStop(Obligation obligation, string stop)
+    private bool SameStop(Obligation obligation, string stop, string? textIndexPromise)
     {
         string at = " at " + program.Locate(obligation.Span);
         if (obligation.Kind == ObligationKind.Overflow)
@@ -491,7 +488,7 @@ internal sealed partial class Replay
                 && string.Equals(ProgramStop.Format(StopKind.AssertFailed, program.Locate(check.Span), check.Description).Trim(), stop, StringComparison.Ordinal);
         }
 
-        if (obligation.Kind is ObligationKind.Requires or ObligationKind.Ensures && OwnShiftStop(obligation.Helper, stop))
+        if (obligation.Kind is ObligationKind.Requires or ObligationKind.Ensures && OwnPromiseStop(obligation.Helper, stop, textIndexPromise))
         {
             return true;
         }

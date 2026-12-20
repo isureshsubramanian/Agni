@@ -32,6 +32,8 @@ public sealed record Obligation(
 {
     public IReadOnlyList<ParameterInput> Inputs { get; init; } = [];
 
+    internal IReadOnlyList<ParameterInput> ScreenInputs { get; init; } = [];
+
     public CoreCheck? Check { get; init; }
 
     public string? Test { get; init; }

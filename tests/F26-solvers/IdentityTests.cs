@@ -21,10 +21,10 @@ internal static class IdentityTests
             new("i6_seven_names", Today.Proved, Works),
             new("i7_power_ten", Today.Proved, Works),
             new("i8_with_hypotheses", Today.Proved, Works),
-            new("f1_square_wrong", Today.NotSure, MustRefuse + "; F26-7 gives the failing values (D-426)", "solver-no-proof", "no sum-of-squares proof found"),
-            new("f2_diff_wrong", Today.NotSure, MustRefuse + "; F26-7 gives the failing values (D-426)", "solver-no-proof", "no sum-of-squares proof found"),
-            new("f3_cube_wrong", Today.NotSure, MustRefuse + "; F26-7 gives the failing values (D-426)", "solver-no-proof", "no sum-of-squares proof found"),
-            new("f4_off_by_one", Today.NotSure, MustRefuse + "; F26-7 gives the failing values (D-426)", "solver-no-proof", "no sum-of-squares proof found"),
+            new("f1_square_wrong", Today.NotSure, MustRefuse, "false-at-small-values", "it is false for a = 1, b = 1"),
+            new("f2_diff_wrong", Today.NotSure, MustRefuse, "false-at-small-values", "it is false for a = 0, b = 1"),
+            new("f3_cube_wrong", Today.NotSure, MustRefuse, "false-at-small-values", "it is false for a = 1, b = 1"),
+            new("f4_off_by_one", Today.NotSure, MustRefuse, "false-at-small-values", "it is false for x = 1"),
             new("b1", Today.Broken, MustRefuse, Says: "a = 1, b = -1"),
         ];
         CheckRows(report, rows);

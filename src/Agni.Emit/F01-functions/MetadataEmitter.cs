@@ -449,6 +449,10 @@ internal sealed partial class MetadataEmitter
             EncodeType(new BlobEncoder(blob).TypeSpecificationSignature(), type);
             handle = _metadata.AddTypeSpecification(_metadata.GetOrAddBlob(blob));
         }
+        else if (type.Kind == ClrTypeKind.Defined && !OwnDelegates.IsDefinition(type))
+        {
+            handle = DataTypeHandle(type.Key);
+        }
         else if (OwnDelegates.IsDefinition(type))
         {
             handle = OwnDelegateRow(type);

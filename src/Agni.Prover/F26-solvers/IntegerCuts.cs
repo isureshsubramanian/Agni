@@ -13,7 +13,7 @@ internal static class IntegerCuts
         SolverAccount account,
         CancellationToken cancellationToken)
     {
-        long remaining = account.Budget.FileWork - account.Used;
+        long remaining = account.RemainingGoal;
         if (facts.Count * (facts.Count + (long)atoms.Count) > remaining)
         {
             return new IntegerSearchResult(LpStatus.OutOfSteps, null, 0);

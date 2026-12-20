@@ -6,21 +6,21 @@ namespace Agni.Tests.Solvers;
 
 internal static class SolverScaleTests
 {
-    private const string Larger = "not sure until F26-6 (larger problems, D-425)";
+    private const string Larger = "degree above the D-425 limit";
 
     [Test]
-    private static async Task Larger_problems_are_proved_today_or_wait_for_F26_6(CancellationToken cancellationToken)
+    private static async Task Solver_supports_larger_problems_within_the_degree_and_work_limits(CancellationToken cancellationToken)
     {
         VerificationReport report = await VerifySampleAsync("scale", cancellationToken).ConfigureAwait(false);
         Row[] rows =
         [
             new("g2_three_quartic", Today.Proved, Works),
             new("e1_chain_five", Today.Proved, Works),
-            new("g1_seven_unknowns", Today.NotSure, Larger, "solver-too-many-unknowns", "7 (most 6)"),
-            new("g3_degree_eight", Today.NotSure, Larger, "solver-too-large"),
+            new("g1_seven_unknowns", Today.Proved, Works),
+            new("g3_degree_eight", Today.Proved, Works),
             new("g4_chain_long", Today.NotSure, Larger, "solver-too-large"),
-            new("g5_schur", Today.NotSure, Larger, "solver-precision"),
-            new("e2_chain_eight", Today.NotSure, Larger, "solver-too-large"),
+            new("g5_schur", Today.NotSure, "deterministic work limit", "solver-out-of-steps"),
+            new("e2_chain_eight", Today.Proved, Works),
         ];
         CheckRows(report, rows);
     }
@@ -29,6 +29,12 @@ internal static class SolverScaleTests
     private static async Task Hand_written_splits_and_a_range_over_the_cases_limit_are_proved_by_remainder_splits(CancellationToken cancellationToken)
     {
         Task<IReadOnlyList<JsonRow>>[] runs = [.. ((string[])["slow-w18", "slow-manual", "slow-manual2"]).Select(s => VerifyJsonAsync(s, cancellationToken))];
+        foreach (string sample in (string[])["slow-w18", "slow-manual", "slow-manual2"])
+        {
+            VerificationReport report = await VerifySampleAsync(sample, cancellationToken).ConfigureAwait(false);
+            Check.True(report.SolverWork is > 0 and < 500_000, sample + " solver units: " + report.SolverWork);
+        }
+
         IReadOnlyList<JsonRow>[] results = await Task.WhenAll(runs).ConfigureAwait(false);
         JsonRow[] all = [.. results.SelectMany(static r => r)];
         const string LastStep = "assert r * r * r - r == 0 or r * r * r - r == 6 or r * r * r - r == -6";

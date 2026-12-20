@@ -38,11 +38,11 @@ internal static class WholeNumberTests
             new("w23_divisor_twelve", Today.Proved, Remainders),
             new("w24_even_square_quotient", Today.Proved, Remainders),
             new("w25_three_squares_mod8", Today.Proved, Remainders),
-            new("f21_false_mod", Today.NotSure, MustRefuse, "solver-no-proof"),
+            new("f21_false_mod", Today.NotSure, MustRefuse, "false-at-small-values", "it is false for x = 1"),
             new("f22_false_div", Today.NotSure, MustRefuse, "", "the prover found a case it could not rule out"),
             new("f24_false_odd_square", Today.NotSure, MustRefuse, "solver-out-of-steps"),
-            new("f26_false_cube_mod4", Today.NotSure, MustRefuse, "solver-no-proof"),
-            new("f27_false_two_squares", Today.NotSure, MustRefuse, "solver-no-proof"),
+            new("f26_false_cube_mod4", Today.NotSure, MustRefuse, "false-at-small-values", "it is false for x = 2"),
+            new("f27_false_two_squares", Today.NotSure, MustRefuse, "false-at-small-values", "it is false for a = 1, b = 1"),
             new("b2", Today.Broken, MustRefuse),
             new("f22fn", Today.Broken, MustRefuse),
         ];
@@ -67,10 +67,10 @@ internal static class WholeNumberTests
             new("w29_product_two", Today.Proved, Branching),
             new("d3_square_is_one", Today.Proved, Branching),
             new("w30_sum_range_roots", Today.Proved, SubTerm),
-            new("f23_false_neighbours", Today.NotSure, MustRefuse, "solver-no-proof"),
-            new("f30_false_sum_range", Today.NotSure, MustRefuse, "solver-no-proof"),
-            new("f31_false_product_two", Today.NotSure, MustRefuse, "solver-no-proof"),
-            new("f32_false_square", Today.NotSure, MustRefuse, "solver-no-proof"),
+            new("f23_false_neighbours", Today.NotSure, MustRefuse, "false-at-small-values", "it is false for x = 1"),
+            new("f30_false_sum_range", Today.NotSure, MustRefuse, "false-at-small-values", "it is false for x = 2, y = 1"),
+            new("f31_false_product_two", Today.NotSure, MustRefuse, "false-at-small-values", "it is false for a = 2, b = 1"),
+            new("f32_false_square", Today.NotSure, MustRefuse, "false-at-small-values", "it is false for x = -2"),
             new("f23fn", Today.Broken, MustRefuse, Says: "x = 1"),
         ];
         CheckRows(report, rows);
@@ -89,10 +89,10 @@ internal static class WholeNumberTests
             new("e6_double_multiple", Today.Proved, UnknownDivisor),
             new("e7_divisor_at_most", Today.Proved, UnknownDivisor),
             new("e8_negative_divisor", Today.Proved, UnknownDivisor),
-            new("f25_false_divides", Today.NotSure, MustRefuse, "solver-no-proof"),
-            new("f26_false_divisor_at_most", Today.NotSure, MustRefuse, "", Limits.Division),
-            new("f27_false_shifted", Today.NotSure, MustRefuse, "", Limits.Division),
-            new("f28_false_sum_divisor", Today.NotSure, MustRefuse, "", Limits.Division),
+            new("f25_false_divides", Today.NotSure, MustRefuse, "false-at-small-values", "it is false for a = 1, b = 1, c = 2"),
+            new("f26_false_divisor_at_most", Today.NotSure, MustRefuse, "false-at-small-values", "it is false for a = 0, b = 1"),
+            new("f27_false_shifted", Today.NotSure, MustRefuse, "false-at-small-values", "it is false for a = 0, b = 2, c = 1"),
+            new("f28_false_sum_divisor", Today.NotSure, MustRefuse, "false-at-small-values", "it is false for a = 0, b = 1, c = 1"),
         ];
         CheckRows(report, rows);
     }

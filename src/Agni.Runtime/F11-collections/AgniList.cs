@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace Agni.Runtime;
 
-public sealed class AgniList<T> : ISharedValue
+public sealed class AgniList<T> : ISharedValue, TextBoundary.ICollection
 {
     private T[] _items;
     private int _count;
@@ -17,6 +17,19 @@ public sealed class AgniList<T> : ISharedValue
     {
         _items = items;
         _count = count;
+    }
+
+    object?[] TextBoundary.ICollection.BoundaryItems() =>
+        [.. _items.Take(_count).Select(static item => (object?)item)];
+
+    TextBoundary.ICollection TextBoundary.ICollection.EmptyCopy() => new AgniList<T>(_count);
+
+    void TextBoundary.ICollection.Fill(object?[] items)
+    {
+        foreach (object? item in items)
+        {
+            Append((T)item!);
+        }
     }
 
     public long Length => _count;

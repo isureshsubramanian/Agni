@@ -197,10 +197,10 @@ public static class AlgebraCertificates
             return (writer.Text(), fits);
         }
 
-        public int? Emit(CertificateWriter writer, PsatzCertificate certificate, IReadOnlyList<int>? equalitySteps = null, IReadOnlyList<int>? inequalitySteps = null, AlgebraLimits? limits = null)
+        public int? Emit(CertificateWriter writer, PsatzCertificate certificate, IReadOnlyList<int>? equalitySteps = null, IReadOnlyList<int>? inequalitySteps = null, AlgebraLimits? limits = null, IReadOnlyDictionary<string, int>? currentSteps = null)
         {
-            equalitySteps ??= [.. equalities.Select(static e => e.Step)];
-            inequalitySteps ??= [.. inequalities.Select(static i => i.Step)];
+            equalitySteps ??= [.. equalities.Select(e => currentSteps?[e.Fact.Text] ?? e.Step)];
+            inequalitySteps ??= [.. inequalities.Select(i => currentSteps?[i.Fact.Text] ?? i.Step)];
             var direct = new List<(IReadOnlyList<int> Product, Rational Weight)>();
             var ready = new Dictionary<int, int>();
             var pairs = new Dictionary<(int, int), (int Step, Term Product)>();
@@ -482,14 +482,9 @@ internal sealed partial class Refuter
             return null;
         }
 
-        if (SolverSpent)
-        {
-            RecordLevelTwoReason(SolverReason.FileBudgetUsed);
-            return null;
-        }
-
-        Account?.Starting?.Invoke();
-        AlgebraCertificates.Outcome outcome = AlgebraCertificates.Solve(branch.Literals, Algebra, null, writer.CancellationToken);
+        AlgebraCertificates.Outcome outcome = Account is { } account && Target is { } target
+            ? account.Solve(target.Goal, branch.Literals, writer.CancellationToken)
+            : AlgebraCertificates.Solve(branch.Literals, Algebra, null, writer.CancellationToken);
         AlgebraSteps += outcome.Steps;
         ChargeSolver(outcome.Steps);
         if (outcome.Found is not { } found)
@@ -499,7 +494,7 @@ internal sealed partial class Refuter
         }
 
         int mark = writer.Steps;
-        if (found.Facts.Emit(writer, found.Certificate, limits: Algebra) is not int step)
+        if (found.Facts.Emit(writer, found.Certificate, limits: Algebra, currentSteps: branch.Seen) is not int step)
         {
             writer.Truncate(mark);
             AlgebraReason = SolverReason.CertificateTooLarge;
@@ -516,7 +511,7 @@ internal sealed partial class Refuter
 
     private void RecordLevelTwoReason(string reason)
     {
-        if (Account is not { IntegerCuts: true } || !string.Equals(AlgebraReason, SolverReason.OutOfSteps, StringComparison.Ordinal))
+        if (Account is null || !string.Equals(AlgebraReason, SolverReason.OutOfSteps, StringComparison.Ordinal))
         {
             AlgebraReason = reason;
         }

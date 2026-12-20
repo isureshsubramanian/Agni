@@ -13,13 +13,15 @@ internal sealed partial class CodeGenBody
     {
         var methods = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
         var entries = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
+        IReadOnlySet<CoreType> leaving = LeavingFunctions.From(program);
         foreach (CoreFunction function in program.Functions)
         {
             NamedParameter[] parameters = [.. function.Parameters.Select(static p => new NamedParameter(p.Name, ParameterType(p)))];
             MethodWriter method = AsyncCode.DefineFunction(type, catalog, function, parameters);
             method.GenericParameterNames = [.. function.TypeParameters.Select(static t => t.Name)];
             method.IsAssemblyOnly = !function.IsPublic;
-            if (function.EntryChecks.Count == 0)
+            bool crossesBoundary = function.IsPublic || (leaving.Count > 0 && Leaves(function, leaving));
+            if (function.EntryChecks.Count == 0 && !(crossesBoundary && function.Parameters.Any(p => MayHoldText(p.Type))))
             {
                 methods.Add(function.Name, method);
                 continue;
@@ -48,11 +50,46 @@ internal sealed partial class CodeGenBody
         }
     }
 
+    private static bool Leaves(CoreFunction function, IReadOnlySet<CoreType> leaving)
+    {
+        CoreType signature = CoreType.FunctionOf(
+            [.. function.Parameters.Where(static p => p.Type.Kind != CoreTypeKind.Captures).Select(static p => p.Type)],
+            function.ReturnType);
+        return LeavingFunctions.Leaves(leaving, signature);
+    }
+
+    private static bool MayHoldText(CoreType type) =>
+        type.IsData || type.Kind is CoreTypeKind.Text or CoreTypeKind.Function or CoreTypeKind.TypeParameter
+        || type.Arguments.Any(MayHoldText);
+
     private void WriteEntry(MethodWriter body)
     {
         foreach (CoreSet set in _function.EntryChecks.OfType<CoreSet>().Where(s => !_slots.ContainsKey(s.Local.Index)))
         {
             _slots[set.Local.Index] = _method.DeclareLocal(CodeGenerator.ClrTypeOf(set.Local.Type), null);
+        }
+
+        foreach (CoreLocal parameter in _function.Parameters.Where(p => MayHoldText(p.Type)))
+        {
+            ClrType type = CodeGenerator.ClrTypeOf(parameter.Type);
+            bool byReference = parameter.Kind == CoreLocalKind.MutParameter;
+            if (byReference)
+            {
+                _method.LoadArgument(parameter.Index);
+            }
+
+            Load(parameter);
+            BoxIfValue(parameter.Type);
+            _method.Call(_context.Runtime.Method(ClrType.Runtime("Agni.Runtime", "TextBoundary"), "Repair", ClrType.AnyObject));
+            _method.UnboxAny(type);
+            if (byReference)
+            {
+                _method.StoreIndirect(type);
+            }
+            else
+            {
+                Store(parameter);
+            }
         }
 
         WriteStatements(_function.EntryChecks);

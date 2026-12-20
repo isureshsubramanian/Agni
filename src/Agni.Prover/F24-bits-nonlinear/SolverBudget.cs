@@ -8,9 +8,9 @@ public sealed record SolverBudget
 {
     public static SolverBudget Default { get; } = new();
 
-    public int MaxDegree { get; init; } = 6;
+    public int MaxDegree { get; init; } = 8;
 
-    public int MaxUnknowns { get; init; } = 6;
+    public int MaxUnknowns { get; init; } = 8;
 
     public int GroebnerMaxBasis { get; init; } = 200;
 
@@ -24,7 +24,7 @@ public sealed record SolverBudget
 
     public int SdpRoundingChecks { get; init; } = 240;
 
-    public long SdpMaxWork { get; init; } = 20_000_000_000;
+    public long SdpMaxWork { get; init; } = 8_000_000;
 
     public int LpMaxPivots { get; init; } = 20_000;
 
@@ -35,6 +35,8 @@ public sealed record SolverBudget
     public int ReductionWork { get; init; } = 50_000;
 
     public int LargeNumberBits { get; init; } = 62;
+
+    public long GoalWork { get; init; } = 2_000_000;
 
     public long FileWork { get; init; } = 50_000_000;
 
@@ -66,6 +68,10 @@ public sealed class SolverAccount(SolverBudget budget)
 {
     private readonly AlgebraLimits limits = budget.KernelLimits();
 
+    private readonly Dictionary<(string Goal, string Facts), (long Allowance, AlgebraCertificates.Outcome Outcome)> algebra = [];
+
+    private long goalStart;
+
     public SolverBudget Budget { get; } = budget;
 
     public AlgebraLimits AlgebraLimits => limits;
@@ -74,9 +80,38 @@ public sealed class SolverAccount(SolverBudget budget)
 
     public Action? Starting { get; set; }
 
-    public bool IntegerCuts { get; init; }
-
     public bool Spent => Used >= Budget.FileWork;
+
+    internal long RemainingGoal => Math.Max(0, Math.Min(Budget.FileWork - Used, Budget.GoalWork - (Used - goalStart)));
+
+    internal void BeginGoal() => goalStart = Used;
+
+    internal AlgebraCertificates.Outcome Solve(
+        Formula goal, List<(int Step, Formula Fact)> literals, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var key = (goal.Text, string.Join('\n', literals.Select(static literal => literal.Fact.Text)));
+        long remaining = RemainingGoal;
+        bool cached = algebra.TryGetValue(key, out var known);
+        if (cached && (known.Outcome.Found is not null || known.Allowance == remaining))
+        {
+            return known.Outcome with { Steps = 0 };
+        }
+
+        if (remaining == 0)
+        {
+            return new AlgebraCertificates.Outcome(AlgebraMethod.None, Spent ? SolverReason.FileBudgetUsed : SolverReason.OutOfSteps, null, null, []);
+        }
+
+        Starting?.Invoke();
+        AlgebraCertificates.Outcome outcome = AlgebraCertificates.Solve(literals, limits with { MaxWork = remaining }, null, cancellationToken);
+        if (cached || algebra.Count < 256)
+        {
+            algebra[key] = (remaining, outcome);
+        }
+
+        return outcome;
+    }
 
     public void Charge(long units) => Used += Math.Max(0, units);
 }
@@ -99,6 +134,8 @@ public static class SolverReason
 
     public const string FileBudgetUsed = "the algebra solver's budget for this file was used up before this was tried";
 
+    public const string FalseAtSmallValues = "it is false for ";
+
     public const string UnknownsStart = "too many unknowns for the algebra solver: ";
 
     public static string TooManyUnknowns(int unknowns, int most) =>
@@ -106,6 +143,7 @@ public static class SolverReason
 
     private static readonly (string Code, string Text)[] Codes =
     [
+        ("false-at-small-values", FalseAtSmallValues),
         ("solver-out-of-steps", OutOfSteps),
         ("solver-no-proof", NoProof),
         ("solver-too-large", TooLarge),

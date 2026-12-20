@@ -25,6 +25,17 @@ internal static class BindingRunTests
         [
             ("binding-maths", maths, "9 3 12\n4 11\n4.0 1024.0 2.0\n", null, 0),
             ("binding-text", text, "teapot\ntrue false\ntrue true false\n", null, 0),
+            ("binding-repair", """
+                foreign "System.Text.RegularExpressions.Regex" {
+                    fn Replace(input: Text, pattern: Text, replacement: Text) -> Text
+                }
+
+                fn main() {
+                    let a = Replace("\u{1F600}", "\\uDE00", "")
+                    let b = Replace("\u{1F600}", "\\uD83D", "")
+                    print("{a}{b}:{ "{a}{b}".length }")
+                }
+                """, "\uFFFD\uFFFD:2\n", null, 0),
             ("binding-read", read, "true\nhello from a file\n", null, 0),
             ("binding-write", write, "written by Agni\n", null, 0),
             ("abs-stop", "foreign \"System.Math\" {\n    fn Abs(n: Int) -> Int\n}\n\nfn main() {\n    let smallest = -9223372036854775807 - 1\n    print(\"before\")\n    print(\"{Abs(smallest)}\")\n}\n",

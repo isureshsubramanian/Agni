@@ -296,10 +296,6 @@ internal static class VerifyCommand
         };
     }
 
-    public static Task<(CheckedFile File, CoreProgram? Program, VerificationReport? Report)> VerifyAsync(
-        SingleFileCommands.SourceInput source, CancellationToken cancellationToken) =>
-        VerifyAsync(source, new ReplayRuns(), null, cancellationToken);
-
     public static async Task<(CheckedFile File, CoreProgram? Program, VerificationReport? Report)> VerifyAsync(
         SingleFileCommands.SourceInput source, ReplayRuns runs, Action<ProofProgress>? progress, CancellationToken cancellationToken)
     {
@@ -313,7 +309,7 @@ internal static class VerifyCommand
         }
 
         CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
-        VerificationReport report = await Counterexamples.VerifyWithIntegerCutsAsync(program, runs, progress, cancellationToken).ConfigureAwait(false);
+        VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: true, runs, progress, cancellationToken).ConfigureAwait(false);
         return (checkedFile, program, report);
     }
 

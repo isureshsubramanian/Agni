@@ -287,10 +287,11 @@ When the solver cannot prove a promise, the line is `not sure` with one of these
 
 | `reasonCode` | Reason | What to do |
 |---|---|---|
+| `false-at-small-values` | it is false for a = 1, b = 1 | a small input meets the lemma's requires and makes its ensures false with checked whole-number arithmetic. The lemma stays not sure. |
 | `solver-no-proof` | no sum-of-squares proof found; a lemma may help | the fact may need a step the solver cannot find, or hold only for whole numbers: prove that step as a lemma and call it, give the inputs small limits so every value can be tried, or write a test |
 | `solver-out-of-steps` | the algebra solver ran out of steps | split the promise into smaller lemmas |
 | `solver-too-large` | the problem is too large for the algebra solver; a lemma may help | split the promise into smaller lemmas |
-| `solver-too-many-unknowns` | too many unknowns for the algebra solver: 7 (most 6) | prove a lemma over at most 6 names and call it |
+| `solver-too-many-unknowns` | too many unknowns for the algebra solver: 9 (most 8) | prove a lemma over at most 8 names and call it |
 | `solver-proof-too-large` | the algebra solver's proof is too large for the kernel | use smaller numbers, or a lemma |
 | `solver-precision` | the algebra solver's numeric search lost precision | use smaller numbers, or a lemma |
 | `solver-kernel-refused` | the kernel refused the algebra solver's proof | a solver fault, never a proof: use a lemma |
@@ -298,7 +299,7 @@ When the solver cannot prove a promise, the line is `not sure` with one of these
 | `solver-file-budget` | the algebra solver's budget for this file was used up before this was tried | move some non-linear promises to another file |
 
 The solver's limits are counted in steps, never seconds, so every machine gives the same answer:
-at most 6 unknowns, products up to degree 6, and 50,000,000 work units per file.
+at most 8 unknowns, products up to degree 8, 2,000,000 solver work units per goal, and 50,000,000 work units per file.
 
 ## Range types: `type ... where`
 
@@ -550,8 +551,12 @@ arithmetic check is still checked every time the program runs.
 - **`Float` and `Text`**: a promise or arithmetic check that depends on a `Float` or a `Text` is
   `not sure` ("it depends on decimals or text, which Agni cannot prove yet"). Promises may
   read `xs.length`, `m.length`, `s.length`, `xs[i]`, `xs[a..b]`, `.contains(...)`, `.get(...)` and a
-  record's fields (`account.balance`). `.length` of a `Text` is refused everywhere, in promises and
-  in code (`AGNI1108`).
+  record's fields (`account.balance`). Promises may use `t.length`, `t[a..b]`, `t[i]`,
+  `t.contains(part)`, `t.starts_with(prefix)`, and `t.ends_with(suffix)`. These operations run
+  when the program checks the promise. Proofs that depend on text operations can be `not sure`.
+  A text index or slice in a promise must be safe for the promise to be Proved. If verification
+  reproduces an out-of-range stop during an ensures or invariant's own evaluation, it reports
+  Broken with the inputs that reached the stop.
 
 ## Type facts on the contract sheet
 

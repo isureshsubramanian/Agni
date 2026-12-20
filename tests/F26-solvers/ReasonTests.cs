@@ -11,13 +11,15 @@ internal static class ReasonTests
         IReadOnlyList<JsonRow> found = await VerifyJsonAsync("reasons", cancellationToken).ConfigureAwait(false);
         (string Row, string Verdict, string Code, string Says, string Piece)[] rows =
         [
-            ("f1_square_wrong promise", "not sure", "solver-no-proof", "no sum-of-squares proof found; a lemma may help", "F26-7: 'it is false for a = 1, b = 1' (D-426)"),
+            ("f1_square_wrong promise", "not sure", "false-at-small-values", "it is false for a = 1, b = 1", "D-426"),
             ("w01_cube_minus_x_mod3 promise", "Proved", "", "proved", "F26-2, proved by a remainder split"),
             ("w19_odd_square promise", "Proved", "", "proved", "F26-2, proved by a remainder split"),
-            ("f26_false_divisor_at_most promise", "not sure", "", "it divides by a value that is not a fixed number", "F26-8"),
+            ("f26_false_divisor_at_most promise", "not sure", "false-at-small-values", "it is false for a = 0, b = 1", "D-439"),
+            ("square_not_always_divisible promise", "not sure", "false-at-small-values", "it is false for a = 1, b = 2", "D-439"),
+            ("requires_overflow promise", "not sure", "solver-no-proof", "no sum-of-squares proof found", "a stopped requires cannot establish a witness"),
             ("c1_pugh promise", "Proved", "", "proved", "F26-4, proved by branching and cutting planes"),
-            ("g1_seven_unknowns promise", "not sure", "solver-too-many-unknowns", "too many unknowns for the algebra solver: 7 (most 6)", "F26-6"),
-            ("g5_schur promise", "not sure", "solver-precision", "the algebra solver's numeric search lost precision", "F26-6"),
+            ("g1_seven_unknowns promise", "Proved", "", "proved", "D-425"),
+            ("g5_schur promise", "not sure", "solver-out-of-steps", "the algebra solver ran out of steps", "D-419"),
         ];
         Check.SameItems(rows.Select(static r => r.Row).Order(StringComparer.Ordinal), found.Select(static r => r.Function).Order(StringComparer.Ordinal), "every promise has one row");
         foreach ((string row, string verdict, string code, string says, string piece) in rows)

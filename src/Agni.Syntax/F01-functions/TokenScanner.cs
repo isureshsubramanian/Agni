@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using TextBoundary = Agni.Runtime.TextBoundary;
 using Agni.Diagnostics;
 
 namespace Agni.Syntax;
@@ -298,7 +299,7 @@ internal sealed partial class TokenScanner
             {
                 _kind = continuesText ? TokenKind.TextEnd : TokenKind.TextLiteral;
                 _marks |= TokenMarks.Malformed;
-                _decodedText = _textValue.ToString();
+                _decodedText = TextBoundary.RepairText(_textValue.ToString());
                 if (_holes.Count == 0)
                 {
                     Report(
@@ -316,7 +317,7 @@ internal sealed partial class TokenScanner
             {
                 _pos++;
                 _kind = continuesText ? TokenKind.TextEnd : TokenKind.TextLiteral;
-                _decodedText = _textValue.ToString();
+                _decodedText = TextBoundary.RepairText(_textValue.ToString());
                 return;
             }
 
@@ -324,7 +325,7 @@ internal sealed partial class TokenScanner
             {
                 _pos++;
                 _kind = continuesText ? TokenKind.TextMiddle : TokenKind.TextStart;
-                _decodedText = _textValue.ToString();
+                _decodedText = TextBoundary.RepairText(_textValue.ToString());
                 _holes.Add(new OpenHole(textStart, _tokenIndex, 0));
                 return;
             }
