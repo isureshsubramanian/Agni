@@ -1,49 +1,20 @@
 using System.Text.Json;
 using Agni.TestRunner;
+using Agni.Tests.Foundation;
 using Agni.Tests.Tooling;
 
 namespace Agni.Tests.AuditExplain;
 
 internal static class ExplainTests
 {
-    private const string Source = """
-        fn keep(x: Int) -> Int
-            requires x >= 0 and x <= 100
-            ensures result > 0
-        {
-            let n = x + 1
-            assert n > 0
-            return n
-        }
-
-        fn wrong(x: Int) -> Int
-            requires x >= 0 and x <= 100
-            ensures result > 0
-        {
-            if x == 0 {
-                return x
-            }
-            return 1
-        }
-
-        fn checks(x: Int) -> Int
-            requires x >= 0 and x <= 100
-        {
-            assert x + 1 > 0
-            return x
-        }
-
-        fn rounded(x: Float) -> Int
-        {
-            return x.round()
-        }
-        """;
+    private static Task<string> ReadGoalsAsync(CancellationToken cancellationToken) =>
+        File.ReadAllTextAsync(Path.Combine(Repo.Root, "tests", "F33-audit-explain", "Samples", "goals.agni"), cancellationToken);
 
     [Test]
     private static async Task Explain_by_line(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("explain-line");
-        await kit.WriteAsync("goals.agni", Source, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("goals.agni", await ReadGoalsAsync(cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
         (string Subject, string[] Expected, string? Absent)[] rows =
         [
             ("goals.agni:3", ["Goal: ensures result > 0", "n == x + 1", "n > 0", "Verdict: Proved", "Reason:"], "Breaking input:"),
@@ -76,7 +47,7 @@ internal static class ExplainTests
     private static async Task Explain_by_verify_id(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("explain-id");
-        await kit.WriteAsync("goals.agni", Source, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("goals.agni", await ReadGoalsAsync(cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
         ProcessResult verified = await kit.AgniAsync(cancellationToken, "verify", "goals.agni", "--json").ConfigureAwait(false);
         Check.Equal(1, verified.ExitCode, "verify finds the broken promise. " + verified.Error);
         using JsonDocument report = JsonDocument.Parse(verified.Output);
@@ -114,7 +85,7 @@ internal static class ExplainTests
     private static async Task Explain_usage_errors(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("explain-usage");
-        await kit.WriteAsync("goals.agni", Source, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("goals.agni", await ReadGoalsAsync(cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
         (string[] Args, string[] Expected)[] rows =
         [
             (["goals.agni:4"], ["AGNI3451", "nearest lines", "line 3: keep"]),

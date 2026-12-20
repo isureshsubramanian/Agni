@@ -1,6 +1,7 @@
 using Agni.Lock;
 using Agni.SpecQuality;
 using Agni.TestRunner;
+using Agni.Tests.Foundation;
 
 namespace Agni.Tests.SecondOpinionChecks;
 
@@ -12,11 +13,6 @@ internal static class SecondOpinionTests
         Note + " Adds one to a number below one hundred.\nfn inc(n: Int) -> Int\n    requires n < 100\n" + promise + "{\n    return n + 1\n}\n";
 
     private static string Exact => Inc("    ensures result == n + 1\n");
-
-    private static string Keep =>
-        "type Small = Int where value >= 0 and value <= 3\n\n"
-        + Note + " Gives the same small number back.\nfn keep(q: Small) -> Small\n    ensures result == q\n{\n    return q\n}\n\n"
-        + "fn helper(a: Int) -> Int\n    ensures result == a\n{\n    return a\n}\n";
 
     private static string Half =>
         Note + " Halves a number that is not negative, or gives nothing.\nfn half(n: Int) -> Int?\n    ensures result == None or n >= 0\n{\n"
@@ -96,7 +92,9 @@ internal static class SecondOpinionTests
                 {
                     var a = new RecordedModelConnection("alpha", "ensures result == q");
                     var b = new RecordedModelConnection("beta", "ensures q == result");
-                    SecondOpinionRunResult run = await SecondOpinionRun.RunFileAsync(Source(Keep), [a, b], new SpecBudget(), token).ConfigureAwait(false);
+                    string path = Path.Combine(Repo.Root, "tests", "F41-second-opinion", "Samples", "keep.agni");
+                    string source = await File.ReadAllTextAsync(path, token).ConfigureAwait(false);
+                    SecondOpinionRunResult run = await SecondOpinionRun.RunFileAsync(Source(source), [a, b], new SpecBudget(), token).ConfigureAwait(false);
                     SecondOpinionRecord record = Only(run);
                     Check.Equal("keep", record.Function, "only the function with an intent line");
                     Check.Equal(SecondOpinionRecord.Agree, record.Outcome, "outcome " + Describe(record));

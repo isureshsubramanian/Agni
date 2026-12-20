@@ -1,0 +1,14 @@
+type Small = Int where value >= 0 and value <= 3
+
+// Gives the same small number back.
+fn keep(q: Small) -> Small
+    ensures result == q
+{
+    return q
+}
+
+fn helper(a: Int) -> Int
+    ensures result == a
+{
+    return a
+}

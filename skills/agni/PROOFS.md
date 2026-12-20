@@ -506,16 +506,12 @@ These notes go with the commands table in `SKILL.md`.
 
 ### Parallel blocks
 
-`agni verify` treats each item of `await parallel { ... }` as a call made where the block starts:
-the item's calls must meet their `requires` with the values the item takes, and after the `await`
-each result is known as if the item had been called there. So `let (a, b) = await parallel { total(xs),
-count(xs) }` then `return a + b` proves `ensures result == total(xs) + count(xs)`. One item's promises
-are never used to prove another item of the same block, because the items run at the same time; a
-fact an item needs from its sibling holds only after the `await`. These stay `not sure`: results of
-an item with its own `if`, `match` or loop, the result list of `parallel for`, and calls inside an
-item of a `test` that takes values. `--bounded` follows blocks too. Every function with a block is
-an `async fn`, so `agni test --generated` says `NOT TESTED` for it, and candidate inputs the prover
-finds for it are not run: such a doubt stays `not sure`.
+`agni verify` treats each item of `await parallel { ... }` as a call made where the block starts,
+with the values it takes; after the `await` each result is known. So `let (a, b) = await parallel
+{ total(xs), count(xs) }` then `return a + b` proves `ensures result == total(xs) + count(xs)`. One
+item's promises never prove a sibling's needs: such facts hold only after the `await`. `parallel for`
+gives one result per item in order. An item with its own `if`, `match` or loop keeps its result
+`not sure`. `--bounded`, `agni test --generated` and Broken replay work on these `async fn`s too.
 
 ## What `agni verify` cannot prove yet
 
@@ -736,6 +732,33 @@ and nothing is saved: run `--examples` again and let the person answer the new i
 and never edit or delete an approved example; make the code give the approved result again.
 
 This holds for every declared type rule, even one no function uses: adding one is `AGNI3041`, changing it `AGNI3040`, removing it `AGNI3042`. A baseline without `"declaredTypeRules"` approves none of them, so each unused rule shows once as new.
+
+## Promise quality
+
+Run `agni spec file.agni` to find conflicting requirements, promises that admit any
+result, and gaps in input cases or result parts. Each wrong version shown differs from
+the real body on a tried input and still meets the promise in proof or in generated
+tests; a Tested-only version is labelled “not proved”. The score says how many wrong
+versions the promise caught: all is strong, at least half is fair, fewer is weak, and
+none tried gives no rating. Suggestions give a checked stronger promise or point you to
+`agni contracts file.agni --examples`. Wrong versions and gaps are capped at eight each;
+the checks share a 200,000,000-work-unit budget per file. Skipped probes give reasons
+(`old(...)`, `mut` or `owned` parameters, async or generic functions, lemmas).
+
+Set `AGNI_MODEL_A` and `AGNI_MODEL_B` to executable paths: JSON request on standard input,
+text reply on standard output, 120-second limit, Ctrl+C honoured, replies over 4,000
+characters refused. A model can read the promise back to compare with the intent line.
+`--second-opinion` asks both models separately for promise lines from the header, intent
+and type rules, and compares them with each other and the file (one retry on a compile error).
+
+`spec` reads the source and baseline. It exits 0 with no open findings, 1 for open
+findings, impossible requirements or source errors, and 2 for usage errors. Important
+functions need a current baseline quality record (model names and opinion outcome) and
+a usable second opinion. Both approvers acknowledge each open finding with
+`agni contracts file.agni --approve --by <name> --seen <finding-id>` (optional for other
+functions). Seen findings stay in the text with a mark; impossible requirements stay
+open. Changing the promise invalidates the record. The approval command reads the
+record from the baseline, so the report alone cannot satisfy it.
 
 ## Editing with `agni edit`
 

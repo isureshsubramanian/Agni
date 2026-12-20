@@ -172,6 +172,25 @@ same program gives the same bytes on Windows, macOS and Linux.
 | `AGNI2100` | Check the member spelling and call the matching methods with parentheses. |
 | `AGNI3008` | Replace Text indexing in a range rule with a total predicate such as `starts_with`, `ends_with`, or `contains`. |
 
+## Promise quality and explanations
+
+| Code | Meaning and next step |
+|---|---|
+| `AGNI3440` | Approval needs a current quality record for the important function, including checks and a usable second opinion. Review the current promise with `agni spec file.agni --second-opinion` and check the baseline record. |
+| `AGNI3441` | A finding needs acknowledgement, or `--seen` was used with an unknown finding or without `--approve --by <name>`. Both approvers must acknowledge every open finding for an important function. |
+| `AGNI3442` | The `requires` lines cannot all hold. Review the reported conflict. |
+| `AGNI3443` | The promise holds for any result. Specify what the function gives back. |
+| `AGNI3444` | The promise accepts a wrong version. Review the reported input and result. |
+| `AGNI3445` | The promise leaves an input case open. Check what the function should guarantee in that case. |
+| `AGNI3446` | The promise leaves a result part open. Check what the function should guarantee about that part. |
+| `AGNI3447` | The read-back differs from the intent line. Review the wording of both. |
+| `AGNI3448` | The second-opinion review found a problem. Read the comparison or reply problem in the finding. |
+| `AGNI3449` | The review skipped a function or reported a general specification finding. Read the accompanying reason. |
+| `AGNI3450` | The explain subject is invalid. Use `file.agni:12` or `file.agni:<id>` with the goal id from `agni verify --json`. |
+| `AGNI3451` | No goal matches the line or id. Use the nearby goal ids or consult `agni verify --json`. |
+
+Codes `AGNI3442` through `AGNI3449` appear in the SARIF report from `agni spec --report`.
+
 ## Not available yet
 
 These are designed and will come, but the compiler refuses them today. Do not write them:

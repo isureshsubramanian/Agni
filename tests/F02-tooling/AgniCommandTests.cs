@@ -152,10 +152,10 @@ internal static class AgniCommandTests
                 var expected = new Dictionary<string, string>
                 {
                     ["new"] = "F02", ["build"] = "F02", ["run"] = "F02", ["test"] = "F03", ["fmt"] = "F02",
-                    ["check"] = "F19", ["verify"] = "F19", ["contracts"] = "F17", ["spec"] = "F32",
-                    ["audit"] = "F33", ["add"] = "F35", ["doc"] = "F35", ["assist"] = "F37", ["edit"] = "F38",
+                    ["check"] = "F19", ["verify"] = "F19", ["contracts"] = "F17",
+                    ["add"] = "F35", ["doc"] = "F35", ["assist"] = "F37", ["edit"] = "F38",
                 };
-                Check.SameItems(CommandNames.Where(static name => name != "explain").ToArray(), expected.Keys.ToArray());
+                Check.SameItems(CommandNames.Where(static name => name is not ("spec" or "audit" or "explain")).ToArray(), expected.Keys.ToArray());
                 foreach ((string name, string feature) in expected)
                 {
                     (int code, string output, string error) = await RunAsync(cancellationToken, name).ConfigureAwait(false);
@@ -163,6 +163,16 @@ internal static class AgniCommandTests
                     Check.Equal(string.Empty, output, name + " standard output");
                     Check.Contains($"'agni {name}' is not built yet.", error);
                     Check.True(!error.Contains(feature, StringComparison.Ordinal), name + " names no feature number");
+                }
+            }),
+            ("spec and audit validate file operands", static async cancellationToken =>
+            {
+                foreach (string command in new[] { "spec", "audit" })
+                {
+                    (int code, string output, string error) = await RunAsync(cancellationToken, command, "missing.agni").ConfigureAwait(false);
+                    Check.Equal(ExitCodes.Usage, code, command + " exit code");
+                    Check.Equal(string.Empty, output, command + " standard output");
+                    Check.Contains("was not found", error);
                 }
             }),
             ("explain requires a goal subject", static async cancellationToken =>

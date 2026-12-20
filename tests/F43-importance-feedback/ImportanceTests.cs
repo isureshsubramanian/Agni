@@ -36,7 +36,7 @@ internal static class ImportanceTests
         Check.Equal(1, baseline.Flags.Count, "one flag");
         Check.Equal(new ReReviewFlag("withdraw", "ensures result >= 0", EnsuresStop), baseline.Flags[0], "the flag");
         Baseline plain = Approved(BankBaselineJson(string.Empty));
-        Check.Equal(0, plain.Important.Count + plain.Flags.Count, "a baseline without them has none");
+        Check.Equal(0, plain.Important.Count + plain.Flags.Count + plain.Quality.Count, "a baseline without them has none");
     }
 
     [Test]
@@ -53,6 +53,7 @@ internal static class ImportanceTests
             ("incomplete flag", "\"reReview\": [ { \"function\": \"withdraw\" } ]", "an entry of \"reReview\" has no \"function\", \"promise\" and \"stop\""),
             ("quality is not an object", "\"quality\": []", "quality must be an object"),
             ("incomplete quality", "\"quality\": { \"withdraw\": {} }", "invalid quality record for withdraw"),
+            ("invalid quality fingerprint", """ "quality": { "withdraw": { "promiseFingerprint": "old", "checksRun": true, "secondOpinion": null, "findings": {} } } """, "invalid or duplicate quality record for withdraw"),
         ];
         foreach (var (label, baselineFields, problem) in rows)
         {

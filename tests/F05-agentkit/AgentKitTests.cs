@@ -68,7 +68,7 @@ internal static class AgentKitTests
     {
         ProcessResult result = await KitFiles.AgniAsync(KitFiles.ExampleNamed("sum_list"), cancellationToken, "verify").ConfigureAwait(false);
         Check.Equal(0, result.ExitCode, "agni verify exit code; " + result.Output + result.Error);
-        Check.Contains("6 of 6 promises proved; 3 of 3 arithmetic checks proved.", result.Output);
+        Check.Contains("6 of 6 promises proved; 4 of 4 arithmetic checks proved.", result.Output);
         string[] proved =
         [
             "Proved    total  requires forall p in prices: p >= 0 and p <= 100000",

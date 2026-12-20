@@ -8,8 +8,7 @@ namespace Agni.Tests.SpecQuality;
 
 internal static class WrongVersionScoreTests
 {
-    [Test]
-    private static async Task Weak_partial_and_strong_promises_get_the_expected_scores(CancellationToken cancellationToken)
+    internal static async Task CheckScoresAsync(CancellationToken cancellationToken)
     {
         (string Ensures, string Score)[] rows =
         [

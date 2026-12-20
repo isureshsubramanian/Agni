@@ -1,0 +1,8 @@
+fn first_or_zero(values: List<Int>) -> Int
+    ensures values.length == 0 or exists v in values: v == result
+{
+    if values.length == 0 {
+        return 0
+    }
+    return values[0]
+}

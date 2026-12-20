@@ -1,5 +1,6 @@
 using Agni.SpecQuality;
 using Agni.TestRunner;
+using Agni.Tests.Foundation;
 
 namespace Agni.Tests.WeakSpots;
 
@@ -35,10 +36,12 @@ internal static class GapTests
     private static Task Input_case_gaps(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
             [
-                ("empty list", token => ExpectGaps(
-                    "fn first_or_zero(values: List<Int>) -> Int\n    ensures values.length == 0 or exists v in values: v == result\n{\n"
-                    + "    if values.length == 0 {\n        return 0\n    }\n    return values[0]\n}\n",
-                    "first_or_zero", token, When("values.length == 0"))),
+                ("empty list", async token =>
+                {
+                    string path = Path.Combine(Repo.Root, "tests", "F39-weak-spots", "Samples", "first-or-zero.agni");
+                    string source = await File.ReadAllTextAsync(path, token).ConfigureAwait(false);
+                    await ExpectGaps(source, "first_or_zero", token, When("values.length == 0")).ConfigureAwait(false);
+                }),
                 ("empty text", token => ExpectGaps(
                     "fn size(name: Text) -> Int\n    ensures name.length == 0 or result == name.length\n{\n    return name.length\n}\n",
                     "size", token, When("name.length == 0"))),

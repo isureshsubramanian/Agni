@@ -3,6 +3,7 @@ using Agni.Cli;
 using Agni.Lock;
 using Agni.SpecQuality;
 using Agni.TestRunner;
+using Agni.Tests.Foundation;
 using Agni.Tests.Tooling;
 
 namespace Agni.Tests.SpecQuality;
@@ -10,9 +11,6 @@ namespace Agni.Tests.SpecQuality;
 internal static class SpecCommandTests
 {
     private static readonly string Note = new('/', 2);
-
-    private static readonly string Step =
-        "fn step(x: Int) -> Int\n    requires x >= 0 and x <= 100\n    ensures result == x + 1\n{\n    return x + 1\n}\n";
 
     private static readonly string EmptyPromise =
         "fn empty_promise(x: Int) -> Int\n    requires x >= 0\n    ensures x >= 0\n{\n    return x\n}\n";
@@ -25,6 +23,9 @@ internal static class SpecCommandTests
 
     private static readonly string Inc =
         Note + " Adds one to a number below one hundred.\nfn inc(n: Int) -> Int\n    requires n < 100\n    ensures result == n + 1\n{\n    return n + 1\n}\n";
+
+    private static Task<string> ReadStepAsync(CancellationToken cancellationToken) =>
+        File.ReadAllTextAsync(Path.Combine(Repo.Root, "tests", "F32-spec-quality", "Samples", "step.agni"), cancellationToken);
 
     private sealed record SpecRun(int Code, string Out, string Err);
 
@@ -65,8 +66,10 @@ internal static class SpecCommandTests
         });
 
     [Test]
-    private static Task Score_words(CancellationToken cancellationToken) =>
-        CaseRows.RunAsync(
+    private static async Task Score_words(CancellationToken cancellationToken)
+    {
+        await WrongVersionScoreTests.CheckScoresAsync(cancellationToken).ConfigureAwait(false);
+        await CaseRows.RunAsync(
             [
                 ("all wrong versions caught is strong", static async _ =>
                 {
@@ -102,7 +105,8 @@ internal static class SpecCommandTests
                     Check.Equal(JsonValueKind.Null, score.GetProperty("word").ValueKind, "word");
                 }),
             ],
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+    }
 
     [Test]
     private static Task Examples_shown_in_text_and_json(CancellationToken cancellationToken) =>
@@ -110,7 +114,7 @@ internal static class SpecCommandTests
             [
                 ("text shows the three example cases of each function", static async token =>
                 {
-                    SpecRun run = await SpecAsync(Step, [], token).ConfigureAwait(false);
+                    SpecRun run = await SpecAsync(await ReadStepAsync(token).ConfigureAwait(false), [], token).ConfigureAwait(false);
                     Check.Contains("step: ok\n", run.Out);
                     Check.Contains("  examples:\n", run.Out);
                     string[] lines = [.. run.Out.Split('\n').Where(static l => l.StartsWith("    step-", StringComparison.Ordinal))];
@@ -120,7 +124,7 @@ internal static class SpecCommandTests
                 ("json lists the same cases that agni contracts --examples offers", static async token =>
                 {
                     using CliKit kit = CliKit.Open("f32-spec-examples");
-                    string path = await kit.WriteAsync("step.agni", Step, token).ConfigureAwait(false);
+                    string path = await kit.WriteAsync("step.agni", await ReadStepAsync(token).ConfigureAwait(false), token).ConfigureAwait(false);
                     SpecRun spec = await RunAsync([], ["spec", path, "--json"], token).ConfigureAwait(false);
                     SpecRun contracts = await RunAsync([], ["contracts", path, "--examples", "--json"], token).ConfigureAwait(false);
                     using JsonDocument specDoc = JsonDocument.Parse(spec.Out);
@@ -185,7 +189,7 @@ internal static class SpecCommandTests
                 ("an id does not change when the function moves", static async token =>
                 {
                     SpecRun alone = await SpecAsync(EmptyPromise, [], token, "--json").ConfigureAwait(false);
-                    SpecRun moved = await SpecAsync(Step + "\n" + EmptyPromise, [], token, "--json").ConfigureAwait(false);
+                    SpecRun moved = await SpecAsync(await ReadStepAsync(token).ConfigureAwait(false) + "\n" + EmptyPromise, [], token, "--json").ConfigureAwait(false);
                     Check.SameItems(FindingIds(alone.Out, "says-nothing"), FindingIds(moved.Out, "says-nothing"), "same id after moving");
                 }),
             ],
@@ -197,7 +201,7 @@ internal static class SpecCommandTests
             [
                 ("nothing unmarked exits 0", static async token =>
                 {
-                    SpecRun run = await SpecAsync(Step, [], token).ConfigureAwait(false);
+                    SpecRun run = await SpecAsync(await ReadStepAsync(token).ConfigureAwait(false), [], token).ConfigureAwait(false);
                     Check.Equal(ExitCodes.Success, run.Code, "exit code: " + run.Out + run.Err);
                     Check.Contains("1 function checked: 0 impossible, 0 weak, 0 gaps; 0 suggestions.", run.Out);
                 }),
@@ -217,12 +221,13 @@ internal static class SpecCommandTests
                 ("usage errors exit 2", static async token =>
                 {
                     using CliKit kit = CliKit.Open("f32-spec-usage");
-                    string path = await kit.WriteAsync("step.agni", Step, token).ConfigureAwait(false);
+                    string source = await ReadStepAsync(token).ConfigureAwait(false);
+                    string path = await kit.WriteAsync("step.agni", source, token).ConfigureAwait(false);
                     SpecRun missing = await RunAsync([], ["spec", Path.Combine(kit.Folder, "missing.agni")], token).ConfigureAwait(false);
                     Check.Equal(ExitCodes.Usage, missing.Code, "missing file");
                     SpecRun extra = await RunAsync([], ["spec", path, "more"], token).ConfigureAwait(false);
                     Check.Equal(ExitCodes.Usage, extra.Code, "extra word");
-                    Check.Equal(Step, await File.ReadAllTextAsync(path, token).ConfigureAwait(false), "file unchanged");
+                    Check.Equal(source, await File.ReadAllTextAsync(path, token).ConfigureAwait(false), "file unchanged");
                 }),
                 ("second opinion: fewer than two connections exit 2; agreement exits 0; disagreement exits 1", static async token =>
                 {

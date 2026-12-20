@@ -39,6 +39,7 @@ choices, lists, maps, function values or `mut`, read `LANGUAGE.md`. Before you w
 | [What `agni verify` cannot prove yet](PROOFS.md#what-agni-verify-cannot-prove-yet) in `PROOFS.md` | a promise stays `not sure`; the workarounds are there |
 | [Type facts on the contract sheet](PROOFS.md#type-facts-on-the-contract-sheet) in `PROOFS.md` | you read `agni contracts` |
 | [The approval lock](PROOFS.md#the-approval-lock) in `PROOFS.md` | a file has a `.baseline.json`, you write a `pub fn` (it needs an intent line), or you use `--examples` |
+| [Promise quality](PROOFS.md#promise-quality) in `PROOFS.md` | you review gaps, wrong versions or model findings |
 | [Editing with `agni edit`](PROOFS.md#editing-with-agni-edit) in `PROOFS.md` | you change a file by naming the place |
 | [Exit codes and `--json`](ERRORS.md#reading-agnis-answers-exit-codes-and---json) in `ERRORS.md` | you read an exit code or a `--json` answer |
 | [The mistakes you will meet most](ERRORS.md#the-mistakes-you-will-meet-most) in `ERRORS.md` | `agni check` reports a code such as `AGNI2005` |
@@ -355,9 +356,18 @@ test "squares a negative number" {
 | `agni build file.agni` | writes the program into a `bin` folder next to the file |
 | `agni contracts file.agni` | the contract sheet: every function's first line and promises, each with a plain reading, every `foreign` binding, and the type facts (see `PROOFS.md`); no code inside the functions |
 | `agni contracts file.agni --examples` | up to 3 example cases per function with an `ensures` line, each with an id such as `total-1-a3f9`, for a person to confirm (see "The approval lock" in `PROOFS.md`) |
+| `agni spec file.agni [--second-opinion] [--json] [--report <file>]` | reviews promise quality and shows findings, suggestions, scores and examples |
+| `agni audit file.agni [--stability] [--stops <file>] [--json] [--report <file>]` | lists re-review flags, approvals and trusted facts. Use `--stability` to compare verdicts across three extra fixed proof orders, or `--stops` to import runtime stops recorded with `AGNI_STOP_REPORT` |
+| `agni explain file.agni:12 [--json]` | shows goals on line 12 with their known facts, verdicts, reasons and breaking inputs where available |
+| `agni explain file.agni:<id> [--json]` | explains goals by id from `agni verify file.agni --json`. The id alone also works in a folder with exactly one Agni file |
+| `agni check file.agni --report <file>` or `agni verify file.agni --report <file>` | writes a SARIF 2.1.0 report, as do the report options on `spec` and `audit` |
 | `agni edit file.agni <instruction> ...` | changes the file by one instruction and writes it back in the standard layout (see "Editing with `agni edit`" in `PROOFS.md`) |
 | `agni edit file.agni <instruction> ... --dry-run` | changes nothing; prints the change as a diff |
 
+- `audit` lists .NET bindings and their trusted nullability, proof holes, promises accepted below
+  Proved, calls that rely on unproved promises, and Agni's own trust assumptions. It exits 1 for
+  waiting flags, an unusable baseline, source errors or fragile verdicts under `--stability`.
+  Set `AGNI_STOP_REPORT` to a path before running a compiled program to record stops for later import.
 - Give exactly one `.agni` file (a folder, even one named `x.agni`, is refused). Programs cannot read extra words after the file name yet, so
   `agni run greet.agni Ana` is refused.
 - `agni test` on a file with no tests succeeds and says so. On a file that has tests, a name filter that matches none

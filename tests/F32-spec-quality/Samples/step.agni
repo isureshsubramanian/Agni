@@ -1,0 +1,6 @@
+fn step(x: Int) -> Int
+    requires x >= 0 and x <= 100
+    ensures result == x + 1
+{
+    return x + 1
+}
