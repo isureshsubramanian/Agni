@@ -31,10 +31,10 @@ internal static class AddCommand
             return await RefuseAsync(["No agni.toml was found in the current folder or its parents."]).ConfigureAwait(false);
         }
 
-        string shown = Path.GetRelativePath(Environment.CurrentDirectory, path);
+        string shown = ShownPaths.Relative(path);
         string folder = Path.GetDirectoryName(path)!;
         string lockPath = Path.Combine(folder, PackageLock.FileName);
-        string shownLock = Path.GetRelativePath(Environment.CurrentDirectory, lockPath);
+        string shownLock = ShownPaths.Relative(lockPath);
         var lines = new PackageRestore.PackageLines(shown, string.Empty);
         try
         {

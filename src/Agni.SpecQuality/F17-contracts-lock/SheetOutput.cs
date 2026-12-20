@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Agni.Diagnostics;
 
 namespace Agni.SpecQuality;
 
@@ -15,7 +16,7 @@ public static class SheetOutput
             text.Append("refines ").Append(refinement.Target).Append('\n');
         }
 
-        text.Append(CultureInfo.InvariantCulture, $"Contract sheet for {sheet.Path}: {Count(sheet.Functions.Count, "function")}, ");
+        text.Append(CultureInfo.InvariantCulture, $"Contract sheet for {ShownPaths.Slashes(sheet.Path)}: {Count(sheet.Functions.Count, "function")}, ");
         if (sheet.Interfaces.Count > 0)
         {
             text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.Interfaces.Count, "interface")}, ");

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Agni.Diagnostics;
 using Agni.TestRunner;
 using Agni.Tests.Functions;
 
@@ -90,13 +91,35 @@ internal static class CliCheckBuildTests
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
         [
+            ("paths typed with the platform separator are shown with forward slashes", static async cancellationToken =>
+            {
+                Check.Equal(OperatingSystem.IsWindows() ? "sub/app.agni" : "sub\\app.agni", ShownPaths.Slashes("sub\\app.agni"), "a backslash is a separator only on Windows");
+                using CliKit kit = CliKit.Open("build-sub");
+                Directory.CreateDirectory(Path.Combine(kit.Folder, "sub"));
+                await kit.WriteAsync(Path.Combine("sub", "shop.agni"), new string('/', 2) + " Gives the price.\npub fn price() -> Int {\n    return 4\n}\n", cancellationToken).ConfigureAwait(false);
+                await kit.WriteAsync(Path.Combine("sub", "app.agni"), "use shop\n\nfn main() {\n    print(\"{shop.price()}\")\n}\n", cancellationToken).ConfigureAwait(false);
+                string typed = Path.Combine("sub", "app.agni");
+                ProcessResult built = await kit.AgniAsync(cancellationToken, "build", typed).ConfigureAwait(false);
+                Check.Equal(0, built.ExitCode, "exit code: " + built.Error);
+                Check.Equal("Built sub/app.agni into sub/bin/app.dll.\n", built.Output, "standard output");
+                await kit.WriteAsync(Path.Combine("sub", "shop.agni"), new string('/', 2) + " Gives the price.\npub fn price() -> Int {\n    return true\n}\n", cancellationToken).ConfigureAwait(false);
+                ProcessResult broken = await kit.AgniAsync(cancellationToken, "check", typed).ConfigureAwait(false);
+                Check.Equal(1, broken.ExitCode, "exit code of a broken imported module");
+                Check.Contains("/sub/shop.agni:3:", broken.Error + broken.Output);
+                Check.DoesNotContain("\\", broken.Error + broken.Output);
+                ProcessResult json = await kit.AgniAsync(cancellationToken, "check", typed, "--json").ConfigureAwait(false);
+                Check.Contains("/sub/shop.agni\"", json.Output);
+                Check.DoesNotContain("\\\\shop.agni", json.Output);
+                ProcessResult msbuild = await kit.AgniAsync(cancellationToken, "build", typed, "--msbuild").ConfigureAwait(false);
+                Check.Contains(ShownPaths.Slashes(Path.Combine(kit.Folder, "sub", "shop.agni")) + "(3,", msbuild.Error.Replace("/private" + kit.Folder, kit.Folder, StringComparison.Ordinal));
+            }),
             ("build writes the program its debug file its settings and the runtime", static async cancellationToken =>
             {
                 using CliKit kit = CliKit.Open("build-ok");
                 await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
                 ProcessResult result = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
                 Check.Equal(0, result.ExitCode, "exit code: " + result.Error);
-                Check.Equal($"Built cli-hello.agni into {Path.Combine("bin", "cli-hello.dll")}.\n", result.Output, "standard output");
+                Check.Equal("Built cli-hello.agni into bin/cli-hello.dll.\n", result.Output, "standard output");
                 string bin = Path.Combine(kit.Folder, "bin");
                 Check.SameItems(
                     ["Agni.Runtime.dll", "cli-hello.dll", "cli-hello.pdb", "cli-hello.runtimeconfig.json"],

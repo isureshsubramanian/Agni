@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Agni.Diagnostics;
 using Agni.Lock;
 using Agni.Semantics;
 
@@ -50,8 +51,8 @@ internal static class FailureFeedback
     {
         ArgumentNullException.ThrowIfNull(flag);
         string baseline = Path.GetFileName(Baseline.PathFor(sourcePath));
-        return $"The promise '{flag.Promise}' of {flag.Function} is flagged for re-review in {baseline}. "
-            + $"'agni audit {sourcePath}' lists it; only a person clears it, by approving with 'agni contracts {sourcePath} --approve'.";
+        return $"The promise '{flag.Promise}' of {flag.Function} is flagged for re-review in {ShownPaths.Slashes(baseline)}. "
+            + $"'agni audit {ShownPaths.Slashes(sourcePath)}' lists it; only a person clears it, by approving with 'agni contracts {ShownPaths.Slashes(sourcePath)} --approve'.";
     }
 
     public static void WriteFlag(Utf8JsonWriter writer, ReReviewFlag? flag)

@@ -58,6 +58,13 @@ internal static class FullGateTests
         Selection selection = TestSelector.Select(changed!, all, map, ["src/Agni.Kernel/F18-kernel/Checker.cs"]);
         Check.SameItems(["Ordinary"], selection.Tests.Select(static t => t.Name), "tests chosen for a kernel change");
         Check.Equal(1, selection.FullGateLeftOut, "left out");
+        (RunnerOptions? gated, _) = RunnerOptions.Parse(["--changed", "--full-gate"]);
+        Selection withGate = TestSelector.Select(gated!, all, map, ["src/Agni.Kernel/F18-kernel/Checker.cs"]);
+        Check.SameItems(["Gate", "Ordinary"], withGate.Tests.Select(static t => t.Name), "--changed --full-gate also runs the changed groups' FullGate tests");
+        Check.Equal(0, withGate.FullGateLeftOut, "left out with --full-gate");
+        Selection elsewhere = TestSelector.Select(gated!, all, map, ["tests/F35-libraries/LibraryPackTests.cs"]);
+        Check.SameItems(["Ordinary"], elsewhere.Tests.Select(static t => t.Name), "--changed --full-gate adds no FullGate tests of the kernel group it adds on its own, as --feature does");
+        Check.Equal(1, elsewhere.FullGateLeftOut, "the kernel group's FullGate test stays out");
     }
 
     [Test]
@@ -76,6 +83,21 @@ internal static class FullGateTests
         Selection selection = TestSelector.Select(full!, Cases(), map: null, changedFiles: null);
         Check.SameItems(["Gate", "Ordinary"], selection.Tests.Select(static t => t.Name), "a full run");
         Check.Equal(0, selection.FullGateLeftOut, "left out");
+
+        (RunnerOptions? gated, _) = RunnerOptions.Parse(["--feature", "F18", "--full-gate"]);
+        Check.True(!TestSelector.IsFullRun(gated!), "--feature with --full-gate is still not a full run");
+        Selection withGate = TestSelector.Select(gated!, Cases(), map: null, changedFiles: null);
+        Check.SameItems(["Gate", "Ordinary"], withGate.Tests.Select(static t => t.Name), "--feature F18 --full-gate");
+        Check.Equal(0, withGate.FullGateLeftOut, "left out with --full-gate");
+
+        TestCase[] otherGroup = [.. Cases().Select(static t => t with { Group = "F25-float-text" })];
+        Selection kernelOnlyAdded = TestSelector.Select(gated!, [.. Cases(), .. otherGroup], map: null, changedFiles: null);
+        Check.SameItems(["Gate", "Ordinary"], kernelOnlyAdded.Tests.Where(static t => t.Group == "F18-kernel").Select(static t => t.Name), "the asked-for group");
+
+        (RunnerOptions? other, _) = RunnerOptions.Parse(["--feature", "F25", "--full-gate"]);
+        Selection kernelAdded = TestSelector.Select(other!, [.. Cases(), .. otherGroup], map: null, changedFiles: null);
+        Check.SameItems(["F18-kernel/Ordinary", "F25-float-text/Gate", "F25-float-text/Ordinary"], kernelAdded.Tests.Select(static t => t.Group + "/" + t.Name), "--full-gate adds FullGate tests only for the groups asked for, not the kernel group added on its own");
+        Check.Equal(1, kernelAdded.FullGateLeftOut, "the kernel group's FullGate test stays out");
     }
 
     private static TestCase[] Cases()

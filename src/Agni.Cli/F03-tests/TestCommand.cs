@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Agni.Diagnostics;
 using Agni.Emit;
 using Agni.Semantics;
 
@@ -63,7 +64,7 @@ internal static class TestCommand
             if (build.TestNames.Count == 0 && filter is null)
             {
                 return await ReportEmptyAsync(source.Path, filter, build, "no-tests", ExitCodes.Success,
-                    $"{source.Path} has no tests, so nothing ran. Write one as 'test \"name\" {{ assert ... }}'.",
+                    $"{ShownPaths.Slashes(source.Path)} has no tests, so nothing ran. Write one as 'test \"name\" {{ assert ... }}'.",
                     input.Json, output, error, cancellationToken).ConfigureAwait(false);
             }
 
@@ -83,7 +84,7 @@ internal static class TestCommand
                 }
 
                 return await ReportEmptyAsync(source.Path, filter, build, "no-match", ExitCodes.Failures,
-                    $"No test name in {source.Path} contains '{filter}', so nothing ran. Its tests are: {names}.",
+                    $"No test name in {ShownPaths.Slashes(source.Path)} contains '{filter}', so nothing ran. Its tests are: {names}.",
                     input.Json, output, error, cancellationToken).ConfigureAwait(false);
             }
 

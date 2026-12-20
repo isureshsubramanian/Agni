@@ -5,7 +5,8 @@ namespace Agni.TestRunner;
 public sealed record ChangePlan(
     IReadOnlyList<string> FocusedGroups,
     IReadOnlyList<string> SmokeGroups,
-    IReadOnlyList<string> UnmappedFiles);
+    IReadOnlyList<string> UnmappedFiles,
+    IReadOnlyList<string>? ChangedGroups = null);
 
 public sealed class FeatureMap
 {
@@ -120,13 +121,14 @@ public sealed class FeatureMap
             }
         }
 
+        string[] changed = [.. focused];
         if (focused.Count > 0 || smoke.Count > 0)
         {
             focused.Add(KernelGroup);
         }
 
         smoke.ExceptWith(focused);
-        return new ChangePlan([.. focused], [.. smoke], unmapped);
+        return new ChangePlan([.. focused], [.. smoke], unmapped, changed);
     }
 
     public IReadOnlyList<string> FindUnmapped(string repositoryRoot)

@@ -94,7 +94,7 @@ internal sealed class ProjectPackages
     {
         string folder = Path.GetDirectoryName(FullPath) ?? ".";
         string lockPath = Path.Combine(folder, PackageLock.FileName);
-        string shownLock = Path.Join(Path.GetDirectoryName(ShownPath) ?? string.Empty, PackageLock.FileName);
+        string shownLock = ShownPaths.Slashes(Path.Join(Path.GetDirectoryName(ShownPath) ?? string.Empty, PackageLock.FileName));
         string? lockText = null;
         try
         {

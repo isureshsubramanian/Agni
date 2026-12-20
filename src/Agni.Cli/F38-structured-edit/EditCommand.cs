@@ -77,7 +77,7 @@ internal static class EditCommand
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return await AgniCommandLine.ReportUsageAsync([$"The file '{path}' could not be read: {exception.Message}"], input.Json, output, error, cancellationToken)
+            return await AgniCommandLine.ReportUsageAsync([$"The file '{ShownPaths.Slashes(path)}' could not be read: {exception.Message}"], input.Json, output, error, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -118,7 +118,7 @@ internal static class EditCommand
             bool added = newProblems > oldProblems || AddedErrors(oldErrors, newErrors);
             if (!added && result.TouchesPromise && newErrors.Count > 0 && ApprovalLock.BaselineMayExist(baseline))
             {
-                string reason = $"{path} is locked by {shownBaseline} and still has errors, so the approval lock cannot compare its promises; "
+                string reason = $"{ShownPaths.Slashes(path)} is locked by {shownBaseline} and still has errors, so the approval lock cannot compare its promises; "
                     + $"the edit ({result.Summary}) changes a requires or ensures line and was refused. Fix the errors first.";
                 return await report.RefusedAsync([new Diagnostic(StructuredEdit.LockedWhileErrorsCode, Severity.Error, reason, target)], reason, cancellationToken)
                     .ConfigureAwait(false);
@@ -137,8 +137,8 @@ internal static class EditCommand
         if (locked.Count > 0)
         {
             string context = result.TouchesPromise
-                ? $"touches a promise, and {shownBaseline} locks the promises of {path}"
-                : $"would leave {path} in conflict with {shownBaseline}";
+                ? $"touches a promise, and {shownBaseline} locks the promises of {ShownPaths.Slashes(path)}"
+                : $"would leave {ShownPaths.Slashes(path)} in conflict with {shownBaseline}";
             string reason = $"The edit ({result.Summary}) {context}, "
                 + "so the approval lock refused it, as agni check would refuse the same change made by hand. "
                 + "Only a person can approve a promise change, with agni contracts --approve.";
@@ -162,7 +162,7 @@ internal static class EditCommand
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return await AgniCommandLine.ReportUsageAsync([$"The edited file '{path}' could not be written: {exception.Message}"], input.Json, output, error, cancellationToken)
+            return await AgniCommandLine.ReportUsageAsync([$"The edited file '{ShownPaths.Slashes(path)}' could not be written: {exception.Message}"], input.Json, output, error, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -382,7 +382,7 @@ internal static class EditCommand
 
             await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
             string tail = diagnostics.Length == 1 && diagnostics[0].Message == reason ? "." : ": " + reason;
-            await error.WriteLineAsync($"{path} was not changed{tail}".AsMemory(), cancellationToken).ConfigureAwait(false);
+            await error.WriteLineAsync($"{ShownPaths.Slashes(path)} was not changed{tail}".AsMemory(), cancellationToken).ConfigureAwait(false);
             return ExitCodes.Failures;
         }
 
@@ -402,9 +402,9 @@ internal static class EditCommand
 
             string message = status switch
             {
-                "unchanged" => $"{path} is unchanged: the edit ({summary}) gives the same file.",
-                "dry-run" => $"Dry run: {path} was not changed. The edit would have {summary}.",
-                _ => $"Edited {path}: {summary}.",
+                "unchanged" => $"{ShownPaths.Slashes(path)} is unchanged: the edit ({summary}) gives the same file.",
+                "dry-run" => $"Dry run: {ShownPaths.Slashes(path)} was not changed. The edit would have {summary}.",
+                _ => $"Edited {ShownPaths.Slashes(path)}: {summary}.",
             };
             if (status == "dry-run")
             {

@@ -45,13 +45,17 @@ internal static class Review18FoundTests
     private static async Task NotBrokenAsync(string source, CancellationToken cancellationToken)
     {
         VerificationReport report = await BoundedKit.PlainAsync(source, cancellationToken).ConfigureAwait(false);
-        IReadOnlyList<OverflowVerdict> divide = ProvedKit.Overflows(report, "inv");
+        List<OverflowVerdict> divide = [.. ProvedKit.Overflows(report, "inv").Where(static o => o.Operation.Operation == Agni.Core.CoreOperation.DivideInt)];
         Check.Equal(1, divide.Count, "one division in inv");
         Check.True(
             !divide[0].IsBroken,
             "100 / q is not Broken: the only breaking input has q = 0, which the rule of Nz refuses, so no caller can pass it; it was reported with "
             + (divide[0].Counterexample?.Shown ?? string.Empty));
         Check.True(!divide[0].Proved, "100 / q stays not sure: the prover cannot follow nonzero");
+        foreach (OverflowVerdict any in ProvedKit.Overflows(report, "inv"))
+        {
+            Check.True(!any.IsBroken, $"no check in inv is Broken, including '{Agni.Core.CoreOperations.Symbol(any.Operation.Operation)}': {any.Reason}");
+        }
     }
 
     [Test(FullGate = true)]

@@ -86,6 +86,7 @@
     "skills/agni/PROOFS.md": ["F05-agentkit", "F25-float-text", "F30-keepers", "F31-parallel", "F32-spec-quality", "F39-weak-spots", "F41-second-opinion", "F27-interfaces", "F29-refinement", "F35-libraries", "F36-cache"],
     "skills/agni/ERRORS.md": ["F05-agentkit", "F25-float-text", "F30-keepers", "F31-parallel", "F32-spec-quality", "F33-audit-explain", "F41-second-opinion", "F28-sequences", "F27-interfaces", "F29-refinement", "F34-nuget-build", "F35-libraries", "F36-cache", "F37-agent"],
     "src/Agni.Diagnostics/Shared/SarifReport.cs": ["F04-diagnostics", "F02-tooling", "F32-spec-quality", "F33-audit-explain"],
+    "src/Agni.Diagnostics/Shared/ShownPaths.cs": ["F02-tooling", "F04-diagnostics", "F34-nuget-build", "F35-libraries", "F37-agent"],
     "skills/agni/grammar.ebnf": ["F05-agentkit", "F30-keepers", "F31-parallel", "F28-sequences", "F27-interfaces", "F29-refinement", "F34-nuget-build"],
     "skills/agni/SKILL.md": ["F05-agentkit", "F32-spec-quality", "F33-audit-explain", "F28-sequences", "F29-refinement", "F34-nuget-build", "F35-libraries", "F36-cache", "F37-agent"],
     "tests/_fixtures": ["P0-foundation"],

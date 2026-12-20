@@ -72,7 +72,7 @@ internal static class ExampleCommand
             if (changed.Length > 0)
             {
                 string message = (changed.Length == 1 ? $"The example case changed since it was shown: {changed[0]} is no longer offered" : $"The example cases changed since they were shown: {string.Join(", ", changed)} are no longer offered")
-                    + $", so no answer was used. Run --examples again ('agni contracts {source.Path} --examples') and answer with the new ids.";
+                    + $", so no answer was used. Run --examples again ('agni contracts {ShownPaths.Slashes(source.Path)} --examples') and answer with the new ids.";
                 var diagnostic = new Diagnostic(DiagnosticCodes.ExampleChanged.Code, Severity.Error, message,
                     new SourceLocation(new SourceFile(source.Path, source.Text), new TextSpan(0, 0)));
                 if (input.Json)
@@ -92,7 +92,7 @@ internal static class ExampleCommand
             }
 
             string offered = known.Count == 0 ? "This file offers no examples." : "The examples offered are " + string.Join(", ", known.Keys) + ".";
-            string problem = $"--answer names {Ids(unknown)} that this file does not offer. {offered} Run 'agni contracts {source.Path} --examples' to see them.";
+            string problem = $"--answer names {Ids(unknown)} that this file does not offer. {offered} Run 'agni contracts {ShownPaths.Slashes(source.Path)} --examples' to see them.";
             return await AgniCommandLine.ReportUsageAsync([problem], input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
@@ -299,7 +299,7 @@ internal static class ExampleCommand
     private static string Text(string path, IReadOnlyList<ExampleFunction> functions, Dictionary<string, CaseReport> reports, IReadOnlyList<FailingExample> failing)
     {
         var text = new StringBuilder();
-        text.Append(CultureInfo.InvariantCulture, $"Examples for {path} (seed {ExampleCases.Seed}). Answer with --answer id=yes or id=no, separated by commas.\n");
+        text.Append(CultureInfo.InvariantCulture, $"Examples for {ShownPaths.Slashes(path)} (seed {ExampleCases.Seed}). Answer with --answer id=yes or id=no, separated by commas.\n");
         foreach (ExampleFunction function in functions)
         {
             text.Append('\n');
@@ -319,7 +319,7 @@ internal static class ExampleCommand
                 {
                     CaseState.Asked => ": correct?",
                     CaseState.Approved => " (approved, saved as a test)",
-                    CaseState.Saved => $"\n{Indent}saved as the test \"{report.Detail}\" at the end of {path}; 'agni test' repeats it",
+                    CaseState.Saved => $"\n{Indent}saved as the test \"{report.Detail}\" at the end of {ShownPaths.Slashes(path)}; 'agni test' repeats it",
                     CaseState.Flagged => "\n" + Indent + FlagMessage(function, example).Replace("\n", "\n" + Indent, StringComparison.Ordinal) + report.Detail,
                     _ => "\n" + Indent + "not saved: " + report.Detail,
                 });
@@ -329,7 +329,7 @@ internal static class ExampleCommand
 
         foreach (FailingExample example in failing)
         {
-            text.Append('\n').Append(CultureInfo.InvariantCulture, $"FAILING     the approved example \"{example.Test}\" ({path}:{example.Line}) no longer holds\n");
+            text.Append('\n').Append(CultureInfo.InvariantCulture, $"FAILING     the approved example \"{example.Test}\" ({ShownPaths.Slashes(path)}:{example.Line}) no longer holds\n");
             foreach (string line in example.Message.Split('\n'))
             {
                 text.Append(Indent).Append(line).Append('\n');

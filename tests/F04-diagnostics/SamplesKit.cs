@@ -332,7 +332,9 @@ internal static class SamplesKit
             ProcessResult result = await moduleKit.AgniAsync(cancellationToken, command).ConfigureAwait(false);
             string prefix = JsonEncodedText.Encode(moduleKit.Folder + Path.DirectorySeparatorChar).ToString();
             string resolvedPrefix = JsonEncodedText.Encode("/private" + moduleKit.Folder + Path.DirectorySeparatorChar).ToString();
-            string shown = result.Output.Replace(resolvedPrefix, string.Empty, StringComparison.Ordinal).Replace(prefix, string.Empty, StringComparison.Ordinal);
+            string slashed = JsonEncodedText.Encode(ShownPaths.Slashes(moduleKit.Folder) + "/").ToString();
+            string shown = result.Output.Replace(resolvedPrefix, string.Empty, StringComparison.Ordinal).Replace(prefix, string.Empty, StringComparison.Ordinal)
+                .Replace(slashed, string.Empty, StringComparison.Ordinal);
             return new ProcessResult(result.ExitCode, shown, result.Error);
         }
 

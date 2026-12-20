@@ -1,7 +1,9 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Numerics;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Runtime.Loader;
 using System.Text;
 using Agni.Core;
@@ -73,7 +75,7 @@ internal static class FloatAgreementTests
     private static Task Binary64_agrees_on_edge_values_and_seeded_samples(CancellationToken cancellationToken) =>
         AgreeAsync(2_000, cancellationToken);
 
-    [Test(FullGate = true)]
+    [Test(FullGate = true, TimeoutSeconds = 600)]
     private static Task Binary64_agrees_on_one_million_seeded_samples_per_operation(CancellationToken cancellationToken) =>
         AgreeAsync(1_000_000, cancellationToken);
 
@@ -203,91 +205,120 @@ internal static class FloatAgreementTests
             call = (left, _) => unary(left);
         }
 
-        foreach (Row[] rows in batches)
+        var failures = new ConcurrentDictionary<int, Exception>();
+        var options = new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount, CancellationToken = cancellationToken };
+        await System.Threading.Tasks.Parallel.ForEachAsync(batches.Select(static (rows, index) => (Rows: rows, Index: index)), options, async (batch, token) =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var compiledLeft = new AgniList<TInput>(rows.Length);
-            var compiledRight = new AgniList<TInput>(rows.Length);
-            var interpretedLeft = ImmutableList.CreateBuilder<object?>();
-            var interpretedRight = ImmutableList.CreateBuilder<object?>();
+            try
+            {
+                await CompareBatchAsync<TInput, TExpected, TResult>(operation, program, compiled, call, batch.Rows, decode, token).ConfigureAwait(false);
+            }
+            catch (Exception failure) when (!token.IsCancellationRequested)
+            {
+                failures[batch.Index] = failure;
+            }
+        }).ConfigureAwait(false);
+        if (failures.Count == 1)
+        {
+            ExceptionDispatchInfo.Capture(failures.Values.Single()).Throw();
+        }
+
+        if (failures.Count > 1)
+        {
+            Exception first = failures[failures.Keys.Min()];
+            string text = first is CheckFailedException ? first.Message : first.ToString();
+            throw new CheckFailedException($"{text}\n(and {failures.Count - 1} more batches of {operation.Expression} failed)", first);
+        }
+    }
+
+    private static async Task CompareBatchAsync<TInput, TExpected, TResult>(
+        Operation<TInput, TExpected> operation, CoreProgram program, Type compiled, Func<AgniList<TInput>, AgniList<TInput>, AgniList<TResult>> call,
+        Row[] rows, Func<long, TInput> decode, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var compiledLeft = new AgniList<TInput>(rows.Length);
+        var compiledRight = new AgniList<TInput>(rows.Length);
+        var interpretedLeft = ImmutableList.CreateBuilder<object?>();
+        var interpretedRight = ImmutableList.CreateBuilder<object?>();
+        foreach (Row row in rows)
+        {
+            TInput left = decode(row.Left);
+            compiledLeft.Add(left);
+            interpretedLeft.Add(left);
+            if (operation.Binary)
+            {
+                TInput right = decode(row.Right);
+                compiledRight.Add(right);
+                interpretedRight.Add(right);
+            }
+        }
+
+        object[] arguments = operation.Binary
+            ? [interpretedLeft.ToImmutable(), interpretedRight.ToImmutable()]
+            : [interpretedLeft.ToImmutable()];
+        CoreRunResult interpreted = await CoreInterpreter.CallAsync(
+            program, operation.Name, arguments, TextWriter.Null, null, cancellationToken).ConfigureAwait(false);
+        var interpretedValues = interpreted.Value as ImmutableList<object?>;
+        AgniList<TResult>? compiledValues = null;
+        Stopped? compiledStop = null;
+        string? stopMessage = null;
+        using (ProgramStop.Redirected(message => stopMessage = message, code => throw new CapturedStop(code)))
+        {
+            try
+            {
+                compiledValues = call(compiledLeft, compiledRight);
+            }
+            catch (CapturedStop stop)
+            {
+                compiledStop = new Stopped(stop.Code, stopMessage);
+            }
+        }
+
+        if (rows.Length > 1 && (interpreted.Outcome != CoreRunOutcome.Finished || compiledStop is not null))
+        {
             foreach (Row row in rows)
             {
-                TInput left = decode(row.Left);
-                compiledLeft.Add(left);
-                interpretedLeft.Add(left);
-                if (operation.Binary)
-                {
-                    TInput right = decode(row.Right);
-                    compiledRight.Add(right);
-                    interpretedRight.Add(right);
-                }
+                await CompareBatchAsync<TInput, TExpected, TResult>(operation, program, compiled, call, [row], decode, cancellationToken).ConfigureAwait(false);
             }
-
-            object[] arguments = operation.Binary
-                ? [interpretedLeft.ToImmutable(), interpretedRight.ToImmutable()]
-                : [interpretedLeft.ToImmutable()];
-            CoreRunResult interpreted = await CoreInterpreter.CallAsync(
-                program, operation.Name, arguments, TextWriter.Null, null, cancellationToken).ConfigureAwait(false);
-            var interpretedValues = interpreted.Value as ImmutableList<object?>;
-            AgniList<TResult>? compiledValues = null;
-            Stopped? compiledStop = null;
-            string? stopMessage = null;
-            using (ProgramStop.Redirected(message => stopMessage = message, code => throw new CapturedStop(code)))
-            {
-                try
-                {
-                    compiledValues = call(compiledLeft, compiledRight);
-                }
-                catch (CapturedStop stop)
-                {
-                    compiledStop = new Stopped(stop.Code, stopMessage);
-                }
-            }
-
-            if (rows.Length > 1 && (interpreted.Outcome != CoreRunOutcome.Finished || compiledStop is not null))
-            {
-                await CompareAsync<TInput, TExpected, TResult>(operation, program, compiled,
-                    rows.Select(row => new[] { row }), decode, cancellationToken).ConfigureAwait(false);
-            }
-
-            object?[] expectedAnswers = rows.Select(row =>
-                (object?)operation.Dotnet(decode(row.Left), operation.Binary ? decode(row.Right) : default!)).ToArray();
-            var claims = new Claim[rows.Length];
-            for (int i = 0; i < rows.Length; i++)
-            {
-                claims[i] = KernelClaim(operation.KernelHead, operation.Name, rows[i], expectedAnswers[i], operation.Binary);
-            }
-
-            bool acceptedBatch = CheckBatch(claims);
-            for (int i = 0; i < rows.Length; i++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                Row row = rows[i];
-                object? expected = expectedAnswers[i];
-                object? interpretedAnswer = interpreted.Outcome == CoreRunOutcome.Finished
-                    ? interpretedValues?.Count == rows.Length ? interpretedValues[i] : new MissingRows(interpretedValues?.Count, rows.Length)
-                    : new Stopped(interpreted.ExitCode, interpreted.StopMessage);
-                object? compiledAnswer = compiledStop is not null
-                    ? compiledStop
-                    : compiledValues?.Length == rows.Length ? compiledValues.ItemAt(i) : new MissingRows(compiledValues?.Length, rows.Length);
-                Claim claim = claims[i];
-                KernelResult? kernel = acceptedBatch && claim.Refusal is null ? null : CheckClaim(claim);
-                bool kernelMatches = claim.Refusal is null
-                    ? kernel is null || kernel.IsAccepted
-                    : kernel is { IsAccepted: false, Step: 2 } && kernel.Reason.Contains(claim.Refusal, StringComparison.Ordinal);
-                if (!kernelMatches || !Matches(expected, interpretedAnswer) || !Matches(expected, compiledAnswer))
-                {
-                    string inputs = operation.Binary ? $"0x{row.Left:X16}, 0x{row.Right:X16}" : $"0x{row.Left:X16}";
-                    string kernelAnswer = kernel is { IsAccepted: false }
-                        ? $"refused at step {kernel.Step} ({kernel.Reason})"
-                        : "accepted " + (expected is double number && !double.IsNaN(number) ? Describe(number) : claim.Formula);
-                    Check.Fail($"seed {Seed}, {operation.Expression}, inputs {inputs}; kernel = {kernelAnswer}; "
-                        + $".NET = {Describe(expected)}; interpreter = {Describe(interpretedAnswer)}; IL = {Describe(compiledAnswer)}");
-                }
-            }
-
-            Check.True(acceptedBatch, $"seed {Seed}, {operation.Expression}: the kernel refused a batch whose individual claims all passed");
         }
+
+        object?[] expectedAnswers = rows.Select(row =>
+            (object?)operation.Dotnet(decode(row.Left), operation.Binary ? decode(row.Right) : default!)).ToArray();
+        var claims = new Claim[rows.Length];
+        for (int i = 0; i < rows.Length; i++)
+        {
+            claims[i] = KernelClaim(operation.KernelHead, operation.Name, rows[i], expectedAnswers[i], operation.Binary);
+        }
+
+        bool acceptedBatch = CheckBatch(claims);
+        for (int i = 0; i < rows.Length; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Row row = rows[i];
+            object? expected = expectedAnswers[i];
+            object? interpretedAnswer = interpreted.Outcome == CoreRunOutcome.Finished
+                ? interpretedValues?.Count == rows.Length ? interpretedValues[i] : new MissingRows(interpretedValues?.Count, rows.Length)
+                : new Stopped(interpreted.ExitCode, interpreted.StopMessage);
+            object? compiledAnswer = compiledStop is not null
+                ? compiledStop
+                : compiledValues?.Length == rows.Length ? compiledValues.ItemAt(i) : new MissingRows(compiledValues?.Length, rows.Length);
+            Claim claim = claims[i];
+            KernelResult? kernel = acceptedBatch && claim.Refusal is null ? null : CheckClaim(claim);
+            bool kernelMatches = claim.Refusal is null
+                ? kernel is null || kernel.IsAccepted
+                : kernel is { IsAccepted: false, Step: 2 } && kernel.Reason.Contains(claim.Refusal, StringComparison.Ordinal);
+            if (!kernelMatches || !Matches(expected, interpretedAnswer) || !Matches(expected, compiledAnswer))
+            {
+                string inputs = operation.Binary ? $"0x{row.Left:X16}, 0x{row.Right:X16}" : $"0x{row.Left:X16}";
+                string kernelAnswer = kernel is { IsAccepted: false }
+                    ? $"refused at step {kernel.Step} ({kernel.Reason})"
+                    : "accepted " + (expected is double number && !double.IsNaN(number) ? Describe(number) : claim.Formula);
+                Check.Fail($"seed {Seed}, {operation.Expression}, inputs {inputs}; kernel = {kernelAnswer}; "
+                    + $".NET = {Describe(expected)}; interpreter = {Describe(interpretedAnswer)}; IL = {Describe(compiledAnswer)}");
+            }
+        }
+
+        Check.True(acceptedBatch, $"seed {Seed}, {operation.Expression}: the kernel refused a batch whose individual claims all passed");
     }
 
     private static Claim KernelClaim(string head, string name, Row row, object? expected, bool binary)

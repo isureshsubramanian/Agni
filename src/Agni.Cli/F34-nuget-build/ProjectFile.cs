@@ -67,7 +67,7 @@ public static class ProjectFileReader
         ArgumentNullException.ThrowIfNull(sourcePath);
         ArgumentNullException.ThrowIfNull(projectPath);
         string near = Path.Join(Path.GetDirectoryName(sourcePath) ?? string.Empty, FileName);
-        return string.Equals(Path.GetFullPath(near), projectPath, StringComparison.Ordinal) ? near : projectPath;
+        return ShownPaths.Slashes(string.Equals(Path.GetFullPath(near), projectPath, StringComparison.Ordinal) ? near : projectPath);
     }
 
     public static ProjectFileReading Read(string path, byte[] bytes)

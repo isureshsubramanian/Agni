@@ -81,7 +81,7 @@ public static class DiagnosticJson
 
     private static void WriteLocation(Utf8JsonWriter writer, SourceLocation location)
     {
-        writer.WriteString("file", location.File.Path);
+        writer.WriteString("file", ShownPaths.Slashes(location.File.Path));
         WritePosition(writer, "start", location.Start);
         WritePosition(writer, "end", location.End);
         writer.WriteNumber("offset", location.Span.Start);

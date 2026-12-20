@@ -57,7 +57,7 @@ internal static class GeneratedTestCommand
         CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
         if (GeneratedTests.Candidates(program).Count == 0)
         {
-            string message = $"{source.Path} has no function with an ensures line, so no generated tests ran.";
+            string message = $"{ShownPaths.Slashes(source.Path)} has no function with an ensures line, so no generated tests ran.";
             return await ReportEmptyAsync(source.Path, diagnostics, message, limit, SeedOf(input), input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
@@ -278,8 +278,8 @@ internal static class GeneratedTestCommand
 
                 text.Append('\n').Append(Indent).Append(saving switch
                 {
-                    { Kind: SaveKind.Saved } => $"saved as the test \"{saving.TestName}\" at the end of {path}; 'agni test' repeats it",
-                    { Kind: SaveKind.AlreadySaved } => $"already saved as a test in {path}",
+                    { Kind: SaveKind.Saved } => $"saved as the test \"{saving.TestName}\" at the end of {ShownPaths.Slashes(path)}; 'agni test' repeats it",
+                    { Kind: SaveKind.AlreadySaved } => $"already saved as a test in {ShownPaths.Slashes(path)}",
                     { Kind: SaveKind.NotSaved } => "not saved: " + saving.Reason,
                     _ => "not saved",
                 });

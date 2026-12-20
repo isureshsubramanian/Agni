@@ -57,26 +57,26 @@ internal static class SingleFileCommands
         if (command == "test" && operands.Count > 2)
         {
             string extra = string.Join(' ', operands.Skip(1).Select(word => $"'{word}'"));
-            problems.Add($"'agni test' takes one .agni file and at most one name filter, but {extra} came after '{path}'.");
+            problems.Add($"'agni test' takes one .agni file and at most one name filter, but {extra} came after '{ShownPaths.Slashes(path)}'.");
         }
         else if (command != "test" && operands.Count > 1)
         {
             string extra = string.Join(' ', operands.Skip(1).Select(word => $"'{word}'"));
             string reason = command == "run" ? " " + ExtraWordsRefused : string.Empty;
-            problems.Add($"'agni {command}' takes one .agni file and nothing after it, but {extra} came after '{path}'.{reason}");
+            problems.Add($"'agni {command}' takes one .agni file and nothing after it, but {extra} came after '{ShownPaths.Slashes(path)}'.{reason}");
         }
 
         if (!path.EndsWith(".agni", StringComparison.Ordinal))
         {
-            problems.Add($"'{path}' is not an Agni file: Agni files end in .agni.");
+            problems.Add($"'{ShownPaths.Slashes(path)}' is not an Agni file: Agni files end in .agni.");
         }
         else if (Directory.Exists(path))
         {
-            problems.Add($"'{path}' is a folder, not a file. 'agni {command}' takes one .agni file.");
+            problems.Add($"'{ShownPaths.Slashes(path)}' is a folder, not a file. 'agni {command}' takes one .agni file.");
         }
         else if (requireFile && !File.Exists(path))
         {
-            problems.Add($"The file '{path}' was not found.");
+            problems.Add($"The file '{ShownPaths.Slashes(path)}' was not found.");
         }
 
         return problems;
@@ -239,7 +239,7 @@ internal static class SingleFileCommands
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return await ReportInputProblemsAsync(path, [$"The file '{path}' could not be read: {exception.Message}"], msbuild, input.Json, output, error, cancellationToken)
+            return await ReportInputProblemsAsync(path, [$"The file '{ShownPaths.Slashes(path)}' could not be read: {exception.Message}"], msbuild, input.Json, output, error, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -333,8 +333,8 @@ internal static class SingleFileCommands
         string command, string path, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         string message = command == "build"
-            ? $"{path} has no main, so there is no program to build. Use agni check or agni test for a library."
-            : $"{path} has no main, so there is nothing to run.";
+            ? $"{ShownPaths.Slashes(path)} has no main, so there is no program to build. Use agni check or agni test for a library."
+            : $"{ShownPaths.Slashes(path)} has no main, so there is nothing to run.";
         if (json)
         {
             await WriteJsonAsync(output, command, path, command == "run" ? "not-built" : "errors", ExitCodes.Failures, [], [message], _ => { }, cancellationToken)
@@ -411,7 +411,7 @@ internal static class SingleFileCommands
             await output.WriteLineAsync(("Promises: " + proofs.Value.Counts + " agni verify gives the reasons.").AsMemory(), cancellationToken).ConfigureAwait(false);
             if (proofs.Value.Broken)
             {
-                await output.WriteLineAsync($"Run 'agni verify {source.Path}' to see the inputs that break them.".AsMemory(), cancellationToken).ConfigureAwait(false);
+                await output.WriteLineAsync($"Run 'agni verify {ShownPaths.Slashes(source.Path)}' to see the inputs that break them.".AsMemory(), cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -486,8 +486,8 @@ internal static class SingleFileCommands
         }
 
         await WriteDiagnosticsAsync(error, result.Diagnostics, result.Problems, cancellationToken).ConfigureAwait(false);
-        string shown = Path.GetRelativePath(Environment.CurrentDirectory, files.ProgramPath);
-        await output.WriteLineAsync($"Built {source.Path} into {shown}.".AsMemory(), cancellationToken).ConfigureAwait(false);
+        string shown = ShownPaths.Relative(files.ProgramPath);
+        await output.WriteLineAsync($"Built {ShownPaths.Slashes(source.Path)} into {shown}.".AsMemory(), cancellationToken).ConfigureAwait(false);
         return ExitCodes.Success;
     }
 
@@ -583,7 +583,7 @@ internal static class SingleFileCommands
             }
             else
             {
-                await error.WriteLineAsync($"{source.Path} was not formatted. {result.Reason}".AsMemory(), cancellationToken).ConfigureAwait(false);
+                await error.WriteLineAsync($"{ShownPaths.Slashes(source.Path)} was not formatted. {result.Reason}".AsMemory(), cancellationToken).ConfigureAwait(false);
             }
 
             return ExitCodes.Failures;
@@ -609,7 +609,7 @@ internal static class SingleFileCommands
         }
         else
         {
-            string message = changed ? $"Formatted {source.Path}." : $"{source.Path} is already in the standard layout.";
+            string message = changed ? $"Formatted {ShownPaths.Slashes(source.Path)}." : $"{ShownPaths.Slashes(source.Path)} is already in the standard layout.";
             await output.WriteLineAsync(message.AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
@@ -632,10 +632,10 @@ internal static class SingleFileCommands
         }
 
         string message = !result.IsFormatted
-            ? $"{source.Path} could not be checked. {result.Reason}"
+            ? $"{ShownPaths.Slashes(source.Path)} could not be checked. {result.Reason}"
             : inLayout
-                ? $"{source.Path} is already in the standard layout."
-                : $"{source.Path} is not in the standard layout. Run 'agni fmt {source.Path}' to rewrite it.";
+                ? $"{ShownPaths.Slashes(source.Path)} is already in the standard layout."
+                : $"{ShownPaths.Slashes(source.Path)} is not in the standard layout. Run 'agni fmt {ShownPaths.Slashes(source.Path)}' to rewrite it.";
         await (inLayout ? output : error).WriteLineAsync(message.AsMemory(), cancellationToken).ConfigureAwait(false);
         if (difference is not null)
         {
@@ -691,7 +691,7 @@ internal static class SingleFileCommands
         ArgumentNullException.ThrowIfNull(diagnostic);
         LinePosition start = diagnostic.Location.Start;
         return string.Create(CultureInfo.InvariantCulture,
-            $"{diagnostic.Code}: {diagnostic.Location.File.Path}:{start.Line}:{start.Column}: {diagnostic.Message}");
+            $"{diagnostic.Code}: {ShownPaths.Slashes(diagnostic.Location.File.Path)}:{start.Line}:{start.Column}: {diagnostic.Message}");
     }
 
     internal static string CompileRoot()
@@ -764,7 +764,7 @@ internal static class SingleFileCommands
         {
             LinePosition start = diagnostic.Location.Start;
             string line = string.Create(CultureInfo.InvariantCulture,
-                $"{Path.GetFullPath(diagnostic.Location.File.Path)}({start.Line},{start.Column}): {DiagnosticText.SeverityWord(diagnostic.Severity)} {diagnostic.Code}: {diagnostic.Message}");
+                $"{ShownPaths.Full(diagnostic.Location.File.Path)}({start.Line},{start.Column}): {DiagnosticText.SeverityWord(diagnostic.Severity)} {diagnostic.Code}: {diagnostic.Message}");
             await writer.WriteLineAsync(line.ReplaceLineEndings(" ").AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
@@ -775,7 +775,7 @@ internal static class SingleFileCommands
                 ? problem[..separator]
                 : DiagnosticCodes.BuildFailed.Code;
             string message = code == DiagnosticCodes.BuildFailed.Code ? problem : problem[(separator + 2)..];
-            string line = $"{Path.GetFullPath(path)}(1,1): error {code}: {message}";
+            string line = $"{ShownPaths.Full(path)}(1,1): error {code}: {message}";
             await writer.WriteLineAsync(line.ReplaceLineEndings(" ").AsMemory(), cancellationToken).ConfigureAwait(false);
         }
     }
@@ -799,7 +799,7 @@ internal static class SingleFileCommands
             1 => ", 1 warning",
             _ => string.Create(CultureInfo.InvariantCulture, $", {warnings} warnings"),
         };
-        return $"{path}: {errorText}{warningText}.";
+        return $"{ShownPaths.Slashes(path)}: {errorText}{warningText}.";
     }
 
     internal static async Task WriteDiagnosticsAsync(
@@ -924,7 +924,7 @@ internal static class SingleFileCommands
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             return await AgniCommandLine.ReportUsageAsync(
-                [$"The report file '{reportPath}' could not be written: {exception.Message}"],
+                [$"The report file '{ShownPaths.Slashes(reportPath)}' could not be written: {exception.Message}"],
                 json,
                 output,
                 error,

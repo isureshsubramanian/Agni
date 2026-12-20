@@ -168,11 +168,11 @@ internal static class LibraryBuild
         }
 
         await SingleFileCommands.WriteDiagnosticsAsync(error, result.Diagnostics, result.Problems, cancellationToken).ConfigureAwait(false);
-        string shown = Path.GetRelativePath(Environment.CurrentDirectory, built.ProgramPath);
+        string shown = ShownPaths.Relative(built.ProgramPath);
         await output.WriteLineAsync($"Built the library {name} into {shown}.".AsMemory(), cancellationToken).ConfigureAwait(false);
         if (packagePath is not null)
         {
-            string shownPackage = Path.GetRelativePath(Environment.CurrentDirectory, packagePath);
+            string shownPackage = ShownPaths.Relative(packagePath);
             await output.WriteLineAsync($"Packed {name} {project.Project.Version} into {shownPackage}.".AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 

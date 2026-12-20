@@ -59,7 +59,7 @@ public sealed record AssistPlacement(string? Text, IReadOnlyList<string> Changes
             SyntaxNode? existing = tree.Root.ChildNodes().FirstOrDefault(n => n.Kind == item.Kind && NameOf(tree, n) == name);
             if (existing is null && elsewhere.TryGetValue(name, out string? otherFile))
             {
-                return NotPlaced($"'{name}' is in {otherFile}; agni assist changes only {path}");
+                return NotPlaced($"'{name}' is in {ShownPaths.Slashes(otherFile)}; agni assist changes only {ShownPaths.Slashes(path)}");
             }
 
             (string? next, string? problem) = item.Kind == SyntaxKind.FunctionDeclaration
@@ -173,7 +173,7 @@ public sealed record AssistPlacement(string? Text, IReadOnlyList<string> Changes
         {
             if (tree.Root.ChildNodes().Any(n => NameOf(tree, n) == name))
             {
-                return (null, $"the name '{name}' is already used in {path}; choose another name for the {kind}");
+                return (null, $"the name '{name}' is already used in {ShownPaths.Slashes(path)}; choose another name for the {kind}");
             }
 
             spliced = text.TrimEnd() + (text.Trim().Length == 0 ? string.Empty : "\n\n") + whole + "\n";

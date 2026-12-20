@@ -56,7 +56,7 @@ internal static class AuditCommand
 
             if (problem is not null || stops is null)
             {
-                return await AgniCommandLine.ReportUsageAsync([problem ?? $"The stop report '{stopsPath}' could not be read."], json, output, error, cancellationToken).ConfigureAwait(false);
+                return await AgniCommandLine.ReportUsageAsync([problem ?? $"The stop report '{ShownPaths.Slashes(stopsPath)}' could not be read."], json, output, error, cancellationToken).ConfigureAwait(false);
             }
 
             if (!json)
@@ -104,7 +104,7 @@ internal static class AuditCommand
             code = ExitCodes.Failures;
             header = (header.Length == 0 ? string.Empty : header + "\n")
                 + string.Join("\n", baseline.AssistReview.Select(static item => "  " + item.Display))
-                + $"\nA person reviews these promises, then runs 'agni contracts {sourcePath} --approve'.";
+                + $"\nA person reviews these promises, then runs 'agni contracts {ShownPaths.Slashes(sourcePath)} --approve'.";
         }
 
         (AuditLists? lists, IReadOnlyList<Diagnostic> errors) = await AuditReport
@@ -226,14 +226,14 @@ internal static class AuditCommand
         if (baseline is null)
         {
             return ("no-baseline", ExitCodes.Success, [],
-                $"{sourcePath} has no baseline ({name}), so nothing is approved yet and no promise waits for re-review.");
+                $"{ShownPaths.Slashes(sourcePath)} has no baseline ({name}), so nothing is approved yet and no promise waits for re-review.");
         }
 
         string namesText = string.Join("\n", baseline.Important.Select(f => f + ": " + (baseline.Approvals.TryGetValue(f, out var names) ? string.Join(", ", names) : "no names")));
         if (baseline.Flags.Count == 0)
         {
             string header = baseline.AssistReview.Count == 0
-                ? $"No promise of {sourcePath} waits for re-review." + (namesText.Length == 0 ? string.Empty : "\n" + namesText)
+                ? $"No promise of {ShownPaths.Slashes(sourcePath)} waits for re-review." + (namesText.Length == 0 ? string.Empty : "\n" + namesText)
                 : namesText;
             return ("clear", ExitCodes.Success, [], header);
         }
@@ -244,10 +244,10 @@ internal static class AuditCommand
         {
             text.Append(CultureInfo.InvariantCulture, $"  {flag.Function}: {flag.Promise}\n");
             text.Append(CultureInfo.InvariantCulture, $"      after: {flag.Stop}\n");
-            text.Append(CultureInfo.InvariantCulture, $"      clear: agni contracts {sourcePath} --clear {flag.Function}{(baseline.Important.Contains(flag.Function, StringComparer.Ordinal) ? " --by <name> (two different names)" : string.Empty)}\n");
+            text.Append(CultureInfo.InvariantCulture, $"      clear: agni contracts {ShownPaths.Slashes(sourcePath)} --clear {flag.Function}{(baseline.Important.Contains(flag.Function, StringComparer.Ordinal) ? " --by <name> (two different names)" : string.Empty)}\n");
         }
 
-        text.Append(CultureInfo.InvariantCulture, $"A person reviews each promise, then clears the flags with 'agni contracts {sourcePath} --clear <function>'.");
+        text.Append(CultureInfo.InvariantCulture, $"A person reviews each promise, then clears the flags with 'agni contracts {ShownPaths.Slashes(sourcePath)} --clear <function>'.");
         return ("waiting", ExitCodes.Failures, baseline.Flags, text.ToString());
     }
 
@@ -302,7 +302,7 @@ internal static class AuditCommand
         await output.WriteLineAsync(header.AsMemory(), cancellationToken).ConfigureAwait(false);
         await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
         await error.WriteLineAsync(SingleFileCommands.Summary(sourcePath, diagnostics, []).AsMemory(), cancellationToken).ConfigureAwait(false);
-        await error.WriteLineAsync($"The lists of .NET bindings, proof holes and trusted promises need {sourcePath} to check without errors.".AsMemory(), cancellationToken)
+        await error.WriteLineAsync($"The lists of .NET bindings, proof holes and trusted promises need {ShownPaths.Slashes(sourcePath)} to check without errors.".AsMemory(), cancellationToken)
             .ConfigureAwait(false);
         if (wantsStability)
         {

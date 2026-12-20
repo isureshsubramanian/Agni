@@ -141,7 +141,7 @@ internal static class ProjectFileTests
             string[] problems = [.. document.RootElement.GetProperty("problems").EnumerateArray().Select(static p => p.GetString() ?? string.Empty)];
             Check.Equal(1, problems.Length, command + " reports the broken project file once");
             Check.True(problems[0].StartsWith("AGNI3601: ", StringComparison.Ordinal), command + " code: " + problems[0]);
-            Check.Contains(Path.Combine("app", "agni.toml") + ":2:1: 'nmae' is not a setting", problems[0]);
+            Check.Contains("app/agni.toml:2:1: 'nmae' is not a setting", problems[0]);
         }
 
         await kit.WriteAsync(Path.Combine("app", "agni.toml"), "name = \"app\"\ntarget = \"net11.0\"\n", cancellationToken).ConfigureAwait(false);

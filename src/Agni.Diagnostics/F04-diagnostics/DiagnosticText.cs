@@ -68,7 +68,7 @@ public static class DiagnosticText
     private static string Where(SourceLocation location)
     {
         LinePosition start = location.Start;
-        return string.Create(CultureInfo.InvariantCulture, $"{location.File.Path}:{start.Line}:{start.Column}");
+        return string.Create(CultureInfo.InvariantCulture, $"{ShownPaths.Slashes(location.File.Path)}:{start.Line}:{start.Column}");
     }
 
     private static void AppendSnippet(StringBuilder text, SourceLocation location)
@@ -98,7 +98,7 @@ public static class DiagnosticText
         string inFile = ReferenceEquals(location.File, primary)
             || string.Equals(location.File.Path, primary.Path, StringComparison.Ordinal)
             ? string.Empty
-            : " in " + location.File.Path;
+            : " in " + ShownPaths.Slashes(location.File.Path);
         LinePosition start = location.Start;
         LinePosition end = location.End;
         string from = string.Create(CultureInfo.InvariantCulture, $"line {start.Line}, column {start.Column}");

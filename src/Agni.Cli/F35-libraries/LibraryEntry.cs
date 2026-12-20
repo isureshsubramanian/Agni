@@ -32,7 +32,7 @@ internal static class LibraryEntry
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                return (null, $"The file '{file}' could not be read: {exception.Message}");
+                return (null, $"The file '{ShownPaths.Slashes(file)}' could not be read: {exception.Message}");
             }
 
             used.UnionWith(UsedFiles(Parser.Parse(new SourceFile(file, text))));

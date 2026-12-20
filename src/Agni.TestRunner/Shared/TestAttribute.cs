@@ -15,4 +15,6 @@ public sealed class TestAttribute : Attribute
     public bool Smoke { get; set; }
 
     public bool FullGate { get; set; }
+
+    public int TimeoutSeconds { get; set; }
 }

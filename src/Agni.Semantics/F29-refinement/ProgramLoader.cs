@@ -72,7 +72,7 @@ public static class ProgramLoader
             }
             catch (System.Text.DecoderFallbackException failure)
             {
-                throw new IOException($"The file '{filePath}' is not valid UTF-8.", failure);
+                throw new IOException($"The file '{ShownPaths.Slashes(filePath)}' is not valid UTF-8.", failure);
             }
             SyntaxTree tree = Parser.Parse(new SourceFile(filePath, text));
             active.Add(name, stack.Count);

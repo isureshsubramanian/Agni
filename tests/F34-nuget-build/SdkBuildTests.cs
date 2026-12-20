@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Reflection;
 using System.Xml.Linq;
+using Agni.Diagnostics;
 using Agni.SpecQuality;
 using Agni.TestRunner;
 using Agni.Tests.Foundation;
@@ -44,19 +45,19 @@ internal static class SdkBuildTests
         string project = await kit.ProjectAsync("fn main() {\n    print(missing)\n}\n", "", cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.DotnetAsync(["build", project], cancellationToken).ConfigureAwait(false);
         Check.True(result.ExitCode != 0, "the Agni error fails the MSBuild project");
-        Check.Contains(Path.Combine(kit.Folder, "shop", "main.agni") + "(2,11): error AGNI", result.Output);
+        Check.Contains(ShownPaths.Slashes(Path.Combine(kit.Folder, "shop", "main.agni")) + "(2,11): error AGNI", result.Output);
         Check.True(!File.Exists(Path.Combine(kit.Folder, "shop", "bin", "shop.dll")), "no assembly was emitted");
 
         await kit.WriteAsync("shop/agni.toml", "kind = \"program\"\nnmae = \"shop\"\n", cancellationToken).ConfigureAwait(false);
         result = await kit.DotnetAsync(["build", project], cancellationToken).ConfigureAwait(false);
         Check.True(result.ExitCode != 0, "the project file error fails the MSBuild project");
-        Check.Contains(Path.Combine(kit.Folder, "shop", "agni.toml") + "(2,1): error AGNI3601:", result.Output);
+        Check.Contains(ShownPaths.Slashes(Path.Combine(kit.Folder, "shop", "agni.toml")) + "(2,1): error AGNI3601:", result.Output);
 
         await kit.WriteAsync("shop/agni.toml", "name = \"shop\"\n", cancellationToken).ConfigureAwait(false);
         File.Delete(Path.Combine(kit.Folder, "shop", "main.agni"));
         result = await kit.DotnetAsync(["build", project], cancellationToken).ConfigureAwait(false);
         Check.True(result.ExitCode != 0, "a missing entry file fails the MSBuild project");
-        Check.Contains(Path.Combine(kit.Folder, "shop", "main.agni") + "(1,1): error AGNI3619:", result.Output);
+        Check.Contains(ShownPaths.Slashes(Path.Combine(kit.Folder, "shop", "main.agni")) + "(1,1): error AGNI3619:", result.Output);
     }
 
     private static async Task BuildReferenceAsync(CancellationToken cancellationToken)
@@ -153,7 +154,7 @@ internal static class SdkBuildTests
         await kit.WriteAsync("invoice/notes.agni", comment + " Not used.\nfn spare() -> Int { return 1 }\n", cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.DotnetAsync(["build", "invoice/invoice.agniproj"], cancellationToken).ConfigureAwait(false);
         Check.True(result.ExitCode != 0, "two possible entry files fail the MSBuild project");
-        Check.Contains(Path.Combine(kit.Folder, "invoice", "agni.toml") + "(1,1): error AGNI3619:", result.Output);
+        Check.Contains(ShownPaths.Slashes(Path.Combine(kit.Folder, "invoice", "agni.toml")) + "(1,1): error AGNI3619:", result.Output);
         Check.Contains("but there are 2: invoice.agni, notes.agni.", result.Output);
     }
 

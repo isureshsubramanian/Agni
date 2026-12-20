@@ -18,6 +18,7 @@ public static class TestSelector
         string[] knownGroups = [.. all.Select(static t => t.Group).Distinct(StringComparer.Ordinal)];
         var problems = new List<string>();
         IEnumerable<TestCase> chosen;
+        var gateGroups = new HashSet<string>(StringComparer.Ordinal);
 
         if (options.Changed)
         {
@@ -33,6 +34,7 @@ public static class TestSelector
             }
 
             chosen = all.Where(t => plan.FocusedGroups.Contains(t.Group) || (t.Smoke && plan.SmokeGroups.Contains(t.Group)));
+            gateGroups.UnionWith(plan.ChangedGroups ?? plan.FocusedGroups);
         }
         else if (options.Features.Count > 0)
         {
@@ -47,6 +49,8 @@ public static class TestSelector
 
                 groups.UnionWith(matches);
             }
+
+            gateGroups.UnionWith(groups);
 
             groups.Add(kernelGroup);
             chosen = all.Where(t => groups.Contains(t.Group));
@@ -65,8 +69,9 @@ public static class TestSelector
         int leftOut = 0;
         if (!IsFullRun(options))
         {
-            leftOut = picked.Count(static t => t.FullGate);
-            picked = [.. picked.Where(static t => !t.FullGate)];
+            bool Kept(TestCase t) => !t.FullGate || (options.FullGate && !options.Smoke && gateGroups.Contains(t.Group));
+            leftOut = picked.Count(t => !Kept(t));
+            picked = [.. picked.Where(Kept)];
         }
 
         return problems.Count > 0 ? new Selection([], problems) : new Selection(picked, problems, leftOut);

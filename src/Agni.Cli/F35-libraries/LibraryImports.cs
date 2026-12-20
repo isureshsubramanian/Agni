@@ -32,7 +32,7 @@ internal static class LibraryImports
 
                     if (!read.IsValid)
                     {
-                        problems.AddRange(read.Problems.Select(p => p + $" ({package.Name} {package.Version}, {path})"));
+                        problems.AddRange(read.Problems.Select(p => p + $" ({package.Name} {package.Version}, {ShownPaths.Slashes(path)})"));
                         continue;
                     }
 

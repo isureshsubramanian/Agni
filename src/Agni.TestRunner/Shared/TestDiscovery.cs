@@ -32,7 +32,14 @@ public static class TestDiscovery
                     problem = "A test cannot be both Smoke and FullGate: smoke runs never include full-run-only tests.";
                 }
 
-                tests.Add(new TestCase(group ?? NoGroup, $"{type.Name}.{method.Name}", marker.Smoke, method, problem, marker.FullGate));
+                if (problem is null && marker.TimeoutSeconds != 0
+                    && (marker.TimeoutSeconds <= RunnerOptions.DefaultTimeout.TotalSeconds || marker.TimeoutSeconds > 86_400))
+                {
+                    problem = "A test's own time limit (TimeoutSeconds) must be longer than the runner's default limit and at most 86400 seconds, or 0 for the runner's limit.";
+                }
+
+                TimeSpan? limit = marker.TimeoutSeconds > 0 ? TimeSpan.FromSeconds(marker.TimeoutSeconds) : null;
+                tests.Add(new TestCase(group ?? NoGroup, $"{type.Name}.{method.Name}", marker.Smoke, method, problem, marker.FullGate, limit));
             }
         }
 

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Agni.Diagnostics;
 using Agni.Emit;
 using Agni.Lock;
 using StopReport = Agni.Runtime.StopReport;
@@ -58,12 +59,12 @@ internal static class StopReportImport
 
         if (Directory.Exists(reportPath))
         {
-            return $"'{reportPath}' is a folder, not a stop report. --stops takes the file that {StopReport.Variable} named when the program ran.";
+            return $"'{ShownPaths.Slashes(reportPath)}' is a folder, not a stop report. --stops takes the file that {StopReport.Variable} named when the program ran.";
         }
 
         return File.Exists(reportPath)
             ? null
-            : $"The stop report '{reportPath}' was not found. --stops takes the file that {StopReport.Variable} named when the program ran.";
+            : $"The stop report '{ShownPaths.Slashes(reportPath)}' was not found. --stops takes the file that {StopReport.Variable} named when the program ran.";
     }
 
     public static async Task<(StopImport? Import, string? Problem)> ImportAsync(CheckedProgram checkedProgram, string reportPath, CancellationToken cancellationToken)
@@ -78,7 +79,7 @@ internal static class StopReportImport
         var before = new Dictionary<string, IReadOnlyList<ReReviewFlag>>(StringComparer.Ordinal);
         if (checkedProgram.HasErrors)
         {
-            return (null, $"The stop report cannot be imported while '{entryFile.Tree.File.Path}' has source errors.");
+            return (null, $"The stop report cannot be imported while '{ShownPaths.Slashes(entryFile.Tree.File.Path)}' has source errors.");
         }
 
         foreach (CheckedFile file in checkedProgram.Files.Values)
@@ -126,7 +127,7 @@ internal static class StopReportImport
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return (null, $"The stop report '{reportPath}' could not be read: {exception.Message}");
+            return (null, $"The stop report '{ShownPaths.Slashes(reportPath)}' could not be read: {exception.Message}");
         }
 
         return (new StopImport(reportPath, program, lines, matching, unreadable, newFlags), null);

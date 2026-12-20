@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 
 namespace Agni.Tests.Kernel;
@@ -214,15 +215,17 @@ internal static class RandomCertificates
     private static string Nudge(string word, Random random)
     {
         bool reference = word.StartsWith('#');
-        long number = long.Parse(word.TrimStart('#'), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
-        long changed = random.Next(0, 4) switch
+        BigInteger number = BigInteger.Parse(word.TrimStart('#'), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        BigInteger changed = random.Next(0, 4) switch
         {
             0 => number + 1,
             1 => number - 1,
             2 => number * 2,
             _ => -number,
         };
-        return reference ? "#" + N(Math.Abs(changed)) : N(changed);
+        return reference
+            ? "#" + BigInteger.Abs(changed).ToString(CultureInfo.InvariantCulture)
+            : changed.ToString(CultureInfo.InvariantCulture);
     }
 
     private static string ReplaceWord(string line, Random random, Func<string, bool> pick, Func<string, Random, string> replace)

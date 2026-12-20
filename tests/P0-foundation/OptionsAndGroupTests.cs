@@ -15,6 +15,24 @@ internal static class OptionsAndGroupTests
         Check.SameItems(["F14", "F18-kernel"], options!.Features);
         Check.True(options.Json && options.Smoke && !options.Changed && !options.Help, "flags");
         Check.Equal(TimeSpan.FromSeconds(5), options.Timeout, "timeout");
+        Check.True(!options.FullGate, "--full-gate is off unless asked for");
+
+        (RunnerOptions? gated, IReadOnlyList<string> gatedProblems) = RunnerOptions.Parse(["--feature", "F25", "--full-gate"]);
+        Check.Equal(0, gatedProblems.Count, "--feature with --full-gate problems");
+        Check.True(gated is { FullGate: true }, "--full-gate is read");
+
+        System.Reflection.MethodInfo method = typeof(OptionsAndGroupTests).GetMethod(
+            nameof(Options_are_read), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var plain = new TestCase("F25-float-text", "Plain", Smoke: false, method, Problem: null);
+        var longer = new TestCase("F25-float-text", "Longer", Smoke: false, method, Problem: null, Timeout: TimeSpan.FromMinutes(10));
+        Check.Equal(TimeSpan.FromSeconds(5), TestHost.TimeLimit(plain, options), "a test without its own limit gets the runner's limit");
+        Check.Equal(TimeSpan.FromMinutes(10), TestHost.TimeLimit(longer, options), "a test's own longer limit wins");
+        (RunnerOptions? generous, _) = RunnerOptions.Parse(["--timeout-seconds", "900"]);
+        Check.Equal(TimeSpan.FromSeconds(900), TestHost.TimeLimit(longer, generous!), "a longer runner limit is never cut by the test's own limit");
+        TestCase[] ownLimits = [.. TestDiscovery.Discover(typeof(OptionsAndGroupTests).Assembly).Where(static t => t.Timeout is not null)];
+        Check.SameItems(["FloatAgreementTests.Binary64_agrees_on_one_million_seeded_samples_per_operation"], ownLimits.Select(static t => t.Name),
+            "only the tests the owner granted a longer limit set their own limit");
+        Check.Equal(TimeSpan.FromMinutes(10), ownLimits[0].Timeout, "the one-million float test has its own 10-minute limit");
     }
 
     [Test]
@@ -40,6 +58,9 @@ internal static class OptionsAndGroupTests
             ["--timeout-seconds", "-3"],
             ["--changed", "--feature", "F14"],
             ["F14"],
+            ["--full-gate"],
+            ["--full-gate", "--json"],
+            ["--feature", "F14", "--full-gate", "--smoke"],
         ];
         foreach (string[] args in wrong)
         {

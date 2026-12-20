@@ -106,14 +106,15 @@ public static class TestHost
                 break;
             }
 
-            await RecordAsync(await TestExecutor.RunAsync(test, options.Timeout, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
+            await RecordAsync(await TestExecutor.RunAsync(test, TimeLimit(test, options), cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
         }
 
         if (selection.FullGateLeftOut > 0 && !options.Json)
         {
-            string note = string.Create(
-                System.Globalization.CultureInfo.InvariantCulture,
-                $"Left out {selection.FullGateLeftOut} full-run-only tests (FullGate); they run only in a full run with no options.");
+            string count = selection.FullGateLeftOut.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string note = options.FullGate
+                ? "Left out " + count + " full-run-only tests (FullGate) of groups that were not asked for; name a group with --feature to include its FullGate tests."
+                : "Left out " + count + " full-run-only tests (FullGate); they run only in a full run with no options, or with --full-gate.";
             await settings.Output.WriteLineAsync(note.AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
@@ -123,6 +124,13 @@ public static class TestHost
         bool allPassed = !cancellationToken.IsCancellationRequested
             && results.TrueForAll(static r => r.Outcome is TestOutcome.Passed or TestOutcome.Skipped);
         return allPassed ? ExitSuccess : ExitFailure;
+    }
+
+    public static TimeSpan TimeLimit(TestCase test, RunnerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(test);
+        ArgumentNullException.ThrowIfNull(options);
+        return test.Timeout is { } own && own > options.Timeout ? own : options.Timeout;
     }
 
     private static TestResult CheckMap(FeatureMap map, string repositoryRoot)

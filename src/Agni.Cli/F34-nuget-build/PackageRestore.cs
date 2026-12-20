@@ -115,7 +115,7 @@ internal static class PackageRestore
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         {
             return Failed(lines.Section(DiagnosticCodes.PackageRestoreFailed,
-                $"Agni could not read what the .NET SDK wrote in '{assetsPath}': {exception.Message}"));
+                $"Agni could not read what the .NET SDK wrote in '{ShownPaths.Slashes(assetsPath)}': {exception.Message}"));
         }
     }
 

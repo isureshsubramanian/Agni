@@ -86,7 +86,7 @@ public static class AssistLoop
     private static readonly UTF8Encoding Utf8NoMark = new(false, true);
 
     public static string Rules(string path) =>
-        $"Reply with Agni code only: the whole new or changed functions, lemmas and records, and new type declarations with where rules for {path}, "
+        $"Reply with Agni code only: the whole new or changed functions, lemmas and records, and new type declarations with where rules for {ShownPaths.Slashes(path)}, "
         + "and nothing else (no other words, no code fences). A function with the name of an existing one replaces its body and its requires, ensures and decreases lines; "
         + "its first line (name, markers, parameters and result) must stay the same. A new name is added at the end of the file. Keep approved promises on existing functions. New promises on new functions and new type rules wait for human approval. Other files are not changed. "
         + $"A reply may have at most {MostReplyText} characters.";
@@ -125,7 +125,7 @@ public static class AssistLoop
             {
                 if (item.ChildTokens().FirstOrDefault(static t => t.Kind is TokenKind.Name or TokenKind.TypeName && !t.IsMissing) is { } name)
                 {
-                    elsewhere.TryAdd(file.Tree.TextOf(name), Path.GetRelativePath(folder, file.Tree.File.Path));
+                    elsewhere.TryAdd(file.Tree.TextOf(name), ShownPaths.Relative(folder, file.Tree.File.Path));
                 }
             }
         }
@@ -143,7 +143,7 @@ public static class AssistLoop
             {
                 rounds.Add(new AssistRound(number, [], [failure], null, null));
                 return Stopped(AssistStatus.ModelFailed, rounds,
-                    $"{DiagnosticCodes.AssistModelFailed.Code}: the model connection failed in round {Count(number)}; nothing more was sent and {path} was not changed.", current);
+                    $"{DiagnosticCodes.AssistModelFailed.Code}: the model connection failed in round {Count(number)}; nothing more was sent and {ShownPaths.Slashes(path)} was not changed.", current);
             }
 
             if (reply!.Length > AssistOptions.MostReplyCharacters)
@@ -199,8 +199,8 @@ public static class AssistLoop
             {
                 string proposal = await SaveProposalAsync(path, current).ConfigureAwait(false);
                 return new AssistResult(AssistStatus.LockRefused, rounds,
-                    $"{DiagnosticCodes.AssistStoppedByLock.Code}: the approval lock refused the proposed code, so {path} was not changed; "
-                    + $"the proposal was saved as {proposal}. {ApproveHint}",
+                    $"{DiagnosticCodes.AssistStoppedByLock.Code}: the approval lock refused the proposed code, so {ShownPaths.Slashes(path)} was not changed; "
+                    + $"the proposal was saved as {ShownPaths.Slashes(proposal)}. {ApproveHint}",
                     false, proposal, reasons, lockChanges, current);
             }
 
@@ -210,7 +210,7 @@ public static class AssistLoop
             {
                 string proposal = await SaveProposalAsync(path, current).ConfigureAwait(false);
                 return new AssistResult(AssistStatus.FileChanged, rounds,
-                    $"{DiagnosticCodes.AssistFileChanged.Code}: {(nowBytes.AsSpan().SequenceEqual(startBytes) ? update!.Path : path)} changed on disk while agni assist ran, so {path} was not overwritten; the proposal was saved as {proposal}.",
+                    $"{DiagnosticCodes.AssistFileChanged.Code}: {ShownPaths.Slashes(nowBytes.AsSpan().SequenceEqual(startBytes) ? update!.Path : path)} changed on disk while agni assist ran, so {ShownPaths.Slashes(path)} was not overwritten; the proposal was saved as {ShownPaths.Slashes(proposal)}.",
                     false, proposal, [], [], current);
             }
 
@@ -221,14 +221,14 @@ public static class AssistLoop
             }
 
             string done = changed
-                ? $"Done in {Count(number)} {(number == 1 ? "round" : "rounds")}: wrote {path}."
+                ? $"Done in {Count(number)} {(number == 1 ? "round" : "rounds")}: wrote {ShownPaths.Slashes(path)}."
                     + (update is null ? string.Empty : $" Promises were {AssistReviewItem.Status}.")
-                : $"Done in {Count(number)} {(number == 1 ? "round" : "rounds")}: the reply gives the same file, so {path} is unchanged.";
+                : $"Done in {Count(number)} {(number == 1 ? "round" : "rounds")}: the reply gives the same file, so {ShownPaths.Slashes(path)} is unchanged.";
             return new AssistResult(AssistStatus.Done, rounds, done, changed, null, [], [], current);
         }
 
         return Stopped(AssistStatus.RoundsUsedUp, rounds,
-            $"{DiagnosticCodes.AssistRoundsUsedUp.Code}: all {Count(options.Rounds)} {(options.Rounds == 1 ? "round" : "rounds")} ended with a problem, so {path} was not changed.", current);
+            $"{DiagnosticCodes.AssistRoundsUsedUp.Code}: all {Count(options.Rounds)} {(options.Rounds == 1 ? "round" : "rounds")} ended with a problem, so {ShownPaths.Slashes(path)} was not changed.", current);
     }
 
     private static AssistResult Stopped(AssistStatus status, IReadOnlyList<AssistRound> rounds, string message, string current) =>
@@ -243,11 +243,11 @@ public static class AssistLoop
         {
             TaskLabel + task,
             RulesLabel + Rules(path),
-            FileLabel + path + " (the file to change):\n" + current,
+            FileLabel + ShownPaths.Slashes(path) + " (the file to change):\n" + current,
         };
         foreach (CheckedFile file in others)
         {
-            texts.Add(FileLabel + Path.GetRelativePath(folder, file.Tree.File.Path) + " (used by it; not changed):\n" + file.Tree.File.Text);
+            texts.Add(FileLabel + ShownPaths.Relative(folder, file.Tree.File.Path) + " (used by it; not changed):\n" + file.Tree.File.Text);
         }
 
         texts.Add(KitLabel + skill);

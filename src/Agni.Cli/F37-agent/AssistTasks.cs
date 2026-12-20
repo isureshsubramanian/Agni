@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Agni.Diagnostics;
 using Agni.Lock;
 
 namespace Agni.Cli;
@@ -142,14 +143,14 @@ public static class AssistTasks
         var tasks = new List<AssistTaskSpec>();
         if (!Directory.Exists(folder))
         {
-            problems.Add($"The task folder '{folder}' was not found.");
+            problems.Add($"The task folder '{ShownPaths.Slashes(folder)}' was not found.");
             return (tasks, problems);
         }
 
         string[] folders = [.. Directory.GetDirectories(folder).Order(StringComparer.Ordinal)];
         if (folders.Length == 0)
         {
-            problems.Add($"The task folder '{folder}' holds no task folders; each task is a folder with {TaskFile} and {CheckFile}.");
+            problems.Add($"The task folder '{ShownPaths.Slashes(folder)}' holds no task folders; each task is a folder with {TaskFile} and {CheckFile}.");
             return (tasks, problems);
         }
 
