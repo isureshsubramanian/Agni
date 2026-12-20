@@ -8,7 +8,7 @@ public static class SyntaxFacts
         or SyntaxKind.BinaryExpression or SyntaxKind.UnaryExpression or SyntaxKind.CallExpression
         or SyntaxKind.FieldAccessExpression or SyntaxKind.IndexExpression or SyntaxKind.TryExpression
         or SyntaxKind.IfExpression or SyntaxKind.OldExpression or SyntaxKind.MatchExpression
-        or SyntaxKind.QuantifierExpression or SyntaxKind.ParallelExpression or SyntaxKind.FunctionExpression
+        or SyntaxKind.QuantifierExpression or SyntaxKind.ParallelExpression or SyntaxKind.FunctionExpression or SyntaxKind.WithExpression
         or SyntaxKind.NotYetSupported or SyntaxKind.SkippedTokens;
 
     public static bool IsStatement(SyntaxKind kind) => kind is

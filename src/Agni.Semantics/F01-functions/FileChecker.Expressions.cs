@@ -1274,7 +1274,7 @@ internal sealed partial class FileChecker
             {
                 CheckStatement(last);
                 if (last.Kind is SyntaxKind.ReturnStatement or SyntaxKind.BreakStatement or SyntaxKind.ContinueStatement
-                    or SyntaxKind.NotYetSupported or SyntaxKind.SkippedTokens)
+                    or SyntaxKind.NotYetSupported or SyntaxKind.SkippedTokens or SyntaxKind.WithStatement)
                 {
                     result = (null, null);
                 }

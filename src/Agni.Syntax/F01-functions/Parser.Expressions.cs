@@ -17,7 +17,7 @@ public sealed partial class Parser
         or TokenKind.OpenParen or TokenKind.OpenBracket
         or TokenKind.Minus or TokenKind.Tilde or TokenKind.NotKeyword or TokenKind.AwaitKeyword or TokenKind.FrozenKeyword
         or TokenKind.IfKeyword or TokenKind.MatchKeyword or TokenKind.ForallKeyword or TokenKind.ExistsKeyword
-        or TokenKind.ParallelKeyword or TokenKind.FnKeyword;
+        or TokenKind.ParallelKeyword or TokenKind.WithKeyword or TokenKind.FnKeyword;
 
     private SyntaxElement ParseExpression()
     {
@@ -381,6 +381,8 @@ public sealed partial class Parser
                 return ParseMatch();
             case TokenKind.FnKeyword when PeekKind(1) == TokenKind.OpenParen:
                 return ParseFunctionExpression();
+            case TokenKind.WithKeyword:
+                return ParseWith(SyntaxKind.WithExpression);
             case TokenKind.ParallelKeyword:
                 return ParseNotYetSupportedGroup("'parallel' blocks are", TokenKind.CloseBrace);
             case TokenKind.ForallKeyword:

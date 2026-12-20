@@ -132,6 +132,7 @@ internal sealed partial class FileChecker
             case SyntaxKind.ReturnStatement:
             case SyntaxKind.NotYetSupported:
             case SyntaxKind.SkippedTokens:
+            case SyntaxKind.WithStatement:
                 return true;
             case SyntaxKind.ExpressionStatement:
                 SyntaxNode? expression = TreeReader.FirstExpression(last);

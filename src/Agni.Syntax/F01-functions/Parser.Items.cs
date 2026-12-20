@@ -338,7 +338,7 @@ public sealed partial class Parser
             case TokenKind.TypeKeyword:
                 return ParseRangeType(pub);
             case TokenKind.KeeperKeyword:
-                return ParseNotYetSupportedLine("Keepers are", pub);
+                return ParseKeeper(pub);
             case TokenKind.ForeignKeyword:
                 return ParseForeign(pub);
             case TokenKind.LemmaKeyword:

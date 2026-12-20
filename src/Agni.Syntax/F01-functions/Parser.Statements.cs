@@ -352,7 +352,7 @@ public sealed partial class Parser
             case TokenKind.YieldKeyword:
                 return new SyntaxNode(SyntaxKind.YieldStatement, [Take(), ParseExpression()]);
             case TokenKind.WithKeyword:
-                return ParseNotYetSupportedStatement("'with' blocks are");
+                return ParseWith(SyntaxKind.WithStatement);
             case TokenKind.CalcKeyword:
                 return ParseCalc();
             case TokenKind.Question:

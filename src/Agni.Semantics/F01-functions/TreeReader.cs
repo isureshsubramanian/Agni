@@ -11,7 +11,7 @@ internal static class TreeReader
         or SyntaxKind.FieldAccessExpression or SyntaxKind.IndexExpression or SyntaxKind.TryExpression
         or SyntaxKind.IfExpression or SyntaxKind.OldExpression or SyntaxKind.MatchExpression
         or SyntaxKind.QuantifierExpression or SyntaxKind.ParallelExpression or SyntaxKind.FunctionExpression
-        or SyntaxKind.SkippedTokens or SyntaxKind.NotYetSupported;
+        or SyntaxKind.WithExpression or SyntaxKind.SkippedTokens or SyntaxKind.NotYetSupported;
 
     public static bool IsAlreadyReported(SyntaxNode node) =>
         node.Kind is SyntaxKind.SkippedTokens or SyntaxKind.NotYetSupported;

@@ -86,6 +86,10 @@ public enum SyntaxKind
     FunctionExpression,
     FunctionTypeParameters,
 
+    KeeperField,
+    KeeperInvariant,
+    WithExpression,
+
     InterfaceBody,
     InterfaceMember,
     ProvidedInterfaces,

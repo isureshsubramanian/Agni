@@ -196,6 +196,10 @@ internal sealed partial class FormatPlanner
                 }
 
                 break;
+            case SyntaxKind.KeeperDeclaration:
+            case SyntaxKind.WithExpression:
+                AnnotateKeeperSyntax(node);
+                break;
             default:
                 AnnotateData(node);
                 break;
