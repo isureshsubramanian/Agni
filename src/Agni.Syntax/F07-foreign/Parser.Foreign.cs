@@ -85,7 +85,7 @@ public sealed partial class Parser
             i++;
         }
 
-        if (i == 0 || PeekKind(i) is not (TokenKind.FnKeyword or TokenKind.AsyncKeyword or TokenKind.PubKeyword or TokenKind.MutKeyword))
+        if (i == 0 || PeekKind(i) is not (TokenKind.FnKeyword or TokenKind.AsyncKeyword or TokenKind.PubKeyword or TokenKind.MutKeyword or TokenKind.TypeKeyword))
         {
             return false;
         }
@@ -110,6 +110,20 @@ public sealed partial class Parser
             if (Kind == TokenKind.NewLine)
             {
                 children.Add(Take());
+                continue;
+            }
+
+            if (Kind == TokenKind.TypeKeyword && PeekKind(2) != TokenKind.Equal)
+            {
+                OwnStatement(() =>
+                {
+                    children.Add(new SyntaxNode(SyntaxKind.ForeignObjectDeclaration, [Take(), Expect(TokenKind.TypeName)]));
+                    if (!AtEndOfStatement)
+                    {
+                        children.Add(SkipRestOfLine(DiagnosticCodes.ForeignOnlyFunctionLines,
+                            "An opaque declaration has only the 'type' keyword and its name."));
+                    }
+                });
                 continue;
             }
 
@@ -144,7 +158,7 @@ public sealed partial class Parser
 
             children.Add(OwnStatement(() => SkipRestOfLine(
                 DiagnosticCodes.ForeignOnlyFunctionLines,
-                $"Only 'fn' lines that bind a .NET method stand inside a 'foreign' block; found {DescribeCurrent()}.{(Kind is TokenKind.Name or TokenKind.TypeName && CloseWord(TextOf(Current), ["fn"]) is not null ? " Did you mean 'fn'?" : string.Empty)}")));
+                $"Only 'type' and 'fn' binding lines stand inside a 'foreign' block; found {DescribeCurrent()}.{(Kind is TokenKind.Name or TokenKind.TypeName && CloseWord(TextOf(Current), ["fn"]) is not null ? " Did you mean 'fn'?" : string.Empty)}")));
         }
 
         return new SyntaxNode(SyntaxKind.Block, children);

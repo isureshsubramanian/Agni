@@ -1,0 +1,9 @@
+foreign "System.Text.StringBuilder" {
+    type Builder
+    fn new() -> Builder
+    fn Length(builder: Builder) -> Int
+}
+
+fn check(builder: Builder)
+    requires Length(builder) >= 0
+{}

@@ -1,0 +1,9 @@
+foreign "System.Text.StringBuilder" {
+    type Builder
+    fn new() -> Builder
+    fn Length(builder: Builder) -> Int
+}
+
+fn main() {
+    let same = new() == new()
+}

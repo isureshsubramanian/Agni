@@ -1,0 +1,3 @@
+foreign "System.Text.StringBuilder" {
+    type Int
+}

@@ -420,6 +420,12 @@ internal sealed partial class FileChecker
 
         CheckMutMemberCall(call, method);
         CheckArguments(call, method, arguments, argumentList);
+        if (method.Collection == CollectionOperation.ListContains && CollectionTypes.ContainsForeignObject(receiverType.Element!))
+        {
+            Report(DiagnosticCodes.ForeignObjectCompared, nameToken.Span, "List membership cannot compare opaque .NET objects.");
+            return AgniType.Error;
+        }
+
         if (method.Collection == CollectionOperation.ListContains && ReportKeeperCompared(nameToken, receiverType.Element!))
         {
             return AgniType.Error;

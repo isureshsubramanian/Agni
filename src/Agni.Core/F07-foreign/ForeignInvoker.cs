@@ -11,12 +11,12 @@ internal sealed record ForeignOutcome(object? Value, string? StopMessage);
 
 internal static class ForeignInvoker
 {
-    private static readonly ConcurrentDictionary<string, MethodInfo> Found = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, MethodBase> Found = new(StringComparer.Ordinal);
 
     public static ForeignOutcome Invoke(CoreForeignCall call, object?[] arguments, SourceLocation location, TextWriter output, Func<object?, Type, Delegate> adapt, CancellationToken cancellationToken)
     {
         CoreForeignTarget target = call.Target;
-        MethodInfo method = Found.GetOrAdd(target.Key + " in " + target.LibraryName, _ => Resolve(target));
+        MethodBase method = Found.GetOrAdd(target.Key + " in " + target.LibraryName, _ => Resolve(target));
         object?[] passed = arguments;
         ParameterInfo[]? parameters = null;
         for (int i = 0; i < target.ParameterTypes.Count; i++)
@@ -29,7 +29,7 @@ internal static class ForeignInvoker
                     passed = (object?[])arguments.Clone();
                 }
 
-                passed[i] = adapt(arguments[i], parameters[i].ParameterType);
+                passed[i] = adapt(arguments[i], parameters[i - (target.IsInstance ? 1 : 0)].ParameterType);
                 continue;
             }
 
@@ -63,7 +63,15 @@ internal static class ForeignInvoker
         TextWriter? previous = ConsoleRoute.Enter(output);
         try
         {
-            value = method.Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, passed, CultureInfo.InvariantCulture);
+            object? receiver = target.IsInstance ? passed[0] : null;
+            if (target.IsInstance)
+            {
+                passed = passed[1..];
+            }
+
+            value = method is ConstructorInfo constructor
+                ? constructor.Invoke(BindingFlags.DoNotWrapExceptions, binder: null, passed, CultureInfo.InvariantCulture)
+                : method.Invoke(receiver, BindingFlags.DoNotWrapExceptions, binder: null, passed, CultureInfo.InvariantCulture);
             if (target.Wait != CoreWait.None)
             {
                 value = ForeignWaiting.Wait(value, target.Wait, cancellationToken);
@@ -135,7 +143,7 @@ internal static class ForeignInvoker
         return new CoreDataValue(call.Type.Name, BuiltInTypes.Err, [failure]);
     }
 
-    private static MethodInfo Resolve(CoreForeignTarget target)
+    private static MethodBase Resolve(CoreForeignTarget target)
     {
         Type? type = (target.LibraryName is null ? null : Type.GetType(target.TypeName + ", " + target.LibraryName, throwOnError: false))
             ?? Type.GetType(target.TypeName, throwOnError: false);
@@ -145,15 +153,24 @@ internal static class ForeignInvoker
                 $"The reference interpreter cannot find the .NET type '{target.TypeName}' in the .NET it runs on, so it cannot call {target.Key}. Build and run the program instead.");
         }
 
-        Type[] parameters = [.. target.ParameterTypes.Select((p, i) => target.DelegateParameter(i) is { } callback ? DelegateTypeOf(callback) : target.IsNarrowed(i) ? Type.GetType(target.ClrParameters?[i] ?? "System.Int32", throwOnError: true)! : ClrTypeOf(p))];
+        Type[] parameters = [.. target.ParameterTypes.Select((p, i) =>
+            target.DelegateParameter(i) is { } callback ? DelegateTypeOf(callback)
+            : target.IsNarrowed(i) ? Type.GetType(target.ClrParameters?[i] ?? "System.Int32", throwOnError: true)!
+            : p.Kind == CoreTypeKind.ForeignObject ? type : ClrTypeOf(p)).Skip(target.IsInstance ? 1 : 0)];
         if (target.PassesNoCancel)
         {
             parameters = [.. parameters, typeof(CancellationToken)];
         }
 
-        MethodInfo? method = type.GetMethod(target.MemberName, BindingFlags.Public | BindingFlags.Static, parameters);
-        Type answer = target.NarrowedReturn ? Type.GetType(target.ClrReturn ?? "System.Int32", throwOnError: true)! : ClrTypeOf(target.ReturnType);
-        if (method is null || method.IsGenericMethod || method.ReturnType != ForeignWaiting.Returned(answer, target.Wait))
+        Type answer = target.NarrowedReturn ? Type.GetType(target.ClrReturn ?? "System.Int32", throwOnError: true)!
+            : target.ReturnType.Kind == CoreTypeKind.ForeignObject ? type : ClrTypeOf(target.ReturnType);
+        BindingFlags flags = BindingFlags.Public | BindingFlags.DeclaredOnly | (target.IsInstance ? BindingFlags.Instance : BindingFlags.Static);
+        Type returned = ForeignWaiting.Returned(answer, target.Wait);
+        MethodBase? method = target.IsConstructor
+            ? type.GetConstructor(BindingFlags.Public | BindingFlags.Instance | BindingFlags.ExactBinding, null, parameters, null)
+            : type.GetMethods(flags).FirstOrDefault(m => m.Name == (target.ClrMemberName ?? target.MemberName)
+                && !m.IsGenericMethod && m.ReturnType == returned && m.GetParameters().Select(p => p.ParameterType).SequenceEqual(parameters));
+        if (method is null)
         {
             throw new InvalidOperationException(
                 $"The reference interpreter cannot find the .NET method {target.Key} in the .NET it runs on. Build and run the program instead.");

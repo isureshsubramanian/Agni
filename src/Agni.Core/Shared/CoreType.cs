@@ -35,6 +35,8 @@ public enum CoreTypeKind
     Interface,
 
     Started,
+
+    ForeignObject,
 }
 
 public sealed record CoreType
@@ -88,6 +90,8 @@ public sealed record CoreType
         ArgumentNullException.ThrowIfNull(arguments);
         return Data(kind, name) with { Arguments = [.. arguments] };
     }
+
+    public static CoreType ForeignObject(string name) => new(CoreTypeKind.ForeignObject, name);
 
     public static CoreType Interface(string name) => new(CoreTypeKind.Interface, name);
 

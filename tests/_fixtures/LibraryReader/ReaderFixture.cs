@@ -49,3 +49,23 @@ public sealed class ReaderFixture<T> where T : class?
 }
 
 public delegate string? TextTransform<in T>(T input) where T : class?;
+
+public sealed class ObjectFixture(int value)
+{
+    public int Value { get; set; } = value;
+
+    public async Task<ObjectFixture> NextAsync(CancellationToken cancellationToken = default)
+    {
+        await Task.Yield();
+        cancellationToken.ThrowIfCancellationRequested();
+        return new ObjectFixture(Value + 1);
+    }
+
+    public ObjectFixture? Find(bool present) => present ? this : null;
+
+    public long Apply(Func<long, long> callback, int offset) => callback(Value + offset);
+
+    public int Fail() => throw new InvalidOperationException(Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    public T Identity<T>(T input) => Value >= 0 ? input : throw new InvalidOperationException();
+}

@@ -187,14 +187,17 @@ public static class CollectionTypes
     internal static bool ContainsInterface(AgniType type) =>
         Find(type, static t => t.Kind == TypeKind.Interface, new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) is not null;
 
+    internal static bool ContainsForeignObject(AgniType type) =>
+        Find(type, static t => t.Kind == TypeKind.ForeignObject, new HashSet<AgniType>(ReferenceEqualityComparer.Instance), includeSequenceItems: true) is not null;
+
     public static bool CannotCompare(AgniType type)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return ContainsInterface(type) || Holds(type, new HashSet<AgniType>(ReferenceEqualityComparer.Instance));
+        return ContainsForeignObject(type) || ContainsInterface(type) || Holds(type, new HashSet<AgniType>(ReferenceEqualityComparer.Instance));
     }
 
     internal static bool ProvidesEquality(AgniType type) =>
-        Find(type, static t => t.Kind is TypeKind.Nothing or TypeKind.Seq or TypeKind.Function or TypeKind.Interface
+        Find(type, static t => t.Kind is TypeKind.Nothing or TypeKind.Seq or TypeKind.Function or TypeKind.Interface or TypeKind.ForeignObject
             || t.Kind == TypeKind.TypeParameter && t.Limit != TypeParameterLimit.Equal && t.Limit != TypeParameterLimit.Ordered,
             new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) is null;
 
@@ -234,26 +237,26 @@ public static class CollectionTypes
 
     private static bool IsUndecided(AgniType type) => type.Kind is TypeKind.TypeParameter or TypeKind.Function;
 
-    private static AgniType? Find(AgniType type, Func<AgniType, bool> matches, HashSet<AgniType> seen)
+    private static AgniType? Find(AgniType type, Func<AgniType, bool> matches, HashSet<AgniType> seen, bool includeSequenceItems = false)
     {
         if (matches(type))
         {
             return type;
         }
 
-        if (type.Kind is TypeKind.List or TypeKind.Set or TypeKind.Option)
+        if (type.Kind is TypeKind.List or TypeKind.Set or TypeKind.Option || includeSequenceItems && type.Kind == TypeKind.Seq)
         {
-            return Find(type.Element!, matches, seen);
+            return Find(type.Element!, matches, seen, includeSequenceItems);
         }
 
         if (type.Kind is TypeKind.Map)
         {
-            return Find(type.Key!, matches, seen) ?? Find(type.Element!, matches, seen);
+            return Find(type.Key!, matches, seen, includeSequenceItems) ?? Find(type.Element!, matches, seen, includeSequenceItems);
         }
 
         if (type.Kind is TypeKind.Result)
         {
-            return Find(type.Element!, matches, seen) ?? (type.Failure is { } failure ? Find(failure, matches, seen) : null);
+            return Find(type.Element!, matches, seen, includeSequenceItems) ?? (type.Failure is { } failure ? Find(failure, matches, seen, includeSequenceItems) : null);
         }
 
         if (!type.IsData || !seen.Add(type) || type.Data is null)
@@ -263,7 +266,7 @@ public static class CollectionTypes
 
         foreach (FieldSymbol field in type.Data.Cases.SelectMany(c => c.Fields))
         {
-            if (Find(field.Type, matches, seen) is { } found)
+            if (Find(field.Type, matches, seen, includeSequenceItems) is { } found)
             {
                 return found;
             }

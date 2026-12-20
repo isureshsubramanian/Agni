@@ -27,6 +27,7 @@
     <ProjectReference Include="../src/Agni.Syntax/Agni.Syntax.csproj" />
     <ProjectReference Include="../src/Agni.SpecQuality/Agni.SpecQuality.csproj" />
     <ProjectReference Include="../src/Agni.Lock/Agni.Lock.csproj" />
+    <ProjectReference Include="_fixtures/LibraryReader/LibraryReader.csproj" />
     <ProjectReference Include="_fixtures/Planted/Planted.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

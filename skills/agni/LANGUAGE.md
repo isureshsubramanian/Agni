@@ -8,17 +8,9 @@ and stops are in [ERRORS.md](ERRORS.md).
 
 ## Programs of several files
 
-Write `use prices` at the top of a file to load `prices.agni` from the same folder.
-Use `prices.total(4)` to call a public function and `prices.Item` to name a public
-type. Declare shared items with `pub`. For example, a public record can be made
-with `prices.Item(cents: 25)`. A public function’s signature must use types visible
-to callers. Keep module names lowercase with underscores and choose different
-names for local declarations. Dependencies can share another module, but they
-cannot lead back to a file already on the chain.
+Write `use prices` at the top of a file to load `prices.agni` from the same folder. Use `prices.total(4)` to call a public function and `prices.Item` to name a public type. Declare shared items with `pub`. For example, a public record can be made with `prices.Item(cents: 25)`. A public function’s signature must use types visible to callers. Keep module names lowercase with underscores and choose different names for local declarations. Dependencies can share another module, but they cannot lead back to a file already on the chain.
 
-Give the command an entry file. Agni loads its dependencies, reports errors at
-their source files, and builds one program DLL with one .NET class per module.
-Use one `main` across the program. Each source file keeps its own approval baseline.
+Give the command an entry file. Agni loads its dependencies, reports errors at their source files, and builds one program DLL with one .NET class per module. Use one `main` across the program. Each source file keeps its own approval baseline.
 
 ## Project file
 
@@ -88,31 +80,15 @@ A call from C# that breaks a `requires` line or a range rule stops the whole pro
 
 ## Refinement and twins
 
-Write `refines simple_sum` as the first code line, before any `use` lines. This
-also imports the simple module. Give each of its public functions a public
-counterpart with the same signature, including parameter names, types and
-markers. Keep extra functions private. Use the same data types, qualifying
-types from the simple module as needed. The simple module must be an ordinary
-module that has no refinement of its own.
+Write `refines simple_sum` as the first code line, before any `use` lines. This also imports the simple module. Give each of its public functions a public counterpart with the same signature, including parameter names, types and markers. Keep extra functions private. Use the same data types, qualifying types from the simple module as needed. The simple module must be an ordinary module that has no refinement of its own.
 
-Each counterpart inherits the simple function’s `requires` and `ensures`
-lines. It may add `ensures` lines. A written `requires` is an error. The two
-functions are twins: on inputs meeting the inherited requirements, they
-promise the same return value and final values of `mut` arguments. Verify
-or generate tests for this comparison. Programs still check ordinary
-promises according to their usual rules, and twin comparisons run only in
-verification and generated tests.
+Each counterpart inherits the simple function’s `requires` and `ensures` lines. It may add `ensures` lines. A written `requires` is an error. The two functions are twins: on inputs meeting the inherited requirements, they promise the same return value and final values of `mut` arguments. Verify or generate tests for this comparison. Programs still check ordinary promises according to their usual rules, and twin comparisons run only in verification and generated tests.
 
-Run `agni run app.agni` in `examples/refinement/` to see the formula-based
-sum print `55`. Run `agni contracts fast_sum.agni` to see the inherited lines
-and the twin verdict.
+Run `agni run app.agni` in `examples/refinement/` to see the formula-based sum print `55`. Run `agni contracts fast_sum.agni` to see the inherited lines and the twin verdict.
 
 ## Calling .NET: `foreign`
 
-A `foreign` block binds stand-alone (static) .NET methods. Name the .NET type in quotes, then
-write one `fn` line per method, with the .NET spelling of the name (capitals included) and Agni
-types. Call it by that bare name, like any function. The compiler compares each line with the
-real method and says what is wrong.
+A `foreign` block can bind stand-alone (static) .NET methods. Name the .NET type in quotes, then write one `fn` line per method, with the .NET spelling of the name (capitals included) and Agni types. Call it by that bare name, like any function. The compiler compares each line with the real method and says what is wrong.
 
 ```agni
 foreign "System.Math" {
@@ -125,20 +101,34 @@ fn main() {
 }
 ```
 
-- Parameter names in a `fn` line are yours to choose. When .NET has several methods of that
-  name, the Agni types you write pick one: `Int` matches a 64-bit or smaller whole number,
-  `Float` a `double`, `Text` a `string`.
+- Parameter names in a `fn` line are yours to choose. When .NET has several methods of that name, the Agni types you write pick one: `Int` matches a 64-bit or smaller whole number, `Float` a `double`, `Text` a `string`.
 - Int may stand for the smaller .NET whole numbers; a number too big for .NET stops the program.
-- A method whose result .NET says may be null (most methods that give back text, such as
-  `System.IO.Path.GetFileName` or `GetExtension`) is bound with `Text?` (`AGNI2204`), so the
-  absent case must be handled where it is called.
-- Write `-> Result<T, ForeignError>` to receive a .NET failure as a value: `Err(problem)` when
-  the method fails, `Ok(x)` when it works (`Result<Nothing, ForeignError>` and `Ok()` for a method
-  that gives nothing back). Inserted into text, `problem` reads `a .NET method failed in
-  System.IO.File.ReadAllText (System.IO.FileNotFoundException)`. Without `Result`, a failing .NET
-  method stops the program. `Result<Text?, ForeignError>` gives both.
-- Methods and properties of .NET objects, creating .NET objects, and `pub` on a block are not
-  available yet; `Math.Abs(-4)` is refused.
+- A method whose result .NET says may be null (most methods that give back text, such as `System.IO.Path.GetFileName` or `GetExtension`) is bound with `Text?` (`AGNI2204`), so the absent case must be handled where it is called.
+- Write `-> Result<T, ForeignError>` to receive a .NET failure as a value: `Err(problem)` when the method fails, `Ok(x)` when it works (`Result<Nothing, ForeignError>` and `Ok()` for a method that gives nothing back). Inserted into text, `problem` reads `a .NET method failed in System.IO.File.ReadAllText (System.IO.FileNotFoundException)`. Without `Result`, a failing .NET method stops the program. `Result<Text?, ForeignError>` gives both.
+- Call bindings by their bare names, such as `Abs(-4)`. A foreign block is private to its file.
+
+### .NET objects
+
+Write `type` inside a foreign block to name an opaque handle to that .NET type. Bind a constructor as `new`, pass the handle first to instance methods, and use the property name for a getter or `set_` followed by the property name for a setter.
+
+```agni
+foreign "System.Text.StringBuilder" {
+    type Builder
+    fn new() -> Builder
+    fn Append(builder: Builder, part: Text) -> Builder
+    fn Length(builder: Builder) -> Int
+    fn set_Capacity(builder: Builder, n: Int)
+}
+
+fn main() {
+    let builder = new()
+    set_Capacity(builder, 100)
+    let extended = Append(builder, "Agni")
+    print("{Length(extended)}")
+}
+```
+
+Assigning or passing a handle preserves the same object. Handles cannot be compared, printed or used in promises, type rules, or keeper rules. Parallel tasks cannot capture handles. Use `Builder?` for a potentially absent object and `Result<Builder, ForeignError>` to handle a .NET exception. Await an `async fn` instance binding the same way as a static one. Generic types and members, static properties, and indexed properties are unavailable.
 
 ## Waiting: `async` and `await`
 

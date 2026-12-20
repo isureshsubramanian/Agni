@@ -211,10 +211,9 @@ public static class DiagnosticCodes
 
     public static readonly DiagnosticCodeInfo ForeignOnlyFunctionLines = new(
         "AGNI1171",
-        "Only 'fn' lines inside 'foreign'",
-        "Inside a 'foreign' block each line is one binding: 'fn', the .NET method's exact name, its parameters with "
-        + "Agni types, and '-> Type' when it gives something back. Nothing else may stand inside the block. Move other "
-        + "code out of the block.");
+        "Only 'type' and 'fn' lines inside 'foreign'",
+        "A 'type' line names an opaque .NET object. A 'fn' line binds a .NET member and gives its Agni parameter and result types. "
+        + "Move other code out of the block.");
 
     public static readonly DiagnosticCodeInfo ForeignFunctionHasBody = new(
         "AGNI1172",
@@ -1613,6 +1612,51 @@ public static class DiagnosticCodes
         "Two packages need different versions of the same package or library, and the exact versions in agni.toml do not "
         + "agree with them. Change the versions in agni.toml so that every package gets a version it accepts.");
 
+    public static readonly DiagnosticCodeInfo ForeignObjectCompared = new(
+        "AGNI3610",
+        "Opaque .NET object compared",
+        "Compare a plain value obtained from a binding.");
+
+    public static readonly DiagnosticCodeInfo ForeignObjectPrinted = new(
+        "AGNI3611",
+        "Opaque .NET object printed",
+        "Print a plain value obtained from a binding.");
+
+    public static readonly DiagnosticCodeInfo ForeignObjectInPromise = new(
+        "AGNI3612",
+        "Opaque .NET object in a promise",
+        "Keep opaque .NET objects out of promises.");
+
+    public static readonly DiagnosticCodeInfo ForeignObjectInParallel = new(
+        "AGNI3613",
+        "Opaque .NET object shared with parallel work",
+        "Keep opaque .NET objects local to the task that uses them.");
+
+    public static readonly DiagnosticCodeInfo ForeignObjectInKeeperRule = new(
+        "AGNI3614",
+        "Opaque .NET object in a keeper rule",
+        "Keep opaque .NET objects out of keeper rules.");
+
+    public static readonly DiagnosticCodeInfo ForeignPropertyShape = new(
+        "AGNI3615",
+        "Wrong foreign property binding shape",
+        "Use the public instance accessor and its receiver and value parameters.");
+
+    public static readonly DiagnosticCodeInfo ForeignObjectInTypeRule = new(
+        "AGNI3616",
+        "Opaque .NET object in a type rule",
+        "Keep opaque .NET objects out of type rules.");
+
+    public static readonly DiagnosticCodeInfo ForeignObjectDeclarationWrong = new(
+        "AGNI3617",
+        "Invalid opaque .NET object declaration",
+        "Declare one fresh name for a supported .NET reference type per foreign block.");
+
+    public static readonly DiagnosticCodeInfo ForeignObjectInClosure = new(
+        "AGNI3618",
+        "Opaque .NET object captured in an inline function",
+        "Pass the object explicitly to a named function.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -1850,6 +1894,15 @@ public static class DiagnosticCodes
         ProjectTargetUnsupported,
         ProjectKindInvalid,
         PackageVersionNotExact,
+        ForeignObjectCompared,
+        ForeignObjectPrinted,
+        ForeignObjectInPromise,
+        ForeignObjectInParallel,
+        ForeignObjectInKeeperRule,
+        ForeignPropertyShape,
+        ForeignObjectInTypeRule,
+        ForeignObjectDeclarationWrong,
+        ForeignObjectInClosure,
         AssistNeedsModel,
         AssistReplyMalformed,
         AssistReplyTooLong,

@@ -73,6 +73,7 @@ internal sealed class CoreNames(CheckedProgram? program)
 
     internal CoreType TypeOf(AgniType type) => type.Kind switch
     {
+        TypeKind.ForeignObject => CoreType.ForeignObject(type.Name),
         TypeKind.Nothing => CoreType.Nothing,
         TypeKind.IntType => CoreType.IntType,
         TypeKind.FloatType => CoreType.FloatType,

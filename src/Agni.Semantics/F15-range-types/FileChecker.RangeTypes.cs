@@ -197,6 +197,12 @@ internal sealed partial class FileChecker
             return (null, null);
         }
 
+        if (_foreignObjectNames.ContainsKey(name))
+        {
+            Report(DiagnosticCodes.ForeignObjectInTypeRule, baseNode.Span, "An opaque .NET object cannot have a type rule.");
+            return (null, null);
+        }
+
         bool known = AgniType.FromName(name) is not null
             || LaterFeatureTypes.Contains(name)
             || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal)
@@ -219,7 +225,7 @@ internal sealed partial class FileChecker
             SyntaxToken? token = item.Kind switch
             {
                 SyntaxKind.TypeDeclaration => new RangeTypeSyntax(item).Name,
-                SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration or SyntaxKind.KeeperDeclaration => TreeReader.NameToken(item),
+                SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration or SyntaxKind.KeeperDeclaration or SyntaxKind.InterfaceDeclaration => TreeReader.NameToken(item),
                 _ => null,
             };
             if (token is { IsMissing: false })
@@ -244,7 +250,9 @@ internal sealed partial class FileChecker
             try
             {
                 CheckCondition(range.Rule, "where");
-                if (_types.TryGetValue(range.Rule, out AgniType? ruleType) && ruleType == AgniType.Bool)
+                CheckForeignObjectRule(range.Rule, DiagnosticCodes.ForeignObjectInTypeRule);
+                if (_diagnostics.Count(d => d.Severity == Severity.Error) == errorsBefore
+                    && _types.TryGetValue(range.Rule, out AgniType? ruleType) && ruleType == AgniType.Bool)
                 {
                     CheckRuleStopsOnce(range);
                     if (_diagnostics.Count(d => d.Severity == Severity.Error) == errorsBefore)

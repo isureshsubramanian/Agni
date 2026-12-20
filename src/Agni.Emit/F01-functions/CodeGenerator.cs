@@ -161,6 +161,7 @@ public static class CodeGenerator
 
     internal static ClrType ClrTypeOf(CoreType type) => type.Kind switch
     {
+        CoreTypeKind.ForeignObject => ClrType.AnyObject,
         CoreTypeKind.IntType => ClrType.AgniInt,
         CoreTypeKind.FloatType => ClrType.AgniFloat,
         CoreTypeKind.Bool => ClrType.AgniBool,

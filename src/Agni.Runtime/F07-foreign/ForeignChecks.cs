@@ -5,6 +5,16 @@ namespace Agni.Runtime;
 
 public static class ForeignChecks
 {
+    public static object NotAbsentObject(object? value, string member, SourceLocation location)
+    {
+        if (value is null)
+        {
+            FailAbsent(member, location);
+        }
+
+        return value;
+    }
+
     public static string NotAbsent(string? value, string member, SourceLocation location)
     {
         if (value is null)

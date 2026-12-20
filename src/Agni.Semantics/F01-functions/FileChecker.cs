@@ -48,6 +48,7 @@ internal sealed partial class FileChecker
     {
         var bodies = new List<(SyntaxNode Body, BodyContext Context, IReadOnlyList<ParameterSymbol> Parameters)>();
         CollectUnsupportedTypeNames();
+        DeclareForeignObjectNames();
         DeclareRangeTypes();
         DeclareInterfaceNames();
         DeclareDataTypes(bodies);
@@ -87,6 +88,7 @@ internal sealed partial class FileChecker
         CheckKeeperVisits();
         CheckPromiseEffects();
         CheckIntentLines();
+        CheckForeignObjectRules();
         CheckProofCode();
         CheckWrittenNumbers();
 
@@ -416,6 +418,11 @@ internal sealed partial class FileChecker
         if (AgniType.FromName(name) is { } builtIn)
         {
             return builtIn;
+        }
+
+        if (_foreignObjectNames.TryGetValue(name, out AgniType? foreignObject))
+        {
+            return foreignObject;
         }
 
         if (_interfaces.TryGetValue(name, out InterfaceSymbol? iface))

@@ -83,7 +83,7 @@ internal static class BindingCheckerTests
             [
                 ("foreign failure type", A_failure_type_other_than_ForeignError_is_AGNI2205),
                 ("duplicate name", Two_bindings_with_one_name_are_AGNI2206),
-                ("unsupported member shapes", Instance_methods_and_properties_wait_with_not_yet_supported_while_Int16_binds_as_Int),
+                ("receiver and static property shapes", Instance_methods_need_a_receiver_and_Int16_binds_as_Int),
                 ("missing reference libraries", Without_reference_libraries_the_check_warns_AGNI2207),
                 ("binding call diagnostics", Calls_to_a_binding_are_checked_like_calls_to_functions),
             ],
@@ -121,12 +121,12 @@ internal static class BindingCheckerTests
         Check.SameItems([DiagnosticCodes.IntAndFloatMixed.Code, DiagnosticCodes.UnusedResult.Code], file.AllDiagnostics.Select(d => d.Code));
     }
 
-    private static async Task Instance_methods_and_properties_wait_with_not_yet_supported_while_Int16_binds_as_Int(CancellationToken cancellationToken)
+    private static async Task Instance_methods_need_a_receiver_and_Int16_binds_as_Int(CancellationToken cancellationToken)
     {
-        Diagnostic instance = await BindingKit.RejectedWithAsync("foreign \"System.String\" {\n    fn ToUpperInvariant() -> Text\n}\n", DiagnosticCodes.NotYetSupported, cancellationToken).ConfigureAwait(false);
+        Diagnostic instance = await BindingKit.RejectedWithAsync("foreign \"System.String\" {\n    fn ToUpperInvariant() -> Text\n}\n", DiagnosticCodes.ForeignNoMatchingOverload, cancellationToken).ConfigureAwait(false);
         Check.Contains("instance method", instance.Message);
         Diagnostic property = await BindingKit.RejectedWithAsync("foreign \"System.Environment\" {\n    fn NewLine() -> Text\n}\n", DiagnosticCodes.NotYetSupported, cancellationToken).ConfigureAwait(false);
-        Check.Contains("property", property.Message);
+        Check.Contains("static property", property.Message);
         await BindingKit.AcceptedAsync("foreign \"System.Convert\" {\n    fn ToInt16(text: Text) -> Int\n}\n", cancellationToken).ConfigureAwait(false);
     }
 }

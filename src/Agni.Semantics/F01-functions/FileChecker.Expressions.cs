@@ -125,7 +125,7 @@ internal sealed partial class FileChecker
             }
 
             AgniType type = CheckValue(inserted);
-            if (ReportSequencePrinting(inserted, type) || ReportKeeperPrinted(inserted, type))
+            if (ReportForeignObjectPrinting(inserted, type) || ReportSequencePrinting(inserted, type) || ReportKeeperPrinted(inserted, type))
             {
                 continue;
             }
@@ -372,6 +372,13 @@ internal sealed partial class FileChecker
 
         AgniType leftType = CheckValue(left).Plain;
         AgniType rightType = (op.Kind is TokenKind.EqualEqual or TokenKind.BangEqual ? CheckValue(right, leftType) : CheckValue(right)).Plain;
+        if (op.Kind is TokenKind.EqualEqual or TokenKind.BangEqual or TokenKind.Less or TokenKind.LessEqual or TokenKind.Greater or TokenKind.GreaterEqual
+            && (CollectionTypes.ContainsForeignObject(leftType) || CollectionTypes.ContainsForeignObject(rightType)))
+        {
+            Report(DiagnosticCodes.ForeignObjectCompared, op.Span, "Opaque .NET objects cannot be compared.");
+            return AgniType.Error;
+        }
+
         if ((leftType.Kind == TypeKind.TypeParameter || rightType.Kind == TypeKind.TypeParameter)
             && op.Kind is TokenKind.EqualEqual or TokenKind.BangEqual or TokenKind.Less or TokenKind.LessEqual or TokenKind.Greater or TokenKind.GreaterEqual)
         {
@@ -942,7 +949,7 @@ internal sealed partial class FileChecker
                 continue;
             }
 
-            if (function == BuiltIns.Print && ReportSequencePrinting(value, type))
+            if (function == BuiltIns.Print && (ReportForeignObjectPrinting(value, type) || ReportSequencePrinting(value, type)))
             {
                 continue;
             }

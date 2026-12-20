@@ -199,7 +199,11 @@ internal sealed partial class FileChecker
         if (TreeReader.IsExpression(source.Kind))
         {
             AgniType sourceType = CheckValue(source);
-            if (sourceType.Kind == TypeKind.Seq)
+            if (CollectionTypes.ContainsForeignObject(sourceType))
+            {
+                Report(DiagnosticCodes.ForeignObjectInParallel, source.Span, "A parallel loop cannot receive opaque .NET objects from its source.");
+            }
+            else if (sourceType.Kind == TypeKind.Seq)
             {
                 Report(DiagnosticCodes.CannotLoopOver, source.Span, "A 'parallel for' goes through the items of a list or a set; this is a sequence. Collect it into a list first.");
             }
@@ -269,6 +273,13 @@ internal sealed partial class FileChecker
                 if (!_symbols.TryGetValue(name, out Symbol? symbol) || symbol is not (LocalSymbol or ParameterSymbol or FieldSymbol)
                     || ThreadRules.Inside(inside, symbol.NameSpan) || reported.Contains(symbol))
                 {
+                    continue;
+                }
+
+                if (CollectionTypes.ContainsForeignObject(symbol.Type))
+                {
+                    Report(DiagnosticCodes.ForeignObjectInParallel, name.Span, $"Parallel work cannot capture the opaque .NET object in '{symbol.Name}'.");
+                    reported.Add(symbol);
                     continue;
                 }
 

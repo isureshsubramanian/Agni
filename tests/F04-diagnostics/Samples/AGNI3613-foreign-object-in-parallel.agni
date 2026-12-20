@@ -1,0 +1,10 @@
+foreign "System.Text.StringBuilder" {
+    type Builder
+    fn new() -> Builder
+    fn Length(builder: Builder) -> Int
+}
+
+async fn main() {
+    let builder = new()
+    let (_, _) = await parallel { Length(builder), Length(new()) }
+}

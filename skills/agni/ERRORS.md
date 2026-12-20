@@ -265,6 +265,20 @@ problem: the code, then `agni.toml:line:column`, then the message.
 | `AGNI3608` | Write `kind = "program"` or `kind = "library"`, or leave the line out for a program. |
 | `AGNI3609` | Give each package one exact version, as in `Humanizer = "2.14.1"`; no ranges or `*`. |
 
+## Opaque .NET objects
+
+| Code | Fix |
+|---|---|
+| `AGNI3610` | Compare a plain value obtained from a binding. |
+| `AGNI3611` | Print a plain value obtained from a binding. |
+| `AGNI3612` | Keep opaque .NET objects out of promises. |
+| `AGNI3613` | Keep opaque .NET objects local to the task that uses them. |
+| `AGNI3614` | Keep opaque .NET objects out of keeper rules. |
+| `AGNI3615` | Use the public instance accessor and its receiver and value parameters. |
+| `AGNI3616` | Keep opaque .NET objects out of type rules. |
+| `AGNI3617` | Declare one fresh name for a supported .NET reference type per foreign block. |
+| `AGNI3618` | Pass the object explicitly to a named function. |
+
 ## The assist loop
 
 | Code | Meaning and next step |

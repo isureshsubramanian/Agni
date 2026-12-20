@@ -24,6 +24,12 @@ public sealed record CoreForeignTarget(
     IReadOnlyList<bool>? NarrowedParameters = null,
     bool NarrowedReturn = false)
 {
+    public string? ClrMemberName { get; init; }
+
+    public bool IsInstance { get; init; }
+
+    public bool IsConstructor => ClrMemberName == ".ctor";
+
     public CoreForeignShape Shape { get; init; } = CoreForeignShape.Plain;
 
     public CoreWait Wait { get; init; }
@@ -55,7 +61,9 @@ public sealed record CoreForeignTarget(
     public string FullMemberName => TypeName + "." + MemberName;
 
     public string Key =>
-        FullMemberName + "(" + string.Join(", ", ParameterTypes.Select((p, i) => IsNarrowed(i) ? ClrParameters?[i].Split('.')[^1] ?? "Int32" : DelegateParameter(i)?.Describe() ?? p.Name)) + ") -> " + (NarrowedReturn ? ClrReturn?.Split('.')[^1] ?? "Int32" : ReturnType.Name)
+        FullMemberName + (ClrMemberName is null ? string.Empty : " as " + ClrMemberName)
+        + (IsInstance ? " on receiver" : string.Empty)
+        + "(" + string.Join(", ", ParameterTypes.Select((p, i) => IsNarrowed(i) ? ClrParameters?[i].Split('.')[^1] ?? "Int32" : DelegateParameter(i)?.Describe() ?? p.Name)) + ") -> " + (NarrowedReturn ? ClrReturn?.Split('.')[^1] ?? "Int32" : ReturnType.Name)
         + (Shape == CoreForeignShape.Plain ? string.Empty : " as " + Shape)
         + (Wait == CoreWait.None ? string.Empty : " after " + Wait)
         + (PassesNoCancel ? " without cancelling" : string.Empty);

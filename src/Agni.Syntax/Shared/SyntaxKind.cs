@@ -26,6 +26,7 @@ public enum SyntaxKind
     TypeDeclaration,
     KeeperDeclaration,
     ForeignDeclaration,
+    ForeignObjectDeclaration,
     LemmaDeclaration,
 
     TypeReference,

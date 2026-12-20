@@ -39,6 +39,8 @@ public enum TypeKind
     Seq,
 
     Interface,
+
+    ForeignObject,
 }
 
 public sealed class AgniType
@@ -125,6 +127,8 @@ public sealed class AgniType
         kind is TypeKind.Record or TypeKind.Choice
             ? new AgniType(kind, name)
             : throw new ArgumentOutOfRangeException(nameof(kind), "Only records and choices are made this way.");
+
+    internal static AgniType ForForeignObject(string name) => new(TypeKind.ForeignObject, name);
 
     internal static AgniType ForInterface(string name) => new(TypeKind.Interface, name);
 

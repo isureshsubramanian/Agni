@@ -18,6 +18,8 @@ internal static class ForeignLowering
             binding.NarrowedParameters,
             binding.NarrowedReturn)
         {
+            ClrMemberName = binding.ClrMemberName,
+            IsInstance = binding.IsInstance,
             ClrParameters = binding.ClrParameters,
             DelegateParameters = binding.DelegateParameters,
             ClrReturn = binding.ClrReturn,

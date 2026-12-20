@@ -1,0 +1,11 @@
+foreign "System.Text.StringBuilder" {
+    type Builder
+    fn new() -> Builder
+    fn Length(builder: Builder) -> Int
+}
+
+fn main() {
+    let builder = new()
+    let read = fn() -> Int { Length(builder) }
+    print("{read()}")
+}

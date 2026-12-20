@@ -45,7 +45,7 @@ public static class ForeignLookup
             $"No public type named '{key.FullName}' was found in the .NET reference libraries.{hint}");
     }
 
-    public static MemberLookupResult FindMembers(ReferenceSet references, string typeName, string memberName)
+    public static MemberLookupResult FindMembers(ReferenceSet references, string typeName, string memberName, bool detailed = false)
     {
         ArgumentNullException.ThrowIfNull(references);
         TypeLookupResult type = FindType(references, typeName);
@@ -61,7 +61,7 @@ public static class ForeignLookup
         }
 
         string wanted = memberName.Trim();
-        var reader = new TypeReader(references, location);
+        var reader = new TypeReader(references, location, detailed);
         ImmutableArray<ForeignMember> members = reader.Members(wanted);
         if (!members.IsEmpty)
         {

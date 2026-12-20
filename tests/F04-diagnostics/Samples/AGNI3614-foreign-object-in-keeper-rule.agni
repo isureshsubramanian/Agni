@@ -1,0 +1,10 @@
+foreign "System.Text.StringBuilder" {
+    type Builder
+    fn new() -> Builder
+    fn Length(builder: Builder) -> Int
+}
+
+keeper Store {
+    var builder: Builder
+    invariant Length(builder) >= 0
+}

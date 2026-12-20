@@ -47,7 +47,7 @@ internal sealed partial class FileChecker
 
         foreach (SyntaxNode header in syntax.Bindings)
         {
-            DeclareBinding(header, typeName, location);
+            DeclareBinding(header, typeName, location, _foreignObjects.GetValueOrDefault(node));
         }
     }
 
@@ -87,7 +87,7 @@ internal sealed partial class FileChecker
         return null;
     }
 
-    private void DeclareBinding(SyntaxNode header, string? typeName, TypeLocation? location)
+    private void DeclareBinding(SyntaxNode header, string? typeName, TypeLocation? location, AgniType? objectType)
     {
         SyntaxToken? nameToken = TreeReader.NameToken(header);
         string name = nameToken is null || nameToken.IsMissing ? string.Empty : TextOf(nameToken);
@@ -111,7 +111,7 @@ internal sealed partial class FileChecker
             declared = declared with { Type = AgniType.Error };
         }
 
-        usable &= !declared.Type.IsError;
+        usable &= !declared.Type.IsError && objectType != AgniType.Error;
 
         string? libraryName = null;
         bool compared = false;
@@ -122,7 +122,7 @@ internal sealed partial class FileChecker
         bool leavesOutCancel = false;
         if (usable && location is not null && typeName is not null && name.Length > 0)
         {
-            ComparedMethod? matched = CompareWithDotnet(typeName, nameToken!, header, parameters, declared, parameterList, returnTypeNode, isAsync);
+            ComparedMethod? matched = CompareWithDotnet(typeName, nameToken!, header, parameters, declared, parameterList, returnTypeNode, isAsync, objectType, location);
             selected = matched;
             libraryName = matched?.Library;
             compared = matched is not null;
@@ -160,6 +160,8 @@ internal sealed partial class FileChecker
         {
             Wait = isAsync ? wait : ForeignWait.None,
             PassesNoCancel = leavesOutCancel,
+            ClrMemberName = selected?.ClrMemberName,
+            IsInstance = selected?.IsInstance ?? false,
             ClrParameters = selected?.ClrParameters,
             DelegateParameters = selected?.DelegateParameters,
             ClrReturn = selected?.ClrReturn,
@@ -326,7 +328,7 @@ internal sealed partial class FileChecker
             return new BindingReturn(ResolveType(typeReference), form, typeReference);
         }
 
-        if (AgniType.FromName(name) is { } known && known != AgniType.Nothing)
+        if ((AgniType.FromName(name) ?? _foreignObjectNames.GetValueOrDefault(name)) is { } known && known != AgniType.Nothing)
         {
             return new BindingReturn(known, form, typeReference);
         }
@@ -343,14 +345,29 @@ internal sealed partial class FileChecker
         BindingReturn declared,
         SyntaxNode? parameterList,
         SyntaxNode? returnTypeNode,
-        bool isAsync)
+        bool isAsync,
+        AgniType? objectType,
+        TypeLocation location)
     {
         string name = TextOf(nameToken);
-        MemberLookupResult found = ForeignLookup.FindMembers(References!, typeName, name);
+        bool constructor = name == "new" && objectType is not null;
+        bool setter = name.StartsWith("set_", StringComparison.Ordinal) && objectType is not null;
+        string lookupName = constructor ? ForeignLookup.ConstructorName : setter ? name[4..] : name;
+        MemberLookupResult found = ForeignLookup.FindMembers(References!, typeName, lookupName, detailed: objectType is not null);
         if (!found.Found)
         {
             ReportMemberNotFound(typeName, nameToken, found.Problem);
             return null;
+        }
+
+        if (constructor || setter || found.Members.Any(m => !m.IsStatic && m.Kind is ForeignMemberKind.Method or ForeignMemberKind.Property))
+        {
+            ComparedMethod? result = CompareObjectMember(location, nameToken, header, parameters, declared, parameterList, returnTypeNode,
+                isAsync, objectType, found.Members, constructor, setter, out bool handled);
+            if (handled)
+            {
+                return result;
+            }
         }
 
         ForeignMember[] statics = [.. found.Members.Where(m => m.Kind == ForeignMemberKind.Method && m.IsStatic && m.GenericParameters.IsEmpty)];
@@ -360,10 +377,10 @@ internal sealed partial class FileChecker
             return null;
         }
 
-        (ForeignMember? exact, ParameterFit[] exactFits, bool ambiguous) = ChooseOverload(statics, parameters, declared, matchResult: true, isAsync);
+        (ForeignMember? exact, ParameterFit[] exactFits, bool ambiguous) = ChooseOverload(statics, parameters, declared, matchResult: true, isAsync, objectType);
         if (exact is null && !ambiguous)
         {
-            (exact, exactFits, ambiguous) = ChooseOverload(statics, parameters, declared, matchResult: false, isAsync);
+            (exact, exactFits, ambiguous) = ChooseOverload(statics, parameters, declared, matchResult: false, isAsync, objectType);
         }
 
         if (ambiguous)
@@ -386,19 +403,20 @@ internal sealed partial class FileChecker
             return null;
         }
 
-        if (!CheckReturn(exact, declared, nameToken, parameterList, returnTypeNode))
+        if (!CheckReturn(exact, declared, nameToken, parameterList, returnTypeNode, objectType))
         {
             return null;
         }
 
+        ForeignValueType resultType = ObjectValueType(ForeignWaits.Result(exact.ReturnType), objectType, exact.DeclaringType);
         return new ComparedMethod(
             exact.DeclaringType.Assembly,
             [.. exactFits.Select(f => f == ParameterFit.Narrowed)],
-            ForeignTypes.Of(ForeignWaits.Result(exact.ReturnType)).Narrowed,
+            resultType.Narrowed,
             wait,
             ForeignTypes.Bound(exact).Count < exact.Parameters.Length,
-            [.. ForeignTypes.Bound(exact).Select(p => ForeignTypes.Of(p.Type).DotnetName)],
-            ForeignTypes.Of(ForeignWaits.Result(exact.ReturnType)).DotnetName,
+            [.. ForeignTypes.Bound(exact).Select(p => ObjectValueType(p.Type, objectType, exact.DeclaringType).DotnetName)],
+            resultType.DotnetName,
             [.. ForeignTypes.Bound(exact).Select((p, i) => parameters[i].Type.Kind == TypeKind.Function ? p.Type : null)]);
     }
 
@@ -407,7 +425,9 @@ internal sealed partial class FileChecker
         List<ParameterSymbol> parameters,
         BindingReturn declared,
         bool matchResult,
-        bool isAsync)
+        bool isAsync,
+        AgniType? objectType = null,
+        bool constructor = false)
     {
         ForeignMember? chosen = null;
         ParameterFit[] chosenFits = [];
@@ -417,12 +437,12 @@ internal sealed partial class FileChecker
         foreach (ForeignMember candidate in statics.Where(m => ForeignTypes.Bound(m).Count == parameters.Count))
         {
             if (matchResult && ((ForeignWaits.Of(candidate.ReturnType) != ForeignWait.None) != isAsync
-                || ForeignTypes.Of(ForeignWaits.Result(candidate.ReturnType)).Type != declared.Type))
+                || (constructor ? objectType : ObjectValueType(ForeignWaits.Result(candidate.ReturnType), objectType, candidate.DeclaringType).Type) != declared.Type))
             {
                 continue;
             }
 
-            ParameterFit[] fits = [.. ForeignTypes.Bound(candidate).Select((p, i) => ForeignTypes.Fit(parameters[i].Type, p, References!))];
+            ParameterFit[] fits = [.. ForeignTypes.Bound(candidate).Select((p, i) => ObjectParameterFit(parameters[i].Type, p, objectType, candidate.DeclaringType))];
             if (fits.Any(f => f == ParameterFit.None))
             {
                 continue;
@@ -496,10 +516,10 @@ internal sealed partial class FileChecker
         ForeignMember first = members.First();
         string what = first.Kind switch
         {
-            ForeignMemberKind.Property => $"'{typeName}.{name}' is a .NET property; a binding to a property is",
+            ForeignMemberKind.Property => $"'{typeName}.{name}' is a static .NET property; a binding to a static property is",
             ForeignMemberKind.Constructor => $"'{typeName}.{name}' makes a new .NET object; a binding to a constructor is",
             _ when first.IsStatic => $"'{typeName}.{name}' is a generic .NET method; a binding to a generic method is",
-            _ => $"'{typeName}.{name}' works on one .NET object (an instance method); a binding to an instance method is",
+            _ => $"'{typeName}.{name}' works on one .NET object (an instance method); binding it without an opaque receiver is",
         };
         ReportNotYetSupported(nameToken.Span, what);
     }
@@ -573,10 +593,10 @@ internal sealed partial class FileChecker
     private static string ReturnText(ForeignValueType value) =>
         value.Type is null || value.Type == AgniType.Nothing ? string.Empty : " -> " + value.Type.Name + (value.MayBeAbsent ? "?" : string.Empty);
 
-    private bool CheckReturn(ForeignMember member, BindingReturn declared, SyntaxToken nameToken, SyntaxNode? parameterList, SyntaxNode? returnTypeNode)
+    private bool CheckReturn(ForeignMember member, BindingReturn declared, SyntaxToken nameToken, SyntaxNode? parameterList, SyntaxNode? returnTypeNode, AgniType? objectType = null)
     {
         ForeignType returned = ForeignWaits.Result(member.ReturnType);
-        ForeignValueType actual = ForeignTypes.Of(returned);
+        ForeignValueType actual = ObjectValueType(returned, objectType, member.DeclaringType);
         string method = $"{member.DeclaringType.FullNameWithoutArity}.{member.Name}";
         if (actual.Type is null)
         {
@@ -659,7 +679,7 @@ internal sealed partial class FileChecker
         _ => BuiltInTypes.ResultOf(BuiltInTypes.OptionOf(declared.Type), BuiltInTypes.ForeignError),
     };
 
-    private sealed record ComparedMethod(string Library, IReadOnlyList<bool> NarrowedParameters, bool NarrowedReturn, ForeignWait Wait, bool LeavesOutCancel, IReadOnlyList<string> ClrParameters, string ClrReturn, IReadOnlyList<ForeignType?> DelegateParameters);
+    private sealed record ComparedMethod(string Library, IReadOnlyList<bool> NarrowedParameters, bool NarrowedReturn, ForeignWait Wait, bool LeavesOutCancel, IReadOnlyList<string> ClrParameters, string ClrReturn, IReadOnlyList<ForeignType?> DelegateParameters, string? ClrMemberName = null, bool IsInstance = false);
 
     private sealed record BindingReturn(AgniType Type, ForeignReturnForm Form, SyntaxNode? TypeNode);
 }
