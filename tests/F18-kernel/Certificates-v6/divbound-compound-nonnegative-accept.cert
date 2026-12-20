@@ -1,0 +1,7 @@
+agni-certificate 1
+1 hyp 1 : (<= 1 (* 2 k))
+2 hyp 2 : (<= 0 (+ x 1))
+3 goal : (not (<= (/ (+ x 1) (* 2 k)) (+ x 1)))
+4 divbound #1 #2 : (and (<= 0 (/ (+ x 1) (* 2 k))) (<= (/ (+ x 1) (* 2 k)) (+ x 1)))
+5 and-elim #4 : (<= (/ (+ x 1) (* 2 k)) (+ x 1))
+6 contra #5 #3 : false

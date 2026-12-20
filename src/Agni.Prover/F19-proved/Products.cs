@@ -96,7 +96,9 @@ internal sealed partial class Refuter
         }
     }
 
-    private int? Limit(Branch branch, Formula limit)
+    private int? Limit(Branch branch, Formula limit) => Limit(writer, branch, limit);
+
+    private int? Limit(CertificateWriter target, Branch branch, Formula limit)
     {
         if (branch.Seen.TryGetValue(limit.Text, out int known))
         {
@@ -104,14 +106,14 @@ internal sealed partial class Refuter
         }
 
         Formula denied = Formula.Not(limit);
-        int assumed = writer.Add("assume", string.Empty, denied);
-        if (new Elimination(writer, products).Refute(branch.Literals.Append((assumed, denied))) is not int contradiction)
+        int assumed = target.Add("assume", string.Empty, denied);
+        if (new Elimination(target, products).Refute(branch.Literals.Append((assumed, denied))) is not int contradiction)
         {
             return null;
         }
 
-        int closed = writer.Add("close", CertificateWriter.Ref(assumed) + " " + CertificateWriter.Ref(contradiction), Formula.Not(denied));
-        return writer.Add("notnot", CertificateWriter.Ref(closed), limit);
+        int closed = target.Add("close", CertificateWriter.Ref(assumed) + " " + CertificateWriter.Ref(contradiction), Formula.Not(denied));
+        return target.Add("notnot", CertificateWriter.Ref(closed), limit);
     }
 
     private static int Digits(BigInteger value) => BigInteger.Abs(value).ToString(CultureInfo.InvariantCulture).Length;

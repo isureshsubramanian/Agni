@@ -452,7 +452,7 @@ public static class AlgebraProver
         }
 
         string certificate = writer.Text();
-        KernelResult verdict = ProofKernel.Check(goal.Text, [.. assumptions.Select(static a => a.Text)], certificate, ProofKernel.MaxStepBudget);
+        KernelResult verdict = CertificateWriter.Check(goal, assumptions, certificate, ProofKernel.MaxStepBudget);
         return verdict.IsAccepted
             ? new AlgebraAttempt(certificate, "proved", refuter.AlgebraMethod, refuter.AlgebraSteps)
             : new AlgebraAttempt(null, AlgebraCertificates.KernelRefused + ": " + verdict.Reason, AlgebraMethod.None, refuter.AlgebraSteps);

@@ -11,7 +11,7 @@ internal static class SecondCheckerTests
 
     public const string TypeName = "Agni.Kernel.Second.SecondChecker";
 
-    private static readonly string[] Folders = [CertificateCases.Folder, CertificateCases.Version3Folder, CertificateCases.Version4Folder, Path.Combine(Repo.Root, "tests", "F18-kernel", "Certificates-v5")];
+    private static readonly string[] Folders = [CertificateCases.Folder, CertificateCases.Version3Folder, CertificateCases.Version4Folder, CertificateCases.Version5Folder, CertificateCases.Version6Folder];
 
     [Test(Smoke = true)]
     private static async Task Kernel_gives_the_expected_verdict_on_every_shared_certificate(CancellationToken cancellationToken)
@@ -20,7 +20,9 @@ internal static class SecondCheckerTests
         Check.True(all.Count >= 60, $"the shared set should hold at least 60 certificates; it holds {all.Count}");
         IReadOnlyList<CertificateCase> version5 = await CertificateCases.LoadAllAsync(CertificateCases.Version5Folder, cancellationToken).ConfigureAwait(false);
         Check.True(version5.Count == 115, $"the version 5 set should hold 115 certificates; it holds {version5.Count}");
-        foreach (CertificateCase test in all.Concat(version5))
+        IReadOnlyList<CertificateCase> version6 = await CertificateCases.LoadAllAsync(CertificateCases.Version6Folder, cancellationToken).ConfigureAwait(false);
+        Check.True(version6.Count == 32, $"the version 6 set should hold 32 certificates; it holds {version6.Count}");
+        foreach (CertificateCase test in all.Concat(version5).Concat(version6))
         {
             CertificateCases.Expect(test, CertificateCases.Run(test));
         }

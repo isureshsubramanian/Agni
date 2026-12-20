@@ -277,9 +277,9 @@ A `for` loop's bound value is not available in its invariant, including the inde
 - `<<` written in a promise, a loop invariant or a type rule is maths: `x << k` means x × 2^k. When the program runs, it stops if bits would be lost. A type rule must guard the value so no bits can be lost, as in `value >= 0 and value <= 1000 and value << 2 < 4000`. In lemmas and calc, `x << k` with any fixed k ≥ 0 is x × 2^k.
 - **Products of pairs.** The prover multiplies pairs of known facts and adds squares:
   `a * c <= b * c` from `a <= b` and `c >= 0`; `x * x >= 0`; `2 * a * b <= a * a + b * b`;
-  `a * (b + c) == a * b + a * c`; for `count > 0`, `total / count` gives
-  `result * count <= total and total < (result + 1) * count` and `total % count` lies between
-  `-count` and `count`. `agni check` and `agni build` prove these too.
+  `a * (b + c) == a * b + a * c`; for `count > 0`, `result = total / count` rounds toward zero (`-5 / 2` is `-2`):
+  `result * count <= total and total < (result + 1) * count` when `total >= 0`, `(result - 1) * count < total and total <= result * count` when `total < 0`;
+  for `d >= 1`, `0 <= a / d and a / d <= a` when `a >= 0`, and `a <= a / d and a / d <= 0` when `a <= 0`; `total % count` lies between `-count` and `count`. `agni check` and `agni build` prove these too.
 - **The algebra solver**, only in `agni verify`: equations put into each other (`z == x * x * x * x`
   from `y == x * x` and `z == y * y`), a square hidden in an expression (`x * (10 - x) <= 25`),
   sums of squares (`(a*c + b*d) * (a*c + b*d) <= (a*a + b*b) * (c*c + d*d)`), and equations
@@ -348,7 +348,7 @@ When the solver cannot prove a promise, the line is `not sure` with one of these
 | `branch-out-of-steps` | the branch search ran out of steps | tighten the bounds or prove each side of a split as a lemma |
 | `case-split-too-many-cases` | the bounded case split has too many cases | tighten the bounds on the values being split |
 | `case-split-out-of-steps` | the bounded case split ran out of steps | narrow the bounds or simplify the expression |
-| `division-variable-divisor` | it divides by a value that is not a fixed number, and the prover could not settle the division | substitute a known divisor or prove the needed relationship in a lemma |
+| `division-variable-divisor` | it divides by a value that is not a fixed number, and the prover could not settle the division | prove the divisor is positive and the dividend has a known sign, or prove the needed relationship in a lemma |
 | `division-divisor-may-be-zero` | that the divisor is never 0 is not proved, so the division keeps its run-time check | guard the divisor or require it to be nonzero |
 | `division-overflow` | that it never divides the smallest whole number by -1 is not proved, so the division keeps its run-time check | exclude the overflowing pair with a guard or a precondition |
 

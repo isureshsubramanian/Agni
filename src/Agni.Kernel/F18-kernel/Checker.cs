@@ -417,6 +417,26 @@ internal sealed class Checker
                 return c;
             }
 
+            case "divbound":
+            {
+                Node divisor = Fact();
+                Node dividend = Fact();
+                Node c = reader.Conclusion();
+                Shape(Tree.Is(divisor, Kind.Le) && Tree.Is(divisor.A, Kind.Int) && divisor.A.Value.IsOne, rule, "a first step (<= 1 d)");
+                bool nonNegative = Tree.Is(dividend, Kind.Le) && Tree.Is(dividend.A, Kind.Int) && dividend.A.Value.IsZero;
+                Shape(
+                    nonNegative || (Tree.Is(dividend, Kind.Le) && Tree.Is(dividend.B, Kind.Int) && dividend.B.Value.IsZero),
+                    rule,
+                    "a second step (<= 0 a) or (<= a 0)");
+                Node zero = reader.Number(BigInteger.Zero);
+                Node a = nonNegative ? dividend.B : dividend.A;
+                Node q = reader.Build(Kind.Div, "/", a, divisor.B);
+                Node low = reader.Build(Kind.Le, "<=", nonNegative ? zero : a, q);
+                Node high = reader.Build(Kind.Le, "<=", q, nonNegative ? a : zero);
+                Need(Tree.Same(c, reader.Build(Kind.And, "and", low, high)), rule);
+                return c;
+            }
+
             case "bits" or "mask" or "field" or "shift" or "eval" or "cases":
                 return BitRules.Apply(rule, reader, Fact, ref polyWork);
             case "plin" or "mul" or "sq" or "divt":

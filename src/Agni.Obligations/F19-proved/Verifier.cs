@@ -537,7 +537,9 @@ public static partial class Verifier
         attempt = attempt with { Work = attempt.Work + earlier };
         if (!attempt.Found)
         {
-            string reason = attempt.SolverReason is { } solverReason && obligation.Limitation is null or Limits.NonLinear or Limits.TwoProducts
+            string reason = attempt.Reason.StartsWith(AutoProver.KernelRefusedStart, StringComparison.Ordinal)
+                ? attempt.Reason
+                : attempt.SolverReason is { } solverReason && obligation.Limitation is null or Limits.NonLinear or Limits.TwoProducts
                 ? solverReason
                 : obligation.Limitation ?? (obligation.Gap is { } gap && string.Equals(attempt.Reason, CannotHold, StringComparison.Ordinal) ? gap : attempt.Reason);
             var open = new ObligationResult(obligation, false, reason, null);
@@ -686,7 +688,7 @@ public static partial class Verifier
             : new ObligationResult(
                 obligation,
                 false,
-                "the kernel refused the prover's certificate at step " + checkedResult.Step.ToString(CultureInfo.InvariantCulture) + ": " + checkedResult.Reason,
+                AutoProver.KernelRefused(checkedResult),
                 certificate);
     }
 

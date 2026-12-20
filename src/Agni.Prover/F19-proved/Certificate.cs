@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text;
+using Agni.Kernel;
+using Agni.Kernel.Second;
 
 namespace Agni.Prover;
 
@@ -132,6 +134,24 @@ internal sealed class CertificateWriter
         }
 
         return builder.ToString();
+    }
+
+    public static bool HasQuotientBounds(string certificate) =>
+        certificate.Contains(" divbound #", StringComparison.Ordinal);
+
+    public static KernelResult Check(Formula goal, IReadOnlyList<Formula> assumptions, string certificate, int stepBudget)
+    {
+        string[] premises = [.. assumptions.Select(static assumption => assumption.Text)];
+        KernelResult primary = ProofKernel.Check(goal.Text, premises, certificate, stepBudget);
+        if (!primary.IsAccepted || !HasQuotientBounds(certificate))
+        {
+            return primary;
+        }
+
+        SecondResult second = SecondChecker.Check(goal.Text, premises, certificate, stepBudget);
+        return second.Accepted
+            ? primary
+            : new KernelResult(KernelVerdict.Refused, second.Step, "the second kernel refused the certificate: " + second.Reason);
     }
 
     public static string Ref(int step) => "#" + step.ToString(CultureInfo.InvariantCulture);

@@ -1,0 +1,4 @@
+verdict: refused
+step: 8
+goal: (<= (/ a d) a)
+assumption: (<= 1 d)

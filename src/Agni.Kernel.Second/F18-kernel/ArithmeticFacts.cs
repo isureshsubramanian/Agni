@@ -25,6 +25,31 @@ internal static class ArithmeticFacts
         return Make("and", Make("<=", Integer(corners.Min()), product), Make("<=", product, Integer(corners.Max())));
     }
 
+    internal static bool QuotientBounds(Node divisorBound, Node dividendSign, Node result)
+    {
+        if (divisorBound.Kind != "<=" || !Identical(divisorBound.Children[0], Integer(1)) || dividendSign.Kind != "<=")
+        {
+            return false;
+        }
+
+        Node divisor = divisorBound.Children[1];
+        Node lower = dividendSign.Children[0];
+        Node upper = dividendSign.Children[1];
+        if (Identical(lower, Zero))
+        {
+            Node quotient = Operation("/", upper, divisor);
+            return Identical(result, Make("and", Make("<=", Zero, quotient), Make("<=", quotient, upper)));
+        }
+
+        if (Identical(upper, Zero))
+        {
+            Node quotient = Operation("/", lower, divisor);
+            return Identical(result, Make("and", Make("<=", lower, quotient), Make("<=", quotient, Zero)));
+        }
+
+        return false;
+    }
+
     internal static Node ProductSign(Node a, Node b)
     {
         Reader.Require(Nonnegative(a) && Nonnegative(b), "Invalid product sign premises.");

@@ -206,6 +206,7 @@ public static class SecondChecker
                     references.Add(Reference(reader, step));
                     break;
                 case "mul":
+                case "divbound":
                 case "contra":
                 case "and-intro":
                 case "or-elim":
@@ -363,6 +364,9 @@ public static class SecondChecker
                     {
                         boundedProducts.Add(product);
                     }
+                    break;
+                case "divbound":
+                    valid = ArithmeticFacts.QuotientBounds(a, b, result);
                     break;
                 case "plin":
                     valid = new Polynomial(polynomialWork).Verify(polynomialPremises, result);

@@ -14,17 +14,18 @@ internal static class RandomCertificates
     [
         "hyp", "goal", "assume", "close", "true", "contra", "notnot", "and-intro", "and-elim", "or-intro", "or-elim",
         "imp-elim", "imp-or", "not-and", "not-or", "not-imp", "not-forall", "not-exists", "inst", "witness", "alpha",
-        "refl", "subst", "neq", "lin",
+        "refl", "subst", "neq", "lin", "divbound",
     ];
 
     public static ProblemPair Make(int seed)
     {
         var random = new Random(seed);
-        return (seed % 4) switch
+        return (seed % 5) switch
         {
             0 => Linear(random, seed),
             1 => Rounding(random, seed),
             2 => Quantified(random, seed),
+            3 => Quotient(random, seed),
             _ => Chain(random, seed),
         };
     }
@@ -136,6 +137,46 @@ internal static class RandomCertificates
         }
 
         return new ProblemPair("quantified", seed, Make(offset + random.Next(0, 4)), Make(offset - 1 - random.Next(0, 3)));
+    }
+
+    private static ProblemPair Quotient(Random random, int seed)
+    {
+        string[] divisors = ["d", "(+ d k)", "(g d)"];
+        string[] dividends = ["a", "(+ x 1)", "(- a b)"];
+        string divisor = divisors[random.Next(divisors.Length)];
+        string dividend = dividends[random.Next(dividends.Length)];
+        string quotient = $"(/ {dividend} {divisor})";
+        bool nonNegative = random.Next(2) == 0;
+        long least = random.Next(1, 5);
+        long margin = random.Next(0, 6);
+        long slack = random.Next(0, 4);
+        string[] assumptions =
+        [
+            $"(<= {N(least)} {divisor})",
+            nonNegative ? $"(<= {N(margin)} {dividend})" : $"(<= {dividend} {N(-margin)})",
+        ];
+        string sign = nonNegative ? $"(<= 0 {dividend})" : $"(<= {dividend} 0)";
+        string bounds = nonNegative
+            ? $"(and (<= 0 {quotient}) (<= {quotient} {dividend}))"
+            : $"(and (<= {dividend} {quotient}) (<= {quotient} 0))";
+        string half = nonNegative ? $"(<= {quotient} {dividend})" : $"(<= {dividend} {quotient})";
+        Problem Make(string goal) =>
+            new(
+                goal,
+                assumptions,
+                KernelTrapTests.Certificate(
+                    $"1 hyp 1 : {assumptions[0]}",
+                    $"2 hyp 2 : {assumptions[1]}",
+                    $"3 lin #1 1 : (<= 1 {divisor})",
+                    $"4 lin #2 1 : {sign}",
+                    $"5 divbound #3 #4 : {bounds}",
+                    $"6 and-elim #5 : {half}",
+                    $"7 goal : (not {goal})",
+                    "8 lin #6 1 #7 1 : false"));
+
+        string valid = nonNegative ? $"(<= {quotient} (+ {dividend} {N(slack)}))" : $"(<= (- {dividend} {N(slack)}) {quotient})";
+        string falsified = nonNegative ? $"(<= {quotient} {N(-1 - slack)})" : $"(<= {N(1 + slack)} {quotient})";
+        return new ProblemPair("quotient", seed, Make(valid), Make(falsified));
     }
 
     private static ProblemPair Chain(Random random, int seed)

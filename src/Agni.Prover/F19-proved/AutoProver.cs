@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using Agni.Kernel;
 
 namespace Agni.Prover;
 
@@ -23,6 +24,14 @@ public static class AutoProver
     public const long DefaultWorkBudget = 2_000_000;
 
     public const int MaxRetryAssumptions = 400;
+
+    public const string KernelRefusedStart = "the kernel refused the prover's certificate at step ";
+
+    public static string KernelRefused(KernelResult verdict)
+    {
+        ArgumentNullException.ThrowIfNull(verdict);
+        return KernelRefusedStart + verdict.Step.ToString(CultureInfo.InvariantCulture) + ": " + verdict.Reason;
+    }
 
     public static ProofAttempt Prove(Formula goal, IReadOnlyList<Formula> assumptions) =>
         Prove(goal, assumptions, DefaultStepBudget, DefaultWorkBudget);
@@ -56,7 +65,8 @@ public static class AutoProver
 
         List<int> all = ProofOrder.Indices(assumptions.Count, orderSeed);
         ProofAttempt second = Attempt(goal, assumptions, all, stepBudget, workBudget, solver, orderSeed, cancellationToken);
-        return second with { Work = first.Work + second.Work, SolverWork = first.SolverWork + second.SolverWork, SolverReason = second.SolverReason ?? first.SolverReason };
+        string reason = !second.Found && first.Reason.StartsWith(KernelRefusedStart, StringComparison.Ordinal) ? first.Reason : second.Reason;
+        return second with { Reason = reason, Work = first.Work + second.Work, SolverWork = first.SolverWork + second.SolverWork, SolverReason = second.SolverReason ?? first.SolverReason };
     }
 
     private static ProofAttempt Attempt(Formula goal, IReadOnlyList<Formula> assumptions, List<int> chosen, int stepBudget, long workBudget, SolverAccount? solver, int orderSeed, CancellationToken cancellationToken)
@@ -85,14 +95,24 @@ public static class AutoProver
             refuter.Target = (start[0].Step, goal);
             refuter.Floats = FloatOrigin.Of(chosen.Select(index => assumptions[index]).Prepend(goal));
             int? contradiction = refuter.Refute(new Branch(), start);
-            if (contradiction is int found)
+            if (contradiction is not int found)
             {
-                writer.Conclude(found);
+                return new ProofAttempt(null, "the prover found a case it could not rule out", writer.Steps)
+                { Work = writer.Work, Open = refuter.Open, SolverReason = refuter.SearchReason, SolverWork = refuter.AlgebraSteps };
             }
 
-            return contradiction is null
-                ? new ProofAttempt(null, "the prover found a case it could not rule out", writer.Steps) { Work = writer.Work, Open = refuter.Open, SolverReason = refuter.SearchReason, SolverWork = refuter.AlgebraSteps }
-                : new ProofAttempt(writer.Text(), "proved", writer.Steps) { Work = writer.Work, SolverWork = refuter.AlgebraSteps };
+            writer.Conclude(found);
+            string certificate = writer.Text();
+            if (CertificateWriter.HasQuotientBounds(certificate))
+            {
+                KernelResult verdict = CertificateWriter.Check(goal, assumptions, certificate, Math.Min(stepBudget, ProofKernel.MaxStepBudget));
+                if (!verdict.IsAccepted)
+                {
+                    return new ProofAttempt(null, KernelRefused(verdict), writer.Steps) { Work = writer.Work, SolverWork = refuter.AlgebraSteps };
+                }
+            }
+
+            return new ProofAttempt(certificate, "proved", writer.Steps) { Work = writer.Work, SolverWork = refuter.AlgebraSteps };
         }
         catch (OutOfBudget budget)
         {
@@ -307,7 +327,8 @@ internal sealed partial class Refuter
                 return arithmetic;
             }
 
-            if (BoundProducts(branch, queue) || Propagate(branch, queue) || TextFacts(branch, queue) || Instantiate(branch, queue) || Congruence(branch, queue))
+            if (BoundProducts(branch, queue) || Propagate(branch, queue) || TextFacts(branch, queue) || Instantiate(branch, queue)
+                || Congruence(branch, queue) || BoundQuotients(branch, queue))
             {
                 continue;
             }

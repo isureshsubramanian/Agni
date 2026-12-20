@@ -15,7 +15,7 @@ internal sealed class Reader
     {
         "true", "false", "not", "and", "or", "implies", "forall", "exists",
         "hyp", "goal", "assume", "close", "contra", "notnot", "inst", "witness",
-        "alpha", "refl", "subst", "neq", "lin", "agni", "div", "mulbound",
+        "alpha", "refl", "subst", "neq", "lin", "agni", "div", "mulbound", "divbound",
         "plin", "mul", "sq", "divt", "bits", "mask", "field", "shift", "eval", "cases",
         "band", "bor", "bxor", "shl", "shr",
         "fkind", "fspecial", "fround", "fnear", "fmono", "fconv",

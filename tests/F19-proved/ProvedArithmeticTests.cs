@@ -1,4 +1,8 @@
+using Agni.Core;
+using Agni.Kernel;
+using Agni.Kernel.Second;
 using Agni.Obligations;
+using Agni.Prover;
 using Agni.TestRunner;
 using static Agni.Tests.Proved.ProvedKit;
 
@@ -13,6 +17,8 @@ internal static class ProvedArithmeticTests
                 ("bounded addition", Addition_with_bounds_is_proved_and_cannot_overflow),
                 ("bounded operations", Bounded_arithmetic_is_proved),
                 ("signed division and remainder", Signed_quotients_and_remainders_follow_runtime_rules),
+                ("installments without a quotient assertion", Installments_prove_without_a_quotient_assertion),
+                ("quotient probe leaves the proof its budget", A_quotient_probe_never_uses_up_the_proof_budget),
                 ("Boolean search", True_and_false_values_are_proved_by_search),
             ],
             cancellationToken);
@@ -78,6 +84,9 @@ internal static class ProvedArithmeticTests
                         new("half", "ensures result * 2 >= n or n > 0"),
                         new("half", "ensures result * 2 - 1 <= n or n > 0", "the promise's own arithmetic may overflow or divide by zero")
                     ], OverflowFunction: "half"),
+                new("nonpositive dividend and positive variable divisor",
+                    "fn credit(total: Int, parts: Int) -> Int\n    requires total <= 0 and parts >= 1\n    ensures result >= total and result <= 0\n{\n    return total / parts\n}\n",
+                    [new("credit", "ensures result >= total and result <= 0")], OverflowFunction: "credit"),
                 new("remainder follows dividend sign",
                     "fn digit(n: Int) -> Int\n    ensures result > -10 and result < 10\n    ensures result <= 0 or n > 0\n    ensures result >= 0 or n < 0\n{\n    return n % 10\n}\n",
                     [
@@ -92,6 +101,44 @@ internal static class ProvedArithmeticTests
                     ]),
             ],
             cancellationToken);
+    }
+
+    private static async Task Installments_prove_without_a_quotient_assertion(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = Verify(
+            """
+            fn installments(total: Int, parts: Int, fee: Int) -> Int
+                requires total >= 0 and total <= 1_000_000
+                requires parts > 0
+                requires fee >= 0 and fee <= 100
+            {
+                let share = total / parts
+                return share + fee
+            }
+            """,
+            cancellationToken);
+        AllOverflowsProved(report, "installments");
+        ObligationResult addition = report.Results.Single(static result =>
+            result.Obligation.Kind == ObligationKind.Overflow && result.Obligation.Operation?.Operation == CoreOperation.AddInt);
+        Check.Contains(" divbound ", addition.Certificate!);
+        string goal = addition.Obligation.Goal.Text;
+        string[] assumptions = [.. addition.Obligation.Assumptions.Select(static assumption => assumption.Text)];
+        string certificate = addition.Certificate!;
+        Check.True(ProofKernel.Check(goal, assumptions, certificate).IsAccepted, "the primary kernel accepts the quotient proof");
+        Check.True(SecondChecker.Check(goal, assumptions, certificate, SecondChecker.DefaultStepBudget).Accepted,
+            "the second kernel accepts the quotient proof");
+    }
+
+    private static async Task A_quotient_probe_never_uses_up_the_proof_budget(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Formula quotientAtMostZero = Formula.AtMost(Term.Divide(Term.Name("a"), Term.Name("d")), Term.Number(0));
+        Formula goal = Formula.Or(Formula.Name("q"), quotientAtMostZero);
+        Formula[] assumptions = [Formula.Or(Formula.Name("p"), Formula.Name("q")), Formula.Not(Formula.Name("p"))];
+        ProofAttempt attempt = AutoProver.Prove(goal, assumptions, 100, 15, cancellationToken);
+        Check.True(attempt.Found, "the proof by or-elim fits in 15 work units even though d is unconstrained: " + attempt.Reason);
+        Check.True(ProofKernel.Check(goal.Text, [.. assumptions.Select(static a => a.Text)], attempt.Certificate!).IsAccepted, "the kernel accepts it");
     }
 
     private static async Task True_and_false_values_are_proved_by_search(CancellationToken cancellationToken)

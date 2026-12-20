@@ -25,6 +25,8 @@ internal static class CertificateCases
 
     public static string Version5Folder => Path.Combine(Repo.Root, "tests", "F18-kernel", "Certificates-v5");
 
+    public static string Version6Folder => Path.Combine(Repo.Root, "tests", "F18-kernel", "Certificates-v6");
+
     public static KernelResult Run(CertificateCase test) =>
         ProofKernel.Check(test.Goal, test.Assumptions, test.Certificate, test.Budget);
 

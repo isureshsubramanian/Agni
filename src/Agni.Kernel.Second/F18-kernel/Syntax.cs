@@ -124,7 +124,7 @@ internal sealed class Reader
         return Version5Arity(word) == 0 && word is not ("true" or "false" or "not" or "and" or "or" or "implies" or
             "forall" or "exists" or "hyp" or "goal" or "assume" or "close" or "contra" or
             "notnot" or "inst" or "witness" or "alpha" or "refl" or "subst" or "neq" or "lin" or "agni" or "div" or
-            "mulbound" or "plin" or "mul" or "sq" or "divt" or "bits" or "mask" or "field" or
+            "mulbound" or "divbound" or "plin" or "mul" or "sq" or "divt" or "bits" or "mask" or "field" or
             "shift" or "eval" or "cases" or "band" or "bor" or "bxor" or "shl" or "shr" or
             "fkind" or "fspecial" or "fround" or "fnear" or "fmono" or "fconv" or
             "tbasic" or "tjoin" or "tpart" or "tchar" or "text" or "tord" or "ttrans");
