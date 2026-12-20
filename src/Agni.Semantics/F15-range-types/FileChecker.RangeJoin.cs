@@ -29,8 +29,8 @@ internal sealed partial class FileChecker
         }
     }
 
-    private static AgniType? ExpectedCoversAll(AgniType? expected, IEnumerable<AgniType> types) =>
-        expected is { IsError: false } wanted && types.Where(t => !t.IsError).All(t => RangeFits(wanted, t)) ? wanted : null;
+    private AgniType? ExpectedCoversAll(AgniType? expected, IEnumerable<AgniType> types) =>
+        expected is { IsError: false } wanted && types.Where(t => !t.IsError).All(t => RangeFits(wanted, t) || InterfaceWidens(wanted, t)) ? wanted : null;
 
     private readonly HashSet<SyntaxNode> _softLiterals = new(ReferenceEqualityComparer.Instance);
 

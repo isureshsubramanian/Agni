@@ -49,6 +49,7 @@ internal sealed partial class FileChecker
         var bodies = new List<(SyntaxNode Body, BodyContext Context, IReadOnlyList<ParameterSymbol> Parameters)>();
         CollectUnsupportedTypeNames();
         DeclareRangeTypes();
+        DeclareInterfaceNames();
         DeclareDataTypes(bodies);
         foreach (SyntaxNode item in _tree.Root.ChildNodes())
         {
@@ -69,7 +70,9 @@ internal sealed partial class FileChecker
         }
 
         ReportFunctionsNamedLikeMembers();
+        CheckConformance();
         CheckRangeRules();
+        CheckInterfacePromises();
         foreach ((SyntaxNode body, BodyContext context, IReadOnlyList<ParameterSymbol> parameters) in bodies)
         {
             CheckBody(body, context, parameters);
@@ -98,7 +101,7 @@ internal sealed partial class FileChecker
         ReportChangedParameterLists();
         _diagnostics.RemoveAll(_returnedBranchValues.Contains);
 
-        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Effects = _effects, Bindings = _bindings, DataTypes = [.. _dataTypes.Values], TypeArguments = _typeArguments, RangeTypes = [.. _rangeTypes.Values.OrderBy(r => r.Declaration!.Span.Start)], RangeChecks = _rangeChecks, RangeCheckedAbove = _rangeCheckedAbove, RangeConversions = _rangeConversions, Captures = _captures, SnapshotLoops = _snapshotLoops };
+        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Effects = _effects, Bindings = _bindings, DataTypes = [.. _dataTypes.Values], Interfaces = [.. _interfaces.Values], TypeArguments = _typeArguments, RangeTypes = [.. _rangeTypes.Values.OrderBy(r => r.Declaration!.Span.Start)], RangeChecks = _rangeChecks, RangeCheckedAbove = _rangeCheckedAbove, RangeConversions = _rangeConversions, Captures = _captures, SnapshotLoops = _snapshotLoops };
     }
 
     private static HashSet<string> LostDeclarationNames(SyntaxTree tree)
@@ -412,6 +415,12 @@ internal sealed partial class FileChecker
             return builtIn;
         }
 
+        if (_interfaces.TryGetValue(name, out InterfaceSymbol? iface))
+        {
+            _symbols[typeReference] = iface;
+            return iface.Type;
+        }
+
         if (_dataTypes.TryGetValue(name, out DataTypeSymbol? data))
         {
             return data.Type;
@@ -444,7 +453,7 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
-        IReadOnlyList<string> closest = NameDistance.Closest(name, AgniType.Named.Select(t => t.Name).Concat(LaterFeatureTypes).Concat(_dataTypes.Keys).Concat(_rangeTypes.Keys));
+        IReadOnlyList<string> closest = NameDistance.Closest(name, AgniType.Named.Select(t => t.Name).Concat(LaterFeatureTypes).Concat(_dataTypes.Keys).Concat(_rangeTypes.Keys).Concat(_interfaces.Keys));
         string message = $"There is no type named '{name}'.";
         SuggestedFix? fix = null;
         if (closest.Count == 1)

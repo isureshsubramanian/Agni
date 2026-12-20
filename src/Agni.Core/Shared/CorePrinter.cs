@@ -89,6 +89,19 @@ public static partial class CorePrinter
                 }
 
                 break;
+            case CoreYield item:
+                text.Append("yield ");
+                Expression(text, item.Value);
+                text.Append('\n');
+                break;
+            case CoreSequenceLoop loop:
+                text.Append("for #").Append(loop.Id.ToString(CultureInfo.InvariantCulture)).Append(' ')
+                    .Append(loop.Item?.Name ?? "_").Append(" in ");
+                Expression(text, loop.Source);
+                text.Append('\n');
+                Statements(text, loop.Before, depth + 1);
+                Statements(text, loop.Body, depth + 1);
+                break;
             case CoreLoop loop:
                 text.Append("loop #").Append(loop.Id.ToString(CultureInfo.InvariantCulture)).Append('\n');
                 if (loop.Before.Count > 0)

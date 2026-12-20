@@ -39,6 +39,9 @@ internal sealed partial class FunctionLowerer
             case SyntaxKind.AssignmentStatement:
                 LowerAssignment(statement, into);
                 break;
+            case SyntaxKind.YieldStatement:
+                LowerYield(statement, into);
+                break;
             case SyntaxKind.ReturnStatement:
                 LowerReturn(statement, into);
                 break;

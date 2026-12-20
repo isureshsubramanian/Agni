@@ -1,0 +1,13 @@
+interface Shape {
+    fn area() -> Float
+}
+
+record Square: Shape {
+    side: Float
+
+    fn area() -> Float
+        requires side >= 1.0
+    {
+        return side * side
+    }
+}

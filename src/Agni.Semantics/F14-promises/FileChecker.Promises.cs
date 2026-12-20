@@ -10,7 +10,7 @@ internal sealed partial class FileChecker
 
     private void CheckPromises(BodyContext context)
     {
-        SyntaxNode[] promises = [.. context.Declaration.ChildNodes().Where(n => n.Kind == SyntaxKind.Promise)];
+        SyntaxNode[] promises = [.. context.Declaration.ChildNodes().Where(n => n.Kind == SyntaxKind.Promise && !_rejectedInterfaceRequires.Contains(n))];
         if (!context.IsSequence)
         {
             ReportRequiresAfterEnsures(promises);
@@ -32,7 +32,7 @@ internal sealed partial class FileChecker
                 continue;
             }
 
-            if (promise.IsRequires && context.Owner is null && string.Equals(context.Name, MainName, StringComparison.Ordinal))
+            if (promise.IsRequires && context.Owner is null && context.Declaration.Kind != SyntaxKind.InterfaceMember && string.Equals(context.Name, MainName, StringComparison.Ordinal))
             {
                 Report(
                     DiagnosticCodes.RequiresOnMain,
@@ -225,6 +225,11 @@ internal sealed partial class FileChecker
         _effects = effects;
         foreach (SyntaxNode promise in _tree.Root.DescendantNodesAndSelf().Where(n => n.Kind is SyntaxKind.Promise or SyntaxKind.LoopPromise || _symbols.GetValueOrDefault(n) is RangeTypeSymbol))
         {
+            if (_rejectedInterfaceRequires.Contains(promise))
+            {
+                continue;
+            }
+
             string noun = promise.Kind is SyntaxKind.Promise or SyntaxKind.LoopPromise ? "promise" : "type's rule";
             var onTheirOwnLine = new HashSet<SyntaxNode>(ReferenceEqualityComparer.Instance);
             foreach (SyntaxNode node in promise.DescendantNodesAndSelf())
@@ -259,7 +264,9 @@ internal sealed partial class FileChecker
                     continue;
                 }
 
-                string? message = function.ValueOf is { } value
+                string? message = function.InterfaceOwner is { } iface
+                    ? $"A {noun} cannot call '{iface.Name}.{function.Name}' through an interface because Agni cannot check which implementation runs. Use a pure function instead."
+                    : function.ValueOf is { } value
                     ? $"A {noun} cannot call the function value '{value.Name}': Agni cannot see what it does, so it may have side effects."
                     : function == BuiltIns.Print
                     ? $"A {noun} cannot write output with 'print': checking a {noun} must not change what the program does."
@@ -352,7 +359,9 @@ internal sealed partial class FileChecker
 
                 foreach (FunctionSymbol callee in called)
                 {
-                    string? reason = callee.ValueOf is { } value ? $"calls the function value '{value.Name}', which may have side effects"
+                    string? reason = callee.InterfaceOwner is { } iface
+                        ? $"calls '{iface.Name}.{callee.Name}' through an interface, which may have side effects"
+                        : callee.ValueOf is { } value ? $"calls the function value '{value.Name}', which may have side effects"
                         : callee == BuiltIns.Print ? "writes output with 'print'"
                         : callee.Foreign is not null ? $"calls the .NET method '{callee.Name}' through 'foreign', which Agni cannot look into"
                         : effects.TryGetValue(callee, out string? inner) ? $"calls '{callee.Name}', which {inner}"

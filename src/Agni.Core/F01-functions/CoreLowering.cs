@@ -81,6 +81,7 @@ public static partial class CoreLowering
         TypeKind.Choice => DeclaredDataType(type, CoreTypeKind.Choice),
         TypeKind.Option => CoreBuiltInData.OptionOf(type.Element!),
         TypeKind.Result => CoreBuiltInData.ResultOf(type.Element!, type.Failure!),
+        TypeKind.Seq => CoreType.SequenceOf(TypeOf(type.Element!)),
         TypeKind.List => CoreType.ListOf(TypeOf(type.Element!)),
         TypeKind.Map => CoreType.MapOf(TypeOf(type.Key!), TypeOf(type.Element!)),
         TypeKind.TypeParameter => CoreType.Parameter(type.Name, type.Position),

@@ -12,6 +12,7 @@ internal static class CoreWalk
             IEnumerable<CoreStatement> inner = statement switch
             {
                 CoreIf choice => Statements(choice.Then.Concat(choice.Else)),
+                CoreSequenceLoop loop => Statements(loop.Before.Concat(loop.Body)),
                 CoreLoop loop => Statements(loop.Before.Concat(loop.Body).Concat(loop.Next)),
                 CoreProof proof => Statements(proof.Steps),
                 _ => [],
@@ -42,6 +43,8 @@ internal static class CoreWalk
                 CoreSet set => set.Value,
                 CoreDo effect => effect.Value,
                 CoreIf choice => choice.Condition,
+                CoreYield item => item.Value,
+                CoreSequenceLoop loop => loop.Source,
                 CoreLoop loop => loop.Condition,
                 CoreJump jump => jump.Value,
                 CoreCheck check => check.Condition,
@@ -127,7 +130,8 @@ internal sealed class ProgramFacts
         foreach (CoreFunction function in program.Functions)
         {
             var called = new HashSet<string>(StringComparer.Ordinal);
-            bool steady = !function.IsAsync;
+            bool steady = !function.IsAsync && !function.IsSequence
+                && !CoreWalk.Statements(function.Body).Any(static s => s is CoreSequenceLoop);
             foreach (CoreExpression expression in CoreWalk.Expressions(function.Body))
             {
                 switch (expression)
@@ -138,7 +142,7 @@ internal sealed class ProgramFacts
                     case CoreFunctionValue value:
                         called.Add(value.Function);
                         break;
-                    case CorePrimitive { Operation: CoreOperation.CallValue }:
+                    case CorePrimitive { Operation: CoreOperation.CallValue or CoreOperation.SequenceToList }:
                     case CoreForeignCall or CoreAwait:
                         steady = false;
                         break;

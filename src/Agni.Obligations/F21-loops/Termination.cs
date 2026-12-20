@@ -28,7 +28,9 @@ internal static class Termination
 
         return CoreWalk.Expressions(function.Body).Any(static e => e is CorePrimitive { Operation: CoreOperation.CallValue })
             ? Limits.MayNotFinishValue
-            : null;
+            : CoreWalk.Expressions(function.Body).Any(static e => e is CorePrimitive { Operation: CoreOperation.SequenceToList })
+                ? Limits.MayNotFinish
+                : null;
     }
 
     public static bool IsTermination(ObligationKind kind) => kind is ObligationKind.DecreasesBounded or ObligationKind.DecreasesShrinks;

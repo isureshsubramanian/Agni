@@ -279,7 +279,9 @@ internal sealed partial class FunctionLowerer
             var access = new FieldAccessSyntax(syntax.Callee);
 
             CoreExpression receiver = LowerValue(access.Target, into);
-            CoreOperation operation = function == BuiltIns.Round ? CoreOperation.RoundToInt
+            CoreOperation operation = receiver.Type.Kind == CoreTypeKind.Seq && function.Name == BuiltIns.ToListName
+                ? CoreOperation.SequenceToList
+                : function == BuiltIns.Round ? CoreOperation.RoundToInt
                 : function == BuiltIns.ToFloat ? CoreOperation.IntToFloat
                 : function == BuiltIns.ToInt ? CoreOperation.ByteToInt
                 : function == BuiltIns.IsNaN ? CoreOperation.FloatIsNaN

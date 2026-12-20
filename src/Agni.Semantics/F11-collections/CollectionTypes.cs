@@ -184,10 +184,13 @@ public static class CollectionTypes
     internal static bool ContainsSequence(AgniType type) =>
         Find(type, static t => t.Kind == TypeKind.Seq, new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) is not null;
 
+    internal static bool ContainsInterface(AgniType type) =>
+        Find(type, static t => t.Kind == TypeKind.Interface, new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) is not null;
+
     public static bool CannotCompare(AgniType type)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return Holds(type, new HashSet<AgniType>(ReferenceEqualityComparer.Instance));
+        return ContainsInterface(type) || Holds(type, new HashSet<AgniType>(ReferenceEqualityComparer.Instance));
     }
 
     public static bool CannotPrint(AgniType type)
@@ -199,8 +202,9 @@ public static class CollectionTypes
     public static string UndecidedPart(AgniType type, bool printing)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return Find(type, IsUndecided, new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) switch
+        return Find(type, t => IsUndecided(t) || (!printing && t.Kind == TypeKind.Interface), new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) switch
         {
+            { Kind: TypeKind.Interface } => "interface values cannot be compared; use a type parameter with the limit 'T: Equal'",
             { Kind: TypeKind.Set } => "how a set prints is not decided yet",
             { Kind: TypeKind.Function } => printing ? "how a function value prints is not decided yet" : "whether two function values can be compared is not decided yet",
             _ => printing ? "how a value of a type parameter prints is not decided yet" : "comparing values of a type parameter is not decided yet",

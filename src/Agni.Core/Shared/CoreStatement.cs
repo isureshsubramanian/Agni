@@ -72,6 +72,19 @@ public sealed record CoreQuantifierLoop(
     IReadOnlyList<CoreStatement> BodyPrelude,
     CoreExpression Body);
 
+public sealed record CoreYield(CoreExpression Value, TextSpan Span) : CoreStatement(Span);
+
+public sealed record CoreSequenceLoop(
+    int Id,
+    CoreExpression Source,
+    CoreLocal? Item,
+    IReadOnlyList<CoreStatement> Before,
+    IReadOnlyList<CoreStatement> Body,
+    TextSpan Span) : CoreStatement(Span)
+{
+    public IReadOnlyList<CoreLoopPromise> Promises { get; init; } = [];
+}
+
 public sealed record CoreJump(CoreJumpKind Kind, int? Loop, CoreExpression? Value, TextSpan Span) : CoreStatement(Span);
 
 public sealed record CoreCheck(CoreCheckKind Kind, CoreExpression Condition, string Description, TextSpan Span) : CoreStatement(Span)

@@ -138,7 +138,7 @@ internal sealed partial class FileChecker
         var wrong = new List<int>();
         for (int i = 0; i < arguments.Length; i++)
         {
-            if (types[i] != function.Parameters[i].Type)
+            if (types[i] != function.Parameters[i].Type && !InterfaceWidens(function.Parameters[i].Type, types[i]))
             {
                 wrong.Add(i);
             }

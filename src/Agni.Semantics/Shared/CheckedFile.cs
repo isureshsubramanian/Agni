@@ -33,6 +33,8 @@ public sealed class CheckedFile
 
     public IReadOnlyList<DataTypeSymbol> DataTypes { get; internal set; } = [];
 
+    public IReadOnlyList<InterfaceSymbol> Interfaces { get; internal set; } = [];
+
     internal IReadOnlyDictionary<FunctionSymbol, string> Effects { get; init; } = new Dictionary<FunctionSymbol, string>();
 
     internal bool? EvaluateRule(RangeTypeSymbol range, object value) =>
@@ -146,7 +148,8 @@ public sealed class CheckedFile
             Add(symbol.Type);
         }
 
-        foreach (FunctionSymbol function in Functions.Concat(DataTypes.SelectMany(d => d.Members).Select(m => m.Function)))
+        foreach (FunctionSymbol function in Functions.Concat(DataTypes.SelectMany(d => d.Members).Select(m => m.Function))
+            .Concat(Interfaces.SelectMany(i => i.Members)))
         {
             Add(function.ReturnType);
             foreach (ParameterSymbol parameter in function.Parameters)

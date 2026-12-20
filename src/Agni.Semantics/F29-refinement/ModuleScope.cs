@@ -20,6 +20,7 @@ internal sealed class ModuleScope(Dictionary<string, CheckedFile?> imports, Dict
         FunctionSymbol function => function.IsPublic,
         DataTypeSymbol data => data.IsPublic,
         CaseSymbol made => made.Owner.IsPublic,
+        InterfaceSymbol iface => iface.IsPublic,
         RangeTypeSymbol range => range.IsPublic,
         _ => false,
     };

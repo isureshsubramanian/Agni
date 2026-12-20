@@ -116,6 +116,12 @@ internal static class InterfaceSyntaxTests
                     "interface_syntax",
                     "interface Shape {\n    fn area() -> Int\n}\n\nrecord Square: Shape {\n    side: Int\n\n    fn area() -> Int {\n        return side * side\n    }\n}\n\nfn main() {\n    let square = Square(side: 4)\n    print(\"{square.area()}\")\n}\n",
                     "16\n", 0, null, token)),
+                ("concrete call with two interfaces", static token => BehaviourKit.SameAsInterpreterAsync(
+                    "interface_provider",
+                    "interface Shape { fn area() -> Float }\ninterface Labelled { fn label() -> Text }\n"
+                    + "record Circle: Shape, Labelled {\nfn area() -> Float { return 2.0 }\nfn label() -> Text { return \"circle\" }\n}\n"
+                    + "fn main() {\nlet circle = Circle\nprint(\"{circle.label()} {circle.area()}\")\n}\n",
+                    "circle 2.0\n", 0, null, token)),
             ], cancellationToken);
 
     private static SyntaxTree Parse(string source) => Parser.Parse(new SourceFile("interface.agni", source));

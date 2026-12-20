@@ -197,14 +197,9 @@ public static class RangeHints
                 walker = new Walker(program, facts, function) { Mode = new WalkMode { Dropped = dropped } };
                 if (!walker.Walk())
                 {
-                    walker = null;
+                    functions.Add(new FunctionSummary(function.Name, mayNotFinish, walker.WalkLimit));
+                    continue;
                 }
-            }
-
-            if (walker is null)
-            {
-                functions.Add(new FunctionSummary(function.Name, mayNotFinish, Limits.TooManyPaths));
-                continue;
             }
 
             verified?.AddRange(walker.Mode.Hints.Select(h => new VerifiedHint(function.Name, h.Describe(function))));

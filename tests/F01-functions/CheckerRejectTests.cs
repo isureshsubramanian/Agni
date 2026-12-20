@@ -195,7 +195,7 @@ internal static class CheckerRejectTests
                 DiagnosticCodes.CannotLoopOver,
                 static d =>
                 {
-                    Check.Contains("a range 'a..b', a list or a set", d.Message);
+                    Check.Contains("a range 'a..b', a list, a set or a sequence", d.Message);
                 }),
         ];
         FunctionRows.Run(

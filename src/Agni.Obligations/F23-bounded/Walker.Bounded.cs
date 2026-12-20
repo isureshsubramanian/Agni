@@ -146,7 +146,7 @@ internal sealed partial class Walker
             return;
         }
 
-        if (changes || callee.IsAsync || callee.TypeParameters.Count > 0 || arguments.Count != callee.Parameters.Count || callee.Parameters.Any(static p => p.IsChangeable))
+        if (changes || callee.IsAsync || callee.IsSequence || callee.TypeParameters.Count > 0 || arguments.Count != callee.Parameters.Count || callee.Parameters.Any(static p => p.IsChangeable))
         {
             Mode.Tally.RecursionCut = true;
             return;

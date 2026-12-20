@@ -66,6 +66,7 @@ internal sealed partial class FileChecker
         DataTypeSymbol[] definitions = [.. declared.Select(d => d.Symbol)];
         ReportExpandingData(definitions);
         ReportRecordsThatContainThemselves(definitions);
+        DeclareInterfaceMembers();
         foreach ((SyntaxNode node, DataTypeSymbol symbol) in declared.Where(d => !d.Symbol.IsChoice))
         {
             foreach (SyntaxNode function in Members(node, SyntaxKind.RecordBody).Where(n => n.Kind == SyntaxKind.FunctionDeclaration))
@@ -192,7 +193,8 @@ internal sealed partial class FileChecker
 
         Symbol? earlier = _dataTypes.TryGetValue(name, out DataTypeSymbol? type) ? type
             : _cases.TryGetValue(name, out CaseSymbol? existing) ? existing
-            : _rangeTypes.TryGetValue(name, out RangeTypeSymbol? range) ? range : null;
+            : _rangeTypes.TryGetValue(name, out RangeTypeSymbol? range) ? range
+            : _interfaces.GetValueOrDefault(name);
         if (earlier is null)
         {
             return true;
@@ -203,13 +205,14 @@ internal sealed partial class FileChecker
         {
             CaseSymbol { Owner.IsChoice: true } choiceCase => $"a case of the choice '{choiceCase.Owner.Name}'",
             DataTypeSymbol { IsChoice: true } => $"the choice '{name}'",
+            InterfaceSymbol => $"the interface '{name}'",
             RangeTypeSymbol => $"the type '{name}'",
             _ => $"the record '{name}'",
         };
         Report(
             DiagnosticCodes.TypeDeclaredTwice,
             span,
-            $"'{name}' is already {what} in this file. Records, choices and cases share one set of names, because a case is written by its bare name; rename one of them.",
+            $"'{name}' is already {what} in this file. Records, choices, interfaces and cases share one set of names, because a case is written by its bare name; rename one of them.",
             [Related(earlier.NameSpan, "the first one is here")]);
         return false;
     }
@@ -323,7 +326,7 @@ internal sealed partial class FileChecker
 
         _typeParameters = [];
         bool changesOwner = TreeReader.Has(node, TokenKind.MutKeyword);
-        if (changesOwner)
+        if (changesOwner && !ProvidesReadOnlyMember(owner, name))
         {
             ReportMutFunctionGivingValue(returnTypeNode, returnType);
         }

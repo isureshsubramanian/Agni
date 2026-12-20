@@ -73,7 +73,7 @@ public static partial class CoreLowering
     private static string DataArgumentKey(AgniType type) => type.Kind switch
     {
         TypeKind.TypeParameter => "$" + type.Position.ToString(System.Globalization.CultureInfo.InvariantCulture) + type.Name,
-        TypeKind.List or TypeKind.Set => type.Kind + "<" + DataArgumentKey(type.Element!) + ">",
+        TypeKind.List or TypeKind.Set or TypeKind.Seq => type.Kind + "<" + DataArgumentKey(type.Element!) + ">",
         TypeKind.Map => "Map<" + DataArgumentKey(type.Key!) + ", " + DataArgumentKey(type.Element!) + ">",
         TypeKind.Option => DataArgumentKey(type.Element!) + "?",
         TypeKind.Result => "Result<" + DataArgumentKey(type.Element!) + ", " + DataArgumentKey(type.Failure!) + ">",

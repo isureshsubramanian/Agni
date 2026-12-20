@@ -35,7 +35,7 @@ public static class ObligationGenerator
             }
             else
             {
-                functions.Add(new FunctionSummary(function.Name, mayNotFinish, Limits.TooManyPaths));
+                functions.Add(new FunctionSummary(function.Name, mayNotFinish, walker.WalkLimit));
             }
         }
 
@@ -70,7 +70,7 @@ public static class ObligationGenerator
             }
             else
             {
-                tests.Add(new FunctionSummary(test.Name, null, Limits.TooManyPaths));
+                tests.Add(new FunctionSummary(test.Name, null, walker.WalkLimit));
             }
         }
 
@@ -94,6 +94,8 @@ internal sealed class TooManyPaths : Exception
     {
     }
 }
+
+internal sealed class UnsupportedSequenceLoop : Exception;
 
 internal abstract record Frame;
 
@@ -153,6 +155,8 @@ internal sealed partial class Walker
 
     private IReadOnlyList<ParameterInput> screenInputs = [];
 
+    public string? WalkLimit { get; private set; }
+
     public bool Walk()
     {
         try
@@ -188,8 +192,9 @@ internal sealed partial class Walker
             SettleMarkers();
             return true;
         }
-        catch (TooManyPaths)
+        catch (Exception stopped) when (stopped is TooManyPaths or UnsupportedSequenceLoop)
         {
+            WalkLimit = stopped is UnsupportedSequenceLoop ? Limits.Unknown : Limits.TooManyPaths;
             Found.Clear();
             return false;
         }
@@ -279,6 +284,11 @@ internal sealed partial class Walker
                 return new Continuation(new SequenceFrame(choice.Then, 0), next);
             }
 
+            case CoreYield item:
+                Eval(item.Value, null, path, promise: false);
+                return next;
+            case CoreSequenceLoop:
+                throw new UnsupportedSequenceLoop();
             case CoreLoop { Quantifier: null } loop when Mode.Bound > 0:
                 return Unroll(loop, next);
             case CoreLoop loop:

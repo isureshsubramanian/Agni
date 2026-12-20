@@ -29,6 +29,8 @@ public enum CoreTypeKind
     Function,
 
     Captures,
+
+    Seq,
 }
 
 public sealed record CoreType
@@ -83,6 +85,12 @@ public sealed record CoreType
     {
         ArgumentNullException.ThrowIfNull(item);
         return new CoreType(CoreTypeKind.List, "List<" + item.Name + ">") { Arguments = [item] };
+    }
+
+    public static CoreType SequenceOf(CoreType item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return new CoreType(CoreTypeKind.Seq, "Seq<" + item.Name + ">") { Arguments = [item] };
     }
 
     public static CoreType MapOf(CoreType key, CoreType value)

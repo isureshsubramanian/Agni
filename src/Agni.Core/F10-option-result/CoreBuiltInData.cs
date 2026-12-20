@@ -53,6 +53,7 @@ public static class CoreBuiltInData
     internal static string KeyOf(AgniType type) => type.Kind switch
     {
         TypeKind.Range => type.Name,
+        TypeKind.Seq => "Seq<" + KeyOf(type.Element!) + ">",
         TypeKind.List => "List<" + KeyOf(type.Element!) + ">",
         TypeKind.Set => "Set<" + KeyOf(type.Element!) + ">",
         TypeKind.Map => "Map<" + KeyOf(type.Key!) + ", " + KeyOf(type.Element!) + ">",

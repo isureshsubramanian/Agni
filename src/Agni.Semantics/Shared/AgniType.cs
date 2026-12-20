@@ -37,6 +37,8 @@ public enum TypeKind
     Function,
 
     Seq,
+
+    Interface,
 }
 
 public sealed class AgniType
@@ -62,6 +64,8 @@ public sealed class AgniType
     public static AgniType Byte { get; } = new(TypeKind.Byte, "Byte");
 
     public DataTypeSymbol? Data { get; private set; }
+
+    public InterfaceSymbol? Interface { get; private set; }
 
     public bool IsData => Kind is TypeKind.Record or TypeKind.Choice or TypeKind.Option or TypeKind.Result;
 
@@ -98,7 +102,7 @@ public sealed class AgniType
     public bool IsNumber => Kind is TypeKind.IntType or TypeKind.FloatType;
 
     public bool CanBeInsertedInText => Kind is TypeKind.Set or TypeKind.IntType or TypeKind.FloatType or TypeKind.Bool or TypeKind.Text or TypeKind.Byte
-        or TypeKind.Record or TypeKind.Choice or TypeKind.Option or TypeKind.Result or TypeKind.Range or TypeKind.List or TypeKind.Map;
+        or TypeKind.Record or TypeKind.Choice or TypeKind.Option or TypeKind.Result or TypeKind.Range or TypeKind.List or TypeKind.Map or TypeKind.Interface;
 
     public AgniType Plain => Base ?? this;
 
@@ -119,6 +123,10 @@ public sealed class AgniType
         kind is TypeKind.Record or TypeKind.Choice
             ? new AgniType(kind, name)
             : throw new ArgumentOutOfRangeException(nameof(kind), "Only records and choices are made this way.");
+
+    internal static AgniType ForInterface(string name) => new(TypeKind.Interface, name);
+
+    internal void Attach(InterfaceSymbol symbol) => Interface ??= symbol;
 
     internal void Attach(DataTypeSymbol data) => Data ??= data;
 

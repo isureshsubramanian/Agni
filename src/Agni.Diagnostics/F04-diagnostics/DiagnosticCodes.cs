@@ -1121,6 +1121,31 @@ public static class DiagnosticCodes
         + "'ensures' line. Fix the errors first; a person approves promise changes with 'agni contracts --approve'. The "
         + "file was not changed.");
 
+    public static readonly DiagnosticCodeInfo InterfaceMemberMissing = new(
+        "AGNI3500",
+        "Missing interface function",
+        "Add the function named in the interface with the same header.");
+
+    public static readonly DiagnosticCodeInfo InterfaceSignatureMismatch = new(
+        "AGNI3501",
+        "Interface function header differs",
+        "Match the interface header and update the implementation.");
+
+    public static readonly DiagnosticCodeInfo InterfaceImplementationRequires = new(
+        "AGNI3502",
+        "Interface implementation adds a requirement",
+        "Remove the requires line from the implementation.");
+
+    public static readonly DiagnosticCodeInfo ProvidedTypeIsNotInterface = new(
+        "AGNI3503",
+        "Provided name is not a local interface",
+        "List an interface declared in this file.");
+
+    public static readonly DiagnosticCodeInfo InterfaceProvidedTwice = new(
+        "AGNI3504",
+        "Interface provided twice",
+        "Remove the repeated interface name.");
+
     public static readonly DiagnosticCodeInfo InterfaceMemberExpected = new(
         "AGNI3510",
         "Expected an interface member",
@@ -1401,6 +1426,11 @@ public static class DiagnosticCodes
         EditWouldAddErrors,
         EditFileDoesNotParse,
         EditLockedPromiseWithErrors,
+        InterfaceMemberMissing,
+        InterfaceSignatureMismatch,
+        InterfaceImplementationRequires,
+        ProvidedTypeIsNotInterface,
+        InterfaceProvidedTwice,
         InterfaceMemberExpected,
         InterfaceMemberBody,
         InterfaceHeader,

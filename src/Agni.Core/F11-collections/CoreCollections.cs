@@ -30,7 +30,7 @@ public static class CoreCollectionNames
 
     private static bool Holds(CoreType type, IReadOnlyDictionary<string, CoreDataType> types, bool printing, HashSet<string> seen)
     {
-        if (type.Kind is CoreTypeKind.TypeParameter or CoreTypeKind.Function or CoreTypeKind.Captures)
+        if (type.Kind is CoreTypeKind.TypeParameter or CoreTypeKind.Function or CoreTypeKind.Captures or CoreTypeKind.Seq)
         {
             return true;
         }

@@ -203,6 +203,11 @@ internal sealed partial class FileChecker
             {
                 pending.Add((parameter, value, type));
             }
+            else if (ReportMutInterfaceArgument(argument, type, parameter, function, value, wanted))
+            {
+                broken = true;
+                continue;
+            }
             else if (!ExpectType(wanted, type, value, $"Parameter '{parameter.Name}' of '{function.Name}' is {wanted}"))
             {
                 broken = true;

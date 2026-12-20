@@ -13,6 +13,12 @@ internal sealed partial class FunctionLowerer
     private void LowerForEach(SyntaxNode statement, LocalSymbol? symbol, SyntaxNode source, List<CoreStatement> into)
     {
         CoreType sourceType = TypeOf(source);
+        if (sourceType.Kind == CoreTypeKind.Seq)
+        {
+            LowerSequenceLoop(statement, symbol, source, into);
+            return;
+        }
+
         TextSpan at = source.Span;
         CoreExpression items;
         CoreLocal? map = null;

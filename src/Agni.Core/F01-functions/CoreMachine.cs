@@ -49,6 +49,39 @@ internal sealed partial class CoreMachine
 
     private object? Invoke(CoreFunction function, object?[] arguments, bool fromOutside = false)
     {
+        EnterCall(function);
+        string? outerOwner = _promiseOwner;
+        try
+        {
+            var frame = NewFrame(function, arguments);
+            if (fromOutside)
+            {
+                Execute(function.EntryChecks, frame);
+            }
+
+            _promiseOwner = PromiseOwner(function);
+            if (function.IsSequence)
+            {
+                if (fromOutside)
+                {
+                    Execute(function.SequenceEntryChecks, frame);
+                }
+
+                return new CoreSequence(function, [.. function.Parameters.Select(p => Load(frame, p))]);
+            }
+
+            Execute(function.Body, frame);
+            return frame.Result;
+        }
+        finally
+        {
+            _promiseOwner = outerOwner;
+            _depth--;
+        }
+    }
+
+    private void EnterCall(CoreFunction function)
+    {
         _cancellationToken.ThrowIfCancellationRequested();
         if (_depth >= _limits.MaxCallDepth)
         {
@@ -58,20 +91,14 @@ internal sealed partial class CoreMachine
         }
 
         _depth++;
+    }
+
+    private static Frame NewFrame(CoreFunction function, object?[] arguments)
+    {
         var frame = new Frame(new object?[function.Locals.Count]);
         Array.Copy(arguments, frame.Locals, arguments.Length);
         WrapReferences(function, frame.Locals);
-        if (fromOutside && function.EntryChecks.Count > 0)
-        {
-            Execute(function.EntryChecks, frame);
-        }
-
-        string? outerOwner = _promiseOwner;
-        _promiseOwner = PromiseOwner(function);
-        Execute(function.Body, frame);
-        _promiseOwner = outerOwner;
-        _depth--;
-        return frame.Result;
+        return frame;
     }
 
     private void Step()
@@ -114,6 +141,16 @@ internal sealed partial class CoreMachine
                 return Execute((bool)Evaluate(choice.Condition, frame)! ? choice.Then : choice.Else, frame);
             case CoreLoop loop:
                 return ExecuteLoop(loop, frame);
+            case CoreSequenceLoop loop:
+                using (IEnumerator<object?> body = ExecuteSequenceLoop(loop, frame).GetEnumerator())
+                {
+                    if (body.MoveNext())
+                    {
+                        throw new InvalidOperationException("A sequence loop yielded outside a sequence function.");
+                    }
+
+                    return frame.YieldFlow;
+                }
             case CoreJump jump:
                 if (jump.Kind == CoreJumpKind.Return)
                 {
@@ -322,6 +359,8 @@ internal sealed partial class CoreMachine
                 }
 
                 return text.ToString();
+            case CoreOperation.SequenceToList:
+                return MaterializeSequence((CoreSequence)a[0]!);
             case CoreOperation.Print:
                 _output.Write(string.Concat((string)a[0]!, ProgramOutput.LineEnd));
                 return null;
@@ -463,6 +502,8 @@ internal sealed partial class CoreMachine
         public object?[] Locals { get; } = locals;
 
         public object? Result { get; set; }
+
+        public Flow YieldFlow { get; set; } = Flow.Normal;
 
         public VisitedValues? Visited { get; set; }
     }

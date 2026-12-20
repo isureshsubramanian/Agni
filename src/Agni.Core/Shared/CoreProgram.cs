@@ -23,6 +23,10 @@ public sealed record CoreFunction(
 {
     public bool IsAsync { get; init; }
 
+    public bool IsSequence { get; init; }
+
+    public IReadOnlyList<CoreStatement> SequenceEntryChecks { get; init; } = [];
+
     public IReadOnlyList<CorePromise> Promises { get; init; } = [];
 
     public IReadOnlyList<CoreType> TypeParameters { get; init; } = [];

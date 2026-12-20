@@ -380,7 +380,7 @@ internal sealed partial class FileChecker
             case TokenKind.EqualEqual:
             case TokenKind.BangEqual:
                 TakeByteLiteralInComparison(left, ref leftType, right, ref rightType);
-                if (ReportSequenceComparison(op, left, leftType, right, rightType))
+                if (ReportInterfaceComparison(op, leftType, rightType) || ReportSequenceComparison(op, left, leftType, right, rightType))
                 {
                     return AgniType.Error;
                 }
@@ -596,6 +596,11 @@ internal sealed partial class FileChecker
     private bool ExpectType(AgniType expected, AgniType actual, SyntaxNode value, string context)
     {
         if (expected.IsError || actual.IsError || expected == actual)
+        {
+            return true;
+        }
+
+        if (InterfaceWidens(expected, actual))
         {
             return true;
         }
@@ -877,7 +882,8 @@ internal sealed partial class FileChecker
                 ParameterSymbol parameter = function.Parameters[order[i]];
                 CheckArgumentLabel(arguments[i], parameter, function);
                 AgniType type = CheckValue(value, parameter.Type);
-                if (!ReportMutRangeArgument(arguments[i], type, parameter, function, value))
+                if (!ReportMutInterfaceArgument(arguments[i], type, parameter, function, value)
+                    && !ReportMutRangeArgument(arguments[i], type, parameter, function, value))
                 {
                     ExpectType(parameter.Type, type, value, $"Parameter '{parameter.Name}' of '{function.Name}' is {parameter.Type}");
                     CheckArgumentMarker(arguments[i], value, type, parameter, function);
@@ -913,7 +919,8 @@ internal sealed partial class FileChecker
 
             CheckArgumentLabel(argument, parameter, function);
 
-            if (ReportMutRangeArgument(argument, type, parameter, function, value))
+            if (ReportMutInterfaceArgument(argument, type, parameter, function, value)
+                || ReportMutRangeArgument(argument, type, parameter, function, value))
             {
                 continue;
             }
@@ -1035,12 +1042,17 @@ internal sealed partial class FileChecker
         }
 
         string name = TextOf(nameToken);
-        if (string.Equals(name, BuiltIns.Unwrap.Name, StringComparison.Ordinal))
+        AgniType known = CheckValue(receiver);
+        if (known.Interface is { } iface)
         {
-            return CheckUnwrap(call, callee, receiver, nameToken, arguments);
+            return CheckInterfaceCall(call, iface, nameToken, arguments);
         }
 
-        AgniType known = CheckValue(receiver);
+        if (string.Equals(name, BuiltIns.Unwrap.Name, StringComparison.Ordinal))
+        {
+            return CheckUnwrap(call, callee, receiver, nameToken, arguments, known);
+        }
+
         if (known.Kind == TypeKind.Seq)
         {
             return CheckSequenceMethod(call, callee, nameToken, arguments, known);

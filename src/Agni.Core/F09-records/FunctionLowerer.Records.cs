@@ -28,6 +28,9 @@ internal sealed partial class FunctionLowerer
         List<CoreStatement> entry = function.IsPublic
             ? EntryFor([(member.Owner.Type, receiver, function.NameSpan), .. function.Parameters.Select((p, i) => (p.Type, parameters[i + 1], p.NameSpan))])
             : [];
+        List<CoreStatement> sequenceEntry = returnType.Kind == CoreTypeKind.Seq
+            ? LowerSequenceEntryChecks(function, member.QualifiedName, parameters)
+            : [];
         return new CoreFunction(
             member.QualifiedName,
             CoreFunctionKind.Function,
@@ -40,6 +43,8 @@ internal sealed partial class FunctionLowerer
             function.NameSpan)
         {
             IsAsync = function.IsAsync,
+            IsSequence = returnType.Kind == CoreTypeKind.Seq,
+            SequenceEntryChecks = sequenceEntry,
             TypeParameters = _ownTypeArguments,
             Promises = Describe(_file, function, member.QualifiedName),
             EntryChecks = entry,

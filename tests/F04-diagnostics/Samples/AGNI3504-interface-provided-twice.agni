@@ -1,0 +1,5 @@
+interface Shape {
+}
+
+record Blob: Shape, Shape {
+}

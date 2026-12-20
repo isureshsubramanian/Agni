@@ -22,6 +22,8 @@ public enum SymbolKind
     Case,
 
     Field,
+
+    Interface,
 }
 
 public enum ParameterMarker
@@ -133,6 +135,10 @@ public sealed class FunctionSymbol : Symbol
 
     public CollectionOperation Collection { get; init; }
 
+    public InterfaceSymbol? InterfaceOwner { get; init; }
+
+    public IReadOnlyList<InheritedPromise> InheritedPromises { get; internal set; } = [];
+
     public Symbol? ValueOf { get; init; }
 }
 
@@ -142,4 +148,21 @@ public sealed class TestSymbol : Symbol
         : base(title, SymbolKind.Test, AgniType.Nothing, declaration, nameSpan)
     {
     }
+}
+
+public sealed class InterfaceSymbol : Symbol
+{
+    internal InterfaceSymbol(string name, bool isPublic, SyntaxNode declaration, TextSpan nameSpan)
+        : base(name, SymbolKind.Interface, AgniType.ForInterface(name), declaration, nameSpan)
+    {
+        IsPublic = isPublic;
+        Type.Attach(this);
+    }
+
+    public bool IsPublic { get; }
+
+    public IReadOnlyList<FunctionSymbol> Members { get; internal set; } = [];
+
+    public FunctionSymbol? FindMember(string name) =>
+        Members.FirstOrDefault(member => string.Equals(member.Name, name, StringComparison.Ordinal));
 }

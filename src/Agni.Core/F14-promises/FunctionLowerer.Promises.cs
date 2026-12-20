@@ -107,6 +107,9 @@ internal sealed partial class FunctionLowerer
                         Else = WithEnsures(choice.Else, parameters, returnType),
                     });
                     break;
+                case CoreSequenceLoop loop:
+                    changed.Add(loop with { Body = WithEnsures(loop.Body, parameters, returnType) });
+                    break;
                 case CoreLoop loop:
                     changed.Add(loop with
                     {

@@ -533,6 +533,7 @@ public static class Verifier
                 {
                     CoreCheck { Kind: CoreCheckKind.Assert } check => [check],
                     CoreIf choice => Outside(choice.Then.Concat(choice.Else)),
+                    CoreSequenceLoop loop => Outside(loop.Before.Concat(loop.Body)),
                     CoreLoop loop => Outside(loop.Before.Concat(loop.Body).Concat(loop.Next)),
                     _ => [],
                 };

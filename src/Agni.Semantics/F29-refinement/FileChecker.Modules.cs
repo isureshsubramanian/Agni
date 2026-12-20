@@ -59,7 +59,8 @@ internal sealed partial class FileChecker
 
     private static Symbol? FindModuleType(CheckedFile module, string name) =>
         (Symbol?)module.DataTypes.FirstOrDefault(data => data.Name == name)
-        ?? module.RangeTypes.FirstOrDefault(range => range.Name == name);
+        ?? (Symbol?)module.RangeTypes.FirstOrDefault(range => range.Name == name)
+        ?? module.Interfaces.FirstOrDefault(iface => iface.Name == name);
 
     private static Symbol? FindModuleValue(CheckedFile module, string name) =>
         (Symbol?)module.Functions.FirstOrDefault(function => function.Name == name)
@@ -211,6 +212,11 @@ internal sealed partial class FileChecker
         if (type.Data is { IsBuiltIn: false, IsPublic: false } data)
         {
             return data;
+        }
+
+        if (type.Interface is { IsPublic: false } iface)
+        {
+            return iface;
         }
 
         if (type.Range is { IsPublic: false } range)

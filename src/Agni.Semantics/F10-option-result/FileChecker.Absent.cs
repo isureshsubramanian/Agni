@@ -352,9 +352,8 @@ internal sealed partial class FileChecker
         return value;
     }
 
-    private AgniType CheckUnwrap(SyntaxNode call, SyntaxNode callee, SyntaxNode receiver, SyntaxToken nameToken, SyntaxNode[] arguments)
+    private AgniType CheckUnwrap(SyntaxNode call, SyntaxNode callee, SyntaxNode receiver, SyntaxToken nameToken, SyntaxNode[] arguments, AgniType type)
     {
-        AgniType type = CheckValue(receiver);
         if (type.IsError)
         {
             CheckArgumentsQuietly(arguments);

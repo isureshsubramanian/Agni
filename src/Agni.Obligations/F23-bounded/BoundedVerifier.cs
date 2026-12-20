@@ -50,7 +50,7 @@ public static class BoundedVerifier
             var walker = new Walker(program, facts, function) { Mode = new WalkMode { Bound = bound, Tally = tally } };
             if (!walker.Walk())
             {
-                summaries.Add(new FunctionSummary(function.Name, null, Limits.TooManyPaths));
+                summaries.Add(new FunctionSummary(function.Name, null, walker.WalkLimit));
                 continue;
             }
 

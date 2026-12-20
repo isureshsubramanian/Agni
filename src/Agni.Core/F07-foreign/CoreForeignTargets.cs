@@ -10,6 +10,7 @@ public static class CoreForeignTargets
         foreach (CoreFunction function in program.Functions.Concat(program.Tests))
         {
             Statements(function.Body, found, seen);
+            Statements(function.SequenceEntryChecks, found, seen);
         }
 
         return found;
@@ -31,6 +32,14 @@ public static class CoreForeignTargets
                     Expression(choice.Condition, found, seen);
                     Statements(choice.Then, found, seen);
                     Statements(choice.Else, found, seen);
+                    break;
+                case CoreYield item:
+                    Expression(item.Value, found, seen);
+                    break;
+                case CoreSequenceLoop loop:
+                    Expression(loop.Source, found, seen);
+                    Statements(loop.Before, found, seen);
+                    Statements(loop.Body, found, seen);
                     break;
                 case CoreLoop loop:
                     Statements(loop.Before, found, seen);
