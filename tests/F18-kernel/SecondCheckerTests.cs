@@ -18,7 +18,9 @@ internal static class SecondCheckerTests
     {
         IReadOnlyList<CertificateCase> all = await CertificateCases.LoadAllAsync(cancellationToken).ConfigureAwait(false);
         Check.True(all.Count >= 60, $"the shared set should hold at least 60 certificates; it holds {all.Count}");
-        foreach (CertificateCase test in all)
+        IReadOnlyList<CertificateCase> version5 = await CertificateCases.LoadAllAsync(CertificateCases.Version5Folder, cancellationToken).ConfigureAwait(false);
+        Check.True(version5.Count == 115, $"the version 5 set should hold 115 certificates; it holds {version5.Count}");
+        foreach (CertificateCase test in all.Concat(version5))
         {
             CertificateCases.Expect(test, CertificateCases.Run(test));
         }

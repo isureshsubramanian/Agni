@@ -145,7 +145,7 @@ internal static class Linear
             case Kind.Int:
                 form.Constant = term.Value;
                 break;
-            case Kind.Name or Kind.App or Kind.Div or Kind.Rem or Kind.Band or Kind.Bor or Kind.Bxor or Kind.Shl or Kind.Shr:
+            case Kind.Name or Kind.App or Kind.Div or Kind.Rem or Kind.Band or Kind.Bor or Kind.Bxor or Kind.Shl or Kind.Shr or Kind.Primitive:
             case Kind.Mul when products.Contains(term.Id):
                 form.Atoms.Add(term.Id, BigInteger.One);
                 break;

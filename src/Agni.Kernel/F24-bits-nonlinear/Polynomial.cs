@@ -122,7 +122,7 @@ internal sealed class Polynomials
             case Kind.Int:
                 form = Poly.Number(term.Value);
                 break;
-            case Kind.Name or Kind.App or Kind.Div or Kind.Rem or Kind.Band or Kind.Bor or Kind.Bxor or Kind.Shl or Kind.Shr:
+            case Kind.Name or Kind.App or Kind.Div or Kind.Rem or Kind.Band or Kind.Bor or Kind.Bxor or Kind.Shl or Kind.Shr or Kind.Primitive:
                 form = Poly.Atom(term.Id);
                 break;
             case Kind.Add or Kind.Sub:

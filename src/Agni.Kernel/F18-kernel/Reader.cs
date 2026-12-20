@@ -18,6 +18,14 @@ internal sealed class Reader
         "alpha", "refl", "subst", "neq", "lin", "agni", "div", "mulbound",
         "plin", "mul", "sq", "divt", "bits", "mask", "field", "shift", "eval", "cases",
         "band", "bor", "bxor", "shl", "shr",
+        "fkind", "fspecial", "fround", "fnear", "fmono", "fconv",
+        "tbasic", "tjoin", "tpart", "tchar", "text", "tord", "ttrans",
+    };
+
+    private static readonly Dictionary<string, int> Primitives = new(StringComparer.Ordinal)
+    {
+        ["fadd"] = 2, ["fsub"] = 2, ["fmul"] = 2, ["fdiv"] = 2, ["frem"] = 2, ["ffrom"] = 1, ["fto"] = 1, ["fval"] = 1,
+        ["tlen"] = 1, ["tat"] = 2, ["tcat"] = 2, ["tsub"] = 3, ["tone"] = 1, ["tcmp"] = 2,
     };
 
     private static readonly Node[] None = [];
@@ -202,10 +210,24 @@ internal sealed class Reader
             "bxor" => Make(Kind.Bxor, head, [Term(depth + 1), Term(depth + 1)]),
             "shl" => Make(Kind.Shl, head, [Term(depth + 1), Term(depth + 1)]),
             "shr" => Make(Kind.Shr, head, [Term(depth + 1), Term(depth + 1)]),
+            _ when Primitives.TryGetValue(head, out int arity) => Primitive(head, arity, depth),
             _ => Application(Kind.App, head, depth, "T"),
         };
         Expect(Close, "')'");
         return result;
+    }
+
+    private Node Primitive(string head, int arity, int depth)
+    {
+        var args = new Node[arity];
+        for (int i = 0; i < arity; i++)
+        {
+            Refusal.Unless(!NextIs(Close), $"'{head}' takes exactly {arity} terms");
+            args[i] = Term(depth + 1);
+        }
+
+        Refusal.Unless(NextIs(Close), $"'{head}' takes exactly {arity} terms");
+        return Make(Kind.Primitive, head, args);
     }
 
     private Node Binder(Kind kind, int depth)
@@ -278,7 +300,8 @@ internal sealed class Reader
         word.Length is >= 1 and <= ProofKernel.MaxNameLength
         && (char.IsAsciiLetter(word[0]) || word[0] == '_')
         && word.All(static c => char.IsAsciiLetterOrDigit(c) || c == '_')
-        && !Reserved.Contains(word);
+        && !Reserved.Contains(word)
+        && !Primitives.ContainsKey(word);
 
     public static bool IsInteger(string word)
     {
