@@ -59,7 +59,16 @@ internal static class VerifyCommand
         int? bound = BoundOf(input);
         try
         {
-            (program, report) = await VerifyAsync(checkedProgram, runs, progress is null ? null : p => progress.Report(string.Empty, p), cancellationToken).ConfigureAwait(false);
+            Agni.Cache.FolderCertificateStore? store = ProofCache.Open(input, source.Path);
+            try
+            {
+                (program, report) = await VerifyAsync(checkedProgram, runs, progress is null ? null : p => progress.Report(string.Empty, p), store, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                ProofCache.Close(store);
+            }
+
             if (program is not null && report is not null && bound is { } n)
             {
                 run = await BoundedChecks.RunAsync(
@@ -359,8 +368,12 @@ internal static class VerifyCommand
         };
     }
 
+    internal static Task<(CoreProgram? Program, VerificationReport? Report)> VerifyAsync(
+        CheckedProgram checkedProgram, ReplayRuns runs, Action<ProofProgress>? progress, CancellationToken cancellationToken) =>
+        VerifyAsync(checkedProgram, runs, progress, null, cancellationToken);
+
     internal static async Task<(CoreProgram? Program, VerificationReport? Report)> VerifyAsync(
-        CheckedProgram checkedProgram, ReplayRuns runs, Action<ProofProgress>? progress, CancellationToken cancellationToken)
+        CheckedProgram checkedProgram, ReplayRuns runs, Action<ProofProgress>? progress, Agni.Cache.ICertificateStore? store, CancellationToken cancellationToken)
     {
         if (checkedProgram.HasErrors)
         {
@@ -368,7 +381,8 @@ internal static class VerifyCommand
         }
 
         CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
-        VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: true, runs, progress, cancellationToken).ConfigureAwait(false);
+        VerificationReport report = await Counterexamples.VerifyAsync(
+            program, new VerifyOptions { CertificateStore = store }, runMain: true, runs, progress, SolverBudget.Default, cancellationToken).ConfigureAwait(false);
         return (program, report);
     }
 

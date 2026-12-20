@@ -295,6 +295,14 @@ reading a built library or package.
 | `AGNI3625` | The library was built by a newer Agni: update Agni. |
 | `AGNI3626` | The `.nupkg` is not one `agni build --pack` wrote, or it is damaged: pack it again. |
 
+## Proof cache
+
+`--no-cache` on a command that keeps no proof cache is a usage error (exit code `2`):
+
+| Code | Fix |
+|---|---|
+| `AGNI3640` | Remove `--no-cache`; only `agni check`, `agni verify` and `agni build` use the proof cache. |
+
 ## The assist loop
 
 | Code | Meaning and next step |

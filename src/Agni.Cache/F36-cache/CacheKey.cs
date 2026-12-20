@@ -19,7 +19,13 @@ public sealed record CacheKey
     public static CacheKey Of(string goal, IReadOnlyList<string> assumptions) =>
         Of(goal, assumptions, FormatVersion, ProofKernel.Header);
 
-    internal static CacheKey Of(string goal, IReadOnlyList<string> assumptions, int formatVersion, string kernelVersion)
+    public static CacheKey Of(string goal, IReadOnlyList<string> assumptions, string? profile) =>
+        Of(goal, assumptions, FormatVersion, ProofKernel.Header, profile);
+
+    internal static CacheKey Of(string goal, IReadOnlyList<string> assumptions, int formatVersion, string kernelVersion) =>
+        Of(goal, assumptions, formatVersion, kernelVersion, null);
+
+    internal static CacheKey Of(string goal, IReadOnlyList<string> assumptions, int formatVersion, string kernelVersion, string? profile)
     {
         ArgumentNullException.ThrowIfNull(goal);
         ArgumentNullException.ThrowIfNull(assumptions);
@@ -36,6 +42,11 @@ public sealed record CacheKey
         {
             ArgumentNullException.ThrowIfNull(assumption, nameof(assumptions));
             WriteText(writer, assumption);
+        }
+
+        if (profile is not null)
+        {
+            WriteText(writer, profile);
         }
 
         bytes.Position = 0;

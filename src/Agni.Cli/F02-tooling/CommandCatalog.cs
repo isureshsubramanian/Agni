@@ -28,7 +28,7 @@ public static class CommandCatalog
     public static IReadOnlyList<CommandInfo> All { get; } =
     [
         new("new", "create a new Agni project", "F02", [], "<name>"),
-        new("build", "compile a project", "F02", [LibraryBuild.Pack], "[path]"),
+        new("build", "compile a project", "F02", [LibraryBuild.Pack, ProofCache.NoCache], "[path]"),
         new("run", "build and run a program", "F02", [], "<file.agni>"),
         new("test", "run the tests of a project", "F03",
             [
@@ -42,9 +42,9 @@ public static class CommandCatalog
             "<file.agni> [name filter]"),
         new("fmt", "format source files", "F02",
             [new("--check", null, "change nothing; fail when a file is not in the standard layout")], "[path]"),
-        new("check", "check the code and its promises", "F19", [Report], "[path]"),
+        new("check", "check the code and its promises", "F19", [Report, ProofCache.NoCache], "[path]"),
         new("verify", "prove the promises of the code", "F19",
-            [new("--bounded", "<n>", "also follow every loop up to n times and recursive calls up to n deep (Bounded verdict), n from 1 to 1,000"), new("--compiled", null, "confirm Broken inputs in the compiled program"), new("--save", null, "save Broken inputs as tests; implies --compiled"), new("--all-proved", null, "exit 1 unless everything is Proved (not sure, no caller yet, Bounded and Broken all fail)"), Report], "[path]"),
+            [new("--bounded", "<n>", "also follow every loop up to n times and recursive calls up to n deep (Bounded verdict), n from 1 to 1,000"), new("--compiled", null, "confirm Broken inputs in the compiled program"), new("--save", null, "save Broken inputs as tests; implies --compiled"), new("--all-proved", null, "exit 1 unless everything is Proved (not sure, no caller yet, Bounded and Broken all fail)"), Report, ProofCache.NoCache], "[path]"),
         new("contracts", "list the promises of the code", "F17",
             [
                 new("--clear", "<function>", "clear one function after a person re-reads its flagged promises"),

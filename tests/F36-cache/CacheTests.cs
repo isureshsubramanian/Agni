@@ -70,7 +70,7 @@ internal static class CacheTests
                 Check.True(cold.Writes.ToHashSet().SetEquals(first.Results.Select(static r => KeyOf(r.Obligation))), "every proof was stored");
                 Check.True(warm.Hits.ToHashSet().SetEquals(cold.Writes), "every stored proof was read");
                 Check.Equal(0, warm.Writes.Count, "a warm run makes no writes");
-                Check.True(second.ProofWork < first.ProofWork, "the warm run saves proof work");
+                Check.Equal(first.ProofWork, second.ProofWork, "the warm run charges each reused proof its recorded work, so budgets stop at the same place");
                 Check.Equal(Json(plain), Json(first), "cold verification JSON");
                 Check.Equal(Json(first), Json(second), "warm verification JSON");
             }
@@ -128,6 +128,9 @@ internal static class CacheTests
             var disk = new FolderCertificateStore(folder);
             CoreProgram program = CoreKit.Lower(Fee, "cache.agni");
             VerificationReport plain = Verifier.Verify(program, cancellationToken);
+            var seeded = new MemoryCertificateStore();
+            VerificationReport cold = Verifier.Verify(program, new VerifyOptions { CertificateStore = seeded }, cancellationToken);
+            Check.Equal(Json(plain), Json(cold), "seeding gives the no-cache verdicts and proof JSON");
             Dictionary<CacheKey, ObligationResult> proofs = Proofs(plain);
             Check.True(proofs.Count > 1, "the fixture has distinct proved obligations");
             var target = proofs.First();
@@ -135,23 +138,23 @@ internal static class CacheTests
             {
                 foreach (var proof in proofs)
                 {
-                    disk.Write(proof.Key, proof.Value.Certificate!);
+                    disk.Write(proof.Key, seeded.Read(proof.Key)!);
                 }
             }
             else
             {
-                disk.Write(target.Key, target.Value.Certificate!);
+                disk.Write(target.Key, seeded.Read(target.Key)!);
             }
 
             string path = EntryPath(folder, target.Key);
             byte[] original = File.ReadAllBytes(path);
-            string? swapped = DamageEntry(damage, folder, target.Value, proofs.Values);
+            string? swapped = DamageEntry(damage, folder, target.Value, proofs.Values, seeded);
             Check.Equal(swapped, disk.Read(target.Key), "only an intact, wrong-goal certificate reaches the kernel");
 
             var observed = new ObservedStore(disk);
             VerificationReport repaired = Verifier.Verify(program, new VerifyOptions { CertificateStore = observed }, cancellationToken);
             Check.Equal(Json(plain), Json(repaired), "repaired verdicts and proof JSON equal the no-cache run");
-            Check.True(repaired.ProofWork > 0, "the bad entry caused fresh proof work");
+            Check.Equal(plain.ProofWork, repaired.ProofWork, "repaired and reused proofs charge the cold work");
             Check.True(observed.Writes.ToHashSet().SetEquals(warm ? [target.Key] : proofs.Keys), "the verifier rewrites exactly the missing or refused proofs");
             Check.True(File.ReadAllBytes(path).AsSpan().SequenceEqual(original), "the current entry was restored byte for byte");
 
@@ -169,7 +172,8 @@ internal static class CacheTests
         return Task.CompletedTask;
     }
 
-    private static string? DamageEntry(Damage damage, string folder, ObligationResult target, IEnumerable<ObligationResult> proofs)
+    private static string? DamageEntry(Damage damage, string folder, ObligationResult target, IEnumerable<ObligationResult> proofs,
+        MemoryCertificateStore seeded)
     {
         CacheKey key = KeyOf(target.Obligation);
         string path = EntryPath(folder, key);
@@ -197,32 +201,34 @@ internal static class CacheTests
                 CacheKey otherKey = KeyOf(other.Obligation);
                 string otherPath = EntryPath(folder, otherKey);
                 bool wasPresent = File.Exists(otherPath);
-                disk.Write(otherKey, other.Certificate!);
+                string payload = seeded.Read(otherKey)!;
+                disk.Write(otherKey, payload);
                 File.Copy(otherPath, path, overwrite: true);
                 if (!wasPresent)
                 {
                     File.Delete(otherPath);
                 }
 
-                return other.Certificate;
+                return payload;
             case Damage.Kernel:
             case Damage.Format:
                 Obligation obligation = target.Obligation;
                 CacheKey older = CacheKey.Of(obligation.Goal.Text, [.. obligation.Assumptions.Select(static a => a.Text)],
                     damage == Damage.Format ? 0 : 1, damage == Damage.Kernel ? "agni-certificate 0" : ProofKernel.Header);
                 File.Move(path, EntryPath(folder, older));
-                Check.Equal(target.Certificate, new FolderCertificateStore(folder).Read(older), "the intact entry exists under the historical key");
+                Check.Equal(seeded.Read(key), new FolderCertificateStore(folder).Read(older), "the intact entry exists under the historical key");
                 break;
             case Damage.Characters:
             case Damage.Bytes:
                 string oversized = new(damage == Damage.Characters ? 'x' : '界', ProofKernel.MaxCertificateChars + 1);
-                WriteRawEntry(path, oversized);
+                string oversizedPayload = new CachedProof(oversized, 1).Encode();
+                WriteRawEntry(path, oversizedPayload);
                 if (damage == Damage.Characters)
                 {
                     var memory = new MemoryCertificateStore();
-                    memory.Write(key, target.Certificate!);
-                    memory.Write(key, oversized);
-                    Check.Equal(target.Certificate, memory.Read(key), "an oversized write preserves a valid memory entry");
+                    memory.Write(key, seeded.Read(key)!);
+                    memory.Write(key, oversizedPayload);
+                    Check.Equal(seeded.Read(key), memory.Read(key), "an oversized write preserves a valid memory entry");
                     Check.True(!Verifier.Judge(target.Obligation, oversized, ProofKernel.DefaultStepBudget).Proved, "the kernel also refuses the oversized certificate");
                 }
 
@@ -273,9 +279,11 @@ internal static class CacheTests
                             "the fixtures have the intended key overlap");
                     }
 
-                    foreach (var proof in proofs)
+                    var seeded = new MemoryCertificateStore();
+                    Verifier.Verify(program, new VerifyOptions { CertificateStore = seeded }, cancellationToken);
+                    foreach (CacheKey key in proofs.Keys)
                     {
-                        expected[proof.Key] = proof.Value.Certificate!;
+                        expected[key] = seeded.Read(key)!;
                     }
 
                     var observed = new ObservedStore(new FolderCertificateStore(entries));
@@ -384,11 +392,11 @@ internal static class CacheTests
     {
         cancellationToken.ThrowIfCancellationRequested();
         var obligation = new Obligation("cache", ObligationKind.Ensures, null, null, default, Formula.True, [], null);
-        ObligationResult proved = Verifier.Prove(obligation, ProofKernel.DefaultStepBudget);
+        var memory = new MemoryCertificateStore();
+        ObligationResult proved = Verifier.Prove(obligation, ProofKernel.DefaultStepBudget, memory);
         Check.True(proved.Proved, "the original certificate was accepted");
         Obligation other = obligation with { Goal = Formula.False };
-        var memory = new MemoryCertificateStore();
-        memory.Write(KeyOf(other), proved.Certificate!);
+        memory.Write(KeyOf(other), memory.Read(KeyOf(obligation))!);
         var store = new ObservedStore(memory);
         Check.True(!Verifier.Judge(other, proved.Certificate!, ProofKernel.DefaultStepBudget).Proved, "the swapped certificate is refused");
         ObligationResult result = Verifier.Prove(other, ProofKernel.DefaultStepBudget, store);
@@ -435,17 +443,17 @@ internal static class CacheTests
         Check.True(boundedOnly.All(key => store.Read(key) is null), "bounded-only certificates are absent from the store");
     }
 
-    private static CacheKey KeyOf(Obligation obligation) =>
+    internal static CacheKey KeyOf(Obligation obligation) =>
         CacheKey.Of(obligation.Goal.Text, [.. obligation.Assumptions.Select(static a => a.Text)]);
 
-    private static string Json(VerificationReport report) => JsonSerializer.Serialize(new
+    internal static string Json(VerificationReport report) => JsonSerializer.Serialize(new
     {
         Promises = report.Promises.Select(static p => new { p.Function, p.Promise.Text, p.Proved, p.Reason, p.Bound }),
         Arithmetic = report.Overflows.Select(static o => new { o.Function, o.Operation.Operation, o.Proved, o.Reason, o.Bound }),
         Proofs = report.Results.Select(static r => new { r.Obligation.Function, r.Obligation.Kind, r.Proved, r.Reason, r.Certificate }),
     });
 
-    private sealed class ObservedStore(ICertificateStore inner) : ICertificateStore
+    internal sealed class ObservedStore(ICertificateStore inner) : ICertificateStore
     {
         public List<CacheKey> Hits { get; } = [];
 

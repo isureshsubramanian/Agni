@@ -34,9 +34,9 @@ public static class PackageLibraries
         return set;
     }
 
-    internal static async Task<ReferenceSet> OpenReferencesAsync(string folder, CancellationToken cancellationToken)
+    internal static async Task<ReferenceSet> OpenReferencesAsync(string folder, PackageLibrarySet libraries, CancellationToken cancellationToken)
     {
-        IReadOnlyList<string> extra = Current.References;
+        IReadOnlyList<string> extra = libraries.References;
         if (extra.Count > 0)
         {
             ReferenceSetBuildResult built = await Task.Run(() => ReferenceSets.Build(new LibraryPaths(folder, extra)), cancellationToken).ConfigureAwait(false);
@@ -50,11 +50,17 @@ public static class PackageLibraries
     }
 
     internal static IReadOnlyList<string> CatalogLibraries(string runtimeLibraryPath) =>
-        [runtimeLibraryPath, .. Current.References];
+        CatalogLibraries(runtimeLibraryPath, Current);
 
-    internal static async Task CopyRuntimeAsync(string outputFolder, CancellationToken cancellationToken)
+    internal static IReadOnlyList<string> CatalogLibraries(string runtimeLibraryPath, PackageLibrarySet libraries) =>
+        [runtimeLibraryPath, .. libraries.References];
+
+    internal static Task CopyRuntimeAsync(string outputFolder, CancellationToken cancellationToken) =>
+        CopyRuntimeAsync(outputFolder, Current, cancellationToken);
+
+    internal static async Task CopyRuntimeAsync(string outputFolder, PackageLibrarySet libraries, CancellationToken cancellationToken)
     {
-        foreach (string library in Current.Runtime)
+        foreach (string library in libraries.Runtime)
         {
             string target = Path.Combine(outputFolder, Path.GetFileName(library));
             if (string.Equals(Path.GetFullPath(target), Path.GetFullPath(library), StringComparison.Ordinal))

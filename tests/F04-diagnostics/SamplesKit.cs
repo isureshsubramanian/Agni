@@ -281,7 +281,7 @@ internal static class SamplesKit
     public static readonly string[] ProjectFileCodes =
         ["AGNI3600", "AGNI3601", "AGNI3602", "AGNI3603", "AGNI3604", "AGNI3605", "AGNI3606", "AGNI3607", "AGNI3608", "AGNI3609", "AGNI3676"];
 
-    public static bool IsUsageCode(string code) => ExplainSubjects.ContainsKey(code) || AssistTasks.ContainsKey(code) || BuildArguments.ContainsKey(code)
+    public static bool IsUsageCode(string code) => code == "AGNI3640" || ExplainSubjects.ContainsKey(code) || AssistTasks.ContainsKey(code) || BuildArguments.ContainsKey(code)
         || ProjectFileCodes.Contains(code, StringComparer.Ordinal);
 
     public static string Folder => Path.Combine(Repo.Root, "tests", "F04-diagnostics", "Samples");
@@ -344,6 +344,7 @@ internal static class SamplesKit
             : sampleName.StartsWith("AGNI3441", StringComparison.Ordinal) ? ["contracts", sampleName, "--approve", "--by", "Asha", "--seen", "withdraw-says-nothing-0000", .. options]
             : EditArguments.TryGetValue(CodeOf(sampleName), out string[]? edit) ? ["edit", sampleName, .. edit, .. options]
             : ExplainSubjects.TryGetValue(CodeOf(sampleName), out string? subject) ? ["explain", sampleName + ":" + subject, .. options]
+            : CodeOf(sampleName) == "AGNI3640" ? ["run", sampleName, "--no-cache", .. options]
             : AssistTasks.TryGetValue(CodeOf(sampleName), out string? task) ? ["assist", sampleName, task, .. options]
             : ["check", sampleName, .. options];
         return await kit.AgniAsync(cancellationToken, arguments).ConfigureAwait(false);

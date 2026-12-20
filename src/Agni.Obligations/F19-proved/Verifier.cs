@@ -197,11 +197,15 @@ public static partial class Verifier
             progress, retry: true, replayed, options.OnlyFunctions);
     }
 
-    public static VerificationReport VerifyForBuild(CoreProgram program, CancellationToken cancellationToken)
+    public static VerificationReport VerifyForBuild(CoreProgram program, CancellationToken cancellationToken) =>
+        VerifyForBuild(program, null, cancellationToken);
+
+    public static VerificationReport VerifyForBuild(CoreProgram program, ICertificateStore? certificateStore, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         program = Obligations.ProofSteps.View(program);
-        return ProveAll(program, RangeHints.Generate(program, ProofEffort.Build, null, cancellationToken), ProofEffort.Build, cancellationToken, retry: true);
+        ProofEffort effort = ProofEffort.Build with { CertificateStore = certificateStore };
+        return ProveAll(program, RangeHints.Generate(program, effort, null, cancellationToken), effort, cancellationToken, retry: true);
     }
 
     public static VerificationReport ProveAll(CoreProgram program, ObligationSet set, int stepBudget, CancellationToken cancellationToken) =>
@@ -226,7 +230,7 @@ public static partial class Verifier
         ArgumentNullException.ThrowIfNull(set);
         program = Obligations.ProofSteps.View(program);
         var cache = new Dictionary<string, ObligationResult>(StringComparer.Ordinal);
-        Dictionary<CacheKey, string>? pending = effort.CertificateStore is null ? null : new();
+        Dictionary<CacheKey, CachedProof>? pending = effort.CertificateStore is null ? null : new();
         var broken = replayed?.Results.Where(static result => result.Counterexample is not null).ToLookup(static result => Site(result.Obligation));
         long work = set.HintWork;
         List<ObligationResult> results = Run(set.Obligations, progress);
@@ -250,14 +254,11 @@ public static partial class Verifier
             foreach (ObligationResult result in results)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (result is { Proved: true, Certificate: { } certificate })
+                if (result is { Proved: true, Certificate: { } certificate } && ReusableKey(result.Obligation, effort) is { } key
+                    && pending.TryGetValue(key, out CachedProof? fresh) && string.Equals(fresh.Certificate, certificate, StringComparison.Ordinal))
                 {
-                    CacheKey key = CertificateKey(result.Obligation);
-                    if (pending.TryGetValue(key, out string? fresh) && string.Equals(fresh, certificate, StringComparison.Ordinal))
-                    {
-                        store.Write(key, certificate);
-                        pending.Remove(key);
-                    }
+                    store.Write(key, fresh.Encode());
+                    pending.Remove(key);
                 }
             }
         }
@@ -425,61 +426,91 @@ public static partial class Verifier
     }
 
     private static (ObligationResult Result, long Work) Attempt(Obligation obligation, ProofEffort effort, CancellationToken cancellationToken,
-        CoreProgram? program = null, Dictionary<CacheKey, string>? pending = null)
+        CoreProgram? program = null, Dictionary<CacheKey, CachedProof>? pending = null)
     {
         ArgumentNullException.ThrowIfNull(obligation);
-        ICertificateStore? store = effort.CertificateStore;
-        if (store is null)
+        return ProveFresh(obligation, effort, program, cancellationToken, pending);
+    }
+
+    private static CacheKey CertificateKey(Obligation obligation, ProofEffort effort)
+    {
+        ProofEffort full = ProofEffort.Full;
+        string? profile = effort.StepBudget == full.StepBudget && effort.WorkBudget == full.WorkBudget && effort.OrderSeed == 0
+            ? null
+            : string.Create(CultureInfo.InvariantCulture, $"steps {effort.StepBudget}; work {effort.WorkBudget}; order {effort.OrderSeed}");
+        return CacheKey.Of(obligation.Goal.Text, [.. obligation.Assumptions.Select(static a => a.Text)], profile);
+    }
+
+    private static CacheKey? ReusableKey(Obligation obligation, ProofEffort effort)
+    {
+        if (effort.CertificateStore is null)
         {
-            return ProveFresh(obligation, effort, program, cancellationToken);
+            return null;
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
-        CacheKey key;
         try
         {
-            key = CertificateKey(obligation);
+            return CertificateKey(obligation, effort);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return ProveFresh(obligation, effort, program, cancellationToken);
+            return null;
         }
-
-        if (store.Read(key) is { } cached && Judge(obligation, cached, effort.StepBudget) is { Proved: true } accepted)
-        {
-            return (accepted, 0);
-        }
-
-        var fresh = ProveFresh(obligation, effort, program, cancellationToken);
-        if (fresh.Result is { Proved: true, Certificate: { } certificate })
-        {
-            if (pending is null)
-            {
-                store.Write(key, certificate);
-            }
-            else
-            {
-                pending[key] = certificate;
-            }
-        }
-
-        return fresh;
     }
 
-    private static CacheKey CertificateKey(Obligation obligation) =>
-        CacheKey.Of(obligation.Goal.Text, [.. obligation.Assumptions.Select(static a => a.Text)]);
+    private static (ObligationResult Result, long Work)? Reuse(Obligation obligation, ProofEffort effort, CacheKey? key, CancellationToken cancellationToken)
+    {
+        if (key is null || effort.CertificateStore is not { } store)
+        {
+            return null;
+        }
 
-    private static (ObligationResult Result, long Work) ProveFresh(Obligation obligation, ProofEffort effort, CoreProgram? program, CancellationToken cancellationToken)
+        cancellationToken.ThrowIfCancellationRequested();
+        return CachedProof.Decode(store.Read(key)) is { } cached
+            && Judge(obligation, cached.Certificate, effort.StepBudget) is { Proved: true } accepted
+            ? (accepted, cached.Work)
+            : null;
+    }
+
+    private static void Remember(ProofEffort effort, CacheKey? key, ObligationResult result, long work, Dictionary<CacheKey, CachedProof>? pending)
+    {
+        if (key is null || effort.CertificateStore is not { } store || result is not { Proved: true, Certificate: { } certificate })
+        {
+            return;
+        }
+
+        var proof = new CachedProof(certificate, work);
+        if (pending is null)
+        {
+            store.Write(key, proof.Encode());
+        }
+        else
+        {
+            pending[key] = proof;
+        }
+    }
+
+    private static (ObligationResult Result, long Work) ProveFresh(Obligation obligation, ProofEffort effort, CoreProgram? program, CancellationToken cancellationToken,
+        Dictionary<CacheKey, CachedProof>? pending = null)
     {
         int stepBudget = effort.StepBudget;
         SolverAccount? solver = effort.Account;
         long earlier = 0;
-        if (solver is not null && obligation.Inputs.Count > 0 && SolverMayRun(obligation))
+        bool quickFirst = solver is not null && obligation.Inputs.Count > 0 && SolverMayRun(obligation);
+        CacheKey? key = solver is null || quickFirst ? ReusableKey(obligation, effort) : null;
+        if (Reuse(obligation, effort, key, cancellationToken) is { } reused)
+        {
+            return reused;
+        }
+
+        if (quickFirst)
         {
             ProofAttempt quick = AutoProver.Prove(obligation.Goal, obligation.Assumptions, stepBudget, effort.WorkBudget, null, effort.OrderSeed, cancellationToken);
             if (quick.Found)
             {
-                return (Judge(obligation, quick.Certificate!, stepBudget), quick.Work);
+                ObligationResult judgedQuick = Judge(obligation, quick.Certificate!, stepBudget);
+                Remember(effort, key, judgedQuick, quick.Work, pending);
+                return (judgedQuick, quick.Work);
             }
 
             if (quick.Open.Count > 0 && Candidates.Pick(new ObligationResult(obligation, false, obligation.Limitation ?? quick.Reason, null), quick.Open) is { Candidate: not null } failing)
@@ -511,7 +542,13 @@ public static partial class Verifier
             return (open, attempt.Work);
         }
 
-        return (Judge(obligation, attempt.Certificate!, stepBudget), attempt.Work);
+        ObligationResult judged = Judge(obligation, attempt.Certificate!, stepBudget);
+        if (solver is null)
+        {
+            Remember(effort, key, judged, attempt.Work, pending);
+        }
+
+        return (judged, attempt.Work);
     }
 
     private static string? ScreenLemma(CoreProgram program, Obligation obligation, SolverAccount account, CancellationToken cancellationToken)

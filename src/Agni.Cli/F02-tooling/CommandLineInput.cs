@@ -60,6 +60,8 @@ public sealed record CommandLineInput(
                 {
                     problems.Add(command is null
                         ? $"Unknown option '{arg}'. Run 'agni --help' to see the options."
+                        : arg == ProofCache.Option
+                        ? ProofCache.NotApplicable(command.Name)
                         : $"The command '{command.Name}' has no option '{arg}'. Run 'agni {command.Name} --help'.");
                 }
                 else if (option.ValueName is null)

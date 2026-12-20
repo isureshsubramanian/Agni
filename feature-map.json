@@ -10,6 +10,7 @@
     "src/Agni.Emit/F01-functions/CheckedReach.cs": ["F01-functions", "F19-proved", "F35-libraries"],
     "src/Agni.Cache": ["F36-cache"],
     "tests/F36-cache": ["F36-cache"],
+    "src/Agni.Cli/F36-cache": ["F36-cache", "F02-tooling", "F19-proved"],
     "src/Agni.SpecQuality/F17-contracts-lock": ["F17-contracts-lock", "F29-refinement"],
     "src/Agni.Lock/F17-contracts-lock": ["F17-contracts-lock", "F29-refinement"],
     "src/Agni.Cli/F17-contracts-lock": ["F17-contracts-lock", "F29-refinement"],

@@ -257,7 +257,7 @@ internal static class SingleFileCommands
         return command.Name switch
         {
             "check" => await CheckAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
-            "build" => await BuildAsync(source, wholeProgram ? program : null, input.Json, output, error, cancellationToken).ConfigureAwait(false),
+            "build" => await BuildAsync(source, wholeProgram ? program : null, input, output, error, cancellationToken).ConfigureAwait(false),
             "run" => await RunAsync(source, wholeProgram ? program : null, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             "spec" => await SpecCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
             "audit" => await AuditCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
@@ -322,7 +322,19 @@ internal static class SingleFileCommands
 
         bool failed = HasErrors(diagnostics, problems);
         int code = failed ? ExitCodes.Failures : ExitCodes.Success;
-        (string Counts, bool Broken)? proofs = failed ? null : await ProofCountsAsync(program!, cancellationToken).ConfigureAwait(false);
+        (string Counts, bool Broken)? proofs = null;
+        if (!failed)
+        {
+            Agni.Cache.FolderCertificateStore? store = ProofCache.Open(input, source.Path);
+            try
+            {
+                proofs = await ProofCountsAsync(program!, store, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                ProofCache.Close(store);
+            }
+        }
         if (json)
         {
             await WriteJsonAsync(output, "check", source.Path, failed ? "errors" : "checked", code, diagnostics, problems, w =>
@@ -349,7 +361,7 @@ internal static class SingleFileCommands
         return code;
     }
 
-    private static async Task<(string Counts, bool Broken)?> ProofCountsAsync(CoreProgram program, CancellationToken cancellationToken)
+    private static async Task<(string Counts, bool Broken)?> ProofCountsAsync(CoreProgram program, Agni.Cache.ICertificateStore? store, CancellationToken cancellationToken)
     {
         if (!program.Functions.Concat(program.Lemmas).Any(static f => f.Promises.Count > 0)
             && !program.Functions.Any(static f => f.Name.Contains("$invariant$", StringComparison.Ordinal)))
@@ -357,7 +369,8 @@ internal static class SingleFileCommands
             return null;
         }
 
-        VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: false, cancellationToken).ConfigureAwait(false);
+        VerificationReport report = await Counterexamples.VerifyAsync(
+            program, new VerifyOptions { CertificateStore = store }, runMain: false, new ReplayRuns(), null, null, cancellationToken).ConfigureAwait(false);
         string counts = VerifyCommand.Counts(report);
         const string NoPromises = "0 of 0 promises proved; ";
         if (report.Promises.Count == 0 && counts.StartsWith(NoPromises, StringComparison.Ordinal))
@@ -368,15 +381,26 @@ internal static class SingleFileCommands
         return (counts, VerifyCommand.AnyBroken(report));
     }
 
-    private static async Task<int> BuildAsync(SourceInput source, CheckedProgram? modules, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    private static async Task<int> BuildAsync(SourceInput source, CheckedProgram? modules, CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
+        bool json = input.Json;
         string folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(source.Path)) ?? ".", "bin");
         if (await RefuseLockedAsync("build", source, modules, json, output, error, cancellationToken).ConfigureAwait(false) is int locked)
         {
             return locked;
         }
 
-        CompileResult result = await CompileAsync(source, modules, folder, allowLibrary: true, cancellationToken).ConfigureAwait(false);
+        Agni.Cache.FolderCertificateStore? store = ProofCache.Open(input, source.Path);
+        CompileResult result;
+        try
+        {
+            result = await CompileAsync(source, modules, folder, allowLibrary: true, store, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            ProofCache.Close(store);
+        }
+
         if (!result.Succeeded)
         {
             return await ReportRefusedAsync("build", source.Path, result, json, output, error, cancellationToken).ConfigureAwait(false);
@@ -420,7 +444,7 @@ internal static class SingleFileCommands
         string folder = Path.Combine(Path.GetTempPath(), "agni-run", Guid.NewGuid().ToString("N"));
         try
         {
-            CompileResult result = await CompileAsync(source, modules, folder, allowLibrary: false, cancellationToken).ConfigureAwait(false);
+            CompileResult result = await CompileAsync(source, modules, folder, allowLibrary: false, null, cancellationToken).ConfigureAwait(false);
             if (!result.Succeeded)
             {
                 return await ReportRefusedAsync("run", source.Path, result, json, output, error, cancellationToken).ConfigureAwait(false);
@@ -599,11 +623,18 @@ internal static class SingleFileCommands
     }
 
     private static Task<CompileResult> CompileAsync(SourceInput source, CheckedProgram? modules, string folder,
-        bool allowLibrary, CancellationToken cancellationToken) =>
-        modules is null
-            ? AgniCompiler.CompileAsync(source.Text, source.Path, folder, ProjectTarget.Current, CompileRoot(), AgniCompiler.DefaultRuntimeLibraryPath,
-                ProjectTarget.Namespace, cancellationToken)
-            : AgniCompiler.CompileAsync(modules, folder, ProjectTarget.Current, CompileRoot(), allowLibrary, ProjectTarget.Namespace, cancellationToken);
+        bool allowLibrary, Agni.Cache.ICertificateStore? store, CancellationToken cancellationToken)
+    {
+        var options = new CompileOptions
+        {
+            NamespaceName = ProjectTarget.Namespace,
+            Libraries = ProjectTarget.Project?.Libraries,
+            CertificateStore = store,
+        };
+        return modules is null
+            ? AgniCompiler.CompileAsync(source.Text, source.Path, folder, ProjectTarget.Current, options, CompileRoot(), cancellationToken)
+            : AgniCompiler.CompileAsync(modules, folder, ProjectTarget.Current, options, CompileRoot(), allowLibrary, cancellationToken);
+    }
 
     internal static async Task<int> ReportRefusedAsync(
         string command,

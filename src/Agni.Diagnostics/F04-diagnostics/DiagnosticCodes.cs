@@ -1697,6 +1697,11 @@ public static class DiagnosticCodes
         "Opaque .NET object captured in an inline function",
         "Pass the object explicitly to a named function.");
 
+    public static readonly DiagnosticCodeInfo NoCacheNotApplicable = new(
+        "AGNI3640",
+        "Command keeps no proof cache",
+        "--no-cache turns off the proof cache, which only agni check, agni verify and agni build use. Remove --no-cache from other commands.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -1950,6 +1955,7 @@ public static class DiagnosticCodes
         LibraryContractUnreadable,
         LibraryContractNewer,
         LibraryPackageUnreadable,
+        NoCacheNotApplicable,
         AssistNeedsModel,
         AssistReplyMalformed,
         AssistReplyTooLong,
