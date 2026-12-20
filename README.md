@@ -12,9 +12,6 @@ Agni is built to be written by people and AI coding agents alike. It ships with 
 for agents, every diagnostic has a code and a suggested fix, and `agni assist` lets a model write
 code that Agni then checks and sends back for repair until it holds.
 
-> **Status:** Agni is approaching its 1.0 release and is not yet published on nuget.org. The
-> language and tools described here are built and tested on macOS, Linux and Windows.
-
 ## A first look
 
 ```agni
@@ -64,18 +61,16 @@ to something false and `agni verify` reports it as **Broken**, with the input th
 - **Made for review.** `agni contracts`, `agni spec` and `agni audit` show what the code promises
   and what changed; an approval lock records what a person has signed off.
 - **Fast feedback.** Proof certificates are cached, so unchanged code is not proved twice.
+- **Cross-platform.** Built and tested on macOS, Linux and Windows.
 
 ## Install
 
-Agni needs the [.NET 11 SDK](https://dotnet.microsoft.com/download).
-
-Once 1.0 is published, install the `agni` command as a .NET tool:
+Agni needs the [.NET 11 SDK](https://dotnet.microsoft.com/download). Install the `agni` command
+as a .NET tool:
 
 ```sh
 dotnet tool install -g Agni
 ```
-
-Until then, build it from source (see [Building from source](#building-from-source)).
 
 ## Commands
 
