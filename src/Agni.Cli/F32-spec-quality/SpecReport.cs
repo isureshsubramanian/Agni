@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Agni.Diagnostics;
 using Agni.SpecQuality;
 using Agni.Syntax;
@@ -18,6 +19,37 @@ public static class SpecReport
         "not-checked" => ("AGNI3449", Severity.Note, "Function specification not checked"),
         _ => ("AGNI3449", Severity.Warning, "Specification finding"),
     };
+
+    public static void WriteFinding(Utf8JsonWriter writer, SpecFinding finding)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(finding);
+        writer.WriteStartObject();
+        writer.WriteString("id", finding.Id);
+        writer.WriteString("function", finding.Function);
+        writer.WriteString("kind", finding.Kind);
+        writer.WriteString("message", finding.Message);
+        if (finding.Suggestion is not null)
+        {
+            writer.WriteString("suggestion", finding.Suggestion);
+        }
+        else
+        {
+            writer.WriteNull("suggestion");
+        }
+
+        writer.WriteStartArray("inputs");
+        foreach ((string name, string value) in finding.Inputs)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("name", name);
+            writer.WriteString("value", value);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+    }
 
     public static IReadOnlyList<SarifEntry> ToSarifEntries(
         SyntaxTree tree,

@@ -1,9 +1,11 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Agni.Core;
 using Agni.Diagnostics;
 using Agni.Emit;
+using Agni.Fallbacks;
 using Agni.Lock;
 using Agni.Obligations;
 using Agni.Semantics;
@@ -14,12 +16,25 @@ namespace Agni.Cli;
 
 internal static class SpecCommand
 {
-    public const string Detail =
-        "Reviews what each function's specification promises: checks for impossible requires lines, empty promises "
-        + "and unsupported specification forms, without changing any file. Exits 0 when no unmarked finding is present "
-        + "and 1 when an unmarked finding or error is found.";
+    public const string SecondOpinionOption = "--second-opinion";
 
-    private const string FallbackSuggestion = "no stronger promise found; consider confirming examples with 'agni contracts --examples'";
+    public const string Detail =
+        "Reviews what each function's promise says, without changing any file. For every function with requires or ensures lines it shows one block: "
+        + "requires lines that can never all be true, a promise that holds for any result, the score (how many wrong versions of the code the promise catches: "
+        + "strong, fair or weak), the gaps, a suggested stronger promise, the read-back by a connected model and up to 3 example cases with the result the code gives. "
+        + "It ends with a count line. With --second-opinion two model connections (AGNI_MODEL_A and AGNI_MODEL_B) each write a promise from the header and the "
+        + "intent line alone, and those promises are compared with each other and with the file's. Exits 0 when no unmarked finding is present, 1 when an unmarked "
+        + "finding or an impossible requires line is found or the file has errors, and 2 for a usage error, such as --second-opinion with fewer than two connections.";
+
+    public const string ImpossibleSuggestion = "check the conflicting requires lines and parameter range rules";
+
+    public const string FallbackSuggestion = "no stronger promise found; consider confirming examples with 'agni contracts --examples'";
+
+    public const string NotCheckedKind = "not-checked";
+
+    public const string SeenMark = " (marked as seen)";
+
+    private sealed record FunctionReport(string Name, string? NotChecked, WrongVersionScore Score);
 
     public static async Task<int> RunAsync(
         SingleFileCommands.SourceInput source,
@@ -31,39 +46,68 @@ internal static class SpecCommand
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(input);
         string? reportPath = input.Options.GetValueOrDefault(CommandCatalog.Report.Name);
+        bool secondOpinion = input.Options.ContainsKey(SecondOpinionOption);
+        IReadOnlyList<IModelConnection> connections = SpecModels.Current();
+        if (secondOpinion && connections.Count < 2)
+        {
+            return await AgniCommandLine.ReportUsageAsync([SecondOpinionRun.FewerThanTwoConnections], input.Json, output, error, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(source.Path, source.Text)), cancellationToken).ConfigureAwait(false);
         CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, TargetProfiles.Default, SingleFileCommands.CompileRoot(), cancellationToken)
             .ConfigureAwait(false);
         Diagnostic[] diagnostics = [.. checkedFile.AllDiagnostics];
         if (checkedFile.HasErrors)
         {
-            if (reportPath is not null
-                && await SingleFileCommands.TryWriteReportAsync(reportPath, diagnostics.Select(SarifEntry.FromDiagnostic), input.Json, output, error, cancellationToken).ConfigureAwait(false) is int failedWrite)
-            {
-                return failedWrite;
-            }
-
-            if (input.Json)
-            {
-                await SingleFileCommands.WriteJsonAsync(output, "spec", source.Path, "errors", ExitCodes.Failures, diagnostics, [], _ => { }, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            else
-            {
-                await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
-                await error.WriteLineAsync(SingleFileCommands.Summary(source.Path, diagnostics, []).AsMemory(), cancellationToken).ConfigureAwait(false);
-            }
-
-            return ExitCodes.Failures;
+            return await ReportErrorsAsync(source, input, reportPath, diagnostics, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        List<SpecFinding> findings = await InspectAsync(source, tree, cancellationToken).ConfigureAwait(false);
-        ReadBackRun readBack = await ReadBack.RunAllAsync(
-            ModelConnections.FirstFromEnvironment(),
-            tree,
-            SpecReport.CollectFunctions(tree).Where(static f => f.Value.Promises.Any()).Select(static f => (f.Key, f.Value)),
-            cancellationToken).ConfigureAwait(false);
+        var spec = new SpecSource(source.Path, source.Text)
+        {
+            Check = static (probeTree, token) => ForeignCheck.CheckAsync(probeTree, TargetProfiles.Default, SingleFileCommands.CompileRoot(), token),
+        };
+        var budget = new SpecBudget();
+        (string Name, FunctionSyntax Function)[] functions =
+            [.. SpecReport.CollectFunctions(tree).Where(static f => f.Value.Promises.Any()).Select(static f => (f.Key, f.Value))];
+
+        var findings = new List<SpecFinding>();
+        var reports = new List<FunctionReport>();
+        foreach ((string name, FunctionSyntax function) in functions)
+        {
+            reports.Add(await InspectAsync(spec, tree, name, function, budget, findings, cancellationToken).ConfigureAwait(false));
+        }
+
+        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
+        Dictionary<string, ExampleFunction> examples = (await ExampleCases.MakeAsync(program, cancellationToken).ConfigureAwait(false))
+            .GroupBy(static e => e.Name, StringComparer.Ordinal)
+            .ToDictionary(static g => g.Key, static g => g.First(), StringComparer.Ordinal);
+
+        ReadBackRun readBack = await ReadBack.RunAllAsync(connections.Count > 0 ? connections[0] : null, tree, functions, cancellationToken).ConfigureAwait(false);
         findings.AddRange(readBack.Findings);
+
+        SecondOpinionRunResult? opinion = null;
+        if (secondOpinion)
+        {
+            opinion = await SecondOpinionRun.RunFileAsync(spec, connections, budget, cancellationToken).ConfigureAwait(false);
+            findings.AddRange(opinion.Findings);
+            foreach (SecondOpinionRecord record in opinion.Records)
+            {
+                if (!reports.Any(r => string.Equals(r.Name, record.Function, StringComparison.Ordinal)))
+                {
+                    reports.Add(new FunctionReport(record.Function, null, WrongVersionScore.NotTried));
+                }
+            }
+        }
+
+        for (int i = 0; i < findings.Count; i++)
+        {
+            findings[i] = await SpecSteps.SuggestAsync(spec, findings[i], budget, cancellationToken).ConfigureAwait(false);
+        }
+
+        IReadOnlySet<string> seen = await SpecSteps.MarkedSeenAsync(spec, cancellationToken).ConfigureAwait(false);
+        bool hasOpenFindings = findings.Any(f => IsOpen(f, seen));
+        int exitCode = hasOpenFindings ? ExitCodes.Failures : ExitCodes.Success;
         if (reportPath is not null)
         {
             IReadOnlyList<SarifEntry> entries = SpecReport.ToSarifEntries(tree, diagnostics, findings);
@@ -73,8 +117,7 @@ internal static class SpecCommand
             }
         }
 
-        bool hasOpenFindings = findings.Any(static f => !string.Equals(f.Kind, "not-checked", StringComparison.Ordinal));
-        int exitCode = hasOpenFindings ? ExitCodes.Failures : ExitCodes.Success;
+        var view = new SpecView(reports, findings, examples, opinion?.Records ?? [], seen);
         if (input.Json)
         {
             await WriteLinesAsync(error, readBack.Lines, cancellationToken).ConfigureAwait(false);
@@ -86,48 +129,61 @@ internal static class SpecCommand
                 exitCode,
                 diagnostics,
                 [],
-                w =>
-                {
-                    w.WriteStartArray("findings");
-                    foreach (SpecFinding finding in findings)
-                    {
-                        w.WriteStartObject();
-                        w.WriteString("id", finding.Id);
-                        w.WriteString("function", finding.Function);
-                        w.WriteString("kind", finding.Kind);
-                        w.WriteString("message", finding.Message);
-                        if (finding.Suggestion is not null)
-                        {
-                            w.WriteString("suggestion", finding.Suggestion);
-                        }
-                        else
-                        {
-                            w.WriteNull("suggestion");
-                        }
-
-                        w.WriteStartArray("inputs");
-                        foreach ((string name, string value) in finding.Inputs)
-                        {
-                            w.WriteStartObject();
-                            w.WriteString("name", name);
-                            w.WriteString("value", value);
-                            w.WriteEndObject();
-                        }
-
-                        w.WriteEndArray();
-                        w.WriteEndObject();
-                    }
-
-                    w.WriteEndArray();
-                },
+                w => WriteJson(w, view),
                 cancellationToken).ConfigureAwait(false);
             return exitCode;
         }
 
         await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
-        await output.WriteAsync(FormatText(tree, findings).AsMemory(), cancellationToken).ConfigureAwait(false);
+        await output.WriteAsync(FormatText(view).AsMemory(), cancellationToken).ConfigureAwait(false);
         await WriteLinesAsync(output, readBack.Lines, cancellationToken).ConfigureAwait(false);
         return exitCode;
+    }
+
+    private sealed record SpecView(
+        IReadOnlyList<FunctionReport> Functions,
+        IReadOnlyList<SpecFinding> Findings,
+        IReadOnlyDictionary<string, ExampleFunction> Examples,
+        IReadOnlyList<SecondOpinionRecord> Opinions,
+        IReadOnlySet<string> Seen)
+    {
+        public SpecFinding[] Of(string function) =>
+            [.. Findings.Where(f => string.Equals(f.Function, function, StringComparison.Ordinal))];
+
+        public SecondOpinionRecord? OpinionOf(string function) =>
+            Opinions.FirstOrDefault(r => string.Equals(r.Function, function, StringComparison.Ordinal));
+    }
+
+    private static bool IsOpen(SpecFinding finding, IReadOnlySet<string> seen) =>
+        !string.Equals(finding.Kind, NotCheckedKind, StringComparison.Ordinal) && !seen.Contains(finding.Id);
+
+    private static async Task<int> ReportErrorsAsync(
+        SingleFileCommands.SourceInput source,
+        CommandLineInput input,
+        string? reportPath,
+        Diagnostic[] diagnostics,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        if (reportPath is not null
+            && await SingleFileCommands.TryWriteReportAsync(reportPath, diagnostics.Select(SarifEntry.FromDiagnostic), input.Json, output, error, cancellationToken).ConfigureAwait(false) is int failedWrite)
+        {
+            return failedWrite;
+        }
+
+        if (input.Json)
+        {
+            await SingleFileCommands.WriteJsonAsync(output, "spec", source.Path, "errors", ExitCodes.Failures, diagnostics, [], _ => { }, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        else
+        {
+            await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
+            await error.WriteLineAsync(SingleFileCommands.Summary(source.Path, diagnostics, []).AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        return ExitCodes.Failures;
     }
 
     private static async Task WriteLinesAsync(TextWriter writer, IReadOnlyList<string> lines, CancellationToken cancellationToken)
@@ -138,36 +194,27 @@ internal static class SpecCommand
         }
     }
 
-    private static async Task<List<SpecFinding>> InspectAsync(
-        SingleFileCommands.SourceInput source,
+    private static async Task<FunctionReport> InspectAsync(
+        SpecSource spec,
         SyntaxTree tree,
+        string name,
+        FunctionSyntax function,
+        SpecBudget budget,
+        List<SpecFinding> findings,
         CancellationToken cancellationToken)
     {
-        var findings = new List<SpecFinding>();
-        int probeIndex = 0;
-        foreach ((string name, FunctionSyntax function) in SpecReport.CollectFunctions(tree))
+        PromiseSyntax[] requires = [.. function.Promises.Where(static p => p.IsRequires && p.Condition is not null)];
+        PromiseSyntax[] ensures = [.. function.Promises.Where(static p => !p.IsRequires && p.Condition is not null)];
+        if (requires.Length > 0)
         {
-            PromiseSyntax[] promises = [.. function.Promises];
-            if (promises.Length == 0)
+            ProbeResult impossible = await SpecProbes.ImpossibleAsync(spec, name, budget, cancellationToken).ConfigureAwait(false);
+            if (NotCheckedFinding(name, impossible) is { } skipped)
             {
-                continue;
+                findings.Add(skipped);
+                return new FunctionReport(name, impossible.Reason, WrongVersionScore.NotTried);
             }
 
-            if (NotCheckedReason(function) is { } reason)
-            {
-                findings.Add(new SpecFinding(
-                    FindingId(name, "not-checked", reason),
-                    name,
-                    "not-checked",
-                    $"{name}: not checked ({reason}).",
-                    null,
-                    []));
-                continue;
-            }
-
-            PromiseSyntax[] requires = [.. promises.Where(static p => p.IsRequires && p.Condition is not null)];
-            PromiseSyntax[] ensures = [.. promises.Where(static p => !p.IsRequires && p.Condition is not null)];
-            if (requires.Length > 0 && await ProbeImpossibleAsync(source, tree, function, requires, ++probeIndex, cancellationToken).ConfigureAwait(false))
+            if (impossible.Answer == ProbeAnswer.Holds)
             {
                 string lines = string.Join("; ", requires.Select(r => "requires " + Formatter.OneLine(tree, r.Condition!)));
                 findings.Add(new SpecFinding(
@@ -175,133 +222,51 @@ internal static class SpecCommand
                     name,
                     "impossible-requires",
                     $"{name}: the requires lines can never all be true ({lines}).",
-                    "check the conflicting requires lines and parameter range rules",
+                    ImpossibleSuggestion,
                     []));
-                continue;
-            }
-
-            if (ensures.Length > 0 && function.ReturnType is { } returnType
-                && await ProbeSaysNothingAsync(source, tree, function, returnType, requires, ensures, ++probeIndex, cancellationToken).ConfigureAwait(false))
-            {
-                string lines = string.Join("; ", ensures.Select(e => "ensures " + Formatter.OneLine(tree, e.Condition!)));
-                findings.Add(new SpecFinding(
-                    FindingId(name, "says-nothing", lines),
-                    name,
-                    "says-nothing",
-                    $"{name}: the promise holds for any result ({lines}).",
-                    FallbackSuggestion,
-                    []));
+                return new FunctionReport(name, null, WrongVersionScore.NotTried);
             }
         }
 
-        return findings;
+        if (ensures.Length == 0)
+        {
+            return new FunctionReport(name, null, WrongVersionScore.NotTried);
+        }
+
+        ProbeResult saysNothing = await SpecProbes.SaysNothingAsync(spec, name, budget, cancellationToken).ConfigureAwait(false);
+        if (NotCheckedFinding(name, saysNothing) is { } notChecked)
+        {
+            findings.Add(notChecked);
+            return new FunctionReport(name, saysNothing.Reason, WrongVersionScore.NotTried);
+        }
+
+        if (saysNothing.Answer == ProbeAnswer.Holds)
+        {
+            string lines = string.Join("; ", ensures.Select(e => "ensures " + Formatter.OneLine(tree, e.Condition!)));
+            findings.Add(new SpecFinding(
+                FindingId(name, "says-nothing", lines),
+                name,
+                "says-nothing",
+                $"{name}: the promise holds for any result ({lines}).",
+                FallbackSuggestion,
+                []));
+        }
+
+        WrongVersionScore score = await SpecSteps.WrongVersionsAsync(spec, name, budget, cancellationToken).ConfigureAwait(false);
+        findings.AddRange(score.Findings);
+        findings.AddRange(await SpecSteps.GapsAsync(spec, name, budget, cancellationToken).ConfigureAwait(false));
+        return new FunctionReport(name, null, score);
     }
 
-    private static string? NotCheckedReason(FunctionSyntax function)
+    private static SpecFinding? NotCheckedFinding(string name, ProbeResult result)
     {
-        if (function.IsLemma)
+        if (result.Answer != ProbeAnswer.NotChecked
+            || result.Reason is not (SpecProbes.NotCheckedReason or SpecProbes.MemberNotChecked or SpecProbes.BudgetUsed))
         {
-            return "lemmas are proof-only";
+            return null;
         }
 
-        if (function.IsAsync)
-        {
-            return "async functions are not checked";
-        }
-
-        if (function.GenericParameters is not null)
-        {
-            return "generic functions are not checked";
-        }
-
-        if (function.IsMutating || function.Parameters.Any(static p => p.Marker is not null))
-        {
-            return "mut and owned parameters are not checked";
-        }
-
-        if (function.Promises.Any(static p => p.Node.DescendantNodesAndSelf().Any(static n => n.Kind == SyntaxKind.OldExpression)))
-        {
-            return "promises using old(...) are not checked";
-        }
-
-        return null;
-    }
-
-    private static async Task<bool> ProbeImpossibleAsync(
-        SingleFileCommands.SourceInput source,
-        SyntaxTree tree,
-        FunctionSyntax function,
-        IReadOnlyList<PromiseSyntax> requires,
-        int index,
-        CancellationToken cancellationToken)
-    {
-        string probeName = string.Create(CultureInfo.InvariantCulture, $"agni_probe_{index}");
-        string parameters = string.Join(", ", function.Parameters.Select(p => Formatter.OneLine(tree, p.Node)));
-        var probe = new StringBuilder();
-        probe.Append('\n').Append("fn ").Append(probeName).Append('(').Append(parameters).Append(") -> Int\n");
-        foreach (PromiseSyntax req in requires)
-        {
-            probe.Append("    requires ").Append(Formatter.OneLine(tree, req.Condition!)).Append('\n');
-        }
-
-        probe.Append("    ensures false\n{\n    return 0\n}\n");
-        return await AllProbeEnsuresProvedAsync(source.Path, source.Text + probe, probeName, cancellationToken).ConfigureAwait(false);
-    }
-
-    private static async Task<bool> ProbeSaysNothingAsync(
-        SingleFileCommands.SourceInput source,
-        SyntaxTree tree,
-        FunctionSyntax function,
-        SyntaxNode returnType,
-        IReadOnlyList<PromiseSyntax> requires,
-        IReadOnlyList<PromiseSyntax> ensures,
-        int index,
-        CancellationToken cancellationToken)
-    {
-        string probeName = string.Create(CultureInfo.InvariantCulture, $"agni_probe_{index}");
-        HashSet<string> taken = [.. function.Parameters.Select(p => tree.TextOf(p.Name))];
-        string resultParam = "agni_probe_r";
-        for (int n = 2; taken.Contains(resultParam); n++)
-        {
-            resultParam = string.Create(CultureInfo.InvariantCulture, $"agni_probe_r_{n}");
-        }
-
-        string returnTypeText = Formatter.OneLine(tree, returnType);
-        List<string> parameterTexts = [.. function.Parameters.Select(p => Formatter.OneLine(tree, p.Node)), $"{resultParam}: {returnTypeText}"];
-        var probe = new StringBuilder();
-        probe.Append('\n').Append("fn ").Append(probeName).Append('(').Append(string.Join(", ", parameterTexts)).Append(") -> ").Append(returnTypeText).Append('\n');
-        foreach (PromiseSyntax req in requires)
-        {
-            probe.Append("    requires ").Append(Formatter.OneLine(tree, req.Condition!)).Append('\n');
-        }
-
-        foreach (PromiseSyntax ens in ensures)
-        {
-            probe.Append("    ensures ").Append(Formatter.OneLine(tree, ens.Condition!)).Append('\n');
-        }
-
-        probe.Append("{\n    return ").Append(resultParam).Append("\n}\n");
-        return await AllProbeEnsuresProvedAsync(source.Path, source.Text + probe, probeName, cancellationToken).ConfigureAwait(false);
-    }
-
-    private static async Task<bool> AllProbeEnsuresProvedAsync(
-        string path,
-        string probeSource,
-        string probeName,
-        CancellationToken cancellationToken)
-    {
-        SyntaxTree probeTree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(path, probeSource)), cancellationToken).ConfigureAwait(false);
-        CheckedFile checkedProbe = await ForeignCheck.CheckAsync(probeTree, TargetProfiles.Default, SingleFileCommands.CompileRoot(), cancellationToken)
-            .ConfigureAwait(false);
-        if (checkedProbe.HasErrors)
-        {
-            return false;
-        }
-
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProbe), cancellationToken).ConfigureAwait(false);
-        VerificationReport report = await DeepWork.RunAsync(() => Verifier.Verify(program, cancellationToken), cancellationToken).ConfigureAwait(false);
-        PromiseVerdict[] probeEnsures = [.. report.Promises.Where(p => string.Equals(p.Function, probeName, StringComparison.Ordinal) && p.Promise.Kind == CorePromiseKind.Ensures)];
-        return probeEnsures.Length > 0 && probeEnsures.All(static p => p.Proved && !p.IsBroken && !p.IsBounded);
+        return new SpecFinding(FindingId(name, NotCheckedKind, result.Reason), name, NotCheckedKind, $"{name}: not checked ({result.Reason}).", null, []);
     }
 
     private static string FindingId(string function, string kind, string detail)
@@ -311,35 +276,180 @@ internal static class SpecCommand
         return $"{function}-{kind}-{shortHex}";
     }
 
-    private static string FormatText(SyntaxTree tree, IReadOnlyList<SpecFinding> findings)
+    private static string Inputs(IReadOnlyList<(string Name, string Value)> inputs) =>
+        string.Join(", ", inputs.Select(static i => i.Name + " = " + i.Value));
+
+    private static string FormatText(SpecView view)
     {
         var text = new StringBuilder();
-        int checkedFunctions = 0;
-        foreach ((string name, FunctionSyntax function) in SpecReport.CollectFunctions(tree))
+        foreach (FunctionReport function in view.Functions)
         {
-            if (!function.Promises.Any())
-            {
-                continue;
-            }
-
-            checkedFunctions++;
-            SpecFinding[] mine = [.. findings.Where(f => string.Equals(f.Function, name, StringComparison.Ordinal))];
-            text.Append(name).Append(": ").Append(mine.Length == 0 ? "ok" : string.Create(CultureInfo.InvariantCulture, $"{mine.Length} {(mine.Length == 1 ? "finding" : "findings")}")).Append('\n');
+            SpecFinding[] mine = view.Of(function.Name);
+            int open = mine.Count(f => IsOpen(f, view.Seen));
+            string state = function.NotChecked is not null
+                ? "not checked"
+                : open == 0 ? "ok" : string.Create(CultureInfo.InvariantCulture, $"{open} {(open == 1 ? "finding" : "findings")}");
+            text.Append(function.Name).Append(": ").Append(state).Append('\n');
             foreach (SpecFinding finding in mine)
             {
-                text.Append("  [").Append(finding.Kind).Append("] ").Append(finding.Message).Append('\n');
+                text.Append("  [").Append(finding.Kind).Append("] ").Append(finding.Message);
+                if (view.Seen.Contains(finding.Id))
+                {
+                    text.Append(SeenMark);
+                }
+
+                text.Append('\n').Append("    id: ").Append(finding.Id).Append('\n');
+                if (finding.Inputs.Count > 0)
+                {
+                    text.Append("    inputs: ").Append(Inputs(finding.Inputs)).Append('\n');
+                }
+
                 if (!string.IsNullOrWhiteSpace(finding.Suggestion))
                 {
                     text.Append("    suggestion: ").Append(finding.Suggestion).Append('\n');
                 }
             }
+
+            if (function.NotChecked is not null)
+            {
+                continue;
+            }
+
+            text.Append("  score: ").Append(SpecScore.Text(function.Score.Caught, function.Score.Tried)).Append('\n');
+            AppendExamples(text, view, function.Name);
+            if (view.OpinionOf(function.Name) is { } record)
+            {
+                text.Append("  second opinion: ").Append(record.Outcome).Append(" (").Append(record.ModelA).Append(", ").Append(record.ModelB).Append(')');
+                if (record.Inputs.Count > 0)
+                {
+                    text.Append(" for ").Append(Inputs(record.Inputs));
+                }
+
+                if (record.Outcome != SecondOpinionRecord.Agree && record.Reason.Length > 0)
+                {
+                    text.Append(": ").Append(record.Reason);
+                }
+
+                text.Append('\n');
+            }
         }
 
-        int impossible = findings.Count(static f => f.Kind == "impossible-requires");
-        int weak = findings.Count(static f => f.Kind is "says-nothing" or "wrong-version");
-        int gaps = findings.Count(static f => f.Kind is "case-gap" or "field-gap");
-        int suggestions = findings.Count(static f => !string.IsNullOrWhiteSpace(f.Suggestion));
-        text.Append(CultureInfo.InvariantCulture, $"{checkedFunctions} {(checkedFunctions == 1 ? "function" : "functions")} checked: {impossible} impossible, {weak} weak, {gaps} {(gaps == 1 ? "gap" : "gaps")}; {suggestions} {(suggestions == 1 ? "suggestion" : "suggestions")}.\n");
+        text.Append(CountLine(view)).Append('\n');
         return text.ToString();
+    }
+
+    private static void AppendExamples(StringBuilder text, SpecView view, string function)
+    {
+        if (!view.Examples.TryGetValue(function, out ExampleFunction? examples))
+        {
+            return;
+        }
+
+        if (examples.Cases.Count == 0)
+        {
+            text.Append("  examples: none (").Append(examples.Reason).Append(")\n");
+            return;
+        }
+
+        text.Append("  examples:\n");
+        foreach (ExampleCase example in examples.Cases)
+        {
+            string inputs = example.Inputs.Count == 0 ? "no inputs" : string.Join(", ", example.Inputs.Select(static i => i.Name + " = " + i.Text));
+            text.Append("    ").Append(example.Id).Append("  ").Append(inputs).Append(" gives ").Append(example.Result).Append('\n');
+        }
+    }
+
+    private static string CountLine(SpecView view)
+    {
+        int functions = view.Functions.Count;
+        int impossible = view.Findings.Count(static f => f.Kind == "impossible-requires");
+        int weak = view.Findings.Where(static f => f.Kind is "says-nothing" or "wrong-version").Select(static f => f.Function).Distinct(StringComparer.Ordinal).Count();
+        int gaps = view.Findings.Count(static f => f.Kind is "case-gap" or "field-gap");
+        int suggestions = view.Findings.Count(static f => !string.IsNullOrWhiteSpace(f.Suggestion));
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{functions} {(functions == 1 ? "function" : "functions")} checked: {impossible} impossible, {weak} weak, {gaps} {(gaps == 1 ? "gap" : "gaps")}; {suggestions} {(suggestions == 1 ? "suggestion" : "suggestions")}.");
+    }
+
+    private static void WriteJson(Utf8JsonWriter w, SpecView view)
+    {
+        w.WriteStartArray("findings");
+        foreach (SpecFinding finding in view.Findings)
+        {
+            SpecReport.WriteFinding(w, finding);
+        }
+
+        w.WriteEndArray();
+        w.WriteStartArray("functions");
+        foreach (FunctionReport function in view.Functions)
+        {
+            w.WriteStartObject();
+            w.WriteString("name", function.Name);
+            if (function.NotChecked is not null)
+            {
+                w.WriteString("notChecked", function.NotChecked);
+            }
+            else
+            {
+                w.WriteStartObject("score");
+                w.WriteNumber("caught", function.Score.Caught);
+                w.WriteNumber("tried", function.Score.Tried);
+                if (SpecScore.Word(function.Score.Caught, function.Score.Tried) is { } word)
+                {
+                    w.WriteString("word", word);
+                }
+                else
+                {
+                    w.WriteNull("word");
+                }
+
+                w.WriteEndObject();
+                WriteExamples(w, view, function.Name);
+                if (view.OpinionOf(function.Name) is { } record)
+                {
+                    w.WriteStartObject("secondOpinion");
+                    w.WriteString("outcome", record.Outcome);
+                    w.WriteString("modelA", record.ModelA);
+                    w.WriteString("modelB", record.ModelB);
+                    w.WriteString("reason", record.Reason);
+                    w.WriteEndObject();
+                }
+            }
+
+            w.WriteEndObject();
+        }
+
+        w.WriteEndArray();
+    }
+
+    private static void WriteExamples(Utf8JsonWriter w, SpecView view, string function)
+    {
+        w.WriteStartArray("examples");
+        if (view.Examples.TryGetValue(function, out ExampleFunction? examples))
+        {
+            foreach (ExampleCase example in examples.Cases)
+            {
+                w.WriteStartObject();
+                w.WriteString("id", example.Id);
+                w.WriteStartArray("inputs");
+                foreach (GeneratedInput input in example.Inputs)
+                {
+                    w.WriteStartObject();
+                    w.WriteString("name", input.Name);
+                    w.WriteString("value", input.Text);
+                    w.WriteEndObject();
+                }
+
+                w.WriteEndArray();
+                w.WriteString("result", example.Result);
+                w.WriteEndObject();
+            }
+        }
+
+        w.WriteEndArray();
+        if (examples is { Cases.Count: 0 })
+        {
+            w.WriteString("examplesReason", examples.Reason);
+        }
     }
 }

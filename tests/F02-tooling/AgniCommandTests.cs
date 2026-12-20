@@ -204,7 +204,6 @@ internal static class AgniCommandTests
                     ["test", "--generated"],
                     ["test", "--feature", "F14", "--changed", "--json"],
                     ["verify", "--bounded", "8"],
-                    ["spec", "--second-opinion"],
                     ["run"],
                     ["add", "pricing"],
                 ];
@@ -213,6 +212,10 @@ internal static class AgniCommandTests
                     (int code, _, _) = await RunAsync(cancellationToken, line).ConfigureAwait(false);
                     Check.Equal(ExitCodes.NotBuiltYet, code, string.Join(' ', line));
                 }
+
+                (int specCode, _, string specError) = await RunAsync(cancellationToken, "spec", "missing.agni", "--second-opinion").ConfigureAwait(false);
+                Check.Equal(ExitCodes.Usage, specCode, "spec with --second-opinion is built");
+                Check.DoesNotContain("not built yet", specError);
             }),
         ];
         foreach (var row in rows)
