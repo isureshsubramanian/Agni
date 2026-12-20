@@ -1,0 +1,57 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Version from the tag
+        id: version
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            echo "Start the release from a tag such as v1.0.0 (choose the tag under 'Use workflow from')."
+            exit 1
+          fi
+          version="${GITHUB_REF_NAME#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "The tag $GITHUB_REF_NAME is not v followed by a version such as 1.0.0."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Pack
+        shell: bash
+        run: |
+          for project in src/Agni.Cli/Agni.Cli.csproj src/Agni.Runtime/Agni.Runtime.csproj src/Agni.Sdk/Agni.Sdk.csproj; do
+            dotnet pack "$project" -c Release -o packages \
+              -p:Version=${{ steps.version.outputs.version }} \
+              -p:ContinuousIntegrationBuild=true
+          done
+
+      - name: Sign in to nuget.org (Trusted Publishing)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      - name: Push
+        shell: bash
+        env:
+          NUGET_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          dotnet nuget push "packages/*.nupkg" --api-key "$NUGET_KEY" --source https://api.nuget.org/v3/index.json --no-symbols
+          dotnet nuget push "packages/*.snupkg" --api-key "$NUGET_KEY" --source https://api.nuget.org/v3/index.json
