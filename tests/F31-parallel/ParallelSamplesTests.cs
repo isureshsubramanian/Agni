@@ -28,6 +28,7 @@ internal static class ParallelSamplesTests
             ("parallel-owned.agni", "350 3 16\n", false, 0, null),
             ("parallel-stop.agni", string.Empty, false, 70, "Agni stopped the program: division by zero in 100 / 0 at parallel-stop.agni:2:18"),
             ("s6-total-and-count.agni", "18\n", false, 0, null),
+            ("s9-parallel-for-in-order.agni", "1000 true 0 1 998001\n", false, 0, null),
         ];
 
         string[] onDisk = [.. Directory.EnumerateFiles(SamplesFolder, "*.agni", SearchOption.TopDirectoryOnly).Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal)];
@@ -57,7 +58,7 @@ internal static class ParallelSamplesTests
     private static async Task Kit_examples_compile(CancellationToken cancellationToken)
     {
         string language = await KitFiles.ReadTextAsync(KitFiles.LanguagePath, cancellationToken).ConfigureAwait(false);
-        string[] examples = SectionExamples(language);
+        string[] examples = SectionExamples(language, SectionHeading);
         Check.True(examples.Length > 0, "the 'Parallel work' section of LANGUAGE.md holds at least one example");
         GrammarReader grammar = KitFiles.Grammar();
 
@@ -78,11 +79,11 @@ internal static class ParallelSamplesTests
         }
     }
 
-    private static string[] SectionExamples(string language)
+    internal static string[] SectionExamples(string language, string heading)
     {
-        int start = language.IndexOf(SectionHeading + "\n", StringComparison.Ordinal);
-        Check.True(start >= 0, "LANGUAGE.md has the heading " + SectionHeading);
-        int end = language.IndexOf("\n## ", start + SectionHeading.Length, StringComparison.Ordinal);
+        int start = language.IndexOf(heading + "\n", StringComparison.Ordinal);
+        Check.True(start >= 0, "LANGUAGE.md has the heading " + heading);
+        int end = language.IndexOf("\n## ", start + heading.Length, StringComparison.Ordinal);
         string section = end < 0 ? language[start..] : language[start..end];
         var examples = new List<string>();
         int at = section.IndexOf(CodeStart, StringComparison.Ordinal);

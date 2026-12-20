@@ -513,6 +513,13 @@ item's promises never prove a sibling's needs: such facts hold only after the `a
 gives one result per item in order. An item with its own `if`, `match` or loop keeps its result
 `not sure`. `--bounded`, `agni test --generated` and Broken replay work on these `async fn`s too.
 
+### Keeper invariants
+
+`agni verify` lists each place a keeper's `invariant` is checked: where a keeper is made (`Proved    main  a new stock keeps invariant on_hand >= 0 at line 25, column 17`) and each way out of a `with` (`a visit to stock keeps invariant on_hand >= 0 at line 20, column 5`). The summary adds `N of M keeper invariant checks proved`; `--json` lists them under `"keepers"` (`kind` is `made` or `visit`), and `--all-proved` counts them.
+A visit starts from the invariant only, never from what an earlier visit left: another task may have changed the keeper in between. A field value given back out of a visit is unknown to the caller. A keeper's own `fn` and `mut fn` are used by their `requires` and `ensures`, so write `ensures on_hand == old(on_hand) - n` to let a visit that calls `mut stock.take(n)` be proved.
+`Broken` shows the fields as inputs: `it fails when run with stock.on_hand = 0, n = 1`; a keeper made with a bad value shows `it fails when main() is run` or the inputs it was made from. Replays, `agni test --generated` and `--bounded` build only keepers that keep their invariant (a keeper declared in another file is not built).
+Stays `not sure`: `with a, b` on two keepers of one type that may be the same keeper; a loop that changes a field inside a visit (`--bounded` follows it); a keeper declared in another file. A visit-end check that is Proved is left out of the built program, except in a `pub fn`, a function a `pub fn` reaches, or a function whose `requires` lines are not all Proved; a check where a keeper is made is always kept.
+
 ## What `agni verify` cannot prove yet
 
 Each item below was seen with the tool. None of them breaks the program: an unproved promise or
@@ -584,29 +591,17 @@ arithmetic check is still checked every time the program runs.
   the input it could not build, not necessarily where the problem is: look at the line the check is
   about. Check that line by hand, write a test with values near the limits, or add a `requires`
   that rules the case out.
-- **Lists and sets in a case.** For a `List<Int>` (or `Byte`) the prover's case gives the length
-  and the items the promise reads (`xs[0]`, `xs[2]`); Agni builds a list of that length, puts those
-  items in, and fills every other item with a value that meets the item type's range rules (and
-  each field of a record item meets its own). The first fill is the simple one (`0`, `""`, `false`,
-  or a record built from such values). If running it breaks the promise the line is `Broken` and
-  shows the list (`xs = [5, 0, 7]`). Items of a list of records or other lists are not
-  followed by the prover, so those items are filled by Agni, not taken from the case. When the
-  simple fill does not break the promise, Agni tries up to 8 different fills of the items the case
-  does not constrain (the simple one counts as the first): `1`, `-1`, the lowest and the highest
-  value the type allows, a large value (`1,000,000,000`), then two seeded random values; a choice
-  also tries its other cases. A record item gets the same kind of value in each field, and a field
-  that cannot take it keeps its simple value. Items the case constrains are never changed.
-  The first fill that really breaks the promise makes the line `Broken` and shows that list: a
-  `List<Item>` whose promise fails only for a large `price` is `Broken` with the prices shown. A
-  fill that gives a different stop, or does not meet the `requires` lines, never makes a `Broken`.
-  The fills share the 200 runs a file gets, and use only what the first fills leave. If no fill
-  breaks it the line stays `not sure` ("were run and it finished without breaking it ... (4
-  different fills of the items the case does not constrain were tried)"; fills that make the same
-  list are counted once). A set is built the same way with different items (`s = Set([0, 1, -1])`).
-  A case that needs more than 1,000 items stays `not sure` ("the prover's case needs a list of
-  5,001 items, and Agni builds at most 1,000 items for a case"). A case whose item breaks a range
-  rule is never reported (it says "breaks the rule of Percent ... in an item of xs"). Maps are not
-  built.
+- **Lists and sets in a case.** For a `List<Int>` (or `Byte`) the prover's case gives the length and the items the promise reads (`xs[0]`, `xs[2]`); Agni builds a list of that length, puts those items
+  in, and fills every other item with a value that meets the item type's range rules (and each field of a record item meets its own). The first fill is the simple one (`0`, `""`, `false`, or a record
+  built from such values). If running it breaks the promise the line is `Broken` and shows the list (`xs = [5, 0, 7]`). Items of a list of records or other lists are not followed by the prover, so
+  those items are filled by Agni, not taken from the case. When the simple fill does not break the promise, Agni tries up to 8 different fills of the items the case does not constrain (the simple one
+  counts as the first): `1`, `-1`, the lowest and the highest value the type allows, a large value (`1,000,000,000`), then two seeded random values; a choice also tries its other cases. A record item
+  gets the same kind of value in each field, and a field that cannot take it keeps its simple value. Items the case constrains are never changed. The first fill that really breaks the promise makes
+  the line `Broken` and shows that list: a `List<Item>` whose promise fails only for a large `price` is `Broken` with the prices shown. A fill that gives a different stop, or does not meet the
+  `requires` lines, never makes a `Broken`. The fills share the 200 runs a file gets, and use only what the first fills leave. If no fill breaks it the line stays `not sure` ("were run and it finished
+  without breaking it ... (4 different fills of the items the case does not constrain were tried)"; fills that make the same list are counted once). A set is built the same way with different items
+  (`s = Set([0, 1, -1])`). A case that needs more than 1,000 items stays `not sure` ("the prover's case needs a list of 5,001 items, and Agni builds at most 1,000 items for a case"). A case whose item
+  breaks a range rule is never reported (it says "breaks the rule of Percent ... in an item of xs"). Maps are not built.
 ## Decimal and text proofs
 
 Float proofs use the same binary64 operations as the program, including in lemmas and

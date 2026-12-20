@@ -2,7 +2,7 @@
 
 This file goes with `SKILL.md`: read that first. It holds the language beyond the basics:
 calling .NET with `foreign`, `async` and `await`, absent values and failures, records and
-choices, lists, maps and sets, function values, `mut`, `owned` and `frozen`, parallel work, the
+choices, lists, maps and sets, function values, `mut`, `owned` and `frozen`, keepers, parallel work, the
 built-in functions and the list of examples. Promises and proofs are in [PROOFS.md](PROOFS.md); mistakes
 and stops are in [ERRORS.md](ERRORS.md).
 
@@ -352,6 +352,102 @@ fn main() {
 - `frozen x` ends every change to `x` for good, including giving it a new value (`AGNI2606`).
   For a fresh value, declare a new `var`.
 
+## Keepers: `keeper` and `with`
+
+A keeper holds values that can change and that several parts of a program, including the items of
+a `parallel` block, may share. Its fields are reached only inside `with stock { ... }`, a visit:
+one visitor is inside a keeper at a time, and the next one waits its turn.
+
+```agni
+keeper Stock {
+    var on_hand: Int
+
+    invariant on_hand >= 0
+
+    fn left() -> Int {
+        return on_hand
+    }
+
+    mut fn take(n: Int)
+        requires n > 0
+        requires n <= on_hand
+        ensures on_hand == old(on_hand) - n
+    {
+        on_hand -= n
+    }
+}
+
+fn sell(stock: Stock, n: Int) -> Bool
+    requires n > 0
+{
+    with stock {
+        if n > stock.on_hand {
+            return false
+        }
+
+        mut stock.take(n)
+    }
+
+    return true
+}
+
+async fn main() {
+    let stock = Stock(on_hand: 10)
+    let (a, b) = await parallel { sell(stock, 4), sell(stock, 9) }   // never both true
+    let left = with stock {
+        stock.left()
+    }
+    print("{a} {b} {left}")                 // "true false 6" or "false true 1"
+}
+```
+
+- Declare it like a record, but each field is a `var`: `keeper Stock { var on_hand: Int }`, with
+  `pub` in front to use it from another file. Make one like a record, naming every field:
+  `Stock(on_hand: 10)` (`AGNI2104`). The keeper value itself is a handle that never changes; it
+  may be passed to functions and kept in records, lists and maps, and every copy is the same keeper.
+- `invariant on_hand >= 0` is a rule that holds whenever no one is visiting: a Bool over the
+  fields with no side effect. It is checked when a keeper is made and at every way out of a
+  `with` (the end, `return`, `break`, `continue`, `?`). A broken one stops the program with
+  `a new stock broke its promise invariant on_hand >= 0` or `a visit to stock broke its promise
+  invariant on_hand >= 0`, and exit code 70. `agni verify` tries to prove each check (see
+  [Keeper invariants](PROOFS.md#keeper-invariants) in `PROOFS.md`).
+- `with a, b { ... }` names one or more keepers, each a `let` value or a plain parameter written
+  by its plain name; not a field path (write `let stock = order.stock` first), a `var`, a loop
+  value or a `mut` or `owned` parameter (`AGNI3401`), and not the same name twice (`AGNI3402`,
+  with a safe fix). Inside, read and change fields with `stock.on_hand`, `stock.on_hand -= n` and
+  `mut stock.items.push(x)`. Several keepers in one `with` are always taken in one fixed order,
+  so two visits that name them in opposite orders never wait for each other for ever.
+- A `with` gives a value like an `if`: `let n = with stock { stock.on_hand }`. `return`, `break`,
+  `continue` and `?` may leave it.
+- A keeper's own functions read its fields by their bare names. A `fn` only reads; a `mut fn`
+  changes them and is called `mut stock.take(3)` (a plain `fn` that changes a field is `AGNI2008`).
+  Both are called only inside a `with` on that keeper. Their `requires` and `ensures` may read the
+  keeper's fields (`ensures on_hand == old(on_hand) - n`), but not call its functions (`AGNI2800`).
+  A keeper's function cannot be `async`.
+- Refused, each with its code:
+  - a field or function of a keeper reached outside a `with` naming it, through a record field,
+    by taking it apart with `match`, or from an inline function inside the `with` (`AGNI3400`);
+  - `await`, `parallel` or `yield` inside a `with` (`AGNI3403`): wait before the visit and pass
+    the value in a `let`;
+  - a `with` inside a `with`, or a call of a function that visits a keeper, directly, through
+    other calls or through an interface, inside a `with` or a keeper's function (`AGNI3404`):
+    name all the keepers in one `with a, b`;
+  - a promise or loop `invariant` that reads a keeper (`AGNI3405`), or calls a function that
+    visits one (`AGNI2800`, "visits the keeper stock"); only the keeper's own `invariant` lines
+    and its own functions' promises read its fields;
+  - an inline function with a `with`, or one that calls a visiting function, and passing a
+    visiting function as a value (`AGNI3406`);
+  - `==` on keepers, printing one or inserting it in a text, and `.contains()` on a list of keepers,
+    also for a record or list that holds one (`AGNI3407`);
+  - giving a `var` or a field of a keeper type a new keeper with `=` (`AGNI3408`);
+  - a keeper that is not `pub` in a `pub fn`'s parameters or result (`AGNI3564`).
+- An item of a `parallel` block may use a keeper and pass it to a function that visits it, as
+  `sell` above shows; printed lines and which visit comes first may differ from run to run.
+- Compiled, a keeper is a .NET class. C# code can hold one and pass it to `pub` functions, but it
+  cannot see or change the fields, make a keeper, or call the keeper's own functions; only Agni code
+  inside `with` can. A `pub` function stops the program if C# gives it null instead of a keeper
+  (`the caller gave null for the keeper stock of level`).
+
 ## Parallel work: `await parallel`
 
 `await parallel { ... }` runs its items at the same time and waits until every one is done. Name
@@ -403,14 +499,15 @@ async fn main() {
 
 Items run at the same time, so they share only values that cannot change:
 
-- allowed: `let` values, plain parameters, loop values, `frozen x`, function values, and lists,
-  maps and records you made earlier. An item that changes its own copy of a list (`var copy = xs`
+- allowed: `let` values, plain parameters, loop values, `frozen x`, function values, keepers, and
+  lists, maps and records you made earlier. An item that changes its own copy of a list (`var copy = xs`
   then `mut copy.push(1)`) never changes `xs` or another item's copy.
 - refused: reading a `var` of the function around the block (`AGNI3424`); write
   `let snapshot = total` before the block and use `snapshot`, or write `frozen total` in the item.
 - refused: changing anything of the function around the block: a `mut` argument, an assignment, a
   `mut` call, or using an `owned` or `mut` parameter of that function (`AGNI3425`). Give the new value
-  back as the item's result instead. (The message mentions keepers, which are not available yet.)
+  back as the item's result instead, or keep the value in a [keeper](#keepers-keeper-and-with) and
+  change it inside `with`.
 - `owned x` hands `x` to one item only (`AGNI3426` when another item uses it), and `x` cannot be
   used after the block (`AGNI2604`, naming the block's line).
 - .NET methods called through `foreign` are outside these rules: Agni cannot see what they change.

@@ -1,0 +1,34 @@
+keeper Stock {
+    var on_hand: Int
+    invariant on_hand >= 0
+
+    mut fn take(n: Int)
+        requires n >= 0
+        requires n <= on_hand
+        ensures on_hand == old(on_hand) - n
+    {
+        on_hand -= n
+    }
+}
+
+fn sell(stock: Stock, n: Int) -> Bool
+    requires n > 0
+{
+    with stock {
+        if n > stock.on_hand {
+            return false
+        }
+        mut stock.take(n)
+    }
+    return true
+}
+
+fn main() {
+    let stock = Stock(on_hand: 10)
+    let first = sell(stock, 4)
+    let second = sell(stock, 9)
+    let left = with stock {
+        stock.on_hand
+    }
+    print("{first} {second} {left}")
+}

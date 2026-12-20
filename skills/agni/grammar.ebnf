@@ -10,7 +10,8 @@
    while the program runs, and range types: type Quantity = Int where value >= 1 and value <= 1000,
    whose rule is checked wherever a plain value becomes one, with Quantity.from(n) giving a Result,
    and (from Milestone 8) parallel blocks: await parallel { f(), g() }, await parallel for x in xs { f(x) }
-   and let (a, b) = ... for their results.
+   and let (a, b) = ... for their results, and keepers: keeper Stock { var on_hand: Int  invariant on_hand >= 0 },
+   reached only inside a visit, with stock { ... }.
    Everything else in the language is designed but not built yet; see the list at the end.
 
    How to read this file
@@ -87,6 +88,15 @@
      may), changes nothing of that function and uses no owned or mut parameter of it; owned x is written
      in one item only and x is not used after the block; the results of a block whose items give values
      are taken apart with let (...), and a block whose items give nothing stands on a line of its own.
+     A keeper is made like a record, with every field by name; its fields and its functions are reached
+     only inside a with that names it, never from an inline function; with names let values or plain
+     parameters of a keeper type, each once; inside a with there is no await, parallel, yield, other with,
+     or call of a function that visits a keeper, directly or through other calls, and the same holds
+     inside a keeper's own functions, which are not async; a fn of a keeper only reads its fields and a
+     mut fn changes them; a promise reads no keeper, except that a keeper's invariant lines and the
+     promises of its own functions read its fields by name; an invariant is a Bool with no side effect;
+     a function value never visits a keeper and a visiting function is not passed as a value; a keeper
+     is never compared, printed, inserted in a text or given a new keeper with =; a pub fn uses only pub keepers.
      The rule of a range type follows the same rules as a promise; in it, value is the value being
      checked and has the plain type; value is written nowhere else; the type after = may be another
      range type of the file (both rules must hold, the base rule first), never a circle, and a type line
@@ -169,7 +179,7 @@ GOES_ON_BEFORE = "else" | "{" | "." | "requires" | "ensures" | "invariant" | "de
 
 file          = { use_line NL } { item NL } ;
 use_line      = "use" ( NAME | "package" TEXT ) ;
-item          = function | lemma | test | foreign | record | choice | range_type ;
+item          = function | lemma | test | foreign | record | choice | range_type | keeper ;
 
 (* type Quantity = Int where value >= 1 and value <= 1000 gives a kind of value its rule once.
    Quantity.from(n) gives Ok(n) when n keeps the rule and Err(message) when it does not. *)
@@ -227,6 +237,15 @@ member        = field | function | mut_function ;
    mut order.add_tip(50). *)
 mut_function  = [ "pub" ] "mut" "fn" NAME "(" [ parameters ] ")" { promise } block ;
 field         = NAME ":" type ;
+
+(* keeper Stock { var on_hand: Int  invariant on_hand >= 0  mut fn take(n: Int) { ... } } holds
+   fields that change, one visitor at a time. Members are one per line; an invariant line continues
+   the line before it (GOES_ON_BEFORE), so no NL comes before it. Its fn and mut fn read the fields
+   by their bare names; a mut fn is called as mut stock.take(3). *)
+keeper        = [ "pub" ] "keeper" TYPENAME "{" [ keeper_member { keeper_next } [ NL ] ] "}" ;
+keeper_next   = NL keeper_member | keeper_rule ;
+keeper_member = "var" NAME ":" type | keeper_rule | function | mut_function ;
+keeper_rule   = "invariant" expr ;
 choice        = [ "pub" ] "choice" TYPENAME "{" [ case { separator case } [ separator ] ] "}" ;
 case          = TYPENAME [ "(" field { "," field } [ "," ] ")" ] ;
 separator     = "," | NL ;
@@ -285,7 +304,12 @@ access        = "." NAME [ "(" [ arguments ] ")" ] ;
 awaited       = "await" primary { access } { "?" { access } } ;
 primary       = INT | FLOAT | TEXT | "true" | "false" | call | NAME | TYPENAME | "(" expr ")" | if | match
               | map | list | "result" | "old" "(" expr ")" | "value" | fn_value | quantifier
-              | parallel | parallel_for ;
+              | parallel | parallel_for | with ;
+
+(* with stock, ledger { ... } visits the keepers it names: it waits until no one else is inside
+   them, takes them in one fixed order, and lets the next visitor in at the end. Like if, its block's
+   last line is its value when it is used as one. *)
+with          = "with" NAME { "," NAME } block ;
 
 (* await parallel { total(xs), count(xs) } runs its items at the same time and waits for all of
    them; it is written right after await. Items are separated by commas, on one line or one per
@@ -335,6 +359,6 @@ pattern       = "_" | NAME | [ "-" ] INT | TEXT | "true" | "false"
      owned in front of a field or a mut parameter, interface, a type line without where, a range type over another
      type than Int, Float, Text or Byte,
      methods and properties of .NET objects, creating .NET objects,
-     decreases on a for loop, forall / exists over a map, refines, keeper, with, yield. *)
+     decreases on a for loop, forall / exists over a map, refines, yield. *)
 
 map_loop_binding = "(" ( NAME | "_" ) "," ( NAME | "_" ) ")" ;

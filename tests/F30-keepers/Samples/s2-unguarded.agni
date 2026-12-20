@@ -1,0 +1,21 @@
+keeper Stock {
+    var on_hand: Int
+    invariant on_hand >= 0
+}
+
+fn remove(stock: Stock, n: Int)
+    requires n > 0
+{
+    with stock {
+        stock.on_hand -= n
+    }
+}
+
+fn main() {
+    let stock = Stock(on_hand: 10)
+    remove(stock, 3)
+    let left = with stock {
+        stock.on_hand
+    }
+    print("{left}")
+}

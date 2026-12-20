@@ -29,11 +29,6 @@ internal static class KeeperProvedTests
         "keeper Shelf {\n    var on_hand: Int\n\n    invariant on_hand >= 0\n\n"
         + "    mut fn take(count: Int)\n        requires count >= 0\n        requires count <= on_hand\n        ensures on_hand == old(on_hand) - count\n    {\n        on_hand -= count\n    }\n}\n\n";
 
-    private const string Shelf = ShelfKeeper
-        + "fn sell(shelf: Shelf, count: Int) -> Bool\n    requires count >= 0\n{\n    with shelf {\n        if count > shelf.on_hand {\n            return false\n        }\n\n        mut shelf.take(count)\n    }\n\n    return true\n}\n\n"
-        + "fn open_shelf() -> Shelf {\n    return Shelf(on_hand: 10)\n}\n\n"
-        + "fn main() {\n    let shelf = open_shelf()\n    let sold = sell(shelf, 3)\n    print(\"{sold}\")\n}\n";
-
     private const string Spills = ShelfKeeper
         + "fn spill(shelf: Shelf, count: Int)\n    requires count >= 0\n    requires count <= 100\n{\n    with shelf {\n        shelf.on_hand -= count\n    }\n}\n\n"
         + "fn shelf_of(count: Int) -> Shelf {\n    return Shelf(on_hand: count)\n}\n\n"
@@ -60,48 +55,53 @@ internal static class KeeperProvedTests
     [Test]
     private static async Task Samples_proved(CancellationToken cancellationToken)
     {
-        await TestRows.RunAsync("S1: a visit that keeps a counter in range", async token =>
+        await TestRows.RunAsync("S1: sell keeps the invariants of both keepers on every exit", async token =>
         {
-            await Task.Yield();
-            VerificationReport report = ProvedKit.Verify(Counter, token);
-            IsProved(report, "bump", "a visit to counter keeps invariant n >= 0");
-            IsProved(report, "bump", "a visit to counter keeps invariant n <= 1000");
-            ProvedKit.AllOverflowsProved(report, "bump");
+            VerificationReport report = ProvedKit.Verify(await KeeperSamplesTests.SampleAsync("s1-sell.agni", token).ConfigureAwait(false), token);
+            Check.Equal(4, Of(report, "sell").Count, "two exits, one check for each keeper at each");
+            IsProved(report, "sell", "a visit to stock keeps invariant on_hand >= 0");
+            IsProved(report, "sell", "a visit to ledger keeps invariant sold >= 0");
+            Check.True(Of(report, "sell").All(static v => v.Proved), "every exit of sell keeps both invariants");
+            IsProved(report, "main", "a new stock keeps invariant on_hand >= 0");
+            IsProved(report, "main", "a new ledger keeps invariant sold >= 0");
+            IReadOnlyList<OverflowVerdict> overflows = ProvedKit.Overflows(report, "sell");
+            Check.Equal(2, overflows.Count, "the '-' on stock and the '+' on ledger");
+            Check.Equal(1, overflows.Count(static o => o.Proved), "the '-' is Proved; the '+' on ledger.sold is not, since sold may already be near the largest Int");
             ProvedKit.EveryProofPassesTheKernel(report);
         }, cancellationToken).ConfigureAwait(false);
 
-        await TestRows.RunAsync("S3: two fields, an early return inside the visit", async token =>
+        await TestRows.RunAsync("S3: a guarded push keeps a kept list within its limit", async token =>
         {
-            await Task.Yield();
-            VerificationReport report = ProvedKit.Verify(Stock, token);
-            Check.Equal(4, Of(report, "reserve").Count, "two exits, two invariant lines each");
-            foreach (KeeperVerdict verdict in Of(report, "reserve"))
-            {
-                Check.True(verdict.Proved, verdict.Shown + " is Proved, but: " + verdict.Reason);
-            }
-
-            ProvedKit.AllOverflowsProved(report, "reserve");
+            VerificationReport report = ProvedKit.Verify(await KeeperSamplesTests.SampleAsync("s3-list-limit.agni", token).ConfigureAwait(false), token);
+            Check.Equal(2, Of(report, "add").Count, "the early return and the end of the visit");
+            Check.True(Of(report, "add").All(static v => v.Proved), "every exit of add keeps items.length <= 100: " + string.Join("; ", Of(report, "add").Select(static v => v.Reason)));
+            IsProved(report, "main", "a new basket keeps invariant items.length <= 100");
             ProvedKit.EveryProofPassesTheKernel(report);
         }, cancellationToken).ConfigureAwait(false);
 
         await TestRows.RunAsync("S4: a keeper function's promises carry the proof of sell", async token =>
         {
-            await Task.Yield();
-            VerificationReport report = ProvedKit.Verify(Shelf, token);
-            ProvedKit.IsProved(report, "Shelf.take", "requires count >= 0");
-            ProvedKit.IsProved(report, "Shelf.take", "requires count <= on_hand");
-            ProvedKit.IsProved(report, "Shelf.take", "ensures on_hand == old(on_hand) - count");
+            VerificationReport report = ProvedKit.Verify(await KeeperSamplesTests.SampleAsync("s4-keeper-function.agni", token).ConfigureAwait(false), token);
+            ProvedKit.IsProved(report, "Stock.take", "requires n >= 0");
+            ProvedKit.IsProved(report, "Stock.take", "requires n <= on_hand");
+            ProvedKit.IsProved(report, "Stock.take", "ensures on_hand == old(on_hand) - n");
             Check.Equal(2, Of(report, "sell").Count, "the early return and the end of the visit");
             Check.True(Of(report, "sell").All(static v => v.Proved), "every exit of sell keeps on_hand >= 0");
-            ProvedKit.AllOverflowsProved(report, "Shelf.take");
+            ProvedKit.AllOverflowsProved(report, "Stock.take");
             ProvedKit.EveryProofPassesTheKernel(report);
         }, cancellationToken).ConfigureAwait(false);
 
-        await TestRows.RunAsync("S5: making a keeper with fixed values", async token =>
+        await TestRows.RunAsync("S5: each early return from inside the visit is checked", async token =>
         {
-            await Task.Yield();
-            VerificationReport report = ProvedKit.Verify(Shelf + Counter.Replace("fn main() {\n    let counter = Counter(n: 0)\n    bump(counter)\n}\n", string.Empty, StringComparison.Ordinal), token);
-            IsProved(report, "open_shelf", "a new shelf keeps invariant on_hand >= 0");
+            VerificationReport report = ProvedKit.Verify(await KeeperSamplesTests.SampleAsync("s5-early-return.agni", token).ConfigureAwait(false), token);
+            Check.Equal(6, Of(report, "deposit").Count, "three exits, two invariant lines each");
+            foreach (KeeperVerdict verdict in Of(report, "deposit"))
+            {
+                Check.True(verdict.Proved, verdict.Shown + " is Proved, but: " + verdict.Reason);
+            }
+
+            IsProved(report, "main", "a new account keeps invariant balance <= limit");
+            ProvedKit.AllOverflowsProved(report, "deposit");
             ProvedKit.EveryProofPassesTheKernel(report);
         }, cancellationToken).ConfigureAwait(false);
     }
@@ -109,22 +109,22 @@ internal static class KeeperProvedTests
     [Test]
     private static async Task Samples_broken_with_inputs(CancellationToken cancellationToken)
     {
-        await TestRows.RunAsync("S2: a visit that takes too much is Broken with the keeper's field shown", async token =>
+        await TestRows.RunAsync("S2: a visit with no guard is Broken with the keeper's field shown", async token =>
         {
-            VerificationReport report = await CounterexampleKit.VerifyAsync(Spills, token).ConfigureAwait(false);
-            KeeperVerdict spill = Only(report, "spill");
-            Check.True(spill.IsBroken && !spill.Proved, "spill is Broken: " + spill.Reason);
-            Check.Equal("shelf.on_hand = 0, count = 1", spill.Counterexample!.Shown, "the inputs, with the keeper field at the start of the visit");
-            Check.Equal("Agni stopped the program: a visit to shelf broke its promise invariant on_hand >= 0 at f20.agni:21:5", spill.Counterexample.Stop, "the stop");
+            VerificationReport report = await BrokenAsync("s2-unguarded.agni", token).ConfigureAwait(false);
+            KeeperVerdict remove = Only(report, "remove");
+            Check.True(remove.IsBroken && !remove.Proved, "remove is Broken: " + remove.Reason);
+            Check.Equal("stock.on_hand = 0, n = 1", remove.Counterexample!.Shown, "the inputs, with the keeper field at the start of the visit");
+            Check.Equal("Agni stopped the program: a visit to stock broke its promise invariant on_hand >= 0 at s2-unguarded.agni:11:5", remove.Counterexample.Stop, "the stop");
         }, cancellationToken).ConfigureAwait(false);
 
-        await TestRows.RunAsync("S7: making a keeper from an unchecked value is Broken", async token =>
+        await TestRows.RunAsync("S7: making a keeper with a value that breaks the invariant is Broken", async token =>
         {
-            VerificationReport report = await CounterexampleKit.VerifyAsync(Spills, token).ConfigureAwait(false);
-            KeeperVerdict made = Only(report, "shelf_of");
-            Check.True(made.IsBroken && made.AtMaking, "shelf_of is Broken: " + made.Reason);
-            Check.Equal("count = -1", made.Counterexample!.Shown, "the input");
-            Check.Equal("Agni stopped the program: a new shelf broke its promise invariant on_hand >= 0 at f20.agni:25:12", made.Counterexample.Stop, "the stop");
+            VerificationReport report = await BrokenAsync("s7-bad-start.agni", token).ConfigureAwait(false);
+            KeeperVerdict made = Of(report, "main").Single(static v => v.AtMaking);
+            Check.True(made.IsBroken && !made.Proved, "the new stock is Broken: " + made.Reason);
+            Check.Equal("it fails when main() is run", made.Reason, "the reason");
+            Check.Equal("Agni stopped the program: a new stock broke its promise invariant on_hand >= 0 at s7-bad-start.agni:7:17", made.Counterexample!.Stop, "the stop");
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -281,6 +281,12 @@ internal static class KeeperProvedTests
             Check.Contains("not sure  twice  a visit to g keeps invariant n >= 0 at line 29, column 5", result.Output);
             Check.Contains("keeper invariant checks proved", result.Output);
         }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<VerificationReport> BrokenAsync(string fileName, CancellationToken cancellationToken)
+    {
+        string source = await KeeperSamplesTests.SampleAsync(fileName, cancellationToken).ConfigureAwait(false);
+        return await Counterexamples.VerifyAsync(CoreKit.Lower(source, fileName), runMain: true, cancellationToken).ConfigureAwait(false);
     }
 
     private static IReadOnlyList<KeeperVerdict> Of(VerificationReport report, string function) =>

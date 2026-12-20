@@ -118,6 +118,15 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
 | `AGNI3142` | a second `decreases` line on one loop or function | keep one |
 | `AGNI3143` | `decreases` on a `for` loop | remove it; a `for` loop always finishes |
 | `AGNI3144` | the value a `for` loop takes, used in its `invariant` | loop over `0..xs.length` and use `xs[0..i]` |
+| `AGNI3400` | a keeper's field or function reached outside a `with` that names it | put the line inside `with stock { ... }`; for a keeper in a field, `let stock = order.stock` first |
+| `AGNI3401` | `with` names a field path, a call, a `var`, a loop value, a `mut` or `owned` parameter, or something that is not a keeper | name a `let` value or plain parameter of a keeper type |
+| `AGNI3402` | the same keeper named twice in one `with` | remove the second name (safe fix) |
+| `AGNI3403` | `await`, `parallel` or `yield` inside a `with`, or an `async` keeper function | wait before the `with` and pass the value in a `let` |
+| `AGNI3404` | a `with`, or a call of a function that visits a keeper, inside a `with` or a keeper's function | name every keeper in one `with a, b { ... }` |
+| `AGNI3405` | a promise or loop `invariant` that reads a keeper | keep the value in a `let` inside the function and check it with `assert` |
+| `AGNI3406` | an inline function that visits a keeper, or a visiting function passed as a value | call the function directly |
+| `AGNI3407` | `==`, printing, inserting in a text or `.contains()` on a keeper or a value holding one | compare or print its fields inside `with` |
+| `AGNI3408` | a keeper given a new keeper with `=` | change its fields inside `with`, or keep the new keeper in a new `let` |
 | `AGNI3420` | `parallel` without `await` in front | write `await parallel { ... }` |
 | `AGNI3421` | a `parallel` block with fewer than two items | call the one item directly |
 | `AGNI3422` | `await` inside an item of a `parallel` block | drop `await` from a whole-item call; wait for other calls before the block |
@@ -144,8 +153,10 @@ range`, `decimal does not fit in a whole number` (from `.round()`), `list index 
 `exit code out of range` (from `fn main() -> Int`), a broken promise (`the caller broke the
 promise ...` or `... broke its promise ...`, see Promises in `PROOFS.md`), and for `foreign` calls `a .NET method
 failed`, `a .NET method gave back no value` and `number too big for .NET`, and `a value does not
-fit ...` (a range type's rule, see Range types in `PROOFS.md`). When an item of a `parallel` block
-stops, the program stops once, with that item's message. A Float divided by zero does not stop:
+fit ...` (a range type's rule, see Range types in `PROOFS.md`), a keeper's broken rule (`a new stock
+broke its promise invariant ...` when it is made, `a visit to stock broke its promise invariant ...`
+at the end of a `with`), and `the caller gave null for the keeper ...` (a `pub fn` given null by C#).
+When an item of a `parallel` block stops, the program stops once, with that item's message. A Float divided by zero does not stop:
 `1.0 / 0.0` is `Infinity`.
 
 A text indexing stop shows the expression, the text length in Unicode code points, and the
@@ -205,7 +216,7 @@ These are designed and will come, but the compiler refuses them today. Do not wr
 - async limits listed under [Waiting: `async` and `await`](LANGUAGE.md#waiting-async-and-await) in `LANGUAGE.md`
 - `requires` on `main`, `decreases` on a `for` loop, `forall` / `exists` over a map, `value` outside a type's rule, promises on
   `foreign` lines; and `refines`
-- `keeper`, `with`, `yield`; the function value limits listed under [Function values](LANGUAGE.md#function-values) in `LANGUAGE.md`
+- `yield`; the function value limits listed under [Function values](LANGUAGE.md#function-values) in `LANGUAGE.md`
 - text functions such as `find`, `split`, `trim`, and `to_upper`
 
 ## Habits to drop
@@ -225,7 +236,7 @@ Agni does not have these at all. Use the right column.
 | classes, inheritance, `this`, `self` | records and choices (later: interfaces) |
 | two functions with one name | a different name for each |
 | your own operators, macros, reflection | ordinary functions |
-| global variables, threads, locks, pointers | not in Agni; to run work at once, `await parallel { ... }` |
+| global variables, threads, locks, pointers | not in Agni; to run work at once, `await parallel { ... }`; for changeable data shared between tasks, a `keeper` visited with `with` |
 | `/* ... */` comments | `//` on each line |
 | `camelCase` or `PascalCase` function names | `snake_case` |
 
