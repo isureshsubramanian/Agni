@@ -53,6 +53,10 @@ internal sealed partial class Walker
                 return Read(read.Local, scope, path);
             case CoreRef reference:
                 return Read(reference.Local, scope, path);
+            case CorePrimitive { Operation: CoreOperation.TaskStart } start:
+                return StartTask(start, scope, path, promise);
+            case CorePrimitive { Operation: CoreOperation.DeepShare, Arguments: [CoreExpression shared] }:
+                return Eval(shared, scope, path, promise);
             case CorePrimitive primitive:
                 return Primitive(primitive, scope, path, promise);
             case CoreInterfaceCall:
@@ -94,8 +98,7 @@ internal sealed partial class Walker
 
                 return Limited(Limits.Foreign, foreign.Type, "dotnet", path);
             case CoreAwait { WaitsForStarted: true } awaited:
-                Eval(awaited.Call, scope, path, promise);
-                return Limited(Limits.Unknown, awaited.Type, "value", path);
+                return AwaitStarted(awaited, scope, path, promise);
             case CoreAwait awaited:
                 return Eval(awaited.Call, scope, path, promise);
             default:

@@ -602,7 +602,7 @@ public static class Verifier
         foreach (CoreFunction caller in program.Functions.Concat(program.Tests))
         {
             bool visited = caller.Kind == CoreFunctionKind.Function
-                ? walked.ContainsKey(caller.Name)
+                ? walked.ContainsKey(caller.Name) || (ParallelTasks.Of(program).OwnerOf(caller.Name) is { } owner && walked.ContainsKey(owner))
                 : walkedTests.Contains(caller.Name);
             foreach (CoreExpression expression in CoreWalk.Expressions(caller.Body))
             {

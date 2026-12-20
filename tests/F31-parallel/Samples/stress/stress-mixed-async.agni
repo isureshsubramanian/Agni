@@ -1,0 +1,31 @@
+// Sync and async items mixed, async items that start their own parallel work.
+fn square_sum(xs: List<Int>) -> Int {
+    var sum = 0
+    for x in xs {
+        sum += x * x
+    }
+
+    return sum
+}
+
+async fn halves(xs: List<Int>) -> Int {
+    let (a, b) = await parallel { square_sum(xs[0..2]), square_sum(xs[2..xs.length]) }
+    return a + b
+}
+
+async fn shout(tag: Text, xs: List<Int>) {
+    let total = await halves(xs)
+    print("{tag} {total}")
+}
+
+fn whisper(tag: Text, xs: List<Int>) {
+    print("{tag} {square_sum(xs)}")
+}
+
+async fn main() {
+    let xs = [1, 2, 3, 4, 5, 6]
+    let (s, h, _, _) = await parallel { square_sum(xs), halves(xs), shout("loud", xs), whisper("quiet", xs) }
+    let all = await parallel for n in [1, 2, 3, 4, 5] { halves(xs[0..n + 1]) }
+    await parallel for tag in ["a", "b", "c"] { shout(tag, xs) }
+    print("results {s} {h} {all}")
+}

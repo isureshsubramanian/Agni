@@ -1,0 +1,45 @@
+// Tasks share records holding lists and maps and build changed copies.
+record Cart {
+    items: List<Int>
+    prices: Map<Text, Int>
+    factor: Int
+
+    fn total() -> Int {
+        var sum = 0
+        for x in items {
+            sum += x * factor
+        }
+
+        return sum
+    }
+}
+
+fn bigger(cart: Cart, extra: Int) -> Cart {
+    var items = cart.items
+    var prices = cart.prices
+    for i in 0..extra {
+        mut items.push(i)
+        mut prices.set("p{i}", i)
+    }
+
+    return Cart(items: items, prices: prices, factor: cart.factor + 1)
+}
+
+fn describe(cart: Cart, extra: Int) -> Text {
+    let grown = bigger(cart, extra)
+    return "extra {extra}: {grown.items.length} items, {grown.prices.length} prices, total {grown.total()}"
+}
+
+fn say(cart: Cart, extra: Int) {
+    print(describe(cart, extra))
+}
+
+async fn main() {
+    let cart = Cart(items: [5, 6, 7], prices: ["tea": 4], factor: 2)
+    let texts = await parallel for n in [100, 200, 300] { describe(cart, n) }
+    await parallel { say(cart, 1), say(cart, 2), say(cart, 3) }
+    let (a, b) = await parallel { cart.total(), bigger(cart, 50).total() }
+    print("texts {texts}")
+    print("totals {a} {b}")
+    print("cart {cart}")
+}

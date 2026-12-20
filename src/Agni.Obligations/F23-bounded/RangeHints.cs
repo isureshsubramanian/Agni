@@ -217,9 +217,11 @@ public static class RangeHints
         var proved = new Dictionary<string, bool>(StringComparer.Ordinal);
         int goals = 0;
         long hintWork = 0;
-        foreach (CoreFunction function in program.Functions)
+        ParallelTasks tasks = ParallelTasks.Of(program);
+        foreach (CoreFunction function in tasks.WalkOrder(program.Functions))
         {
-            if (CoreWalk.IsPromiseHelper(function.Name) || CoreDataNames.IsHelper(function.Name) || (only is not null && !only.Contains(function.Name)))
+            if (CoreWalk.IsPromiseHelper(function.Name) || CoreDataNames.IsHelper(function.Name) || (only is not null && !only.Contains(function.Name))
+                || tasks.SkipsWalk(function.Name, functions))
             {
                 continue;
             }

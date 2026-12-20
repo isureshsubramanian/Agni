@@ -1,0 +1,29 @@
+// Many tasks copy one shared list, grow their own copy and add it up.
+fn grow(xs: List<Int>, tag: Int) -> Int {
+    var copy = xs
+    for i in 0..500 {
+        mut copy.push(tag * 1000 + i)
+    }
+
+    var sum = 0
+    for x in copy {
+        sum += x
+    }
+
+    return sum
+}
+
+fn report(xs: List<Int>, tag: Int) {
+    let sum = grow(xs, tag)
+    print("item {tag} sum {sum} original {xs.length}")
+}
+
+async fn main() {
+    let base = [1, 2, 3, 4, 5]
+    let sums = await parallel for tag in [1, 2, 3, 4, 5, 6, 7, 8] { grow(base, tag) }
+    await parallel for tag in [1, 2, 3, 4] { report(base, tag) }
+    let (a, b) = await parallel { grow(base, 9), grow(base, 9) }
+    print("sums {sums}")
+    print("pair {a} {b}")
+    print("base {base}")
+}

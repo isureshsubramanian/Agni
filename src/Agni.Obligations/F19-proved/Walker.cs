@@ -18,9 +18,10 @@ public static class ObligationGenerator
         var obligations = new List<Obligation>();
         var functions = new List<FunctionSummary>();
         var trusts = new List<ProofTrust>();
-        foreach (CoreFunction function in program.Functions)
+        ParallelTasks tasks = ParallelTasks.Of(program);
+        foreach (CoreFunction function in tasks.WalkOrder(program.Functions))
         {
-            if (CoreWalk.IsPromiseHelper(function.Name) || CoreDataNames.IsHelper(function.Name))
+            if (CoreWalk.IsPromiseHelper(function.Name) || CoreDataNames.IsHelper(function.Name) || tasks.SkipsWalk(function.Name, functions))
             {
                 continue;
             }
