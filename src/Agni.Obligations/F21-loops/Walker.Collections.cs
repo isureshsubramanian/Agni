@@ -143,7 +143,7 @@ internal sealed partial class Walker
     {
         Term made = Term.Name(names.Fresh("list"));
         path.Assume(Formula.Equal(Len(made), length));
-        if (list.HasNumbers)
+        if (HoldsItemTerms(list))
         {
             Term k = Term.Name(names.Fresh("k"));
             Formula inside = Formula.Both(Formula.AtMost(Zero, k), Formula.Below(k, list.Length));
@@ -200,7 +200,7 @@ internal sealed partial class Walker
         int? written = null;
         if (quantifier.Items is { } items)
         {
-            if (Read(items, scope, path) is not ListSym list || !list.HasNumbers)
+            if (Read(items, scope, path) is not ListSym list || !HoldsItemTerms(list))
             {
                 path.Note(CollectionLimit(items.Type));
                 return Fresh(CoreType.Bool, "all", path, 0);
@@ -212,7 +212,7 @@ internal sealed partial class Walker
             }
 
             range = Formula.Both(Formula.AtMost(list.Start, k), Formula.Below(k, list.End));
-            scope[quantifier.Item.Index] = new IntSym(At(list.List, k));
+            scope[quantifier.Item.Index] = list.HasNumbers ? new IntSym(At(list.List, k)) : new FloatSym(At(list.List, k));
         }
         else
         {
@@ -448,7 +448,7 @@ internal sealed partial class Walker
         {
             case BoolSym truth:
                 return mine.Count == 0 ? truth : new BoolSym(Formula.Both(Formula.AllOf(mine), truth.Formula));
-            case IntSym when mine.Count == 0:
+            case IntSym or FloatSym when mine.Count == 0:
                 return value;
             case null:
                 path.Note(Limits.Unknown);

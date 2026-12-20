@@ -17,6 +17,7 @@ public enum ObligationKind
     ProofStep,
     InnerCheck,
     ShiftCount,
+    RoundFits,
 }
 
 public sealed record Obligation(
@@ -93,6 +94,45 @@ public static class Limits
     public const string FloatClassification = "it uses Float classification, which Agni checks at run time until it can prove facts about decimals";
 
     public const string DecimalsAndText = "it depends on decimals or text, which Agni cannot prove yet";
+
+    public const string FloatRounding = "it depends on how much a decimal result was rounded (by +, -, *, / or .to_float() on decimals), which the prover does not follow yet";
+
+    public const string FloatRemainder = "it depends on the remainder of a decimal division ('%' on decimals), which the prover does not follow yet";
+
+    public const string FloatNegation = "it depends on the value of a negated decimal ('-x'), which the prover does not follow yet";
+
+    public const string FloatRoundValue = "it depends on the whole number that '.round()' gives, which the prover does not follow yet";
+
+    public const string FloatRoundFits = "that the decimal always fits in an Int after '.round()' is not proved, so '.round()' keeps its run-time check";
+
+    private static readonly (string Code, string Text)[] Codes =
+    [
+        ("float-rounding-error", FloatRounding),
+        ("float-remainder", FloatRemainder),
+        ("float-negation", FloatNegation),
+        ("float-round-value", FloatRoundValue),
+        ("float-round-fits", FloatRoundFits),
+    ];
+
+    public static IReadOnlyList<(string Code, string Text)> Coded => Codes;
+
+    public static string? CodeIn(string? reason)
+    {
+        if (reason is null)
+        {
+            return null;
+        }
+
+        foreach ((string code, string text) in Codes)
+        {
+            if (reason.Contains(text, StringComparison.Ordinal))
+            {
+                return code;
+            }
+        }
+
+        return null;
+    }
 
     public const string FunctionValue = "it depends on what a call through a function value returns, and the prover cannot see which function will be passed, so it knows nothing about the result (such a call may also not finish)";
 
@@ -175,5 +215,6 @@ public static class Limits
     public static string SolverUnknowns(int unknowns, int most) => SolverReason.TooManyUnknowns(unknowns, most);
 
     public static bool IsValueLimit(string limit) => limit is NonLinear or TwoProducts or Bits or BitMask or ShiftAmount or DecimalsAndText or FunctionValue or Collections or Division
-        or Foreign or TooLarge or SetChanged or ListLookup or Captured;
+        or Foreign or TooLarge or SetChanged or ListLookup or Captured
+        or FloatRounding or FloatRemainder or FloatNegation or FloatRoundValue;
 }

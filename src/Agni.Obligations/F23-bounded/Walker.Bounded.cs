@@ -197,7 +197,7 @@ internal sealed partial class Walker
             var parts = new List<Formula>(returned.Facts);
             if (returned.Value is not null && result is not NothingSym)
             {
-                parts.Add(Same(returned.Value, result, path));
+                parts.Add(Same(returned.Value, result, path, identity: true));
             }
 
             foreach (string limit in returned.Limits)

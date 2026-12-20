@@ -85,6 +85,7 @@ public static class InputShapes
         IntSym { Term.Kind: TermKind.Name } number => new NumberInput(type, number.Term.Text),
         BoolSym { Formula.Kind: Prover.FormulaKind.Name } truth => new TruthInput(truth.Formula.Head),
         OpaqueSym { Type.Kind: CoreTypeKind.Text } text => new TextInput(text.InputEqualities ??= []),
+        TextSym text => new TextInput(text.InputEqualities ??= []),
         DataSym data => new DataInput(
             type,
             data.Type,

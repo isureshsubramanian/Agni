@@ -116,7 +116,7 @@ internal static class NotSureTests
                 new("float and text",
                     "fn half(x: Float) -> Float\n    ensures result == x / 2.0\n{\n    return x / 2.0\n}\n\nfn hello(name: Text) -> Text\n    ensures result != name\n{\n    return \"hello {name}\"\n}\n",
                     [
-                        new("half", "ensures result == x / 2.0", "decimals or text, which Agni cannot prove yet"),
+                        new("half", "ensures result == x / 2.0", "how much a decimal result was rounded"),
                         new("hello", "ensures result != name", "decimals or text, which Agni cannot prove yet")
                     ]),
                 new("map",

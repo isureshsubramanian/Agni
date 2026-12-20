@@ -173,16 +173,16 @@ internal static class FillTests
             }
 
             fn contradictory_case(sku: Text) -> Bool
-                ensures result
+                ensures not result
             {
-                return sku == "BOLT" or sku != "BOLT"
+                return sku == "BOLT" and sku == "NUT"
             }
             """, cancellationToken).ConfigureAwait(false);
 
         IsBroken(report, "rejected", "ensures result", "sku = \"BOLT\", location = \"A1\"");
         IsBroken(report, "nonempty", "ensures result", "sku = \"a\"");
         NotSure(report, "accepted", "ensures result", "finished without breaking it");
-        NotSure(report, "contradictory_case", "ensures result", "cannot yet build a value of type Text for sku");
+        NotSure(report, "contradictory_case", "ensures not result", "cannot yet build a value of type Text for sku");
     }
 
     private static async Task A_large_price_in_an_unconstrained_item_is_broken_with_the_list_shown(CancellationToken cancellationToken)

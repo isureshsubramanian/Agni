@@ -612,7 +612,7 @@ internal static class VerifyCommand
 
     private static void WriteReasonCode(Utf8JsonWriter writer, string reason)
     {
-        if (SolverReason.CodeIn(reason) is { } code)
+        if ((SolverReason.CodeIn(reason) ?? Limits.CodeIn(reason)) is { } code)
         {
             writer.WriteString("reasonCode", code);
         }

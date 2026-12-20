@@ -535,8 +535,12 @@ internal sealed partial class Walker
 
             case CoreTypeKind.Bool:
                 return new BoolSym(Formula.Name(names.Fresh("p_" + hint)));
+            case CoreTypeKind.FloatType:
+                return FreshFloat(hint, path);
             case CoreTypeKind.Nothing:
                 return NothingSym.Value;
+            case CoreTypeKind.Text:
+                return FreshText(hint, path);
             case CoreTypeKind.List:
                 return FreshList(type.Arguments[0], hint, path);
             case CoreTypeKind.Set:

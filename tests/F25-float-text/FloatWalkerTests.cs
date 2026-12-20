@@ -1,0 +1,114 @@
+using Agni.Obligations;
+using Agni.TestRunner;
+using static Agni.Tests.Proved.ProvedKit;
+
+namespace Agni.Tests.FloatText;
+
+internal static class FloatWalkerTests
+{
+    private const string Holder = "record Holder {\n    x: Float\n    n: Int\n}\n\n";
+
+    private const string Main = "fn main() {\n    print(\"ok\")\n}\n";
+
+    [Test]
+    private static Task Decimal_promises_become_pattern_terms_and_nothing_wrong_is_proved(CancellationToken cancellationToken)
+    {
+        (string Label, string Source, string Function, string Promise, bool Proved, string Reason)[] rows =
+        [
+            ("clamp (F1): order of plain decimals is linear on their values", "fn clamp(x: Float, lo: Float, hi: Float) -> Float\n    requires lo <= hi\n    ensures result >= lo and result <= hi\n{\n    if not (x >= lo) {\n        return lo\n    }\n    if x > hi {\n        return hi\n    }\n    return x\n}\n", "clamp", "ensures result >= lo and result <= hi", true, ""),
+            ("cap (F9): a written decimal is its pattern and its value", "fn cap(x: Float) -> Float\n    requires x == x\n    ensures result <= 1.0e308\n{\n    if x > 1.0e308 {\n        return 1.0e308\n    }\n    return x\n}\n", "cap", "ensures result <= 1.0e308", true, ""),
+            ("x == x says x is not NaN", "fn keep(x: Float) -> Float\n    requires x == x\n    ensures result == x\n{\n    return x\n}\n", "keep", "ensures result == x", true, ""),
+            ("a NaN input breaks result == x", "fn keep(x: Float) -> Float\n    ensures result == x\n{\n    return x\n}\n", "keep", "ensures result == x", false, ""),
+            ("FB4: x == x is not always true", "fn same(x: Float) -> Bool\n    ensures result\n{\n    return x == x\n}\n", "same", "ensures result", false, ""),
+            ("-0.0 equals 0.0 and is at least 0.0", "fn zero() -> Float\n    ensures result == 0.0 and result >= 0.0 and not (result < 0.0)\n{\n    return -0.0\n}\n", "zero", "ensures result == 0.0 and result >= 0.0 and not (result < 0.0)", true, ""),
+            ("above the largest double is above zero", "fn big(x: Float) -> Bool\n    requires x > 1.0e308\n    ensures result\n{\n    return x > 0.0\n}\n", "big", "ensures result", true, ""),
+            ("FB1: clamp with x < lo lets NaN through", "fn clamp(x: Float, lo: Float, hi: Float) -> Float\n    requires lo <= hi\n    ensures result >= lo and result <= hi\n{\n    if x < lo {\n        return lo\n    }\n    if x > hi {\n        return hi\n    }\n    return x\n}\n", "clamp", "ensures result >= lo and result <= hi", false, ""),
+            ("FR3: equal decimals are not substituted (0.0 and -0.0)", "fn f(x: Float, y: Float) -> Float\n    requires x == y\n    ensures 1.0 / x == 1.0 / y\n{\n    return x\n}\n", "f", "ensures 1.0 / x == 1.0 / y", false, Limits.FloatRounding),
+            ("abs (F2): the value of -x waits for the kernel", "fn abs_value(x: Float) -> Float\n    requires x == x\n    ensures result >= 0.0\n{\n    if x < 0.0 {\n        return -x\n    }\n    return x\n}\n", "abs_value", "ensures result >= 0.0", false, Limits.FloatNegation),
+            ("circle area (F3): products wait for the kernel", "fn circle_area(r: Float) -> Float\n    requires r == r\n    ensures result >= 0.0\n{\n    return 3.141592653589793 * r * r\n}\n", "circle_area", "ensures result >= 0.0", false, Limits.FloatRounding),
+            ("FR1: (a + b) - b == a is never proved", "fn back(a: Float, b: Float) -> Bool\n    ensures result\n{\n    return (a + b) - b == a\n}\n", "back", "ensures result", false, Limits.FloatRounding),
+            ("FB5: 0.1 + 0.2 == 0.3 is never proved", "fn sum() -> Float\n    ensures result == 0.3\n{\n    return 0.1 + 0.2\n}\n", "sum", "ensures result == 0.3", false, Limits.FloatRounding),
+            ("0.0 / 0.0 is NaN, so result == result is never proved", "fn nan() -> Float\n    ensures result == result\n{\n    return 0.0 / 0.0\n}\n", "nan", "ensures result == result", false, Limits.FloatRounding),
+            ("a remainder has its own reason", "fn rest(x: Float) -> Float\n    requires x >= 0.0\n    ensures result >= 0.0\n{\n    return x % 2.0\n}\n", "rest", "ensures result >= 0.0", false, Limits.FloatRemainder),
+            ("whole_again (F8): .to_float() and .round() wait for the kernel", "fn whole_again(n: Int) -> Int\n    requires n >= -9007199254740992 and n <= 9007199254740992\n    ensures result == n\n{\n    return n.to_float().round()\n}\n", "whole_again", "ensures result == n", false, Limits.FloatRounding),
+            ("a record field keeps its decimal value", Holder + "fn first(h: Holder) -> Float\n    requires h.x >= 1.0\n    ensures result >= 1.0\n{\n    return h.x\n}\n", "first", "ensures result >= 1.0", true, ""),
+            ("a record with a NaN field is not equal to itself", Holder + "fn same(h: Holder) -> Bool\n    ensures result\n{\n    return h == h\n}\n", "same", "ensures result", false, ""),
+            ("a record with a number field is equal to itself", Holder + "fn same(h: Holder) -> Bool\n    requires h.x == h.x\n    ensures result\n{\n    return h == h\n}\n", "same", "ensures result", true, ""),
+            ("a list item keeps its decimal value", "fn head(xs: List<Float>) -> Float\n    requires xs.length > 0 and xs[0] >= 1.0\n    ensures result >= 1.0\n{\n    return xs[0]\n}\n", "head", "ensures result >= 1.0", true, ""),
+            ("a written list holds its decimals, whose value waits for the kernel's eval", "fn pick() -> Float\n    ensures result == 2.5\n{\n    let xs = [1.5, 2.5]\n    return xs[1]\n}\n", "pick", "ensures result == 2.5", false, ""),
+            ("a written list holds its decimals in order", "fn pick(x: Float) -> Float\n    ensures result == x or result != result\n{\n    let xs = [1.5, x]\n    return xs[1]\n}\n", "pick", "ensures result == x or result != result", true, ""),
+            ("a pushed decimal is the last item", "fn grow(xs: List<Float>, x: Float) -> Float\n    requires x > 0.0\n    ensures result > 0.0\n{\n    var ys = xs\n    mut ys.push(x)\n    return ys[ys.length - 1]\n}\n", "grow", "ensures result > 0.0", true, ""),
+            ("forall over decimal items", "fn low(xs: List<Float>) -> Float\n    requires xs.length > 0 and (forall x in xs: x >= 2.0)\n    ensures result >= 2.0\n{\n    return xs[0]\n}\n", "low", "ensures result >= 2.0", true, ""),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                VerificationReport report = Verify(row.Source + "\n" + Main, cancellationToken);
+                PromiseVerdict verdict = Promise(report, row.Function, row.Promise);
+                Check.True(!verdict.IsBroken, "never Broken without a run: " + verdict.Reason);
+                if (row.Proved)
+                {
+                    IsProved(report, row.Function, row.Promise);
+                    EveryProofPassesTheKernel(report);
+                }
+                else
+                {
+                    NotSure(report, row.Function, row.Promise, row.Reason);
+                }
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    [Test]
+    private static Task Round_fit_checks_and_decimal_reasons_have_word_codes(CancellationToken cancellationToken)
+    {
+        (string Label, string Source, string Function, bool Proved, string Reason)[] rows =
+        [
+            ("a written decimal fits", "fn lit() -> Int {\n    let x = 2.5\n    return x.round()\n}\n", "lit", true, ""),
+            ("-2^63 fits, as the run-time check allows", "fn low() -> Int {\n    let x = -9223372036854775808.0\n    return x.round()\n}\n", "low", true, ""),
+            ("2^63 does not fit", "fn high() -> Int {\n    let x = 9223372036854775808.0\n    return x.round()\n}\n", "high", false, Limits.FloatRoundFits),
+            ("a bounded input still needs the finite-decimal rules", "fn r(x: Float) -> Int\n    requires x >= 0.0 and x <= 100.0\n{\n    return x.round()\n}\n", "r", false, Limits.FloatRoundFits),
+            ("FB9: a large input never fits by proof", "fn r(x: Float) -> Int\n    requires x >= 0.0\n{\n    return x.round()\n}\n", "r", false, Limits.FloatRoundFits),
+            ("a rounded sum names the rounding", "fn r(x: Float) -> Int\n    requires x >= 0.0 and x <= 100.0\n{\n    return (x + 0.5).round()\n}\n", "r", false, Limits.FloatRounding),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            VerificationReport report = Verify(row.Source + "\n" + Main, cancellationToken);
+            OverflowVerdict check = Overflows(report, row.Function).Single(o => o.Operation.Operation == Agni.Core.CoreOperation.RoundToInt);
+            Check.Equal(row.Proved, check.Proved, row.Label + ": " + check.Reason);
+            Check.True(!check.IsBroken, row.Label + ": never Broken without a run");
+            Check.Contains(row.Reason, check.Reason);
+            if (row.Proved)
+            {
+                EveryProofPassesTheKernel(report);
+            }
+        }
+
+        (string Reason, string Code)[] codes =
+        [
+            (Limits.FloatRounding, "float-rounding-error"),
+            (Limits.FloatRemainder, "float-remainder"),
+            (Limits.FloatNegation, "float-negation"),
+            (Limits.FloatRoundValue, "float-round-value"),
+            (Limits.FloatRoundFits, "float-round-fits"),
+        ];
+        foreach (var (reason, code) in codes)
+        {
+            Check.Equal(code, Limits.CodeIn(reason), "the word code of: " + reason);
+            Check.Equal(code, Limits.CodeIn("the call on line 3: " + reason), "the word code inside a longer reason");
+        }
+
+        Check.Equal<string?>(null, Limits.CodeIn(Limits.DecimalsAndText), "the text reason has no decimal code");
+        Check.Equal(codes.Length, Limits.Coded.Select(static c => c.Code).Distinct(StringComparer.Ordinal).Count(), "each code is used once");
+        return Task.CompletedTask;
+    }
+}

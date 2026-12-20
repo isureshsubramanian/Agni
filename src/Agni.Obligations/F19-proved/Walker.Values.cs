@@ -45,6 +45,8 @@ internal sealed partial class Walker
                     long whole => new IntSym(Term.Number(whole)),
                     byte small => new IntSym(Term.Number(small)),
                     bool truth => new BoolSym(truth ? Formula.True : Formula.False),
+                    double number => new FloatSym(FloatTerms.Literal(number)),
+                    string text when constant.Type.Kind == CoreTypeKind.Text => WrittenText(text, path),
                     _ => Constant(constant.Type, constant.Value),
                 };
             case CoreRead read:
@@ -213,7 +215,7 @@ internal sealed partial class Walker
             case CoreOperation.ListMake or CoreOperation.ListLength or CoreOperation.ListGet or CoreOperation.ListSlice or CoreOperation.ListPush
                 or CoreOperation.ListSet or CoreOperation.SetMake or CoreOperation.SetItems or CoreOperation.SetLength or CoreOperation.SetContains
                 or CoreOperation.MapMake or CoreOperation.MapLength or CoreOperation.MapGet or CoreOperation.MapSet or CoreOperation.MapContains:
-                if (Collection(primitive, values, path, promise) is { } known)
+                if ((FloatList(primitive, values, path, promise) ?? Collection(primitive, values, path, promise)) is { } known)
                 {
                     return known;
                 }
@@ -237,12 +239,17 @@ internal sealed partial class Walker
             case CoreOperation.CallValue:
                 return Limited(Limits.FunctionValue, primitive.Type, "value", path);
             case CoreOperation.AddFloat or CoreOperation.SubtractFloat or CoreOperation.MultiplyFloat or CoreOperation.DivideFloat
-                or CoreOperation.RemainderFloat or CoreOperation.NegateFloat or CoreOperation.IntToFloat or CoreOperation.RoundToInt
-                or CoreOperation.FloatIsNaN or CoreOperation.FloatIsFinite
-                or CoreOperation.TextOf or CoreOperation.Concat or CoreOperation.QuoteText:
+                or CoreOperation.RemainderFloat or CoreOperation.NegateFloat or CoreOperation.IntToFloat or CoreOperation.RoundToInt:
+                return Floats(primitive, values, path, promise);
+            case CoreOperation.FloatIsNaN or CoreOperation.FloatIsFinite:
                 return Limited(Limits.DecimalsAndText, primitive.Type, "value", path);
+            case CoreOperation.TextOf or CoreOperation.Concat or CoreOperation.QuoteText:
+                return TextValue(primitive, values, path);
             case CoreOperation.Less or CoreOperation.LessEqual or CoreOperation.Greater or CoreOperation.GreaterEqual
-                when operand is CoreTypeKind.FloatType or CoreTypeKind.Text:
+                when operand is CoreTypeKind.FloatType:
+                return FloatOrder(primitive, values, path);
+            case CoreOperation.Less or CoreOperation.LessEqual or CoreOperation.Greater or CoreOperation.GreaterEqual
+                when operand is CoreTypeKind.Text:
                 return Limited(Limits.DecimalsAndText, primitive.Type, "value", path);
             default:
                 return Limited(Limits.Unknown, primitive.Type, "value", path);
@@ -256,6 +263,10 @@ internal sealed partial class Walker
         if (made is IntSym { Term.Kind: TermKind.Name } number)
         {
             names.Limited.TryAdd(number.Term.Text, limit);
+        }
+        else if (made is FloatSym { Pattern.Kind: TermKind.Name } pattern)
+        {
+            names.Limited.TryAdd(pattern.Pattern.Text, limit);
         }
 
         return made;
@@ -272,9 +283,14 @@ internal sealed partial class Walker
                 return limit;
             }
 
-            if (BitLimit(part) is { } bits)
+            if ((BitLimit(part) ?? TextLimit(part)) is { } bits)
             {
                 return bits;
+            }
+
+            if (FloatLimit(part) is { } floats)
+            {
+                return floats;
             }
 
             if (!product && division && part.Kind is TermKind.Divide or TermKind.Remainder && !part.Args[1].IsNumber)
@@ -323,16 +339,20 @@ internal sealed partial class Walker
         }
     }
 
-    private Formula Same(Sym left, Sym right, PathState path)
+    private Formula Same(Sym left, Sym right, PathState path, bool identity = false)
     {
         switch (left, right)
         {
             case (IntSym a, IntSym b):
                 return Formula.Equal(a.Term, b.Term);
+            case (FloatSym a, FloatSym b):
+                return identity ? Formula.Equal(a.Pattern, b.Pattern) : FloatTerms.Compare(CoreOperation.Equal, a.Pattern, b.Pattern);
             case (BoolSym a, BoolSym b):
                 return Formula.Same(a.Formula, b.Formula);
             case (NothingSym, NothingSym):
                 return Formula.True;
+            case (TextSym a, TextSym b):
+                return SameText(a, b, path);
             case (DataSym a, DataSym b) when string.Equals(a.Type.Name, b.Type.Name, StringComparison.Ordinal):
             {
                 var parts = new List<Formula>();
@@ -346,7 +366,7 @@ internal sealed partial class Walker
                     var fields = new List<Formula>();
                     for (int f = 0; f < a.Fields[c].Count; f++)
                     {
-                        fields.Add(Same(a.Fields[c][f], b.Fields[c][f], path));
+                        fields.Add(Same(a.Fields[c][f], b.Fields[c][f], path, identity));
                     }
 
                     Formula all = Formula.AllOf(fields);
@@ -430,6 +450,19 @@ internal sealed partial class Walker
                 return new IntSym(merged);
             }
 
+            case (FloatSym a, FloatSym b):
+            {
+                if (a.Pattern.Equals(b.Pattern))
+                {
+                    return a;
+                }
+
+                Term merged = Term.Name(names.Fresh("pick"));
+                path.Assume(Formula.IfThen(condition, Formula.Equal(merged, a.Pattern)));
+                path.Assume(Formula.IfThen(Formula.Negate(condition), Formula.Equal(merged, b.Pattern)));
+                return new FloatSym(merged);
+            }
+
             case (BoolSym a, BoolSym b):
                 return new BoolSym(Formula.Either(Formula.Both(condition, a.Formula), Formula.Both(Formula.Negate(condition), b.Formula)));
             case (DataSym a, DataSym b) when string.Equals(a.Type.Name, b.Type.Name, StringComparison.Ordinal):
@@ -452,6 +485,8 @@ internal sealed partial class Walker
 
             case (OpaqueSym a, OpaqueSym b) when a.Id == b.Id:
                 return a;
+            case (TextSym a, TextSym b):
+                return MergeText(condition, a, b, path);
             case (ListSym or SetSym, ListSym or SetSym) when string.Equals(whenTrue.Key, whenFalse.Key, StringComparison.Ordinal):
                 return whenTrue;
             case (NothingSym, NothingSym):

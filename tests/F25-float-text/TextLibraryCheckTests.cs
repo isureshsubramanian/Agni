@@ -1,9 +1,11 @@
 using Agni.Diagnostics;
 using Agni.Fallbacks;
 using Agni.Obligations;
-using Agni.Tests.Functions;
+using Agni.Prover;
+using Agni.Runtime;
 using Agni.Semantics;
 using Agni.TestRunner;
+using Agni.Tests.Functions;
 using static Agni.Tests.Functions.CheckerKit;
 using static Agni.Tests.Proved.ProvedKit;
 
@@ -23,8 +25,6 @@ internal static class TextLibraryCheckTests
         cancellationToken.ThrowIfCancellationRequested();
         foreach ((string label, string body, DiagnosticCodeInfo code, string message) in (ValueTuple<string, string, DiagnosticCodeInfo, string>[])
         [
-            ("Float method with an argument", "let x: Float = 1.0\n    let n = x.is_nan(1)", DiagnosticCodes.WrongArgumentCount, "'.is_nan()' takes no arguments, but this call gives 1."),
-            ("Float method on an Int", "let x: Int = 1\n    let n = x.is_finite()", DiagnosticCodes.TypeMismatch, "'.is_finite()' works on Float; this value is Int."),
             ("length with brackets", "let n = t.length()", DiagnosticCodes.NotAFunction, "'length' is the number of characters, read without brackets: 't.length'."),
             ("a misspelt name", "let n = t.lenght", DiagnosticCodes.UnknownField, "A Text has nothing named 'lenght'. It has 'length', 'contains(part)', 'starts_with(prefix)' and 'ends_with(suffix)', and a part is read with 't[a..b]' or 't[i]'."),
             ("a function read without brackets", "let n = t.contains", DiagnosticCodes.UnknownField, "'contains' is a function of a Text; call it with brackets: '.contains(...)'."),
@@ -34,6 +34,8 @@ internal static class TextLibraryCheckTests
             ("the wrong label", "let n = t.starts_with(suffix: \"a\")", DiagnosticCodes.ArgumentNameMismatch, "This argument is labelled 'suffix', but the parameter of 'starts_with' in this position is 'prefix'."),
             ("two arguments", "let n = t.ends_with(\"a\", \"b\")", DiagnosticCodes.WrongArgumentCount, "'ends_with' takes 1 argument (suffix: Text), but this call gives 2."),
             ("a function Agni does not have yet", "let n = t.to_upper()", DiagnosticCodes.NotYetSupported, "Calling '.to_upper()' on a value is not yet supported"),
+            ("Float method with an argument", "let x: Float = 1.0\n    let n = x.is_nan(1)", DiagnosticCodes.WrongArgumentCount, "'.is_nan()' takes no arguments, but this call gives 1."),
+            ("Float method on an Int", "let x: Int = 1\n    let n = x.is_finite()", DiagnosticCodes.TypeMismatch, "'.is_finite()' works on Float; this value is Int."),
         ])
         {
             Diagnostic found = BodyRejectedWith("    let t = \"abc\"\n    " + body + "\n    print(\"{n}\")", code);
@@ -42,6 +44,35 @@ internal static class TextLibraryCheckTests
 
         Diagnostic rule = RejectedWith("type Code = Text where value[0] == \"A\"\n\nfn main() {\n    let c: Code = \"Ab\"\n    print(c)\n}\n", DiagnosticCodes.RangeRuleMayStop);
         Check.Contains("could go past the end of a text when reading a character or a part, and stop the program; use starts_with, ends_with or contains, which never stop.", rule.Message);
+        return Task.CompletedTask;
+    }
+
+    [Test]
+    private static Task Written_texts_become_balanced_trees_of_code_points(CancellationToken cancellationToken)
+    {
+        foreach ((string label, string text, string term, int depth) in (ValueTuple<string, string, string, int>[])
+        [
+            ("the empty text is 0", "", "0", 1),
+            ("one character", "h", "(tone 104)", 2),
+            ("two characters", "hi", "(tcat (tone 104) (tone 105))", 3),
+            ("three characters split in the middle", "abc", "(tcat (tone 97) (tcat (tone 98) (tone 99)))", 4),
+            ("an emoji is one code point", "\U0001F600", "(tone 128512)", 2),
+            ("an accent written apart is two code points", "e\u0301", "(tcat (tone 101) (tone 769))", 3),
+            ("a lone surrogate counts as one, as at run time", "a\uD800", "(tcat (tone 97) (tone 55296))", 3),
+            ("a long text keeps its depth near log2 of its length", new string('x', 1000), string.Empty, 12),
+        ])
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Term tree = TextHeads.Tree(TextHeads.CodePoints(text));
+            if (term.Length > 0)
+            {
+                Check.Equal(term, tree.Text, label);
+            }
+
+            Check.Equal(depth, TextHeads.Depth(tree), label + ": depth");
+            Check.Equal(AgniText.Length(text), (long)TextHeads.CodePoints(text).Count, label + ": length agrees with the run-time length");
+        }
+
         return Task.CompletedTask;
     }
 
@@ -84,12 +115,52 @@ internal static class TextLibraryCheckTests
                     new("bad", "ensures result == 2", string.Empty),
                 ]),
             new(
+                "the text samples of the plan are never Proved before the text rules reach the kernel",
+                "fn greet(name: Text) -> Text\n    ensures result.starts_with(\"Hello, \") and result.length == name.length + 7\n{\n    return \"Hello, {name}\"\n}\n\n"
+                + "fn first_part(t: Text, n: Int) -> Text\n    requires n >= 0 and n <= t.length\n    ensures result.length == n and t.starts_with(result)\n{\n    return t[0..n]\n}\n\n"
+                + "fn rejoin(t: Text, n: Int) -> Text\n    requires n >= 0 and n <= t.length\n    ensures result == t\n{\n    return \"{t[0..n]}{t[n..t.length]}\"\n}\n\n"
+                + "fn with_suffix(t: Text) -> Text\n    ensures result.ends_with(\".txt\") and result.length == t.length + 4\n{\n    return \"{t}.txt\"\n}\n\n"
+                + "fn bracket(t: Text) -> Text\n    ensures result.contains(t)\n{\n    return \"[{t}]\"\n}\n\n"
+                + "fn same_order(a: Text, b: Text) -> Int\n    requires a == b\n    ensures result == 0\n{\n    return compare_text(a, b)\n}\n\n"
+                + "fn accent() -> Bool\n    ensures result\n{\n    return \"\\u{E9}\" == \"e\\u{301}\"\n}\n\n"
+                + "fn digits(n: Int) -> Bool\n    ensures \"{n}\".length <= 20\n{\n    return true\n}\n\n"
+                + "fn main() {\n    print(\"{greet(\"a\")} {first_part(\"ab\", 1)} {rejoin(\"ab\", 1)} {with_suffix(\"a\")} {bracket(\"a\")} {same_order(\"a\", \"a\")} {digits(1)}\")\n}\n",
+                [
+                    new("greet", "ensures result.starts_with(\"Hello, \") and result.length == name.length + 7", string.Empty),
+                    new("first_part", "ensures result.length == n and t.starts_with(result)", Limits.DecimalsAndText),
+                    new("rejoin", "ensures result == t", Limits.DecimalsAndText),
+                    new("with_suffix", "ensures result.ends_with(\".txt\") and result.length == t.length + 4", string.Empty),
+                    new("bracket", "ensures result.contains(t)", Limits.DecimalsAndText),
+                    new("same_order", "ensures result == 0", Limits.DecimalsAndText),
+                    new("accent", "ensures result", Limits.DecimalsAndText),
+                    new("digits", "ensures \"{n}\".length <= 20", Limits.DecimalsAndText),
+                ]),
+            new(
+                "equal texts are equal codes, so promises that need only that are Proved",
+                "fn either(sku: Text) -> Bool\n    ensures result\n{\n    return sku == \"BOLT\" or sku != \"BOLT\"\n}\n\n"
+                + "fn pick(b: Bool, x: Text) -> Text\n    ensures result == x or result == \"none\"\n{\n    if b {\n        return x\n    }\n    return \"none\"\n}\n\n"
+                + "fn joined(a: Text, b: Text) -> Text\n    ensures result == \"{a}-{b}\"\n{\n    let dash = \"-\"\n    return \"{a}{dash}{b}\"\n}\n\n"
+                + "fn long_one(t: Text) -> Bool\n    ensures result == (t == \"" + new string('a', 2000) + "\")\n{\n    return t == \"" + new string('a', 2000) + "\"\n}\n\n"
+                + "fn main() {\n    print(\"{either(\"a\")} {pick(true, \"b\")} {joined(\"a\", \"b\")} {long_one(\"a\")}\")\n}\n",
+                [
+                    new("either", "ensures result"),
+                    new("pick", "ensures result == x or result == \"none\""),
+                    new("joined", "ensures result == \"{a}-{b}\""),
+                    new("long_one", "ensures result == (t == \"" + new string('a', 2000) + "\")"),
+                ],
+                Replay: true),
+            new(
+                "a part read with ends known from requires needs no extra fact, and the same part twice is the same text",
+                "fn part(t: Text, n: Int) -> Bool\n    requires n >= 0 and n <= t.length\n    ensures t[0..n] == t[0..n] and t[0..n].length == t[0..n].length\n{\n    return true\n}\n\n"
+                + "fn main() {\n    print(\"{part(\"ab\", 1)}\")\n}\n",
+                [new("part", "ensures t[0..n] == t[0..n] and t[0..n].length == t[0..n].length")],
+                Replay: true),
+            new(
                 "a promise that holds whatever the text functions give is Proved",
                 "fn k(t: Text) -> Bool\n    ensures result or not result\n{\n    return t.contains(\"a\")\n}\n\nfn main() {\n    print(\"{k(\"a\")}\")\n}\n",
                 [new("k", "ensures result or not result")]),
         ],
         cancellationToken);
-
         VerificationReport replayed = await Counterexamples.VerifyAsync(CoreKit.Lower(FloatPromises, "f25floatproofs.agni"), runMain: true, cancellationToken).ConfigureAwait(false);
         Check.True(replayed.Promises.All(p => !p.Proved && !p.IsBroken && p.Reason == Limits.FloatClassification), "Float classification promises stay open after replay");
         LoopVerdict invariant = replayed.Loops.Single();
