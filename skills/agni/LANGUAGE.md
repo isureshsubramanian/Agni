@@ -25,6 +25,7 @@ Humanizer = "2.14.1"
 Each line is blank, a `#` comment, the header `[packages]`, or `key = "text"` with the value in double quotes and nothing after it. The settings are `name` (an English letter, then letters, digits and underscores), `version` (three whole numbers), `target` (the .NET version to build for; today `net11.0`, also the default) and `kind` (`"program"`, the default, or `"library"`). Under `[packages]` each line names a .NET package and one exact version (see [Packages](#packages)). A broken `agni.toml` stops the command with exit code `2` and codes `AGNI3600` to `AGNI3609` ([ERRORS.md](ERRORS.md#the-project-file-agnitoml)).
 
 ## Packages
+Run `agni add <name> [--version <v>]` from the project or a subfolder to add or update a NuGet package and refresh `agni.lock`; omit the version to resolve the latest stable release from the configured sources.
 
 A NuGet package (a .NET library published on a package source such as nuget.org) is used in two places: `use package "Name"` at the top of the file, and the line `Name = "exact version"` under `[packages]` in `agni.toml`. Its static methods are then bound with `foreign` like any .NET method, and the binding is checked against the package's library.
 

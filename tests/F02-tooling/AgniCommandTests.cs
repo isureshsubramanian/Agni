@@ -69,6 +69,13 @@ internal static class AgniCommandTests
                 Check.Contains("Status: works on one .agni file; the rest is not built yet.", output);
                 Check.DoesNotContain("F03", output);
             }),
+            ("add help names the package and version option", ["add", "--help"], ExitCodes.Success, static (output, _) =>
+            {
+                Check.Contains("Usage: agni add <name>", output);
+                Check.Contains("--version <v>", output);
+                Check.Contains("latest stable", output);
+                Check.Contains("Status: built.", output);
+            }),
             ("command help in json", ["verify", "--help", "--json"], ExitCodes.Success, static (output, _) =>
             {
                 using JsonDocument doc = JsonDocument.Parse(output);
@@ -153,9 +160,9 @@ internal static class AgniCommandTests
                 {
                     ["build"] = "F02", ["run"] = "F02", ["test"] = "F03", ["fmt"] = "F02",
                     ["check"] = "F19", ["verify"] = "F19", ["contracts"] = "F17",
-                    ["add"] = "F35", ["doc"] = "F35", ["edit"] = "F38",
+                    ["doc"] = "F35", ["edit"] = "F38",
                 };
-                Check.SameItems(CommandNames.Where(static name => name is not ("new" or "spec" or "audit" or "explain" or "assist")).ToArray(), expected.Keys.ToArray());
+                Check.SameItems(CommandNames.Where(static name => name is not ("new" or "spec" or "audit" or "explain" or "assist" or "add")).ToArray(), expected.Keys.ToArray());
                 foreach ((string name, string feature) in expected)
                 {
                     (int code, string output, string error) = await RunAsync(cancellationToken, name).ConfigureAwait(false);
@@ -173,8 +180,6 @@ internal static class AgniCommandTests
                     Check.Contains($"Today it works on one file, as in 'agni {built} hello.agni'.", (await RunAsync(cancellationToken, built).ConfigureAwait(false)).Err);
                 }
 
-                (_, string addHelp, _) = await RunAsync(cancellationToken, "add", "--help").ConfigureAwait(false);
-                Check.Contains("Status: not built yet.", addHelp);
             }),
             ("spec, audit and assist validate file operands", static async cancellationToken =>
             {
@@ -238,7 +243,6 @@ internal static class AgniCommandTests
                     ["verify", "--bounded", "8"],
                     ["contracts", "--approve", "--by", "Asha", "--seen", "keep-second-opinion-abcd"],
                     ["run"],
-                    ["add", "pricing"],
                 ];
                 foreach (string[] line in lines)
                 {

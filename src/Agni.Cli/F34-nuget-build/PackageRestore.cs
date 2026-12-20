@@ -35,13 +35,14 @@ internal static class PackageRestore
 
     private static readonly string[] TargetCodes = ["NU1202", "NU1212", "NU1213"];
 
-    public static string ProjectText(ProjectFile project)
+    public static string ProjectText(ProjectFile project, string? floatingPackage = null)
     {
         ArgumentNullException.ThrowIfNull(project);
         var references = new XElement("ItemGroup");
         foreach (ProjectPackage package in project.Packages)
         {
-            references.Add(new XElement("PackageReference", new XAttribute("Include", package.Name), new XAttribute("Version", "[" + package.Version + "]")));
+            string version = string.Equals(package.Name, floatingPackage, StringComparison.OrdinalIgnoreCase) ? "*" : "[" + package.Version + "]";
+            references.Add(new XElement("PackageReference", new XAttribute("Include", package.Name), new XAttribute("Version", version)));
         }
 
         var document = new XElement("Project",
@@ -54,17 +55,20 @@ internal static class PackageRestore
         return document.ToString().ReplaceLineEndings("\n") + "\n";
     }
 
-    public static async Task<RestoreOutcome> RestoreAsync(ProjectFile project, string projectFolder, string shownProject, string projectText, CancellationToken cancellationToken)
+    public static Task<RestoreOutcome> RestoreAsync(ProjectFile project, string projectFolder, string shownProject, string projectText, CancellationToken cancellationToken) =>
+        RestoreInAsync(project, Path.Combine(projectFolder, RestoreFolder), shownProject, projectText, null, cancellationToken);
+
+    public static async Task<RestoreOutcome> RestoreInAsync(ProjectFile project, string folder, string shownProject, string projectText,
+        string? floatingPackage, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(project);
-        string folder = Path.Combine(projectFolder, RestoreFolder);
         string restoreProject = Path.Combine(folder, RestoreProjectName);
         string assetsPath = Path.Combine(folder, "obj", "project.assets.json");
         var lines = new PackageLines(shownProject, projectText) { Target = project.Target.Moniker };
         try
         {
             Directory.CreateDirectory(folder);
-            string wanted = ProjectText(project);
+            string wanted = ProjectText(project, floatingPackage);
             string? existing = File.Exists(restoreProject) ? await File.ReadAllTextAsync(restoreProject, cancellationToken).ConfigureAwait(false) : null;
             if (!string.Equals(existing, wanted, StringComparison.Ordinal))
             {
@@ -82,7 +86,7 @@ internal static class PackageRestore
                 $"Agni could not write the restore project in '{folder}': {exception.Message}"));
         }
 
-        (int exitCode, string output) = await RunRestoreAsync(restoreProject, folder, cancellationToken).ConfigureAwait(false);
+        (int exitCode, string output) = await RunRestoreAsync(restoreProject, folder, floatingPackage is not null, cancellationToken).ConfigureAwait(false);
         if (!File.Exists(assetsPath))
         {
             return Failed(lines.Section(DiagnosticCodes.PackageRestoreFailed,
@@ -93,7 +97,7 @@ internal static class PackageRestore
         try
         {
             using JsonDocument document = JsonDocument.Parse(assets);
-            List<string> problems = LogProblems(document.RootElement, lines);
+            List<string> problems = LogProblems(document.RootElement, lines, floatingPackage);
             if (problems.Count == 0 && exitCode != 0)
             {
                 problems.Add(lines.Section(DiagnosticCodes.PackageRestoreFailed,
@@ -116,7 +120,7 @@ internal static class PackageRestore
 
     private static RestoreOutcome Failed(params string[] problems) => new([], problems);
 
-    private static List<string> LogProblems(JsonElement root, PackageLines lines)
+    private static List<string> LogProblems(JsonElement root, PackageLines lines, string? floatingPackage)
     {
         var problems = new List<string>();
         if (!root.TryGetProperty("logs", out JsonElement logs) || logs.ValueKind != JsonValueKind.Array)
@@ -137,8 +141,9 @@ internal static class PackageRestore
             string sdk = $"The .NET SDK said: {code}: {said}";
             if (NotFoundCodes.Contains(code, StringComparer.Ordinal))
             {
+                string version = string.Equals(library, floatingPackage, StringComparison.OrdinalIgnoreCase) ? string.Empty : lines.VersionOf(library);
                 problems.Add(lines.Package(DiagnosticCodes.PackageNotFound, library,
-                    $"The package '{library}' {lines.VersionOf(library)} was not found in the package sources this machine is set up with. {sdk}"));
+                    $"The package '{library}' {version} was not found in the package sources this machine is set up with. {sdk}"));
             }
             else if (ConflictCodes.Contains(code, StringComparer.Ordinal))
             {
@@ -252,7 +257,7 @@ internal static class PackageRestore
         }
     }
 
-    private static async Task<(int ExitCode, string Output)> RunRestoreAsync(string restoreProject, string folder, CancellationToken cancellationToken)
+    private static async Task<(int ExitCode, string Output)> RunRestoreAsync(string restoreProject, string folder, bool refresh, CancellationToken cancellationToken)
     {
         var start = new ProcessStartInfo(DotnetHost.Executable(DotnetHost.Root()))
         {
@@ -272,6 +277,11 @@ internal static class PackageRestore
         })
         {
             start.ArgumentList.Add(argument);
+        }
+
+        if (refresh)
+        {
+            start.ArgumentList.Add("--no-http-cache");
         }
 
         start.Environment["DOTNET_NOLOGO"] = "1";

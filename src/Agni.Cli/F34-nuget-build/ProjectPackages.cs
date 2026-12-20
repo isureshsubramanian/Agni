@@ -116,18 +116,7 @@ internal sealed class ProjectPackages
             return new PackagePreparation(restored.Problems, []);
         }
 
-        var lockedByKey = locked.Packages.ToDictionary(static p => PackageLock.Key(p.Name, p.Version), StringComparer.Ordinal);
-        var changed = new List<string>();
-        foreach (RestoredPackage package in restored.Packages)
-        {
-            if (lockedByKey.TryGetValue(PackageLock.Key(package.Name, package.Version), out LockedPackage? entry)
-                && !string.Equals(entry.Hash, package.Hash, StringComparison.Ordinal))
-            {
-                changed.Add(PackageLock.Problem(DiagnosticCodes.PackageHashChanged, shownLock, entry.Line,
-                    $"The package '{package.Name}' {package.Version} has a different content hash than agni.lock records, so it is not the package used before."));
-            }
-        }
-
+        IReadOnlyList<string> changed = PackageLock.CheckHashes(shownLock, locked.Packages, restored.Packages);
         if (changed.Count > 0)
         {
             return new PackagePreparation(changed, []);

@@ -37,7 +37,7 @@ public sealed record CommandLineInput(
             {
                 help = true;
             }
-            else if (arg == "--version")
+            else if (arg == "--version" && command?.Name != AddCommand.Name)
             {
                 version = true;
             }

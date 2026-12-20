@@ -58,6 +58,23 @@ internal static class PackageLock
         return new PackageLockReading(packages, problems);
     }
 
+    internal static IReadOnlyList<string> CheckHashes(string shownLock, IReadOnlyList<LockedPackage> locked, IReadOnlyList<RestoredPackage> restored)
+    {
+        var lockedByKey = locked.ToDictionary(static p => PackageLock.Key(p.Name, p.Version), StringComparer.Ordinal);
+        var changed = new List<string>();
+        foreach (RestoredPackage package in restored)
+        {
+            if (lockedByKey.TryGetValue(PackageLock.Key(package.Name, package.Version), out LockedPackage? entry)
+                && !string.Equals(entry.Hash, package.Hash, StringComparison.Ordinal))
+            {
+                changed.Add(Problem(DiagnosticCodes.PackageHashChanged, shownLock, entry.Line,
+                    $"The package '{package.Name}' {package.Version} has a different content hash than agni.lock records, so it is not the package used before."));
+            }
+        }
+
+        return changed;
+    }
+
     public static string Write(IEnumerable<(string Name, string Version, string Hash)> packages)
     {
         ArgumentNullException.ThrowIfNull(packages);
