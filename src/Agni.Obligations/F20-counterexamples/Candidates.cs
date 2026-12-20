@@ -9,10 +9,11 @@ public static class Candidates
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(openCases);
         IReadOnlyList<string> names = InputShapes.Names(result.Obligation.Inputs);
+        IReadOnlyList<string> floats = InputShapes.FloatNames(result.Obligation.Inputs);
         string problem = ModelFinder.NoValues;
         foreach (IReadOnlyList<Formula> literals in openCases)
         {
-            CandidateSearch search = ModelFinder.Find(literals, names);
+            CandidateSearch search = ModelFinder.Find(literals, names, floats);
             if (search.Found is { } candidate)
             {
                 return result with { Candidate = candidate };

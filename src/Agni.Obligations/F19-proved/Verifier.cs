@@ -73,7 +73,7 @@ public sealed record VerificationReport(
             {
                 if (overflow.Proved && overflow.Operation.Operation is CoreOperation.AddInt or CoreOperation.SubtractInt
                     or CoreOperation.MultiplyInt or CoreOperation.NegateInt or CoreOperation.DivideInt
-                    or CoreOperation.ShiftLeft or CoreOperation.ShiftRight)
+                    or CoreOperation.ShiftLeft or CoreOperation.ShiftRight or CoreOperation.RoundToInt)
                 {
                     safe.Add(overflow.Operation);
                 }

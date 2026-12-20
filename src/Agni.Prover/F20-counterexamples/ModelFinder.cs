@@ -4,6 +4,8 @@ namespace Agni.Prover;
 
 public sealed record Candidate(IReadOnlyDictionary<string, BigInteger> Numbers, IReadOnlyDictionary<string, bool> Truths)
 {
+    public static Candidate None { get; } = new(new Dictionary<string, BigInteger>(StringComparer.Ordinal), new Dictionary<string, bool>(StringComparer.Ordinal));
+
     public IReadOnlyDictionary<string, Term> Atoms { get; init; } = new Dictionary<string, Term>(StringComparer.Ordinal);
 
     public BigInteger? Evaluate(Term term)
@@ -35,9 +37,150 @@ public sealed record Candidate(IReadOnlyDictionary<string, BigInteger> Numbers, 
             _ => b.IsZero ? null : BigInteger.Remainder(a, b),
         };
     }
+
+    public IReadOnlyList<int>? CodePoints(string code, int most)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        Term text = Term.Name(code);
+        if (Evaluate(Term.Apply(TextLength, [text])) is not { } length || length.Sign < 0 || length > most)
+        {
+            return null;
+        }
+
+        var points = new List<int>((int)length);
+        for (int i = 0; i < (int)length; i++)
+        {
+            BigInteger? point = Evaluate(Term.Apply(TextAt, [text, Term.Number(i)]));
+            points.Add(point is { } p && SearchValues.IsScalar(p) ? (int)p : 'a');
+        }
+
+        return points;
+    }
+
+    private const string TextLength = "tlen";
+
+    private const string TextAt = "tat";
 }
 
 public sealed record CandidateSearch(Candidate? Found, string Reason);
+
+public static class SearchValues
+{
+    public static IReadOnlyList<double> Floats { get; } =
+    [
+        0.0, -0.0, 1.0, -1.0, 2.0, -2.0, 0.5, -0.5, 1024.0, -1024.0,
+        2147483648.0, -2147483648.0, 4294967296.0, -4294967296.0,
+        4503599627370496.0, -4503599627370496.0, 9007199254740992.0, -9007199254740992.0,
+        4611686018427387904.0, -4611686018427387904.0, 9223372036854774784.0, -9223372036854774784.0,
+        9223372036854775808.0, -9223372036854775808.0, 18446744073709551616.0, -18446744073709551616.0,
+        double.Epsilon, -double.Epsilon, double.MaxValue, -double.MaxValue,
+        double.PositiveInfinity, double.NegativeInfinity, BitConverter.Int64BitsToDouble(0x7FF8000000000000),
+    ];
+
+    public static IReadOnlyList<double> FloatsWith(IEnumerable<double> written)
+    {
+        ArgumentNullException.ThrowIfNull(written);
+        var known = new HashSet<long>(Floats.Select(BitConverter.DoubleToInt64Bits));
+        var extra = new List<double>();
+        foreach (double value in written.Where(double.IsFinite).SelectMany(static w => new[] { w, Math.BitDecrement(w), Math.BitIncrement(w) }))
+        {
+            if (double.IsFinite(value) && known.Add(BitConverter.DoubleToInt64Bits(value)))
+            {
+                extra.Add(value);
+            }
+        }
+
+        extra.Sort(static (a, b) => Math.Abs(a) != Math.Abs(b) ? Math.Abs(a).CompareTo(Math.Abs(b)) : double.IsNegative(a).CompareTo(double.IsNegative(b)));
+        return [.. Floats.Where(double.IsFinite), .. extra, .. Floats.Where(static f => !double.IsFinite(f))];
+    }
+
+    public static IReadOnlyList<string> Texts(IEnumerable<string> written)
+    {
+        ArgumentNullException.ThrowIfNull(written);
+        var all = new HashSet<string>(StringComparer.Ordinal) { string.Empty, "a", "b", "z", " ", "0", "A", "\u00E9", "\U0001F600", "aa", "ab", "ba", "abc" };
+        all.UnionWith(written.Where(static w => IsWhole(w) && CodePointCount(w) <= MostWrittenLength));
+        return [.. all.OrderBy(CodePointCount).ThenBy(static w => w, TextOrder.Instance)];
+    }
+
+    public static bool IsScalar(BigInteger point) => point.Sign >= 0 && point <= 0x10FFFF && (point < 0xD800 || point > 0xDFFF);
+
+    public static string? TextOf(IReadOnlyList<int> points)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+        var text = new System.Text.StringBuilder(points.Count);
+        foreach (int point in points)
+        {
+            if (!IsScalar(point))
+            {
+                return null;
+            }
+
+            text.Append(char.ConvertFromUtf32(point));
+        }
+
+        return text.ToString();
+    }
+
+    private const int MostWrittenLength = 16;
+
+    private static bool IsWhole(string text)
+    {
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                i++;
+            }
+            else if (char.IsSurrogate(text[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static int CodePointCount(string text)
+    {
+        int count = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                i++;
+            }
+
+            count++;
+        }
+
+        return count;
+    }
+
+    private sealed class TextOrder : IComparer<string>
+    {
+        public static TextOrder Instance { get; } = new();
+
+        public int Compare(string? x, string? y)
+        {
+            string a = x ?? string.Empty;
+            string b = y ?? string.Empty;
+            int[] left = [.. a.EnumerateRunes().Select(static r => r.Value)];
+            int[] right = [.. b.EnumerateRunes().Select(static r => r.Value)];
+            for (int i = 0; i < left.Length && i < right.Length; i++)
+            {
+                int order = Key(left[i]).CompareTo(Key(right[i]));
+                if (order != 0)
+                {
+                    return order;
+                }
+            }
+
+            return left.Length.CompareTo(right.Length);
+        }
+
+        private static long Key(int point) => point is >= 'a' and <= 'z' ? point : point + 0x200000L;
+    }
+}
 
 public static class ModelFinder
 {
@@ -51,22 +194,37 @@ public static class ModelFinder
 
     public static CandidateSearch Find(IReadOnlyList<Formula> literals, IReadOnlyList<string> inputs) => Find(literals, inputs, DefaultWork);
 
-    public static CandidateSearch Find(IReadOnlyList<Formula> literals, IReadOnlyList<string> inputs, long work)
+    public static CandidateSearch Find(IReadOnlyList<Formula> literals, IReadOnlyList<string> inputs, long work) => Find(literals, inputs, [], work);
+
+    public static CandidateSearch Find(IReadOnlyList<Formula> literals, IReadOnlyList<string> inputs, IReadOnlyList<string> floats) =>
+        Find(literals, inputs, floats, DefaultWork);
+
+    public static CandidateSearch Find(IReadOnlyList<Formula> literals, IReadOnlyList<string> inputs, IReadOnlyList<string> floats, long work)
     {
         ArgumentNullException.ThrowIfNull(literals);
         ArgumentNullException.ThrowIfNull(inputs);
+        ArgumentNullException.ThrowIfNull(floats);
         var search = new ModelSearch(literals, inputs, work);
+        Dictionary<string, BigInteger>? values;
+        bool tooLong = false;
         try
         {
-            Dictionary<string, BigInteger>? values = search.Run();
-            return values is null
-                ? new CandidateSearch(null, NoValues)
-                : new CandidateSearch(new Candidate(values, search.Truths) { Atoms = search.Atoms }, string.Empty);
+            values = search.Run();
         }
         catch (SearchTooLong)
         {
-            return new CandidateSearch(null, TooMuchWork);
+            values = null;
+            tooLong = true;
         }
+
+        if (floats.Count > 0 && search.FloatSearch(floats, work) is { } decimals)
+        {
+            values = decimals;
+        }
+
+        return values is not null
+            ? new CandidateSearch(new Candidate(values, search.Truths) { Atoms = search.Atoms }, string.Empty)
+            : new CandidateSearch(null, tooLong ? TooMuchWork : NoValues);
     }
 }
 
@@ -134,7 +292,13 @@ internal sealed class ModelSearch
 
     private readonly bool bits;
 
+    private const int MostFloatTuples = 512;
+
     private long spent;
+
+    private long limit;
+
+    private bool decimals;
 
     private int tries;
 
@@ -144,6 +308,7 @@ internal sealed class ModelSearch
     {
         this.literals = literals;
         this.budget = budget;
+        limit = budget;
         foreach (Formula literal in literals)
         {
             Read(literal);
@@ -195,6 +360,53 @@ internal sealed class ModelSearch
         }
 
         return found is null ? null : Shrink(found);
+    }
+
+    public Dictionary<string, BigInteger>? FloatSearch(IReadOnlyList<string> floats, long work)
+    {
+        string[] names = [.. floats.Where(atoms.ContainsKey)];
+        if (names.Length == 0)
+        {
+            return null;
+        }
+
+        spent = 0;
+        limit = work;
+        decimals = true;
+        try
+        {
+            long[] patterns = [.. SearchValues.Floats.Select(BitConverter.DoubleToInt64Bits)];
+            int tried = 0;
+            foreach (int[] ranks in RankOrder.Tuples([.. names.Select(_ => patterns.Length)]))
+            {
+                if (++tried > MostFloatTuples)
+                {
+                    return null;
+                }
+
+                var fixedValues = new Dictionary<string, BigInteger>(StringComparer.Ordinal);
+                for (int i = 0; i < names.Length; i++)
+                {
+                    fixedValues[names[i]] = patterns[ranks[i]];
+                }
+
+                if (Solve(fixedValues) is { } found)
+                {
+                    return found;
+                }
+            }
+
+            return null;
+        }
+        catch (SearchTooLong)
+        {
+            return null;
+        }
+        finally
+        {
+            decimals = false;
+            limit = budget;
+        }
     }
 
     private void Read(Formula literal)
@@ -598,7 +810,7 @@ internal sealed class ModelSearch
     private void Spend(long units)
     {
         spent += units;
-        if (spent > budget)
+        if (spent > limit)
         {
             throw new SearchTooLong();
         }
@@ -663,7 +875,7 @@ internal sealed class ModelSearch
         }
     }
 
-    private static BigInteger? Exact(Term term, Dictionary<string, BigInteger> values)
+    private BigInteger? Exact(Term term, Dictionary<string, BigInteger> values)
     {
         switch (term.Kind)
         {
@@ -673,6 +885,8 @@ internal sealed class ModelSearch
                 return values.TryGetValue(term.Text, out BigInteger value) ? value : null;
             case TermKind.Apply when KnownBits.IsBitTerm(term) && Exact(term.Args[0], values) is { } left && Exact(term.Args[1], values) is { } right:
                 return KnownBits.Bit(term.Head, left, right);
+            case TermKind.Apply when decimals && FloatEvaluation.IsHead(term.Head):
+                return FloatEvaluation.Evaluate(term.Head, [.. term.Args.Select(a => Exact(a, values))]);
             case TermKind.Apply:
                 return values.TryGetValue(term.Text, out BigInteger held) ? held : null;
             default:
@@ -692,5 +906,126 @@ internal sealed class ModelSearch
             TermKind.Divide => b.IsZero ? null : BigInteger.Divide(a, b),
             _ => b.IsZero ? null : BigInteger.Remainder(a, b),
         };
+    }
+}
+
+public static class RankOrder
+{
+    public static IEnumerable<int[]> Tuples(int[] sizes)
+    {
+        int most = sizes.Sum(static s => s - 1);
+        if (sizes.Any(static s => s <= 0))
+        {
+            yield break;
+        }
+
+        for (int sum = 0; sum <= most; sum++)
+        {
+            foreach (int[] tuple in WithSum(sizes, 0, sum, new int[sizes.Length]))
+            {
+                yield return tuple;
+            }
+        }
+    }
+
+    private static IEnumerable<int[]> WithSum(int[] sizes, int at, int sum, int[] current)
+    {
+        if (at == sizes.Length - 1)
+        {
+            if (sum < sizes[at])
+            {
+                current[at] = sum;
+                yield return [.. current];
+            }
+
+            yield break;
+        }
+
+        int rest = 0;
+        for (int i = at + 1; i < sizes.Length; i++)
+        {
+            rest += sizes[i] - 1;
+        }
+
+        for (int value = Math.Max(0, sum - rest); value <= Math.Min(sum, sizes[at] - 1); value++)
+        {
+            current[at] = value;
+            foreach (int[] tuple in WithSum(sizes, at + 1, sum - value, current))
+            {
+                yield return tuple;
+            }
+        }
+    }
+}
+
+internal static class FloatEvaluation
+{
+    private static readonly BigInteger InfinityUnits = BigInteger.One << 2098;
+
+    public static bool IsHead(string head) => head is "fval" or "fadd" or "fsub" or "fmul" or "fdiv" or "frem" or "ffrom" or "fto";
+
+    public static BigInteger? Evaluate(string head, BigInteger?[] args)
+    {
+        if (args.Any(static a => a is null))
+        {
+            return null;
+        }
+
+        if (head == "ffrom")
+        {
+            return args.Length == 1 && Fits(args[0]!.Value) ? Bits((double)(long)args[0]!.Value) : null;
+        }
+
+        double[] values = new double[args.Length];
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (!Fits(args[i]!.Value))
+            {
+                return null;
+            }
+
+            values[i] = BitConverter.Int64BitsToDouble((long)args[i]!.Value);
+        }
+
+        return (head, values.Length) switch
+        {
+            ("fval", 1) => Units(values[0]),
+            ("fto", 1) => Whole(values[0]),
+            ("fadd", 2) => Bits(values[0] + values[1]),
+            ("fsub", 2) => Bits(values[0] - values[1]),
+            ("fmul", 2) => Bits(values[0] * values[1]),
+            ("fdiv", 2) => Bits(values[0] / values[1]),
+            ("frem", 2) => Bits(values[0] % values[1]),
+            _ => null,
+        };
+    }
+
+    private static bool Fits(BigInteger value) => value >= long.MinValue && value <= long.MaxValue;
+
+    private static BigInteger Bits(double value) => BitConverter.DoubleToInt64Bits(value);
+
+    private static BigInteger? Whole(double value)
+    {
+        double nearest = Math.Round(value, MidpointRounding.AwayFromZero);
+        return double.IsNaN(nearest) || nearest < -9223372036854775808.0 || nearest >= 9223372036854775808.0 ? null : (BigInteger)(long)nearest;
+    }
+
+    private static BigInteger Units(double value)
+    {
+        if (double.IsNaN(value))
+        {
+            return BigInteger.Zero;
+        }
+
+        if (double.IsInfinity(value))
+        {
+            return value > 0 ? InfinityUnits : -InfinityUnits;
+        }
+
+        ulong raw = BitConverter.DoubleToUInt64Bits(value);
+        int exponent = (int)((raw >> 52) & 0x7FF);
+        BigInteger fraction = raw & ((1UL << 52) - 1);
+        BigInteger magnitude = exponent == 0 ? fraction : ((BigInteger.One << 52) + fraction) << (exponent - 1);
+        return (raw >> 63) == 1 ? -magnitude : magnitude;
     }
 }

@@ -9,7 +9,12 @@ public sealed record NumberInput(CoreType Type, string Name) : InputShape(Type);
 
 public sealed record TruthInput(string Name) : InputShape(CoreType.Bool);
 
-public sealed record TextInput(IReadOnlyList<TextEquality> Equalities) : InputShape(CoreType.Text);
+public sealed record TextInput(IReadOnlyList<TextEquality> Equalities) : InputShape(CoreType.Text)
+{
+    public string? Code { get; init; }
+}
+
+public sealed record FloatInput(string Name) : InputShape(CoreType.FloatType);
 
 public sealed record TextEquality(string Fact, string Literal);
 
@@ -56,6 +61,12 @@ public static class InputShapes
         return names;
     }
 
+    public static IReadOnlyList<string> FloatNames(IReadOnlyList<ParameterInput> inputs)
+    {
+        ArgumentNullException.ThrowIfNull(inputs);
+        return [.. inputs.Select(static i => i.Shape).OfType<FloatInput>().Select(static f => f.Name).Distinct(StringComparer.Ordinal)];
+    }
+
     private static void Collect(InputShape shape, List<string> names)
     {
         switch (shape)
@@ -85,7 +96,8 @@ public static class InputShapes
         IntSym { Term.Kind: TermKind.Name } number => new NumberInput(type, number.Term.Text),
         BoolSym { Formula.Kind: Prover.FormulaKind.Name } truth => new TruthInput(truth.Formula.Head),
         OpaqueSym { Type.Kind: CoreTypeKind.Text } text => new TextInput(text.InputEqualities ??= []),
-        TextSym text => new TextInput(text.InputEqualities ??= []),
+        TextSym text => new TextInput(text.InputEqualities ??= []) { Code = text.Code.Kind == TermKind.Name ? text.Code.Text : null },
+        FloatSym { Pattern.Kind: TermKind.Name } number => new FloatInput(number.Pattern.Text),
         DataSym data => new DataInput(
             type,
             data.Type,

@@ -43,6 +43,7 @@ internal sealed class CodeGenLibrary
         FloatIsNaN = Method(real, nameof(double.IsNaN), real);
         FloatIsFinite = Method(real, nameof(double.IsFinite), real);
         Round = Method(checkedProgram, "Round", real, SourceLocation);
+        RoundFloat = Method(Type("System.Math"), nameof(Math.Round), real, Type("System.MidpointRounding"));
         ShiftLeft = Method(checkedProgram, "ShiftLeft", whole, whole, SourceLocation);
         ShiftRight = Method(checkedProgram, "ShiftRight", whole, whole, SourceLocation);
         PromiseShiftLeft = Method(checkedProgram, "PromiseShiftLeft", whole, whole, text, SourceLocation);
@@ -122,6 +123,8 @@ internal sealed class CodeGenLibrary
     public MethodTarget FloatIsFinite { get; }
 
     public MethodTarget Round { get; }
+
+    public MethodTarget RoundFloat { get; }
 
     public MethodTarget ShiftLeft { get; }
 

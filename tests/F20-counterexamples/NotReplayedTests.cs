@@ -102,6 +102,8 @@ internal static class NotReplayedTests
             [
                 ("nearest zero", The_model_finder_picks_the_value_nearest_zero_within_the_bounds),
                 ("no whole-number solution", The_model_finder_gives_nothing_for_facts_no_whole_number_meets),
+                ("decimal candidates in order", Decimal_candidates_are_tried_nearest_zero_first_and_agree_with_their_values),
+                ("text from code points", Text_candidates_are_built_from_a_length_and_code_points),
             ],
             cancellationToken);
 
@@ -130,5 +132,55 @@ internal static class NotReplayedTests
         CandidateSearch search = ModelFinder.Find(literals, ["n_1"]);
         Check.True(search.Found is null, "2 * n = 7 has no whole-number answer");
         Check.Equal(ModelFinder.NoValues, search.Reason, "reason");
+    }
+
+    private static async Task Decimal_candidates_are_tried_nearest_zero_first_and_agree_with_their_values(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        IReadOnlyList<double> order = SearchValues.Floats;
+        Check.Equal("0 -0 1 -1", string.Join(" ", order.Take(4).Select(static d => BitConverter.DoubleToInt64Bits(d) == long.MinValue ? "-0" : d.ToString(System.Globalization.CultureInfo.InvariantCulture))), "zeros and ones first");
+        Check.True(double.IsPositiveInfinity(order[^3]) && double.IsNegativeInfinity(order[^2]) && double.IsNaN(order[^1]), "infinities and NaN last");
+        Check.Equal(order.Count - 3, SearchValues.FloatsWith([]).Count(double.IsFinite), "only finite values before the special ones");
+        IReadOnlyList<double> written = SearchValues.FloatsWith([10.0]);
+        Check.True(written.Contains(10.0) && written.Contains(Math.BitIncrement(10.0)) && double.IsNaN(written[^1]), "a written decimal and its neighbours come before NaN");
+
+        Term x = Term.Name("x_1");
+        Term value = Term.Apply("fval", [x]);
+        Formula[] literals =
+        [
+            Formula.AtMost(Term.Number(long.MinValue), x),
+            Formula.AtMost(x, Term.Number(long.MaxValue)),
+            Formula.Below(Term.Number(System.Numerics.BigInteger.One << 1074), value),
+            Formula.Below(Term.Number(9218868437227405312), x),
+        ];
+        CandidateSearch nan = ModelFinder.Find(literals[..2].Append(literals[3]).ToArray(), [], ["x_1"]);
+        Check.True(nan.Found is not null, "a NaN pattern is found: " + nan.Reason);
+        Check.True(double.IsNaN(BitConverter.Int64BitsToDouble((long)nan.Found!.Numbers["x_1"])), "the pattern above +Infinity is NaN");
+        CandidateSearch above = ModelFinder.Find(literals[..3], [], ["x_1"]);
+        Check.True(above.Found is not null, "a decimal above 1.0 is found: " + above.Reason);
+        Check.Equal(2.0, BitConverter.Int64BitsToDouble((long)above.Found!.Numbers["x_1"]), "the nearest decimal above 1.0 in the order");
+        Check.Equal(above.Found.Numbers["(fval x_1)"], (System.Numerics.BigInteger.One << 1075), "the value of the pattern agrees with the pattern");
+    }
+
+    private static async Task Text_candidates_are_built_from_a_length_and_code_points(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Term t = Term.Name("t_1");
+        Formula[] literals =
+        [
+            Formula.AtMost(Term.Number(0), t),
+            Formula.Equal(Term.Apply("tlen", [t]), Term.Number(3)),
+            Formula.Equal(Term.Apply("tat", [t, Term.Number(0)]), Term.Number(0x1F600)),
+            Formula.Equal(Term.Apply("tat", [t, Term.Number(1)]), Term.Number(0xD800)),
+        ];
+        CandidateSearch search = ModelFinder.Find(literals, []);
+        Check.True(search.Found is not null, "a case is found: " + search.Reason);
+        IReadOnlyList<int>? points = search.Found!.CodePoints("t_1", 1_000);
+        Check.True(points is not null, "a length was found");
+        Check.Equal("128512 97 97", string.Join(" ", points!), "a lone surrogate half and an unknown place become a");
+        Check.Equal("\U0001F600aa", SearchValues.TextOf(points!), "the text is made of whole code points");
+        Check.True(SearchValues.TextOf([0xDC00]) is null, "a lone surrogate half is never built");
+        Check.Equal("|a|b|z| |0|A|\u00E9|\U0001F600|aa|ab|ba|abc", string.Join("|", SearchValues.Texts([])), "shortest first, letters a to z first");
+        Check.True(search.Found.CodePoints("t_9", 1_000) is null, "no length, no text");
     }
 }

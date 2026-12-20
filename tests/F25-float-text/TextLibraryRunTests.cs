@@ -27,6 +27,8 @@ internal static class TextLibraryRunTests
     [
         ("finite values in requires, ensures, type rule and invariant", "{finite_loop(real(-0.0))}", "true"),
         ("NaN in an ordinary expression", "{(0.0 / 0.0).is_nan()} {(0.0 / 0.0).is_finite()}", "true false"),
+        ("round midpoints away from zero", "{(2.5).round()} {(-2.5).round()}", "3 -3"),
+        ("round the smallest Int", "{(-9223372036854775808.0).round()}", "-9223372036854775808"),
         ("length of plain text", "{plain.length}", "5"),
         ("an accented letter written as one character counts 1", "{accent.length}", "5"),
         ("e plus a combining accent counts 2", "{combining.length}", "2"),
@@ -110,6 +112,13 @@ internal static class TextLibraryRunTests
                 FloatProgram + "fn main() {\n    print(\"{finite_loop(-1.0 / 0.0)}\")\n}\n",
                 string.Empty,
                 "Agni stopped the program: a loop in finite_loop broke its promise invariant x.is_finite() at f25floatinvariant.agni:14:9"
+            ),
+            (
+                "rounding a large Float argument stops the program",
+                "f25roundoverflow",
+                "fn rounded(x: Float) -> Int {\n    return x.round()\n}\n\nfn main() {\n    print(\"{rounded(1.0e300)}\")\n}\n",
+                string.Empty,
+                "Agni stopped the program: decimal does not fit in a whole number in (1.0e300).round() at f25roundoverflow.agni:2:14"
             ),
             (
                 "a part of empty text",

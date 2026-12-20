@@ -3,6 +3,7 @@ using System.Numerics;
 using Agni.Core;
 using Agni.Obligations;
 using Agni.Prover;
+using Agni.Runtime;
 
 namespace Agni.Fallbacks;
 
@@ -50,6 +51,17 @@ internal sealed partial class Replay
 
             case TruthInput truth:
                 return MadeInput.Of(ValueMaker.OfBool(candidate.Truths.TryGetValue(truth.Name, out bool held) && held));
+            case FloatInput number:
+            {
+                BigInteger pattern = candidate.Numbers.TryGetValue(number.Name, out BigInteger found) ? found : BigInteger.Zero;
+                if (pattern < long.MinValue || pattern > long.MaxValue)
+                {
+                    return MadeInput.Unknown;
+                }
+
+                return MadeInput.Of(Decimal(BitConverter.Int64BitsToDouble((long)pattern)));
+            }
+
             case DataInput data:
             {
                 BigInteger tag = data.Tag.IsNumber ? data.Tag.Value
@@ -145,6 +157,16 @@ internal sealed partial class Replay
             Generated value = ValueMaker.OfText(selected);
             return !excluded.Contains(selected) && await MeetsAsync(value, range, cancellationToken).ConfigureAwait(false)
                 ? MadeInput.Of(value) : MadeInput.Unknown;
+        }
+
+        if (text.Code is { } code && candidate.CodePoints(code, Counterexamples.MostListItems) is { } points
+            && SearchValues.TextOf(points) is { } built && !excluded.Contains(built))
+        {
+            Generated value = ValueMaker.OfText(built);
+            if (await MeetsAsync(value, range, cancellationToken).ConfigureAwait(false))
+            {
+                return MadeInput.Of(value);
+            }
         }
 
         if (await FillAsync(CoreType.Text, range, 0, choice, cancellationToken).ConfigureAwait(false) is { Value: string filled } preferred
@@ -438,6 +460,8 @@ internal sealed partial class Replay
         CoreTypeKind.Map => k == 0 ? ValueMaker.OfMap(type, []) : null,
         _ => null,
     };
+
+    internal static Generated Decimal(double value) => new(value, AgniText.OfFloat(value)) { Type = CoreType.FloatType };
 
     private static string LetterWord(int k)
     {

@@ -362,6 +362,11 @@ internal sealed partial class CodeGenBody
             {
                 _method.Emit(ILOpCode.Conv_i4);
             }
+            else if (primitive.Operation == CoreOperation.RoundToInt)
+            {
+                _method.LoadInt32((int)MidpointRounding.AwayFromZero);
+                _method.Call(_context.Library.RoundFloat);
+            }
 
             _method.Emit(plain);
             return;
@@ -566,6 +571,7 @@ internal sealed partial class CodeGenBody
         CoreOperation.DivideInt => ILOpCode.Div,
         CoreOperation.ShiftLeft => ILOpCode.Shl,
         CoreOperation.ShiftRight => ILOpCode.Shr,
+        CoreOperation.RoundToInt => ILOpCode.Conv_i8,
         _ => null,
     };
 

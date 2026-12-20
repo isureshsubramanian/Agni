@@ -74,7 +74,12 @@ internal static class CompiledTests
         }
     }
 
-    internal static async Task<Dictionary<string, int>> CheckedArithmeticCallsAsync(string name, string source, CancellationToken cancellationToken)
+    internal static Task<Dictionary<string, int>> CheckedArithmeticCallsAsync(string name, string source, CancellationToken cancellationToken) =>
+        CountCallsAsync(name, source, static called => called.DeclaringType?.Name == "CheckedInt"
+            && called.Name is "Add" or "Subtract" or "Multiply" or "Negate", cancellationToken);
+
+    internal static async Task<Dictionary<string, int>> CountCallsAsync(
+        string name, string source, Func<MethodBase, bool> matches, CancellationToken cancellationToken)
     {
         using CodeGenKit kit = CodeGenKit.Open(name);
         ProgramFiles files = await kit.CompileOrFailAsync(source, name + ".agni", cancellationToken).ConfigureAwait(false);
@@ -88,7 +93,7 @@ internal static class CompiledTests
             var counts = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (MethodInfo method in type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly))
             {
-                counts[method.Name] = CountCheckedCalls(method);
+                counts[method.Name] = CountCalls(method, matches);
             }
 
             return counts;
@@ -99,7 +104,7 @@ internal static class CompiledTests
         }
     }
 
-    private static int CountCheckedCalls(MethodInfo method)
+    private static int CountCalls(MethodInfo method, Func<MethodBase, bool> matches)
     {
         byte[] il = method.GetMethodBody()?.GetILAsByteArray() ?? [];
         int count = 0;
@@ -114,7 +119,7 @@ internal static class CompiledTests
             try
             {
                 MethodBase? called = method.Module.ResolveMethod(token);
-                if (called?.DeclaringType?.Name == "CheckedInt" && called.Name is "Add" or "Subtract" or "Multiply" or "Negate")
+                if (called is not null && matches(called))
                 {
                     count++;
                     i += 4;

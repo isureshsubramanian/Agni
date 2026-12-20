@@ -25,7 +25,7 @@ public sealed record CoreRunLimits
     public int MaxCallDepth { get; init; } = 10_000;
 }
 
-public static class CoreInterpreter
+public static partial class CoreInterpreter
 {
     private const int StackBytes = 256 * 1024 * 1024;
 

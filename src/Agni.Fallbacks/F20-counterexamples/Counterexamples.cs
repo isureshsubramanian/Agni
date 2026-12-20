@@ -18,6 +18,8 @@ public static class Counterexamples
 
     public const string ShiftPhrase = "shift count out of range";
 
+    public const string RoundPhrase = "decimal does not fit in a whole number";
+
     public const int MostListItems = 1_000;
 
     public const int MostFills = 8;
@@ -151,7 +153,7 @@ internal sealed partial class Replay
         }
 
         if (runMain && !result.Proved
-            && result.Obligation is { Test: null, Kind: ObligationKind.Overflow or ObligationKind.DivisorNotZero or ObligationKind.ShiftCount or ObligationKind.InnerCheck }
+            && result.Obligation is { Test: null, Kind: ObligationKind.Overflow or ObligationKind.DivisorNotZero or ObligationKind.ShiftCount or ObligationKind.RoundFits or ObligationKind.InnerCheck }
             && program.FindFunction(result.Obligation.Function) is { Parameters.Count: 0 } alone)
         {
             (Counterexample? stopped, string why) = await FixedAsync(result.Obligation, alone, cancellationToken).ConfigureAwait(false);
@@ -167,11 +169,60 @@ internal sealed partial class Replay
 
         if (result.Candidate is not { } candidate)
         {
-            return result.CandidateProblem is { } problem ? result with { Reason = result.Reason + "; " + problem } : result;
+            if (result.CandidateProblem is { } problem && Searchable(result.Obligation))
+            {
+                SearchOutcome near = await SearchAsync(result.Obligation, Candidate.None, special: false, cancellationToken).ConfigureAwait(false);
+                SearchOutcome far = near.Broken is null
+                    ? await SearchAsync(result.Obligation, Candidate.None, special: true, cancellationToken).ConfigureAwait(false)
+                    : new SearchOutcome(null, 0);
+                if ((near.Broken ?? far.Broken) is { } found)
+                {
+                    return Broke(result, found);
+                }
+
+                int tried = near.Tried + far.Tried;
+                return tried > 0
+                    ? result with { Reason = result.Reason + "; " + problem + "; " + SearchNote(program.ShownName(result.Obligation.Function), tried) }
+                    : result with { Reason = result.Reason + "; " + problem };
+            }
+
+            return result.CandidateProblem is { } unpicked ? result with { Reason = result.Reason + "; " + unpicked } : result;
         }
 
+        bool searchable = Searchable(result.Obligation);
+        bool deferred = searchable && await SpecialCandidateAsync(result.Obligation, candidate, cancellationToken).ConfigureAwait(false);
         var plain = new FillChoice(0) { Relying = result.ReliesOnUnproved };
-        (Counterexample? broken, string note) = await TryAsync(result.Obligation, candidate, plain, cancellationToken).ConfigureAwait(false);
+        Counterexample? broken = null;
+        string note = string.Empty;
+        if (!deferred)
+        {
+            (broken, note) = await TryAsync(result.Obligation, candidate, plain, cancellationToken).ConfigureAwait(false);
+        }
+
+        int searched = 0;
+        if (broken is null && searchable)
+        {
+            SearchOutcome near = await SearchAsync(result.Obligation, candidate, special: false, cancellationToken).ConfigureAwait(false);
+            broken = near.Broken;
+            searched += near.Tried;
+            if (broken is null)
+            {
+                SearchOutcome far = await SearchAsync(result.Obligation, candidate, special: true, cancellationToken).ConfigureAwait(false);
+                broken = far.Broken;
+                searched += far.Tried;
+            }
+
+            if (broken is null && deferred)
+            {
+                (broken, note) = await TryAsync(result.Obligation, candidate, plain, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        if (broken is null && searched > 0 && program.FindFunction(result.Obligation.Function) is { } searchedFunction)
+        {
+            note += "; " + SearchNote(program.ShownName(searchedFunction.Name), searched);
+        }
+
         if (broken is null && plain.Used && plain.Built)
         {
             pending.Add(new PendingFill(position, result, candidate, note, plain.Ran));
@@ -180,6 +231,20 @@ internal sealed partial class Replay
         return broken is not null
             ? Broke(result, broken)
             : result.ReliesOnUnproved ? result : result with { Reason = result.Reason + "; " + note };
+    }
+
+    private async Task<bool> SpecialCandidateAsync(Obligation obligation, Candidate candidate, CancellationToken cancellationToken)
+    {
+        foreach (ParameterInput input in obligation.Inputs.Where(static i => i.Shape is FloatInput))
+        {
+            MadeInput made = await MakeAsync(input.Shape, RangeShapeOf(input.Parameter), candidate, new FillChoice(0), cancellationToken).ConfigureAwait(false);
+            if (made.Value is { } value && Special(value))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static ObligationResult Broke(ObligationResult result, Counterexample broken) =>
@@ -475,6 +540,11 @@ internal sealed partial class Replay
         if (obligation.Kind == ObligationKind.ShiftCount)
         {
             return stop.EndsWith(at, StringComparison.Ordinal) && string.Equals(StopReason.Key(stop), Counterexamples.ShiftPhrase, StringComparison.Ordinal);
+        }
+
+        if (obligation.Kind == ObligationKind.RoundFits)
+        {
+            return stop.EndsWith(at, StringComparison.Ordinal) && string.Equals(StopReason.Key(stop), Counterexamples.RoundPhrase, StringComparison.Ordinal);
         }
 
         if (obligation.Check is not { } check)

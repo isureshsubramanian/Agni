@@ -1,4 +1,6 @@
 using Agni.Obligations;
+using Agni.Runtime;
+using Agni.Tests.Proved;
 using Agni.TestRunner;
 using static Agni.Tests.Proved.ProvedKit;
 
@@ -68,13 +70,14 @@ internal static class FloatWalkerTests
     }
 
     [Test]
-    private static Task Round_fit_checks_and_decimal_reasons_have_word_codes(CancellationToken cancellationToken)
+    private static async Task Round_fit_checks_and_decimal_reasons_have_word_codes(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Function, bool Proved, string Reason)[] rows =
         [
             ("a written decimal fits", "fn lit() -> Int {\n    let x = 2.5\n    return x.round()\n}\n", "lit", true, ""),
             ("-2^63 fits, as the run-time check allows", "fn low() -> Int {\n    let x = -9223372036854775808.0\n    return x.round()\n}\n", "low", true, ""),
             ("2^63 does not fit", "fn high() -> Int {\n    let x = 9223372036854775808.0\n    return x.round()\n}\n", "high", false, Limits.FloatRoundFits),
+            ("an unknown input keeps its fit check", "fn r(x: Float) -> Int {\n    return x.round()\n}\n", "r", false, Limits.FloatRoundFits),
             ("a bounded input still needs the finite-decimal rules", "fn r(x: Float) -> Int\n    requires x >= 0.0 and x <= 100.0\n{\n    return x.round()\n}\n", "r", false, Limits.FloatRoundFits),
             ("FB9: a large input never fits by proof", "fn r(x: Float) -> Int\n    requires x >= 0.0\n{\n    return x.round()\n}\n", "r", false, Limits.FloatRoundFits),
             ("a rounded sum names the rounding", "fn r(x: Float) -> Int\n    requires x >= 0.0 and x <= 100.0\n{\n    return (x + 0.5).round()\n}\n", "r", false, Limits.FloatRounding),
@@ -82,7 +85,8 @@ internal static class FloatWalkerTests
         foreach (var row in rows)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            VerificationReport report = Verify(row.Source + "\n" + Main, cancellationToken);
+            string source = row.Source + "\n" + Main;
+            VerificationReport report = Verify(source, cancellationToken);
             OverflowVerdict check = Overflows(report, row.Function).Single(o => o.Operation.Operation == Agni.Core.CoreOperation.RoundToInt);
             Check.Equal(row.Proved, check.Proved, row.Label + ": " + check.Reason);
             Check.True(!check.IsBroken, row.Label + ": never Broken without a run");
@@ -91,6 +95,12 @@ internal static class FloatWalkerTests
             {
                 EveryProofPassesTheKernel(report);
             }
+
+            Dictionary<string, int> checkedCalls = await CompiledTests.CountCallsAsync(
+                "f25roundchecks", source,
+                static called => called.DeclaringType == typeof(CheckedProgram) && called.Name == nameof(CheckedProgram.Round),
+                cancellationToken).ConfigureAwait(false);
+            Check.Equal(row.Proved ? 0 : 1, checkedCalls[row.Function], row.Label + " (compiled fit checks)");
         }
 
         (string Reason, string Code)[] codes =
@@ -109,6 +119,5 @@ internal static class FloatWalkerTests
 
         Check.Equal<string?>(null, Limits.CodeIn(Limits.DecimalsAndText), "the text reason has no decimal code");
         Check.Equal(codes.Length, Limits.Coded.Select(static c => c.Code).Distinct(StringComparer.Ordinal).Count(), "each code is used once");
-        return Task.CompletedTask;
     }
 }
