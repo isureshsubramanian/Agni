@@ -1,6 +1,9 @@
 using System.Globalization;
 using System.Text;
+using Agni.Diagnostics;
 using Agni.Lock;
+using Agni.SpecQuality;
+using Agni.Syntax;
 
 namespace Agni.Cli;
 
@@ -11,12 +14,28 @@ internal static class AuditCommand
         + "name.baseline.json, and the flag stays until a person clears it with 'agni contracts name.agni --clear <function>'. It gives 0 when "
         + "nothing waits and 1 when a promise waits or the baseline cannot be used. Never clear a flag yourself: only a person does, with --clear.";
 
-    public static async Task<int> RunAsync(string sourcePath, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    public static async Task<int> RunAsync(
+        SingleFileCommands.SourceInput source,
+        CommandLineInput input,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(input);
+        string sourcePath = source.Path;
+        bool json = input.Json;
+        string? reportPath = input.Options.GetValueOrDefault(CommandCatalog.Report.Name);
         string path = Baseline.PathFor(sourcePath);
         string name = Path.GetFileName(path);
         if (!File.Exists(path))
         {
+            if (reportPath is not null
+                && await SingleFileCommands.TryWriteReportAsync(reportPath, [], json, output, error, cancellationToken).ConfigureAwait(false) is int failedNoBaseline)
+            {
+                return failedNoBaseline;
+            }
+
             string message = $"{sourcePath} has no baseline ({name}), so nothing is approved yet and no promise waits for re-review.";
             return await WriteAsync(sourcePath, path, "no-baseline", ExitCodes.Success, [], [], message, json, output, error, cancellationToken).ConfigureAwait(false);
         }
@@ -25,7 +44,25 @@ internal static class AuditCommand
         if (baseline is null)
         {
             string problem = $"The baseline {name} cannot be used: {string.Join("; ", problems)}. Ask a person to restore it from the last reviewed commit.";
+            if (reportPath is not null)
+            {
+                SarifEntry brokenEntry = new(DiagnosticCodes.BaselineUnreadable.Code, Severity.Error, problem, sourcePath, 1, 1);
+                if (await SingleFileCommands.TryWriteReportAsync(reportPath, [brokenEntry], json, output, error, cancellationToken).ConfigureAwait(false) is int failedBroken)
+                {
+                    return failedBroken;
+                }
+            }
+
             return await WriteAsync(sourcePath, path, "errors", ExitCodes.Failures, [], [problem], problem, json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (reportPath is not null)
+        {
+            IReadOnlyList<SarifEntry> entries = await DeepWork.RunAsync(() => ToSarifEntries(source, baseline), cancellationToken).ConfigureAwait(false);
+            if (await SingleFileCommands.TryWriteReportAsync(reportPath, entries, json, output, error, cancellationToken).ConfigureAwait(false) is int failedReport)
+            {
+                return failedReport;
+            }
         }
 
         string namesText = string.Join("\n", baseline.Important.Select(f => f + ": " + (baseline.Approvals.TryGetValue(f, out var names) ? string.Join(", ", names) : "no names")));
@@ -49,6 +86,29 @@ internal static class AuditCommand
             .ConfigureAwait(false);
     }
 
+    internal static IReadOnlyList<SarifEntry> ToSarifEntries(SingleFileCommands.SourceInput source, Baseline baseline)
+    {
+        if (baseline.Flags.Count == 0)
+        {
+            return [];
+        }
+
+        var sourceFile = new SourceFile(source.Path, source.Text);
+        ContractSheet sheet = SheetBuilder.Build(Parser.Parse(sourceFile));
+        var entries = new List<SarifEntry>(baseline.Flags.Count);
+        foreach (ReReviewFlag flag in baseline.Flags)
+        {
+            SheetFunction? function = sheet.Functions.FirstOrDefault(f => string.Equals(f.Name, flag.Function, StringComparison.Ordinal));
+            SheetPromise? promise = function?.Promises.FirstOrDefault(p => string.Equals(p.Text, flag.Promise, StringComparison.Ordinal));
+            TextSpan span = promise?.Span ?? function?.NameSpan ?? new TextSpan(0, 0);
+            LinePosition pos = sourceFile.GetPosition(Math.Min(span.Start, sourceFile.Text.Length));
+            string message = $"{flag.Function}: {flag.Promise} (after: {flag.Stop})";
+            entries.Add(new SarifEntry(DiagnosticCodes.OpenReReviewFlags.Code, Severity.Error, message, source.Path, pos.Line, pos.Column));
+        }
+
+        return entries;
+    }
+
     private static string Count(int count) =>
         count == 1 ? "1 promise" : count.ToString(CultureInfo.InvariantCulture) + " promises";
 
@@ -63,7 +123,8 @@ internal static class AuditCommand
         bool json,
         TextWriter output,
         TextWriter error,
-        CancellationToken cancellationToken, Baseline? baseline = null)
+        CancellationToken cancellationToken,
+        Baseline? baseline = null)
     {
         if (json)
         {

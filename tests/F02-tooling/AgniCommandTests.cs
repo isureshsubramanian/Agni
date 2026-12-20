@@ -206,7 +206,6 @@ internal static class AgniCommandTests
                     ["verify", "--bounded", "8"],
                     ["spec", "--second-opinion"],
                     ["run"],
-                    ["spec", "pricing.agni"],
                     ["add", "pricing"],
                 ];
                 foreach (string[] line in lines)

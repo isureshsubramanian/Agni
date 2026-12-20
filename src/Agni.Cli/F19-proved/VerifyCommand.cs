@@ -73,8 +73,15 @@ internal static class VerifyCommand
         }
 
         Diagnostic[] diagnostics = [.. checkedFile.AllDiagnostics];
+        string? reportPath = input.Options.GetValueOrDefault(CommandCatalog.Report.Name);
         if (program is null || report is null)
         {
+            if (reportPath is not null
+                && await SingleFileCommands.TryWriteReportAsync(reportPath, diagnostics.Select(SarifEntry.FromDiagnostic), json, output, error, cancellationToken).ConfigureAwait(false) is int failedErrorReport)
+            {
+                return failedErrorReport;
+            }
+
             if (json)
             {
                 await SingleFileCommands.WriteJsonAsync(output, "verify", source.Path, "errors", ExitCodes.Failures, diagnostics, [], _ => { }, cancellationToken)
@@ -115,6 +122,12 @@ internal static class VerifyCommand
 
         bool allProved = AllProved(report);
         bool wantsAllProved = input.Options.ContainsKey(AllProvedOption);
+        if (reportPath is not null
+            && await SingleFileCommands.TryWriteReportAsync(reportPath, ToSarifEntries(program, report, diagnostics), json, output, error, cancellationToken).ConfigureAwait(false) is int failedVerifyReport)
+        {
+            return failedVerifyReport;
+        }
+
         int code = report.Results.Any(static result => result.Counterexample is not null) || report.Loops.Any(static loop => loop.IsBroken) || (wantsAllProved && !allProved) ? ExitCodes.Failures : ExitCodes.Success;
         if (json)
         {
@@ -619,5 +632,89 @@ internal static class VerifyCommand
         LinePosition position = program.Source.GetPosition(Math.Min(span.Start, program.Source.Text.Length));
         writer.WriteNumber("line", position.Line);
         writer.WriteNumber("column", position.Column);
+    }
+
+    internal static IReadOnlyList<SarifEntry> ToSarifEntries(CoreProgram program, VerificationReport report, IEnumerable<Diagnostic> diagnostics)
+    {
+        var entries = new List<SarifEntry>();
+        foreach (Diagnostic diagnostic in diagnostics)
+        {
+            entries.Add(SarifEntry.FromDiagnostic(diagnostic));
+        }
+
+        string filePath = program.Source.Path;
+        foreach (PromiseVerdict promise in report.Promises)
+        {
+            if (promise.Proved && !promise.IsBroken && !promise.IsBounded && !promise.NoCaller)
+            {
+                continue;
+            }
+
+            LinePosition pos = program.Source.GetPosition(Math.Min(promise.Promise.Span.Start, program.Source.Text.Length));
+            string code = promise.IsBroken ? "AGNI3120" : "AGNI3121";
+            string title = promise.IsBroken ? "Promise broken" : "Promise not proved";
+            Severity severity = promise.IsBroken ? Severity.Error : promise.IsBounded || promise.NoCaller ? Severity.Note : Severity.Warning;
+            string message = $"{program.ShownName(promise.Function)}: {promise.Promise.Text} ({promise.Reason})";
+            entries.Add(new SarifEntry(code, severity, message, filePath, pos.Line, pos.Column, title));
+        }
+
+        foreach (LoopVerdict loop in report.Loops)
+        {
+            if (loop.Proved && !loop.IsBroken)
+            {
+                continue;
+            }
+
+            LinePosition pos = program.Source.GetPosition(Math.Min(loop.Promise.Span.Start, program.Source.Text.Length));
+            string code = loop.IsBroken ? "AGNI3122" : "AGNI3123";
+            string title = loop.IsBroken ? "Loop promise broken" : "Loop promise not proved";
+            Severity severity = loop.IsBroken ? Severity.Error : Severity.Warning;
+            string message = $"{program.ShownName(loop.Function)}: {loop.Promise.Text} ({loop.Reason})";
+            entries.Add(new SarifEntry(code, severity, message, filePath, pos.Line, pos.Column, title));
+        }
+
+        foreach (AssertVerdict assert in report.Asserts)
+        {
+            if (assert.Proved && !assert.IsBroken)
+            {
+                continue;
+            }
+
+            LinePosition pos = program.Source.GetPosition(Math.Min(assert.Check.Span.Start, program.Source.Text.Length));
+            string code = assert.IsBroken ? "AGNI3126" : "AGNI3127";
+            string title = assert.IsBroken ? "Assert broken" : "Assert not proved";
+            Severity severity = assert.IsBroken ? Severity.Error : Severity.Warning;
+            string message = $"{program.ShownName(assert.Function)}: assert {assert.Check.Description} ({assert.Reason})";
+            entries.Add(new SarifEntry(code, severity, message, filePath, pos.Line, pos.Column, title));
+        }
+
+        foreach (OverflowVerdict overflow in report.Overflows)
+        {
+            if (overflow.Proved && !overflow.IsBroken && !overflow.IsBounded)
+            {
+                continue;
+            }
+
+            LinePosition pos = program.Source.GetPosition(Math.Min(overflow.Operation.Span.Start, program.Source.Text.Length));
+            string code = overflow.IsBroken ? "AGNI3124" : "AGNI3125";
+            string title = overflow.IsBroken ? "Arithmetic check broken" : "Arithmetic check not proved";
+            Severity severity = overflow.IsBroken ? Severity.Error : overflow.IsBounded ? Severity.Note : Severity.Warning;
+            string message = $"{program.ShownName(overflow.Function)}: '{CoreOperations.Symbol(overflow.Operation.Operation)}' ({overflow.Reason})";
+            entries.Add(new SarifEntry(code, severity, message, filePath, pos.Line, pos.Column, title));
+        }
+
+        foreach (ProofStepVerdict step in report.ProofSteps)
+        {
+            if (step.Proved || step.Kind == ProofStepKind.Hole)
+            {
+                continue;
+            }
+
+            LinePosition pos = program.Source.GetPosition(Math.Min(step.Span.Start, program.Source.Text.Length));
+            string message = $"{step.Function}: {step.Text} ({step.Reason})";
+            entries.Add(new SarifEntry("AGNI3127", Severity.Warning, message, filePath, pos.Line, pos.Column, "Proof step not proved"));
+        }
+
+        return entries;
     }
 }

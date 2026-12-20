@@ -23,6 +23,8 @@ public static class CommandCatalog
 {
     public static readonly OptionInfo Json = new("--json", null, "write problems and results as JSON on standard output");
 
+    public static readonly OptionInfo Report = new("--report", "<file>", "write a SARIF 2.1.0 report to this file");
+
     public static IReadOnlyList<CommandInfo> All { get; } =
     [
         new("new", "create a new Agni project", "F02", [], "<name>"),
@@ -39,9 +41,9 @@ public static class CommandCatalog
             "<file.agni> [name filter]"),
         new("fmt", "format source files", "F02",
             [new("--check", null, "change nothing; fail when a file is not in the standard layout")], "[path]"),
-        new("check", "check the code and its promises", "F19", [], "[path]"),
+        new("check", "check the code and its promises", "F19", [Report], "[path]"),
         new("verify", "prove the promises of the code", "F19",
-            [new("--bounded", "<n>", "also follow every loop up to n times and recursive calls up to n deep (Bounded verdict), n from 1 to 1,000"), new("--compiled", null, "confirm Broken inputs in the compiled program"), new("--save", null, "save Broken inputs as tests; implies --compiled"), new("--all-proved", null, "exit 1 unless everything is Proved (not sure, no caller yet, Bounded and Broken all fail)")], "[path]"),
+            [new("--bounded", "<n>", "also follow every loop up to n times and recursive calls up to n deep (Bounded verdict), n from 1 to 1,000"), new("--compiled", null, "confirm Broken inputs in the compiled program"), new("--save", null, "save Broken inputs as tests; implies --compiled"), new("--all-proved", null, "exit 1 unless everything is Proved (not sure, no caller yet, Bounded and Broken all fail)"), Report], "[path]"),
         new("contracts", "list the promises of the code", "F17",
             [
                 new("--clear", "<function>", "clear one function after a person re-reads its flagged promises"),
@@ -52,8 +54,8 @@ public static class CommandCatalog
             ],
             "[path]"),
         new("spec", "review what a specification promises", "F32",
-            [new("--second-opinion", null, "ask for an independent second review")], "[file.agni]"),
-        new("audit", "list promises waiting for re-review", "F33", [], "[path]"),
+            [new("--second-opinion", null, "ask for an independent second review"), Report], "[file.agni]"),
+        new("audit", "list promises waiting for re-review", "F33", [Report], "[path]"),
         new("explain", "explain a result in plain words", "F33", [], "[subject]"),
         new("add", "add a library", "F35", [], "<library>"),
         new("doc", "produce the reference of a library", "F35", [], "[path]"),

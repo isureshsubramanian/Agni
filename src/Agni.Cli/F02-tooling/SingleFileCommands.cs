@@ -19,7 +19,7 @@ internal static class SingleFileCommands
 
     public const string CheckOption = "--check";
 
-    public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt" or "test" or "contracts" or "audit" or "verify" or "edit";
+    public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt" or "test" or "contracts" or "spec" or "audit" or "verify" or "edit";
 
     public static string? Detail(string name) => name switch
     {
@@ -30,6 +30,7 @@ internal static class SingleFileCommands
         "fmt" => "Rewrites the file in the one standard layout. A file with syntax errors is left as it is. With --check nothing is changed: it gives 0 when the file is already in the standard layout and 1 when it is not.",
         "test" => TestCommand.Detail,
         "contracts" => ContractsCommand.Detail + ExampleCommand.Detail,
+        "spec" => SpecCommand.Detail,
         "audit" => AuditCommand.Detail,
         "verify" => VerifyCommand.Detail,
         "edit" => EditCommand.Detail,
@@ -92,6 +93,11 @@ internal static class SingleFileCommands
         }
 
         IReadOnlyList<string> problems = CheckOperands(command.Name, input.Operands);
+        if (input.Options.TryGetValue(CommandCatalog.Report.Name, out string? reportOption) && reportOption is not null && Directory.Exists(reportOption))
+        {
+            problems = [.. problems, $"'{reportOption}' is a folder, not a file. '--report' takes a file path."];
+        }
+
         if (problems.Count > 0)
         {
             return await AgniCommandLine.ReportUsageAsync(problems, input.Json, output, error, cancellationToken).ConfigureAwait(false);
@@ -125,10 +131,11 @@ internal static class SingleFileCommands
 
         return command.Name switch
         {
-            "check" => await CheckAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
+            "check" => await CheckAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
             "build" => await BuildAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             "run" => await RunAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
-            "audit" => await AuditCommand.RunAsync(source.Path, input.Json, output, error, cancellationToken).ConfigureAwait(false),
+            "spec" => await SpecCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
+            "audit" => await AuditCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
             "test" => await TestCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
             "contracts" when ExampleCommand.Wanted(input) => await ExampleCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
             "contracts" => await ContractsCommand.RunAsync(source, input.Json, input.Options.ContainsKey("--approve"), input.Options.GetValueOrDefault("--clear"), input.Options.GetValueOrDefault("--by"), output, error, cancellationToken).ConfigureAwait(false),
@@ -163,8 +170,10 @@ internal static class SingleFileCommands
         return ExitCodes.Failures;
     }
 
-    private static async Task<int> CheckAsync(SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    private static async Task<int> CheckAsync(SourceInput source, CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
+        bool json = input.Json;
+        string? reportPath = input.Options.GetValueOrDefault(CommandCatalog.Report.Name);
         SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(source.Path, source.Text)), cancellationToken).ConfigureAwait(false);
         CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, TargetProfiles.Default, CompileRoot(), cancellationToken).ConfigureAwait(false);
         Diagnostic[] diagnostics = [.. checkedFile.AllDiagnostics];
@@ -174,6 +183,20 @@ internal static class SingleFileCommands
         if (!HasErrors(diagnostics, problems))
         {
             diagnostics = [.. diagnostics, .. await ContractsCommand.LockAsync(source, cancellationToken).ConfigureAwait(false)];
+        }
+
+        if (reportPath is not null)
+        {
+            List<SarifEntry> entries = [.. diagnostics.Select(SarifEntry.FromDiagnostic)];
+            foreach (string problem in problems)
+            {
+                entries.Add(new SarifEntry(DiagnosticCodes.MainShape.Code, Severity.Error, problem, source.Path, 1, 1));
+            }
+
+            if (await TryWriteReportAsync(reportPath, entries, json, output, error, cancellationToken).ConfigureAwait(false) is int failedWrite)
+            {
+                return failedWrite;
+            }
         }
 
         bool failed = HasErrors(diagnostics, problems);
@@ -570,6 +593,30 @@ internal static class SingleFileCommands
             }
         });
         await output.WriteLineAsync(json.AsMemory(), cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<int?> TryWriteReportAsync(
+        string reportPath,
+        IEnumerable<SarifEntry> entries,
+        bool json,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await SarifReport.WriteFileAsync(reportPath, entries, cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return await AgniCommandLine.ReportUsageAsync(
+                [$"The report file '{reportPath}' could not be written: {exception.Message}"],
+                json,
+                output,
+                error,
+                cancellationToken).ConfigureAwait(false);
+        }
     }
 
     internal static void TryDelete(string folder)

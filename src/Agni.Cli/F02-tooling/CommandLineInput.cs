@@ -82,6 +82,10 @@ public sealed record CommandLineInput(
                     {
                         problems.Add($"--seed needs a whole number from 0 up, for example --seed 7, but '{value}' was given.");
                     }
+                    else if (arg == CommandCatalog.Report.Name && string.IsNullOrWhiteSpace(value))
+                    {
+                        problems.Add($"--report needs a file path, for example --report {CommandCatalog.Report.ValueName}.");
+                    }
                     else
                     {
                         options[arg] = value;
