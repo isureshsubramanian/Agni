@@ -40,7 +40,7 @@ public static class ApprovalLock
             {
                 string ids = string.Join(", ", record.Findings.Keys);
                 return (DiagnosticCodes.ApprovalFindingsUnseen,
-                    $"Two different approvers must each mark every finding for {function} as seen. Use --approve --by <name> --seen <finding id>. Findings: {ids}.");
+                    $"Two different approvers must each mark every finding for {function} as seen. Use --approve --by <name> --seen <finding id>[,<finding id>...] or --seen all. Findings: {ids}.");
             }
         }
 

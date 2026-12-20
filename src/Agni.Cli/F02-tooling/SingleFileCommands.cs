@@ -114,11 +114,11 @@ internal static class SingleFileCommands
         }
 
         if (command.Name == "contracts" && input.Options.TryGetValue("--seen", out string? seen)
-            && (string.IsNullOrWhiteSpace(seen) || !input.Options.ContainsKey("--approve")
+            && (SeenList.Parse(seen) is null || !input.Options.ContainsKey("--approve")
                 || input.Options.GetValueOrDefault("--by") is not { } reviewer || !NamedApprovals.Valid(reviewer)
                 || input.Options.ContainsKey("--clear") || ExampleCommand.Wanted(input)))
         {
-            problems = [.. problems, $"{DiagnosticCodes.ApprovalFindingsUnseen.Code}: use --seen <finding id> with --approve --by <name>."];
+            problems = [.. problems, $"{DiagnosticCodes.ApprovalFindingsUnseen.Code}: use --seen <finding id>[,<finding id>...] or --seen all with --approve --by <name>."];
         }
 
         if (problems.Count > 0)

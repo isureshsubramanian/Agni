@@ -24,7 +24,8 @@ internal static class ContractsCommand
         + "and run refuse a changed, new or removed promise or type rule, a new .NET binding, more taken on trust, or a lower verdict until a "
         + "person approves the new sheet. Open re-review flags refuse --approve. After re-reading, a person uses --clear <function>; "
         + "important functions need current specification checks, a second opinion, and --by <name> from two different people. "
-        + "Use --seen <finding id> with --approve --by <name> after reading a finding. Agents never pass --clear.";
+        + "Use --seen <finding id> with --approve --by <name> after reading a finding; several ids go separated by commas, "
+        + "and --seen all marks every open finding of the file except impossible requirements, which stay open. Agents never pass --clear.";
 
     public static async Task<int> RunAsync(
         SingleFileCommands.SourceInput source, CheckedProgram checkedProgram, bool json, bool approve, string? clear, string? by, string? seen, TextWriter output, TextWriter error, CancellationToken cancellationToken)
@@ -208,26 +209,64 @@ internal static class ContractsCommand
 
         string? reviewer = by?.Trim();
         Dictionary<string, QualityRecord> quality = ApprovalLock.CurrentQuality(sheet, old);
-        string? markedFunction = null;
+        List<(string Id, string Function)> marks = [];
         if (seen is not null && reviewer is not null)
         {
-            markedFunction = await MarkSeenAsync(source, tree, sheet, old, quality, seen, reviewer, cancellationToken).ConfigureAwait(false);
-            if (markedFunction is null)
+            string[] ids = SeenList.Parse(seen) ?? [];
+            var finder = new SeenFinder(source, tree, old, quality, reviewer);
+            List<string> unknown = [];
+            if (ids is [SeenList.All])
+            {
+                marks.AddRange(await finder.AllOpenAsync(cancellationToken).ConfigureAwait(false));
+            }
+            else
+            {
+                foreach (string id in ids)
+                {
+                    if (await finder.FindAsync(id, cancellationToken).ConfigureAwait(false) is { } function)
+                    {
+                        marks.Add((id, function));
+                    }
+                    else
+                    {
+                        unknown.Add(id);
+                    }
+                }
+            }
+
+            if (unknown.Count > 0 && ids.Length == 1)
             {
                 return await RefuseAsync(source, DiagnosticCodes.ApprovalFindingsUnseen.Code,
-                    $"No current open finding has id '{seen}'.", json, output, error, cancellationToken).ConfigureAwait(false);
+                    $"No current open finding has id '{unknown[0]}'.", json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (unknown.Count > 0)
+            {
+                string named = string.Join(", ", unknown.Select(static id => "'" + id + "'"));
+                return await AgniCommandLine.ReportUsageAsync(
+                    [$"{DiagnosticCodes.ApprovalFindingsUnseen.Code}: no current open finding has id {named}. Nothing was recorded."],
+                    json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
+            foreach ((string id, string function) in marks)
+            {
+                quality[function] = finder.RecordFor(sheet, function).MarkSeen(id, reviewer);
             }
         }
 
         if (ApprovalLock.QualityRefusal(old, quality, reviewer, function => SecondOpinion.PromiseFingerprint(new SpecSource(source.Path, source.Text), function)) is { } refusal)
         {
-            if (markedFunction is not null && oldText is not null)
+            if (marks.Count > 0 && oldText is not null)
             {
                 JsonNode pending = JsonNode.Parse(oldText)!;
                 pending["quality"] ??= new JsonObject();
-                pending["quality"]![markedFunction] = JsonSerializer.SerializeToNode(quality[markedFunction], QualityRecord.JsonOptions);
+                foreach (string function in marks.Select(static m => m.Function).Distinct(StringComparer.Ordinal))
+                {
+                    pending["quality"]![function] = JsonSerializer.SerializeToNode(quality[function], QualityRecord.JsonOptions);
+                }
+
                 await WriteBaselineAsync(path, pending, cancellationToken).ConfigureAwait(false);
-                refusal.Message = $"Recorded {reviewer} as having seen {seen}. " + refusal.Message;
+                refusal.Message = $"Recorded {reviewer} as having seen {string.Join(", ", marks.Select(static m => m.Id))}. " + refusal.Message;
             }
 
             return await RefuseAsync(source, refusal.Code.Code, refusal.Message, json, output, error, cancellationToken).ConfigureAwait(false);
@@ -294,33 +333,6 @@ internal static class ContractsCommand
         report.Append(System.Globalization.CultureInfo.InvariantCulture, $"Taken on trust: {approved.AssumptionCount}.");
         await output.WriteLineAsync(report.ToString().AsMemory(), cancellationToken).ConfigureAwait(false);
         return ExitCodes.Success;
-    }
-
-    private static async Task<string?> MarkSeenAsync(
-        SingleFileCommands.SourceInput source, SyntaxTree tree, ContractSheet sheet, Baseline? old,
-        Dictionary<string, QualityRecord> quality, string id, string reviewer, CancellationToken cancellationToken)
-    {
-        foreach ((string function, QualityRecord record) in quality)
-        {
-            if (record.Findings.ContainsKey(id))
-            {
-                quality[function] = record.MarkSeen(id, reviewer);
-                return function;
-            }
-        }
-
-        List<SpecFinding> findings = await SpecCommand.InspectAsync(source, tree, cancellationToken).ConfigureAwait(false);
-        SpecFinding? finding = findings.Find(f => f.Id == id && f.Kind != "not-checked");
-        if (finding is null || old?.Important.Contains(finding.Function, StringComparer.Ordinal) == true)
-        {
-            return null;
-        }
-
-        SheetFunction owner = sheet.Functions.First(f => f.Name == finding.Function);
-        QualityRecord optional = quality.GetValueOrDefault(owner.Name)
-            ?? new QualityRecord(QualityRecord.Fingerprint(owner), false, null, new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal));
-        quality[owner.Name] = optional.MarkSeen(id, reviewer);
-        return owner.Name;
     }
 
     private static async Task WriteBaselineAsync(string path, JsonNode root, CancellationToken cancellationToken)

@@ -49,7 +49,7 @@ public static class CommandCatalog
             [
                 new("--clear", "<function>", "clear one function after a person re-reads its flagged promises"),
                 new("--by", "name", "record the approving person"),
-                new("--seen", "<finding id>", "mark a specification finding as seen with --approve --by <name>"),
+                new("--seen", "<ids|all>", "mark specification findings as seen with --approve --by <name>: finding ids separated by commas, or all for every open one"),
                 new("--approve", null, "write the baseline and list what changed (a person's approval)"),
                 new("--examples", null, "show example cases to confirm, each with an id"),
                 new("--answer", "<id=yes|no,...>", "answer example cases; a yes is saved as a test"),

@@ -1,7 +1,11 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Agni.Diagnostics;
 using Agni.Lock;
+using Agni.Semantics;
 using Agni.SpecQuality;
 using Agni.Syntax;
+using Agni.Tests.Tooling;
 using Agni.TestRunner;
 using static Agni.Tests.Contracts.ContractsKit;
 using static Agni.Tests.ImportanceFeedback.FeedbackKit;
@@ -77,6 +81,7 @@ internal static class ImportanceTests
             ("multiple functions", Each_important_function_is_refused_on_its_own),
             ("unknown function", An_important_name_with_no_function_is_refused),
             ("flag alone", A_re_review_flag_alone_does_not_refuse_the_file),
+            ("seen all leaves an impossible requirement open", Seen_all_leaves_an_impossible_requirement_open),
         ];
         foreach (var (label, checkCase) in rows)
         {
@@ -114,6 +119,46 @@ internal static class ImportanceTests
         Diagnostic diagnostic = Only(LockBank("\"important\": [\"transfer\"]"), DiagnosticCodes.ImportantFunctionUnknown);
         Check.Equal(0, diagnostic.Location.Span.Start, "at the start of the file");
         Check.Contains("feedback-bank.baseline.json lists transfer as important, but this file has no function transfer.", diagnostic.Message);
+    }
+
+    private static async Task Seen_all_leaves_an_impossible_requirement_open(CancellationToken cancellationToken)
+    {
+        const string FileName = "never.agni";
+        const string Source = "fn keep(x: Int) -> Int\n    requires x >= 0\n    ensures x >= 0\n{\n    return x\n}\n\n"
+            + "fn never(x: Int) -> Int\n    requires x > 0 and x < 0\n    ensures result == x\n{\n    return x\n}\n";
+        using CliKit kit = CliKit.Open("f43-seen-all-impossible");
+        await kit.WriteAsync(FileName, Source, cancellationToken).ConfigureAwait(false);
+        Check.Equal(0, (await kit.AgniAsync(cancellationToken, "contracts", FileName, "--approve").ConfigureAwait(false)).ExitCode, "first approval");
+        ProcessResult spec = await kit.AgniAsync(cancellationToken, "spec", FileName, "--json").ConfigureAwait(false);
+        using JsonDocument json = JsonDocument.Parse(spec.Output);
+        JsonElement[] findings = [.. json.RootElement.GetProperty("findings").EnumerateArray().Select(static f => f.Clone())];
+        string impossible = findings.Single(static f => f.GetProperty("kind").GetString() == "impossible-requires").GetProperty("id").GetString()!;
+        string[] others = [.. findings.Where(static f => f.GetProperty("kind").GetString() is not ("impossible-requires" or "not-checked")).Select(static f => f.GetProperty("id").GetString()!)];
+        Check.True(others.Length > 0, "keep has a finding to mark: " + spec.Output);
+
+        ProcessResult all = await kit.AgniAsync(cancellationToken, "contracts", FileName, "--approve", "--by", "Asha", "--seen", "all").ConfigureAwait(false);
+        Check.Equal(0, all.ExitCode, all.Error);
+        ProcessResult after = await kit.AgniAsync(cancellationToken, "spec", FileName).ConfigureAwait(false);
+        Check.Equal(1, after.ExitCode, "the impossible requirement stays open");
+        Check.DoesNotContain(" (marked as seen)\n    id: " + impossible + "\n", after.Output);
+        Check.True(others.All(id => after.Output.Contains(" (marked as seen)\n    id: " + id + "\n", StringComparison.Ordinal)), "every other finding is marked: " + after.Output);
+        string text = await File.ReadAllTextAsync(Path.Combine(kit.Folder, "never.baseline.json"), cancellationToken).ConfigureAwait(false);
+        Check.True(Baseline.Read(text).Baseline!.Quality.GetValueOrDefault("never")?.Findings.ContainsKey(impossible) != true, "the impossible requirement is not recorded");
+
+        SyntaxTree tree = Parser.Parse(new SourceFile(FileName, Source));
+        SheetFunction never = SheetBuilder.Build(tree, checkedFile: Checker.Check(tree)).Functions.First(static f => f.Name == "never");
+        var opinion = new SecondOpinionRecord(SecondOpinion.PromiseFingerprint(new SpecSource(FileName, Source), "never")!, "recorded-a", "recorded-b", SecondOpinionRecord.Agree, []);
+        var record = new QualityRecord(QualityRecord.Fingerprint(never), true, opinion,
+            new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) { [impossible] = [] });
+        JsonObject root = JsonNode.Parse(text)!.AsObject();
+        root["important"] = new JsonArray("never");
+        root["quality"]!["never"] = JsonSerializer.SerializeToNode(record, QualityRecord.JsonOptions);
+        await kit.WriteAsync("never.baseline.json", root.ToJsonString(), cancellationToken).ConfigureAwait(false);
+        ProcessResult important = await kit.AgniAsync(cancellationToken, "contracts", FileName, "--approve", "--by", "Asha", "--seen", "all").ConfigureAwait(false);
+        Check.Equal(1, important.ExitCode, "approval of the important function still waits: " + important.Error);
+        Check.Contains(impossible, important.Error);
+        string now = await File.ReadAllTextAsync(Path.Combine(kit.Folder, "never.baseline.json"), cancellationToken).ConfigureAwait(false);
+        Check.Equal(0, Baseline.Read(now).Baseline!.Quality["never"].Findings[impossible].Count, "all does not mark the impossible requirement of an important function");
     }
 
     private static async Task A_re_review_flag_alone_does_not_refuse_the_file(CancellationToken cancellationToken)

@@ -45,6 +45,9 @@ internal static class QualityApprovalTests
             ("stale record and fresh replacement", ChangedPromiseAsync),
             ("two reviewers each mark every finding", ImportantFindingsAsync),
             ("optional mark quiets spec until promise changes", OptionalFindingAsync),
+            ("a list of three ids marks each one", ListOfIdsAsync),
+            ("all marks every open finding", AllFindingsAsync),
+            ("an unknown id in a list records nothing", UnknownInListAsync),
         ];
         foreach ((string label, Func<CancellationToken, Task> checkCase) in rows)
         {
@@ -106,6 +109,85 @@ internal static class QualityApprovalTests
         Check.Equal(("x", "0"), baseline.Quality["keep"].SecondOpinion!.Inputs[0], "recorded disagreement survives approval");
         Check.Equal(SecondOpinionRecord.Differ, baseline.Quality["keep"].SecondOpinion!.Outcome, "recorded outcome survives approval");
         Check.Equal(0, (await kit.AgniAsync(cancellationToken, "check", FileName).ConfigureAwait(false)).ExitCode, "two approvals unlock the file");
+    }
+
+    private static async Task<CliKit> ImportantWithFindingsAsync(string label, CancellationToken cancellationToken, params string[] ids)
+    {
+        var findings = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        foreach (string id in ids)
+        {
+            findings[id] = [];
+        }
+
+        QualityRecord record = Recorded(Source) with { Findings = findings };
+        return await PrepareAsync(label, important: true, record, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task ListOfIdsAsync(CancellationToken cancellationToken)
+    {
+        string[] ids = ["keep-case-gap-1111", "keep-case-gap-2222", "keep-second-opinion-3333"];
+        using CliKit kit = await ImportantWithFindingsAsync("seen-list", cancellationToken, ids).ConfigureAwait(false);
+        ProcessResult asha = await ApproveAsync(kit, "Asha", cancellationToken, "--seen", string.Join(',', ids)).ConfigureAwait(false);
+        Check.Equal(1, asha.ExitCode, "one reviewer is not enough: " + asha.Error);
+        Check.Contains("Recorded Asha as having seen " + string.Join(", ", ids) + ".", asha.Error);
+        Baseline pending = Baseline.Read(await ReadAsync(kit, cancellationToken).ConfigureAwait(false)).Baseline!;
+        Check.True(ids.All(id => pending.Quality["keep"].Findings[id].SequenceEqual(["Asha"])), "each id is recorded one by one");
+        Check.Equal(0, pending.Approvals.Count, "marking alone does not approve");
+        ProcessResult ben = await ApproveAsync(kit, "Ben", cancellationToken, "--seen", ids[2] + "," + ids[0] + "," + ids[1]).ConfigureAwait(false);
+        Check.Equal(0, ben.ExitCode, ben.Error);
+        Baseline baseline = Baseline.Read(await ReadAsync(kit, cancellationToken).ConfigureAwait(false)).Baseline!;
+        Check.True(ids.All(id => baseline.Quality["keep"].Findings[id].SequenceEqual(["Asha", "Ben"])), "both names on every id");
+    }
+
+    private static async Task AllFindingsAsync(CancellationToken cancellationToken)
+    {
+        string[] ids = ["keep-case-gap-1111", "keep-second-opinion-3333"];
+        using CliKit kit = await ImportantWithFindingsAsync("seen-all", cancellationToken, ids).ConfigureAwait(false);
+        ProcessResult asha = await ApproveAsync(kit, "Asha", cancellationToken, "--seen", "all").ConfigureAwait(false);
+        Check.Equal(1, asha.ExitCode, "one reviewer is not enough: " + asha.Error);
+        Check.Contains("Recorded Asha as having seen " + string.Join(", ", ids) + ".", asha.Error);
+        ProcessResult ben = await ApproveAsync(kit, "Ben", cancellationToken, "--seen", "all").ConfigureAwait(false);
+        Check.Equal(0, ben.ExitCode, ben.Error);
+        string approved = await ReadAsync(kit, cancellationToken).ConfigureAwait(false);
+        Baseline baseline = Baseline.Read(approved).Baseline!;
+        Check.True(ids.All(id => baseline.Quality["keep"].Findings[id].SequenceEqual(["Asha", "Ben"])), "both names on every id");
+        ProcessResult again = await ApproveAsync(kit, "Asha", cancellationToken, "--seen", "all").ConfigureAwait(false);
+        Check.Equal(0, again.ExitCode, "all with nothing open is not an error: " + again.Error);
+        Check.DoesNotContain("Recorded", again.Error);
+        Check.Equal(Baseline.Read(approved).Baseline!.Quality["keep"].Findings.Count,
+            Baseline.Read(await ReadAsync(kit, cancellationToken).ConfigureAwait(false)).Baseline!.Quality["keep"].Findings.Count, "nothing new recorded");
+
+        using CliKit bare = await PrepareAsync("seen-all-none", important: true, Recorded(Source), cancellationToken).ConfigureAwait(false);
+        ProcessResult none = await ApproveAsync(bare, "Asha", cancellationToken, "--seen", "all").ConfigureAwait(false);
+        Check.Equal(0, none.ExitCode, "no findings at all: " + none.Error);
+        Check.Equal(0, Baseline.Read(await ReadAsync(bare, cancellationToken).ConfigureAwait(false)).Baseline!.Quality["keep"].Findings.Count, "records nothing");
+    }
+
+    private static async Task UnknownInListAsync(CancellationToken cancellationToken)
+    {
+        const string Known = "keep-case-gap-1111";
+        using CliKit kit = await ImportantWithFindingsAsync("seen-unknown", cancellationToken, Known).ConfigureAwait(false);
+        string before = await ReadAsync(kit, cancellationToken).ConfigureAwait(false);
+        ProcessResult run = await ApproveAsync(kit, "Asha", cancellationToken, "--seen", Known + ",nope-1,nope-2").ConfigureAwait(false);
+        Check.Equal(2, run.ExitCode, "usage error: " + run.Error);
+        Check.Contains("AGNI3441", run.Error);
+        Check.Contains("'nope-1', 'nope-2'", run.Error);
+        Check.DoesNotContain("'" + Known + "'", run.Error);
+        Check.Equal(before, await ReadAsync(kit, cancellationToken).ConfigureAwait(false), "nothing recorded");
+        ProcessResult json = await ApproveAsync(kit, "Asha", cancellationToken, "--seen", "nope-3," + Known, "--json").ConfigureAwait(false);
+        Check.Equal(2, json.ExitCode, "usage error in JSON");
+        using JsonDocument doc = JsonDocument.Parse(json.Output);
+        Check.Equal("usage-error", doc.RootElement.GetProperty("status").GetString(), "status");
+        Check.Contains("'nope-3'", doc.RootElement.GetProperty("problems")[0].GetString()!);
+        Check.Equal(before, await ReadAsync(kit, cancellationToken).ConfigureAwait(false), "nothing recorded in JSON either");
+        foreach (string malformed in new[] { Known + ",,x", "all," + Known, "," })
+        {
+            ProcessResult bad = await ApproveAsync(kit, "Asha", cancellationToken, "--seen", malformed).ConfigureAwait(false);
+            Check.Equal(2, bad.ExitCode, "malformed list " + malformed);
+            Check.Contains("AGNI3441", bad.Error);
+        }
+
+        Check.Equal(before, await ReadAsync(kit, cancellationToken).ConfigureAwait(false), "malformed lists record nothing");
     }
 
     private static async Task OptionalFindingAsync(CancellationToken cancellationToken)
