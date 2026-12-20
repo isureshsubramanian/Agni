@@ -39,6 +39,15 @@ internal static class ObjectBindingTests
 
         """;
 
+    private const string Duration = """
+        foreign "System.TimeSpan" {
+            type Duration
+            fn FromSeconds(seconds: Float) -> Duration
+            fn TotalSeconds(duration: Duration) -> Float
+        }
+
+        """;
+
     [Test]
     private static async Task Object_bindings_run_in_both_engines(CancellationToken cancellationToken)
     {
@@ -85,6 +94,44 @@ internal static class ObjectBindingTests
                     print("{Count(numbers)} {ToArray(words)} {Dequeue(numbers)} {Dequeue(words)} {Count(entries)}")
                 }
                 """, "1 [\"agni\"] 2147483648 agni 1\n", false),
+            ("struct factory constructor method and getter", """
+                foreign "System.TimeSpan" {
+                    type Duration
+                    fn FromSeconds(seconds: Float) -> Duration
+                    fn new(ticks: Int) -> Duration
+                    fn Add(left: Duration, right: Duration) -> Duration
+                    fn Ticks(duration: Duration) -> Int
+                }
+                fn main() {
+                    print("{Ticks(Add(FromSeconds(2.0), new(3)))}")
+                }
+                """, "20000003\n", false),
+            ("struct across foreign blocks", Duration + """
+                foreign "System.Net.Http.HttpClient" {
+                    type Client
+                    fn new() -> Client
+                    fn set_Timeout(client: Client, timeout: Duration)
+                    fn Timeout(client: Client) -> Duration
+                }
+                fn main() {
+                    let client = new()
+                    set_Timeout(client, FromSeconds(7.0))
+                    print("{TotalSeconds(Timeout(client)) == 7.0}")
+                }
+                """, "true\n", false),
+            ("mutating a struct receiver changes only the call copy", """
+                foreign "Agni.LibraryReaderFixture.CounterFixture" {
+                    type Counter
+                    fn new(initial: Int) -> Counter
+                    fn Advance(counter: Counter) -> Int
+                    fn Value(counter: Counter) -> Int
+                }
+                fn main() {
+                    let first = new(10)
+                    let second = first
+                    print("{Advance(first)} {Value(first)} {Value(second)}")
+                }
+                """, "11 10 10\n", true),
             ("constructor and getter", Builder + "fn main() {\n    print(\"{Length(new())}\")\n}\n", "0\n", false),
             ("instance result is the same handle",
                 File.ReadAllText(Path.Combine(Repo.Root, "tests", "F34-nuget-build", "Samples", "objects.agni")), "5 5\n", false),
@@ -138,6 +185,13 @@ internal static class ObjectBindingTests
     {
         (string Label, string Source, DiagnosticCodeInfo Code)[] rows =
         [
+            ("nullable value type", "foreign \"System.Nullable`1\" {\n    type Maybe<T>\n}\n", DiagnosticCodes.ForeignObjectDeclarationWrong),
+            ("ref struct", "foreign \"System.Span`1\" {\n    type Span<T>\n}\n", DiagnosticCodes.ForeignObjectDeclarationWrong),
+            ("non-generic ref struct", "foreign \"System.Runtime.CompilerServices.DefaultInterpolatedStringHandler\" {\n    type Handler\n}\n", DiagnosticCodes.ForeignObjectDeclarationWrong),
+            ("struct compared", Duration + "fn main() {\n    let equal = FromSeconds(1.0) == FromSeconds(1.0)\n}\n", DiagnosticCodes.ForeignObjectCompared),
+            ("struct printed", Duration + "fn main() {\n    print(FromSeconds(1.0))\n}\n", DiagnosticCodes.ForeignObjectPrinted),
+            ("struct in promise", Duration + "fn check(duration: Duration)\n    requires TotalSeconds(duration) >= 0.0\n{}\n", DiagnosticCodes.ForeignObjectInPromise),
+            ("struct created in parallel", Duration + "async fn main() {\n    let (_, _) = await parallel { TotalSeconds(FromSeconds(1.0)), 2.0 }\n}\n", DiagnosticCodes.ForeignObjectInParallel),
             ("constructor parameters", Binding("fn new(flag: Bool) -> Builder"), DiagnosticCodes.ForeignNoMatchingOverload),
             ("constructor result", Binding("fn new() -> Text"), DiagnosticCodes.ForeignReturnTypeWrong),
             ("instance parameters", Binding("fn Append(builder: Builder, flag: Bool, other: Bool) -> Builder"), DiagnosticCodes.ForeignNoMatchingOverload),

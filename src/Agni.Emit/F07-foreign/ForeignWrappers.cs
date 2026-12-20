@@ -103,8 +103,21 @@ internal static class ForeignWrappers
             else
             {
                 CoreType parameter = target.ParameterTypes[i];
-                parameters.Add(target.IsNarrowed(i) ? IntegerType(target.ClrParameters?[i])
-                    : parameter.Kind == CoreTypeKind.ForeignObject ? owner.Value : CodeGenerator.ClrTypeOf(parameter));
+                if (target.ClrValueParameter(i) is { } value)
+                {
+                    Outcome<ClrType> resolved = DelegateTypeOf(catalog, value);
+                    if (!resolved.Succeeded)
+                    {
+                        return Outcome.Failed<MethodTarget>(string.Join(" ", resolved.Problems));
+                    }
+
+                    parameters.Add(resolved.Value);
+                }
+                else
+                {
+                    parameters.Add(target.IsNarrowed(i) ? IntegerType(target.ClrParameters?[i])
+                        : parameter.Kind == CoreTypeKind.ForeignObject ? owner.Value : CodeGenerator.ClrTypeOf(parameter));
+                }
             }
         }
         if (target.PassesNoCancel)
@@ -124,7 +137,15 @@ internal static class ForeignWrappers
             return method;
         }
 
-        ClrType answer = ClrAnswer(target, owner.Value);
+        Outcome<ClrType> resolvedAnswer = target.ClrValueReturn is { } valueReturn
+            ? DelegateTypeOf(catalog, valueReturn)
+            : Outcome.Ok(ClrAnswer(target, owner.Value));
+        if (!resolvedAnswer.Succeeded)
+        {
+            return Outcome.Failed<MethodTarget>(string.Join(" ", resolvedAnswer.Problems));
+        }
+
+        ClrType answer = resolvedAnswer.Value;
         ClrType wanted = target.Wait == CoreWait.None ? answer : AsyncCode.WaitTypeOf(catalog, target.Wait, answer);
         if (method.Value.IsStatic == (target.IsInstance || target.IsConstructor)
             || !method.Value.ReturnType.Equals(target.IsConstructor ? ClrType.Void : wanted))
@@ -262,8 +283,18 @@ internal static class ForeignWrappers
         CodeLabel handler = writer.DefineLabel();
         CodeLabel afterTry = writer.DefineLabel();
 
+        LocalSlot? receiverCopy = target.IsInstance && method.DeclaringType.IsValueType
+            ? writer.DeclareLocal(method.DeclaringType, null) : null;
         writer.MarkLabel(tryStart);
-        for (int i = 0; i < at; i++)
+        if (receiverCopy is not null)
+        {
+            writer.LoadArgument(0);
+            writer.UnboxAny(method.DeclaringType);
+            writer.StoreLocal(receiverCopy);
+            writer.LoadLocalAddress(receiverCopy);
+        }
+
+        for (int i = receiverCopy is null ? 0 : 1; i < at; i++)
         {
             if (converted[i] is { } slot)
             {
@@ -274,7 +305,9 @@ internal static class ForeignWrappers
                 writer.LoadArgument(i);
                 if (target.ParameterTypes[i].Kind == CoreTypeKind.ForeignObject)
                 {
-                    writer.UnboxAny(method.DeclaringType);
+                    ClrType parameter = target.ClrValueParameter(i) is not null
+                        ? method.Parameters[i - (target.IsInstance ? 1 : 0)] : method.DeclaringType;
+                    writer.UnboxAny(parameter);
                 }
             }
         }
@@ -292,9 +325,13 @@ internal static class ForeignWrappers
         {
             writer.Call(method);
         }
+        ClrType answer = target.ClrValueReturn is not null
+            ? target.IsConstructor ? method.DeclaringType
+                : target.Wait == CoreWait.None ? method.ReturnType : method.ReturnType.Arguments[0]
+            : ClrAnswer(target, method.DeclaringType);
         if (target.Wait != CoreWait.None)
         {
-            AsyncCode.WriteWait(writer, helpers.Catalog!, target.Wait, returnsArray ? heldType : ClrAnswer(target, method.DeclaringType));
+            AsyncCode.WriteWait(writer, helpers.Catalog!, target.Wait, returnsArray ? heldType : answer);
         }
 
         if (raw is not null)
@@ -302,6 +339,11 @@ internal static class ForeignWrappers
             if (target.NarrowedReturn)
             {
                 writer.Emit(target.ClrReturn == "System.UInt32" ? ILOpCode.Conv_u8 : ILOpCode.Conv_i8);
+            }
+
+            if (target.ClrValueReturn is not null)
+            {
+                writer.Box(answer);
             }
 
             writer.StoreLocal(raw);

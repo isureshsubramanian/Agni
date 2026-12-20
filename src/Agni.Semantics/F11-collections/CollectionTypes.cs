@@ -190,6 +190,9 @@ public static class CollectionTypes
     internal static bool ContainsForeignObject(AgniType type) =>
         Find(type, static t => t.Kind == TypeKind.ForeignObject, new HashSet<AgniType>(ReferenceEqualityComparer.Instance), includeSequenceItems: true) is not null;
 
+    internal static bool ContainsForeignStruct(AgniType type) =>
+        Find(type, static t => t.ForeignClrValueType is not null, new HashSet<AgniType>(ReferenceEqualityComparer.Instance), includeSequenceItems: true) is not null;
+
     internal static bool CanPassAsForeignObject(AgniType type) =>
         Find(type, static t => t.Kind is TypeKind.ForeignObject or TypeKind.TypeParameter or TypeKind.Function or TypeKind.Seq or TypeKind.Interface
             || t.Data is { IsKeeper: true }, new HashSet<AgniType>(ReferenceEqualityComparer.Instance), includeSequenceItems: true) is null;

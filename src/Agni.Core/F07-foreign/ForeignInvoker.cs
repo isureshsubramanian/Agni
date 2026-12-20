@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Collections.Immutable;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Agni.Metadata.Foreign;
 using Agni.Runtime;
 using Agni.Semantics;
@@ -67,6 +68,11 @@ internal static class ForeignInvoker
             object? receiver = target.IsInstance ? passed[0] : null;
             if (target.IsInstance)
             {
+                if (method.DeclaringType!.IsValueType)
+                {
+                    receiver = RuntimeHelpers.GetObjectValue(receiver!);
+                }
+
                 passed = passed[1..];
             }
 
@@ -178,6 +184,7 @@ internal static class ForeignInvoker
         Type[] parameters = [.. target.ParameterTypes.Select((p, i) =>
             target.DelegateParameter(i) is { } callback ? DelegateTypeOf(callback)
             : target.IsNarrowed(i) ? Type.GetType(target.ClrParameters?[i] ?? "System.Int32", throwOnError: true)!
+            : target.ClrValueParameter(i) is { } value ? DelegateTypeOf(value)
             : p.Kind == CoreTypeKind.ForeignObject ? type : ClrTypeOf(p)).Skip(target.IsInstance ? 1 : 0)];
         if (target.PassesNoCancel)
         {
@@ -185,6 +192,7 @@ internal static class ForeignInvoker
         }
 
         Type answer = target.NarrowedReturn ? Type.GetType(target.ClrReturn ?? "System.Int32", throwOnError: true)!
+            : target.ClrValueReturn is { } valueReturn ? DelegateTypeOf(valueReturn)
             : target.ReturnType.Kind == CoreTypeKind.ForeignObject ? type : ClrTypeOf(target.ReturnType);
         BindingFlags flags = BindingFlags.Public | BindingFlags.DeclaredOnly | (target.IsInstance ? BindingFlags.Instance : BindingFlags.Static);
         Type returned = ForeignWaiting.Returned(answer, target.Wait);

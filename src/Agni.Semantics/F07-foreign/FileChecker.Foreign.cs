@@ -428,14 +428,14 @@ internal sealed partial class FileChecker
             return null;
         }
 
-        ForeignValueType resultType = ObjectValueType(ForeignWaits.Result(exact.ReturnType), objectType, exact.DeclaringType);
+        ForeignValueType resultType = ObjectValueType(ForeignWaits.Result(exact.ReturnType), objectType, exact.DeclaringType, declared.Type);
         return new ComparedMethod(
             exact.DeclaringType.Assembly,
             [.. exactFits.Select(f => f == ParameterFit.Narrowed)],
             resultType.Narrowed,
             wait,
             ForeignTypes.Bound(exact).Count < exact.Parameters.Length,
-            [.. ForeignTypes.Bound(exact).Select(p => ObjectValueType(p.Type, objectType, exact.DeclaringType).DotnetName)],
+            [.. ForeignTypes.Bound(exact).Select((p, i) => ObjectValueType(p.Type, objectType, exact.DeclaringType, parameters[i].Type).DotnetName)],
             resultType.DotnetName,
             [.. ForeignTypes.Bound(exact).Select((p, i) => parameters[i].Type.Kind == TypeKind.Function ? p.Type : null)]);
     }
@@ -457,7 +457,7 @@ internal sealed partial class FileChecker
         foreach (ForeignMember candidate in statics.Where(m => ForeignTypes.Bound(m).Count == parameters.Count))
         {
             if (matchResult && ((ForeignWaits.Of(candidate.ReturnType) != ForeignWait.None) != isAsync
-                || (constructor ? objectType : ObjectValueType(ForeignWaits.Result(candidate.ReturnType), objectType, candidate.DeclaringType).Type) != declared.Type))
+                || (constructor ? objectType : ObjectValueType(ForeignWaits.Result(candidate.ReturnType), objectType, candidate.DeclaringType, declared.Type).Type) != declared.Type))
             {
                 continue;
             }
@@ -616,7 +616,7 @@ internal sealed partial class FileChecker
     private bool CheckReturn(ForeignMember member, BindingReturn declared, SyntaxToken nameToken, SyntaxNode? parameterList, SyntaxNode? returnTypeNode, AgniType? objectType = null)
     {
         ForeignType returned = ForeignWaits.Result(member.ReturnType);
-        ForeignValueType actual = ObjectValueType(returned, objectType, member.DeclaringType);
+        ForeignValueType actual = ObjectValueType(returned, objectType, member.DeclaringType, declared.Type);
         string method = $"{member.DeclaringType.FullNameWithoutArity}.{member.Name}";
         if (actual.Type is null)
         {

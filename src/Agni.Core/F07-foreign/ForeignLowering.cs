@@ -23,6 +23,9 @@ internal static class ForeignLowering
             binding.NarrowedReturn)
         {
             Generic = generic,
+            ClrValueParameters = binding.ParameterTypes.Any(p => p.ForeignClrValueType is not null)
+                ? [.. binding.ParameterTypes.Select(p => p.ForeignClrValueType)] : null,
+            ClrValueReturn = binding.ReturnType.ForeignClrValueType,
             ClrMemberName = binding.ClrMemberName,
             IsInstance = binding.IsInstance,
             ClrParameters = binding.ClrParameters,

@@ -43,6 +43,15 @@ public sealed record CoreForeignTarget(
 
     public string? ClrReturn { get; init; }
 
+    public IReadOnlyList<NamedType?>? ClrValueParameters { get; init; }
+
+    public NamedType? ClrValueReturn { get; init; }
+
+    public NamedType? ClrValueParameter(int parameter) => ClrValueParameters?[parameter];
+
+    private static string SignatureName(NamedType? type, string fallback) =>
+        type is null ? fallback : fallback + " [" + type.FullName + ", " + type.Assembly + "]";
+
     public bool PassesNoCancel { get; init; }
 
     public CoreType GivesBack => Shape switch
@@ -67,7 +76,7 @@ public sealed record CoreForeignTarget(
         FullMemberName + (ClrMemberName is null ? string.Empty : " as " + ClrMemberName)
         + (Generic is { } generic ? "[" + string.Join(", ", generic.OwnerArguments) + "][" + string.Join(", ", generic.MethodArguments) + "]" : string.Empty)
         + (IsInstance ? " on receiver" : string.Empty)
-        + "(" + string.Join(", ", ParameterTypes.Select((p, i) => IsNarrowed(i) ? ClrParameters?[i].Split('.')[^1] ?? "Int32" : DelegateParameter(i)?.Describe() ?? p.Name)) + ") -> " + (NarrowedReturn ? ClrReturn?.Split('.')[^1] ?? "Int32" : ReturnType.Name)
+        + "(" + string.Join(", ", ParameterTypes.Select((p, i) => IsNarrowed(i) ? ClrParameters?[i].Split('.')[^1] ?? "Int32" : DelegateParameter(i)?.Describe() ?? SignatureName(ClrValueParameter(i), p.Name))) + ") -> " + (NarrowedReturn ? ClrReturn?.Split('.')[^1] ?? "Int32" : SignatureName(ClrValueReturn, ReturnType.Name))
         + (Shape == CoreForeignShape.Plain ? string.Empty : " as " + Shape)
         + (Wait == CoreWait.None ? string.Empty : " after " + Wait)
         + (PassesNoCancel ? " without cancelling" : string.Empty);

@@ -137,7 +137,9 @@ fn main() {
 }
 ```
 
-Assigning or passing a handle preserves the same object. Handles cannot be compared, printed or used in promises, type rules, or keeper rules. Parallel tasks cannot capture handles. Use `Builder?` for a potentially absent object and `Result<Builder, ForeignError>` to handle a .NET exception. Await an `async fn` instance binding the same way as a static one. Static and indexed properties are unavailable.
+Assigning or passing a handle preserves the same reference object. Handles cannot be compared, printed or used in promises, type rules, or keeper rules. Parallel tasks cannot capture handles. Use `Builder?` for a potentially absent object and `Result<Builder, ForeignError>` to handle a .NET exception. Await an `async fn` instance binding the same way as a static one. Static and indexed properties are unavailable.
+
+For a non-generic .NET struct such as `System.TimeSpan`, `type TimeSpan` declares an opaque value with the same restrictions as a handle. Bind factories such as `fn FromSeconds(s: Float) -> TimeSpan` normally. A struct can cross a binding by value, including as the value in a reference object's setter. Instance calls receive a copy. Use opaque structs outside parallel tasks. Nullable .NET structs and ref structs are unsupported (`AGNI3617`).
 
 ### Generic .NET bindings
 

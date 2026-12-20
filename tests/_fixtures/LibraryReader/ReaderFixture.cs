@@ -69,3 +69,8 @@ public sealed class ObjectFixture(int value)
 
     public T Identity<T>(T input) => Value >= 0 ? input : throw new InvalidOperationException();
 }
+
+public record struct CounterFixture(int Value)
+{
+    public int Advance() => ++Value;
+}

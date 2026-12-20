@@ -153,7 +153,8 @@ public static class ForeignLookup
             var context = new GenericParameterNames(_typeGenericNames, []);
             var members = ImmutableArray.CreateBuilder<ForeignMember>();
             ForeignMember? invoke = null;
-            bool isDelegate = SignatureTypeDecoder.BaseTypeName(_library, _location.Handle) == "System.MulticastDelegate";
+            string? baseType = SignatureTypeDecoder.BaseTypeName(_library, _location.Handle);
+            bool isDelegate = baseType == "System.MulticastDelegate";
             foreach (MethodDefinitionHandle handle in _type.GetMethods())
             {
                 MethodDefinition method = _reader.GetMethodDefinition(handle);
@@ -199,7 +200,11 @@ public static class ForeignLookup
             }
 
             return new ForeignTypeDefinition(_declaringType, GenericParameters(_type.GetGenericParameters(), context, NullableContext(null)),
-                members.ToImmutable(), [.. _type.GetNestedTypes().Where(_library.IsVisible).Select(_library.KeyOf)], isDelegate, invoke);
+                members.ToImmutable(), [.. _type.GetNestedTypes().Where(_library.IsVisible).Select(_library.KeyOf)], isDelegate, invoke)
+            {
+                IsBoxableStruct = baseType == "System.ValueType" && !AttributeReader.Has(_reader, _type.GetCustomAttributes(),
+                    "System.Runtime.CompilerServices", "IsByRefLikeAttribute"),
+            };
         }
 
         public ImmutableArray<ForeignMember> Members(string name)

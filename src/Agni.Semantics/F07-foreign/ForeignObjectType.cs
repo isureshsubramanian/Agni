@@ -1,12 +1,16 @@
+using Agni.Metadata.Foreign;
+
 namespace Agni.Semantics;
 
-internal sealed class ForeignObjectType(string name, int arity)
+internal sealed class ForeignObjectType(string name, int arity, NamedType? clrValueType)
 {
     private readonly List<AgniType> _instances = [];
 
     public string Name { get; } = name;
 
     public int Arity { get; } = arity;
+
+    public NamedType? ClrValueType { get; } = clrValueType;
 
     public AgniType Apply(IReadOnlyList<AgniType> arguments)
     {

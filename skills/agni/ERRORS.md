@@ -276,7 +276,7 @@ problem: the code, then `agni.toml:line:column`, then the message.
 | `AGNI3614` | Keep opaque .NET objects out of keeper rules. |
 | `AGNI3615` | Use the public instance accessor and its receiver and value parameters. |
 | `AGNI3616` | Keep opaque .NET objects out of type rules. |
-| `AGNI3617` | Declare one fresh name for a supported .NET reference type per foreign block. |
+| `AGNI3617` | Declare one fresh name for a supported .NET class, interface, or non-generic boxable struct per foreign block. |
 | `AGNI3618` | Pass the object explicitly to a named function. |
 
 ## MSBuild

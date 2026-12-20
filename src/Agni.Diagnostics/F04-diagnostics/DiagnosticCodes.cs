@@ -1716,7 +1716,7 @@ public static class DiagnosticCodes
     public static readonly DiagnosticCodeInfo ForeignObjectDeclarationWrong = new(
         "AGNI3617",
         "Invalid opaque .NET object declaration",
-        "Declare one fresh name for a supported .NET reference type per foreign block.");
+        "Declare one fresh name for a supported .NET class, interface, or non-generic boxable struct per foreign block.");
 
     public static readonly DiagnosticCodeInfo ForeignObjectInClosure = new(
         "AGNI3618",

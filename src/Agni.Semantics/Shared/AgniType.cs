@@ -1,3 +1,5 @@
+using Agni.Metadata.Foreign;
+
 namespace Agni.Semantics;
 
 public enum TypeKind
@@ -129,6 +131,8 @@ public sealed class AgniType
             : throw new ArgumentOutOfRangeException(nameof(kind), "Only records and choices are made this way.");
 
     internal ForeignObjectType? ForeignObject { get; private set; }
+
+    public NamedType? ForeignClrValueType => ForeignObject?.ClrValueType;
 
     internal static AgniType ForForeignObject(ForeignObjectType definition, IReadOnlyList<AgniType> arguments) =>
         new(TypeKind.ForeignObject, arguments.Count == 0 ? definition.Name : definition.Name + "<" + string.Join(", ", arguments) + ">")

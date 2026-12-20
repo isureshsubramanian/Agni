@@ -267,6 +267,13 @@ internal sealed partial class FileChecker
         var reads = new Dictionary<Symbol, List<SyntaxNode>>(ReferenceEqualityComparer.Instance);
         foreach ((SyntaxNode root, TextSpan inside) in tasks)
         {
+            SyntaxNode? structUse = ThreadRules.TaskNodes(root).FirstOrDefault(n =>
+                _types.TryGetValue(n, out AgniType? type) && CollectionTypes.ContainsForeignStruct(type));
+            if (structUse is not null)
+            {
+                Report(DiagnosticCodes.ForeignObjectInParallel, structUse.Span, "Parallel work cannot use an opaque .NET value.");
+            }
+
             Dictionary<SyntaxNode, TaskUse> uses = ThreadRules.Uses(root);
             foreach (SyntaxNode name in ThreadRules.TaskNodes(root).Where(n => n.Kind == SyntaxKind.NameExpression))
             {
@@ -278,7 +285,11 @@ internal sealed partial class FileChecker
 
                 if (CollectionTypes.ContainsForeignObject(symbol.Type))
                 {
-                    Report(DiagnosticCodes.ForeignObjectInParallel, name.Span, $"Parallel work cannot capture the opaque .NET object in '{symbol.Name}'.");
+                    if (structUse is null || !CollectionTypes.ContainsForeignStruct(symbol.Type))
+                    {
+                        Report(DiagnosticCodes.ForeignObjectInParallel, name.Span, $"Parallel work cannot capture the opaque .NET object in '{symbol.Name}'.");
+                    }
+
                     reported.Add(symbol);
                     continue;
                 }

@@ -20,8 +20,8 @@ internal static class NetworkSampleTests
         (string Label, string Status, string Body, TimeSpan Delay, string Output)[] rows =
         [
             ("response", "200 OK", expected.TrimEnd('\r', '\n'), TimeSpan.Zero, expected.ReplaceLineEndings("\n")),
-            ("server request timeout response", "408 Request Timeout", "", TimeSpan.FromMilliseconds(250),
-                "a .NET method failed in System.Net.Http.HttpClient.GetStringAsync (System.Net.Http.HttpRequestException)\n"),
+            ("client timeout", "200 OK", "too late", TimeSpan.FromSeconds(10),
+                "a .NET method failed in System.Net.Http.HttpClient.GetStringAsync (System.Threading.Tasks.TaskCanceledException)\n"),
         ];
 
         foreach (var row in rows)
@@ -48,17 +48,26 @@ internal static class NetworkSampleTests
                 var environment = new Dictionary<string, string?>(StringComparer.Ordinal)
                 {
                     ["NO_PROXY"] = "127.0.0.1",
+                    ["no_proxy"] = "127.0.0.1",
                 };
                 foreach (string[] command in commands)
                 {
                     using var serving = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    Task response = ServeOnceAsync(listener, row.Status, row.Body, row.Delay, serving.Token);
+                    var requestReceived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    Task response = ServeOnceAsync(listener, row.Status, row.Body, row.Delay, requestReceived, serving.Token);
                     try
                     {
                         ProcessResult result = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), command, kit.Folder, environment, token).ConfigureAwait(false);
                         Check.Equal(0, result.ExitCode, result.Error);
                         Check.Equal(row.Output, result.Output.ReplaceLineEndings("\n"));
-                        await response.ConfigureAwait(false);
+                        if (row.Delay == TimeSpan.Zero)
+                        {
+                            await response.ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            Check.True(requestReceived.Task.IsCompletedSuccessfully, "the loopback server received the request before the client timed out");
+                        }
                     }
                     finally
                     {
@@ -76,7 +85,7 @@ internal static class NetworkSampleTests
         }
     }
 
-    private static async Task ServeOnceAsync(TcpListener listener, string status, string body, TimeSpan delay, CancellationToken cancellationToken)
+    private static async Task ServeOnceAsync(TcpListener listener, string status, string body, TimeSpan delay, TaskCompletionSource requestReceived, CancellationToken cancellationToken)
     {
         using TcpClient client = await listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
         await using NetworkStream stream = client.GetStream();
@@ -90,6 +99,7 @@ internal static class NetworkSampleTests
         }
         while (!string.IsNullOrEmpty(header));
         Check.Equal("", header, "the HTTP request headers were terminated");
+        requestReceived.SetResult();
         await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
         byte[] content = Encoding.UTF8.GetBytes(body);
         byte[] headers = Encoding.ASCII.GetBytes(FormattableString.Invariant(

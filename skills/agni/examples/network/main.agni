@@ -1,12 +1,19 @@
+foreign "System.TimeSpan" {
+    type TimeSpan
+    fn FromSeconds(seconds: Float) -> TimeSpan
+}
+
 foreign "System.Net.Http.HttpClient" {
     type Client
     fn new() -> Client
+    fn set_Timeout(client: Client, timeout: TimeSpan)
     async fn GetStringAsync(client: Client, url: Text) -> Result<Text, ForeignError>
 }
 
 async fn main() {
     let url = "http://127.0.0.1:8080/"
     let client = new()
+    set_Timeout(client, FromSeconds(2.0))
     match await GetStringAsync(client, url) {
         Ok(text) => print(text)
         Err(problem) => print("{problem}")

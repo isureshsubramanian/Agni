@@ -52,10 +52,21 @@ internal sealed partial class FileChecker
                 continue;
             }
 
-            var opaque = new ForeignObjectType(name, parameters.Count);
-            _foreignObjectNames.Add(name, opaque);
             TypeLocation? location = References is null ? null : ForeignLookup.FindType(References, clrName).Location;
-            if (location is not null && !SupportsObject(location, parameters.Count)
+            ForeignTypeDefinition? definition = location is null ? null : ForeignLookup.DescribeType(References!, location);
+            bool valueType = definition?.Type.IsValueType == true;
+            bool supportedStruct = definition is { IsBoxableStruct: true, GenericParameters.Length: 0 };
+            var opaque = new ForeignObjectType(name, parameters.Count, valueType && supportedStruct ? definition!.Type : null);
+            _foreignObjectNames.Add(name, opaque);
+            if (valueType && !supportedStruct)
+            {
+                Report(DiagnosticCodes.ForeignObjectDeclarationWrong, declarations[0].Span,
+                    "An opaque value type must be a non-generic .NET struct that can be boxed. Nullable value types and ref structs are unsupported.");
+                _foreignObjects.Add(block, null);
+                continue;
+            }
+
+            if (location is not null && !SupportsObject(location, definition!, parameters.Count)
                 || parameters.Count != GenericArity(clrName)
                 || parameters.Any(p => p.Limit is not null))
             {
@@ -70,11 +81,10 @@ internal sealed partial class FileChecker
         }
     }
 
-    private bool SupportsObject(TypeLocation location, int arity)
+    private static bool SupportsObject(TypeLocation location, ForeignTypeDefinition definition, int arity)
     {
-        ForeignTypeDefinition definition = ForeignLookup.DescribeType(References!, location);
         TypeAttributes attributes = location.Library.Reader.GetTypeDefinition(location.Handle).Attributes;
-        return definition.GenericParameters.Length == arity && !definition.Type.IsValueType && !definition.IsDelegate
+        return definition.GenericParameters.Length == arity && !definition.IsDelegate
             && definition.GenericParameters.All(UnconstrainedForeignParameter)
             && definition.Type.FullName is not ("System.String" or "System.Object" or "System.ValueType" or "System.Enum")
             && (attributes & (TypeAttributes.Abstract | TypeAttributes.Sealed)) != (TypeAttributes.Abstract | TypeAttributes.Sealed);
@@ -189,10 +199,10 @@ internal sealed partial class FileChecker
 
         ForeignValueType result = constructor
             ? new ForeignValueType(objectType, false, match.DeclaringType.FullName)
-            : ObjectValueType(ForeignWaits.Result(match.ReturnType), objectType, match.DeclaringType);
+            : ObjectValueType(ForeignWaits.Result(match.ReturnType), objectType, match.DeclaringType, declared.Type);
         bool instance = !constructor;
         IEnumerable<bool> narrowed = fits.Select(f => f == ParameterFit.Narrowed);
-        IEnumerable<string> clrParameters = ForeignTypes.Bound(match).Select(p => ObjectValueType(p.Type, objectType, match.DeclaringType).DotnetName);
+        IEnumerable<string> clrParameters = ForeignTypes.Bound(match).Select((p, i) => ObjectValueType(p.Type, objectType, match.DeclaringType, arguments[i].Type).DotnetName);
         IEnumerable<ForeignType?> delegates = ForeignTypes.Bound(match).Select((p, i) => arguments[i].Type.Kind == TypeKind.Function ? p.Type : null);
         return new ComparedMethod(match.DeclaringType.Assembly, instance ? [false, .. narrowed] : [.. narrowed],
             result.Narrowed, wait, ForeignTypes.Bound(match).Count < match.Parameters.Length,
@@ -200,14 +210,30 @@ internal sealed partial class FileChecker
             instance ? [null, .. delegates] : [.. delegates], constructor ? ForeignLookup.ConstructorName : match.Name, instance);
     }
 
-    private static ForeignValueType ObjectValueType(ForeignType type, AgniType? opaque, NamedType owner) =>
-        opaque is not null && type is NamedType named && named.FullName == owner.FullName && named.Assembly == owner.Assembly
-            ? new ForeignValueType(opaque, named.Nullability != Nullability.NotNull, named.FullName)
-            : ForeignTypes.Of(type);
+    private static ForeignValueType ObjectValueType(ForeignType type, AgniType? opaque, NamedType owner, AgniType? expected = null)
+    {
+        if (type is NamedType named)
+        {
+            if (expected?.ForeignClrValueType is { } value && named.IsValueType && SameClrType(named, value))
+            {
+                return new ForeignValueType(expected, false, named.FullName);
+            }
+
+            if (opaque is not null && SameClrType(named, owner))
+            {
+                return new ForeignValueType(opaque, !named.IsValueType && named.Nullability != Nullability.NotNull, named.FullName);
+            }
+        }
+
+        return ForeignTypes.Of(type);
+    }
+
+    private static bool SameClrType(NamedType first, NamedType second) =>
+        first.FullName == second.FullName && first.Assembly == second.Assembly;
 
     private ParameterFit ObjectParameterFit(AgniType type, ForeignParameter parameter, AgniType? opaque, NamedType owner) =>
-        opaque is not null && type == opaque && parameter.Passing == ParameterPassing.Value
-            && ObjectValueType(parameter.Type, opaque, owner).Type == opaque
+        type.Kind == TypeKind.ForeignObject && parameter.Passing == ParameterPassing.Value && !parameter.IsParams
+            && ObjectValueType(parameter.Type, opaque, owner, type).Type == type
             ? ParameterFit.Exact
             : ForeignTypes.Fit(type, parameter, References!);
 

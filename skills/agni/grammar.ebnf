@@ -119,7 +119,7 @@
 
 (* ---------- Tokens: characters ---------- *)
 
-TOKEN          = RESERVED | NAME | TYPENAME | FLOAT | INT | TEXT | SYMBOL | "_" ;
+TOKEN          = RESERVED | SETTER_NAME | NAME | TYPENAME | FLOAT | INT | TEXT | SYMBOL | "_" ;
 
 SPACE          = " " | ? tab ? ;
 LINE_BREAK     = ? carriage return ? ? line feed ? | ? line feed ? | ? carriage return ? ;
@@ -150,6 +150,7 @@ WORD           = LOWER { [ "_" ] ( LOWER | DIGIT ) } ;
 
 (* Types start with a capital letter: Int, Float, Bool, Text, Byte. *)
 TYPENAME       = UPPER { UPPER | LOWER | DIGIT } ;
+SETTER_NAME    = "set_" TYPENAME ;
 
 (* Whole numbers: 0, 42, 1_000_000, 0xFF, 0b1010. No leading zeros (007), small x and b only.
    An underscore stands between two digits. *)
@@ -236,7 +237,7 @@ test          = "test" TEXT block ;
    member with the receiver first, and declare generic bindings with their type parameters. *)
 foreign       = "foreign" TEXT "{" [ foreign_line { NL foreign_line } [ NL ] ] "}" ;
 foreign_line  = "type" TYPENAME [ type_params ] | binding ;
-binding       = [ "async" ] "fn" ( NAME | TYPENAME ) [ type_params ] "(" [ parameters ] ")" [ "->" type ] ;
+binding       = [ "async" ] "fn" ( NAME | TYPENAME | SETTER_NAME ) [ type_params ] "(" [ parameters ] ")" [ "->" type ] ;
 
 (* record Line { name: Text  cents: Int } bundles named fields; its own functions read the fields
    by their bare names. choice Shape { Circle(radius: Float), Square(side: Float) } is exactly one of
@@ -354,7 +355,7 @@ list          = "[" [ expr { "," expr } [ "," ] ] "]" ;
 map           = "[" ( ":" | entry { "," entry } [ "," ] ) "]" ;
 entry         = expr ":" expr ;
 
-call          = ( NAME | TYPENAME ) "(" [ arguments ] ")" ;
+call          = ( NAME | TYPENAME | SETTER_NAME ) "(" [ arguments ] ")" ;
 arguments     = argument { "," argument } [ "," ] ;
 argument      = [ NAME ":" ] [ "mut" | "owned" ] expr ;
 

@@ -9,7 +9,10 @@ public sealed record ForeignTypeDefinition(
     ImmutableArray<ForeignMember> Members,
     ImmutableArray<TypeKey> NestedTypes,
     bool IsDelegate,
-    ForeignMember? DelegateInvoke);
+    ForeignMember? DelegateInvoke)
+{
+    public bool IsBoxableStruct { get; init; }
+}
 
 public sealed record ForeignGenericParameter(
     string Name,
