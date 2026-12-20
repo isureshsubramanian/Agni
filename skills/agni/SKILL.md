@@ -130,8 +130,9 @@ type Day = Int where value >= 0 and value <= 100000
 - An empty block is `{}` on the same line: `fn later() {}`.
 - One space around `->`, `=>`, `=`, binary operators and after commas; `0..n` and `-x` have no
   space; `not x` has one.
-- A block is spread over lines. The only one-line blocks are the two sides of an `if` that gives
-  a value: `let y = if a { 1 } else { 2 }`.
+- A nonempty block is spread over lines. The two sides of an `if ... else` can stay on one line
+  when the `if` gives a value or is written directly in a match arm: `let y = if a { 1 } else { 2 }` or
+  `Some(n) => if n > 0 { n } else { 0 }`.
 - Long lines are never wrapped for you. If you break a line after an operator, indent the next
   line 4 more.
 - Items written one per line get a comma after the last item; items on one line do not. This
@@ -307,9 +308,15 @@ Read this before you choose your records and lists. `agni verify` cannot follow 
 promise that needs them stays `not sure` (the full list is under
 "What `agni verify` cannot prove yet" in [PROOFS.md](PROOFS.md#what-agni-verify-cannot-prove-yet)):
 
-- **Fields of records inside a list or set.** `forall l in loans: l.due_day < today` over a
-  `List<Loan>`, or an invariant about it, stays `not sure`. If you want a fact about the items
-  proved, keep it in a `List<Int>` (such as a list of due days); whole-number items are followed.
+- **Fields of records inside a list or set.**
+  Each indexed or iterated read from a list of records gives the prover a fresh value with only
+  the fields' range rules known. It cannot use a plain field's actual value, a fact about an item
+  from `requires`, or equality between two reads of the same index. Promises that need those
+  facts stay `not sure`, even without `forall` or `exists`. Quantifiers over records, such as
+  `forall l in loans: l.due_day < today`, also stay `not sure`, including in an invariant.
+  Whole-number collections are followed, so model such facts with a `List<Int>` of due days.
+  Range-typed fields can support arithmetic proofs. Bound the list length and state a bound on
+  the running sum in a loop invariant.
 - **Comparing two products.** `early * rate <= late * rate` is Proved from `early <= late` only
   when `rate >= 0` is known too; without it, a function's promise is Broken (`rate = -1`). Give
   every value a sign and limits (range types or `requires`). Harder non-linear promises need the

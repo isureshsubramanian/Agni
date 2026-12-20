@@ -9,8 +9,9 @@
   <Target Name="_AgniResolveTarget">
     <Error Condition="!Exists('$(MSBuildProjectDirectory)/agni.toml')" File="$(MSBuildProjectDirectory)/agni.toml" LineNumber="1" ColumnNumber="1"
            Code="AGNI3619" Text="Place agni.toml beside the .agniproj file." />
+    <Message Importance="Low" Text="Agni command: $(AgniCommand)" />
     <Exec Command="$(AgniCommand) build main.agni --msbuild --assembly-name &quot;$(MSBuildProjectName)&quot; --get-target-name"
-          WorkingDirectory="$(MSBuildProjectDirectory)" ConsoleToMSBuild="true" StandardOutputImportance="Low">
+          WorkingDirectory="$(MSBuildProjectDirectory)" EchoOff="true" ConsoleToMSBuild="true" StandardOutputImportance="Low">
       <Output TaskParameter="ConsoleOutput" PropertyName="_AgniTargetName" />
     </Exec>
     <PropertyGroup>
@@ -20,8 +21,8 @@
   </Target>
 
   <Target Name="Build" DependsOnTargets="GetTargetPath" Returns="@(_AgniTargetPath)">
-    <Exec Command="$(AgniCommand) build main.agni --msbuild --assembly-name &quot;$(MSBuildProjectName)&quot;"
-          WorkingDirectory="$(MSBuildProjectDirectory)" />
+    <Exec Command="$(AgniCommand) build main.agni --msbuild --assembly-name &quot;$(MSBuildProjectName)&quot; --log-entry-file"
+          WorkingDirectory="$(MSBuildProjectDirectory)" EchoOff="true" StandardOutputImportance="Normal" />
     <Error Condition="!Exists('$(TargetPath)')" File="$(MSBuildProjectFullPath)" LineNumber="1" ColumnNumber="1"
            Code="AGNI3619" Text="Agni did not produce $(TargetPath)." />
   </Target>

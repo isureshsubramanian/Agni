@@ -48,18 +48,20 @@ internal static class TypeFacts
                 continue;
             }
 
-            walk.Signature = found.Function.NameSpan;
+            walk.StartFunction(found.Function.NameSpan);
             if (found.Record is { } record)
             {
-                walk.Visit(record.Type, null);
+                walk.Visit(record.Type, null, found.Name + ": receiver");
             }
 
             foreach (ParameterSymbol parameter in found.Function.Parameters)
             {
-                walk.Visit(parameter.Type, found.Name + ": parameter " + parameter.Name);
+                string place = found.Name + ": parameter " + parameter.Name;
+                walk.Visit(parameter.Type, place, place);
             }
 
-            walk.Visit(found.Function.ReturnType, found.Name + ": result");
+            string result = found.Name + ": result";
+            walk.Visit(found.Function.ReturnType, result, result);
         }
 
         return walk.Facts;
@@ -97,13 +99,22 @@ internal static class TypeFacts
         private readonly Dictionary<string, int> _names = new(StringComparer.Ordinal);
         private readonly List<SheetTypeFact> _facts = [];
         private readonly List<List<string>> _uses = [];
+        private readonly List<List<string>> _textUses = [];
 
-        public Agni.Diagnostics.TextSpan Signature { get; set; }
+        private readonly HashSet<int> _recordFacts = [];
+        private Agni.Diagnostics.TextSpan _signature;
+
+        public void StartFunction(Agni.Diagnostics.TextSpan signature)
+        {
+            _signature = signature;
+            _records.Clear();
+            _recordFacts.Clear();
+        }
 
         public IReadOnlyList<SheetTypeFact> Facts =>
-            [.. _facts.Select((f, i) => f with { Uses = _uses[i] }).OrderBy(static f => f.Span.Start).ThenBy(static f => f.Name, StringComparer.Ordinal)];
+            [.. _facts.Select((f, i) => f with { Uses = _uses[i], TextUses = _textUses[i] }).OrderBy(static f => f.Span.Start).ThenBy(static f => f.Name, StringComparer.Ordinal)];
 
-        public void Visit(AgniType type, string? place)
+        public void Visit(AgniType type, string? place, string headerPath, bool inRecord = false)
         {
             if (type.IsError)
             {
@@ -113,57 +124,57 @@ internal static class TypeFacts
             if (type.Range is { } range)
             {
                 string name = NameInSheet(range, range.Name);
-                Add(name, Chain(range), Reading(tree, range, name, program), SpanInSheet(range), range, place);
+                Add(name, Chain(range), Reading(tree, range, name, program), SpanInSheet(range), range, place, headerPath, inRecord);
                 return;
             }
 
             if (type.Data is { IsBuiltIn: false } data)
             {
-                Record(data);
+                Record(data, headerPath);
                 return;
             }
 
             switch (type.Kind)
             {
                 case TypeKind.List:
-                    Inner(type.Element, place, "list item");
+                    Inner(type.Element, place, headerPath, inRecord, "list item");
                     break;
                 case TypeKind.Set:
-                    Inner(type.Element, place, "set item");
+                    Inner(type.Element, place, headerPath, inRecord, "set item");
                     break;
                 case TypeKind.Map:
-                    Inner(type.Key, place, "map key");
-                    Inner(type.Element, place, "map value");
+                    Inner(type.Key, place, headerPath, inRecord, "map key");
+                    Inner(type.Element, place, headerPath, inRecord, "map value");
                     break;
                 case TypeKind.Option:
-                    Inner(type.Element, place, "optional value");
+                    Inner(type.Element, place, headerPath, inRecord, "optional value");
                     break;
                 case TypeKind.Result:
-                    Inner(type.Element, place, "success value");
-                    Inner(type.Failure, place, "failure value");
+                    Inner(type.Element, place, headerPath, inRecord, "success value");
+                    Inner(type.Failure, place, headerPath, inRecord, "failure value");
                     break;
                 default:
-                    Inner(type.Element, place, "inner value");
-                    Inner(type.Key, place, "key");
-                    Inner(type.Failure, place, "failure value");
+                    Inner(type.Element, place, headerPath, inRecord, "inner value");
+                    Inner(type.Key, place, headerPath, inRecord, "key");
+                    Inner(type.Failure, place, headerPath, inRecord, "failure value");
                     for (int i = 0; i < type.Parameters.Count; i++)
                     {
-                        Inner(type.Parameters[i], place, "parameter " + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        Inner(type.Parameters[i], place, headerPath, inRecord, "parameter " + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
                     }
 
                     break;
             }
         }
 
-        private void Inner(AgniType? type, string? place, string step)
+        private void Inner(AgniType? type, string? place, string headerPath, bool inRecord, string step)
         {
             if (type is not null)
             {
-                Visit(type, place is null ? null : place + " > " + step);
+                Visit(type, place is null ? null : place + " > " + step, headerPath + " > " + step, inRecord);
             }
         }
 
-        private void Record(DataTypeSymbol data)
+        private void Record(DataTypeSymbol data, string headerPath)
         {
             if (!_records.Add(data))
             {
@@ -174,22 +185,24 @@ internal static class TypeFacts
             {
                 foreach (FieldSymbol field in dataCase.Fields)
                 {
-                    Field(data, dataCase, field);
+                    Field(data, dataCase, field, headerPath);
                 }
             }
         }
 
-        private void Field(DataTypeSymbol data, CaseSymbol dataCase, FieldSymbol field)
+        private void Field(DataTypeSymbol data, CaseSymbol dataCase, FieldSymbol field, string headerPath)
         {
             string dataName = NameInSheet(data.Definition, data.Name);
             string owner = data.IsChoice ? dataName + "." + dataCase.Name : dataName;
+            string fieldName = owner + "." + field.Name;
+            string path = headerPath + " > " + fieldName;
             if (field.Type.Range is not { } range)
             {
-                Visit(field.Type, owner + "." + field.Name);
+                Visit(field.Type, fieldName, path, inRecord: true);
                 return;
             }
 
-            Add(owner + "." + field.Name, range.Name + ": " + Chain(range), owner + ": " + Reading(tree, range, field.Name, program), ExternalFile(data.Definition) is null ? field.NameSpan : Signature, range, null);
+            Add(fieldName, range.Name + ": " + Chain(range), owner + ": " + Reading(tree, range, field.Name, program), ExternalFile(data.Definition) is null ? field.NameSpan : _signature, range, null, path, inRecord: true);
         }
 
         private CheckedFile? ExternalFile(Symbol symbol) =>
@@ -201,9 +214,9 @@ internal static class TypeFacts
             ExternalFile(symbol)?.ModuleName is { } module ? module + "." + name : name;
 
         private Agni.Diagnostics.TextSpan SpanInSheet(Symbol symbol) =>
-            ExternalFile(symbol) is null ? symbol.NameSpan : Signature;
+            ExternalFile(symbol) is null ? symbol.NameSpan : _signature;
 
-        private void Add(string name, string text, string reading, Agni.Diagnostics.TextSpan span, RangeTypeSymbol range, string? place)
+        private void Add(string name, string text, string reading, Agni.Diagnostics.TextSpan span, RangeTypeSymbol range, string? place, string headerPath, bool inRecord)
         {
             if (!_names.TryGetValue(name, out int index))
             {
@@ -216,13 +229,18 @@ internal static class TypeFacts
                     Helpers = Meaning.Helpers(tree, file, rules, program),
                 });
                 _uses.Add([]);
+                _textUses.Add([]);
             }
 
             if (place is not null && !_uses[index].Contains(place, StringComparer.Ordinal))
             {
                 _uses[index].Add(place);
             }
-        }
 
+            if ((!inRecord || _recordFacts.Add(index)) && !_textUses[index].Contains(headerPath, StringComparer.Ordinal))
+            {
+                _textUses[index].Add(headerPath);
+            }
+        }
     }
 }

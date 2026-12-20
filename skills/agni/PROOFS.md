@@ -100,13 +100,12 @@ fn largest(values: List<Int>) -> Int
   `for i in 0..xs.length` and `xs[0..i]` for "the items so far".
 - `agni verify` reports each invariant and `decreases` line: Proved, or not sure with the reason:
   it fails at the start, it is not kept, or it does not shrink. When the prover cannot follow
-  something the invariant uses (such as fields of records inside a list), the reason says that
-  first: "it depends on fields of records inside a list or set, which the prover does not follow
-  yet, so it was not checked when the loop is first reached". When an invariant is not proved,
-  the other promises of that function (other invariants, `decreases`, `ensures`, calls and
-  arithmetic checks) are proved again without it; what still holds is Proved, and what needs it
-  stays not sure with "it relies on 'invariant ...' in f, which is not proved". A case the prover
-  finds without the invariant is run like any other case: if the run breaks the promise it is
+  item values (e.g. under `forall` over records), the reason starts "it depends on fields of
+  records inside a list or set, which the prover does not follow yet, so it was not checked when
+  the loop is first reached". If an invariant is not proved, the other invariants, `decreases`,
+  `ensures`, calls and arithmetic checks are tried again without it. What still holds is Proved.
+  A check that needs it stays not sure with "it relies on 'invariant ...' in f, which is not proved".
+  A case found without the invariant is run like any other case: if it breaks the promise it is
   Broken with the inputs (a run that stops at the false invariant first is not; unlike promise lines, below, a stop at an invariant is never passed over). So one weak
   invariant never sinks a promise that does not need it, and `--all-proved` still fails until the
   weak invariant is proved or removed. A loop that changes a value and has no
@@ -583,9 +582,9 @@ arithmetic check is still checked every time the program runs.
   from the map.
 - **Maps, lists and loops, the exact words:** "it depends on maps, which the prover does not follow
   yet" (a map); "it depends on fields of records inside a list or set, which the prover does not
-  follow yet" (such as `items[i].quantity` for a `List<Item>`: the prover knows nothing about what
-  such an item holds, not even its range-typed fields, so an invariant or `+` that uses them stays
-  `not sure`); "it depends on items of a list or set that are not whole numbers, which the prover
+  follow yet" (each read of a record from a list is fresh, with only its field range rules known;
+  so `forall`/`exists` over records, plain field values, item facts from `requires` and equality
+  of two reads of one index stay not sure); "it depends on items of a list or set that are not whole numbers, which the prover
   does not follow yet" (such as `same_items` on distinct Float lists); "it depends on a value changed inside a loop that has no invariant line; say what stays true with 'invariant'" (only when a value the line uses, directly or through any fact linking it to other values, except the loop's own test and plain number limits, is assigned inside such a loop).
 - **"it depends on what pick returns, which has no known upper limit"** (or lower limit): the line needs a bound on a value that a call returned, and no promise of that function gives one. Add an `ensures` with that bound to the function (`ensures result >= 0 and result <= 100`). For a package function the reason says no Proved promise of the package gives one (a package promise that is not Proved is not used); check the value before the call, for example with an `if`.
 - **"... was run, but it calls package code the checker does not run"**: to look for a breaking input Agni runs `main()` (or the candidate inputs) in its own checker, which does not run code from a package DLL. The run stops at the first package call, so the line stays `not sure`; it is still checked when the program runs. `agni test --generated` likewise skips each generated input that reaches package code, counts it apart ("m more reached package code"), and keeps trying the others; a range rule whose check calls package code is reported as not checked.
@@ -600,8 +599,8 @@ arithmetic check is still checked every time the program runs.
   that rules the case out.
 - **Lists and sets in a case.** For a `List<Int>` (or `Byte`) the prover's case gives the length and the items the promise reads (`xs[0]`, `xs[2]`); Agni builds a list of that length, puts those items
   in, and fills every other item with a value that meets the item type's range rules (and each field of a record item meets its own). The first fill is the simple one (`0`, `""`, `false`, or a record
-  built from such values). If running it breaks the promise the line is `Broken` and shows the list (`xs = [5, 0, 7]`). Items of a list of records or other lists are not followed by the prover, so
-  those items are filled by Agni, not taken from the case. When the simple fill does not break the promise, Agni tries up to 8 different fills of the items the case does not constrain (the simple one
+  built from such values). If running it breaks the promise the line is `Broken` and shows the list (`xs = [5, 0, 7]`). Items of lists of records or other lists are not taken from the case;
+  Agni fills them from their types, including field ranges. When the simple fill does not break the promise, Agni tries up to 8 different fills of the items the case does not constrain (the simple one
   counts as the first): `1`, `-1`, the lowest and the highest value the type allows, a large value (`1,000,000,000`), then two seeded random values; a choice also tries its other cases. A record item
   gets the same kind of value in each field, and a field that cannot take it keeps its simple value. Items the case constrains are never changed. The first fill that really breaks the promise makes
   the line `Broken` and shows that list: a `List<Item>` whose promise fails only for a large `price` is `Broken` with the prices shown. A fill that gives a different stop, or does not meet the
@@ -659,7 +658,9 @@ functions use, and of the record fields (and choice case fields) that have a ran
 ```
 Type facts:
    Percent is from 0 to 100
+     Applies to: discount: parameter rate
    Item: quantity is from 0 to 1,000,000
+     Applies to: line_value: parameter item > Item.quantity
 ```
 
 - Only types reachable from the functions on the sheet appear: through their parameters, result
@@ -670,7 +671,8 @@ Type facts:
   and `"reading"` (the plain words). Every other field of the sheet is unchanged.
 - On a map `m.contains(k)` reads `m has the key k`; on a list or a set it reads `xs contains y`.
   Only the reading changes, never the promise text the lock compares.
-- The text sheet lists under each type fact "Applies to:" (places such as `f: parameter xs > list item`) and "Calls:" for helper functions a promise or rule uses.
+- "Applies to:" gives paths like `f: parameter xs > list item` or `T.m: receiver > T.quantity`,
+  with one path via fields per fact per function. "Calls:" lists helpers a promise or rule uses.
 
 Type rules declared in the file that no function header reaches come after the type facts under `Type rules no function header uses:`, with `Calls:` when they use helpers. The first line counts them on their own, after the type rules: `1 function, 2 type rules, 1 unused type rule, 0 .NET bindings.` In `--json` they are in `"declaredTypeRules"`.
 

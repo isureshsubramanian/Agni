@@ -29,7 +29,9 @@ internal static class SdkBuildTests
     {
         using var kit = new SdkFixture();
         string project = await kit.ProjectAsync("fn main() { print(\"from Agni\") }", "", cancellationToken).ConfigureAwait(false);
-        await kit.SucceedAsync(["build", project], cancellationToken).ConfigureAwait(false);
+        ProcessResult built = await kit.DotnetAsync(["build", project], cancellationToken, "-v:m").ConfigureAwait(false);
+        Check.Equal(0, built.ExitCode, built.Output + built.Error);
+        Check.DoesNotContain("Agni build", built.Output);
         await kit.CheckOutputAsync(Path.Combine("shop", "bin", "shop.dll"), "from Agni", cancellationToken).ConfigureAwait(false);
 
         string bin = Path.Combine(kit.Folder, "shop", "bin");
@@ -143,7 +145,10 @@ internal static class SdkBuildTests
             var items = new AgniList<invoice.Line>(2).Add(new invoice.Line("tea", 2)).Add(new invoice.Line("mug", 3));
             System.Console.WriteLine(invoice.total(items, new invoice.Off.Cut(5)) + " " + invoice.total(items, new invoice.Off.Zero()));
             """, cancellationToken).ConfigureAwait(false);
-        await kit.SucceedAsync(["build", "consumer/consumer.csproj"], cancellationToken).ConfigureAwait(false);
+        ProcessResult built = await kit.DotnetAsync(["build", "consumer/consumer.csproj"], cancellationToken, "-v:n").ConfigureAwait(false);
+        Check.Equal(0, built.ExitCode, built.Output + built.Error);
+        Check.Contains("Agni build \"invoice.agni\"", built.Output);
+        Check.DoesNotContain("build main.agni", built.Output);
         await kit.CheckOutputAsync(Path.Combine("consumer", "bin", "Debug", "net11.0", "consumer.dll"), "45 50", cancellationToken).ConfigureAwait(false);
         string bin = Path.Combine(kit.Folder, "invoice", "bin");
         LibraryContractRead read = LibraryAssemblies.ReadContract(Path.Combine(bin, "invoice.dll"));
@@ -351,9 +356,9 @@ internal static class SdkBuildTests
             return File.WriteAllTextAsync(path, contents, cancellationToken);
         }
 
-        public Task<ProcessResult> DotnetAsync(string[] arguments, CancellationToken cancellationToken) =>
+        public Task<ProcessResult> DotnetAsync(string[] arguments, CancellationToken cancellationToken, string verbosity = "-v:q") =>
             ProcessRun.RunAsync(ProcessRun.DotnetPath(),
-                [.. arguments, "-nologo", "-v:q", "-m:1", "-p:UseSharedCompilation=false", "-nr:false"],
+                [.. arguments, "-nologo", verbosity, "-m:1", "-p:UseSharedCompilation=false", "-nr:false"],
                 Folder, environment, cancellationToken);
 
         public async Task SucceedAsync(string[] arguments, CancellationToken cancellationToken)

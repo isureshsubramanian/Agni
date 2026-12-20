@@ -62,9 +62,10 @@ public static class SheetOutput
             foreach (SheetTypeFact fact in sheet.TypeFacts)
             {
                 text.Append("   ").Append(fact.Reading).Append('\n');
-                if (fact.Uses.Count > 0)
+                IReadOnlyList<string> uses = fact.TextUses;
+                if (uses.Count > 0)
                 {
-                    text.Append("     Applies to: ").Append(string.Join("; ", fact.Uses)).Append('\n');
+                    text.Append("     Applies to: ").Append(string.Join("; ", uses)).Append('\n');
                 }
 
                 Calls(text, "     ", fact.Helpers);

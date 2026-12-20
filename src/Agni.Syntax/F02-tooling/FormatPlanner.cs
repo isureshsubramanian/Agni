@@ -37,11 +37,11 @@ internal sealed partial class FormatPlanner
 
     private void Walk(SyntaxNode root)
     {
-        var stack = new Stack<(SyntaxElement Element, SyntaxNode? Parent, bool InInline, int PromiseDepth)>();
-        stack.Push((root, null, false, 0));
+        var stack = new Stack<(SyntaxElement Element, SyntaxNode? Parent, bool IsArmValue, bool InInline, int PromiseDepth)>();
+        stack.Push((root, null, false, false, 0));
         while (stack.Count > 0)
         {
-            (SyntaxElement element, SyntaxNode? parent, bool inInline, int promiseDepth) = stack.Pop();
+            (SyntaxElement element, SyntaxNode? parent, bool isArmValue, bool inInline, int promiseDepth) = stack.Pop();
             if (element is SyntaxToken token)
             {
                 AddToken(token, promiseDepth);
@@ -61,11 +61,12 @@ internal sealed partial class FormatPlanner
                 continue;
             }
 
-            Annotate(node, parent, inInline);
+            Annotate(node, parent, isArmValue, inInline);
             bool childInline = inInline || (node.Kind == SyntaxKind.Block && _inlineBlocks.Contains(node.FirstToken.Span.Start));
+            bool childIsArmValue = node.Kind == SyntaxKind.ExpressionStatement && parent?.Kind == SyntaxKind.MatchArm;
             for (int i = node.Children.Count - 1; i >= 0; i--)
             {
-                stack.Push((node.Children[i], node, childInline, promiseDepth));
+                stack.Push((node.Children[i], node, childIsArmValue, childInline, promiseDepth));
             }
         }
     }
@@ -117,7 +118,7 @@ internal sealed partial class FormatPlanner
 
     private void Role(SyntaxToken token, ItemRole role) => _roles[token.Span.Start] = role;
 
-    private void Annotate(SyntaxNode node, SyntaxNode? parent, bool inInline)
+    private void Annotate(SyntaxNode node, SyntaxNode? parent, bool isArmValue, bool inInline)
     {
         switch (node.Kind)
         {
@@ -132,7 +133,8 @@ internal sealed partial class FormatPlanner
                 AnnotateBlock(node);
                 break;
             case SyntaxKind.IfExpression:
-                AnnotateIf(node, parent?.Kind != SyntaxKind.ExpressionStatement || inInline);
+                AnnotateIf(node, parent?.Kind != SyntaxKind.ExpressionStatement || inInline
+                    || (isArmValue && node.ChildNode(SyntaxKind.ElseClause) is not null));
                 break;
             case SyntaxKind.InterfaceBody:
                 AnnotateMembers(node, exploded: true);

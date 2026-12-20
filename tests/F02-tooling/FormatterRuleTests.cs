@@ -46,6 +46,13 @@ internal static class FormatterRuleTests
                 ("fn f() {\n    let y = if a > 1 { 1 } else { 2 }\n    if a > 1 {\n        g()\n    }\n}\n",
                     "fn f() {\nlet y = if a>1 {1} else {2}\nif a > 1 { g() }\n}\n"),
             ]),
+            ("if values in match arms",
+            [
+                ("fn cap(amount: Int, discount: Int?) -> Int {\n    return match discount {\n        Some(c) => if c < amount { c } else { amount }\n        None => 0\n    }\n}\n",
+                    "fn cap(amount:Int,discount:Int?)->Int {\nreturn match discount {\nSome(c)=>if c<amount {c} else {amount}\nNone=>0\n}\n}\n"),
+                ("fn cap(amount: Int, discount: Int?) -> Int {\n    return match discount {\n        Some(c) => if c < amount {\n            c\n        } else { amount }\n        None => 0\n    }\n}\n",
+                    "fn cap(amount:Int,discount:Int?)->Int {\nreturn match discount {\nSome(c)=>if c<amount {\nc\n} else {amount}\nNone=>0\n}\n}\n"),
+            ]),
             ("contract indentation",
             [
                 ("fn f(x: Int) -> Int\n    requires x > 0\n    ensures result > 0\n{\n    return x\n}\n",

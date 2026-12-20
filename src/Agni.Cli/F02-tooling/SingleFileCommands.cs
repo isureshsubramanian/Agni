@@ -132,11 +132,19 @@ internal static class SingleFileCommands
         bool msbuild = command.Name == "build" && input.Options.ContainsKey("--msbuild");
         string? assemblyName = input.Options.GetValueOrDefault("--assembly-name");
         bool getTargetName = input.Options.ContainsKey("--get-target-name");
+        bool logEntryFile = input.Options.ContainsKey("--log-entry-file");
         if ((msbuild && input.Json) || (assemblyName is not null && !msbuild)
             || (getTargetName && (!msbuild || assemblyName is null)))
         {
             return await AgniCommandLine.ReportUsageAsync(
                 ["--msbuild and --json are mutually exclusive. --assembly-name requires --msbuild. --get-target-name requires --msbuild and --assembly-name."],
+                input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (logEntryFile && (!msbuild || getTargetName))
+        {
+            return await AgniCommandLine.ReportUsageAsync(
+                ["--log-entry-file requires --msbuild and cannot be combined with --get-target-name."],
                 input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
@@ -221,6 +229,11 @@ internal static class SingleFileCommands
 
         try
         {
+            if (logEntryFile)
+            {
+                await output.WriteLineAsync($"Agni build \"{path}\"".AsMemory(), cancellationToken).ConfigureAwait(false);
+            }
+
             return await RunFileCommandAsync(command, input, path, subject, library, msbuild, output, error, cancellationToken).ConfigureAwait(false);
         }
         catch (PackageProblemsException refused)

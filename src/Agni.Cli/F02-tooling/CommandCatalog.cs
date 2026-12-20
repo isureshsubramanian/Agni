@@ -33,6 +33,7 @@ public static class CommandCatalog
                 ProofCache.NoCache,
                 new("--msbuild", null, "write diagnostics in MSBuild format; with kind = \"library\" and no such file, build the library from its entry file, the one .agni file in that folder that no other file there uses"),
                 new("--assembly-name", "<name>", "set the program assembly name for an MSBuild build"),
+                new("--log-entry-file", null, "log the resolved input file during an SDK build; requires --msbuild"),
                 new("--get-target-name", null, "print the assembly name without building; requires --msbuild and --assembly-name"),
             ], "[path]"),
         new("run", "build and run a program", "F02", [], "<file.agni>"),

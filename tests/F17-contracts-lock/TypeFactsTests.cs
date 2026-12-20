@@ -93,7 +93,13 @@ internal static class TypeFactsTests
                 Check.Contains(": 1 function, 2 type rules, 1 unused type rule, 0 keeper rules, 0 .NET bindings.\n", SheetOutput.Text(CheckedSheet(Types + LineValue)));
                 Check.Contains(": 1 function, 1 type rule, 2 unused type rules, 0 keeper rules, 0 .NET bindings.\n", SheetOutput.Text(CheckedSheet(Types + Discount)));
                 Check.Contains(": 1 function, 0 type rules, 0 unused type rules, 0 keeper rules, 0 .NET bindings.\n", SheetOutput.Text(CheckedSheet(Halving)));
-                Check.Contains("\nType facts:\n   Percent is from 0 to 100\n     Applies to: discount: parameter rate\n   Item: quantity is from 0 to 1,000,000\n   Item: price is from 0 to 100,000,000\n\nTaken on trust: 0 ", text);
+                Check.Contains("\nType facts:\n   Percent is from 0 to 100\n     Applies to: discount: parameter rate\n   Item: quantity is from 0 to 1,000,000\n     Applies to: line_value: parameter item > Item.quantity\n   Item: price is from 0 to 100,000,000\n     Applies to: line_value: parameter item > Item.price\n\nTaken on trust: 0 ", text);
+                string nested = SheetOutput.Text(CheckedSheet(Types + LineValue
+                    + "choice Offer {\n    NoOffer\n    Limited(items: List<Item>, backup: Item, rate: Percent, rates: List<Percent>)\n}\n\n"
+                    + "fn copy_offer(offer: Offer) -> Offer {\n    return offer\n}\n"));
+                Check.Contains("Applies to: line_value: parameter item > Item.quantity; copy_offer: parameter offer > Offer.Limited.items > list item > Item.quantity\n", nested);
+                Check.Contains("Applies to: copy_offer: parameter offer > Offer.Limited.rate\n", nested);
+                Check.Contains("Applies to: copy_offer: parameter offer > Offer.Limited.rates > list item\n", nested);
                 string helpers = SheetOutput.Text(CheckedSheet("fn positive(n: Int) -> Bool {\n    return n > 0\n}\n\ntype Pos = Int where positive(value)\n\n"
                     + "fn half(n: Pos, more: List<Pos>) -> Int\n    requires positive(n)\n{\n    return n / 2\n}\n"));
                 Check.Contains("       requires positive(n)\n         Calls: positive\n", helpers);
@@ -318,7 +324,7 @@ internal static class TypeFactsTests
         await kit.WriteAsync("shop.agni", source, cancellationToken).ConfigureAwait(false);
         ProcessResult sheet = await kit.AgniAsync(cancellationToken, "contracts", "shop.agni").ConfigureAwait(false);
         Check.Equal(0, sheet.ExitCode, "listed");
-        Check.Contains("Type facts:\n   Percent is from 0 to 100\n     Applies to: discount: parameter rate\n   Item: quantity is from 0 to 1,000,000\n   Item: price is from 0 to 100,000,000\n", sheet.Output);
+        Check.Contains("Type facts:\n   Percent is from 0 to 100\n     Applies to: discount: parameter rate\n   Item: quantity is from 0 to 1,000,000\n     Applies to: line_value: parameter item > Item.quantity\n   Item: price is from 0 to 100,000,000\n     Applies to: line_value: parameter item > Item.price\n", sheet.Output);
         ProcessResult json = await kit.AgniAsync(cancellationToken, "contracts", "shop.agni", "--json").ConfigureAwait(false);
         await kit.WriteAsync("shop.baseline.json", json.Output, cancellationToken).ConfigureAwait(false);
         Check.Equal(0, (await kit.AgniAsync(cancellationToken, "check", "shop.agni").ConfigureAwait(false)).ExitCode, "the approved file passes");

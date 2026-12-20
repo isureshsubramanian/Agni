@@ -93,6 +93,8 @@ public sealed record SheetTypeFact(string Name, string Text, string Reading, Tex
     public IReadOnlyList<SheetHelper> Helpers { get; init; } = [];
 
     public IReadOnlyList<string> Uses { get; init; } = [];
+
+    internal IReadOnlyList<string> TextUses { get; init; } = [];
 }
 
 public sealed record SheetForeign(string TypeName, string Name, string Header, string Reading, TextSpan Span);
