@@ -139,7 +139,7 @@ public static class AgniCompiler
     }
 
     public static async Task<IReadOnlyList<string>> CheckLibraryLinksAsync(
-        CheckedProgram program, TargetProfile profile, string dotnetRoot, CancellationToken cancellationToken)
+        CheckedProgram program, TargetProfile profile, string dotnetRoot, CancellationToken cancellationToken, string? packedLibrary = null)
     {
         ArgumentNullException.ThrowIfNull(program);
         if (program.HasErrors || program.Contracts.Count == 0)
@@ -147,8 +147,14 @@ public static class AgniCompiler
             return [];
         }
 
+        IReadOnlyList<string> libraries = PackageLibraries.CatalogLibraries(DefaultRuntimeLibraryPath);
+        if (packedLibrary is not null)
+        {
+            libraries = [.. libraries, packedLibrary];
+        }
+
         Outcome<ReferenceCatalog> catalog = await ReferenceCatalog
-            .OpenAsync(profile, dotnetRoot, PackageLibraries.CatalogLibraries(DefaultRuntimeLibraryPath), cancellationToken)
+            .OpenAsync(profile, dotnetRoot, libraries, cancellationToken)
             .ConfigureAwait(false);
         if (!catalog.Succeeded)
         {

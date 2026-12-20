@@ -18,10 +18,10 @@ internal static class OwnerDecision318Tests
     private const int Deep = 100_000;
 
     private static readonly string Types =
-        "type Qty = Int where value > 0\n\n"
-        + "type Small = Qty where value < 10\n\n"
-        + "record Line {\n    sku: Text\n    qty: Qty\n}\n\n"
-        + "record Order {\n    qty: Small\n    rest: Order?\n}\n\n";
+        "pub type Qty = Int where value > 0\n\n"
+        + "pub type Small = Qty where value < 10\n\n"
+        + "pub record Line {\n    sku: Text\n    qty: Qty\n}\n\n"
+        + "pub record Order {\n    qty: Small\n    rest: Order?\n}\n\n";
 
     private static readonly string Functions =
         Intent("Adds up the quantities of lines.") + "pub fn sum(lines: List<Line>) -> Int {\n    var total = 0\n    for line in lines {\n        total += line.qty\n    }\n    return total\n}\n\n"

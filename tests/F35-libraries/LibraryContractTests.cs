@@ -72,7 +72,7 @@ internal static class LibraryContractTests
         string json = Encoding.UTF8.GetString(first);
         Check.Contains("\"formatVersion\": 1", json);
         Check.SameItems(["clamp", "take", "Order.size", "halve"], withBound.Functions.Select(static f => f.Name), "pub functions only");
-        Check.SameItems(["record Order", "choice Size"], built.Types.Select(static t => t.Kind + " " + t.Name), "pub records and choices only");
+        Check.SameItems(["range Quantity", "record Order", "choice Size"], built.Types.Select(static t => t.Kind + " " + t.Name), "pub ranges, records and choices only");
         Check.SameItems(["Shape"], built.Interfaces.Select(static i => i.Name), "pub interfaces only");
         Check.DoesNotContain("helper", json);
         Check.DoesNotContain("Hidden", json);
@@ -82,9 +82,9 @@ internal static class LibraryContractTests
         Check.SameItems([Note + " Keeps a number inside the range from low to high."], clamp.Intent, "intent line");
         Check.SameItems(["requires low <= high Proved", "ensures result >= low and result <= high Proved"],
             clamp.Promises.Select(static p => p.Text + " " + Verdicts.Name(p.Verdict)), "promises and verdicts");
-        Check.SameItems(["item: Text", "count: Quantity"], built.Types[0].Members, "record fields");
-        Check.SameItems(["pub record Order", "pub choice Size"], built.Types.Select(static t => t.Header), "type headers");
-        Check.SameItems(["Small", "Large(extra: Int)"], built.Types[1].Members, "choice cases");
+        Check.SameItems(["item: Text", "count: Quantity"], built.Types[1].Members, "record fields");
+        Check.SameItems(["pub type Quantity = Int where value >= 1 and value <= 1000", "pub record Order", "pub choice Size"], built.Types.Select(static t => t.Header), "type headers");
+        Check.SameItems(["Small", "Large(extra: Int)"], built.Types[2].Members, "choice cases");
         Check.True(built.TypeRules.Any(static r => r.Name == "Quantity"), "the Quantity rule is listed:\n" + json);
         Check.SameItems(["invariant on_hand >= 0"], built.KeeperRules.Select(static r => r.Text), "keeper rules");
         Check.SameItems(["ensures result >= 0.0"], built.Interfaces[0].Members.SelectMany(static m => m.Promises).Select(static p => p.Text), "interface promises");

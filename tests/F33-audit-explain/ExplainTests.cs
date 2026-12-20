@@ -15,20 +15,31 @@ internal static class ExplainTests
     {
         using CliKit kit = CliKit.Open("explain-line");
         await kit.WriteAsync("goals.agni", await ReadGoalsAsync(cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
-        (string Subject, string[] Expected, string? Absent)[] rows =
+        await kit.WriteAsync("match.agni", """
+            fn pick(n: Int) -> Int
+                ensures match n {
+                    0 => result == 0
+                    _ => result == n
+                }
+            {
+                return n
+            }
+            """, cancellationToken).ConfigureAwait(false);
+        (string[] Args, string[] Expected, string? Absent)[] rows =
         [
-            ("goals.agni:3", ["Goal: ensures result > 0", "n == x + 1", "n > 0", "Verdict: Proved", "Reason:"], "Breaking input:"),
-            ("goals.agni:12", ["Goal: ensures result > 0", "x == 0", "Verdict: Broken", "Reason:", "Breaking input: wrong with x = 0"], null),
-            ("goals.agni:6", ["Goal: assert n > 0", "n == x + 1", "Verdict: Proved", "Reason:"], "Known: n > 0"),
-            ("goals.agni:23", ["Goal: assert x + 1 > 0", "'+' in x + 1", "x >= 0 and x <= 100"], null),
-            ("goals.agni:2", ["Goal: requires x >= 0 and x <= 100", "Known: nothing yet", "Verdict: no caller yet", "Reason:"], "Breaking input:"),
-            ("goals.agni:29", ["Goal: '.round()' in x.round()", "must produce a value that fits in Int"], "RoundToInt"),
+            (["explain", "goals.agni:3"], ["Goal: ensures result > 0", "n == x + 1", "n > 0", "Verdict: Proved", "Reason:"], "Breaking input:"),
+            (["explain", "goals.agni:12"], ["Goal: ensures result > 0", "x == 0", "Verdict: Broken", "Reason:", "Breaking input: wrong with x = 0"], null),
+            (["explain", "goals.agni:6"], ["Goal: assert n > 0", "n == x + 1", "Verdict: Proved", "Reason:"], "Known: n > 0"),
+            (["explain", "goals.agni:23"], ["Goal: assert x + 1 > 0", "'+' in x + 1", "x >= 0 and x <= 100"], null),
+            (["explain", "goals.agni:2"], ["Goal: requires x >= 0 and x <= 100", "Known: nothing yet", "Verdict: no caller yet", "Reason:"], "Breaking input:"),
+            (["explain", "goals.agni:29"], ["Goal: '.round()' in x.round()", "must produce a value that fits in Int"], "RoundToInt"),
+            (["verify", "match.agni", "--no-cache"], ["ensures match n {\n              0 => result == 0\n              _ => result == n\n          }"], null),
         ];
 
         foreach (var row in rows)
         {
-            ProcessResult result = await kit.AgniAsync(cancellationToken, "explain", row.Subject).ConfigureAwait(false);
-            Check.Equal(0, result.ExitCode, row.Subject + " " + result.Error);
+            ProcessResult result = await kit.AgniAsync(cancellationToken, row.Args).ConfigureAwait(false);
+            Check.Equal(0, result.ExitCode, string.Join(' ', row.Args) + " " + result.Error);
             foreach (string expected in row.Expected)
             {
                 Check.Contains(expected, result.Output);
@@ -40,7 +51,7 @@ internal static class ExplainTests
             }
         }
 
-        Check.SameItems(["goals.agni"], kit.FileNames());
+        Check.SameItems(["goals.agni", "match.agni"], kit.FileNames());
     }
 
     [Test]

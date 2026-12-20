@@ -87,16 +87,24 @@ internal static class LibraryBuild
         {
             CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
             VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: false, cancellationToken).ConfigureAwait(false);
-            var files = ProgramCommands.InFileOrder(checkedProgram)
-                .Select(file => (file.Tree, ContractsCommand.Sheet(checkedProgram, file, program, report)))
-                .ToArray();
-            contract = LibraryContracts.Write(LibraryContracts.Build(name, files));
-            certificates = Certificates(report);
             Diagnostic[] broken = BrokenVerdicts(program, report);
             if (broken.Length > 0)
             {
                 return await RefuseBrokenAsync(source.Path, broken, json, msbuild, output, error, cancellationToken).ConfigureAwait(false);
             }
+
+            var files = ProgramCommands.InFileOrder(checkedProgram)
+                .Select(file => (file.Tree, ContractsCommand.Sheet(checkedProgram, file, program, report)))
+                .ToArray();
+            LibraryContract published = LibraryContracts.Build(name, files);
+            if (input.Options.ContainsKey(PackOption) && AmbiguousRange(checkedProgram, published) is { } ambiguous)
+            {
+                return await SingleFileCommands.ReportInputProblemsAsync(source.Path, [ambiguous], msbuild, json, output, error, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            contract = LibraryContracts.Write(published);
+            certificates = Certificates(report);
         }
 
         var library = new LibraryOutput(name, [new EmbeddedResource(LibraryAssemblies.ContractResourceName, [.. contract])]);
@@ -118,6 +126,13 @@ internal static class LibraryBuild
         {
             try
             {
+                IReadOnlyList<string> problems = await CheckPackImportAsync(name, project.Project.Version!, built.ProgramPath, contract, cancellationToken).ConfigureAwait(false);
+                if (problems.Count > 0)
+                {
+                    return await SingleFileCommands.ReportInputProblemsAsync(source.Path, problems, msbuild, json, output, error, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+
                 packagePath = await WritePackageAsync(project, name, checkedProgram, built.ProgramPath, folder, certificates, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -162,6 +177,44 @@ internal static class LibraryBuild
         }
 
         return ExitCodes.Success;
+    }
+
+    private static string? AmbiguousRange(CheckedProgram program, LibraryContract contract)
+    {
+        var names = new HashSet<string>(contract.Types.Where(static t => t.Kind == "range").Select(static t => t.Name), StringComparer.Ordinal);
+        RangeTypeSymbol? hidden = ProgramCommands.InFileOrder(program).SelectMany(static f => f.RangeTypes)
+            .FirstOrDefault(r => !r.IsPublic && names.Contains(r.Name));
+        return hidden is null ? null
+            : $"{DiagnosticCodes.LibraryImportInvalid.Code}: The contract of {contract.Library} cannot be imported. The public range type '{hidden.Name}' shares its name with a private range declaration in another file.";
+    }
+
+    private static async Task<IReadOnlyList<string>> CheckPackImportAsync(
+        string name, string version, string dll, byte[] bytes, CancellationToken cancellationToken)
+    {
+        LibraryContractRead read = LibraryContracts.Read(bytes);
+        if (!read.IsValid)
+        {
+            return read.Problems;
+        }
+
+        PackageContractModule contract;
+        try
+        {
+            contract = LibraryImports.Module(name, version, dll, read.Contract!);
+        }
+        catch (InvalidDataException exception)
+        {
+            return [$"{DiagnosticCodes.LibraryImportInvalid.Code}: The contract of {name} {version} cannot be imported. {exception.Message}"];
+        }
+
+        CheckedProgram imported = await ProgramLoader.LoadAsync("package_check.agni", string.Empty, cancellationToken, contracts: [contract]).ConfigureAwait(false);
+        CheckedFile file = imported.Files[imported.Contracts.Keys.Single()];
+        if (file.HasErrors)
+        {
+            return [LibraryImports.CheckProblem(contract, file)];
+        }
+
+        return await AgniCompiler.CheckLibraryLinksAsync(imported, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken, dll).ConfigureAwait(false);
     }
 
     internal static Diagnostic[] BrokenVerdicts(CoreProgram program, VerificationReport report)

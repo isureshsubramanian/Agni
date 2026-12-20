@@ -50,6 +50,50 @@ internal static class LibraryCallerTests
 
         """.Replace("INTENT", new string('/', 2), StringComparison.Ordinal);
 
+    private static readonly string RangeLibrary = """
+        pub type Qty = Int where value >= 1 and value <= 10
+        pub record Line { qty: Qty }
+        pub choice Label { Plain }
+
+        INTENT Returns a quantity.
+        pub fn keep_qty(q: Qty) -> Qty
+            ensures result == q
+        {
+            return q
+        }
+
+        INTENT Returns the supplied lines.
+        pub fn lines(items: List<Line>) -> List<Line> { return items }
+
+        INTENT Returns numbers, words and labels at runtime.
+        pub fn numbers(items: List<Int>) -> List<Int> { return items }
+        INTENT Returns words.
+        pub fn words(items: List<Text>) -> List<Text> { return items }
+        INTENT Returns labels.
+        pub fn labels(items: List<Label>) -> List<Label> { return items }
+
+        """.Replace("INTENT", new string('/', 2), StringComparison.Ordinal);
+
+    private const string RangeCaller = """
+        use package "Shop"
+
+        fn answer() -> Int
+            ensures result == 4
+        {
+            let qty: shop.Qty = shop.keep_qty(4)
+            return qty
+        }
+
+        fn main() {
+            let lines = shop.lines([shop.Line(qty: answer())])
+            print("{lines[0].qty}")
+            print("{shop.numbers([1]).length}")
+            print("{shop.words(["tea"]).length}")
+            print("{shop.labels([shop.Plain]).length}")
+        }
+
+        """;
+
     [Test]
     private static async Task Callers_are_checked_against_the_packaged_contract(CancellationToken cancellationToken)
     {
@@ -58,6 +102,9 @@ internal static class LibraryCallerTests
             ("proved without source", Caller, true, "verify", 0, "Proved    main.answer  ensures result == 4"),
             ("caller breaks requires", Caller.Replace("keep(4)", "keep(-1)", StringComparison.Ordinal), false, "verify", 1, "Broken    shop.keep  requires n >= 0"),
             ("plain runtime call and public data", Caller.Replace("print(\"{answer()}\")", "print(\"{shop.ticket(answer()).amount}\")\n    print(\"{shop.Ticket(amount: 7).amount}\")\n    print(\"{shop.Large(amount: 9)}\")", StringComparison.Ordinal), false, "run", 0, "4\n7\n"),
+            ("range and list signatures run", RangeCaller, true, "run", 0, "4\n1\n1\n1\n"),
+            ("range return keeps proved ensures", RangeCaller, true, "verify", 0, "Proved    main.answer  ensures result == 4"),
+            ("range argument is checked in caller", RangeCaller.Replace("keep_qty(4)", "keep_qty(0)", StringComparison.Ordinal), true, "check", 1, "does not fit Qty"),
             ("unproved ensures are ignored", Caller, false, "verify", 0, "not sure  main.answer  ensures result == 4"),
         ];
         foreach (var row in rows)
@@ -65,9 +112,11 @@ internal static class LibraryCallerTests
             await TestRows.RunAsync(row.Name, async ct =>
             {
                 using CliKit kit = CliKit.Open("library-caller");
-                string source = row.Name == "unproved ensures are ignored"
-                    ? Library.Replace("    return n\n", "    var total = 0\n    while total < n {\n        total = total + 1\n    }\n    return total\n", StringComparison.Ordinal)
-                    : Library;
+                string source = row.Name switch
+                {
+                    "unproved ensures are ignored" => Library.Replace("    return n\n", "    var total = 0\n    while total < n {\n        total = total + 1\n    }\n    return total\n", StringComparison.Ordinal),
+                    _ => row.Source.Contains("shop.Qty", StringComparison.Ordinal) ? RangeLibrary : Library,
+                };
                 await PrepareAsync(kit, "1.0.0", source, ct).ConfigureAwait(false);
                 if (row.ReplaceSource)
                 {
@@ -77,7 +126,7 @@ internal static class LibraryCallerTests
                 await kit.WriteAsync("main.agni", row.Source, ct).ConfigureAwait(false);
                 ProcessResult result = await kit.AgniAsync(ct, row.Command, "main.agni").ConfigureAwait(false);
                 Check.Equal(row.Exit, result.ExitCode, result.Output + result.Error);
-                Check.Contains(row.Expected, result.Output);
+                Check.Contains(row.Expected, result.Output + result.Error);
             }, cancellationToken).ConfigureAwait(false);
         }
     }

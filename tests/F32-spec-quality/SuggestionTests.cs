@@ -13,7 +13,7 @@ internal static class SuggestionTests
         "fn clash(a: Int, b: Int) -> Int\n    requires a > 5\n    requires b > 0\n    requires a < 3\n    ensures result == a\n{\n    return a\n}\n";
 
     private const string EmptyPromise =
-        "fn empty_promise(x: Int) -> Int\n    requires x >= 0\n    ensures x >= 0\n{\n    return x\n}\n";
+        "fn empty_promise(x: Int) -> Int\n    requires x >= 0\n    ensures x >= 0\n{\n    return x\n}\nfn caller() -> Int { return empty_promise(0) }\n";
 
     private static SpecSource Source(string text) => new("suggest.agni", text);
 
@@ -60,21 +60,43 @@ internal static class SuggestionTests
                 ("wrong version", static async token => Check.Equal(
                     "ensures result == x + 1",
                     await SuggestedAsync(
-                        "fn step(x: Int) -> Int\n    requires x < 100\n    ensures result > x\n{\n    return x + 1\n}\n",
+                        "fn step(x: Int) -> Int\n    requires x < 100\n    ensures result > x\n{\n    return x + 1\n}\nfn caller() -> Int { return step(0) }\n",
                         "step", "wrong-version", "step: a wrong version keeps the promise.", [("x", "0"), ("result", "5")], token).ConfigureAwait(false),
                     "suggestion")),
                 ("case gap", static async token => Check.Equal(
-                    "ensures result == 0 - n",
+                    "ensures result == n",
                     await SuggestedAsync(
-                        "fn flip(n: Int) -> Int\n    ensures n == 0 or result == 0 - n\n{\n    return 0 - n\n}\n",
+                        "fn flip(n: Int) -> Int\n    ensures n == 0 or result == n\n{\n    return n\n}\n",
                         "flip", Gaps.CaseGapKind, Gaps.CaseMessage("n == 0"), [], token).ConfigureAwait(false),
                     "suggestion")),
                 ("field gap", static async token => Check.Equal(
                     "ensures result == Tally(name: \"t\", count: n)",
                     await SuggestedAsync(
-                        "record Tally {\n    name: Text\n    count: Int\n}\n\nfn tally(n: Int) -> Tally\n    requires n >= 0\n    ensures result.count == n\n{\n    return Tally(name: \"t\", count: n)\n}\n",
+                        "record Tally {\n    name: Text\n    count: Int\n}\n\nfn tally(n: Int) -> Tally\n    ensures result.count == n\n{\n    return Tally(name: \"t\", count: n)\n}\n",
                         "tally", Gaps.FieldGapKind, Gaps.PartMessage(Gaps.FieldPart("name")), [], token).ConfigureAwait(false),
                     "suggestion")),
+                ("a call with requires would make verify fail", static async token =>
+                {
+                    const string text = """
+                        fn price(n: Int) -> Int
+                            requires n >= 0
+                        {
+                            return n
+                        }
+
+                        fn total(n: Int) -> Int
+                            requires n >= 0
+                            ensures n >= 0
+                        {
+                            return price(n)
+                        }
+
+                        fn caller() -> Int { return total(0) }
+                        """;
+                    Check.Equal(Suggestions.Fallback,
+                        await SuggestedAsync(text, "total", Suggestions.SaysNothingKind, "", [], token).ConfigureAwait(false),
+                        "the call with requires must not become a promise");
+                }),
                 ("read-back and second opinion keep their own advice", static async token =>
                 {
                     const string text = "fn inc(n: Int) -> Int\n    requires n < 100\n    ensures result == n + 1\n{\n    return n + 1\n}\n";

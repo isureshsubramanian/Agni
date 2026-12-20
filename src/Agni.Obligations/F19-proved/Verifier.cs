@@ -60,6 +60,13 @@ public sealed record VerificationReport(
     IReadOnlyList<OverflowVerdict> Overflows,
     IReadOnlyList<ObligationResult> Results)
 {
+    public bool AllProved =>
+        Promises.All(static p => p.Proved && !p.IsBroken && !p.IsBounded && !p.NoCaller)
+            && Loops.All(static l => l.Proved)
+            && Overflows.All(static o => o.Proved && !o.IsBroken && !o.IsBounded)
+            && Asserts.All(static a => a.Proved && !a.IsBroken && !a.IsBounded)
+            && Keepers.All(static k => k.Proved && !k.IsBroken && !k.IsBounded);
+
     public long SolverWork { get; init; }
 
     public long ProofWork { get; init; }

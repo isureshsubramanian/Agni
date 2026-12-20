@@ -41,6 +41,8 @@ public sealed record GeneratedFunctionReport(
     int InputsSkipped,
     string Reason)
 {
+    public string InputRules { get; init; } = "its type rules";
+
     public IReadOnlyList<GeneratedInput> FailingInput { get; init; } = [];
 
     public string Message { get; init; } = string.Empty;
@@ -167,6 +169,7 @@ public static class GeneratedTests
         var maker = new ValueMaker(program, random);
         var limits = new CoreRunLimits { StepBudget = options.StepBudget };
         CorePromise[] requires = [.. function.Promises.Concat(function.InheritedPromises).Where(static p => p.Kind == CorePromiseKind.Requires)];
+        string inputRules = requires.Length > 0 ? "its requires lines or type rules" : "its type rules";
         int tried = 0;
         int skipped = 0;
         int attempts = 0;
@@ -224,10 +227,10 @@ public static class GeneratedTests
         {
             return new GeneratedFunctionReport(name, GeneratedOutcome.NotTested, promises, 0, skipped,
                 incomplete ? "neither version could be compared to completion on a generated input"
-                    : $"none of the {skipped} generated inputs met its requires lines") { TwinSource = twinSource };
+                    : $"none of the {skipped} generated inputs met {inputRules}") { TwinSource = twinSource };
         }
 
-        return new GeneratedFunctionReport(name, GeneratedOutcome.Tested, promises, tried, skipped, string.Empty) { TwinSource = twinSource };
+        return new GeneratedFunctionReport(name, GeneratedOutcome.Tested, promises, tried, skipped, string.Empty) { TwinSource = twinSource, InputRules = inputRules };
     }
 
     private static async Task<CoreRunResult> RunInputAsync(CoreProgram program, CoreFunction function, CoreFunction? simple,

@@ -38,7 +38,10 @@ internal sealed partial class FunctionLowerer
                 promise.IsRequires ? CorePromiseKind.Requires : CorePromiseKind.Ensures,
                 HelperName(owner, !promise.IsRequires, number),
                 PromiseText(file, promise),
-                promise.Node.Span));
+                promise.Node.Span)
+            {
+                DisplayText = MultilinePromiseText(file.Tree, promise),
+            });
         }
 
         promises.AddRange(DescribeRefinement(function, names));
@@ -47,6 +50,25 @@ internal sealed partial class FunctionLowerer
 
     private static string PromiseText(CheckedFile file, PromiseSyntax promise) =>
         file.Tree.TextOf(promise.Keyword) + " " + Formatter.OneLine(file.Tree, promise.Condition!);
+
+    private static string? MultilinePromiseText(SyntaxTree tree, PromiseSyntax promise)
+    {
+        string[] lines = tree.TextOf(promise.Condition!).ReplaceLineEndings("\n").Split('\n');
+        if (lines.Length == 1)
+        {
+            return null;
+        }
+
+        int indent = tree.File.GetPosition(promise.Keyword.Span.Start).Column - 1;
+        for (int i = 1; i < lines.Length; i++)
+        {
+            string line = lines[i];
+            int leading = line.Length - line.TrimStart().Length;
+            lines[i] = line[Math.Min(leading, indent)..].TrimEnd();
+        }
+
+        return tree.TextOf(promise.Keyword) + " " + string.Join("\n", lines);
+    }
 
     internal static IEnumerable<SyntaxNode> OldNodes(FunctionSymbol function) =>
         PromisesOf(function)

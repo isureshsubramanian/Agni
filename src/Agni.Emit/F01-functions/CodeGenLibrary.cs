@@ -54,7 +54,9 @@ internal sealed class CodeGenLibrary
         Requires = Method(promiseChecks, "Requires", truth, text, text, SourceLocation);
         Ensures = Method(promiseChecks, "Ensures", truth, text, text, SourceLocation);
         Invariant = Method(promiseChecks, "Invariant", truth, text, text, SourceLocation);
-        RangeRule = Method(Type("Agni.Runtime.RangeChecks"), "Rule", truth, text, text, SourceLocation);
+        ClrType ranges = Type("Agni.Runtime.RangeChecks");
+        RangeRule = Method(ranges, "Rule", truth, text, text, SourceLocation);
+        RangeRuleAt = Method(ranges, "RuleAt", text, text, text, text, SourceLocation);
         ExitCode = Method(checkedProgram, "ExitCode", whole, text, SourceLocation);
         Visited = Type("Agni.Runtime.VisitedValues");
         VisitedEnsure = Method(Visited, "Ensure", Visited);
@@ -145,6 +147,8 @@ internal sealed class CodeGenLibrary
     public MethodTarget Invariant { get; }
 
     public MethodTarget RangeRule { get; }
+
+    public MethodTarget RangeRuleAt { get; }
 
     public MethodTarget ExitCode { get; }
 

@@ -195,7 +195,7 @@ internal sealed partial class FileChecker
         }
 
         bool isPublic = TreeReader.Has(node, TokenKind.PubKeyword);
-        if (isPublic && _fileScope.Modules is not null)
+        if (isPublic)
         {
             CheckPublicSignature(returnTypeNode, parameters, returnType);
         }

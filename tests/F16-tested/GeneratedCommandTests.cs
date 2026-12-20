@@ -43,7 +43,7 @@ internal static class GeneratedCommandTests
             + "      input: balance = 1, amount = 1\n"
             + "      Agni stopped the program: withdraw broke its promise ensures result == balance - amount at tested-broken.agni:8:5\n"
             + "      saved as the test \"withdraw generated failing input\" at the end of tested-broken.agni; 'agni test' repeats it\n"
-            + "TESTED      deposit  (100 inputs; 504 more did not meet its requires lines)\n"
+            + "TESTED      deposit  (100 inputs; 504 more did not meet its requires lines or type rules)\n"
             + "Result: 1 tested, 1 broken, 0 not tested, 2 total in # s (seed 1, up to 100 inputs per function)\n",
             TestKit.WithoutTimes(result.Output),
             "report");
@@ -108,8 +108,30 @@ internal static class GeneratedCommandTests
         CaseRows.RunAsync(
             [
                 ("JSON function results", Json_lists_each_function_and_its_promises_and_skips_functions_that_call_dotnet),
+                ("type rules without requires lines", Reports_type_rules_without_requires_lines),
                 ("errors and name filter", A_file_with_mistakes_runs_nothing_and_a_name_filter_is_not_built_yet),
             ], cancellationToken);
+
+    private static async Task Reports_type_rules_without_requires_lines(CancellationToken cancellationToken)
+    {
+        using TestKit kit = TestKit.Open("generated-type-rules");
+        await File.WriteAllTextAsync(Path.Combine(kit.Folder, "rules.agni"), """
+            type Quantity = Int where value >= 1 and value <= 10
+            record Line {
+                quantity: Quantity
+            }
+
+            fn quantity(line: Line) -> Int
+                ensures result == line.quantity
+            {
+                return line.quantity
+            }
+            """, cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "test", "rules.agni", "--generated").ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, result.Output + result.Error);
+        Check.Contains("more did not meet its type rules", result.Output);
+        Check.DoesNotContain("requires lines", result.Output);
+    }
 
     private static async Task Json_lists_each_function_and_its_promises_and_skips_functions_that_call_dotnet(CancellationToken cancellationToken)
     {

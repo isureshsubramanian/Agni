@@ -1,5 +1,6 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using Agni.Diagnostics;
 using Agni.Syntax;
 
 namespace Agni.SpecQuality;
@@ -34,11 +35,14 @@ public static class LibraryContracts
             ArgumentNullException.ThrowIfNull(tree);
             ArgumentNullException.ThrowIfNull(sheet);
             HashSet<int> publicNames = PublicFunctionNames(tree);
-            functions.AddRange(sheet.Functions.Where(f => publicNames.Contains(f.NameSpan.Start)).Select(Function));
+            Dictionary<TextSpan, string> matchPromises = tree.Root.DescendantNodesAndSelf()
+                .Where(static n => n.Kind == SyntaxKind.Promise && n.DescendantNodesAndSelf().Any(static part => part.Kind == SyntaxKind.MatchBody))
+                .ToDictionary(static n => n.Span, n => tree.TextOf(n).Trim());
+            functions.AddRange(sheet.Functions.Where(f => publicNames.Contains(f.NameSpan.Start)).Select(f => Function(f, matchPromises)));
             types.AddRange(PublicTypes(tree));
             HashSet<string> publicInterfaces = new(new FileSyntax(tree.Root).Interfaces.Where(static i => i.IsPublic).Select(i => tree.TextOf(i.Name)), StringComparer.Ordinal);
             interfaces.AddRange(sheet.Interfaces.Where(i => publicInterfaces.Contains(i.Name))
-                .Select(i => new LibraryInterface(i.Name, i.Header, [.. i.Members.Select(Function)])));
+                .Select(i => new LibraryInterface(i.Name, i.Header, [.. i.Members.Select(f => Function(f, matchPromises))])));
             typeRules.AddRange(sheet.TypeFacts.Concat(sheet.RulesOutsideTypeFacts()).Select(Rule));
             keeperRules.AddRange(sheet.KeeperRules.Select(Rule));
         }
@@ -46,9 +50,9 @@ public static class LibraryContracts
         return new LibraryContract(library, functions, types, interfaces, typeRules, keeperRules);
     }
 
-    private static LibraryFunction Function(SheetFunction function)
+    private static LibraryFunction Function(SheetFunction function, Dictionary<TextSpan, string> matchPromises)
     {
-        LibraryPromise[] promises = [.. function.Promises.Select(static p => new LibraryPromise(p.Kind, p.Text, p.Verdict)
+        LibraryPromise[] promises = [.. function.Promises.Select(p => new LibraryPromise(p.Kind, matchPromises.GetValueOrDefault(p.Span, p.Text), p.Verdict)
         {
             Bound = p.Verdict == Verdict.Bounded ? p.Bound : null,
             Broken = p.Broken,
@@ -97,6 +101,12 @@ public static class LibraryContracts
     {
         foreach (SyntaxNode item in new FileSyntax(tree.Root).Items)
         {
+            if (item.Kind == SyntaxKind.TypeDeclaration && new RangeTypeSyntax(item) is { IsPublic: true, Name: { } range })
+            {
+                yield return new LibraryType("range", tree.TextOf(range), tree.TextOf(item).Trim(), []);
+                continue;
+            }
+
             if (item.Kind is not (SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration) || item.ChildToken(TokenKind.PubKeyword) is null)
             {
                 continue;

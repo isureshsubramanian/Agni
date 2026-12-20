@@ -71,7 +71,11 @@ internal sealed class ModulePositions(int offset)
             },
             CoreYield yield => yield with { Value = Expression(yield.Value) },
             CoreJump jump => jump with { Value = jump.Value is { } value ? Expression(value) : null },
-            CoreCheck check => check with { Condition = Expression(check.Condition) },
+            CoreCheck check => check with
+            {
+                Condition = Expression(check.Condition),
+                RangePath = check.RangePath is { } path ? Expression(path) : null,
+            },
             CoreProof proof => proof with
             {
                 Steps = Statements(proof.Steps),

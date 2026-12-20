@@ -72,6 +72,8 @@ public static class PlainReading
                         TokenKind.Minus when unary.Operand.Kind == SyntaxKind.LiteralExpression => "-" + Single(unary.Operand),
                         _ => Code(node),
                     };
+                case SyntaxKind.MatchExpression:
+                    return Match(node);
                 case SyntaxKind.OldExpression:
                     SyntaxNode? value = node.ChildNodes().FirstOrDefault();
                     if (value is null)
@@ -95,6 +97,37 @@ public static class PlainReading
                 default:
                     return Code(node);
             }
+        }
+
+        private string Match(SyntaxNode node)
+        {
+            if (node.ChildNodes().FirstOrDefault(static n => SyntaxFacts.IsExpression(n.Kind)) is not { } value
+                || node.ChildNode(SyntaxKind.MatchBody) is not { } body)
+            {
+                return Code(node);
+            }
+
+            string target = Read(value, inArithmetic: true);
+            var arms = new List<string>();
+            foreach (SyntaxNode arm in body.ChildNodes().Where(static n => n.Kind == SyntaxKind.MatchArm))
+            {
+                string? label = arm.Children[0] switch
+                {
+                    SyntaxToken { Kind: TokenKind.ElseKeyword } or SyntaxNode { FirstToken.Kind: TokenKind.Underscore } => "otherwise",
+                    SyntaxNode pattern => "when " + target + " is " + Code(pattern),
+                    _ => null,
+                };
+                if (label is null || arm.Children[^1] is not SyntaxNode statement)
+                {
+                    return Code(node);
+                }
+
+                SyntaxNode? expression = statement.ChildNodes().FirstOrDefault(static n => SyntaxFacts.IsExpression(n.Kind));
+                string reading = expression is null ? Code(statement) : Read(expression, inArithmetic: false);
+                arms.Add(label + ": " + reading);
+            }
+
+            return arms.Count == 0 ? Code(node) : string.Join("; ", arms);
         }
 
         private string? Contains(SyntaxNode node)

@@ -44,7 +44,7 @@ internal static class ProgramCommands
             CheckedFile imported = withPackages.Files[key];
             if (imported.HasErrors)
             {
-                throw new PackageProblemsException([$"{DiagnosticCodes.LibraryImportInvalid.Code}: The contract of {contract.Package} {contract.Version} could not be checked. {DiagnosticText.Format(imported.AllDiagnostics)}"]);
+                throw new PackageProblemsException([LibraryImports.CheckProblem(contract, imported)]);
             }
         }
 

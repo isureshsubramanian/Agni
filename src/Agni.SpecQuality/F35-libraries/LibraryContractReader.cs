@@ -164,9 +164,9 @@ internal sealed class LibraryContractReader
 
         Unknown(element, place, TypeFields);
         string? kind = Text(element, "kind", place);
-        if (kind is not null and not ("record" or "choice"))
+        if (kind is not null and not ("record" or "choice" or "range"))
         {
-            _problems.Add(place + ": kind must be \"record\" or \"choice\"; found \"" + kind + "\".");
+            _problems.Add(place + ": kind must be \"record\", \"choice\" or \"range\"; found \"" + kind + "\".");
             kind = null;
         }
 

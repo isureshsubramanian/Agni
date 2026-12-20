@@ -183,11 +183,7 @@ internal static class VerifyCommand
     public static bool AllProved(VerificationReport report)
     {
         ArgumentNullException.ThrowIfNull(report);
-        return report.Promises.All(static p => p.Proved && !p.IsBroken && !p.IsBounded && !p.NoCaller)
-            && report.Loops.All(static l => l.Proved)
-            && report.Overflows.All(static o => o.Proved && !o.IsBroken && !o.IsBounded)
-            && report.Asserts.All(static a => a.Proved && !a.IsBroken && !a.IsBounded)
-            && report.Keepers.All(static k => k.Proved && !k.IsBroken && !k.IsBounded);
+        return report.AllProved;
     }
 
     public const string KeeperNotConfirmedNote =
@@ -488,12 +484,12 @@ internal static class VerifyCommand
         {
             if (promise.NoCaller)
             {
-                text.Append(NoCallerWord + "  ").Append(program.ShownName(promise.Function) + "  " + promise.Promise.Text).Append('\n');
+                text.Append(NoCallerWord + "  ").Append(program.ShownName(promise.Function) + "  " + ShownPromise(promise.Promise)).Append('\n');
                 text.Append("          ").Append(promise.Reason).Append('\n');
                 continue;
             }
 
-            Line(text, promise.Proved, promise.Counterexample, program.ShownName(promise.Function) + "  " + promise.Promise.Text, promise.Reason, promise.IsBounded ? promise.Bound : null);
+            Line(text, promise.Proved, promise.Counterexample, program.ShownName(promise.Function) + "  " + ShownPromise(promise.Promise), promise.Reason, promise.IsBounded ? promise.Bound : null);
         }
 
         foreach (LoopVerdict loop in report.Loops)
@@ -518,6 +514,9 @@ internal static class VerifyCommand
 
         return text.ToString();
     }
+
+    private static string ShownPromise(CorePromise promise) =>
+        promise.DisplayText?.Replace("\n", "\n          ", StringComparison.Ordinal) ?? promise.Text;
 
     private static void Line(StringBuilder text, bool proved, Counterexample? broken, string what, string reason, int? bound)
     {

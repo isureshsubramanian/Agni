@@ -5,6 +5,10 @@ public static class RangeChecks
     public static string RuleDetails(string type, string rule) =>
         "a value does not fit " + type + " where " + rule;
 
+    public static void RuleAt(string type, string rule, string parameter, string path, SourceLocation location) =>
+        ProgramStop.Stop(StopKind.RangeRuleBroken, location,
+            path.Length == 0 ? RuleDetails(type, rule) : parameter + path + " does not fit " + type + " where " + rule);
+
     public static void Rule(bool kept, string type, string rule, SourceLocation location)
     {
         if (!kept)

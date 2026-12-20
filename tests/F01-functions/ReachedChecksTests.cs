@@ -26,7 +26,7 @@ internal static class ReachedChecksTests
             (
                 "Indirect call through a function value",
                 Helpers
-                    + "type Small = Int where value >= 1 and value <= 9\n\n"
+                    + "pub type Small = Int where value >= 1 and value <= 9\n\n"
                     + "fn next(n: Small) -> Int {\n    return n + 1\n}\n\n"
                     + "fn apply(f: fn(Small) -> Int, x: Small) -> Int {\n    return f(x)\n}\n\n"
                     + Intent("Runs a step.") + "pub fn step(x: Small) -> Int {\n    return apply(next, x)\n}\n\n"

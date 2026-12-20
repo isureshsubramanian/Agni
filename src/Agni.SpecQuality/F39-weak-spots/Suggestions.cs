@@ -199,7 +199,10 @@ public static class Suggestions
 
             string candidate = candidates[i];
             ProbeResult holds = await SpecProbes.CandidateHoldsAsync(source, finding.Function, budget, candidate, cancellationToken).ConfigureAwait(false);
-            if (holds.Answer == ProbeAnswer.Holds && await rulesOut(candidate).ConfigureAwait(false))
+            if (holds.Answer == ProbeAnswer.Holds
+                && await rulesOut(candidate).ConfigureAwait(false)
+                && WithCandidate(subject, candidate) is { } text
+                && await SpecProbes.AllProvedWithCandidateAsync(Copy(source, text), CandidateStart(subject), budget, cancellationToken).ConfigureAwait(false))
             {
                 return candidate;
             }
@@ -276,6 +279,10 @@ public static class Suggestions
             || !ArithmeticOperators.Contains(tree.TextOf(operatorToken), StringComparer.Ordinal);
     }
 
+    private const string CandidateIndent = "\n    ";
+
+    private static int CandidateStart(ProbeSubject subject) => subject.Function.Promises.Last().Node.Span.End + CandidateIndent.Length;
+
     private static string? WithCandidate(ProbeSubject subject, string line)
     {
         PromiseSyntax[] promises = [.. subject.Function.Promises];
@@ -286,7 +293,7 @@ public static class Suggestions
         }
 
         int at = promises[^1].Node.Span.End;
-        return text[..at] + "\n    ensures " + line + text[at..];
+        return text[..at] + CandidateIndent + EnsuresPrefix + line + text[at..];
     }
 
     private static SpecSource Copy(SpecSource source, string text) => source with { Text = text };

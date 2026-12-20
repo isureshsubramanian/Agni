@@ -53,7 +53,8 @@ public sealed record LibraryReference(LibraryContract Contract, IReadOnlyList<Re
             throw new InvalidOperationException("The library contract and the contract sheets disagree about what is pub.");
         }
 
-        return new LibraryReference(contract, functions, interfaces);
+        LibraryContract reference = contract with { Types = [.. contract.Types.Where(static t => t.Kind != "range")] };
+        return new LibraryReference(reference, functions, interfaces);
     }
 
     private static bool Same(SheetFunction sheet, LibraryFunction function) =>
@@ -66,7 +67,11 @@ public sealed record LibraryReference(LibraryContract Contract, IReadOnlyList<Re
             throw new InvalidOperationException("The library contract and the contract sheet disagree about the promises of " + function.Name);
         }
 
-        return new ReferenceFunction(function, [.. sheet.Promises.Select(static p => p.Reading)]);
+        LibraryFunction display = function with
+        {
+            Promises = [.. function.Promises.Zip(sheet.Promises, static (promise, shown) => promise with { Text = shown.Text })],
+        };
+        return new ReferenceFunction(display, [.. sheet.Promises.Select(static p => p.Reading)]);
     }
 
     public static IReadOnlyList<string> IntentText(IReadOnlyList<string> intent)

@@ -212,6 +212,19 @@ internal sealed partial class CodeGenBody
             return;
         }
 
+        if (check.RangePath is { } path)
+        {
+            CodeLabel kept = _method.DefineLabel();
+            _method.Branch(ILOpCode.Brtrue, kept);
+            _method.LoadText(check.Promiser);
+            _method.LoadText(check.Description);
+            _method.LoadText(check.RangeParameter);
+            WriteExpression(path);
+            CallChecked(_context.Library.RangeRuleAt, check.Span);
+            _method.MarkLabel(kept);
+            return;
+        }
+
         if (check.Kind is CoreCheckKind.Requires or CoreCheckKind.Ensures or CoreCheckKind.Invariant or CoreCheckKind.RangeRule)
         {
             _method.LoadText(check.Promiser);

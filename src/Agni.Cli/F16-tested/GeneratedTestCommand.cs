@@ -257,7 +257,7 @@ internal static class GeneratedTestCommand
                 text.Append(CultureInfo.InvariantCulture, $"TESTED      {function.Name}  ({Inputs(function.InputsTried)}");
                 if (function.InputsSkipped > 0)
                 {
-                    text.Append(CultureInfo.InvariantCulture, $"; {function.InputsSkipped} more did not meet its requires lines");
+                    text.Append(CultureInfo.InvariantCulture, $"; {function.InputsSkipped} more did not meet {function.InputRules}");
                 }
 
                 text.Append(')');

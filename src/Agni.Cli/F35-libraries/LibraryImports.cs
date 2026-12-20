@@ -42,7 +42,7 @@ internal static class LibraryImports
                     }
 
                     LibraryContract contract = read.Contract!;
-                    found = new UsedLibrary(Module(package, dll, contract), contract, package.Archive, dll);
+                    found = new UsedLibrary(Module(package.Name, package.Version, dll, contract), contract, package.Archive, dll);
                 }
 
                 if (found is not null)
@@ -65,13 +65,13 @@ internal static class LibraryImports
         return (libraries, problems);
     }
 
-    private static PackageContractModule Module(RestoredPackage package, string dll, LibraryContract contract)
+    internal static PackageContractModule Module(string package, string version, string dll, LibraryContract contract)
     {
-        string alias = package.Name.ToLowerInvariant();
-        if (!char.IsAsciiLetterLower(alias[0]) || alias.Any(static c => !char.IsAsciiLetterLower(c) && !char.IsAsciiDigit(c) && c != '_')
+        string alias = package.ToLowerInvariant();
+        if (alias.Length == 0 || !char.IsAsciiLetterLower(alias[0]) || alias.Any(static c => !char.IsAsciiLetterLower(c) && !char.IsAsciiDigit(c) && c != '_')
             || alias.Contains("__", StringComparison.Ordinal) || alias.EndsWith('_'))
         {
-            throw new InvalidDataException($"'{package.Name}' does not give a valid Agni module name.");
+            throw new InvalidDataException($"'{package}' does not give a valid Agni module name.");
         }
 
         using var pe = new PEReader(File.OpenRead(dll));
@@ -81,8 +81,20 @@ internal static class LibraryImports
         var source = new StringBuilder();
         var declarations = new Dictionary<string, (string Header, IReadOnlyList<string> Fields, List<string> Methods)>(StringComparer.Ordinal);
         var types = new Dictionary<string, PackageContractType>(StringComparer.Ordinal);
+        var namesInContract = new HashSet<string>(StringComparer.Ordinal);
         foreach (LibraryType data in contract.Types)
         {
+            if (!namesInContract.Add(data.Name))
+            {
+                throw new InvalidDataException($"The public type '{data.Name}' is declared more than once.");
+            }
+
+            if (data.Kind == "range")
+            {
+                AppendRange(source, data);
+                continue;
+            }
+
             string text = data.Header + " {\n" + string.Concat(data.Members.Select(static m => "    " + m + "\n")) + "}\n\n";
             SyntaxTree parsed = Parser.Parse(new SourceFile("contract.agni", text));
             if (parsed.Diagnostics.Any(static d => d.Severity == Severity.Error)
@@ -96,7 +108,9 @@ internal static class LibraryImports
                 || parsed.TextOf(token) != data.Name
                 || item.ChildNodes().SelectMany(static n => n.ChildNodes()).Any(static n => n.Kind is not (SyntaxKind.Field or SyntaxKind.ChoiceCase)))
             {
-                throw new InvalidDataException($"The type '{data.Name}' uses a contract form this Agni cannot import.");
+                Diagnostic? error = parsed.Diagnostics.FirstOrDefault(static d => d.Severity == Severity.Error);
+                string part = error is null ? data.Header : parsed.File.GetLineText(error.Location.Start.Line).Trim();
+                throw new InvalidDataException($"The type '{data.Name}' cannot be imported at '{part}'. {error?.Message}");
             }
 
             string[] names = [.. metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
@@ -118,25 +132,28 @@ internal static class LibraryImports
 
         foreach (LibraryFunction function in contract.Functions)
         {
-            SyntaxTree tree = ParseFunction(function, types);
+            SyntaxTree tree = ParseFunction(function, namesInContract);
             var syntax = new FunctionSyntax(new FileSyntax(tree.Root).Items.Single());
             string name = tree.TextOf(syntax.Name);
             int dot = function.Name.IndexOf('.', StringComparison.Ordinal);
             string? dataOwner = dot < 0 ? null : function.Name[..dot];
             string member = function.Name;
+            var promises = syntax.Promises.Zip(function.Promises, (written, saved) =>
+                (saved.Kind, saved.Verdict, saved.Broken, Text: saved.Kind + " " + Formatter.OneLine(tree, written.Condition!)));
+            string[] proved = [.. promises.GroupBy(static p => p.Text)
+                .Where(static group => group.All(static p => p.Kind == "ensures" && p.Verdict == Verdict.Proved && p.Broken is null))
+                .Select(static group => group.Key)];
             if (dataOwner is not null && !declarations.ContainsKey(dataOwner))
             {
                 throw new InvalidDataException($"The owner of '{member}' is absent from the contract.");
             }
-
 
             string[] owners = [.. metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
                 .Where(t => (t.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.Public
                     && t.GetMethods().Select(metadata.GetMethodDefinition).Any(m => metadata.StringComparer.Equals(m.Name, member)
                         && (m.Attributes & (MethodAttributes.MemberAccessMask | MethodAttributes.Static)) == (MethodAttributes.Public | MethodAttributes.Static)))
                 .Select(t => t.Namespace.IsNil ? metadata.GetString(t.Name) : metadata.GetString(t.Namespace) + "." + metadata.GetString(t.Name))];
-            if (owners.Length != 1 || !functions.TryAdd(member, new PackageContractFunction(assembly, owners[0],
-                [.. function.Promises.Where(static p => p.Kind == "ensures" && p.Verdict == Verdict.Proved && p.Broken is null).GroupBy(static p => p.Text).Where(g => function.Promises.Count(p => p.Text == g.Key) == g.Count()).Select(static g => g.Key)])))
+            if (owners.Length != 1 || !functions.TryAdd(member, new PackageContractFunction(assembly, owners[0], proved)))
             {
                 throw new InvalidDataException($"The public function '{member}' has no unique DLL entry.");
             }
@@ -180,35 +197,106 @@ internal static class LibraryImports
             source.Append("}\n\n");
         }
 
-        return new PackageContractModule(package.Name, package.Version, alias, source.ToString(), functions, types);
+        return new PackageContractModule(package, version, alias, source.ToString(), functions, types);
     }
 
-    private static SyntaxTree ParseFunction(LibraryFunction function, IReadOnlyDictionary<string, PackageContractType> types)
+    internal static string CheckProblem(PackageContractModule contract, CheckedFile file)
+    {
+        IEnumerable<string> errors = file.AllDiagnostics.Where(static d => d.Severity == Severity.Error).Select(d =>
+        {
+            SyntaxNode? item = file.Tree.Root.ChildNodes().FirstOrDefault(n => n.Span.Start <= d.Location.Span.Start && d.Location.Span.Start <= n.Span.End);
+            string? name = item is null ? null : item.Kind switch
+            {
+                SyntaxKind.FunctionDeclaration => file.Tree.TextOf(new FunctionSyntax(item).Name),
+                SyntaxKind.TypeDeclaration when new RangeTypeSyntax(item).Name is { } range => file.Tree.TextOf(range),
+                _ => item.ChildTokens().FirstOrDefault(static t => t.Kind == TokenKind.TypeName) is { } type ? file.Tree.TextOf(type) : null,
+            };
+            string part = file.Tree.File.GetLineText(d.Location.Start.Line).Trim();
+            return $"{(name is null ? "Contract" : $"Declaration '{name}'")} at '{part}': {d.Code}: {d.Message}";
+        });
+        return $"{DiagnosticCodes.LibraryImportInvalid.Code}: The contract of {contract.Package} {contract.Version} could not be checked. {string.Join(" ", errors)}";
+    }
+
+    private static void AppendRange(StringBuilder source, LibraryType data)
+    {
+        SyntaxTree tree = Parser.Parse(new SourceFile("contract.agni", data.Header + "\n"));
+        if (data.Members.Count != 0 || tree.Diagnostics.Any(static d => d.Severity == Severity.Error)
+            || tree.Root.ChildNodes().ToArray() is not [var item] || item.Kind != SyntaxKind.TypeDeclaration
+            || new RangeTypeSyntax(item) is not { IsPublic: true, Name: { } name, Base: not null, Rule: not null }
+            || tree.TextOf(name) != data.Name)
+        {
+            throw new InvalidDataException($"The range type '{data.Name}' has a malformed declaration or rule.");
+        }
+
+        source.Append(data.Header).Append("\n\n");
+    }
+
+    private static SyntaxTree ParseFunction(LibraryFunction function, HashSet<string> types)
     {
         string declaration = function.Header + "\n" + string.Concat(function.Promises.Select(static p => "    " + p.Text + "\n"));
         SyntaxTree tree = Parser.Parse(new SourceFile("contract.agni", declaration + "{\n}\n"));
         if (tree.Diagnostics.Any(static d => d.Severity == Severity.Error)
-            || new FileSyntax(tree.Root).Items.ToArray() is not [var item] || item.Kind != SyntaxKind.FunctionDeclaration
-            || tree.Root.ChildNodes().Any(static n => n.Kind is SyntaxKind.UseLine or SyntaxKind.RefinesLine))
+            || tree.Root.ChildNodes().ToArray() is not [var item] || item.Kind != SyntaxKind.FunctionDeclaration)
         {
-            throw new InvalidDataException($"The declaration of '{function.Name}' is malformed.");
+            Diagnostic? error = tree.Diagnostics.FirstOrDefault(static d => d.Severity == Severity.Error);
+            int line = error?.Location.Start.Line ?? 1;
+            string part = line <= tree.File.LineCount ? tree.File.GetLineText(line).Trim() : function.Header;
+            throw new InvalidDataException($"The declaration of '{function.Name}' is malformed at '{part}'. {error?.Message}");
         }
 
         var syntax = new FunctionSyntax(item);
         if (!syntax.IsPublic || syntax.IsAsync || syntax.IsLemma || syntax.IsMutating || syntax.GenericParameters is not null
-            || tree.TextOf(syntax.Name) != function.Name[(function.Name.LastIndexOf('.') + 1)..] || function.Name == "main" || syntax.Body.ChildNodes().Any()
-            || syntax.Parameters.Any(p => p.Marker is not null || !UsableType(tree.TextOf(p.Type), types))
-            || (syntax.ReturnType is { } answer && !UsableType(tree.TextOf(answer), types))
-            || tree.Root.DescendantNodesAndSelf().Any(static n => n.Kind == SyntaxKind.OldExpression)
-            || !syntax.Promises.Select(p => (p.IsRequires ? "requires" : "ensures", tree.TextOf(p.Node).Trim()))
-                .SequenceEqual(function.Promises.Select(static p => (p.Kind, p.Text))))
+            || tree.TextOf(syntax.Name) != function.Name[(function.Name.LastIndexOf('.') + 1)..] || function.Name == "main" || syntax.Body.ChildNodes().Any())
         {
-            throw new InvalidDataException($"The declaration of '{function.Name}' uses a contract form this Agni cannot import.");
+            throw new InvalidDataException($"The function header '{function.Header}' of '{function.Name}' cannot be imported.");
+        }
+
+        foreach (ParameterSyntax parameter in syntax.Parameters)
+        {
+            if (parameter.Marker is not null || !UsableType(tree, parameter.Type, types))
+            {
+                throw new InvalidDataException($"The parameter '{tree.TextOf(parameter.Node)}' of '{function.Name}' cannot be imported.");
+            }
+        }
+
+        if (syntax.ReturnType is { } answer && !UsableType(tree, answer, types))
+        {
+            throw new InvalidDataException($"The return type '{tree.TextOf(answer)}' of '{function.Name}' cannot be imported.");
+        }
+
+        PromiseSyntax[] promises = [.. syntax.Promises];
+        if (!promises.Select(p => (p.IsRequires ? "requires" : "ensures", tree.TextOf(p.Node).Trim()))
+            .SequenceEqual(function.Promises.Select(static p => (p.Kind, p.Text))))
+        {
+            throw new InvalidDataException($"The promises of '{function.Name}' do not match its declaration.");
+        }
+
+        foreach (PromiseSyntax promise in promises)
+        {
+            if (promise.Condition is null || promise.Node.DescendantNodesAndSelf().Any(static n => n.Kind == SyntaxKind.OldExpression))
+            {
+                throw new InvalidDataException($"The promise '{tree.TextOf(promise.Node).Trim()}' of '{function.Name}' cannot be imported.");
+            }
         }
 
         return tree;
     }
 
-    private static bool UsableType(string type, IReadOnlyDictionary<string, PackageContractType> types) =>
-        type is "Int" or "Float" or "Text" or "Bool" or "Byte" || types.ContainsKey(type);
+    private static bool UsableType(SyntaxTree tree, SyntaxNode type, HashSet<string> types)
+    {
+        var syntax = new TypeSyntax(type);
+        if (syntax.MayBeAbsent || type.ChildToken(TokenKind.Dot) is not null)
+        {
+            return false;
+        }
+
+        string name = tree.TextOf(syntax.Name);
+        if (name == "List")
+        {
+            return syntax.Arguments.ToArray() is [var element] && UsableType(tree, element, types);
+        }
+
+        return type.ChildNode(SyntaxKind.TypeArgumentList) is null
+            && (name is "Int" or "Float" or "Text" or "Bool" or "Byte" || types.Contains(name));
+    }
 }

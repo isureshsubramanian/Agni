@@ -99,5 +99,9 @@ public sealed record CoreCheck(CoreCheckKind Kind, CoreExpression Condition, str
 {
     public string Promiser { get; init; } = string.Empty;
 
+    public string RangeParameter { get; init; } = string.Empty;
+
+    public CoreExpression? RangePath { get; init; }
+
     public bool Proved { get; init; }
 }

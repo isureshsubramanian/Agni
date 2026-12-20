@@ -242,7 +242,7 @@ Codes `AGNI3442` through `AGNI3449` appear in the SARIF report from `agni spec -
 | `AGNI3561` | Remove a dependency in the reported module circle. |
 | `AGNI3562` | Rename the local declaration that shares a name with an imported module. |
 | `AGNI3563` | Use a public item, or mark the declaration `pub` if it should be shared. |
-| `AGNI3564` | Use public types in a public function’s signature, or make the function private. |
+| `AGNI3564` | Use public types in a public function’s signature and public range types in a public record’s fields, or make the declaration private. |
 
 When a baseline exists, a changed refinement (`AGNI3040`), a new refinement
 (`AGNI3041`) or a removed refinement (`AGNI3042`) needs a person’s approval.

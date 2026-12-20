@@ -17,9 +17,9 @@ internal static class OwnerDecision315Tests
     private const string Name = "d315entry";
 
     private static readonly string Source =
-        "type Qty = Int where value > 0\n\n"
-        + "record Line {\n    sku: Text\n    qty: Qty\n}\n\n"
-        + "choice Pick {\n    One(q: Qty)\n    Two(w: Int)\n}\n\n"
+        "pub type Qty = Int where value > 0\n\n"
+        + "pub record Line {\n    sku: Text\n    qty: Qty\n}\n\n"
+        + "pub choice Pick {\n    One(q: Qty)\n    Two(w: Int)\n}\n\n"
         + Intent("Gives the quantity of a line.") + "pub fn count(line: Line) -> Int {\n    return line.qty\n}\n\n"
         + Intent("Shares 100 among the quantity of a line.") + "pub fn share(line: Line) -> Int {\n    return 100 / line.qty\n}\n\n"
         + Intent("Adds up the quantities of lines.") + "pub fn sum(lines: List<Line>) -> Int {\n    var total = 0\n    for line in lines {\n        total += line.qty\n    }\n    return total\n}\n\n"
@@ -135,7 +135,7 @@ internal static class OwnerDecision315Tests
                 object bad = Activator.CreateInstance(listType, 2L)!;
                 add.Invoke(bad, [Line(program, "a", 1)]);
                 add.Invoke(bad, [Line(program, "b", -4)]);
-                Check.Equal(Stop(24, 12), Stopped(() => Call(program, "sum", bad)), "a list with one bad record stops");
+                Check.Equal("Agni stopped the program: lines[1].qty does not fit Qty where value > 0 at " + Name + ".agni:24:12\n", Stopped(() => Call(program, "sum", bad)), "a list with one bad record stops");
                 StopCapture.NotStopped(() => Check.Equal(3L, Call(program, "maybe", new AgniSome<long>(3)), "Some(3) passes"));
                 StopCapture.NotStopped(() => Check.Equal(0L, Call(program, "maybe", new AgniNone<long>()), "None passes"));
                 Check.Equal(Stop(33, 14), Stopped(() => Call(program, "maybe", new AgniSome<long>(0))), "Some(0) stops");
@@ -180,10 +180,10 @@ internal static class OwnerDecision315Tests
     private static async Task Nested_records_results_and_recursive_types_are_followed_at_any_depth(CancellationToken cancellationToken)
     {
         string source =
-            "type Qty = Int where value > 0\n\n"
-            + "type Small = Qty where value < 10\n\n"
-            + "record Line {\n    qty: Small\n}\n\n"
-            + "record Order {\n    line: Line\n    rest: Order?\n}\n\n"
+            "pub type Qty = Int where value > 0\n\n"
+            + "pub type Small = Qty where value < 10\n\n"
+            + "pub record Line {\n    qty: Small\n}\n\n"
+            + "pub record Order {\n    line: Line\n    rest: Order?\n}\n\n"
             + Intent("Counts an order.") + "pub fn depth(o: Order) -> Int {\n    return o.line.qty\n}\n\n"
             + Intent("Reads a result.") + "pub fn got(r: Result<Qty, Text>) -> Int {\n    return match r {\n        Ok(n) => n\n        Err(why) => 0\n    }\n}\n";
         static CoreDataValue Order(long qty, CoreDataValue? rest) =>

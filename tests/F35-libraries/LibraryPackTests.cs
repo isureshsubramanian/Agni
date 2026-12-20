@@ -35,11 +35,40 @@ internal static class LibraryPackTests
             ("a library without main builds", Library_without_main_builds),
             ("same sources in two folders give identical packages", Same_sources_in_two_folders_give_identical_packages),
             ("a Broken promise refuses the library build", Broken_promise_refuses_the_library_build),
+            ("a private range in a public signature is rejected on the library alone", Private_range_is_rejected),
+            ("an unsupported parameter refuses the package", Unsupported_parameter_refuses_the_package),
         ];
         foreach ((string label, Func<CancellationToken, Task> checkCase) in rows)
         {
             await TestRows.RunAsync(label, checkCase, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    private static async Task Private_range_is_rejected(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await LibraryAsync("private-range", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("shop.agni", "type Qty = Int where value > 0\n"
+            + "pub record Line { qty: Qty }\n"
+            + Note + " Keeps the quantity.\npub fn keep_qty(q: Qty) -> Int { return q }\n", cancellationToken).ConfigureAwait(false);
+        foreach (string[] command in new[] { new[] { "check", "shop.agni" }, ["verify", "shop.agni"], ["build", "shop.agni"], ["build", "shop.agni", "--pack"] })
+        {
+            ProcessResult result = await kit.AgniAsync(cancellationToken, command).ConfigureAwait(false);
+            Check.Equal(1, result.ExitCode, result.Output + result.Error);
+            Check.Contains("AGNI3564: The private type 'Qty' cannot appear in a public function's signature.", result.Error);
+            Check.Contains("AGNI3564: The private type 'Qty' cannot appear in a public record's field.", result.Error);
+        }
+    }
+
+    private static async Task Unsupported_parameter_refuses_the_package(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await LibraryAsync("unsupported-parameter", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("shop.agni", Note + " Ignores an optional count.\npub fn ignore_count(n: Int?) -> Int { return 0 }\n",
+            cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
+        Check.True(result.ExitCode != 0, result.Output + result.Error);
+        Check.Contains("AGNI3627", result.Error);
+        Check.Contains("The parameter 'n: Int?' of 'ignore_count' cannot be imported.", result.Error);
+        Check.True(!File.Exists(Path.Combine(kit.Folder, "bin", "shop.1.2.0.nupkg")), "no package is written");
     }
 
     private static async Task<CliKit> LibraryAsync(string name, CancellationToken cancellationToken)

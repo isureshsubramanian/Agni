@@ -1,5 +1,6 @@
 using Agni.Diagnostics;
 using Agni.Semantics;
+using Agni.Syntax;
 
 namespace Agni.Core;
 
@@ -37,6 +38,105 @@ internal sealed class EntryChecks
         _helpers.Add(key, name);
         _into.Add(Build(type, name));
         return name;
+    }
+
+    public string? ListFieldPathHelper(AgniType type, RangeTypeSymbol rule)
+    {
+        if (type is not { Kind: TypeKind.List, Element: { Kind: TypeKind.Record, Data: { } record } }
+            || !IsSimpleBound(rule.Rule)
+            || !record.Cases[0].Fields.Any(field => field.Type.Range?.Descends(rule) == true))
+        {
+            return null;
+        }
+
+        string key = "$fieldPath$" + CoreBuiltInData.KeyOf(type, _names) + "$" + _names.Rule(rule);
+        if (!_helpers.TryGetValue(key, out string? name))
+        {
+            name = CoreDataNames.FitsPrefix + key;
+            _helpers.Add(key, name);
+            _into.Add(BuildListFieldPath(type, record.Cases[0], rule, name));
+        }
+
+        return name;
+    }
+
+    private static bool IsSimpleBound(SyntaxNode node)
+    {
+        if (node.Kind == SyntaxKind.ParenthesizedExpression)
+        {
+            return IsSimpleBound(node.ChildNodes().First());
+        }
+
+        if (node.Kind != SyntaxKind.BinaryExpression)
+        {
+            return false;
+        }
+
+        var binary = new BinarySyntax(node);
+        return binary.Operator.Kind switch
+        {
+            TokenKind.AndKeyword or TokenKind.OrKeyword => IsSimpleBound(binary.Left) && IsSimpleBound(binary.Right),
+            TokenKind.Less or TokenKind.LessEqual or TokenKind.Greater or TokenKind.GreaterEqual
+                or TokenKind.EqualEqual or TokenKind.BangEqual =>
+                (IsValue(binary.Left) && IsBoundLiteral(binary.Right)) || (IsValue(binary.Right) && IsBoundLiteral(binary.Left)),
+            _ => false,
+        };
+    }
+
+    private static bool IsValue(SyntaxNode node) =>
+        node.Kind == SyntaxKind.NameExpression && node.FirstToken.Kind == TokenKind.ValueKeyword;
+
+    private static bool IsBoundLiteral(SyntaxNode node)
+    {
+        if (node.Kind == SyntaxKind.UnaryExpression && new UnarySyntax(node) is { Operator.Kind: TokenKind.Minus } negative)
+        {
+            node = negative.Operand;
+        }
+
+        return node.Kind == SyntaxKind.LiteralExpression && node.FirstToken.Kind is TokenKind.IntegerLiteral or TokenKind.FloatLiteral;
+    }
+
+    private CoreFunction BuildListFieldPath(AgniType type, CaseSymbol record, RangeTypeSymbol rule, string name)
+    {
+        TextSpan at = default;
+        CoreType list = _names.TypeOf(type);
+        var items = new CoreLocal(0, "items", list, CoreLocalKind.Parameter, at);
+        var index = new CoreLocal(1, "index", CoreType.IntType, CoreLocalKind.Temporary, at);
+        var item = new CoreLocal(2, "item", list.Arguments[0], CoreLocalKind.Temporary, at);
+        var readIndex = new CoreRead(index, at);
+        var readItems = new CoreRead(items, at);
+        var length = new CorePrimitive(CoreOperation.ListLength, [readItems], CoreType.IntType, at);
+        var visit = new List<CoreStatement>
+        {
+            new CoreSet(item, new CorePrimitive(CoreOperation.ListGet, [readItems, readIndex], item.Type, at), at),
+        };
+
+        foreach (FieldSymbol field in record.Fields)
+        {
+            if (field.Type.Range is not { } range || !range.Descends(rule))
+            {
+                continue;
+            }
+
+            var value = new CoreGetField(new CoreRead(item, at), record.Name, field.Index, _names.TypeOf(field.Type), at);
+            var path = new CorePrimitive(CoreOperation.Concat,
+                [new CoreConstant(CoreType.Text, "[", at), new CorePrimitive(CoreOperation.TextOf, [readIndex], CoreType.Text, at),
+                    new CoreConstant(CoreType.Text, "]." + field.Name, at)],
+                CoreType.Text, at);
+            var fits = new CoreCall(_names.Rule(rule), [value], CoreType.Bool, at);
+            visit.Add(new CoreIf(fits, [], [new CoreJump(CoreJumpKind.Return, null, path, at)], at));
+        }
+
+        visit.Add(new CoreSet(index, Plus(index), at));
+        return new CoreFunction(name, CoreFunctionKind.Function, IsPublic: false, [items], CoreType.Text, [items, index, item],
+            [
+                new CoreSet(index, Number(0), at),
+                new CoreLoop(0, [], new CorePrimitive(CoreOperation.Less, [readIndex, length], CoreType.Bool, at), visit, [], at),
+                new CoreJump(CoreJumpKind.Return, null, Fine(at), at),
+            ], at, at)
+        {
+            TypeParameters = CoreLowering.ParametersIn(list),
+        };
     }
 
     private static bool Holds(AgniType type, HashSet<AgniType> seen) => type.Kind switch

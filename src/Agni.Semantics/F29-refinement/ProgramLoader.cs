@@ -47,7 +47,7 @@ public static class ProgramLoader
         foreach (PackageContractModule contract in contracts ?? [])
         {
             string name = "$package$" + contract.Alias;
-            SyntaxTree tree = Parser.Parse(new SourceFile(Path.Combine(folder, name + ".agni"), contract.Source));
+            SyntaxTree tree = Parser.Parse(new SourceFile($"package {contract.Package} {contract.Version}", contract.Source));
             CheckedFile file = Checker.Run(tree, references, new ModuleScope(new(StringComparer.Ordinal), declarations, null));
             file.ModuleName = name;
             checkedFiles.Add(name, file);

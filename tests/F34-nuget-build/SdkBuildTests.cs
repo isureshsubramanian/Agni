@@ -132,6 +132,54 @@ internal static class SdkBuildTests
         Check.Contains("but there are 2: invoice.agni, notes.agni.", result.Output);
     }
 
+    private static async Task ReportListFieldAsync(CancellationToken cancellationToken)
+    {
+        using var kit = new SdkFixture();
+        await kit.ProjectAsync("use prices\n", "kind = \"library\"\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("shop/prices.agni", $$"""
+            pub type Quantity = Int where value >= 1 and value <= 1000
+            pub record Line {
+                quantity: Quantity
+            }
+            {{new string('/', 2)}} Counts the lines.
+            pub fn total(
+                items: List<Line>
+            ) -> Int
+                requires items.length <= 1000
+            {
+                return items.length
+            }
+            """, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("consumer/consumer.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <OutputType>Exe</OutputType>
+                <TargetFramework>net11.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <ProjectReference Include="../shop/shop.agniproj" />
+                <Reference Include="Agni.Runtime">
+                  <HintPath>../shop/bin/Agni.Runtime.dll</HintPath>
+                </Reference>
+              </ItemGroup>
+            </Project>
+            """, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("consumer/Program.cs", """
+            using Agni.Runtime;
+            using Shop;
+
+            var items = new AgniList<prices.Line>(2).Add(new prices.Line(2));
+            prices.total(items.Add(new prices.Line(0)));
+            """, cancellationToken).ConfigureAwait(false);
+        await kit.SucceedAsync(["build", "consumer/consumer.csproj"], cancellationToken).ConfigureAwait(false);
+
+        string assembly = Path.Combine("consumer", "bin", "Debug", "net11.0", "consumer.dll");
+        ProcessResult stopped = await kit.RunAsync(assembly, cancellationToken).ConfigureAwait(false);
+        Check.Equal(Agni.Runtime.ProgramStop.ExitCode, stopped.ExitCode, stopped.Error);
+        Check.Contains("items[1].quantity does not fit Quantity where value >= 1 and value <= 1000 at "
+            + Path.Combine(kit.Folder, "shop", "prices.agni") + ":7:5", stopped.Error);
+    }
+
     private static async Task PackReleaseAsync(CancellationToken cancellationToken)
     {
         string folder = Directory.CreateTempSubdirectory("agni-release-").FullName;
@@ -288,9 +336,12 @@ internal static class SdkBuildTests
             Check.Equal(0, result.ExitCode, result.Output + result.Error);
         }
 
+        public Task<ProcessResult> RunAsync(string assembly, CancellationToken cancellationToken) =>
+            ProcessRun.RunAsync(ProcessRun.DotnetPath(), [assembly], Folder, environment, cancellationToken);
+
         public async Task CheckOutputAsync(string assembly, string output, CancellationToken cancellationToken)
         {
-            ProcessResult result = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [assembly], Folder, environment, cancellationToken).ConfigureAwait(false);
+            ProcessResult result = await RunAsync(assembly, cancellationToken).ConfigureAwait(false);
             Check.Equal(0, result.ExitCode, result.Error);
             Check.Equal(output + "\n", result.Output.ReplaceLineEndings("\n"), "program output");
         }

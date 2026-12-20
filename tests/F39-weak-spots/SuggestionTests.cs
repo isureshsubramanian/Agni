@@ -5,7 +5,7 @@ namespace Agni.Tests.WeakSpots;
 
 internal static class SuggestionTests
 {
-    private const string Step = "fn step(x: Int) -> Int\n    requires x < 100\n    ensures result > x\n{\n    return x + 1\n}\n";
+    private const string Step = "fn step(x: Int) -> Int\n    requires x < 100\n    ensures result > x\n{\n    return x + 1\n}\nfn caller() -> Int { return step(0) }\n";
 
     private const string Bigger =
         "fn bigger(a: Int, b: Int) -> Int\n    ensures result >= a\n{\n    if a > b {\n        return a\n    }\n    return b\n}\n";
@@ -20,7 +20,7 @@ internal static class SuggestionTests
     private const string Good = "fn good(r: Result<Int, Text>) -> Int\n    ensures r != Ok(0) or result == 1\n{\n    return 1\n}\n";
 
     private const string Tally =
-        "record Tally {\n    name: Text\n    count: Int\n}\n\nfn tally(n: Int) -> Tally\n    requires n >= 0\n    ensures result.count == n\n{\n    return Tally(name: \"t\", count: n)\n}\n";
+        "record Tally {\n    name: Text\n    count: Int\n}\n\nfn tally(n: Int) -> Tally\n    ensures result.count == n\n{\n    return Tally(name: \"t\", count: n)\n}\n";
 
     private const string Capped =
         "fn capped(x: Int) -> Int\n    requires x >= 0\n    ensures result >= 0\n{\n    if x > 5 {\n        return x\n    }\n    return 0\n}\n";

@@ -270,19 +270,12 @@ public static class SpecProbes
         }
 
         string copy = subject.Text.TrimEnd('\n') + "\n\n" + string.Join("\n", probes.Select(static p => p.Text));
-        SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(source.Path, copy)), cancellationToken).ConfigureAwait(false);
-        CheckedProgram? checkedProgram = source.CheckProgram is { } checkProgram
-            ? await checkProgram(source.Path, copy, cancellationToken).ConfigureAwait(false)
-            : null;
-        CheckedFile checkedFile = checkedProgram?.EntryFile ?? (source.Check is { } check
-            ? await check(tree, cancellationToken).ConfigureAwait(false)
-            : await DeepWork.RunAsync(() => Checker.Check(tree), cancellationToken).ConfigureAwait(false));
-        if ((checkedProgram?.AllDiagnostics ?? checkedFile.AllDiagnostics).FirstOrDefault(static d => d.Severity == Severity.Error) is { } error)
+        (CoreProgram? program, string? error) = await LowerAsync(source, copy, cancellationToken).ConfigureAwait(false);
+        if (program is null)
         {
-            return NotChecked(CopyHasErrors + error.Code + " " + error.Message);
+            return NotChecked(error!);
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => checkedProgram is null ? CoreLowering.Lower(checkedFile) : CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
         var names = probes.Select(static p => p.Name).ToHashSet(StringComparer.Ordinal);
         names = program.Functions.Where(f => program.SourceOf(f) == program.Source && names.Contains(program.NameInFile(f)))
             .Select(static f => f.Name).ToHashSet(StringComparer.Ordinal);
@@ -295,6 +288,42 @@ public static class SpecProbes
             .ConfigureAwait(false);
         budget.Spend(report.TotalWork);
         return Read(report, names, inputNames);
+    }
+
+    internal static async Task<bool> AllProvedWithCandidateAsync(SpecSource source, int candidateStart, SpecBudget budget, CancellationToken cancellationToken)
+    {
+        if (budget.IsExhausted || await LowerAsync(source, source.Text, cancellationToken).ConfigureAwait(false) is not { Program: { } program })
+        {
+            return false;
+        }
+
+        var options = new VerifyOptions { FileWorkBudget = Math.Min(Verifier.FileWorkBudget, budget.Remaining) };
+        VerificationReport report = await Counterexamples.VerifyAsync(program, options, runMain: true, new ReplayRuns(), null, SolverBudget.Default, cancellationToken)
+            .ConfigureAwait(false);
+        budget.Spend(report.TotalWork);
+        return report.AllProved
+            && report.Results.All(static result => result.Counterexample is null)
+            && report.Promises.Any(verdict => verdict.Promise.Kind == CorePromiseKind.Ensures
+                && program.SourceAt(verdict.Promise.Span) == program.Source
+                && program.LocalOffset(verdict.Promise.Span.Start, verdict.Promise.Span) == candidateStart);
+    }
+
+    private static async Task<(CoreProgram? Program, string? Error)> LowerAsync(SpecSource source, string copy, CancellationToken cancellationToken)
+    {
+        SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(source.Path, copy)), cancellationToken).ConfigureAwait(false);
+        CheckedProgram? checkedProgram = source.CheckProgram is { } checkProgram
+            ? await checkProgram(source.Path, copy, cancellationToken).ConfigureAwait(false)
+            : null;
+        CheckedFile checkedFile = checkedProgram?.EntryFile ?? (source.Check is { } check
+            ? await check(tree, cancellationToken).ConfigureAwait(false)
+            : await DeepWork.RunAsync(() => Checker.Check(tree), cancellationToken).ConfigureAwait(false));
+        if ((checkedProgram?.AllDiagnostics ?? checkedFile.AllDiagnostics).FirstOrDefault(static d => d.Severity == Severity.Error) is { } error)
+        {
+            return (null, CopyHasErrors + error.Code + " " + error.Message);
+        }
+
+        CoreProgram program = await DeepWork.RunAsync(() => checkedProgram is null ? CoreLowering.Lower(checkedFile) : CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
+        return (program, null);
     }
 
     private static ProbeResult Read(VerificationReport report, HashSet<string> names, IReadOnlyList<(string Generated, string Shown)> inputNames)

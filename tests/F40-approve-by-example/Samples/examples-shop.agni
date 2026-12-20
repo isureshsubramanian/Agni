@@ -7,7 +7,7 @@ pub fn total_cents(quantity: Int, price: Int) -> Int
     return quantity * price
 }
 
-record Point {
+pub record Point {
     x: Int
     y: Int
 }

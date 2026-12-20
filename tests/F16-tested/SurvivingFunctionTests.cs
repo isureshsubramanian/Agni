@@ -89,7 +89,7 @@ internal static class SurvivingFunctionTests
         Check.Contains("type parameter", generic.Reason);
         GeneratedFunctionReport exact = Only(report, "exact");
         Check.Equal(GeneratedOutcome.NotTested, exact.Outcome, "nothing meets the requires line");
-        Check.Equal("none of the 1000 generated inputs met its requires lines", exact.Reason, "reason");
+        Check.Equal("none of the 1000 generated inputs met its requires lines or type rules", exact.Reason, "reason");
         Check.Equal(2, report.NotTested, "not tested");
     }
 

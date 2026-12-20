@@ -148,9 +148,15 @@ internal sealed partial class FileChecker
 
     private bool CheckModuleMember(CheckedFile module, SyntaxToken token, Symbol? symbol, DiagnosticCodeInfo unknown, string kind)
     {
+        string? moduleName = module.ModuleName;
+        if (moduleName?.StartsWith("$package$", StringComparison.Ordinal) == true)
+        {
+            moduleName = moduleName["$package$".Length..];
+        }
+
         if (symbol is null)
         {
-            Report(unknown, token.Span, $"The module '{module.ModuleName}' has no {kind} named '{TextOf(token)}'. Choose a public {kind} from that module.");
+            Report(unknown, token.Span, $"The module '{moduleName}' has no {kind} named '{TextOf(token)}'. Choose a public {kind} from that module.");
             return false;
         }
 
@@ -169,7 +175,7 @@ internal sealed partial class FileChecker
 
         SourceFile source = module.Tree.File;
         var insertion = new SourceLocation(source, new TextSpan(declaration.Declaration!.FirstToken.Span.Start, 0));
-        Report(DiagnosticCodes.ModuleMemberPrivate, token.Span, $"'{module.ModuleName}.{symbol.Name}' is private.",
+        Report(DiagnosticCodes.ModuleMemberPrivate, token.Span, $"'{moduleName}.{symbol.Name}' is private.",
             [new RelatedLocation(new SourceLocation(source, declaration.NameSpan), "declared here")],
             [new SuggestedFix($"Add 'pub' to '{declaration.Name}' in {Path.GetFileName(source.Path)}",
                 [new TextEdit(insertion, "pub ")], isMachineSafe: false)]);
@@ -189,32 +195,34 @@ internal sealed partial class FileChecker
         ReportPrivateSignatureType(returnTypeNode?.ChildNode(SyntaxKind.TypeReference), returnType);
     }
 
-    private bool ReportPrivateSignatureType(SyntaxNode? syntax, AgniType type)
+    private bool ReportPrivateSignatureType(SyntaxNode? syntax, AgniType type, bool isRecordField = false)
     {
-        if (syntax is null || PrivateSignatureType(type) is not { } hidden)
+        if (syntax is null || PrivateSignatureType(type, rangesOnly: isRecordField) is not { } hidden)
         {
             return false;
         }
 
-        SourceFile source = _fileScope.Modules!.SourceOf(hidden, _file);
+        SourceFile source = _fileScope.Modules?.SourceOf(hidden, _file) ?? _file;
         var insertion = new SourceLocation(source, new TextSpan(hidden.Declaration!.FirstToken.Span.Start, 0));
         SyntaxToken? token = syntax.DescendantNodesAndSelf().SelectMany(node => node.ChildTokens())
             .FirstOrDefault(token => TextOf(token) == hidden.Name);
         Report(DiagnosticCodes.PublicSignaturePrivateType, token?.Span ?? syntax.Span,
-            $"The private type '{hidden.Name}' cannot appear in a public function's signature.",
+            isRecordField
+                ? $"The private type '{hidden.Name}' cannot appear in a public record's field."
+                : $"The private type '{hidden.Name}' cannot appear in a public function's signature.",
             [new RelatedLocation(new SourceLocation(source, hidden.NameSpan), "the private type is declared here")],
             [new SuggestedFix($"Add 'pub' to '{hidden.Name}'", [new TextEdit(insertion, "pub ")], isMachineSafe: false)]);
         return true;
     }
 
-    private static Symbol? PrivateSignatureType(AgniType type)
+    private static Symbol? PrivateSignatureType(AgniType type, bool rangesOnly)
     {
-        if (type.Data is { IsBuiltIn: false, IsPublic: false } data)
+        if (!rangesOnly && type.Data is { IsBuiltIn: false, IsPublic: false } data)
         {
             return data;
         }
 
-        if (type.Interface is { IsPublic: false } iface)
+        if (!rangesOnly && type.Interface is { IsPublic: false } iface)
         {
             return iface;
         }
@@ -226,14 +234,14 @@ internal sealed partial class FileChecker
 
         foreach (AgniType part in type.Parameters)
         {
-            if (PrivateSignatureType(part) is { } found)
+            if (PrivateSignatureType(part, rangesOnly) is { } found)
             {
                 return found;
             }
         }
 
-        return (type.Key is { } key ? PrivateSignatureType(key) : null)
-            ?? (type.Element is { } element ? PrivateSignatureType(element) : null)
-            ?? (type.Failure is { } failure ? PrivateSignatureType(failure) : null);
+        return (type.Key is { } key ? PrivateSignatureType(key, rangesOnly) : null)
+            ?? (type.Element is { } element ? PrivateSignatureType(element, rangesOnly) : null)
+            ?? (type.Failure is { } failure ? PrivateSignatureType(failure, rangesOnly) : null);
     }
 }

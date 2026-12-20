@@ -79,6 +79,9 @@ internal sealed partial class FunctionLowerer
                 checks.Add(new CoreSet(held, new CoreCall(_lifted.Entry.HelperFor(type), [new CoreRead(local, span)], CoreType.Text, span) { TypeArguments = CoreLowering.ParametersIn(local.Type) }, span));
                 foreach (RangeTypeSymbol step in EntryChecks.RangesIn(type))
                 {
+                    CoreExpression? path = _lifted.Entry.ListFieldPathHelper(type, step) is { } helper
+                        ? new CoreCall(helper, [new CoreRead(local, span)], CoreType.Text, span) { TypeArguments = CoreLowering.ParametersIn(local.Type) }
+                        : null;
                     checks.Add(new CoreCheck(
                         CoreCheckKind.RangeRule,
                         new CorePrimitive(CoreOperation.NotEqual, [new CoreRead(held, span), new CoreConstant(CoreType.Text, Names.Qualify(step, step.Name), span)], CoreType.Bool, span),
@@ -86,6 +89,8 @@ internal sealed partial class FunctionLowerer
                         span)
                     {
                         Promiser = step.Name,
+                        RangeParameter = path is null ? string.Empty : local.Name,
+                        RangePath = path,
                     });
                 }
             }

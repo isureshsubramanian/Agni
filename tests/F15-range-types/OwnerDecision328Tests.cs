@@ -14,8 +14,8 @@ internal static class OwnerDecision328Tests
     private const string Name = "d328leave";
 
     private static readonly string Source =
-        "type Qty = Int where value > 0\n\n"
-        + "record Tool {\n    name: Text\n    run: fn(Qty) -> Int\n}\n\n"
+        "pub type Qty = Int where value > 0\n\n"
+        + "pub record Tool {\n    name: Text\n    run: fn(Qty) -> Int\n}\n\n"
         + Intent("Doubles a quantity.") + "pub fn twice(q: Qty) -> Int {\n    return q * 2\n}\n\n"
         + Intent("Names a quantity.") + "pub fn label(n: Qty) -> Text {\n    return \"{n}\"\n}\n\n"
         + Intent("Gives the doubling function to .NET.") + "pub fn handler() -> fn(Qty) -> Int {\n    return twice\n}\n\n"

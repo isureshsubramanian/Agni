@@ -37,6 +37,11 @@ internal static class ReadingTests
             ("brackets kept", "result == n * (low + high)", "the result is n times (low plus high)"),
             ("divided and minus", "result == n / 2 - low", "the result is n divided by 2 minus low"),
             ("remainder", "n % 2 == 0", "the remainder of n divided by 2 is 0"),
+            ("match in one line", "match n { _ => result == high }", "otherwise: the result is high"),
+            ("match with else", "match n {\n    0 => result == low\n    else => result == high\n}",
+                "when n is 0: the result is low; otherwise: the result is high"),
+            ("match over several lines", "match discount {\n    NoDiscount => result == 0\n    PercentOff(p) => result <= p\n}",
+                "when discount is NoDiscount: the result is 0; when discount is PercentOff(p): the result is at most p"),
             ("a call stays as written", "result == abs(n)", "the result is abs(n)"),
         ];
         foreach (var row in rows)
