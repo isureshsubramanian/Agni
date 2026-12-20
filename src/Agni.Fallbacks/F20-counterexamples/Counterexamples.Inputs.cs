@@ -121,10 +121,10 @@ internal sealed partial class Replay
                 return MadeInput.Of(ValueMaker.OfInt(SearchValues.Integers[choice.Variant % SearchValues.Integers.Count]));
 
             case LimitedInput:
-            case OtherInput { Type.Kind: CoreTypeKind.Record }:
+            case OtherInput { Type.Kind: CoreTypeKind.Record or CoreTypeKind.Map }:
                 choice.Used = true;
-                return await FillAsync(shape.Type, range, 0, choice, cancellationToken).ConfigureAwait(false) is { } record
-                    ? MadeInput.Of(record) : MadeInput.Unknown;
+                return await FillAsync(shape.Type, range, 0, choice, cancellationToken).ConfigureAwait(false) is { } filledValue
+                    ? MadeInput.Of(filledValue) : MadeInput.Unknown;
 
             default:
                 return MadeInput.Unknown;
@@ -436,7 +436,7 @@ internal sealed partial class Replay
             Generated value;
             try
             {
-                value = maker.Make(type, 3, shape);
+                value = maker.Make(type, type.Kind == CoreTypeKind.Map ? 6 : 3, shape);
             }
             catch (CannotGenerateException)
             {

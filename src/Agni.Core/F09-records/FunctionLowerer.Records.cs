@@ -221,7 +221,10 @@ internal sealed partial class FunctionLowerer
             case TokenKind.IntegerLiteral:
             case TokenKind.Minus:
             case TokenKind.TextLiteral:
-                CoreConstant constant = Literal(pattern.ChildTokens().Last(), first.Kind == TokenKind.Minus, at);
+                SyntaxToken literal = pattern.ChildTokens().Last();
+                CoreConstant constant = value.Type == CoreType.Byte
+                    ? new CoreConstant(CoreType.Byte, (byte)literal.Token.IntegerValue, at)
+                    : Literal(literal, first.Kind == TokenKind.Minus, at);
                 return new CorePrimitive(CoreOperation.Equal, [value, constant], CoreType.Bool, at);
             case TokenKind.TrueKeyword:
                 return value;

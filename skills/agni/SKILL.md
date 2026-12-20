@@ -181,7 +181,8 @@ type Day = Int where value >= 0 and value <= 100000
   and `b.to_int()` turns it into an Int. A Byte has no arithmetic and no bit operators: convert
   it first. A whole number written in the code becomes a Byte where a Byte is expected:
   `let b: Byte = 65`, `v = 255`, an argument, a `return`, or a comparison such as
-  `b == 65` or `b >= 65 and b <= 90`. Outside 0 to 255 it is
+  `b == 65` or `b >= 65 and b <= 90`. Whole-number patterns also use the
+  matched value's Byte type, as in `65 => ...`. Outside 0 to 255 it is
   an error (`AGNI2300`). Only a written number converts, never a computed Int (`n`, `60 + 5`);
   `n.to_byte()` arrives with failure values.
 

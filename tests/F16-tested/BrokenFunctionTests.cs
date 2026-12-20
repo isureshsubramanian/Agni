@@ -14,7 +14,7 @@ internal static class BrokenFunctionTests
                 ("numeric faults", Generated_tests_find_numeric_faults),
                 ("record", A_wrong_branch_on_a_record_is_caught),
                 ("choice", A_wrong_branch_on_a_choice_is_caught),
-                ("list and map", A_wrong_count_on_lists_and_maps_is_caught),
+                ("collection counts", Wrong_collection_counts_are_caught),
                 ("optional", An_absent_value_handled_wrongly_is_caught),
                 ("mut calls", A_broken_mut_parameter_and_record_mut_fn_are_caught_and_their_call_keeps_mut),
             ], cancellationToken);
@@ -91,16 +91,30 @@ internal static class BrokenFunctionTests
         Check.True(report.Functions.All(static f => f.Name != "corners"), "a function without ensures gets no generated tests");
     }
 
-    private static async Task A_wrong_count_on_lists_and_maps_is_caught(CancellationToken cancellationToken)
+    private static async Task Wrong_collection_counts_are_caught(CancellationToken cancellationToken)
     {
         const string source =
             "fn count(xs: List<Int>) -> Int\n    ensures result == xs.length\n{\n    if xs.length > 3 {\n        return 3\n    }\n    return xs.length\n}\n\n"
-            + "fn key_count(prices: Map<Text, Int>) -> Int\n    ensures result == prices.length\n{\n    if prices.length > 2 {\n        return 2\n    }\n    return prices.length\n}\n";
+            + "fn key_count(prices: Map<Text, Int>) -> Int\n    ensures result == prices.length\n{\n    if prices.length > 2 {\n        return 2\n    }\n    return prices.length\n}\n\n"
+            + "type Key = Int where value >= 1 and value <= 9\n\n"
+            + "fn set_count(mut items: Set<Byte>) -> Int\n    ensures result == items.length + 1\n{\n    return items.length\n}\n\n"
+            + "fn owned_count(owned items: Set<Key>) -> Int\n    requires items.length > 0\n    ensures result == 0\n{\n    return items.length\n}\n";
         GeneratedReport report = await RunAsync(source, cancellationToken).ConfigureAwait(false);
         GeneratedFunctionReport list = Caught(report, "count", "count broke its promise ensures result == xs.length");
         Check.True(list.FailingInput.Single().Text.Count(static c => c == ',') >= 3, "more than three items: " + list.FailingInput.Single().Text);
         GeneratedFunctionReport map = Caught(report, "key_count", "key_count broke its promise ensures result == prices.length");
         Check.True(map.FailingInput.Single().Text.Contains("\": ", StringComparison.Ordinal), "a map is written as Agni code: " + map.FailingInput.Single().Text);
+        GeneratedFunctionReport set = Caught(report, "set_count", "set_count broke its promise ensures result == items.length + 1");
+        Check.Equal("Set([])", set.FailingInput.Single().Text, "the set shrinks to an empty set");
+        Check.Equal(CoreRunOutcome.Stopped, (await RunSavedAsync(source, set, cancellationToken).ConfigureAwait(false)).Outcome, "the saved set call repeats the failure");
+        GeneratedFunctionReport owned = Caught(report, "owned_count", "owned_count broke its promise ensures result == 0");
+        string shown = owned.FailingInput.Single().Text;
+        Check.True(shown.StartsWith("Set([", StringComparison.Ordinal) && shown != "Set([])", shown);
+        Check.Equal("var items: Set<Key> = " + shown, owned.Setup.Single(), "the range annotation is present");
+        Check.Equal("owned_count(owned items)", owned.Call, "the saved call transfers ownership");
+        CoreRunResult again = await RunSavedAsync(source, owned, cancellationToken).ConfigureAwait(false);
+        Check.Equal(CoreRunOutcome.Stopped, again.Outcome, "the saved owned set call fails");
+        Check.Contains("owned_count broke its promise ensures result == 0", again.StopMessage!);
     }
 
     private static async Task An_absent_value_handled_wrongly_is_caught(CancellationToken cancellationToken)
@@ -134,11 +148,17 @@ internal static class BrokenFunctionTests
         const string source =
             "choice Shape { Circle(radius: Float), Dot }\n\n"
             + "record Box {\n    label: Text\n    shape: Shape\n}\n\n"
-            + "fn weigh(a: Float, t: Text, prices: Map<Text, Int>, found: Int?, b: Byte, boxes: List<Box>, flag: Bool) -> Int\n    ensures result == 0\n{\n    return 1\n}\n";
+            + "type Small = Int where value >= 1 and value <= 9\n\n"
+            + "fn weigh(a: Float, t: Text, prices: Map<Text, Int>, found: Int?, b: Byte, boxes: List<Box>, flag: Bool, s: Set<Byte>, mut m: Map<Small, Int>) -> Int\n"
+            + "    requires s.length > 0 and m.length > 0\n    ensures result == 0\n{\n    return 1\n}\n";
         for (ulong seed = 1; seed <= 25; seed++)
         {
             GeneratedReport report = await RunAsync(source, cancellationToken, Options with { Seed = seed }).ConfigureAwait(false);
             GeneratedFunctionReport broken = Caught(report, "weigh", "weigh broke its promise ensures result == 0");
+            Check.True(broken.FailingInput.Single(static i => i.Name == "s").Text != "Set([])", "the saved Set is nonempty");
+            string map = broken.FailingInput.Single(static i => i.Name == "m").Text;
+            Check.True(map != "[:]", "the saved Map is nonempty");
+            Check.Equal("var m: Map<Small, Int> = " + map, broken.Setup.Single(), "the saved Map keeps its key type");
             CoreRunResult again = await RunSavedAsync(source, broken, cancellationToken).ConfigureAwait(false);
             Check.Equal(CoreRunOutcome.Stopped, again.Outcome, "seed " + seed + ": " + broken.Call);
             Check.Contains("weigh broke its promise ensures result == 0", again.StopMessage!);

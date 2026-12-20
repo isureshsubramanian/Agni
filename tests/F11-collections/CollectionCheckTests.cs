@@ -151,6 +151,32 @@ internal static class CollectionCheckTests
                     Check.Equal("[:]", ApplySafeFixes(CheckBody("    let m: Map<Text, Int> = []")).Split('=')[1].Trim().Split('\n')[0], "the fix writes an empty map");
                     Check.Contains("an empty map is written [:]", swapped.Message);
                 }),
+            ("range keys and items",
+                "type Key = Int where value >= 1 and value <= 9\n\n",
+                static source =>
+                {
+                    Accepted(CheckText(source + WithMain("    let m: Map<Key, Int> = [1: 2]\n    let s: Set<Key> = Set([1])\n    print(\"{m.get(1)} {s.contains(1)}\")")));
+                    const string FloatRange = "type Fraction = Float where value >= 0.0 and value <= 1.0\n\n";
+                    const string SupportedTypes = "range types based on those types";
+                    Check.Contains(SupportedTypes, RejectedWith(FloatRange + "fn f(m: Map<Fraction, Int>) {}\n", DiagnosticCodes.NotYetSupported).Message);
+                    Check.Contains(SupportedTypes, RejectedWith(FloatRange + "fn f(s: Set<Fraction>) {}\n", DiagnosticCodes.NotYetSupported).Message);
+                    Check.Contains(SupportedTypes, RejectedWith(FloatRange + WithMain("    let key: Fraction = 0.5\n    let m = [key: 1]"), DiagnosticCodes.NotYetSupported).Message);
+                }),
+            ("range over a range",
+                "type Key = Int where value >= 1 and value <= 9\n\ntype Tiny = Key where value <= 3\n\n",
+                static source =>
+                {
+                    Accepted(CheckText(source + WithMain("    let m: Map<Tiny, Int> = [2: 1]\n    let s: Set<Tiny> = Set([2])")));
+                    RejectedWith(source + WithMain("    var s: Set<Tiny> = Set([2])\n    mut s.add(0)"), DiagnosticCodes.WrittenValueBreaksRule);
+                    RejectedWith(source + WithMain("    var m: Map<Tiny, Int> = [2: 1]\n    mut m.set(4, 1)"), DiagnosticCodes.WrittenValueBreaksRule);
+                }),
+            ("set insertion must fit its range",
+                "type Key = Int where value >= 1 and value <= 9\n\n" + WithMain("    var s: Set<Key> = Set([1])\n    mut s.add(0)"),
+                static source =>
+                {
+                    Diagnostic wrong = RejectedWith(source, DiagnosticCodes.WrittenValueBreaksRule);
+                    Check.Equal("0", Underlined(wrong), "the item is outside Key");
+                }),
             ("type argument arity",
                 "    let m: Map<Text> = [:]",
                 static source =>

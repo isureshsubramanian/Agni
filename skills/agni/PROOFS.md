@@ -440,9 +440,13 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
   is 1 and shown in the result; `--seed <n>` changes it) and calls it. `TESTED` means no input broke a promise (the verdict Tested, not a
   proof); `BROKEN` shows the smallest input that still fails (shrunk) and the stop message, and the failing call is
   added to the end of the file as an ordinary test named `<function> generated failing input`,
-  so `agni test` repeats it until the function is fixed. Any stop counts, overflow included, so
-  bound the inputs with `requires` (`requires x >= 0 and x <= 1000`). Generic functions, `async fn`s
-  and functions that call .NET are `NOT TESTED`, with the reason. Exit code 1 when one is broken.
+  so `agni test` repeats it until the function is fixed. Any stop counts, overflow included.
+  Generated inputs include whole numbers, floats, text, booleans, bytes, records, choices, lists,
+  maps and sets, including supported nested values and range types. Bound inputs with `requires`
+  (`requires x >= 0 and x <= 1000`). Async functions can be tested too. Functions with
+  unconstrained type parameters, sequence or function inputs, or calls to .NET are `NOT TESTED`.
+  This also applies to inputs with `ForeignError`, keepers declared in another file, or interfaces
+  with no record the generator can provide. The report gives the reason. Exit code 1 when one is broken.
 - `agni verify file.agni`: `Broken` is shown only after Agni ran the function with the inputs it
   found and saw the same stop, for example `Broken    square  '*' at line 5, column 21 cannot overflow`,
   then `it overflows when run with quantity = 3037000500` and the stop message. A call in a `test`
@@ -588,16 +592,13 @@ arithmetic check is still checked every time the program runs.
   does not follow yet" (such as `same_items` on distinct Float lists); "it depends on a value changed inside a loop that has no invariant line; say what stays true with 'invariant'" (only when a value the line uses, directly or through any fact linking it to other values, except the loop's own test and plain number limits, is assigned inside such a loop).
 - **"it depends on what pick returns, which has no known upper limit"** (or lower limit): the line needs a bound on a value that a call returned, and no promise of that function gives one. Add an `ensures` with that bound to the function (`ensures result >= 0 and result <= 100`). For a package function the reason says no Proved promise of the package gives one (a package promise that is not Proved is not used); check the value before the call, for example with an `if`.
 - **"... was run, but it calls package code the checker does not run"**: to look for a breaking input Agni runs `main()` (or the candidate inputs) in its own checker, which does not run code from a package DLL. The run stops at the first package call, so the line stays `not sure`; it is still checked when the program runs. `agni test --generated` likewise skips each generated input that reaches package code, counts it apart ("m more reached package code"), and keeps trying the others; a range rule whose check calls package code is reported as not checked.
-- **"Agni could not try that case by running f, because it cannot yet build a value of type Map for
-  word from what the prover found"**: the prover found a case it could not rule out, and Agni tries
-  to turn such a case into real inputs and run the function to see if it really fails. Whole
-  numbers, `Float`, `Text`, `Bool`, `Byte`, records, choices, lists and sets are built from the case; for a
-  parameter of an unsupported type (such as a map) it cannot build those inputs yet, so it cannot tell
-  whether the case is a real mistake, and the line stays `not sure`. The parameter it names is only
-  the input it could not build, not necessarily where the problem is: look at the line the check is
-  about. Check that line by hand, write a test with values near the limits, or add a `requires`
-  that rules the case out.
-- **Lists and sets in a case.** For a `List<Int>` (or `Byte`) the prover's case gives the length and the items the promise reads (`xs[0]`, `xs[2]`); Agni builds a list of that length, puts those items
+- **"Agni could not try that case by running f, because it cannot yet build a value of type ..."**
+  appears when Agni cannot build one of the inputs: a function value, a map or record whose items or fields it cannot fill (for example a generic item type, or field rules it cannot meet), or a number past the Int or Byte limits. The parameter named is only the input it could not build, not always where the problem is. The check stays `not sure`. Check the case by hand,
+  write a test near the limits, or add a `requires` if the case should be ruled out.
+- **Maps and sets in a case.** Agni chooses map entries itself because the prover does not follow maps.
+  Replay tries several fills for a map or set at the top level or in a record or choice field.
+  Top-level candidates can use code literals. A collection inside a list is filled from its type.
+- **Lists in a case.** For a `List<Int>` (or `Byte`) the prover's case gives the length and the items the promise reads (`xs[0]`, `xs[2]`); Agni builds a list of that length, puts those items
   in, and fills every other item with a value that meets the item type's range rules (and each field of a record item meets its own). The first fill is the simple one (`0`, `""`, `false`, or a record
   built from such values). If running it breaks the promise the line is `Broken` and shows the list (`xs = [5, 0, 7]`). Items of lists of records or other lists are not taken from the case;
   Agni fills them from their types, including field ranges. When the simple fill does not break the promise, Agni tries up to 8 different fills of the items the case does not constrain (the simple one
@@ -605,9 +606,8 @@ arithmetic check is still checked every time the program runs.
   gets the same kind of value in each field, and a field that cannot take it keeps its simple value. Items the case constrains are never changed. The first fill that really breaks the promise makes
   the line `Broken` and shows that list: a `List<Item>` whose promise fails only for a large `price` is `Broken` with the prices shown. A fill that gives a different stop, or does not meet the
   `requires` lines, never makes a `Broken`. The fills share the 200 runs a file gets, and use only what the first fills leave. If no fill breaks it the line stays `not sure` ("were run and it finished
-  without breaking it ... (4 different fills of the items the case does not constrain were tried)"; fills that make the same list are counted once). A set is built the same way with different items
-  (`s = Set([0, 1, -1])`). A case that needs more than 1,000 items stays `not sure` ("the prover's case needs a list of 5,001 items, and Agni builds at most 1,000 items for a case"). A case whose item
-  breaks a range rule is never reported (it says "breaks the rule of Percent ... in an item of xs"). Maps are not built.
+  without breaking it ... (4 different fills of the items the case does not constrain were tried)"; fills that make the same list are counted once).
+  A list over 1,000 items or an input that breaks a range rule cannot confirm a failure.
 ## Decimal and text proofs
 
 Float proofs use the same binary64 operations as the program, including in lemmas and

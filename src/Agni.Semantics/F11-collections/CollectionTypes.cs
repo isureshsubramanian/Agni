@@ -145,7 +145,7 @@ public static class CollectionTypes
     public static bool IsKeyType(AgniType type)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return type.Kind is TypeKind.IntType or TypeKind.Text or TypeKind.Byte or TypeKind.Bool or TypeKind.Error;
+        return type.Plain.Kind is TypeKind.IntType or TypeKind.Text or TypeKind.Byte or TypeKind.Bool or TypeKind.Error;
     }
 
     public static bool IsMethodName(string name) => name is "push" or "contains" or "get" or "set" or "add" or "remove";

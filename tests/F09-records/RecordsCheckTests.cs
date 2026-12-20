@@ -52,6 +52,19 @@ internal static class RecordsCheckTests
                     Check.True(missing.Message.Contains("'else =>'", StringComparison.Ordinal), missing.Message);
                     Accepted(CheckBody("    let flag = true\n    match flag {\n        true => print(\"y\")\n        false => print(\"n\")\n    }"));
                 }),
+            ("out of range Byte patterns",
+                "fn f(n: Byte) -> Int {\n    return match n {\n        -1 => 0\n        256 => 1\n        else => 2\n    }\n}\n",
+                static source =>
+                {
+                    Check.Equal(2, CheckText(source).Diagnostics.Count(static d => d.Code == DiagnosticCodes.NumberDoesNotFitByte.Code));
+                }),
+            ("Byte range pattern breaks its rule",
+                "type Small = Byte where value >= 1 and value <= 9\n\nfn f(s: Small) -> Int {\n    return match s {\n        0 => 1\n        else => 2\n    }\n}\n",
+                static source =>
+                {
+                    Diagnostic wrong = RejectedWith(source, DiagnosticCodes.WrittenValueBreaksRule);
+                    Check.Equal("0", Underlined(wrong), "the pattern is outside Small");
+                }),
             ("unreachable arms",
                 Shapes + "fn f(s: Shape) {\n    match s {\n        Circle(_) => print(\"a\")\n        else => print(\"b\")\n        Dot => print(\"c\")\n    }\n}\n",
                 static source =>

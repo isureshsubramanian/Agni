@@ -334,7 +334,7 @@ fn main() {
 ```
 
 - `List<Item>` holds items of one type, in order: `[1, 2, 3]`, or `[]` where the type is written (`var names: List<Text> = []`). `xs[i]` reads an item (the first is `xs[0]`); `xs[a..b]` is a new list of the items from `a` up to, not including, `b`. `xs.length` is the number of items (no brackets). `mut xs.push(item)` adds an item at the end; `xs.contains(item)` is a Bool.
-- `Map<Key, Value>` finds a value by its key: `["tea": 4, "cake": 5]`, or `[:]` where the type is written. `m.get(key)` gives a `Value?` (`None` when the key is missing); `mut m.set(key, value)` adds or replaces; `m.contains(key)` and `m.length`. Keys are Int, Text, Byte or Bool.
+- `Map<Key, Value>` finds a value by its key: `["tea": 4, "cake": 5]`, or `[:]` where the type is written. `m.get(key)` gives a `Value?` (`None` when the key is missing); `mut m.set(key, value)` adds or replaces; `m.contains(key)` and `m.length`. Keys are Int, Text, Byte, Bool or range types that ultimately use one of those types. A lookup with a range-typed key checks the key against its range rules.
 - List items supply context for sibling empty lists and None: `[[], [9]]`, `[None, Some(1)]`.
 - A list or map written over several lines puts one item per line, with a comma after each,
   the last included.
@@ -363,7 +363,7 @@ fn main() {
   (in any order); nested lists, maps and records holding them work too. Printing shows
   `[1, 2, 3]`, `["tea", "cake"]`, `["tea": 4]`, `[]` and `[:]`; text items are in quotes, as in a
   record. A map prints its keys in the order they were first added.
-- A **set** holds each item once: `let s = Set(xs)` makes a `Set<Item>` from a list. It has `s.contains(item)` and `s.length`, and `for item in s` goes through it in the order the items first appeared in the list. Items are Int, Text, Byte or Bool. Sets print as `Set([1, 2])`. Change a set with `mut s.add(x)` and `mut s.remove(x)`. Adding an existing item or removing a missing one changes nothing.
+- A **set** holds each item once: `let s = Set(xs)` makes a `Set<Item>` from a list. It has `s.contains(item)` and `s.length`, and `for item in s` goes through it in the order the items first appeared in the list. Items are Int, Text, Byte, Bool or range types that ultimately use one of those types. Membership and change operations check range-typed arguments against their range rules. Sets print as `Set([1, 2])`. Change a set with `mut s.add(x)` and `mut s.remove(x)`. Adding an existing item or removing a missing one changes nothing.
 
 When a promise uses `old(items)` and the function changes `items`, Agni keeps the original list with one copy and gives no `AGNI2903` copy note.
 

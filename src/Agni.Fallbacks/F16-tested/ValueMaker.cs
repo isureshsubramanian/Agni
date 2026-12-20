@@ -28,6 +28,8 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
     private const int MostDigits = 18;
 
+    private const int CollectionMemberAttempts = 8;
+
     private const int Unreachable = int.MaxValue;
 
     private static readonly long[] IntEdges =
@@ -72,7 +74,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
                     : "no record providing " + (type.LimitExample ?? type).Name + " can be generated";
             case CoreTypeKind.TypeParameter:
                 return "it works for any type, and inputs for a type parameter are not generated yet";
-            case CoreTypeKind.List or CoreTypeKind.Map:
+            case CoreTypeKind.List or CoreTypeKind.Map or CoreTypeKind.Set:
                 return type.Arguments.Select(a => Unsupported(a, program, seen)).FirstOrDefault(r => r is not null);
             case CoreTypeKind.Record or CoreTypeKind.Choice:
                 if (!seen.Add(type.Name))
@@ -180,6 +182,41 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
     public Generated Make(CoreType type, int size, CoreRangeShape? shape) => MakeRange(type, size, 0, shape);
 
+    internal Task<Generated[]> MakeInputsAsync(CoreFunction function, int size, long stepBudget, CancellationToken cancellationToken)
+    {
+        StartInputs();
+        Generated[] MakeInputs(Func<string, object, bool>? fits) =>
+            [.. function.Parameters.Select(p => MakeRange(p.Type, size, 0,
+                p.RangeShape ?? (p.RangeType is { } name ? new CoreRangeShape(name, []) : null), fits))];
+
+        if (!function.Parameters.Any(p => HasRangeMembers(p.Type, p.RangeShape))
+            && !program.DataTypes.Any(data => data.Cases.Any(c => c.Fields.Any(f => HasRangeMembers(f.Type, f.RangeShape)))))
+        {
+            return Task.FromResult(MakeInputs(null));
+        }
+
+        return CoreInterpreter.ScreenAsync(program, call => MakeInputs((name, value) =>
+        {
+            for (string? current = name; current is not null;)
+            {
+                CoreRangeType range = program.RangeTypes.First(r => string.Equals(r.Name, current, StringComparison.Ordinal));
+                CoreRunResult check = call(range.Helper, [value], stepBudget);
+                if (check.Outcome != CoreRunOutcome.Finished || check.Value is not true)
+                {
+                    return false;
+                }
+
+                current = range.Parent;
+            }
+
+            return true;
+        }), cancellationToken);
+    }
+
+    private static bool HasRangeMembers(CoreType type, CoreRangeShape? shape) =>
+        shape is not null && ((type.Kind is CoreTypeKind.Map or CoreTypeKind.Set && shape.Argument(0)?.Range is not null)
+            || type.Arguments.Where((argument, i) => HasRangeMembers(argument, shape.Argument(i))).Any());
+
     internal static CoreRangeShape? ShapeOf(CoreField field) =>
         field.RangeShape ?? (field.RangeType is null ? null : new CoreRangeShape(field.RangeType, []));
 
@@ -191,7 +228,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
             _ => ShapeOf(made.Fields[field]),
         };
 
-    private Generated MakeRange(CoreType type, int size, int depth, CoreRangeShape? shape)
+    private Generated MakeRange(CoreType type, int size, int depth, CoreRangeShape? shape, Func<string, object, bool>? fits = null)
     {
         string? rangeName = shape?.Range;
         if (rangeName is not null)
@@ -216,12 +253,12 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
                     double number => OfFloat(number),
                     string text => OfText(text),
                     byte number => OfByte(number),
-                    _ => Make(type, size, depth, shape),
+                    _ => Make(type, size, depth, shape, fits),
                 };
             }
         }
 
-        return Make(type, size, depth, shape);
+        return Make(type, size, depth, shape, fits);
     }
 
     internal static IEnumerable<CoreConstant> Constants(CoreExpression expression) => expression switch
@@ -232,7 +269,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
         _ => [],
     };
 
-    private Generated Make(CoreType type, int size, int depth, CoreRangeShape? shape = null)
+    private Generated Make(CoreType type, int size, int depth, CoreRangeShape? shape = null, Func<string, object, bool>? fits = null)
     {
         if (depth > DeepestAtAll)
         {
@@ -241,15 +278,15 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
         return type.Kind switch
         {
-            CoreTypeKind.Interface or CoreTypeKind.TypeParameter => Make(ChooseType(type, depth), size, depth, shape),
+            CoreTypeKind.Interface or CoreTypeKind.TypeParameter => Make(ChooseType(type, depth), size, depth, shape, fits),
             CoreTypeKind.IntType => Int(size),
             CoreTypeKind.FloatType => Float(size),
             CoreTypeKind.Bool => Bool(),
             CoreTypeKind.Byte => Byte(),
             CoreTypeKind.Text => Text(size),
-            CoreTypeKind.List => List(type, size, depth, shape),
-            CoreTypeKind.Map => Map(type, size, depth, shape),
-            CoreTypeKind.Record or CoreTypeKind.Choice => Data(type, size, depth, shape),
+            CoreTypeKind.List or CoreTypeKind.Set => Items(type, size, depth, shape, fits),
+            CoreTypeKind.Map => Map(type, size, depth, shape, fits),
+            CoreTypeKind.Record or CoreTypeKind.Choice => Data(type, size, depth, shape, fits),
             _ => throw new CannotGenerateException("the type " + type.Name + " is not generated yet"),
         };
     }
@@ -323,16 +360,18 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
     private int Count(int size, int most, int depth) =>
         depth >= DeepestPlain || random.OneIn(5) ? 0 : random.Below(Math.Min(size, most) + 1);
 
-    private Generated List(CoreType type, int size, int depth, CoreRangeShape? shape)
+    private Generated Items(CoreType type, int size, int depth, CoreRangeShape? shape, Func<string, object, bool>? fits)
     {
         int count = Count(size, 8, depth);
         var items = new List<Generated>(count);
         for (int i = 0; i < count; i++)
         {
-            items.Add(MakeRange(type.Arguments[0], size, depth + 1, shape?.Argument(0)));
+            items.Add(type.Kind == CoreTypeKind.Set
+                ? CollectionMember(type.Arguments[0], size, depth + 1, shape?.Argument(0), fits)
+                : MakeRange(type.Arguments[0], size, depth + 1, shape?.Argument(0), fits));
         }
 
-        return OfList(type, items);
+        return type.Kind == CoreTypeKind.Set ? OfSet(type, items) : OfList(type, items);
     }
 
     public static Generated OfList(CoreType type, IReadOnlyList<Generated> items) =>
@@ -342,24 +381,44 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
             Parts = items,
         };
 
-    public static Generated OfSet(CoreType type, IReadOnlyList<Generated> items) =>
-        new(CoreValues.SetOf([.. items.Select(static i => i.Value)]), "Set([" + string.Join(", ", items.Select(static i => i.Text)) + "])")
+    public static Generated OfSet(CoreType type, IReadOnlyList<Generated> items)
+    {
+        Generated[] members = [.. items.DistinctBy(static item => item.Value)];
+        return new Generated(CoreValues.SetOf([.. members.Select(static i => i.Value)]),
+            "Set([" + string.Join(", ", members.Select(static i => i.Text)) + "])")
         {
             Type = type,
-            Parts = items,
+            Parts = members,
         };
+    }
 
-    private Generated Map(CoreType type, int size, int depth, CoreRangeShape? shape)
+    private Generated Map(CoreType type, int size, int depth, CoreRangeShape? shape, Func<string, object, bool>? fits)
     {
         int count = Count(size, 6, depth);
         var parts = new List<Generated>();
         for (int i = 0; i < count; i++)
         {
-            parts.Add(MakeRange(type.Arguments[0], size, depth + 1, shape?.Argument(0)));
-            parts.Add(MakeRange(type.Arguments[1], size, depth + 1, shape?.Argument(1)));
+            parts.Add(CollectionMember(type.Arguments[0], size, depth + 1, shape?.Argument(0), fits));
+            parts.Add(MakeRange(type.Arguments[1], size, depth + 1, shape?.Argument(1), fits));
         }
 
         return OfMap(type, parts);
+    }
+
+    private Generated CollectionMember(CoreType type, int size, int depth, CoreRangeShape? shape, Func<string, object, bool>? fits)
+    {
+        Generated member = MakeRange(type, size, depth, shape, fits);
+        if (fits is null || shape?.Range is not { } name)
+        {
+            return member;
+        }
+
+        for (int attempt = 1; attempt < CollectionMemberAttempts && !fits(name, member.Value!); attempt++)
+        {
+            member = MakeRange(type, size, depth, shape, fits);
+        }
+
+        return member;
     }
 
     public static Generated OfMap(CoreType type, IReadOnlyList<Generated> parts)
@@ -367,12 +426,12 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
         var entries = new List<KeyValuePair<object, object?>>();
         var texts = new List<string>();
         var kept = new List<Generated>();
-        var keys = new HashSet<string>(StringComparer.Ordinal);
+        var keys = new HashSet<object>();
         for (int i = 0; i + 1 < parts.Count; i += 2)
         {
             Generated key = parts[i];
             Generated item = parts[i + 1];
-            if (key.Value is null || !keys.Add(key.Text))
+            if (key.Value is null || !keys.Add(key.Value))
             {
                 continue;
             }
@@ -390,7 +449,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
         };
     }
 
-    private Generated Data(CoreType type, int size, int depth, CoreRangeShape? shape)
+    private Generated Data(CoreType type, int size, int depth, CoreRangeShape? shape, Func<string, object, bool>? fits)
     {
         CoreDataType data = program.FindDataType(type.Name)
             ?? throw new CannotGenerateException("the type " + type.Name + " is not known to the generator");
@@ -416,7 +475,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
         }
 
         CoreCase made = cases[random.Below(cases.Count)];
-        Generated[] fields = [.. made.Fields.Select((f, i) => MakeRange(f.Type, size, depth + 1, ShapeOf(data, made, i, shape)))];
+        Generated[] fields = [.. made.Fields.Select((f, i) => MakeRange(f.Type, size, depth + 1, ShapeOf(data, made, i, shape), fits))];
         return data.IsKeeper ? OfKeeper(type, made, fields) : OfData(type, data, made, fields);
     }
 

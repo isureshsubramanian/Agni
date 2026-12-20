@@ -23,11 +23,16 @@ internal sealed partial class Replay
 
     private const int MostSearchConfirms = 8;
 
+    private const int MostCollectionVariants = 16;
+
     private long searchSteps;
 
     private static bool Searchable(Obligation obligation) =>
         obligation.Inputs.Any(static input => input.Shape is FloatInput or TextInput or LimitedInput
-            || InputShapes.HasDecimal(input.Shape));
+            || InputShapes.HasDecimal(input.Shape) || HasCollection(input.Shape));
+
+    private static bool HasCollection(InputShape shape) => shape.Type.Kind is CoreTypeKind.Map or CoreTypeKind.Set
+        || shape is DataInput data && data.Fields.SelectMany(static fields => fields).Any(HasCollection);
 
     private static bool Special(Generated value) => (value.Value is double number && !double.IsFinite(number)) || value.Parts.Any(Special);
 
@@ -146,6 +151,14 @@ internal sealed partial class Replay
             {
                 values = ConcreteValues(input.Shape.Type);
             }
+            else if (HasCollection(input.Shape))
+            {
+                values = await CollectionValuesAsync(input.Shape, range, candidate, function, cancellationToken).ConfigureAwait(false);
+                if (InputShapes.HasDecimal(input.Shape) && values.FirstOrDefault() is { } initial)
+                {
+                    values = DecimalVariants(initial).Concat(values.Skip(1));
+                }
+            }
             else
             {
                 MadeInput fixedInput = await MakeAsync(input.Shape, range, candidate, new FillChoice(0), cancellationToken).ConfigureAwait(false);
@@ -182,6 +195,57 @@ internal sealed partial class Replay
         }
 
         return slots;
+    }
+
+    private async Task<IReadOnlyList<Generated>> CollectionValuesAsync(
+        InputShape shape, CoreRangeShape? range, Candidate candidate, CoreFunction function, CancellationToken cancellationToken)
+    {
+        var values = new List<Generated>();
+        for (int variant = 0; variant < MostCollectionVariants; variant++)
+        {
+            var choice = new FillChoice(variant);
+            MadeInput made = await MakeAsync(shape, range, candidate, choice, cancellationToken).ConfigureAwait(false);
+            if (made.Value is { } value)
+            {
+                values.Add(value);
+            }
+        }
+
+        bool isSet = shape.Type.Kind == CoreTypeKind.Set;
+        bool isMap = shape.Type.Kind == CoreTypeKind.Map;
+        if (isSet || isMap)
+        {
+            Generated? item = isMap
+                ? await FillAsync(shape.Type.Arguments[1], range?.Argument(1), 0, new FillChoice(0), cancellationToken).ConfigureAwait(false)
+                : null;
+            var maker = new ValueMaker(program, new SplitMix(FillSeed));
+            if (isSet)
+            {
+                for (int i = 0; i < MostCollectionVariants; i++)
+                {
+                    values.Add(maker.Make(shape.Type, 8, range));
+                }
+            }
+
+            CoreType keyType = shape.Type.Arguments[0];
+            foreach (object literal in Written(function).Distinct())
+            {
+                Generated? key = literal switch
+                {
+                    long n when keyType == CoreType.IntType => ValueMaker.OfInt(n),
+                    byte n when keyType == CoreType.Byte => ValueMaker.OfByte(n),
+                    bool flag when keyType == CoreType.Bool => ValueMaker.OfBool(flag),
+                    string text when keyType == CoreType.Text => ValueMaker.OfText(text),
+                    _ => null,
+                };
+                if (key is not null && (isSet || item is not null))
+                {
+                    values.Add(isSet ? ValueMaker.OfSet(shape.Type, [key]) : ValueMaker.OfMap(shape.Type, [key, item!]));
+                }
+            }
+        }
+
+        return [.. values.DistinctBy(static value => value.Text).Take(MostCollectionVariants * 3)];
     }
 
     private IEnumerable<Generated> ConcreteValues(CoreType type)
@@ -269,9 +333,9 @@ internal sealed partial class Replay
 
     private IEnumerable<object> Written(CoreFunction function)
     {
-        IEnumerable<CoreFunction> parts = [function, .. function.Promises.Select(p => program.FindFunction(p.Helper)).OfType<CoreFunction>()];
+        IEnumerable<CoreFunction> parts = [function, .. function.Promises.Concat(function.InheritedPromises).Select(p => program.FindFunction(p.Helper)).OfType<CoreFunction>()];
         return parts.SelectMany(static f => Statements(f.Body)).SelectMany(ValueMaker.Constants)
-            .Select(static c => c.Value).Where(static v => v is string or double);
+            .Select(static c => c.Value);
     }
 
     private static IEnumerable<CoreExpression> Statements(IReadOnlyList<CoreStatement> statements)

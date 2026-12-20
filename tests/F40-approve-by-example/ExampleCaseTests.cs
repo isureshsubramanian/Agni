@@ -71,6 +71,7 @@ internal static class ExampleCaseTests
         (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
         [
             ("literal forms", Records_absent_values_and_text_are_written_as_code),
+            ("Set source", Sets_are_written_as_source),
             ("length limit", Every_shown_value_is_short),
         ];
         foreach (var (label, checkCase) in rows)
@@ -96,6 +97,20 @@ internal static class ExampleCaseTests
         string[] halves = [.. Only(functions, "half").Cases.Select(static c => c.Result)];
         Check.True(halves.All(static h => h == "None" || h.StartsWith("Some(", StringComparison.Ordinal)), string.Join(", ", halves));
         Check.True(Only(functions, "greet").Cases.All(static c => c.Result.StartsWith("\"hi ", StringComparison.Ordinal)), "text is quoted");
+    }
+
+    private static async Task Sets_are_written_as_source(CancellationToken cancellationToken)
+    {
+        const string Source = "fn echo(s: Set<Int>) -> Set<Int>\n    requires s.length > 0\n    ensures result == s\n{\n    return s\n}\n";
+        ExampleFunction echo = Only(await ExamplesAsync(Source, cancellationToken).ConfigureAwait(false), "echo");
+        Check.True(echo.Cases.Count > 0, echo.Reason);
+        foreach (ExampleCase example in echo.Cases)
+        {
+            string shown = example.Inputs.Single().Text;
+            Check.True(shown.StartsWith("Set([", StringComparison.Ordinal) && shown.EndsWith("])", StringComparison.Ordinal) && shown != "Set([])", shown);
+            Check.Equal(shown, example.Result, "the returned Set has the same source");
+            CoreKit.Lower(Source + "test \"saved example\" {\n" + example.TestBody + "}\n", "f40.agni");
+        }
     }
 
     private static async Task Every_shown_value_is_short(CancellationToken cancellationToken)

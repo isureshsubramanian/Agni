@@ -295,6 +295,16 @@ internal static class ListBrokenTests
                 }
                 """,
                 "biggest", "ensures result > 0", "basket = Basket(counts: [0, 0], limit: 0)"),
+            ("map with a scalar input",
+                """
+                fn stock(m: Map<Text, Int>, n: Int) -> Int
+                    requires n >= 0 and n <= 10
+                    ensures result > n
+                {
+                    return n
+                }
+                """,
+                "stock", "ensures result > n", "m = [:], n = 0"),
             ("set with distinct items",
                 """
                 fn how_many(s: Set<Int>) -> Int
@@ -384,16 +394,6 @@ internal static class ListBrokenTests
                 }
                 """,
                 "first_price", "ensures result >= 1", "the candidate inputs items = [Item(price: 1)] were run and it finished without breaking it", true),
-            ("unsupported map",
-                """
-                fn stock(m: Map<Text, Int>, n: Int) -> Int
-                    requires n >= 0 and n <= 10
-                    ensures result > n
-                {
-                    return n
-                }
-                """,
-                "stock", "ensures result > n", "cannot yet build a value of type Map<Text, Int> for m from what the prover found", true),
         ];
         foreach (var row in cases)
         {

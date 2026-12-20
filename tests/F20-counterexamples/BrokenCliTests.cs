@@ -89,7 +89,7 @@ internal static class BrokenCliTests
         CaseRows.RunAsync(
             [
                 ("compiled replay", The_inputs_also_fail_in_the_compiled_program),
-                ("saving fixed inputs", Saving_fixed_counterexamples_confirms_them_without_editing_source),
+                ("saving fixed inputs", Fixed_counterexamples_are_confirmed_and_collection_cases_can_be_saved),
             ],
             cancellationToken);
 
@@ -102,10 +102,39 @@ internal static class BrokenCliTests
         Check.Contains("less broke its promise ensures result > amount at shop.agni:12:5", result.Output + result.Error);
     }
 
-    private static async Task Saving_fixed_counterexamples_confirms_them_without_editing_source(CancellationToken cancellationToken)
+    private static async Task Fixed_counterexamples_are_confirmed_and_collection_cases_can_be_saved(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Folder, string File, string Output)[] cases =
         [
+            ("nonempty map with range keys and nested values",
+                """
+                type Key = Int where value >= 1 and value <= 9
+                type Quantity = Int where value >= 1 and value <= 9
+
+                record Order {
+                    quantity: Quantity
+                }
+
+                fn measure(items: Map<Key, List<Order>>) -> Int
+                    requires items.contains(7)
+                    ensures result == -1
+                {
+                    return items.length
+                }
+                """,
+                "map-nested", "map.agni", "it fails when run with items = ["),
+            ("nonempty range set",
+                """
+                type Key = Int where value >= 1 and value <= 9
+
+                fn measure(items: Set<Key>) -> Int
+                    requires items.length == 2
+                    ensures result == -1
+                {
+                    return items.length
+                }
+                """,
+                "set-range", "set.agni", "it fails when run with items = Set([1, 2])"),
             ("fixed call",
                 "fn root_floor(n: Int) -> Int\n    requires n >= 0\n{\n    return n / 2\n}\n\n" + "fn main() {\n    print(\"{root_floor(-1)}\")\n}\n",
                 "d287-fixed-call", "root.agni", "Broken    root_floor  requires n >= 0\n          the call on line 8, column 13 in main fails when main() is run\n          Agni stopped the program: the caller broke the promise requires n >= 0 of root_floor at root.agni:8:13\n"),
@@ -127,7 +156,15 @@ internal static class BrokenCliTests
                 Check.Equal(1, result.ExitCode, "Broken fails verify. " + result.Error);
                 Check.Contains(row.Output, result.Output);
                 Check.Contains("Compiled confirmation:", result.Output);
-                Check.Equal(row.Source, await File.ReadAllTextAsync(Path.Combine(kit.Folder, row.File), cancellationToken).ConfigureAwait(false), "the file is unchanged");
+                string saved = await File.ReadAllTextAsync(Path.Combine(kit.Folder, row.File), cancellationToken).ConfigureAwait(false);
+                if (row.File is "map.agni" or "set.agni")
+                {
+                    Check.Contains("test \"measure verify failing input\"", saved);
+                }
+                else
+                {
+                    Check.Equal(row.Source, saved, "the file is unchanged");
+                }
             }
             catch (CheckFailedException failure)
             {

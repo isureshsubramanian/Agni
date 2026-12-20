@@ -236,6 +236,8 @@ public static class ExampleCases
             CoreTypeKind.Byte when value is byte small => AgniText.OfByte(small),
             CoreTypeKind.Text when value is string text => DataText.Quote(text),
             CoreTypeKind.List when value is ImmutableList<object?> items => ListSource(items, type.Arguments[0], program),
+            CoreTypeKind.Set when CoreValues.SetItems(value) is { } members && ListSource(members, type.Arguments[0], program) is { } list
+                => "Set(" + list + ")",
             CoreTypeKind.Map when CoreValues.MapEntries(value) is { } entries => MapSource(entries, type, program),
             CoreTypeKind.Record or CoreTypeKind.Choice when value is CoreDataValue data => DataSource(data, type, program),
             _ => null,
@@ -259,7 +261,7 @@ public static class ExampleCases
         return parts.Count == 0 ? "[:]" : "[" + string.Join(", ", parts) + "]";
     }
 
-    private static string? ListSource(ImmutableList<object?> items, CoreType item, CoreProgram program)
+    private static string? ListSource(IReadOnlyList<object?> items, CoreType item, CoreProgram program)
     {
         var parts = new List<string>(items.Count);
         foreach (object? value in items)

@@ -91,6 +91,22 @@ internal static class RecordsRunTests
                 + "fn main() {\n    print(\"{wait(Red)} {wait(Amber)} {wait(Green)}\")\n}\n",
                 "30 5 0\n"),
             (
+                "bytepatterns",
+                """
+                fn classify(n: Byte) -> Int {
+                    return match n {
+                        0 => 1
+                        255 => 2
+                        else => 3
+                    }
+                }
+
+                fn main() {
+                    print("{classify(0)} {classify(255)} {classify(1)}")
+                }
+                """,
+                "1 2 3\n"),
+            (
                 "firstarm",
                 "fn main() {\n    var i = 0\n    while i < 4 {\n        match i {\n            0 => print(\"zero\")\n            1 => {\n                print(\"one\")\n            }\n"
                 + "            n => print(\"other {n}\")\n        }\n        i += 1\n    }\n    let word = \"b\"\n    let size = match word {\n"

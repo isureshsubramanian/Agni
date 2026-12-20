@@ -60,14 +60,17 @@ public static class SavedTest
                 continue;
             }
 
+            string binding = parameter.Type.Kind is CoreTypeKind.Map or CoreTypeKind.Set && !parameter.Type.HoldsTypeParameter
+                ? parameter.Name + ": " + (parameter.WrittenType ?? CollectionTypeSource(parameter.Type, parameter.RangeShape))
+                : parameter.Name;
             switch (parameter.Kind)
             {
                 case CoreLocalKind.MutParameter:
-                    setup.Add("var " + parameter.Name + " = " + text);
+                    setup.Add("var " + binding + " = " + text);
                     arguments.Add("mut " + parameter.Name);
                     break;
                 case CoreLocalKind.OwnedParameter:
-                    setup.Add("var " + parameter.Name + " = " + text);
+                    setup.Add("var " + binding + " = " + text);
                     arguments.Add("owned " + parameter.Name);
                     break;
                 default:
@@ -81,6 +84,25 @@ public static class SavedTest
         string full = receiver is null ? call : receiver + "." + call;
         string awaited = function.IsAsync ? "await " + full : full;
         return (setup, visited is null ? awaited : "with " + visited + " { " + awaited + " }");
+    }
+
+    private static string CollectionTypeSource(CoreType type, CoreRangeShape? shape)
+    {
+        if (shape?.Range is { } range)
+        {
+            return range;
+        }
+
+        string Argument(int i) => CollectionTypeSource(type.Arguments[i], shape?.Argument(i));
+        return type.Kind switch
+        {
+            CoreTypeKind.List => "List<" + Argument(0) + ">",
+            CoreTypeKind.Set => "Set<" + Argument(0) + ">",
+            CoreTypeKind.Map => "Map<" + Argument(0) + ", " + Argument(1) + ">",
+            _ when CoreBuiltInData.IsOption(type) => Argument(0) + "?",
+            _ when CoreBuiltInData.IsResult(type) => "Result<" + Argument(0) + ", " + Argument(1) + ">",
+            _ => type.Name,
+        };
     }
 
     public static string Body(CoreFunction function, IReadOnlyList<string> inputs)

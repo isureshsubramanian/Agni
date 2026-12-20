@@ -75,12 +75,8 @@ internal sealed partial class FileChecker
             amount = -amount;
         }
 
-        if (amount < 0 || amount > 255)
+        if (!CheckByteAmount(value, amount))
         {
-            Report(
-                DiagnosticCodes.NumberDoesNotFitByte,
-                value.Span,
-                $"The number {amount} does not fit in a Byte. A Byte holds a whole number from 0 to 255.");
             return true;
         }
 
@@ -91,6 +87,20 @@ internal sealed partial class FileChecker
 
         _types[current] = AgniType.Byte;
         return true;
+    }
+
+    private bool CheckByteAmount(SyntaxNode node, Int128 amount)
+    {
+        if (amount >= byte.MinValue && amount <= byte.MaxValue)
+        {
+            return true;
+        }
+
+        Report(
+            DiagnosticCodes.NumberDoesNotFitByte,
+            node.Span,
+            $"The number {amount} does not fit in a Byte. A Byte holds a whole number from 0 to 255.");
+        return false;
     }
 
     private void TakeByteLiteralInComparison(SyntaxNode left, ref AgniType leftType, SyntaxNode right, ref AgniType rightType)

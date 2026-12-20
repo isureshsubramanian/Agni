@@ -1,12 +1,18 @@
+using System.Runtime.Loader;
+using Agni.Emit;
+using Agni.Runtime;
+using Agni.Tests.Functions;
+using Agni.Tests.RuntimeChecks;
 using Agni.TestRunner;
 using static Agni.Tests.Collections.CollectionsKit;
+using static Agni.Tests.Examples.ExamplesKit;
 
 namespace Agni.Tests.Collections;
 
 internal static class CollectionRunTests
 {
     [Test(Smoke = true)]
-    private static Task List_map_and_set_operations_work_for_different_types(CancellationToken cancellationToken)
+    private static async Task List_map_and_set_operations_work_for_different_types(CancellationToken cancellationToken)
     {
         (string Label, string Source, string Output)[] rows =
         [
@@ -54,7 +60,33 @@ internal static class CollectionRunTests
                     + "    let none: List<Byte> = []\n    let empty = Set(none)\n    print(\"{empty.length}\")"),
                 "3 true false\n1 true\n0\n"),
         ];
-        return RunRowsAsync(rows, cancellationToken);
+        await RunRowsAsync(rows, cancellationToken).ConfigureAwait(false);
+        await TestRows.RunAsync("range set at the C# boundary", Range_set_items_are_checked_at_entry, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task Range_set_items_are_checked_at_entry(CancellationToken cancellationToken)
+    {
+        const string Name = "setentry";
+        string source = "pub type Key = Int where value >= 1 and value <= 9\n\n"
+            + Intent("Counts the supplied keys.") + "pub fn count(s: Set<Key>) -> Int {\n    return s.length\n}\n\nfn main() {}\n";
+        using CodeGenKit kit = CodeGenKit.Open(Name);
+        ProgramFiles files = await kit.CompileOrFailAsync(source, Name + ".agni", cancellationToken).ConfigureAwait(false);
+        byte[] image = await File.ReadAllBytesAsync(files.ProgramPath, cancellationToken).ConfigureAwait(false);
+        var context = new AssemblyLoadContext(Name, isCollectible: true);
+        try
+        {
+            using var stream = new MemoryStream(image);
+            var count = context.LoadFromStream(stream).GetType(Name)?.GetMethod("count")?.CreateDelegate<Func<AgniSet<long>, long>>()
+                ?? throw new CheckFailedException("count is not callable from C#");
+            var good = new AgniSet<long>(new AgniList<long>(2).Add(1).Add(9));
+            var bad = new AgniSet<long>(new AgniList<long>(2).Add(1).Add(0));
+            StopCapture.NotStopped(() => Check.Equal(2L, count(good), "valid members cross the boundary"));
+            Check.Contains("a value does not fit Key", StopCapture.Stopped(() => count(bad)).Message);
+        }
+        finally
+        {
+            context.Unload();
+        }
     }
 
     [Test(Smoke = true)]

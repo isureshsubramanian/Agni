@@ -20,6 +20,7 @@ internal static class GeneratedCommandTests
         (string Label, Func<CancellationToken, Task> Check)[] cases =
         [
             ("saved failure reproduces", A_broken_function_is_caught_shown_and_saved_as_a_test_that_agni_test_repeats),
+            ("saved imported range", A_saved_set_with_an_imported_range_repeats),
             ("no duplicate on rerun", A_second_run_does_not_save_the_same_test_twice),
             ("no ensures lines", A_file_without_ensures_lines_has_no_generated_tests),
             ("async fn saved and repeated", A_broken_async_fn_is_saved_with_await_and_an_async_fn_that_calls_dotnet_is_refused),
@@ -88,6 +89,30 @@ internal static class GeneratedCommandTests
         ProcessResult again = await kit.AgniAsync(cancellationToken, "test", "both.agni").ConfigureAwait(false);
         Check.Equal(1, again.ExitCode, "the saved test fails in the compiled program");
         Check.Contains("FAIL  both generated failing input  (# ms)\n      Agni stopped the program: both broke its promise ensures result == count(xs) + count(xs) + 1 at both.agni:15:5\n", TestKit.WithoutTimes(again.Output));
+    }
+
+    private static async Task A_saved_set_with_an_imported_range_repeats(CancellationToken cancellationToken)
+    {
+        using TestKit kit = TestKit.Open("generated-imported-range");
+        string path = Path.Combine(kit.Folder, "app.agni");
+        await File.WriteAllTextAsync(Path.Combine(kit.Folder, "keys.agni"),
+            "pub type Key = Int where value >= 1 and value <= 9\n", cancellationToken).ConfigureAwait(false);
+        await File.WriteAllTextAsync(path,
+            "use keys\n\ntype Local = Int where value >= 1 and value <= 9\n\nfn count(mut s: Set<keys.Key>, mut m: Map<Local, Int>) -> Int\n    requires s.length > 0 and m.length > 0\n    ensures result == 0\n{\n    return s.length + m.length\n}\n",
+            cancellationToken).ConfigureAwait(false);
+
+        ProcessResult generated = await kit.AgniAsync(cancellationToken, "test", "app.agni", "--generated").ConfigureAwait(false);
+        Check.Equal(1, generated.ExitCode, generated.Output + generated.Error);
+        Check.Contains("saved as the test", generated.Output);
+        string saved = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+        Check.Contains("var s: Set<keys.Key> = Set([", saved);
+        Check.Contains("var m: Map<Local, Int> = [", saved);
+        Check.Contains("let _ = count(mut s, mut m)", saved);
+
+        ProcessResult again = await kit.AgniAsync(cancellationToken, "test", "app.agni").ConfigureAwait(false);
+        Check.Equal(1, again.ExitCode, again.Output + again.Error);
+        Check.Contains("FAIL  count generated failing input", again.Output);
+        Check.Contains("count broke its promise ensures result == 0", again.Output);
     }
 
     private static async Task A_second_run_does_not_save_the_same_test_twice(CancellationToken cancellationToken)

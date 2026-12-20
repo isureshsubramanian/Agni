@@ -13,6 +13,10 @@ internal static class SurvivingFunctionTests
         + "fn magnitude(x: Int) -> Int\n    requires x > -1000000 and x < 1000000\n    ensures result >= 0\n    ensures result == x or result == -x\n{\n    if x < 0 {\n        return -x\n    }\n    return x\n}\n\n"
         + "fn corners(shape: Shape) -> Int\n    ensures result == 0 or result == 4\n{\n    match shape {\n        Square(_) => return 4\n        else => return 0\n    }\n}\n\n"
         + "fn count(xs: List<Int>) -> Int\n    ensures result == xs.length\n{\n    return xs.length\n}\n\n"
+        + "type Small = Int where value >= 1 and value <= 9\n\n"
+        + "choice Price { Free, Paid(amount: Small) }\n\n"
+        + "fn map_count(xs: Map<Small, List<Price>>) -> Int\n    requires xs.length > 0\n    ensures result > 0\n{\n    return xs.length\n}\n\n"
+        + "fn set_count(xs: Set<Small>) -> Int\n    requires xs.length > 0\n    ensures result > 0\n{\n    return xs.length\n}\n\n"
         + "fn echo(words: Text) -> Text\n    ensures result == words\n{\n    return words\n}\n\n"
         + "fn or_zero(found: Int?) -> Int\n    ensures result == 0 or found == Some(result)\n{\n    match found {\n        Some(n) => return n\n        None => return 0\n    }\n}\n\n"
         + "fn bump(mut x: Int)\n    requires x >= 0 and x < 1000\n    ensures x == old(x) + 1\n{\n    x += 1\n}\n";
@@ -30,7 +34,7 @@ internal static class SurvivingFunctionTests
     private static async Task Correct_functions_survive_with_a_fixed_seed(CancellationToken cancellationToken)
     {
         GeneratedReport report = await RunAsync(Correct, cancellationToken).ConfigureAwait(false);
-        foreach (string name in new[] { "withdraw", "magnitude", "corners", "count", "echo", "or_zero", "bump", "Item.total" })
+        foreach (string name in new[] { "withdraw", "magnitude", "corners", "count", "map_count", "set_count", "echo", "or_zero", "bump", "Item.total" })
         {
             Survives(report, name);
         }

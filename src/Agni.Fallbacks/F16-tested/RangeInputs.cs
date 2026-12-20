@@ -47,7 +47,7 @@ internal static class RangeInputs
                 }
             }
         }
-        else if (value is System.Collections.Immutable.ImmutableList<object?> items)
+        else if ((value as System.Collections.Immutable.ImmutableList<object?> ?? CoreValues.SetItems(value)) is { } items)
         {
             foreach (object? item in items)
             {

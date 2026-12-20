@@ -9,7 +9,7 @@ namespace Agni.Tests.Examples;
 internal static class Review7FoundTests
 {
     private static string Twice =>
-        "type Small = Int where value >= 5 and value <= 9\n\n" + Intent("Doubles a small quantity.")
+        "pub type Small = Int where value >= 5 and value <= 9\n\n" + Intent("Doubles a small quantity.")
         + "pub fn twice(q: Small) -> Int\n    ensures result == q * 2\n{\n    return q * 2\n}\n";
 
     [Test(FullGate = true)]

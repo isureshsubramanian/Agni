@@ -242,7 +242,7 @@ internal sealed partial class FileChecker
 
         if (!CollectionTypes.IsKeyType(key))
         {
-            ReportNotYetSupported(entries[0].Span, $"A map whose keys are {key} (keys may be Int, Text, Byte or Bool; which other types may be keys is not decided yet) is");
+            ReportNotYetSupported(entries[0].Span, $"A map whose keys are {key} (keys may be Int, Text, Byte, Bool or range types based on those types; which other types may be keys is not decided yet) is");
             return AgniType.Error;
         }
 

@@ -221,6 +221,15 @@ internal sealed partial class FileChecker
             case TokenKind.IntegerLiteral:
             case TokenKind.Minus:
                 SyntaxToken number = node.ChildTokens().Last();
+                if (type.Plain == AgniType.Byte)
+                {
+                    Int128 amount = number.Token.IntegerValue;
+                    amount = first.Kind == TokenKind.Minus ? -amount : amount;
+                    return number.IsMissing || number.Token.IsMalformed || !CheckByteAmount(node, amount)
+                        ? (Pat.Wild, false)
+                        : LiteralPattern(node, type, AgniType.Byte, "a Byte", "i:" + amount.ToString(CultureInfo.InvariantCulture));
+                }
+
                 long whole = first.Kind == TokenKind.Minus
                     ? unchecked(-(long)number.Token.IntegerValue)
                     : unchecked((long)number.Token.IntegerValue);
@@ -255,7 +264,7 @@ internal sealed partial class FileChecker
 
         if (type.Range is { } range)
         {
-            object? written = wanted == AgniType.IntType
+            object? written = wanted == AgniType.IntType || wanted == AgniType.Byte
                 ? long.Parse(key.AsSpan(2), CultureInfo.InvariantCulture)
                 : wanted == AgniType.Text ? key[2..] : null;
             if (written is not null)

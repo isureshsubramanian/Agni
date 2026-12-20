@@ -185,8 +185,7 @@ public static class GeneratedTests
             Generated[] inputs;
             try
             {
-                maker.StartInputs();
-                inputs = [.. function.Parameters.Select(p => maker.Make(p.Type, size, p.RangeShape ?? (p.RangeType is { } name ? new CoreRangeShape(name, []) : null)))];
+                inputs = await maker.MakeInputsAsync(function, size, options.StepBudget, cancellationToken).ConfigureAwait(false);
             }
             catch (CannotGenerateException cannot)
             {

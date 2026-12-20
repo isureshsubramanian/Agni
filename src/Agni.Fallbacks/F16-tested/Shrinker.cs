@@ -16,7 +16,7 @@ internal sealed class Shrinker(CoreProgram program)
             CoreTypeKind.Bool => (bool)value.Value! ? [ValueMaker.OfBool(false)] : [],
             CoreTypeKind.Byte => ByteCandidates((byte)value.Value!),
             CoreTypeKind.Text => TextCandidates((string)value.Value!),
-            CoreTypeKind.List => ListCandidates(value),
+            CoreTypeKind.List or CoreTypeKind.Set => ItemCandidates(value),
             CoreTypeKind.Map => MapCandidates(value),
             CoreTypeKind.Record or CoreTypeKind.Choice => DataCandidates(value),
             _ => [],
@@ -125,7 +125,7 @@ internal sealed class Shrinker(CoreProgram program)
         }
     }
 
-    private IEnumerable<Generated> ListCandidates(Generated value)
+    private IEnumerable<Generated> ItemCandidates(Generated value)
     {
         IReadOnlyList<Generated> items = value.Parts;
         if (items.Count == 0)
@@ -134,14 +134,17 @@ internal sealed class Shrinker(CoreProgram program)
         }
 
         CoreType type = value.Type!;
-        yield return ValueMaker.OfList(type, []);
+        Generated Make(IReadOnlyList<Generated> parts) =>
+            type.Kind == CoreTypeKind.Set ? ValueMaker.OfSet(type, parts) : ValueMaker.OfList(type, parts);
+
+        yield return Make([]);
         if (items.Count > 1)
         {
-            yield return ValueMaker.OfList(type, [.. items.Take(items.Count / 2)]);
-            yield return ValueMaker.OfList(type, [.. items.Skip(items.Count / 2)]);
+            yield return Make([.. items.Take(items.Count / 2)]);
+            yield return Make([.. items.Skip(items.Count / 2)]);
             for (int i = 0; i < items.Count; i++)
             {
-                yield return ValueMaker.OfList(type, [.. items.Where((_, j) => j != i)]);
+                yield return Make([.. items.Where((_, j) => j != i)]);
             }
         }
 
@@ -149,7 +152,7 @@ internal sealed class Shrinker(CoreProgram program)
         {
             foreach (Generated smaller in Candidates(items[i]))
             {
-                yield return ValueMaker.OfList(type, [.. items.Select((x, j) => j == i ? smaller : x)]);
+                yield return Make([.. items.Select((x, j) => j == i ? smaller : x)]);
             }
         }
     }
@@ -251,6 +254,8 @@ internal sealed class Shrinker(CoreProgram program)
                 return ValueMaker.OfList(type, []);
             case CoreTypeKind.Map:
                 return ValueMaker.OfMap(type, []);
+            case CoreTypeKind.Set:
+                return ValueMaker.OfSet(type, []);
             case CoreTypeKind.Record or CoreTypeKind.Choice:
                 CoreDataType? data = program.FindDataType(type.Name);
                 if (data is null || data.Cases.Count == 0 || depth > SimplestDepth)
