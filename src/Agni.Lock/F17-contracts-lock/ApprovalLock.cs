@@ -105,6 +105,30 @@ public static class ApprovalLock
         CompareEntries(sheet.Interfaces.SelectMany(iface => iface.Members), baseline.InterfaceMembers, file, diagnostics, interfaceMembers: true);
 
         CompareTypeFacts(sheet, baseline, file, diagnostics);
+        foreach (var (rule, before) in MatchKeeperRules(sheet.KeeperRules, baseline.KeeperRules))
+        {
+            if (rule is null)
+            {
+                diagnostics.Add(new Diagnostic(
+                    DiagnosticCodes.PromiseRemovedSinceApproval.Code,
+                    Severity.Error,
+                    $"The approved keeper rule of {before!.Name} ('{before.Text}') is gone. A person must approve its removal.",
+                    Start(file)));
+            }
+            else if (before is null)
+            {
+                diagnostics.Add(new Diagnostic(
+                    DiagnosticCodes.PromiseNotApproved.Code,
+                    Severity.Error,
+                    $"The keeper rule of {rule.Name} ({rule.Reading}) is not approved yet. A person must approve it.",
+                    new SourceLocation(file, rule.Span)));
+            }
+            else
+            {
+                CompareTypeRule(rule, before, new SourceLocation(file, rule.Span), diagnostics, "keeper rule");
+            }
+        }
+
         var known = new HashSet<string>(baseline.Foreign, StringComparer.Ordinal);
         int newBindings = 0;
         foreach (SheetForeign binding in sheet.Foreign)
@@ -266,14 +290,47 @@ public static class ApprovalLock
         }
     }
 
-    private static void CompareTypeRule(SheetTypeFact fact, BaselineTypeFact before, SourceLocation location, List<Diagnostic> diagnostics)
+    internal static IEnumerable<(SheetTypeFact? Current, BaselineTypeFact? Before)> MatchKeeperRules(
+        IReadOnlyList<SheetTypeFact> current, IReadOnlyList<BaselineTypeFact> approved)
+    {
+        var currentByKeeper = current.ToLookup(static rule => rule.Name, StringComparer.Ordinal);
+        var approvedByKeeper = approved.ToLookup(static rule => rule.Name, StringComparer.Ordinal);
+        foreach (string name in currentByKeeper.Select(static group => group.Key)
+            .Union(approvedByKeeper.Select(static group => group.Key), StringComparer.Ordinal))
+        {
+            var unmatched = approvedByKeeper[name].ToList();
+            var changedOrNew = new List<SheetTypeFact>();
+            foreach (SheetTypeFact rule in currentByKeeper[name])
+            {
+                int index = unmatched.FindIndex(before => SameFact(before, rule));
+                if (index < 0)
+                {
+                    changedOrNew.Add(rule);
+                    continue;
+                }
+
+                yield return (rule, unmatched[index]);
+                unmatched.RemoveAt(index);
+            }
+
+            for (int index = 0; index < Math.Max(changedOrNew.Count, unmatched.Count); index++)
+            {
+                yield return (changedOrNew.ElementAtOrDefault(index), unmatched.ElementAtOrDefault(index));
+            }
+        }
+    }
+
+    private static void CompareTypeRule(SheetTypeFact fact, BaselineTypeFact before, SourceLocation location, List<Diagnostic> diagnostics, string noun = "type rule")
     {
         if (!SameFact(before, fact))
         {
             diagnostics.Add(new Diagnostic(
                 DiagnosticCodes.PromiseChangedSinceApproval.Code,
                 Severity.Error,
-                $"The type rule of {fact.Name} changed since a person approved it: it was '{before.Text}' and is now '{fact.Text}'. The new rule decides which values the functions that use it accept, so a person must approve it.",
+                $"The {noun} of {fact.Name} changed since a person approved it: it was '{before.Text}' and is now '{fact.Text}'. "
+                    + (noun == "keeper rule"
+                        ? "The new rule may accept other keeper states, so a person must approve it."
+                        : "The new rule decides which values the functions that use it accept, so a person must approve it."),
                 location));
         }
 
@@ -288,12 +345,12 @@ public static class ApprovalLock
                 ? new Diagnostic(
                     DiagnosticCodes.PromiseNotApproved.Code,
                     Severity.Error,
-                    $"The type rule of {fact.Name} calls {helper}, whose code is not approved yet. A person must approve it.",
+                    $"The {noun} of {fact.Name} calls {helper}, whose code is not approved yet. A person must approve it.",
                     location)
                 : new Diagnostic(
                     DiagnosticCodes.PromiseChangedSinceApproval.Code,
                     Severity.Error,
-                    $"The type rule of {fact.Name} calls {helper}, which changed since a person approved the rule. The rule may now accept other values, so a person must approve it.",
+                    $"The {noun} of {fact.Name} calls {helper}, which changed since a person approved the rule. The rule may now accept other values, so a person must approve it.",
                     location));
         }
     }

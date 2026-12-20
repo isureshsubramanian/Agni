@@ -17,6 +17,7 @@ public static class SheetBuilder
         var provided = ProvidedMembers(checkedFile);
         var foreign = new List<SheetForeign>();
         var used = new List<SyntaxNode>();
+        var keeperRules = new List<SheetTypeFact>();
         foreach (SyntaxNode item in new FileSyntax(tree.Root).Items)
         {
             switch (item.Kind)
@@ -52,6 +53,9 @@ public static class SheetBuilder
                     interfaces.Add(new SheetInterface(name,
                         Formatter.OneLine(tree, new SyntaxNode(item.Kind, [.. item.ChildTokens()])), headers));
                     break;
+                case SyntaxKind.KeeperDeclaration:
+                    KeeperRules(tree, new KeeperSyntax(item), checkedFile, keeperRules);
+                    break;
                 case SyntaxKind.ForeignDeclaration:
                     var block = new ForeignSyntax(item);
                     string typeName = block.TypeNameText ?? string.Empty;
@@ -71,7 +75,32 @@ public static class SheetBuilder
             Interfaces = interfaces,
             TypeFacts = TypeFacts.Collect(tree, checkedFile, used),
             DeclaredTypeRules = TypeFacts.Declared(tree, checkedFile),
+            KeeperRules = keeperRules,
         };
+    }
+
+    private static void KeeperRules(SyntaxTree tree, KeeperSyntax keeper, CheckedFile? checkedFile, List<SheetTypeFact> rules)
+    {
+        if (keeper.Name is not { IsMissing: false } name)
+        {
+            return;
+        }
+
+        string owner = tree.TextOf(name);
+        foreach (SyntaxNode invariant in keeper.Invariants)
+        {
+            if (invariant.ChildNodes().FirstOrDefault(n => SyntaxFacts.IsExpression(n.Kind)) is not { } condition)
+            {
+                continue;
+            }
+
+            rules.Add(new SheetTypeFact(owner, "invariant " + Formatter.OneLine(tree, condition),
+                PlainReading.Condition(tree, condition, checkedFile), invariant.Span)
+            {
+                Key = checkedFile is null ? null : Meaning.Key(tree, checkedFile, [condition], owner),
+                Helpers = checkedFile is null ? [] : Meaning.Helpers(tree, checkedFile, [condition]),
+            });
+        }
     }
 
     private static SheetFunction Function(SyntaxTree tree, SyntaxNode node, string? owner, Func<SyntaxNode, Verdict> verdict, Func<SyntaxNode, int?> bound, CheckedFile? checkedFile)

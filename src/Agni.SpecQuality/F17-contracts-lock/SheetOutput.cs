@@ -19,6 +19,7 @@ public static class SheetOutput
         List<SheetTypeFact> unused = [.. sheet.RulesOutsideTypeFacts()];
         text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.TypeFacts.Count, "type rule")}, ");
         text.Append(CultureInfo.InvariantCulture, $"{Count(unused.Count, "unused type rule")}, ");
+        text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.KeeperRules.Count, "keeper rule")}, ");
         text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.Foreign.Count, ".NET binding")}.\n");
         int number = 0;
         foreach (SheetFunction function in sheet.Functions)
@@ -71,6 +72,17 @@ public static class SheetOutput
             {
                 text.Append("   ").Append(fact.Reading).Append('\n');
                 Calls(text, "     ", fact.Helpers);
+            }
+        }
+
+        foreach (IGrouping<string, SheetTypeFact> keeper in sheet.KeeperRules.GroupBy(static rule => rule.Name, StringComparer.Ordinal))
+        {
+            text.Append("\nkeeper ").Append(keeper.Key).Append('\n');
+            foreach (SheetTypeFact rule in keeper)
+            {
+                text.Append("   ").Append(rule.Text).Append('\n');
+                text.Append("   Reading. ").Append(rule.Reading).Append('\n');
+                Calls(text, "     ", rule.Helpers);
             }
         }
 
@@ -177,6 +189,11 @@ public static class SheetOutput
         if (sheet.DeclaredTypeRules.Count > 0)
         {
             WriteTypeFacts(writer, "declaredTypeRules", sheet.DeclaredTypeRules, false);
+        }
+
+        if (sheet.KeeperRules.Count > 0)
+        {
+            WriteTypeFacts(writer, "keeperRules", sheet.KeeperRules, false);
         }
 
         if (sheet.ProofHoles > 0)

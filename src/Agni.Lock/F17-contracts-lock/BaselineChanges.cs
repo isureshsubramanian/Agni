@@ -13,6 +13,7 @@ public static class BaselineChanges
         Entries(sheet.Interfaces.SelectMany(iface => iface.Members), old?.InterfaceMembers ?? [], lines, interfaceMembers: true);
 
         TypeFacts(sheet, old, lines);
+        KeeperRules(sheet, old, lines);
         if (old is not null)
         {
             var now = sheet.Foreign.ToDictionary(static f => Baseline.ForeignKey(f.TypeName, f.Header), StringComparer.Ordinal);
@@ -139,6 +140,38 @@ public static class BaselineChanges
         HashSet<string> live = sheet.DeclaredTypeRules.Select(static f => f.Name).ToHashSet(StringComparer.Ordinal);
         lines.AddRange(declared.Values.Where(f => !live.Contains(f.Name) && !approved.ContainsKey(f.Name))
             .Select(static f => $"removed type rule of {f.Name}: {f.Text}"));
+    }
+
+    private static void KeeperRules(ContractSheet sheet, Baseline? old, List<string> lines)
+    {
+        foreach (var (rule, before) in ApprovalLock.MatchKeeperRules(sheet.KeeperRules, old?.KeeperRules ?? []))
+        {
+            if (rule is null)
+            {
+                lines.Add($"removed keeper rule of {before!.Name}: {before.Text}");
+            }
+            else if (before is null)
+            {
+                lines.Add($"added keeper rule of {rule.Name}: {rule.Reading}");
+            }
+            else
+            {
+                if (!ApprovalLock.SameFact(before, rule))
+                {
+                    lines.Add($"changed keeper rule of {rule.Name}: was '{before.Text}', now '{rule.Text}'");
+                }
+
+                if (rule.Key is not null && before.Key is not null)
+                {
+                    foreach (var (helper, isNew) in ApprovalLock.HelperChanges(rule.Helpers, before.Helpers))
+                    {
+                        lines.Add(isNew
+                            ? $"added helper {helper} called by keeper rule of {rule.Name}"
+                            : $"changed helper {helper} called by keeper rule of {rule.Name}");
+                    }
+                }
+            }
+        }
     }
 
     private static void Promises(string function, List<SheetPromise> now, List<BaselinePromise> before, List<string> lines, string promiseLabel)

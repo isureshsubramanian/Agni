@@ -45,6 +45,8 @@ public sealed record Baseline(
 
     public IReadOnlyList<BaselineTypeFact>? DeclaredTypeRules { get; init; }
 
+    public IReadOnlyList<BaselineTypeFact> KeeperRules { get; init; } = [];
+
     public IReadOnlyList<string> Important { get; init; } = [];
 
     public IReadOnlyList<ReReviewFlag> Flags { get; init; } = [];
@@ -96,6 +98,7 @@ public sealed record Baseline(
         List<string> foreign = ReadForeign(root, problems);
         List<BaselineTypeFact>? typeFacts = ReadTypeFacts(root, "typeFacts", problems);
         List<BaselineTypeFact>? declaredTypeRules = ReadTypeFacts(root, "declaredTypeRules", problems);
+        List<BaselineTypeFact> keeperRules = ReadTypeFacts(root, "keeperRules", problems, keeperRules: true) ?? [];
         int holes = 0;
         if (root.TryGetProperty("proofHoles", out JsonElement holeCount)
             && (holeCount.ValueKind != JsonValueKind.Number || !holeCount.TryGetInt32(out holes) || holes < 0))
@@ -143,7 +146,7 @@ public sealed record Baseline(
         }
         return problems.Count > 0
             ? (null, problems)
-            : (new Baseline(functions, foreign, count) { InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, Important = important, Flags = flags, Approvals = approvals, Quality = quality, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
+            : (new Baseline(functions, foreign, count) { InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, KeeperRules = keeperRules, Important = important, Flags = flags, Approvals = approvals, Quality = quality, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
     }
 
     private static List<BaselineFunction> ReadFunctions(JsonElement root, List<string> problems)
@@ -293,7 +296,7 @@ public sealed record Baseline(
         return foreign;
     }
 
-    private static List<BaselineTypeFact>? ReadTypeFacts(JsonElement root, string field, List<string> problems)
+    private static List<BaselineTypeFact>? ReadTypeFacts(JsonElement root, string field, List<string> problems, bool keeperRules = false)
     {
         if (!root.TryGetProperty(field, out JsonElement list))
         {
@@ -308,17 +311,18 @@ public sealed record Baseline(
         }
 
         var names = new HashSet<string>(StringComparer.Ordinal);
+        string noun = keeperRules ? "keeper rule" : "type fact";
         foreach (JsonElement item in list.EnumerateArray())
         {
             string? name = StringOf(item, "name");
             string? text = StringOf(item, "text");
             if (name is not { Length: > 0 } || text is not { Length: > 0 })
             {
-                problems.Add($"a type fact in \"{field}\" has no \"name\" and \"text\"");
+                problems.Add($"a {noun} in \"{field}\" has no \"name\" and \"text\"");
                 continue;
             }
 
-            if (!names.Add(name))
+            if (!keeperRules && !names.Add(name))
             {
                 problems.Add($"the type fact {name} is listed twice");
                 continue;
@@ -327,7 +331,7 @@ public sealed record Baseline(
             facts.Add(new BaselineTypeFact(name, text)
             {
                 Key = StringOf(item, "key"),
-                Helpers = ReadHelpers(item, "the type fact " + name, problems),
+                Helpers = ReadHelpers(item, $"the {noun} {name}", problems),
                 Uses = ReadUses(item, name, problems),
             });
         }

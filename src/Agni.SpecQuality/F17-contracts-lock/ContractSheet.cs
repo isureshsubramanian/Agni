@@ -93,6 +93,8 @@ public sealed record ContractSheet(
 
     public IReadOnlyList<SheetTypeFact> DeclaredTypeRules { get; init; } = [];
 
+    public IReadOnlyList<SheetTypeFact> KeeperRules { get; init; } = [];
+
     public IEnumerable<SheetTypeFact> RulesOutsideTypeFacts()
     {
         HashSet<string> represented = TypeFacts.Select(static fact =>
