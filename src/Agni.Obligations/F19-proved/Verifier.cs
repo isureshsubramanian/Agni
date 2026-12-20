@@ -1,4 +1,5 @@
 using System.Globalization;
+using Agni.Cache;
 using Agni.Core;
 using Agni.Diagnostics;
 using Agni.Kernel;
@@ -111,6 +112,8 @@ public sealed record VerifyOptions
 
     public long FileWorkBudget { get; init; } = Verifier.FileWorkBudget;
 
+    public ICertificateStore? CertificateStore { get; init; }
+
     public int OrderSeed { get; init; }
 }
 
@@ -119,6 +122,8 @@ internal sealed record ProofEffort(int StepBudget, long WorkBudget, long FileWor
     public static ProofEffort Full { get; } = new(ProofKernel.DefaultStepBudget, AutoProver.DefaultWorkBudget, Verifier.FileWorkBudget, ForBuild: false);
 
     public SolverAccount? Account { get; init; }
+
+    public ICertificateStore? CertificateStore { get; init; }
 
     public int OrderSeed { get; init; }
 
@@ -161,7 +166,7 @@ public static partial class Verifier
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(options);
         program = Obligations.ProofSteps.View(program);
-        ProofEffort effort = ProofEffort.Full with { FileWorkBudget = options.FileWorkBudget, OrderSeed = options.OrderSeed };
+        ProofEffort effort = ProofEffort.Full with { FileWorkBudget = options.FileWorkBudget, OrderSeed = options.OrderSeed, CertificateStore = options.CertificateStore };
         return ProveAll(program, RangeHints.Generate(program, effort, null, options.OnlyFunctions, cancellationToken), effort, cancellationToken, progress, retry: true, onlyFunctions: options.OnlyFunctions);
     }
 
@@ -187,7 +192,7 @@ public static partial class Verifier
         ArgumentNullException.ThrowIfNull(solver);
         ArgumentNullException.ThrowIfNull(options);
         program = Obligations.ProofSteps.View(program);
-        var effort = ProofEffort.Full with { FileWorkBudget = options.FileWorkBudget, Account = new SolverAccount(solver), OrderSeed = options.OrderSeed };
+        var effort = ProofEffort.Full with { FileWorkBudget = options.FileWorkBudget, Account = new SolverAccount(solver), OrderSeed = options.OrderSeed, CertificateStore = options.CertificateStore };
         return ProveAll(program, RangeHints.Generate(program, effort, null, options.OnlyFunctions, cancellationToken), effort, cancellationToken,
             progress, retry: true, replayed, options.OnlyFunctions);
     }
@@ -221,6 +226,7 @@ public static partial class Verifier
         ArgumentNullException.ThrowIfNull(set);
         program = Obligations.ProofSteps.View(program);
         var cache = new Dictionary<string, ObligationResult>(StringComparer.Ordinal);
+        Dictionary<CacheKey, string>? pending = effort.CertificateStore is null ? null : new();
         var broken = replayed?.Results.Where(static result => result.Counterexample is not null).ToLookup(static result => Site(result.Obligation));
         long work = set.HintWork;
         List<ObligationResult> results = Run(set.Obligations, progress);
@@ -239,6 +245,23 @@ public static partial class Verifier
         }
 
         (results, List<ProofStepVerdict> steps) = Obligations.ProofSteps.Settle(program, set, results);
+        if (pending is { Count: > 0 } && effort.CertificateStore is { } store)
+        {
+            foreach (ObligationResult result in results)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (result is { Proved: true, Certificate: { } certificate })
+                {
+                    CacheKey key = CertificateKey(result.Obligation);
+                    if (pending.TryGetValue(key, out string? fresh) && string.Equals(fresh, certificate, StringComparison.Ordinal))
+                    {
+                        store.Write(key, certificate);
+                        pending.Remove(key);
+                    }
+                }
+            }
+        }
+
         List<LoopVerdict> allLoops = [.. LoopVerdicts.Judge(program, set, results).Select(l => retried.Contains(l.Function) ? l with { OthersRetried = true } : l)];
         List<LoopVerdict> shownLoops = onlyFunctions is null ? allLoops : [.. allLoops.Where(l => IsNamedOrLifted(l.Function, onlyFunctions))];
         List<ProofStepVerdict> shownSteps = onlyFunctions is null ? steps : [.. steps.Where(s => IsNamedOrLifted(s.Function, onlyFunctions))];
@@ -293,7 +316,7 @@ public static partial class Verifier
                                 account.Starting = report is null ? null : () => report(new ProofProgress(done, obligations.Count) { Solving = true });
                             }
 
-                            (known, long spent) = Attempt(obligation, effort, cancellationToken, program);
+                            (known, long spent) = Attempt(obligation, effort, cancellationToken, program, pending);
                             work += spent;
                         }
 
@@ -352,6 +375,9 @@ public static partial class Verifier
     public static ObligationResult Prove(Obligation obligation, int stepBudget, int orderSeed) =>
         Attempt(obligation, ProofEffort.Full with { StepBudget = stepBudget, OrderSeed = orderSeed }, CancellationToken.None).Result;
 
+    public static ObligationResult Prove(Obligation obligation, int stepBudget, ICertificateStore? certificateStore, int orderSeed = 0) =>
+        Attempt(obligation, ProofEffort.Full with { StepBudget = stepBudget, OrderSeed = orderSeed, CertificateStore = certificateStore }, CancellationToken.None).Result;
+
     internal static ObligationResult Prove(Obligation obligation, ProofEffort effort, CancellationToken cancellationToken) =>
         ProveWithWork(obligation, effort, cancellationToken).Result;
 
@@ -398,9 +424,53 @@ public static partial class Verifier
             : null;
     }
 
-    private static (ObligationResult Result, long Work) Attempt(Obligation obligation, ProofEffort effort, CancellationToken cancellationToken, CoreProgram? program = null)
+    private static (ObligationResult Result, long Work) Attempt(Obligation obligation, ProofEffort effort, CancellationToken cancellationToken,
+        CoreProgram? program = null, Dictionary<CacheKey, string>? pending = null)
     {
         ArgumentNullException.ThrowIfNull(obligation);
+        ICertificateStore? store = effort.CertificateStore;
+        if (store is null)
+        {
+            return ProveFresh(obligation, effort, program, cancellationToken);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        CacheKey key;
+        try
+        {
+            key = CertificateKey(obligation);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return ProveFresh(obligation, effort, program, cancellationToken);
+        }
+
+        if (store.Read(key) is { } cached && Judge(obligation, cached, effort.StepBudget) is { Proved: true } accepted)
+        {
+            return (accepted, 0);
+        }
+
+        var fresh = ProveFresh(obligation, effort, program, cancellationToken);
+        if (fresh.Result is { Proved: true, Certificate: { } certificate })
+        {
+            if (pending is null)
+            {
+                store.Write(key, certificate);
+            }
+            else
+            {
+                pending[key] = certificate;
+            }
+        }
+
+        return fresh;
+    }
+
+    private static CacheKey CertificateKey(Obligation obligation) =>
+        CacheKey.Of(obligation.Goal.Text, [.. obligation.Assumptions.Select(static a => a.Text)]);
+
+    private static (ObligationResult Result, long Work) ProveFresh(Obligation obligation, ProofEffort effort, CoreProgram? program, CancellationToken cancellationToken)
+    {
         int stepBudget = effort.StepBudget;
         SolverAccount? solver = effort.Account;
         long earlier = 0;

@@ -1,8 +1,10 @@
 {
   "kernelGroup": "F18-kernel",
   "kernelFolder": "src/Agni.Kernel",
-  "proofFeatures": ["F27-interfaces", "F28-sequences", "F29-refinement", "F23-bounded", "F19-proved", "F20-counterexamples", "F21-loops", "F22-lemmas", "F42-named-properties", "F24-bits-nonlinear", "F25-float-text", "F26-solvers", "F30-keepers", "F31-parallel"],
+  "proofFeatures": ["F36-cache", "F27-interfaces", "F28-sequences", "F29-refinement", "F23-bounded", "F19-proved", "F20-counterexamples", "F21-loops", "F22-lemmas", "F42-named-properties", "F24-bits-nonlinear", "F25-float-text", "F26-solvers", "F30-keepers", "F31-parallel"],
   "shared": {
+    "src/Agni.Cache": ["F36-cache"],
+    "tests/F36-cache": ["F36-cache"],
     "src/Agni.SpecQuality/F17-contracts-lock": ["F17-contracts-lock", "F29-refinement"],
     "src/Agni.Lock/F17-contracts-lock": ["F17-contracts-lock", "F29-refinement"],
     "src/Agni.Cli/F17-contracts-lock": ["F17-contracts-lock", "F29-refinement"],

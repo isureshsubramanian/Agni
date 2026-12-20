@@ -9,6 +9,7 @@
     <Compile Remove="_fixtures/**" />
     <Compile Remove="F34-nuget-build/**/*.cs" />
     <Compile Include="F34-nuget-build/**/*.cs" />
+    <ProjectReference Include="../src/Agni.Cache/Agni.Cache.csproj" />
     <ProjectReference Include="../src/Agni.TestRunner/Agni.TestRunner.csproj" />
     <ProjectReference Include="../src/Agni.Algebra/Agni.Algebra.csproj" />
     <ProjectReference Include="../src/Agni.Diagnostics/Agni.Diagnostics.csproj" />
