@@ -51,10 +51,7 @@ internal static class LibraryVerification
 
             Dictionary<string, string> sources = packed.Sources.ToDictionary(static f => f.Name, static f => f.Text, StringComparer.Ordinal);
             var trees = packed.Sources.Select(f => Parser.Parse(new SourceFile(f.Name, f.Text))).ToArray();
-            HashSet<string> dependencies = trees.SelectMany(tree => tree.Root.ChildNodes()
-                .Where(static n => (n.Kind is SyntaxKind.UseLine or SyntaxKind.RefinesLine) && !n.ChildNodes().Any())
-                .Select(n => tree.TextOf(n.ChildTokens().Last(t => t.Kind != TokenKind.NewLine)) + ".agni"))
-                .ToHashSet(StringComparer.Ordinal);
+            HashSet<string> dependencies = trees.SelectMany(LibraryEntry.UsedFiles).ToHashSet(StringComparer.Ordinal);
             string[] entries = [.. sources.Keys.Where(name => !dependencies.Contains(name))];
             if (entries.Length != 1)
             {

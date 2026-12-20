@@ -283,7 +283,7 @@ problem: the code, then `agni.toml:line:column`, then the message.
 
 | Code | Fix |
 |---|---|
-| `AGNI3619` | Place `agni.toml` beside the `.agniproj` and fix the reported build failure or missing output. |
+| `AGNI3619` | Place `agni.toml` beside the `.agniproj` and fix the reported build failure or missing output. A library needs exactly one entry file, the `.agni` file no other file there uses. |
 
 ## Libraries
 

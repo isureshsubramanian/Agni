@@ -25,6 +25,7 @@ internal static class Trial8KitTests
                 ("feature-neutral wording", The_kit_files_name_no_feature_number),
                 ("provability guidance", The_design_for_provability_box_is_in_the_skill_file_and_points_to_the_full_list_in_proofs),
                 ("layout rules", The_layout_rules_name_every_declaration_and_show_two_type_lines),
+                ("C# construction, pub type and dotnet build of libraries", The_kit_shows_csharp_construction_pub_type_and_library_builds),
             ],
             cancellationToken);
 
@@ -81,5 +82,21 @@ internal static class Trial8KitTests
         }
 
         Check.Contains("type Copies = Int where value >= 0 and value <= 1000\n\ntype Day = Int where value >= 0 and value <= 100000", layout);
+    }
+
+    private static async Task The_kit_shows_csharp_construction_pub_type_and_library_builds(CancellationToken cancellationToken)
+    {
+        string language = await KitFiles.ReadTextAsync(KitFiles.LanguagePath, cancellationToken).ConfigureAwait(false);
+        string proofs = await KitFiles.ReadTextAsync(KitFiles.ProofsPath, cancellationToken).ConfigureAwait(false);
+        string csharp = Section(language, "## Calling Agni from C#");
+        Check.Contains("new AgniList<Pricing.orders.Line>(2)\n    .Add(new Pricing.orders.Line(\"tea\", 3))", csharp);
+        Check.Contains("`new Pricing.orders.Off.Cut(5)`", csharp);
+        Check.Contains("`new Pricing.orders.Off.Zero()`", csharp);
+        Check.Contains("`pub type Quantity = Int where", Section(language, "## Libraries"));
+        Check.Contains("(`AGNI3564`)", Section(language, "## Libraries"));
+        Check.Contains("- `pub type Quantity = Int where value >= 1 and value <= 1000` makes the range type public", Section(proofs, "## Range types: `type ... where`"));
+        string build = Section(language, "## Building with dotnet build");
+        Check.Contains("no `main.agni` is needed", build);
+        Check.Contains("no `PackageReference` to `Agni.Runtime`", build);
     }
 }

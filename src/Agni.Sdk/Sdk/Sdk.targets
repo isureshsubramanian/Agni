@@ -32,6 +32,11 @@
         <TargetFrameworkIdentifier>$(TargetFrameworkIdentifier)</TargetFrameworkIdentifier>
         <TargetFrameworkVersion>$(TargetFrameworkVersion)</TargetFrameworkVersion>
       </_AgniTargetPath>
+      <_AgniTargetPath Include="$(MSBuildProjectDirectory)/bin/Agni.Runtime.dll">
+        <ReferenceSourceTarget>ResolveAssemblyReference</ReferenceSourceTarget>
+        <TargetFrameworkIdentifier>$(TargetFrameworkIdentifier)</TargetFrameworkIdentifier>
+        <TargetFrameworkVersion>$(TargetFrameworkVersion)</TargetFrameworkVersion>
+      </_AgniTargetPath>
     </ItemGroup>
   </Target>
 

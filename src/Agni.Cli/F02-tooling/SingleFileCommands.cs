@@ -140,7 +140,7 @@ internal static class SingleFileCommands
                 input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        IReadOnlyList<string> problems = CheckOperands(command.Name, fileOperands, requireFile: !getTargetName);
+        IReadOnlyList<string> problems = CheckOperands(command.Name, fileOperands, requireFile: !getTargetName && !msbuild);
         if (assemblyName is not null && (string.IsNullOrWhiteSpace(assemblyName)
             || assemblyName is "." or ".." || assemblyName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
             || assemblyName.Any(char.IsControl)))
@@ -201,6 +201,22 @@ internal static class SingleFileCommands
             string targetName = library ? project!.File.Name! : assemblyName!;
             await output.WriteLineAsync(targetName.AsMemory(), cancellationToken).ConfigureAwait(false);
             return ExitCodes.Success;
+        }
+
+        if (msbuild && library && !File.Exists(path))
+        {
+            (string? entry, string? entryProblem) = await LibraryEntry.FindInFolderAsync(
+                Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".", cancellationToken).ConfigureAwait(false);
+            if (entry is null)
+            {
+                return await ReportInputProblemsAsync(project!.FullPath, [entryProblem!], msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
+            path = Path.Combine(Path.GetDirectoryName(path) ?? string.Empty, Path.GetFileName(entry));
+        }
+        else if (msbuild && CheckOperands(command.Name, fileOperands) is { Count: > 0 } missing)
+        {
+            return await ReportInputProblemsAsync(path, missing, msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         try

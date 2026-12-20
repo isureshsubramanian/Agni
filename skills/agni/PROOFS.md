@@ -368,9 +368,8 @@ fn total_cents(quantity: Quantity, unit_cents: Int) -> Int {
 }
 ```
 
-- The type after `=` is `Int`, `Float`, `Text`, `Byte` or another range type. A `type` line
-  always has a `where` rule: `type Count = Int` is refused (`AGNI3005`). The rule after `where` is a
-  `Bool` and follows the promise rules: no side effects, no `result`, no `old(...)`, no `?`.
+- The type after `=` is `Int`, `Float`, `Text`, `Byte` or another range type. A `type` line always has a `where` rule: `type Count = Int` is refused (`AGNI3005`). The rule after `where` is a `Bool` and follows the promise rules: no side effects, no `result`, no `old(...)`, no `?`.
+- `pub type Quantity = Int where value >= 1 and value <= 1000` makes the range type public, like `pub record`: another file that `use`s this one names it `prices.Quantity`. A range type in a `pub` function's signature must be `pub` (`AGNI3564`), as a library's public functions need ([Libraries](LANGUAGE.md#libraries)).
 - **Inside the program** a plain value is given where a `Quantity` is wanted, and the rule is
   checked right there while the program runs: `let q: Quantity = 5`, `total_cents(12, 250)`,
   `return n * 2` from a function that gives back a `Quantity`, a field, `Some(9)`, a list item,
@@ -403,8 +402,7 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
   Handle it like any failure, with `match` or `?`. Giving a `foreign` call's value straight to a
   `Quantity` is refused (`AGNI3000`), and so is a `foreign` line that gives back a range type
   (`AGNI3001`): bind it with `Int`.
-- `Quantity(5)` is not written (`AGNI3002`); `from` is the only function of a range type
-  (`AGNI3003`).
+- `Quantity(5)` is not written (`AGNI3002`); `from` is the only function of a range type (`AGNI3003`).
 - With no written type, values that mix a range type with its plain type, or with another range
   type over the same plain type, give the plain type: `let xs = [q, n]` is a `List<Int>`, and so
   is `[q, s]` with `s: SmallQty`; `["a": q, "b": n]` is a `Map<Text, Int>`, `if c { q } else { n }`
@@ -419,8 +417,7 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
   for a range type over `Text` (`n = "eve"` keeps a `Name`). A range value alone keeps its type (`let x = q` is a
   `Quantity`, `[q, q]` a `List<Quantity>`); write the range type to keep the rule:
   `let xs: List<Quantity> = [q, n]`.
-- `List<Quantity>` and `List<Int>` are different types; so are `Quantity?` and `Int?`. A `mut`
-  argument must have exactly the parameter's type.
+- `List<Quantity>` and `List<Int>` are different types; so are `Quantity?` and `Int?`. A `mut` argument must have exactly the parameter's type.
 - A range over a range, `type SmallQty = Quantity where value <= 10`, must meet both rules (the
   base rule is checked first). A `SmallQty` is used where a `Quantity` is wanted with no check; a
   `Quantity` given where a `SmallQty` is wanted is checked by `SmallQty`'s own rule. The stop

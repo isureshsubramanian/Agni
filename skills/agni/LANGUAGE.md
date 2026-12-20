@@ -67,26 +67,34 @@ switch (outcome)
 }
 ```
 
+C# makes a record with its constructor, the fields in their declared order: `new Pricing.orders.Line("tea", 3)`. A choice case is made with its nested class: `new Pricing.orders.Off.Cut(5)`, or `new Pricing.orders.Off.Zero()` for a case without fields. An `AgniList<T>` is made with a starting capacity (a size hint; it starts empty) and filled with `Add`, which adds the item to the list and gives the same list back, so the calls chain:
+
+```csharp
+var lines = new AgniList<Pricing.orders.Line>(2)
+    .Add(new Pricing.orders.Line("tea", 3))
+    .Add(new Pricing.orders.Line("mug", 1));
+long total = Pricing.orders.total(lines, new Pricing.orders.Off.Cut(5));
+```
+
 Public entry checks enforce `requires` and range rules for C# callers. A violation stops the process with exit code `70` ([PROOFS.md](PROOFS.md#checking-promises-agni-verify-and-agni-test---generated)).
 
 ## Libraries
 
-With `kind = "library"` in `agni.toml`, `agni build file.agni` builds a library: no `main` is needed, and the output is `bin/<name>.dll` beside `agni.toml`, named after the project. It verifies the library before emission, and the DLL carries the library contract (the `pub` functions, records, choices and interfaces, each promise with its verdict, the type and keeper rules) as the resource `Agni.Contract.json`. `agni build file.agni --pack` also writes the NuGet package `bin/<name>.<version>.nupkg`: the DLL under `lib/<target>/`, a `.nuspec` depending on `Agni.Runtime` and on each `[packages]` entry, the `.agni` files under `agni/source/`, and under `agni/certificates/` one file per goal of each Proved promise with its kernel certificate. The same files give the same package bytes, in any folder: the `.pdb` names each source file under the fixed root `/_/`, relative to the folder holding all the program's `.agni` files, with lines and columns kept, and carries each file's text, so a debugger shows the source with no path setup. A library needs a `name` (`AGNI3620`), `--pack` a `version` (`AGNI3621`) and `kind = "library"` (`AGNI3622`).
-A library with any Broken verdict (a promise, loop promise, assert, keeper rule or arithmetic check that verify found an input to break) is not built, with or without `--pack`: `agni build` exits 1 with one `AGNI3630` per Broken verdict naming it and the input, and writes nothing into `bin/`. Not-sure verdicts do not stop the build.
+With `kind = "library"` in `agni.toml`, `agni build file.agni` builds a library: no `main` is needed, and the output is `bin/<name>.dll` beside `agni.toml`, named after the project. It verifies the library before emission, and the DLL carries the library contract (the `pub` functions, records, choices and interfaces, each promise with its verdict, the type and keeper rules) as the resource `Agni.Contract.json`. `agni build file.agni --pack` also writes the NuGet package `bin/<name>.<version>.nupkg`: the DLL under `lib/<target>/`, a `.nuspec` depending on `Agni.Runtime` and on each `[packages]` entry, the `.agni` files under `agni/source/`, and under `agni/certificates/` one file per goal of each Proved promise with its kernel certificate. The same files give the same package bytes, in any folder: the `.pdb` names each source file under the fixed root `/_/`, relative to the folder holding all the program's `.agni` files, with lines and columns kept, and carries each file's text, so a debugger shows the source with no path setup. A library needs a `name` (`AGNI3620`), `--pack` a `version` (`AGNI3621`) and `kind = "library"` (`AGNI3622`). A library with any Broken verdict (a promise, loop promise, assert, keeper rule or arithmetic check that verify found an input to break) is not built, with or without `--pack`: `agni build` exits 1 with one `AGNI3630` per Broken verdict naming it and the input, and writes nothing into `bin/`. Not-sure verdicts do not stop the build.
 
-With `use package "Shop"`, call a public function such as `shop.total(4)` and qualify supported public record and choice names with `shop`. The lowercase package ID must be a valid module name. Agni checks callers against the embedded contract and calls the restored DLL at runtime. Packing a library pins Agni packages it imports to their exact dependency versions. See [PROOFS.md](PROOFS.md) for the promise and approval rules.
+Every type in a `pub` function's signature must be public, so a range type used there is written `pub type Quantity = Int where value >= 1 and value <= 1000` ([Range types](PROOFS.md#range-types-type--where)); one that is not `pub` is refused (`AGNI3564`). With `use package "Shop"`, call a public function such as `shop.total(4)` and qualify supported public record and choice names with `shop`. The lowercase package ID must be a valid module name. Agni checks callers against the embedded contract and calls the restored DLL at runtime. Packing a library pins Agni packages it imports to their exact dependency versions. See [PROOFS.md](PROOFS.md) for the promise and approval rules.
 
 ## Building with dotnet build
 
-Put `shop.agniproj` beside `agni.toml` and the entry file `main.agni`:
+Put `shop.agniproj` beside `agni.toml` and the `.agni` files:
 
 ```xml
 <Project Sdk="Agni.Sdk/1.0.0" />
 ```
 
-Once the SDK version is available from a configured NuGet source, run `dotnet build shop.agniproj`. For a program, the project file stem names the DLL, so run `dotnet bin/shop.dll`. For a library, set `kind = "library"` in `agni.toml`, leave out `main` and expose functions with `pub`. The TOML `name` names the DLL, which carries the same embedded contract as `agni build`. A C# project can add `<ProjectReference Include="../shop/shop.agniproj" />`. The build writes the DLL, PDB, Agni runtime library and runtime configuration in `bin/`. Use `dotnet clean shop.agniproj` to remove these outputs.
+Once the SDK version is available from a configured NuGet source, run `dotnet build shop.agniproj`. For a program, the project file stem names the DLL, so run `dotnet bin/shop.dll`. A program's entry file is `main.agni`. For a library, set `kind = "library"` in `agni.toml`, leave out `main` and expose functions with `pub`; no `main.agni` is needed. Without `main.agni` the library is built from its entry file: the one `.agni` file in that folder (leaving out `.proof.agni` files) that no other file there names in a `use` or `refines` line, as `agni build pricing.agni` does when `pricing.agni` uses the other files. With no such file, or several, the build fails with `AGNI3619` naming them. The TOML `name` names the DLL, which carries the same embedded contract as `agni build`. A C# project can add `<ProjectReference Include="../shop/shop.agniproj" />`; it then also references `Agni.Runtime.dll` from the library's `bin/`, so C# can use `AgniList` and the other runtime types with no `PackageReference` to `Agni.Runtime`. The build writes the DLL, PDB, Agni runtime library and runtime configuration in `bin/`. Use `dotnet clean shop.agniproj` to remove these outputs.
 
-The SDK uses its executable in `tools/` when present and otherwise finds `agni` on PATH. Set `AgniCommand` to override it. The SDK invokes `agni build` on `main.agni` in MSBuild mode with the project file stem as the program assembly name. The CLI emits errors as `path(line,column): error AGNIxxxx: message`. The SDK queries the CLI for the assembly name so MSBuild can locate the DLL.
+The SDK uses its executable in `tools/` when present and otherwise finds `agni` on PATH. Set `AgniCommand` to override it. The SDK invokes `agni build` in MSBuild mode with the project file stem as the program assembly name, on `main.agni`, or for a library without `main.agni` on its entry file. The CLI emits errors as `path(line,column): error AGNIxxxx: message`. The SDK queries the CLI for the assembly name so MSBuild can locate the DLL.
 
 ## Refinement and twins
 
@@ -239,11 +247,7 @@ fn main() {
 
 ## Records, choices and `match`
 
-A `record` bundles named fields. Make one by giving every field by name, in the declared order;
-read a field with `.`. A record is a value: `var b = a` makes a copy, `==` compares every field,
-and only a field of a `var` can change. Functions written inside the record read its fields by
-their bare names and are called with `.`. Inside the record, another of its functions is called
-by its bare name, as in `tax()`, so no function outside the record may have the same name.
+A `record` bundles named fields. Make one by giving every field by name, in the declared order; read a field with `.`. A record is a value: `var b = a` makes a copy, `==` compares every field, and only a field of a `var` can change. Functions written inside the record read its fields by their bare names and are called with `.`. Inside the record, another of its functions is called by its bare name, as in `tax()`, so no function outside the record may have the same name.
 
 ```agni
 record Line {
@@ -262,9 +266,7 @@ fn main() {
 }
 ```
 
-A `choice` is exactly one of its cases. A case is made by its bare name, and its fields are read
-only through `match`. A `match` must handle every case, or end with `else =>`; each arm is on a
-line of its own, with no comma after it.
+A `choice` is exactly one of its cases. A case is made by its bare name, and its fields are read only through `match`. A `match` must handle every case, or end with `else =>`; each arm is on a line of its own, with no comma after it.
 
 ```agni
 choice Shape { Circle(radius: Float), Square(side: Float) }
@@ -327,13 +329,8 @@ fn main() {
 }
 ```
 
-- `List<Item>` holds items of one type, in order: `[1, 2, 3]`, or `[]` where the type is written
-  (`var names: List<Text> = []`). `xs[i]` reads an item (the first is `xs[0]`); `xs[a..b]` is a
-  new list of the items from `a` up to, not including, `b`. `xs.length` is the number of items
-  (no brackets). `mut xs.push(item)` adds an item at the end; `xs.contains(item)` is a Bool.
-- `Map<Key, Value>` finds a value by its key: `["tea": 4, "cake": 5]`, or `[:]` where the type is
-  written. `m.get(key)` gives a `Value?` (`None` when the key is missing); `mut m.set(key, value)`
-  adds or replaces; `m.contains(key)` and `m.length`. Keys are Int, Text, Byte or Bool.
+- `List<Item>` holds items of one type, in order: `[1, 2, 3]`, or `[]` where the type is written (`var names: List<Text> = []`). `xs[i]` reads an item (the first is `xs[0]`); `xs[a..b]` is a new list of the items from `a` up to, not including, `b`. `xs.length` is the number of items (no brackets). `mut xs.push(item)` adds an item at the end; `xs.contains(item)` is a Bool.
+- `Map<Key, Value>` finds a value by its key: `["tea": 4, "cake": 5]`, or `[:]` where the type is written. `m.get(key)` gives a `Value?` (`None` when the key is missing); `mut m.set(key, value)` adds or replaces; `m.contains(key)` and `m.length`. Keys are Int, Text, Byte or Bool.
 - List items supply context for sibling empty lists and None: `[[], [9]]`, `[None, Some(1)]`.
 - A list or map written over several lines puts one item per line, with a comma after each,
   the last included.
@@ -362,11 +359,7 @@ fn main() {
   (in any order); nested lists, maps and records holding them work too. Printing shows
   `[1, 2, 3]`, `["tea", "cake"]`, `["tea": 4]`, `[]` and `[:]`; text items are in quotes, as in a
   record. A map prints its keys in the order they were first added.
-- A **set** holds each item once: `let s = Set(xs)` makes a `Set<Item>` from a list. It has
-  `s.contains(item)` and `s.length`, and `for item in s` goes through it in the order the items
-  first appeared in the list. Items are Int, Text, Byte or Bool. Sets print as `Set([1, 2])`.
-  Change a set with `mut s.add(x)` and `mut s.remove(x)`. Adding an existing item or removing
-  a missing one changes nothing.
+- A **set** holds each item once: `let s = Set(xs)` makes a `Set<Item>` from a list. It has `s.contains(item)` and `s.length`, and `for item in s` goes through it in the order the items first appeared in the list. Items are Int, Text, Byte or Bool. Sets print as `Set([1, 2])`. Change a set with `mut s.add(x)` and `mut s.remove(x)`. Adding an existing item or removing a missing one changes nothing.
 
 When a promise uses `old(items)` and the function changes `items`, Agni keeps the original list with one copy and gives no `AGNI2903` copy note.
 
