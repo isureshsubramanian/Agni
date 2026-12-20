@@ -20,7 +20,7 @@ internal static class SingleFileCommands
 
     public const string CheckOption = "--check";
 
-    public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt" or "test" or "contracts" or "spec" or "audit" or "verify" or "edit" or "explain";
+    public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt" or "test" or "contracts" or "spec" or "audit" or "verify" or "edit" or "explain" or "doc";
 
     public static string? Detail(string name) => name switch
     {
@@ -36,6 +36,7 @@ internal static class SingleFileCommands
         "verify" => VerifyCommand.Detail,
         "edit" => EditCommand.Detail,
         "explain" => ExplainCommand.Detail,
+        "doc" => DocCommand.Detail,
         NewCommand.Name => NewCommand.Detail,
         _ => null,
     };
@@ -136,6 +137,11 @@ internal static class SingleFileCommands
             problems = [.. problems, $"{DiagnosticCodes.ApprovalFindingsUnseen.Code}: use --seen <finding id>[,<finding id>...] or --seen all with --approve --by <name>."];
         }
 
+        if (command.Name == "doc" && DocCommand.UsageProblem(input) is { } docProblem)
+        {
+            problems = [.. problems, docProblem];
+        }
+
         if (problems.Count > 0)
         {
             return await AgniCommandLine.ReportUsageAsync(problems, input.Json, output, error, cancellationToken).ConfigureAwait(false);
@@ -174,7 +180,7 @@ internal static class SingleFileCommands
             return await AgniCommandLine.ReportUsageAsync(["The input file is not valid UTF-8."], input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
         CheckedProgram? program = null;
-        if (command.Name is "check" or "build" or "run" or "test" or "verify" or "contracts" or "fmt" or "audit" or "spec")
+        if (command.Name is "check" or "build" or "run" or "test" or "verify" or "contracts" or "fmt" or "audit" or "spec" or "doc")
         {
             try
             {
@@ -228,6 +234,7 @@ internal static class SingleFileCommands
             "contracts" when ExampleCommand.Wanted(input) => await ExampleCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
             "contracts" => await ContractsCommand.RunAsync(source, program!, input.Json, input.Options.ContainsKey("--approve"), input.Options.GetValueOrDefault("--clear"), input.Options.GetValueOrDefault("--by"), input.Options.GetValueOrDefault("--seen"), output, error, cancellationToken).ConfigureAwait(false),
             "verify" => await VerifyCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
+            "doc" => await DocCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
             "explain" => await ExplainCommand.RunAsync(source, subject!, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             _ when input.Options.ContainsKey(CheckOption) => await FormatCheckAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             _ => await FormatAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),

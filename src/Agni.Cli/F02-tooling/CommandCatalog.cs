@@ -61,7 +61,7 @@ public static class CommandCatalog
             [Report, new("--stops", "<file>", "first flag the promises broken in this stop report (the file AGNI_STOP_REPORT named)"), AuditCommand.Stability], "[path]"),
         new("explain", "explain a result in plain words", "F33", [], "<subject>"),
         new("add", "add a library", "F35", [], "<library>"),
-        new("doc", "produce the reference of a library", "F35", [], "[path]"),
+        new("doc", "produce the reference of a library", "F35", [DocCommand.Out], "[path]"),
         new("assist", "start the AI assistant interface", "F37", [], string.Empty),
         new("edit", "change code by structured instruction", "F38", EditCommand.Options, "<file.agni> <instruction>"),
     ];

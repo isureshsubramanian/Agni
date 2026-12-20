@@ -164,6 +164,17 @@ internal static class AgniCommandTests
                     Check.Contains($"'agni {name}' is not built yet.", error);
                     Check.True(!error.Contains(feature, StringComparison.Ordinal), name + " names no feature number");
                 }
+
+                foreach (string built in new[] { "contracts", "doc" })
+                {
+                    (int helpCode, string help, _) = await RunAsync(cancellationToken, built, "--help").ConfigureAwait(false);
+                    Check.Equal(ExitCodes.Success, helpCode, built + " help exit code");
+                    Check.Contains("Status: works on one .agni file", help);
+                    Check.Contains($"Today it works on one file, as in 'agni {built} hello.agni'.", (await RunAsync(cancellationToken, built).ConfigureAwait(false)).Err);
+                }
+
+                (_, string addHelp, _) = await RunAsync(cancellationToken, "add", "--help").ConfigureAwait(false);
+                Check.Contains("Status: not built yet.", addHelp);
             }),
             ("spec and audit validate file operands", static async cancellationToken =>
             {

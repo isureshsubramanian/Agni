@@ -11,7 +11,7 @@ internal static class LibraryContractTests
 {
     private static readonly string Note = new('/', 2);
 
-    private static readonly string Library =
+    internal static readonly string Library =
         "pub type Quantity = Int where value >= 1 and value <= 1000\n\n"
         + Note + " Keeps a number inside the range from low to high.\n"
         + "pub fn clamp(n: Int, low: Int, high: Int) -> Int\n    requires low <= high\n    ensures result >= low and result <= high\n{\n"
