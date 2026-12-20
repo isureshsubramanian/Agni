@@ -1,0 +1,121 @@
+namespace Agni.Cli;
+
+public static class ExitCodes
+{
+    public const int Success = 0;
+    public const int Failures = 1;
+    public const int Usage = 2;
+    public const int NotBuiltYet = 3;
+    public const int InternalError = 70;
+    public const int Cancelled = 130;
+}
+
+public sealed record OptionInfo(string Name, string? ValueName, string Description);
+
+public sealed record CommandInfo(
+    string Name,
+    string Summary,
+    string Feature,
+    IReadOnlyList<OptionInfo> Options,
+    string OperandHelp);
+
+public static class CommandCatalog
+{
+    public static readonly OptionInfo Json = new("--json", null, "write problems and results as JSON on standard output");
+
+    public static readonly OptionInfo Report = new("--report", "<file>", "write a SARIF 2.1.0 report to this file");
+
+    public static IReadOnlyList<CommandInfo> All { get; } =
+    [
+        new("new", "create a new Agni project", "F02", [], "<name>"),
+        new("build", "compile a project", "F02", [
+                LibraryBuild.Pack,
+                ProofCache.NoCache,
+                new("--msbuild", null, "write diagnostics in MSBuild format; with kind = \"library\" and no such file, build the library from its entry file, the one .agni file in that folder that no other file there uses"),
+                new("--assembly-name", "<name>", "set the program assembly name for an MSBuild build"),
+                new("--log-entry-file", null, "log the resolved input file during an SDK build; requires --msbuild"),
+                new("--get-target-name", null, "print the assembly name without building; requires --msbuild and --assembly-name"),
+            ], "[path]"),
+        new("run", "build and run a program", "F02", [], "<file.agni>"),
+        new("test", "run the tests of a project", "F03",
+            [
+                new("--feature", "<id>", "run only the tests of one feature"),
+                new("--changed", null, "run only the tests the uncommitted changes can affect"),
+                new("--generated", null, "run the generated tests"),
+                new("--save", null, "save generated twin failures that repeat"),
+                new("--time-limit", "<30s, 5m or 1h>", "stop the whole run after this long (default 10m)"),
+                new("--seed", "<n>", "with --generated, start the random inputs from this whole number (default 1)"),
+            ],
+            "<file.agni> [name filter]"),
+        new("fmt", "format source files", "F02",
+            [new("--check", null, "change nothing; fail when a file is not in the standard layout")], "[path]"),
+        new("check", "check the code and its promises", "F19", [Report, ProofCache.NoCache], "[path]"),
+        new("verify", "prove the promises of the code", "F19",
+            [new(LibraryVerification.Option, null, "re-verify the used Agni libraries from their packaged sources"), new("--bounded", "<n>", "also follow every loop up to n times and recursive calls up to n deep (Bounded verdict), n from 1 to 1,000"), new("--compiled", null, "confirm Broken inputs in the compiled program"), new("--save", null, "save Broken inputs as tests; implies --compiled"), new("--all-proved", null, "exit 1 unless everything is Proved (not sure, no caller yet, Bounded and Broken all fail)"), Report, ProofCache.NoCache], "[path]"),
+        new("contracts", "list the promises of the code", "F17",
+            [
+                new("--clear", "<function>", "clear one function after a person re-reads its flagged promises"),
+                new("--by", "name", "record the approving person"),
+                new("--seen", "<ids|all>", "mark specification findings as seen with --approve --by <name>: finding ids separated by commas, or all for every open one"),
+                new("--approve", null, "write the baseline and list what changed (a person's approval)"),
+                new("--examples", null, "show example cases to confirm, each with an id"),
+                new("--answer", "<id=yes|no,...>", "answer example cases; a yes is saved as a test"),
+            ],
+            "[path]"),
+        new("spec", "review what a specification promises", "F32",
+            [new("--second-opinion", null, "ask for an independent second review"), Report], "[file.agni]"),
+        new("audit", "list promises waiting for re-review", "F33",
+            [Report, new("--stops", "<file>", "first flag the promises broken in this stop report (the file AGNI_STOP_REPORT named)"), AuditCommand.Stability], "[path]"),
+        new("explain", "explain a result in plain words", "F33", [], "<subject>"),
+        new(AddCommand.Name, "add or update a NuGet package", "F35", [AddCommand.Version], "<name>"),
+        new("doc", "produce the reference of a library", "F35", [DocCommand.Out], "[path]"),
+        new("assist", "let an AI model write code, checked and repaired by Agni", "F37", [AssistCommand.Rounds, AssistCommand.Tasks, AssistCommand.Runs], "<file.agni> \"<task>\""),
+        new("edit", "change code by structured instruction", "F38", EditCommand.Options, "<file.agni> <instruction>"),
+    ];
+
+    public static CommandInfo? Find(string name) =>
+        All.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal));
+
+    public static string? Suggest(string typed)
+    {
+        string? best = null;
+        int bestDistance = int.MaxValue;
+        foreach (CommandInfo command in All)
+        {
+            int distance = EditDistance(typed, command.Name);
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = command.Name;
+            }
+        }
+
+        return bestDistance <= 2 && bestDistance < typed.Length ? best : null;
+    }
+
+    public static int EditDistance(string a, string b)
+    {
+        ArgumentNullException.ThrowIfNull(a);
+        ArgumentNullException.ThrowIfNull(b);
+        int[] previous = new int[b.Length + 1];
+        int[] current = new int[b.Length + 1];
+        for (int j = 0; j <= b.Length; j++)
+        {
+            previous[j] = j;
+        }
+
+        for (int i = 1; i <= a.Length; i++)
+        {
+            current[0] = i;
+            for (int j = 1; j <= b.Length; j++)
+            {
+                int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                current[j] = Math.Min(Math.Min(current[j - 1] + 1, previous[j] + 1), previous[j - 1] + cost);
+            }
+
+            (previous, current) = (current, previous);
+        }
+
+        return previous[b.Length];
+    }
+}

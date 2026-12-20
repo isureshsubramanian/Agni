@@ -1,0 +1,8 @@
+// async comes before fn, as in async fn load().
+fn async load() -> Int {
+    return 5
+}
+
+async fn main() {
+    print("{await load()}")
+}

@@ -1,0 +1,6 @@
+choice Coin { Penny, Nickel, Dime, Quarter }
+
+fn main() {
+    let purse = [Penny, Dime, Quarter, Quarter]
+    print("{purse.length}")
+}

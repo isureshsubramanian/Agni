@@ -1,0 +1,1 @@
+Write the body of the record Counter's mut fn bump so that it adds by to count, and make main bump the counter by 2 and then by 5 and print its count.

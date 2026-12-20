@@ -1,0 +1,6 @@
+agni-certificate 1
+1 hyp 1 : p
+2 assume : (tcmp a b)
+3 close #2 #2 : (not (tcmp a b))
+4 goal : (not p)
+5 contra #1 #4 : false

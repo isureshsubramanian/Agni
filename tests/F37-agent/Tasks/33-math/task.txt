@@ -1,0 +1,1 @@
+Make hypotenuse(a, b) give the square root of a * a + b * b using the bound .NET Sqrt, and make main print hypotenuse(3.0, 4.0) and the larger of 7 and 12 using Max.

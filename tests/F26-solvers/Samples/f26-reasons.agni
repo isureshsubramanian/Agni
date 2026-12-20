@@ -1,0 +1,97 @@
+// Verified witnesses and solver reasons as shown by agni verify --json.
+// W01 and W19 are Proved since F26-2 (remainder split). G9 has nine unknowns, one over the limit of 8 (D-425).
+
+lemma f1_square_wrong(a: Int, b: Int)
+    ensures (a + b) * (a + b) == a*a + b*b
+{ }
+
+lemma w01_cube_minus_x_mod3(x: Int)
+    ensures (x*x*x - x) % 3 == 0
+{ }
+
+lemma w19_odd_square(x: Int)
+    requires x % 2 == 1
+    ensures (x * x) % 8 == 1
+{ }
+
+lemma f26_false_divisor_at_most(a: Int, b: Int)
+    requires b > 0 and a % b == 0
+    ensures b <= a
+{ }
+
+lemma c1_pugh(x: Int, y: Int)
+    requires 27 <= 11*x + 13*y and 11*x + 13*y <= 45 and -10 <= 7*x - 9*y and 7*x - 9*y <= 4
+    ensures x == 12345
+{ }
+
+lemma g9_nine_unknowns(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int, k: Int)
+    ensures a*a + b*b + c*c + d*d + e*e + f*f + g*g + h*h + k*k >= a*b + b*c + c*d + d*e + e*f + f*g + g*h + h*k
+{ }
+
+lemma g5_schur(x: Int, y: Int, z: Int)
+    requires x >= 0 and y >= 0 and z >= 0
+    ensures x*(x - y)*(x - z) + y*(y - x)*(y - z) + z*(z - x)*(z - y) >= 0
+{ }
+
+lemma square_not_always_divisible(a: Int, b: Int)
+    requires b > 0
+    ensures (a * a) % b == 0
+{ }
+
+lemma requires_overflow(a: Int)
+    requires a > 0 and ((9223372036854775807 + 1) - 9223372036854775807) == 1
+    ensures a * a < 0
+{ }
+
+type NearTen = Int where value >= 10 and value <= 14
+type EvenNearTen = NearTen where value % 2 == 0
+
+lemma range_witness(x: EvenNearTen)
+    requires x > 10
+    ensures x != 12
+{ }
+
+lemma range_parent_rule(x: EvenNearTen)
+    ensures x != 2
+{ }
+
+lemma range_child_rule(x: EvenNearTen)
+    ensures x != 11
+{ }
+
+fn below_boundary(x: Int) -> Bool
+    requires x != 1
+{
+    return x < 1
+}
+
+fn call_boundary(x: Int) -> Bool {
+    return below_boundary(x)
+}
+
+lemma helper_witness(x: Int)
+    ensures call_boundary(x)
+{ }
+
+fn positive_input(x: Int) -> Bool {
+    return x > 1
+}
+
+lemma helper_requires_witness(x: Int)
+    requires positive_input(x)
+    ensures x * x < 4
+{ }
+
+lemma range_and_helper(x: EvenNearTen)
+    ensures x != 12 or call_boundary(x)
+{ }
+
+lemma variable_division(x: Int, y: Int)
+    requires y > 1000
+    ensures x / y == 0
+{ }
+
+lemma residue_large(x: Int, y: Int, z: Int)
+    requires x > 100
+    ensures (x + y + z) % 31 == 1
+{ }

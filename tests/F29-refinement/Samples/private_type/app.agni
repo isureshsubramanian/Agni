@@ -1,0 +1,5 @@
+use price
+
+fn make() -> price.Item {
+    return price.Item(name: "tea")
+}

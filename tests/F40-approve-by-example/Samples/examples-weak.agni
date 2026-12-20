@@ -1,0 +1,8 @@
+// Works out the total price in cents.
+pub fn total_cents(quantity: Int, price: Int) -> Int
+    requires quantity >= 1 and quantity <= 100
+    requires price >= 1 and price <= 10000
+    ensures result >= 0
+{
+    return quantity + price
+}

@@ -1,0 +1,11 @@
+type Quantity = Int where positive(value)
+
+fn positive(n: Int) -> Bool {
+    let q: Quantity = n
+    return q > 0
+}
+
+fn main() {
+    let quantity: Quantity = 3
+    print("{quantity}")
+}

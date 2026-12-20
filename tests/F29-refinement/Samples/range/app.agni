@@ -1,0 +1,11 @@
+use price
+
+type Small = price.Positive where value < 20
+
+fn get() -> Small {
+    return 5
+}
+
+fn try_get() -> Result<price.Positive, Text> {
+    return price.Positive.from(5)
+}

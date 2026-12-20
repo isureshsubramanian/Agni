@@ -1,0 +1,7 @@
+fn parse(text: Text) -> Result<Int> {
+    return Ok(1)
+}
+
+fn main() {
+    print("{parse("1")}")
+}

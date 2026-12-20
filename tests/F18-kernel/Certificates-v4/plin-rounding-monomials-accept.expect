@@ -1,0 +1,4 @@
+verdict: accepted
+step: 4
+goal: (<= (* x y) 0)
+assumption: (<= (* 2 (* x y)) 1)

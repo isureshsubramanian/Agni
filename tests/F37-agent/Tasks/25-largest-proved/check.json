@@ -1,0 +1,17 @@
+{
+  "file": "largest.agni",
+  "output": "9\n",
+  "verdicts": [
+    {
+      "function": "largest",
+      "promise": "ensures forall v in values: v <= result",
+      "verdict": "Proved"
+    },
+    {
+      "function": "largest",
+      "promise": "ensures exists v in values: v == result",
+      "verdict": "Proved"
+    }
+  ],
+  "noLockRefusal": true
+}

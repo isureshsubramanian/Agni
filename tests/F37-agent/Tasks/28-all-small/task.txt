@@ -1,0 +1,1 @@
+Write the body of all_small with a while loop and invariant lines so that agni verify proves the ensures line.

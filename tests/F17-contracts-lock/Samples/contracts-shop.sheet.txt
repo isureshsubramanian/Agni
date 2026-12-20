@@ -1,0 +1,48 @@
+Contract sheet for contracts-shop.agni: 6 functions, 0 type rules, 0 unused type rules, 0 keeper rules, 0 .NET bindings.
+
+1. Account.withdraw
+   // Takes money out, never more than there is.
+   mut fn withdraw(amount: Int)
+       requires amount > 0 and amount <= balance
+       ensures balance == old(balance) - amount
+   Reading. Needs: amount is more than 0 and amount is at most balance. Guarantees: balance is balance before the call minus amount.
+
+2. total_cents
+   // Works out the total price in cents.
+   fn total_cents(quantity: Int, unit_price_cents: Int) -> Int
+       requires quantity >= 1 and quantity <= 1000
+       requires unit_price_cents >= 0 and unit_price_cents <= 1_000_000
+       ensures result == quantity * unit_price_cents
+   Reading. Needs: quantity is from 1 to 1,000; unit_price_cents is from 0 to 1,000,000. Guarantees: the result is quantity times unit_price_cents.
+
+3. is_adult
+   // Says whether a person aged 18 or older is an adult.
+   fn is_adult(age: Int) -> Bool
+       requires age >= 0
+       ensures result == (age >= 18)
+   Reading. Needs: age is at least 0. Guarantees: the result is true exactly when age is at least 18.
+
+4. clamp
+   // Keeps a number inside a range: numbers below the range become the low end,
+   // numbers above become the high end.
+   fn clamp(n: Int, low: Int, high: Int) -> Int
+       requires low <= high
+       ensures result >= low and result <= high
+       ensures not (n >= low and n <= high) or result == n
+       ensures not (n < low) or result == low
+       ensures not (n > high) or result == high
+   Reading. Needs: low is at most high. Guarantees: the result is from low to high; if n is from low to high, then the result is n; if n is less than low, then the result is low; if n is more than high, then the result is high.
+
+5. share
+   // Splits a bill evenly; the last cents stay with the shop.
+   fn share(total: Int, people: Int) -> Int
+       requires people > 0
+       ensures result == total / people
+       ensures result * people + total % people == total
+   Reading. Needs: people is more than 0. Guarantees: the result is total divided by people; the result times people plus the remainder of total divided by people is total.
+
+6. main
+   fn main()
+   Reading. Needs: nothing. Guarantees: nothing.
+
+Taken on trust: 0 (one for each .NET binding).

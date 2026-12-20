@@ -1,0 +1,15 @@
+async fn load(n: Int) -> Int {
+    return n
+}
+
+fn half(n: Int) -> Result<Int, Text> {
+    if n % 2 == 0 {
+        return Ok(n / 2)
+    }
+    return Err("odd")
+}
+
+async fn both() -> Result<Int, Text> {
+    let (a, b) = await parallel { half(4)?, load(2) }
+    return Ok(a + b)
+}

@@ -1,0 +1,6 @@
+agni-certificate 1
+1 hyp 1 : (= x 0)
+2 hyp 2 : (exists x (< 5 x))
+3 subst #1 #2 : (exists x (< 5 0))
+4 witness #3 w : (< 5 0)
+5 lin #4 1 : false

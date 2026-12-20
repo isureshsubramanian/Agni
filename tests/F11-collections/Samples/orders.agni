@@ -1,0 +1,43 @@
+record Order {
+    item: Text
+    price: Int
+}
+
+record Shop {
+    name: Text
+    orders: List<Order>
+}
+
+fn first<T>(xs: List<T>) -> T? {
+    if xs.length == 0 {
+        return None
+    }
+    return Some(xs[0])
+}
+
+fn total(orders: List<Order>) -> Int {
+    var sum = 0
+    for i in 0..orders.length {
+        sum += orders[i].price
+    }
+    return sum
+}
+
+fn main() {
+    var shop = Shop(name: "corner", orders: [])
+    mut shop.orders.push(Order(item: "tea", price: 4))
+    mut shop.orders.push(Order(item: "cake", price: 5))
+    let before = shop
+    mut shop.orders.push(Order(item: "bun", price: 3))
+    print("{before.orders.length} {shop.orders.length} {total(shop.orders)}")
+    match first(shop.orders) {
+        Some(order) => print(order.item)
+        None => print("no orders")
+    }
+    let prices: Map<Text, Int> = ["tea": 4, "cake": 5]
+    match prices.get("cake") {
+        Some(price) => print("cake costs {price}")
+        None => print("no cake")
+    }
+    print("{shop.orders.contains(Order(item: "tea", price: 4))}")
+}

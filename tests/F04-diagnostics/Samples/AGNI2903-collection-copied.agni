@@ -1,0 +1,6 @@
+fn main() {
+    var orders: List<Int> = [1, 2]
+    let saved = orders
+    mut orders.push(3)
+    print("{saved.length} {orders.length}")
+}

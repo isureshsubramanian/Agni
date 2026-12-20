@@ -1,0 +1,1 @@
+{"ok":false,"status":"usage-error","exitCode":2,"problems":["AGNI3622: --pack writes a NuGet package of a library, and agni.toml does not say kind = \u0022library\u0022. Write kind = \u0022library\u0022 in agni.toml, or build without --pack."]}

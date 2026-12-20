@@ -1,0 +1,5 @@
+{
+  "file": "prices.agni",
+  "output": "Some(250) Some(300) None\n",
+  "noLockRefusal": true
+}

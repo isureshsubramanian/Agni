@@ -1,0 +1,16 @@
+choice Light {
+    Red
+    Green
+}
+
+fn wait(light: Light) -> Int {
+    return match light {
+        Red => 1
+        Blue => 2
+        else => 3
+    }
+}
+
+fn main() {
+    print("{wait(Red)}")
+}

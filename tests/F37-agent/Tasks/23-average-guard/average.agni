@@ -1,0 +1,10 @@
+fn average(total: Int, count: Int) -> Int
+    requires total >= 0 and total <= 1000000
+    ensures result >= 0
+{
+    return total / count
+}
+
+fn main() {
+    print("{average(90, 3)}")
+}

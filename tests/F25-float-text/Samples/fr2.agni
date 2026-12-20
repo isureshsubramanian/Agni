@@ -1,0 +1,5 @@
+fn dist(a: Float, b: Float, c: Float) -> Bool
+    ensures result
+{
+    return a * (b + c) == a * b + a * c
+}

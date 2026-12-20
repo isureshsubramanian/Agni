@@ -1,0 +1,6 @@
+fn main() {
+    var count = 1
+    let shared = frozen count
+    count += 1
+    print("{shared} {count}")
+}

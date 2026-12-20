@@ -1,0 +1,7 @@
+fn top_bit(x: Int) -> Int {
+    return x >> 64
+}
+
+fn main() {
+    print("{top_bit(5)}")
+}

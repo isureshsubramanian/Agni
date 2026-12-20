@@ -1,0 +1,1 @@
+Make safe_divide(a, b) give Err("divide by zero") when b is 0 and Ok(a / b) otherwise, and make main print what safe_divide(10, 2) and safe_divide(1, 0) give, one per line.

@@ -1,0 +1,6 @@
+fn midpoint(a: Float, b: Float) -> Float
+    requires a >= -1.0e300 and a <= b and b <= 1.0e300
+    ensures result >= a and result <= b
+{
+    return (a + b) / 2.0
+}

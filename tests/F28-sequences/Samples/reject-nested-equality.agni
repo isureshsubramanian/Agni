@@ -1,0 +1,1 @@
+fn bad(s: List<Seq<Int>>) -> Bool { return s == s }

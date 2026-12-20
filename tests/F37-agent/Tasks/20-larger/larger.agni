@@ -1,0 +1,10 @@
+fn larger(a: Int, b: Int) -> Int
+    ensures result >= a and result >= b
+    ensures result == a or result == b
+{
+    return a
+}
+
+fn main() {
+    print("{larger(3, 8)}")
+}

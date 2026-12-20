@@ -1,0 +1,5 @@
+fn third() -> Float
+    ensures result > 0.33 and result < 0.34
+{
+    return 1.0 / 3.0
+}

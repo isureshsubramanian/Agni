@@ -1,0 +1,9 @@
+keeper Stock {
+    var on_hand: Int
+}
+
+fn sell_one(stock: Stock) {
+    with stock, stock {
+        stock.on_hand -= 1
+    }
+}

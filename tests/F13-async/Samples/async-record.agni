@@ -1,0 +1,25 @@
+// A record's own function can be async; it is awaited like any other.
+
+record Basket {
+    count: Int
+    cents: Int
+
+    async fn total() -> Int {
+        let fee = await fee_for(count)
+        return cents + fee
+    }
+
+    async fn summary() -> Text {
+        return "{count} items, {await total()} cents"
+    }
+}
+
+async fn fee_for(items: Int) -> Int {
+    return items * 10
+}
+
+async fn main() {
+    let basket = Basket(count: 3, cents: 450)
+    print(await basket.summary())
+    print("{await basket.total()}")
+}

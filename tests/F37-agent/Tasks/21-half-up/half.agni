@@ -1,0 +1,10 @@
+fn half_up(n: Int) -> Int
+    requires n >= 0 and n <= 1000000
+    ensures result * 2 >= n and result * 2 <= n + 1
+{
+    return -1
+}
+
+fn main() {
+    print("{half_up(7)} {half_up(8)}")
+}

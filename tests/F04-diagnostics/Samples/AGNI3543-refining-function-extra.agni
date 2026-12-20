@@ -1,0 +1,6 @@
+refines simple
+// Returns its input.
+pub fn identity(n: Int) -> Int { return n }
+
+// Supplies another public operation.
+pub fn extra() {}

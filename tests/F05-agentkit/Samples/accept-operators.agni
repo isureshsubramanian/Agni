@@ -1,0 +1,16 @@
+fn main() {
+    var n = 10
+    n += 2
+    n -= 1
+    n *= 3
+    n /= 2
+    n %= 7
+    let bits = 6 & 3 | 8 ^ 1 << 2 >> 1
+    let flag = not n == 2 or bits != 0 and n >= 0
+    let low = n & 1 == 0
+    let negative = -n
+    let inverted = ~n
+    let rounded = (7.5 * 2.0).round()
+    let ratio = n.to_float() / 4.0
+    print("{n} {bits} {flag} {low} {negative} {inverted} {rounded} {ratio}")
+}

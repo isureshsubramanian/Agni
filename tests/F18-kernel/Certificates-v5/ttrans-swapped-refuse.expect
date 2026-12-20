@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (implies (and (<= (tcmp a b) 0) (<= (tcmp c b) 0)) (<= (tcmp a c) 0))
+pending: ttrans

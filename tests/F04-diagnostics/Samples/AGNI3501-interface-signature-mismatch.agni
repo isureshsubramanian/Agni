@@ -1,0 +1,9 @@
+interface Shape {
+    fn area() -> Float
+}
+
+record Blob: Shape {
+    fn area() -> Int {
+        return 1
+    }
+}

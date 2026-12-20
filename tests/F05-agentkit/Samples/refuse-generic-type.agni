@@ -1,0 +1,7 @@
+fn largest<T: Ordered + Equal>(values: List<T>) -> T {
+    return values[0]
+}
+
+fn main() {
+    print("only one limit on a type parameter")
+}

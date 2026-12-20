@@ -1,0 +1,12 @@
+fn sum_to(n: Int) -> Int
+    requires n >= 0 and n <= 1000
+    ensures result >= n
+    ensures result <= 1000 * n
+    decreases n
+{
+    return n
+}
+
+fn main() {
+    print("{sum_to(10)}")
+}

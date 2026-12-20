@@ -1,0 +1,7 @@
+foreign "System.IO.Path" {
+    fn GetFileName(path: Text) -> Text
+}
+
+fn main() {
+    print(GetFileName("a/b.txt"))
+}

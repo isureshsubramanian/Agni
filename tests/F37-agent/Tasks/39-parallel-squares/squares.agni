@@ -1,0 +1,13 @@
+fn total(xs: List<Int>) -> Int {
+    var sum = 0
+    for x in xs {
+        sum += x
+    }
+
+    return sum
+}
+
+async fn main() {
+    let xs = [1, 2, 3, 4]
+    print("{xs}")
+}

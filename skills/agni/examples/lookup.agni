@@ -1,0 +1,46 @@
+// A value that may be absent is T?; a failure is a Result. Handle each with match, or pass it on with ?.
+choice Problem {
+    Empty
+    Unknown(name: Text)
+}
+
+fn price_of(name: Text) -> Int? {
+    if name == "tea" {
+        return Some(250)
+    }
+    if name == "cake" {
+        return Some(400)
+    }
+    return None
+}
+
+fn checked_price(name: Text) -> Result<Int, Problem> {
+    if name == "" {
+        return Err(Empty)
+    }
+    return match price_of(name) {
+        Some(cents) => Ok(cents)
+        None => Err(Unknown(name: name))
+    }
+}
+
+fn order_total(first: Text, second: Text) -> Result<Int, Problem> {
+    let a = checked_price(first)?
+    let b = checked_price(second)?
+    return Ok(a + b)
+}
+
+fn main() {
+    print("{price_of("tea")} {price_of("milk")}")
+    match order_total("tea", "cake") {
+        Ok(cents) => print("total {cents}")
+        Err(problem) => print("cannot order: {problem}")
+    }
+    match order_total("tea", "milk") {
+        Ok(cents) => print("total {cents}")
+        Err(Unknown(name)) => print("we do not sell {name}")
+        Err(Empty) => print("a name is empty")
+    }
+    let _ = order_total("", "tea")
+    print("{price_of("cake").unwrap()}")
+}

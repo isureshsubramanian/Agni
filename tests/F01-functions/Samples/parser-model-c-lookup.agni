@@ -1,0 +1,85 @@
+record Product {
+    name: Text
+    price_cents: Int
+}
+
+choice PriceError {
+    UnknownProduct(name: Text)
+    NegativePrice(name: Text)
+}
+
+// Finds the product with this name, if there is one.
+fn find_product(products: List<Product>, name: Text) -> Product? {
+    for product in products {
+        if product.name == name {
+            return Some(product)
+        }
+    }
+    return None
+}
+
+// Adds 20 percent tax to one product's price.
+fn taxed(product: Product) -> Result<Int, PriceError> {
+    if product.price_cents < 0 {
+        return Err(NegativePrice(name: product.name))
+    }
+    return Ok(product.price_cents * 120 / 100)
+}
+
+// Looks a product up by name and gives its price plus 20 percent.
+fn price_with_tax(products: List<Product>, name: Text) -> Result<Int, PriceError> {
+    return match find_product(products, name) {
+        Some(product) => taxed(product)
+        None => Err(UnknownProduct(name: name))
+    }
+}
+
+// Adds the taxed prices of two named products.
+fn taxed_pair(products: List<Product>, first: Text, second: Text) -> Result<Int, PriceError> {
+    let a = price_with_tax(products, first)?
+    let b = price_with_tax(products, second)?
+    return Ok(a + b)
+}
+
+// Turns a failure into a message for people.
+fn describe(error: PriceError) -> Text {
+    return match error {
+        UnknownProduct(name) => "unknown product: {name}"
+        NegativePrice(name) => "price of {name} is negative"
+    }
+}
+
+// Prints the sum, or a message saying what went wrong.
+fn report(products: List<Product>, first: Text, second: Text) {
+    match taxed_pair(products, first, second) {
+        Ok(total) => print("{first} + {second} with tax: {total} cents")
+        Err(error) => print(describe(error))
+    }
+}
+
+fn main() {
+    let products: List<Product> = [
+        Product(name: "tea", price_cents: 250),
+        Product(name: "milk", price_cents: 100),
+        Product(name: "broken", price_cents: -5)
+    ]
+    report(products, "tea", "milk")
+    report(products, "tea", "coffee")
+    report(products, "milk", "broken")
+}
+
+test "tax is added" {
+    let products: List<Product> = [Product(name: "tea", price_cents: 250)]
+    match price_with_tax(products, "tea") {
+        Ok(cents) => assert cents == 300
+        Err(error) => assert false
+    }
+}
+
+test "unknown product fails" {
+    let products: List<Product> = [Product(name: "tea", price_cents: 250)]
+    match price_with_tax(products, "coffee") {
+        Ok(cents) => assert false
+        Err(error) => assert describe(error) == "unknown product: coffee"
+    }
+}

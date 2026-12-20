@@ -1,0 +1,9 @@
+// Review F09: a field of type Nothing (D-95, D-134: Nothing is only for Result<Nothing, E>).
+// 'agni check' said no errors, the interpreter ran it, and 'agni build' crashed.
+record Empty {
+    x: Nothing
+}
+
+fn main() {
+    print("a")
+}

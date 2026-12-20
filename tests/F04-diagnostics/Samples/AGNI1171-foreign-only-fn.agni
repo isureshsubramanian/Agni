@@ -1,0 +1,8 @@
+foreign "System.Math" {
+    let limit = 10
+    fn Max(a: Int, b: Int) -> Int
+}
+
+fn main() {
+    print("{Max(3, 9)}")
+}

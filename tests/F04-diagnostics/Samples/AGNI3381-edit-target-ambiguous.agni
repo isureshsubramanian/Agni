@@ -1,0 +1,8 @@
+// agni edit remove-line --fn half --line "ensures result >= 0": the line appears twice.
+fn half(n: Int) -> Int
+    requires n >= 0
+    ensures result >= 0
+    ensures result >= 0
+{
+    return n / 2
+}

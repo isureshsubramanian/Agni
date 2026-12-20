@@ -1,0 +1,8 @@
+record Point {
+    x: Int
+    let y = 2
+}
+
+fn main() {
+    print("{Point(x: 1)}")
+}

@@ -1,0 +1,1 @@
+Write a program that prints 3, 2 and 1 on separate lines and then the line liftoff.

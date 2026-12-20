@@ -1,0 +1,4 @@
+fn bad() -> Seq<Int> {
+    yield 1
+    return 5
+}

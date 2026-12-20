@@ -1,0 +1,3 @@
+verdict: refused
+step: 1
+goal: (= (f a) (f b))

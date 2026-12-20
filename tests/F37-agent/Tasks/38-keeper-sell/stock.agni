@@ -1,0 +1,24 @@
+keeper Stock {
+    var on_hand: Int
+
+    invariant on_hand >= 0
+
+    fn left() -> Int {
+        return on_hand
+    }
+
+    mut fn take(n: Int)
+        requires n > 0
+        requires n <= on_hand
+    {
+        on_hand -= n
+    }
+}
+
+fn main() {
+    let stock = Stock(on_hand: 10)
+    let left = with stock {
+        stock.left()
+    }
+    print("{left}")
+}

@@ -1,0 +1,1 @@
+Make parse_or_zero(text) give the whole number in text using the bound .NET Parse, or 0 when the text is not a whole number.

@@ -1,0 +1,7 @@
+// W18: F26's example on a range of 100,001 values, over the 65,536 that cases tries.
+// Proved by F26-2's remainder split on x % 3, which does not depend on the range.
+
+lemma w18_ten_ranges(x: Int)
+    requires x >= 0 and x <= 100000
+    ensures (x*x*x - x) % 3 == 0
+{ }

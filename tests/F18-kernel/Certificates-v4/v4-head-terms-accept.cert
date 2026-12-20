@@ -1,0 +1,4 @@
+agni-certificate 1
+1 hyp 1 : (<= (band x 255) 255)
+2 goal : (not (<= (band x 255) 255))
+3 lin #1 1 #2 1 : false

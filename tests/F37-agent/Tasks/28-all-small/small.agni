@@ -1,0 +1,9 @@
+fn all_small(xs: List<Int>) -> Bool
+    ensures result == (forall x in xs: x < 10)
+{
+    return false
+}
+
+fn main() {
+    print("{all_small([1, 5, 9])} {all_small([3, 12])}")
+}

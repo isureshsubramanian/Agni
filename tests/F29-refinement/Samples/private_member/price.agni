@@ -1,0 +1,7 @@
+pub record Item {
+    cents: Int
+
+    fn size() -> Int {
+        return 1
+    }
+}

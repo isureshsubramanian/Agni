@@ -1,0 +1,5 @@
+agni-certificate 1
+1 hyp 1 : (not (= c 0))
+2 goal : (not (and (= t (+ (* d (/ t d)) (% t d))) (and (implies (<= 0 t) (<= 0 (% t d))) (and (implies (<= t 0) (<= (% t d) 0)) (and (implies (< 0 d) (and (< (% t d) d) (< (- 0 d) (% t d)))) (implies (< d 0) (and (< d (% t d)) (< (% t d) (- 0 d)))))))))
+3 divt #1 t : (and (= t (+ (* d (/ t d)) (% t d))) (and (implies (<= 0 t) (<= 0 (% t d))) (and (implies (<= t 0) (<= (% t d) 0)) (and (implies (< 0 d) (and (< (% t d) d) (< (- 0 d) (% t d)))) (implies (< d 0) (and (< d (% t d)) (< (% t d) (- 0 d))))))))
+4 contra #3 #2 : false

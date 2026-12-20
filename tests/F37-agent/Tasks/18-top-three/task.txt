@@ -1,0 +1,1 @@
+Make top_three(scores) give the three highest scores, highest first. The list always has at least three items.

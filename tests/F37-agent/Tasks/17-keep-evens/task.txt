@@ -1,0 +1,1 @@
+Write a generic function keep(xs, wanted) that gives the items of xs for which the function value wanted gives true, and make main print the even numbers of [1, 2, 3, 4, 5, 6] using keep with an inline function.

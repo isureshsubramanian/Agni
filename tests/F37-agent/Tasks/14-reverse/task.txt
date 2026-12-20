@@ -1,0 +1,1 @@
+Make reversed(xs) give a new list with the items of xs in the opposite order.

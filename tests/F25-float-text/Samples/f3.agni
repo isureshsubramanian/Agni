@@ -1,0 +1,6 @@
+fn circle_area(r: Float) -> Float
+    requires r == r
+    ensures result >= 0.0
+{
+    return 3.141592653589793 * r * r
+}

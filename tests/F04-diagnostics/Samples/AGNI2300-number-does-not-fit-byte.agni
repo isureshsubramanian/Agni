@@ -1,0 +1,4 @@
+fn main() {
+    let b: Byte = 256
+    print("{b}")
+}

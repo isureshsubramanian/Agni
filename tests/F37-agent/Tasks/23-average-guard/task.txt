@@ -1,0 +1,1 @@
+agni verify finds inputs that break average. Without changing its promise lines, change its body so that it gives 0 when count is 0 or less.

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Agni.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Fixture projects are separate programs that the tests start. Their source is not part of this project. -->
+    <Compile Remove="_fixtures/**" />
+    <Compile Remove="F34-nuget-build/**/*.cs" />
+    <Compile Include="F34-nuget-build/**/*.cs" />
+    <ProjectReference Include="../src/Agni.Cache/Agni.Cache.csproj" />
+    <ProjectReference Include="../src/Agni.TestRunner/Agni.TestRunner.csproj" />
+    <ProjectReference Include="../src/Agni.Algebra/Agni.Algebra.csproj" />
+    <ProjectReference Include="../src/Agni.Diagnostics/Agni.Diagnostics.csproj" />
+    <ProjectReference Include="../src/Agni.Cli/Agni.Cli.csproj" />
+    <ProjectReference Include="../src/Agni.Core/Agni.Core.csproj" />
+    <ProjectReference Include="../src/Agni.Emit/Agni.Emit.csproj" />
+    <ProjectReference Include="../src/Agni.Fallbacks/Agni.Fallbacks.csproj" />
+    <ProjectReference Include="../src/Agni.Kernel/Agni.Kernel.csproj" />
+    <ProjectReference Include="../src/Agni.Kernel.Second/Agni.Kernel.Second.csproj" />
+    <ProjectReference Include="../src/Agni.Metadata/Agni.Metadata.csproj" />
+    <ProjectReference Include="../src/Agni.Obligations/Agni.Obligations.csproj" />
+    <ProjectReference Include="../src/Agni.Prover/Agni.Prover.csproj" />
+    <ProjectReference Include="../src/Agni.Runtime/Agni.Runtime.csproj" />
+    <ProjectReference Include="../src/Agni.Semantics/Agni.Semantics.csproj" />
+    <ProjectReference Include="../src/Agni.Syntax/Agni.Syntax.csproj" />
+    <ProjectReference Include="../src/Agni.SpecQuality/Agni.SpecQuality.csproj" />
+    <ProjectReference Include="../src/Agni.Lock/Agni.Lock.csproj" />
+    <ProjectReference Include="_fixtures/LibraryReader/LibraryReader.csproj" />
+    <ProjectReference Include="_fixtures/Planted/Planted.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

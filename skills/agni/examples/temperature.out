@@ -1,0 +1,8 @@
+average reading: 21.666666666666668
+rounded: 22
+100.0 C is 212.0 F
+-40.0 C is -40.0 F
+halves round away from zero: 3 and -3
+tiny and huge: 1.0e-5 1.5e20
+0.1 + 0.2 is 0.30000000000000004
+1.0 / 0.0 is Infinity

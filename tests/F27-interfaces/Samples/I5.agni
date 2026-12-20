@@ -1,0 +1,12 @@
+fn largest<T: Ordered>(xs: List<T>) -> T
+    requires xs.length > 0
+    ensures forall x in xs: x <= result
+{
+    var best = xs[0]
+    for i in 1..xs.length {
+        if best < xs[i] {
+            best = xs[i]
+        }
+    }
+    return best
+}

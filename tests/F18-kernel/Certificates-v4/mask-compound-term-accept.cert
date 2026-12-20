@@ -1,0 +1,4 @@
+agni-certificate 1
+1 goal : (not (and (= (+ x 1) (+ (* 16 (shr (+ x 1) 4)) (band (+ x 1) 15))) (and (<= 0 (band (+ x 1) 15)) (and (<= (band (+ x 1) 15) 15) (= (band (+ x 1) -16) (- (+ x 1) (band (+ x 1) 15)))))))
+2 mask (+ x 1) 4 : (and (= (+ x 1) (+ (* 16 (shr (+ x 1) 4)) (band (+ x 1) 15))) (and (<= 0 (band (+ x 1) 15)) (and (<= (band (+ x 1) 15) 15) (= (band (+ x 1) -16) (- (+ x 1) (band (+ x 1) 15))))))
+3 contra #2 #1 : false

@@ -1,0 +1,7 @@
+agni-certificate 1
+1 hyp 1 : (<= 1 d)
+2 hyp 2 : (<= 0 a)
+3 goal : (not (<= (/ b d) b))
+4 divbound #1 #2 : (and (<= 0 (/ b d)) (<= (/ b d) b))
+5 and-elim #4 : (<= (/ b d) b)
+6 contra #5 #3 : false

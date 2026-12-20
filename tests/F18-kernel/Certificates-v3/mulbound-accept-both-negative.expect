@@ -1,0 +1,7 @@
+verdict: accepted
+step: 8
+goal: (<= (* x y) 63)
+assumption: (<= -7 x)
+assumption: (<= x -2)
+assumption: (<= -9 y)
+assumption: (<= y -4)

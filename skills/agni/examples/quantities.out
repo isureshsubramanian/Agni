@@ -1,0 +1,4 @@
+usual order: 500
+order of 3: Ok(3)
+refused: the value does not fit Quantity where value >= 1 and value <= 1000
+refused: not a whole number: many

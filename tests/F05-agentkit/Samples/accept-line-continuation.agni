@@ -1,0 +1,21 @@
+fn total(price: Int, count: Int, discount: Int) -> Int {
+    return price * count -
+        discount
+}
+
+fn main() {
+    let sum = total(
+        250,
+        4,
+        100,
+    )
+    let in_range = sum > 0 and
+        sum < 10_000
+    if in_range {
+        print("in range")
+    }
+    else {
+        print("out of range")
+    }
+    print("{sum}")
+}

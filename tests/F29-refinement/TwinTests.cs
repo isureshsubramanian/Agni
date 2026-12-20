@@ -1,0 +1,186 @@
+using System.Text.Json;
+using Agni.Tests.Foundation;
+using Agni.Tests.Tooling;
+using Agni.TestRunner;
+
+namespace Agni.Tests.Refinement;
+
+internal static class TwinTests
+{
+    private static readonly string Intent = new string('/', 2) + " Implements the operation for this module.\n";
+
+    private static readonly string AbsSimple = Fixture(4, "simple.agni");
+
+    private static readonly string AbsFast = Fixture(4, "fast.agni");
+
+    private static readonly string ContainsSimple = Fixture(2, "simple.agni");
+
+    private static readonly string ContainsFast = Fixture(2, "fast.agni");
+
+    private static readonly string PowerSimple = Fixture(3, "simple.agni");
+
+    private static readonly string PowerFast = Fixture(3, "fast.agni");
+
+    private const string LoopSum = "pub fn sum_to(n: Int) -> Int\n    requires n >= 0 and n <= 5\n{\n    var s = 0\n    for i in 0..n {\n        s += i + 1\n    }\n    return s\n}";
+    private const string FormulaSum = "pub fn sum_to(n: Int) -> Int {\n    return n * (n + 1) / 2\n}";
+    private const string CountUp = "pub fn count_up(n: Int) -> Seq<Int>\n    requires n >= 0 and n <= 10\n{\n    for i in 0..n {\n        yield i\n    }\n}";
+    private const string CountSame = "pub fn count_up(n: Int) -> Seq<Int> {\n    var i = 0\n    while i < n\n        decreases n - i\n    {\n        yield i\n        i += 1\n    }\n}";
+    private const string CountOneMore = "pub fn count_up(n: Int) -> Seq<Int> {\n    for i in 0..n + 1 {\n        yield i\n    }\n}";
+
+    private const string NestedSequence = "pub fn answer() -> Seq<Seq<Int>> { yield inner() }\nfn inner() -> Seq<Int> { yield 1 }";
+
+    private const string SameMut = "pub fn update(mut n: Int) { n = 2 }";
+    private const string DifferentMut = "pub fn update(mut n: Int) { n = 3 }";
+
+    [Test(TimeoutSeconds = 180)]
+    private static Task Verify_twins(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("R2 bounded binary search", token => VerifyAsync(ContainsSimple, ContainsFast, "Bounded", token, "--bounded", "6")),
+                ("R3 power", token => VerifyAsync(PowerSimple, PowerFast, null, token)),
+                ("R4 nearest counterexample", AbsAsync),
+                ("mut parameter without a result", token => VerifyAsync(SameMut, DifferentMut, "Broken", token)),
+                ("mut parameter as well as a result", token => VerifyAsync(
+                    "pub fn update(mut n: Int) -> Int { n = 2\n return 0 }",
+                    "pub fn update(mut n: Int) -> Int { n = 3\n return 0 }", "Broken", token)),
+                ("all proved includes equal twins", token => VerifyAsync(SameMut, SameMut, "Proved", token, "--all-proved")),
+                ("all proved includes open twins", token => VerifyAsync(
+                    "pub fn answer() -> Int { while false {}\n return 0 }",
+                    "pub fn answer() -> Int { return 0 }", "not sure", token, "--all-proved")),
+                ("R1 loop and formula", SumAsync),
+                ("a bound past every loop of both twins is Proved", token => VerifyAsync(LoopSum, FormulaSum, "Proved", token, "--bounded", "6")),
+                ("a bound inside the simple twin's loop stays Bounded", async token =>
+                {
+                    JsonElement twin = await VerifyAsync(LoopSum, FormulaSum, "Bounded", token, "--bounded", "3").ConfigureAwait(false);
+                    string reason = twin.GetProperty("reason").GetString()!;
+                    Check.Contains("the two versions are not compared while the program runs", reason);
+                    Check.True(!reason.Contains("still checked when the program runs", StringComparison.Ordinal), reason);
+                }),
+                ("a cutoff in a private callee prevents a full twin proof", async token =>
+                {
+                    await VerifyAsync(
+                        "pub fn answer() -> Int { return 0 }",
+                        "pub fn answer() -> Int { check_rounds()\n return 0 }\nfn check_rounds() { for i in 0..3 { assert i < 2 } }",
+                        "Bounded", token, "--bounded", "1").ConfigureAwait(false);
+                }),
+                ("equal sequence twins stay open with a bound", token => VerifyAsync(CountUp, CountSame, "not sure", token, "--bounded", "12")),
+                ("nested sequence twins stay open", token => VerifyAsync(NestedSequence, NestedSequence, "not sure", token)),
+                ("sequence twins are compared by their items", token => VerifyAsync(CountUp, CountOneMore, "Broken", token)),
+            ], cancellationToken);
+
+    [Test]
+    private static Task Generate_twins(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("R2 binary search", token => GeneratedAsync(ContainsSimple, ContainsFast, "tested", token)),
+                ("R4 shrinks and only saves on request", SaveAsync),
+                ("mut parameter difference", token => GeneratedAsync(SameMut, DifferentMut, "broken", token)),
+                ("checks both return and mutable arguments", token => GeneratedAsync(
+                    "pub fn update(mut n: Int) -> Int { n = 2\n return 0 }",
+                    "pub fn update(mut n: Int) -> Int { n = 2\n return 1 }", "broken", token)),
+                ("refines dependency is tested", DependencyAsync),
+                ("sequence twins with one item too many", token => GeneratedAsync(CountUp, CountOneMore, "broken", token)),
+                ("nested sequence items are not tested", token => GeneratedAsync(NestedSequence, NestedSequence, "not-tested", token)),
+                ("sequence twins with the same items", token => GeneratedAsync(CountUp, CountSame, "tested", token)),
+            ], cancellationToken);
+
+    private static async Task SumAsync(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await OpenAsync(Fixture(1, "simple.agni"), Fixture(1, "fast.agni"), cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("sums.proof.agni", Fixture(1, "sums.proof.agni"), cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "sums.proof.agni", "--json").ConfigureAwait(false);
+        using JsonDocument json = JsonDocument.Parse(result.Output);
+        Check.Equal("Proved", Twin(json).GetProperty("verdict").GetString(), result.Output + result.Error);
+    }
+
+    private static async Task AbsAsync(CancellationToken cancellationToken)
+    {
+        JsonElement twin = await VerifyAsync(AbsSimple, AbsFast, "Broken", cancellationToken, "--compiled").ConfigureAwait(false);
+        JsonElement inputs = twin.GetProperty("counterexample").GetProperty("inputs");
+        Check.Equal("0", inputs[0].GetProperty("value").GetString());
+        Check.Equal("1", inputs[1].GetProperty("value").GetString());
+    }
+
+    private static async Task<JsonElement> VerifyAsync(string simple, string fast, string? expected, CancellationToken cancellationToken, params string[] options)
+    {
+        using CliKit kit = await OpenAsync(simple, fast, cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, ["verify", "fast.agni", "--json", .. options]).ConfigureAwait(false);
+        using JsonDocument json = JsonDocument.Parse(result.Output);
+        JsonElement twin = Twin(json);
+        string verdict = twin.GetProperty("verdict").GetString()!;
+        if (expected is null)
+        {
+            Check.True(verdict is "Proved" or "not sure", result.Output);
+        }
+        else
+        {
+            Check.Equal(expected, verdict, result.Output + result.Error);
+        }
+
+        if (options.Contains("--all-proved"))
+        {
+            Check.Equal(expected == "Proved" ? 0 : 1, result.ExitCode, result.Output + result.Error);
+        }
+
+        return twin.Clone();
+    }
+
+    private static JsonElement Twin(JsonDocument json) => json.RootElement.GetProperty("promises").EnumerateArray()
+        .Single(p => p.GetProperty("kind").GetString() == "twin");
+
+    private static async Task GeneratedAsync(string simple, string fast, string expected, CancellationToken cancellationToken)
+    {
+        using CliKit kit = await OpenAsync(simple, fast, cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "test", "fast.agni", "--generated", "--json").ConfigureAwait(false);
+        using JsonDocument json = JsonDocument.Parse(result.Output);
+        JsonElement twin = json.RootElement.GetProperty("functions").EnumerateArray().Single();
+        Check.Equal(expected, twin.GetProperty("outcome").GetString(), result.Output + result.Error);
+    }
+
+    private static async Task SaveAsync(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await OpenAsync(AbsSimple, AbsFast, cancellationToken).ConfigureAwait(false);
+        string path = Path.Combine(kit.Folder, "fast.agni");
+        string before = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+        ProcessResult shown = await kit.AgniAsync(cancellationToken, "test", "fast.agni", "--generated").ConfigureAwait(false);
+        Check.Equal(1, shown.ExitCode, shown.Output + shown.Error);
+        Check.Contains("a = 0, b = 1", shown.Output);
+        Check.Equal(before, await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false));
+        ProcessResult saved = await kit.AgniAsync(cancellationToken, "test", "fast.agni", "--generated", "--save").ConfigureAwait(false);
+        Check.Contains("saved as the test", saved.Output);
+        ProcessResult repeated = await kit.AgniAsync(cancellationToken, "test", "fast.agni").ConfigureAwait(false);
+        Check.Equal(1, repeated.ExitCode, repeated.Output + repeated.Error);
+        Check.Contains("assert failed", repeated.Output);
+    }
+
+    private static async Task DependencyAsync(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await OpenAsync(SameMut, SameMut, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("app.agni", "use fast\nfn main() {}", cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "test", "app.agni", "--generated").ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, result.Output + result.Error);
+        Check.Contains("fast.update", result.Output);
+        Check.Contains("same answers as simple.update", result.Output);
+    }
+
+    internal static string Fixture(int sample, string file) =>
+        File.ReadAllText(Path.Combine(Repo.Root, "tests", "F29-refinement", "Samples", $"R{sample}", file));
+
+    private static string WithIntent(string source) => source.StartsWith(Intent, StringComparison.Ordinal) ? source : Intent + source;
+
+    private static async Task<CliKit> OpenAsync(string simple, string fast, CancellationToken cancellationToken)
+    {
+        CliKit kit = CliKit.Open("twins");
+        try
+        {
+            await kit.WriteAsync("simple.agni", WithIntent(simple), cancellationToken).ConfigureAwait(false);
+            await kit.WriteAsync("fast.agni", fast.StartsWith("refines ", StringComparison.Ordinal) ? fast : "refines simple\n" + WithIntent(fast), cancellationToken).ConfigureAwait(false);
+            return kit;
+        }
+        catch
+        {
+            kit.Dispose();
+            throw;
+        }
+    }
+}

@@ -1,0 +1,6 @@
+// A text given where a whole number is declared is refused with AGNI2005.
+
+fn main() {
+    let count: Int = "three"
+    print("{count}")
+}

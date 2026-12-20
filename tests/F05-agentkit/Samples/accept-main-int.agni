@@ -1,0 +1,8 @@
+fn main() -> Int {
+    let a: Int = 1
+    let b: Float = 2.0
+    let c: Bool = true
+    let d: Text = "four"
+    print("{a} {b} {c} {d}")
+    return 0
+}

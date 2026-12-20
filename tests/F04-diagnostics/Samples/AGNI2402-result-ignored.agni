@@ -1,0 +1,10 @@
+fn save(ok: Bool) -> Result<Nothing, Text> {
+    if ok {
+        return Ok()
+    }
+    return Err("disk full")
+}
+
+fn main() {
+    save(true)
+}

@@ -1,0 +1,4 @@
+verdict: accepted
+step: 3
+goal: (and (<= -1 (tcmp a b)) (and (<= (tcmp a b) 1) (and (= (tcmp a b) (- 0 (tcmp b a))) (and (implies (= a b) (= (tcmp a b) 0)) (implies (and (<= 0 a) (and (<= 0 b) (= (tcmp a b) 0))) (= a b))))))
+pending: tord

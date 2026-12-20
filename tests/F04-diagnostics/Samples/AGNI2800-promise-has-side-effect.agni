@@ -1,0 +1,14 @@
+fn noted(n: Int) -> Int {
+    print("checking {n}")
+    return n
+}
+
+fn half(n: Int) -> Int
+    requires noted(n) % 2 == 0
+{
+    return n / 2
+}
+
+fn main() {
+    print("{half(4)}")
+}

@@ -1,0 +1,14 @@
+// Review F09: stray commas in record and choice bodies (D-56, D-121, D-145).
+// Accepted without an error; 'agni fmt' then wrote "{," and a lone "," line.
+choice Light {
+    Red,,
+    ,Green
+}
+
+record Point {
+    ,x: Int,,
+}
+
+fn main() {
+    print("{Point(x: 1)} {Red}")
+}

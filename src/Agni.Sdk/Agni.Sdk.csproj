@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>Agni.Sdk</PackageId>
+    <Description>The MSBuild project SDK that lets dotnet build build Agni programs and libraries from .agniproj files.</Description>
+    <PackageType>MSBuildSdk</PackageType>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);AgniPackCompiler</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+    <None Include="Sdk/Sdk.props;Sdk/Sdk.targets" Pack="true" PackagePath="Sdk/" />
+    <ProjectReference Include="../Agni.Cli/Agni.Cli.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+  <Target Name="AgniPackCompiler">
+    <MSBuild Projects="../Agni.Cli/Agni.Cli.csproj" Targets="GetTargetPath">
+      <Output TaskParameter="TargetOutputs" PropertyName="AgniCompilerPath" />
+    </MSBuild>
+    <PropertyGroup>
+      <AgniCompilerFolder>$([System.IO.Path]::GetDirectoryName('$(AgniCompilerPath)'))</AgniCompilerFolder>
+    </PropertyGroup>
+    <ItemGroup>
+      <AgniCompilerFile Include="$(AgniCompilerFolder)/**/*" Exclude="$(AgniCompilerFolder)/agni;$(AgniCompilerFolder)/agni.exe;$(AgniCompilerFolder)/*.runtimeconfig.dev.json" />
+      <TfmSpecificPackageFile Include="@(AgniCompilerFile)" PackagePath="tools/%(RecursiveDir)" />
+    </ItemGroup>
+  </Target>
+</Project>

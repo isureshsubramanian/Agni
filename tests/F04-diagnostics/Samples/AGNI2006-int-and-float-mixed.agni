@@ -1,0 +1,5 @@
+fn main() {
+    let whole = 3
+    let part = 1.5
+    print("{whole + part}")
+}

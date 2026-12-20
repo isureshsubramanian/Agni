@@ -1,0 +1,1 @@
+Make read_quantity(text) turn text into a Quantity: Err("not a whole number") when Parse fails, otherwise what Quantity.from gives. main prints the three results.

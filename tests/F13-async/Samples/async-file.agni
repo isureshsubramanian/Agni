@@ -1,0 +1,30 @@
+// A .NET method that waits on a real file is bound with 'async fn'. Its last
+// parameter, a CancellationToken, is left out: Agni passes "no cancelling".
+
+foreign "System.IO.Path" {
+    fn GetTempPath() -> Text
+    fn GetRandomFileName() -> Text
+}
+
+foreign "System.IO.File" {
+    async fn WriteAllTextAsync(path: Text, contents: Text) -> Result<Nothing, ForeignError>
+    async fn ReadAllTextAsync(path: Text) -> Result<Text, ForeignError>
+    fn Delete(path: Text) -> Result<Nothing, ForeignError>
+}
+
+async fn main() {
+    let path = "{GetTempPath()}{GetRandomFileName()}"
+    match await WriteAllTextAsync(path, "tea 250") {
+        Ok() => print("written")
+        Err(why) => print("could not write: {why}")
+    }
+    match await ReadAllTextAsync(path) {
+        Ok(text) => print("read: {text}")
+        Err(why) => print("could not read: {why}")
+    }
+    let _ = Delete(path)
+    match await ReadAllTextAsync(path) {
+        Ok(text) => print("still there: {text}")
+        Err(why) => print("could not read: {why}")
+    }
+}

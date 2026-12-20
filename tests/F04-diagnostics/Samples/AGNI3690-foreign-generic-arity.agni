@@ -1,0 +1,3 @@
+foreign "System.Collections.Generic.Queue`1" {
+    type Queue<T, U>
+}

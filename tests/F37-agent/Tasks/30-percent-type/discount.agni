@@ -1,0 +1,12 @@
+type Percent = Int where value >= 0 and value <= 100
+
+fn discounted(price: Int, off: Percent) -> Int
+    requires price >= 0 and price <= 1000000
+    ensures result >= 0 and result <= price
+{
+    return price
+}
+
+fn main() {
+    print("{discounted(200, 25)}")
+}

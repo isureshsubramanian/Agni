@@ -1,0 +1,4 @@
+refines simple
+
+// Implements the operation for this module.
+pub fn abs_diff(a: Int, b: Int) -> Int { return a - b }

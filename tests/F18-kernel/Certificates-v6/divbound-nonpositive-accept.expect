@@ -1,0 +1,5 @@
+verdict: accepted
+step: 6
+goal: (<= (/ a d) 0)
+assumption: (<= 1 d)
+assumption: (<= a 0)

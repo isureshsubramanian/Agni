@@ -1,0 +1,6 @@
+fn f(x: Float, y: Float) -> Float
+    requires x == y
+    ensures 1.0 / x == 1.0 / y
+{
+    return x
+}

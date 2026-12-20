@@ -1,0 +1,1 @@
+Write an async fn slow_double(n: Int) -> Result<Int, ForeignError> that waits 10 milliseconds with Delay and then gives Ok(n * 2), and make main print what slow_double(21) gives.

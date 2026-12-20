@@ -1,0 +1,7 @@
+agni-certificate 1
+1 hyp 1 : (<= -2 x)
+2 hyp 2 : (<= x 3)
+3 mulbound #1 #2 #1 #2 : (and (<= -6 (* x x)) (<= (* x x) 9))
+4 goal : (not (<= (* x x) 9))
+5 and-elim #3 : (<= (* x x) 9)
+6 lin #4 1 #5 1 : false

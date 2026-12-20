@@ -1,0 +1,7 @@
+fn greet() -> Nothing {
+    print("hi")
+}
+
+fn main() {
+    greet()
+}

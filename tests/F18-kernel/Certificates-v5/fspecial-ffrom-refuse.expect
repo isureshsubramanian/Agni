@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (and (<= -9223372036854775808 (ffrom n)) (<= (ffrom n) 9223372036854775807))
+pending: fspecial

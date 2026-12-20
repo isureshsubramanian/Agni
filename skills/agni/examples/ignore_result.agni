@@ -1,0 +1,12 @@
+// A result must be used. To throw one away on purpose, write let _ = in front.
+fn record_visit(count: Int) -> Int {
+    print("visit number {count + 1} recorded")
+    return count + 1
+}
+
+fn main() {
+    var visits = 0
+    visits = record_visit(visits)
+    let _ = record_visit(visits)
+    print("visits kept: {visits}")
+}

@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (= (fto 9218868437227405312) 0)
+pending: fto

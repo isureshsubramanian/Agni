@@ -1,0 +1,31 @@
+// Float values. Int and Float never mix by themselves: convert with .to_float() and .round().
+fn to_fahrenheit(celsius: Float) -> Float {
+    return celsius * 9.0 / 5.0 + 32.0
+}
+
+fn average(total: Int, count: Int) -> Float {
+    return total.to_float() / count.to_float()
+}
+
+fn main() {
+    let readings = 3
+    let sum = 65
+    let mean = average(sum, readings)
+    print("average reading: {mean}")
+    print("rounded: {mean.round()}")
+    print("100.0 C is {to_fahrenheit(100.0)} F")
+    print("-40.0 C is {to_fahrenheit(-40.0)} F")
+    print("halves round away from zero: {(2.5).round()} and {(-2.5).round()}")
+    print("tiny and huge: {0.00001} {1.5e20}")
+    print("0.1 + 0.2 is {0.1 + 0.2}")
+    print("1.0 / 0.0 is {1.0 / 0.0}")
+}
+
+test "water boils at 212 F" {
+    assert to_fahrenheit(100.0) == 212.0
+}
+
+test "average of whole numbers" {
+    assert average(7, 2) == 3.5
+    assert average(7, 2).round() == 4
+}

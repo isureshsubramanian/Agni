@@ -1,0 +1,87 @@
+// Products of whole numbers. Proved today: W09, W10 (rounding), W11 (cases), E5 (products of pairs after rounding).
+// Proved by F26-3's whole-number branching (x <= k or x >= k + 1): W07, W08, W26 to W29, D3.
+// Proved by F26-3's split on a bounded sub-term (x + y in 0..2): W30.
+// False, never Proved: F23, F30 to F32 (not sure as lemmas), F23FN (Broken as a function).
+
+lemma w07_no_root_two(x: Int)
+    requires x * x == 2
+    ensures x == 12345
+{ }
+
+lemma w08_product_one(a: Int, b: Int)
+    requires a * b == 1 and a > 0
+    ensures a == 1
+{ }
+
+lemma w09_neighbours(x: Int)
+    ensures x * (x - 1) >= 0
+{ }
+
+lemma w10_nonzero_square(x: Int)
+    requires x != 0
+    ensures x * x >= 1
+{ }
+
+lemma w11_small_range_roots(x: Int)
+    requires x >= 0 and x <= 3
+    ensures x * (x - 1) * (x - 2) * (x - 3) == 0
+{ }
+
+lemma e5_strict_round(a: Int, b: Int)
+    requires a > 0 and b > 0
+    ensures a * b >= a
+{ }
+
+lemma f23_false_neighbours(x: Int)
+    ensures x * (x - 2) >= 0
+{ }
+
+fn f23fn(x: Int) -> Int
+    requires x >= -1000 and x <= 1000
+    ensures result >= 0
+{ return x * (x - 2) }
+
+lemma w26_no_root_three(x: Int)
+    requires x * x == 3
+    ensures x == 7
+{ }
+
+lemma w27_product_minus_one(a: Int, b: Int)
+    requires a * b == -1 and a > 0
+    ensures a == 1 and b == -1
+{ }
+
+lemma w28_square_between(x: Int)
+    requires x * x > 4 and x * x < 9
+    ensures x == 100
+{ }
+
+lemma w29_product_two(a: Int, b: Int)
+    requires a * b == 2 and a > 1
+    ensures a == 2
+{ }
+
+lemma d3_square_is_one(x: Int)
+    requires x * x == 1
+    ensures x == 1 or x == -1
+{ }
+
+lemma w30_sum_range_roots(x: Int, y: Int)
+    requires x + y >= 0 and x + y <= 2
+    ensures (x + y) * (x + y - 1) * (x + y - 2) == 0
+{ }
+
+lemma f30_false_sum_range(x: Int, y: Int)
+    requires x + y >= 0 and x + y <= 3
+    ensures (x + y) * (x + y - 1) * (x + y - 2) == 0
+{ }
+
+lemma f31_false_product_two(a: Int, b: Int)
+    requires a * b == 2 and a > 0
+    ensures a == 1
+{ }
+
+lemma f32_false_square(x: Int)
+    requires x * x == 4
+    ensures x == 2
+{ }

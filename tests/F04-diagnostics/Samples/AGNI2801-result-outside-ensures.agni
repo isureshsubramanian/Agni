@@ -1,0 +1,9 @@
+fn half(n: Int) -> Int
+    requires result >= 0
+{
+    return n / 2
+}
+
+fn main() {
+    print("{half(4)}")
+}

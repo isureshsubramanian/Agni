@@ -1,0 +1,64 @@
+// A small shop: the functions a reviewer approves on the contract sheet.
+
+record Account {
+    owner: Text
+    balance: Int
+
+    // Takes money out, never more than there is.
+    mut fn withdraw(amount: Int)
+        requires amount > 0 and amount <= balance
+        ensures balance == old(balance) - amount
+    {
+        balance -= amount
+    }
+}
+
+// Works out the total price in cents.
+fn total_cents(quantity: Int, unit_price_cents: Int) -> Int
+    requires quantity >= 1 and quantity <= 1000
+    requires unit_price_cents >= 0 and unit_price_cents <= 1_000_000
+    ensures result == quantity * unit_price_cents
+{
+    return quantity * unit_price_cents
+}
+
+// Says whether a person aged 18 or older is an adult.
+fn is_adult(age: Int) -> Bool
+    requires age >= 0
+    ensures result == (age >= 18)
+{
+    return age >= 18
+}
+
+// Keeps a number inside a range: numbers below the range become the low end,
+// numbers above become the high end.
+fn clamp(n: Int, low: Int, high: Int) -> Int
+    requires low <= high
+    ensures result >= low and result <= high
+    ensures not (n >= low and n <= high) or result == n
+    ensures not (n < low) or result == low
+    ensures not (n > high) or result == high
+{
+    if n < low {
+        return low
+    }
+    if n > high {
+        return high
+    }
+    return n
+}
+
+// Splits a bill evenly; the last cents stay with the shop.
+fn share(total: Int, people: Int) -> Int
+    requires people > 0
+    ensures result == total / people
+    ensures result * people + total % people == total
+{
+    return total / people
+}
+
+fn main() {
+    var account = Account(owner: "ana", balance: 100)
+    mut account.withdraw(30)
+    print("{account.balance} {total_cents(3, 250)} {is_adult(18)} {clamp(50, 0, 10)} {share(10, 3)}")
+}

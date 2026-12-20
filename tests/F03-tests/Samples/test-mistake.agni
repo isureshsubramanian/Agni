@@ -1,0 +1,9 @@
+// A file with a mistake: nothing is built and no test runs.
+
+fn half(n: Int) -> Int {
+    return "half"
+}
+
+test "halves" {
+    assert half(4) == 2
+}

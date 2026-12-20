@@ -1,0 +1,8 @@
+foreign "System.Math" {
+    fn Max(a: Int, b: Int) -> Int
+    fn Min(a: Int, b: Int) -> Int
+}
+
+fn larger(a: Int, b: Int) -> Int {
+    return Max(a, b)
+}

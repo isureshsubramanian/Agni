@@ -1,0 +1,312 @@
+using Agni.Cache;
+using Agni.Core;
+using Agni.Diagnostics;
+using Agni.Metadata;
+using Agni.Obligations;
+using Agni.Semantics;
+using Agni.Syntax;
+
+namespace Agni.Emit;
+
+public sealed class CompileResult
+{
+    internal CompileResult(IReadOnlyList<Diagnostic> diagnostics, IReadOnlyList<string> problems, ProgramFiles? files, string? runtimeLibraryPath)
+    {
+        Diagnostics = diagnostics;
+        Problems = problems;
+        Files = files;
+        RuntimeLibraryPath = runtimeLibraryPath;
+    }
+
+    public IReadOnlyList<Diagnostic> Diagnostics { get; }
+
+    public IReadOnlyList<string> Problems { get; }
+
+    public ProgramFiles? Files { get; }
+
+    public string? RuntimeLibraryPath { get; }
+
+    public bool Succeeded => Files is not null;
+}
+
+public sealed record CompileOptions
+{
+    public string RuntimeLibraryPath { get; init; } = AgniCompiler.DefaultRuntimeLibraryPath;
+
+    public string? NamespaceName { get; init; }
+
+    public PackageLibrarySet? Libraries { get; init; }
+
+    public ICertificateStore? CertificateStore { get; init; }
+
+    public LibraryOutput? Library { get; init; }
+
+    public string? AssemblyName { get; init; }
+
+    public string? LockPath { get; init; }
+
+    public Action? Waiting { get; init; }
+}
+
+public sealed record LibraryOutput(string AssemblyName, IReadOnlyList<EmbeddedResource> Resources);
+
+public static class AgniCompiler
+{
+    public const string RuntimeLibraryName = "Agni.Runtime.dll";
+
+    public static string DefaultRuntimeLibraryPath => Path.Combine(AppContext.BaseDirectory, RuntimeLibraryName);
+
+    public static Task<CompileResult> CompileAsync(
+        string sourceText, string fileName, string outputFolder, TargetProfile profile, string dotnetRoot, CancellationToken cancellationToken) =>
+        CompileAsync(sourceText, fileName, outputFolder, profile, dotnetRoot, DefaultRuntimeLibraryPath, cancellationToken);
+
+    public static Task<CompileResult> CompileAsync(
+        string sourceText,
+        string fileName,
+        string outputFolder,
+        TargetProfile profile,
+        string dotnetRoot,
+        string runtimeLibraryPath,
+        CancellationToken cancellationToken) =>
+        CompileAsync(sourceText, fileName, outputFolder, profile, dotnetRoot, runtimeLibraryPath, namespaceName: null, cancellationToken);
+
+    public static Task<CompileResult> CompileAsync(
+        string sourceText,
+        string fileName,
+        string outputFolder,
+        TargetProfile profile,
+        string dotnetRoot,
+        string runtimeLibraryPath,
+        string? namespaceName,
+        CancellationToken cancellationToken) =>
+        CompileAsync(sourceText, fileName, outputFolder, profile,
+            new CompileOptions { RuntimeLibraryPath = runtimeLibraryPath, NamespaceName = namespaceName }, dotnetRoot, cancellationToken);
+
+    public static async Task<CompileResult> CompileAsync(
+        string sourceText, string fileName, string outputFolder, TargetProfile profile,
+        CompileOptions options, string dotnetRoot, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(sourceText);
+        ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputFolder);
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dotnetRoot);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentException.ThrowIfNullOrWhiteSpace(options.RuntimeLibraryPath);
+        PackageLibrarySet libraries = options.Libraries ?? PackageLibraries.Current;
+
+        SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(fileName, sourceText)), cancellationToken).ConfigureAwait(false);
+        if (UsesModules(tree))
+        {
+            CheckedProgram modules = await LoadProgramAsync(tree.File, profile, dotnetRoot, libraries, cancellationToken).ConfigureAwait(false);
+            return await CompileAsync(modules, outputFolder, profile, options, dotnetRoot, allowLibrary: true, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, profile, dotnetRoot, libraries, cancellationToken).ConfigureAwait(false);
+        Diagnostic[] diagnostics = [.. checkedFile.AllDiagnostics];
+        if (checkedFile.HasErrors)
+        {
+            return Refused(diagnostics);
+        }
+
+        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
+        return await WriteAsync(program, diagnostics, outputFolder, profile, dotnetRoot, allowLibrary: false, options, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public static bool UsesModules(SyntaxTree tree) =>
+        tree.Root.ChildNodes().Any(node => node.Kind == SyntaxKind.UseLine && !node.ChildNodes().Any());
+
+    public static Task<CheckedProgram> LoadProgramAsync(SourceFile entry, TargetProfile profile, string dotnetRoot, CancellationToken cancellationToken,
+        IReadOnlyList<PackageContractModule>? contracts = null, IReadOnlyDictionary<string, string>? sources = null) =>
+        LoadProgramAsync(entry, profile, dotnetRoot, PackageLibraries.Current, cancellationToken, contracts, sources);
+
+    private static async Task<CheckedProgram> LoadProgramAsync(SourceFile entry, TargetProfile profile, string dotnetRoot,
+        PackageLibrarySet libraries, CancellationToken cancellationToken, IReadOnlyList<PackageContractModule>? contracts = null,
+        IReadOnlyDictionary<string, string>? sources = null)
+    {
+        CheckedProgram program = await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, contracts: contracts, sources: sources).ConfigureAwait(false);
+        if (!program.Files.Values.Any(file => ForeignCheck.HasBindings(file.Tree)))
+        {
+            return program;
+        }
+
+        Outcome<string> folder = await ReferencePack.LocateAsync(profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
+        if (!folder.Succeeded)
+        {
+            return program;
+        }
+
+        using ReferenceSet references = await PackageLibraries.OpenReferencesAsync(folder.Value, libraries, cancellationToken).ConfigureAwait(false);
+        return await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, references, contracts, sources).ConfigureAwait(false);
+    }
+
+    public static async Task<IReadOnlyList<string>> CheckLibraryLinksAsync(
+        CheckedProgram program, TargetProfile profile, string dotnetRoot, CancellationToken cancellationToken, string? packedLibrary = null)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        if (program.HasErrors || program.Contracts.Count == 0)
+        {
+            return [];
+        }
+
+        IReadOnlyList<string> libraries = PackageLibraries.CatalogLibraries(DefaultRuntimeLibraryPath);
+        if (packedLibrary is not null)
+        {
+            libraries = [.. libraries, packedLibrary];
+        }
+
+        Outcome<ReferenceCatalog> catalog = await ReferenceCatalog
+            .OpenAsync(profile, dotnetRoot, libraries, cancellationToken)
+            .ConfigureAwait(false);
+        if (!catalog.Succeeded)
+        {
+            return catalog.Problems;
+        }
+
+        using ReferenceCatalog references = catalog.Value;
+        var writer = new ProgramWriter(references, profile, "library_check", new Version(1, 0, 0, 0));
+        CoreProgram core = await DeepWork.RunAsync(() => CoreLowering.Lower(program), cancellationToken).ConfigureAwait(false);
+        return LibraryLinks.Resolve(core, writer).Problems;
+    }
+
+    public static Task<CompileResult> CompileAsync(CheckedProgram program, string outputFolder, TargetProfile profile,
+        string dotnetRoot, bool allowLibrary, CancellationToken cancellationToken) =>
+        CompileAsync(program, outputFolder, profile, dotnetRoot, allowLibrary, namespaceName: null, cancellationToken);
+
+    public static Task<CompileResult> CompileAsync(CheckedProgram program, string outputFolder, TargetProfile profile,
+        string dotnetRoot, bool allowLibrary, string? namespaceName, CancellationToken cancellationToken) =>
+        CompileAsync(program, outputFolder, profile, new CompileOptions { NamespaceName = namespaceName }, dotnetRoot, allowLibrary, cancellationToken);
+
+    public static Task<CompileResult> CompileLibraryAsync(CheckedProgram program, string outputFolder, TargetProfile profile,
+        string dotnetRoot, string? namespaceName, LibraryOutput library, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(library);
+        ArgumentException.ThrowIfNullOrWhiteSpace(library.AssemblyName);
+        return CompileAsync(program, outputFolder, profile, new CompileOptions { NamespaceName = namespaceName, Library = library }, dotnetRoot,
+            allowLibrary: true, cancellationToken);
+    }
+
+    public static async Task<CompileResult> CompileAsync(CheckedProgram program, string outputFolder, TargetProfile profile,
+        CompileOptions options, string dotnetRoot, bool allowLibrary, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentException.ThrowIfNullOrWhiteSpace(options.RuntimeLibraryPath);
+        Diagnostic[] diagnostics = [.. program.AllDiagnostics];
+        if (program.HasErrors)
+        {
+            return Refused(diagnostics);
+        }
+
+        CoreProgram lowered = await DeepWork.RunAsync(() => CoreLowering.Lower(program), cancellationToken).ConfigureAwait(false);
+        return await WriteAsync(lowered, diagnostics, outputFolder, profile, dotnetRoot, allowLibrary, options, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task<CompileResult> WriteAsync(CoreProgram program, Diagnostic[] diagnostics, string outputFolder,
+        TargetProfile profile, string dotnetRoot, bool allowLibrary, CompileOptions options, CancellationToken cancellationToken)
+    {
+        string runtimeLibraryPath = options.RuntimeLibraryPath;
+        string? namespaceName = options.NamespaceName;
+        PackageLibrarySet libraries = options.Libraries ?? PackageLibraries.Current;
+        if (namespaceName is not null && !CodeGenerator.IsNamespaceName(namespaceName))
+        {
+            return Refused(diagnostics, ["'" + namespaceName + "' cannot be a .NET namespace."]);
+        }
+
+        IReadOnlyList<string> programProblems = await DeepWork.RunAsync(() => CodeGenerator.CheckProgram(program, allowLibrary), cancellationToken).ConfigureAwait(false);
+        if (programProblems.Count != 0)
+        {
+            return Refused(diagnostics, programProblems);
+        }
+
+        if (program.Modules is null)
+        {
+            CoreProgram lowered = program;
+            program = await DeepWork.RunAsync(
+                () =>
+                {
+                    VerificationReport built = Verifier.VerifyForBuild(lowered, options.CertificateStore, cancellationToken);
+                    return KeeperVerdicts.MarkProved(lowered, built) with { ProvedSafe = built.ProvedSafe };
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!File.Exists(runtimeLibraryPath))
+        {
+            return Refused(diagnostics, ["The Agni run-time library '" + runtimeLibraryPath + "' was not found; compiled programs need it next to them."]);
+        }
+
+        Outcome<ReferenceCatalog> catalog = await ReferenceCatalog
+            .OpenAsync(profile, dotnetRoot, PackageLibraries.CatalogLibraries(runtimeLibraryPath, libraries), cancellationToken)
+            .ConfigureAwait(false);
+        if (!catalog.Succeeded)
+        {
+            return Refused(diagnostics, catalog.Problems);
+        }
+
+        using ReferenceCatalog references = catalog.Value;
+        string programName = CodeGenerator.ProgramNameFor(program.Main is { } main ? program.SourceOf(main).Path : program.Source.Path);
+        string assemblyName = options.AssemblyName ?? programName;
+        if (CodeGenerator.LibraryNameClash(assemblyName, references) is { } clash)
+        {
+            return Refused(diagnostics, [options.AssemblyName is null
+                ? clash
+                : "A program cannot be named like the .NET library '" + assemblyName + "'. Rename the project file."]);
+        }
+
+        LibraryOutput? library = options.Library;
+        if (library is not null && CodeGenerator.LibraryNameClash(library.AssemblyName, references) is not null)
+        {
+            return Refused(diagnostics, ["A library cannot be named like the .NET library '" + library.AssemblyName + "'. Change the name in agni.toml."]);
+        }
+
+        Outcome<ProgramWriter> writer = await DeepWork.RunAsync(() => CodeGenerator.Generate(program, references, profile, programName, allowLibrary, namespaceName, library?.AssemblyName ?? assemblyName), cancellationToken).ConfigureAwait(false);
+        if (!writer.Succeeded)
+        {
+            return Refused(diagnostics, writer.Problems);
+        }
+
+        foreach (EmbeddedResource resource in library?.Resources ?? [])
+        {
+            writer.Value.AddResource(resource.Name, resource.Content);
+        }
+
+        string publicationFolder = OutputLock.ResolveOutputFolder(outputFolder);
+        using IDisposable exclusive = await OutputLock.TakeAsync(
+            options.LockPath ?? OutputLock.PathBeside(publicationFolder), options.Waiting, cancellationToken).ConfigureAwait(false);
+        string staging = OutputFiles.Stage(publicationFolder);
+        try
+        {
+            ProgramFiles staged = await OutputFiles.WriteAsync(outputFolder,
+                token => writer.Value.SaveAsync(staging, token), cancellationToken).ConfigureAwait(false);
+            string runtimeCopy = Path.Combine(outputFolder, RuntimeLibraryName);
+            if (!string.Equals(Path.Combine(publicationFolder, RuntimeLibraryName), Path.GetFullPath(runtimeLibraryPath), StringComparison.Ordinal)
+                && !string.Equals(Path.GetFullPath(runtimeCopy), Path.GetFullPath(runtimeLibraryPath), StringComparison.Ordinal))
+            {
+                await OutputFiles.CopyRuntimeAsync(runtimeLibraryPath, Path.Combine(staging, RuntimeLibraryName), cancellationToken).ConfigureAwait(false);
+            }
+
+            await PackageLibraries.CopyRuntimeAsync(publicationFolder, staging, libraries, cancellationToken).ConfigureAwait(false);
+            OutputFiles.Commit(staging, publicationFolder);
+            var files = new ProgramFiles(
+                Path.Combine(outputFolder, Path.GetFileName(staged.ProgramPath)),
+                Path.Combine(outputFolder, Path.GetFileName(staged.PdbPath)),
+                Path.Combine(outputFolder, Path.GetFileName(staged.RuntimeConfigPath)));
+            return new CompileResult(diagnostics, [], files, runtimeCopy);
+        }
+        catch (RuntimeAssetReadException exception)
+        {
+            return Refused(diagnostics, [exception.Message]);
+        }
+        finally
+        {
+            OutputFiles.Remove(staging);
+        }
+    }
+
+    private static CompileResult Refused(IReadOnlyList<Diagnostic> diagnostics, IReadOnlyList<string>? problems = null) =>
+        new(diagnostics, problems ?? [], files: null, runtimeLibraryPath: null);
+
+}

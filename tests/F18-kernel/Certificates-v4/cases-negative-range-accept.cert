@@ -1,0 +1,6 @@
+agni-certificate 1
+1 hyp 1 : (<= -9 x)
+2 hyp 2 : (<= x 3)
+3 cases #1 #2 : (implies (< x 0) (= (shr x 1) (- (/ (- x 1) 2) 0)))
+4 goal : (not (implies (< x 0) (= (shr x 1) (- (/ (- x 1) 2) 0))))
+5 contra #3 #4 : false

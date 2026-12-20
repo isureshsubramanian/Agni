@@ -1,0 +1,10 @@
+async fn load(n: Int) -> Int {
+    return n
+}
+
+async fn both() -> Int {
+    var total = 1
+    total += 1
+    let (a, b) = await parallel { load(total), load(2) }
+    return a + b
+}

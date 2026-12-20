@@ -1,0 +1,24 @@
+// A for loop over a range, and if / else if / else.
+fn label(n: Int) -> Text {
+    if n % 15 == 0 {
+        return "FizzBuzz"
+    } else if n % 3 == 0 {
+        return "Fizz"
+    } else if n % 5 == 0 {
+        return "Buzz"
+    }
+    return "{n}"
+}
+
+fn main() {
+    for n in 1..16 {
+        print(label(n))
+    }
+}
+
+test "multiples of three and five" {
+    assert label(9) == "Fizz"
+    assert label(10) == "Buzz"
+    assert label(30) == "FizzBuzz"
+    assert label(7) == "7"
+}

@@ -1,0 +1,3 @@
+agni-certificate 1
+1 goal : (not (implies p q))
+2 not-imp #1 : (and (not q) p)

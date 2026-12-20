@@ -1,0 +1,4 @@
+fn main() {
+    let seven = 007
+    print("{seven}")
+}

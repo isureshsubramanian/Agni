@@ -1,0 +1,5 @@
+fn one() -> Int { return 1 } fn two() -> Int { return 2 }
+
+fn main() {
+    print("{one()}")
+}

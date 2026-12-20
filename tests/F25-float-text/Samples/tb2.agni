@@ -1,0 +1,4 @@
+fn head(t: Text) -> Text
+{
+    return t[0..3]
+}

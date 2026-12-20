@@ -1,0 +1,8 @@
+foreign "System.Math" {
+    fn Abs(number: Int) -> Int
+        requires number > 0
+}
+
+fn main() {
+    print("{Abs(-1)}")
+}

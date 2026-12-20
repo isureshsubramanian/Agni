@@ -1,0 +1,9 @@
+verdict: accepted
+step: 9
+goal: (<= (bor (bor x y) z) 15)
+assumption: (<= 0 x)
+assumption: (<= x 15)
+assumption: (<= 0 y)
+assumption: (<= y 15)
+assumption: (<= 0 z)
+assumption: (<= z 15)

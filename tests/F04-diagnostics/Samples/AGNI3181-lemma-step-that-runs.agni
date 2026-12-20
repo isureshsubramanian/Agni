@@ -1,0 +1,9 @@
+lemma plus_zero(n: Int)
+    ensures n + 0 == n
+{
+    print("checking")
+}
+
+fn main() {
+    plus_zero(4)
+}

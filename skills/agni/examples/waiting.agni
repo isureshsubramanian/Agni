@@ -1,0 +1,52 @@
+// An async fn may pause while it waits; every call of it is written with await.
+// A .NET method that finishes later (it gives back a Task) is bound with async fn too.
+// A last optional CancellationToken parameter is left out; Agni passes "no cancelling".
+foreign "System.Threading.Tasks.Task" {
+    async fn Delay(milliseconds: Int) -> Result<Nothing, ForeignError>
+}
+
+foreign "System.IO.Path" {
+    fn GetTempPath() -> Text
+    fn GetRandomFileName() -> Text
+}
+
+foreign "System.IO.File" {
+    async fn WriteAllTextAsync(path: Text, contents: Text)
+    fn Delete(path: Text)
+    async fn ReadAllTextAsync(path: Text) -> Result<Text, ForeignError>
+}
+
+async fn fetch_price(name: Text) -> Result<Int, Text> {
+    match await Delay(10) {
+        Ok() => print("looked up {name}")
+        Err(problem) => return Err("could not wait: {problem}")
+    }
+    if name == "tea" {
+        return Ok(250)
+    }
+    return Err("no price for {name}")
+}
+
+async fn total(first: Text, second: Text) -> Result<Int, Text> {
+    let a = await fetch_price(first)?
+    let b = await fetch_price(second)?
+    return Ok(a + b)
+}
+
+async fn main() {
+    match await total("tea", "tea") {
+        Ok(cents) => print("total {cents}")
+        Err(why) => print(why)
+    }
+    match await total("tea", "milk") {
+        Ok(cents) => print("total {cents}")
+        Err(why) => print(why)
+    }
+    let path = "{GetTempPath()}{GetRandomFileName()}"
+    await WriteAllTextAsync(path, "tea 250")
+    match await ReadAllTextAsync(path) {
+        Ok(text) => print("read back: {text}")
+        Err(why) => print("could not read: {why}")
+    }
+    Delete(path)
+}

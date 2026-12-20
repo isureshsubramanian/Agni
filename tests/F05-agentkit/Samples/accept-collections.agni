@@ -1,0 +1,19 @@
+fn first<T>(values: List<T>) -> T? {
+    if values.length == 0 {
+        return None
+    }
+    return Some(values[0])
+}
+
+fn main() {
+    var prices = [250, 120]
+    mut prices.push(90)
+    let cheap = prices[1..3]
+    var stock: Map<Text, Int> = [:]
+    mut stock.set("tea", 3)
+    let names = [
+        "tea",
+        "cake",
+    ]
+    print("{prices[0]} {cheap.length} {stock.contains("tea")} {first(names)}")
+}

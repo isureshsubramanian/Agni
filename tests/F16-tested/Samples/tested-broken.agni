@@ -1,0 +1,21 @@
+// A withdraw that takes one cent too much, beside one that is right.
+
+fn withdraw(balance: Int, amount: Int) -> Int
+    requires amount > 0
+    requires amount <= balance
+    ensures result == balance - amount
+{
+    return balance - amount - 1
+}
+
+fn deposit(balance: Int, amount: Int) -> Int
+    requires balance >= 0 and balance <= 1_000_000
+    requires amount > 0 and amount <= 1_000_000
+    ensures result == balance + amount
+{
+    return balance + amount
+}
+
+test "withdraws a little" {
+    assert deposit(1, 2) == 3
+}

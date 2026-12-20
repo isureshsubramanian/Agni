@@ -1,0 +1,6 @@
+fn ratio(part: Float, whole: Float) -> Float
+    requires part >= 0.0 and whole > 0.0 and part <= whole and whole <= 1.0e308
+    ensures result >= 0.0 and result <= 1.0
+{
+    return part / whole
+}

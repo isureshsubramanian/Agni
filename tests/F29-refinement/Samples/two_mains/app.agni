@@ -1,0 +1,5 @@
+use price
+
+fn main() -> Int {
+    return 0
+}

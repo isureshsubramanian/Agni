@@ -1,0 +1,4 @@
+fn multiply_add(a: Float, b: Float, c: Float) -> Float
+{
+    return a * b + c
+}

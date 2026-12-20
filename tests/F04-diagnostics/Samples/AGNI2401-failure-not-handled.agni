@@ -1,0 +1,11 @@
+fn parse(text: Text) -> Result<Int, Text> {
+    if text == "" {
+        return Err("empty")
+    }
+    return Ok(1)
+}
+
+fn main() {
+    let n: Int = parse("1")
+    print("{n}")
+}

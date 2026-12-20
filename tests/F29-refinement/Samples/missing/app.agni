@@ -1,0 +1,5 @@
+use pricing
+
+fn main() -> Int {
+    return pricing.total()
+}

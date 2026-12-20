@@ -1,0 +1,20 @@
+record Counter {
+    n: Int
+
+    // Adds a number to the count.
+    pub mut fn bump(by: Int) {
+        n += by
+    }
+}
+
+fn add(mut counter: Counter, owned extra: Int) {
+    mut counter.bump(extra)
+}
+
+fn main() {
+    var counter = Counter(n: 0)
+    add(mut counter, owned 2)
+    add(counter: mut counter, extra: owned 3)
+    let shared = frozen counter
+    print("{shared.n} {-frozen counter.n}")
+}

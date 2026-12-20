@@ -1,0 +1,1 @@
+{"ok":false,"status":"usage-error","exitCode":2,"problems":["AGNI3606: agni.toml:2:11: \u00271.0\u0027 is not a project version. Write three whole numbers separated by dots, as in 1.0.0."]}

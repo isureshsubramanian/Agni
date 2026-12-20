@@ -1,0 +1,11 @@
+record Counter {
+    n: Int
+
+    mut fn bump() {
+        n += 1
+    }
+}
+
+fn main() {
+    print("{Counter(n: 1)}")
+}

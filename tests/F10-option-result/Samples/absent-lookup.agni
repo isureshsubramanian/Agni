@@ -1,0 +1,40 @@
+record Item {
+    name: Text
+    cents: Int?
+}
+
+fn find(items: Int, name: Text) -> Item? {
+    if name == "tea" {
+        return Some(Item(name: "tea", cents: Some(250)))
+    }
+    if name == "gift" {
+        return Some(Item(name: "gift", cents: None))
+    }
+    return None
+}
+
+fn price(name: Text) -> Int? {
+    let item = find(3, name)?
+    let cents = item.cents?
+    return Some(cents * 2)
+}
+
+fn describe(found: Item?) -> Text {
+    return match found {
+        Some(Item(name, Some(cents))) => "{name} costs {cents}"
+        Some(Item(name, None)) => "{name} is free"
+        None => "nothing"
+    }
+}
+
+fn main() {
+    print(describe(find(1, "tea")))
+    print(describe(find(1, "gift")))
+    print(describe(find(1, "milk")))
+    print("{price("tea")} {price("gift")} {price("milk")}")
+    print("{find(1, "gift")}")
+    let none_yet: Item? = None
+    print("{none_yet} {none_yet == find(1, "milk")} {price("tea") != None} {price("tea") == Some(500)}")
+    let total = price("tea").unwrap() + 1
+    print("{total}")
+}

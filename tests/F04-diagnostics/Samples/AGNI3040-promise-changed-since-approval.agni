@@ -1,0 +1,10 @@
+// The approved promise was "ensures result >= 0".
+fn absolute(n: Int) -> Int
+    requires n > -1000
+    ensures result >= -1
+{
+    if n < 0 {
+        return -n
+    }
+    return n
+}

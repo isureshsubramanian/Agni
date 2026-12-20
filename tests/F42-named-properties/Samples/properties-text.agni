@@ -1,0 +1,32 @@
+fn sort_names(values: List<Text>) -> List<Text>
+    ensures is_sorted(result) and same_items(result, values)
+{
+    var xs = values
+    var i = 1
+    while i < xs.length
+        invariant 1 <= i
+        invariant xs.length == values.length
+        decreases xs.length - i
+    {
+        var j = i
+        while j > 0 and compare_text(xs[j - 1], xs[j]) > 0
+            invariant 0 <= j and j < xs.length
+            invariant xs.length == values.length
+            decreases j
+        {
+            let t = xs[j]
+            mut xs.set(j, xs[j - 1])
+            mut xs.set(j - 1, t)
+            j -= 1
+        }
+        i += 1
+    }
+    return xs
+}
+
+fn main() {
+    print("{is_sorted(["Zebra", "apple", "apples"])} {is_sorted(["apple", "Zebra"])} {is_sorted(["", "a"])} {is_sorted(["a", ""])}")
+    print("{is_sorted(["e", "z", "é"])} {is_sorted(["é", "z"])} {is_sorted(["\u{FFFF}", "😀"])} {is_sorted(["😀", "\u{FFFF}"])}")
+    print("{is_sorted(["same", "same"])} {is_sorted([""])} {is_sorted(["b"][0..0])}")
+    print("{sort_names(["pear", "Zebra", "apple", "Äpfel", "😀", "", "apple", "\u{FFFF}"])}")
+}

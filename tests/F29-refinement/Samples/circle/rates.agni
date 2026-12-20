@@ -1,0 +1,6 @@
+use app
+
+// Return the value supplied by the related module.
+pub fn rate() -> Int {
+    return app.main()
+}

@@ -1,0 +1,9 @@
+fn sum_squares(n: Int) -> Int
+    requires n >= 0 and n <= 1000
+{
+    return 0
+}
+
+fn main() {
+    print("{sum_squares(5)}")
+}

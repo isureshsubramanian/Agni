@@ -1,0 +1,14 @@
+fn count_down(n: Int) -> Int
+    requires n >= 0
+    ensures result == 0
+{
+    var left = n
+    while left > 0 {
+        left = left - 1
+    }
+    return left
+}
+
+fn main() {
+    print("{count_down(3)}")
+}

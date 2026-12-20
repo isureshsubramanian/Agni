@@ -1,0 +1,5 @@
+agni-certificate 1
+1 hyp 1 : (forall x (exists y (< x y)))
+2 inst #1 y : (exists y (< y y))
+3 witness #2 c : (< c c)
+4 lin #3 1 : false

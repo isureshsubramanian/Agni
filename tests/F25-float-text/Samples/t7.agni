@@ -1,0 +1,6 @@
+fn same_order(a: Text, b: Text) -> Int
+    requires a == b
+    ensures result == 0
+{
+    return compare_text(a, b)
+}

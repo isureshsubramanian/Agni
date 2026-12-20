@@ -1,0 +1,1 @@
+fn bad(owned n: Int) -> Seq<Int> { yield n }

@@ -1,0 +1,11 @@
+use package "Agni.PackageFixture"
+
+foreign "Agni.PackageFixture.Greeter" {
+    fn Greet(name: Text) -> Text
+    fn Twice(n: Int) -> Int
+}
+
+fn main() {
+    print(Greet("Ana"))
+    print("{Twice(21)}")
+}

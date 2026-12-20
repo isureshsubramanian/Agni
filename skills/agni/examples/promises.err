@@ -1,0 +1,1 @@
+Agni stopped the program: the caller broke the promise requires amount > 0 and amount <= balance of Account.withdraw at promises.agni:27:9

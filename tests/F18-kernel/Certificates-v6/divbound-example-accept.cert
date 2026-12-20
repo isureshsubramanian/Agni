@@ -1,0 +1,7 @@
+agni-certificate 1
+1 hyp 1 : (<= 1 n)
+2 hyp 2 : (<= 0 total)
+3 goal : (not (<= (/ total n) total))
+4 divbound #1 #2 : (and (<= 0 (/ total n)) (<= (/ total n) total))
+5 and-elim #4 : (<= (/ total n) total)
+6 contra #5 #3 : false

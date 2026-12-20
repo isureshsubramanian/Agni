@@ -1,0 +1,5 @@
+verdict: accepted
+step: 5
+goal: (implies (< x 0) (= (shr x 1) (- (/ (- x 1) 2) 0)))
+assumption: (<= -9 x)
+assumption: (<= x 3)

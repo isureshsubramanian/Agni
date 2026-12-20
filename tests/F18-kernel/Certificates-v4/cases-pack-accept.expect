@@ -1,0 +1,7 @@
+verdict: accepted
+step: 7
+goal: (= (shr (bor (shl h 8) l) 8) h)
+assumption: (<= 0 h)
+assumption: (<= h 255)
+assumption: (<= 0 l)
+assumption: (<= l 255)

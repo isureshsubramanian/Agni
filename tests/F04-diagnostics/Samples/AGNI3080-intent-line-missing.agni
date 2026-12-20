@@ -1,0 +1,8 @@
+// Works out the total price in cents.
+pub fn total_cents(quantity: Int, price: Int) -> Int {
+    return quantity * price
+}
+
+pub fn tax_cents(total: Int) -> Int {
+    return total / 10
+}

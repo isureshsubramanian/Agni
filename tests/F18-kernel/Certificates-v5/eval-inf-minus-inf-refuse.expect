@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (= (fsub 9218868437227405312 9218868437227405312) -2251799813685248)
+pending: fsub

@@ -1,0 +1,4 @@
+agni-certificate 1
+1 hyp 1 : (= (/ x 2) (div x 2))
+2 goal : (not true)
+3 contra #1 #2 : false

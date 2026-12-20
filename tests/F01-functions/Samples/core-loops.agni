@@ -1,0 +1,41 @@
+// Adds the odd numbers below a limit.
+fn sum_odd_below(limit: Int) -> Int {
+    var total = 0
+    for i in 0..limit {
+        if i % 2 == 0 {
+            continue
+        }
+        total += i
+    }
+    return total
+}
+
+// Finds the first number whose square is bigger than n.
+fn first_square_over(n: Int) -> Int {
+    var i = 0
+    while true {
+        i += 1
+        if i * i > n {
+            break
+        }
+    }
+    return i
+}
+
+// Names the sign of a number.
+fn sign(n: Int) -> Text {
+    let word = if n < 0 { "negative" } else if n == 0 { "zero" } else { "positive" }
+    return word
+}
+
+fn main() {
+    print("{sum_odd_below(10)}")
+    print("{first_square_over(50)}")
+    print(sign(-4))
+    print(sign(0))
+    print(sign(9))
+}
+
+test "a failing check" {
+    assert sum_odd_below(10) == 26
+}

@@ -1,0 +1,5 @@
+{
+  "file": "squares.agni",
+  "output": "[1, 4, 9, 16]\n10 4\n",
+  "noLockRefusal": true
+}

@@ -1,0 +1,15 @@
+type Quantity = Int where value >= 1 and value <= 1000
+
+foreign "System.Int64" {
+    fn Parse(text: Text) -> Result<Int, ForeignError>
+}
+
+fn read_quantity(text: Text) -> Result<Quantity, Text> {
+    return Err("not written yet")
+}
+
+fn main() {
+    print("{read_quantity("3")}")
+    print("{read_quantity("5000")}")
+    print("{read_quantity("many")}")
+}

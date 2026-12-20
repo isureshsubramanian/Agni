@@ -1,0 +1,4 @@
+// Calculate the total at the fixed unit price.
+pub fn total(count: Int) -> Int {
+    return count * 125
+}

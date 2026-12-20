@@ -1,0 +1,14 @@
+async fn load(n: Int) -> Int {
+    return n
+}
+
+fn bump(mut n: Int) -> Int {
+    n += 1
+    return n
+}
+
+async fn both() -> Int {
+    var total = 1
+    let (a, b) = await parallel { bump(mut total), load(2) }
+    return a + b
+}

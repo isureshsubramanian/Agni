@@ -1,0 +1,57 @@
+// Divisibility. Proved: M2 (a fixed divisor); E4, W05, E3, E6, E7, E8 (an unknown divisor, F26-5).
+// False, never Proved: F25, F26, F27, F28.
+
+lemma m2_mod_shift(k: Int, s: Int)
+    requires s % 3 == 0
+    ensures (3 * k + s) % 3 == 0
+{ }
+
+lemma e4_multiple(c: Int, k: Int)
+    requires c > 0
+    ensures (c * k) % c == 0
+{ }
+
+lemma w05_divides_transitive(a: Int, b: Int, c: Int)
+    requires b > 0 and c > 0 and a % b == 0 and b % c == 0
+    ensures a % c == 0
+{ }
+
+lemma e3_div_fixed(a: Int, b: Int)
+    requires b != 0 and a % b == 0 and b % 3 == 0
+    ensures a % 3 == 0
+{ }
+
+lemma f25_false_divides(a: Int, b: Int, c: Int)
+    requires b > 0 and c > 0 and a % b == 0
+    ensures a % (b * c) == 0
+{ }
+
+lemma e6_double_multiple(a: Int, b: Int, c: Int)
+    requires b != 0 and c != 0 and a % b == 0 and a % c == 0
+    ensures (a + a) % b == 0
+{ }
+
+lemma e7_divisor_at_most(a: Int, b: Int)
+    requires a > 0 and b > 0 and a % b == 0
+    ensures b <= a
+{ }
+
+lemma e8_negative_divisor(a: Int, b: Int, c: Int)
+    requires b < 0 and c != 0 and a % b == 0 and b % c == 0
+    ensures (3 * a) % c == 0
+{ }
+
+lemma f26_false_divisor_at_most(a: Int, b: Int)
+    requires b > 0 and a % b == 0
+    ensures b <= a
+{ }
+
+lemma f27_false_shifted(a: Int, b: Int, c: Int)
+    requires b != 0 and c != 0 and a % b == 0 and a % c == 0
+    ensures (a + 1) % b == 0
+{ }
+
+lemma f28_false_sum_divisor(a: Int, b: Int, c: Int)
+    requires b > 0 and c > 0 and a % b == 0 and a % c == 0
+    ensures (a + b) % (b + c) == 0
+{ }

@@ -1,0 +1,11 @@
+use store
+
+fn main() {
+    let stock = store.make(10)
+    with stock {
+        mut stock.take(3)
+        print("{stock.on_hand}")
+    }
+
+    print("{store.level(stock)}")
+}

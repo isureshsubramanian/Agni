@@ -1,0 +1,4 @@
+agni-certificate 1
+1 goal : (not (and (<= -1 (tcmp a b)) (and (<= (tcmp a b) 1) (and (= (tcmp a b) (- 0 (tcmp b a))) (and (implies (= a b) (= (tcmp a b) 0)) (implies (= (tcmp a b) 0) (= a b)))))))
+2 tord a b : (and (<= -1 (tcmp a b)) (and (<= (tcmp a b) 1) (and (= (tcmp a b) (- 0 (tcmp b a))) (and (implies (= a b) (= (tcmp a b) 0)) (implies (= (tcmp a b) 0) (= a b))))))
+3 contra #2 #1 : false

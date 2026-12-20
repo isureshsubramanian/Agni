@@ -1,0 +1,8 @@
+async fn load(n: Int) -> Int {
+    return n
+}
+
+async fn both() -> Int {
+    let (a, b) = await parallel { load(1) + 2, load(3) }
+    return a + b
+}

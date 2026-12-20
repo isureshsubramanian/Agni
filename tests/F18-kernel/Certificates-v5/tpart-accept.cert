@@ -1,0 +1,5 @@
+agni-certificate 1
+1 goal : (not (implies (and (<= 0 m) (and (<= m n) (<= n (tlen t)))) (and (<= 0 (tsub t m n)) (and (= (tlen (tsub t m n)) (- n m)) (forall j (implies (and (<= 0 j) (< j (- n m))) (= (tat (tsub t m n) j) (tat t (+ m j)))))))))
+2 tpart t m n i : (implies (and (<= 0 m) (and (<= m n) (<= n (tlen t)))) (and (<= 0 (tsub t m n)) (and (= (tlen (tsub t m n)) (- n m)) (forall i (implies (and (<= 0 i) (< i (- n m))) (= (tat (tsub t m n) i) (tat t (+ m i))))))))
+3 alpha #2 : (implies (and (<= 0 m) (and (<= m n) (<= n (tlen t)))) (and (<= 0 (tsub t m n)) (and (= (tlen (tsub t m n)) (- n m)) (forall j (implies (and (<= 0 j) (< j (- n m))) (= (tat (tsub t m n) j) (tat t (+ m j))))))))
+4 contra #3 #1 : false

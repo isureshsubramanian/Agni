@@ -1,0 +1,1 @@
+async fn bad() -> Int { yield 1 }

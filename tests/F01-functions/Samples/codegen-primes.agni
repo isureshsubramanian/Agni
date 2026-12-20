@@ -1,0 +1,28 @@
+// Counts the primes below 50 and prints the largest.
+// expect: 15 primes, largest 47
+
+fn is_prime(n: Int) -> Bool {
+    if n < 2 {
+        return false
+    }
+    var d = 2
+    while d * d <= n {
+        if n % d == 0 {
+            return false
+        }
+        d += 1
+    }
+    return true
+}
+
+fn main() {
+    var count = 0
+    var largest = 0
+    for n in 0..50 {
+        if is_prime(n) {
+            count += 1
+            largest = n
+        }
+    }
+    print("{count} primes, largest {largest}")
+}

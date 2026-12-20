@@ -1,0 +1,6 @@
+agni-certificate 1
+1 hyp 1 : (= a b)
+2 hyp 2 : (P a)
+3 subst #1 #2 : (P c)
+4 goal : (not (P c))
+5 contra #3 #4 : false

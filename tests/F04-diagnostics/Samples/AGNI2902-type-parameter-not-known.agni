@@ -1,0 +1,8 @@
+fn make<T>() -> List<T> {
+    return []
+}
+
+fn main() {
+    let items = make()
+    print("{items.length}")
+}

@@ -1,0 +1,1 @@
+{"ok":false,"status":"usage-error","exitCode":2,"problems":["AGNI3609: agni.toml:4:13: \u00272.*\u0027 is not an exact version of the package \u0027Humanizer\u0027. Write one exact version, as in \u00222.14.1\u0022."]}

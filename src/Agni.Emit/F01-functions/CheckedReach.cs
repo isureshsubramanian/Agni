@@ -1,0 +1,257 @@
+using Agni.Core;
+
+namespace Agni.Emit;
+
+internal static class CheckedReach
+{
+    public static IReadOnlySet<string> From(CoreProgram program)
+    {
+        var uses = new Dictionary<string, Uses>(StringComparer.Ordinal);
+        var allValues = new HashSet<string>(StringComparer.Ordinal);
+        foreach (CoreFunction function in program.Functions.Concat(program.Tests))
+        {
+            Uses found = Collect(function);
+            uses[function.Name] = found;
+            allValues.UnionWith(found.Values);
+        }
+
+        bool dotnetMayImplement = program.Interfaces.Any(static i => i.IsPublic);
+        var waysOut = new List<string>();
+        var uncheckedWaysIn = new List<string>();
+        foreach (CoreFunction function in program.Functions.Where(static f => f.IsPublic))
+        {
+            waysOut.Add(function.Name);
+            if (dotnetMayImplement || !EntryChecksEverything(function, program))
+            {
+                uncheckedWaysIn.Add(function.Name);
+            }
+        }
+
+        foreach (CoreRangeType range in program.RangeTypes.Where(static r => r.IsPublic))
+        {
+            waysOut.Add(range.Helper);
+            uncheckedWaysIn.Add(range.Helper);
+        }
+
+        foreach (string implementation in program.InterfaceImplementations.Values)
+        {
+            waysOut.Add(implementation);
+            uncheckedWaysIn.Add(implementation);
+        }
+
+        if (CoreForeignTargets.Of(program).Any(static target => target.ParameterTypes.Any(static p => p.Kind == CoreTypeKind.Function)))
+        {
+            uncheckedWaysIn.AddRange(allValues);
+        }
+
+        foreach (string name in Reach(waysOut, uses, allValues))
+        {
+            if (uses.TryGetValue(name, out Uses? found))
+            {
+                uncheckedWaysIn.AddRange(found.Values);
+            }
+        }
+
+        return Reach(uncheckedWaysIn, uses, allValues);
+    }
+
+    private static HashSet<string> Reach(IEnumerable<string> roots, Dictionary<string, Uses> uses, HashSet<string> allValues)
+    {
+        var reached = new HashSet<string>(StringComparer.Ordinal);
+        var waiting = new Stack<string>(roots);
+        bool valuesAdded = false;
+        while (waiting.Count > 0)
+        {
+            string name = waiting.Pop();
+            if (!reached.Add(name) || !uses.TryGetValue(name, out Uses? found))
+            {
+                continue;
+            }
+
+            foreach (string next in found.Calls.Concat(found.Values))
+            {
+                waiting.Push(next);
+            }
+
+            if (found.CallsValue && !valuesAdded)
+            {
+                valuesAdded = true;
+                foreach (string value in allValues)
+                {
+                    waiting.Push(value);
+                }
+            }
+        }
+
+        return reached;
+    }
+
+    private static bool EntryChecksEverything(CoreFunction function, CoreProgram program) =>
+        function.Kind == CoreFunctionKind.Function && !function.IsLemma && !function.IsPromise
+        && function.Parameters.All(p => p.Kind != CoreLocalKind.MutParameter
+            && !MayChangeAfterEntry(p.Type, program, new HashSet<string>(StringComparer.Ordinal)));
+
+    private static bool MayChangeAfterEntry(CoreType type, CoreProgram program, HashSet<string> seen)
+    {
+        if (type.Kind is CoreTypeKind.List or CoreTypeKind.Map or CoreTypeKind.Set or CoreTypeKind.Seq or CoreTypeKind.Interface)
+        {
+            return true;
+        }
+
+        if (type.Arguments.Any(a => MayChangeAfterEntry(a, program, seen)))
+        {
+            return true;
+        }
+
+        if (type.Kind is not (CoreTypeKind.Record or CoreTypeKind.Choice) || !seen.Add(type.Name))
+        {
+            return false;
+        }
+
+        if (program.FindDataType(type.Name) is not { } data)
+        {
+            return true;
+        }
+
+        return data.IsKeeper
+            || program.ProvidedInterfaces.ContainsKey(data.Name)
+            || (data.GenericDefinition is { } definition && program.ProvidedInterfaces.ContainsKey(definition))
+            || data.Cases.SelectMany(static c => c.Fields).Any(f => MayChangeAfterEntry(f.Type, program, seen));
+    }
+
+    private sealed record Uses(HashSet<string> Calls, HashSet<string> Values, bool CallsValue);
+
+    private static Uses Collect(CoreFunction function)
+    {
+        var calls = new HashSet<string>(StringComparer.Ordinal);
+        var values = new HashSet<string>(StringComparer.Ordinal);
+        bool callsValue = false;
+        foreach (CorePromise promise in function.Promises)
+        {
+            calls.Add(promise.Helper);
+        }
+
+        if (function.Decreases is { } decreases)
+        {
+            calls.Add(decreases.Helper);
+        }
+
+        var expressions = new List<CoreExpression>();
+        Statements(function.EntryChecks, expressions, calls);
+        Statements(function.SequenceEntryChecks, expressions, calls);
+        Statements(function.Body, expressions, calls);
+        var pending = new Stack<CoreExpression>(expressions);
+        while (pending.Count > 0)
+        {
+            CoreExpression expression = pending.Pop();
+            IEnumerable<CoreExpression> parts = [];
+            switch (expression)
+            {
+                case CoreCall call:
+                    calls.Add(call.Function);
+                    parts = call.Arguments;
+                    break;
+                case CoreInterfaceCall dispatch:
+                    parts = [dispatch.Target, .. dispatch.Arguments];
+                    break;
+                case CoreFunctionValue value:
+                    values.Add(value.Function);
+                    parts = value.Captures is { } captures ? [captures] : [];
+                    break;
+                case CorePrimitive primitive:
+                    callsValue |= primitive.Operation == CoreOperation.CallValue;
+                    parts = primitive.Arguments;
+                    if (primitive.ResultCheck is { } given)
+                    {
+                        var checks = new List<CoreExpression>();
+                        Statements(given.Checks, checks, calls);
+                        parts = [.. parts, .. checks];
+                    }
+
+                    break;
+                case CoreChoose choose:
+                    parts = [choose.Condition, choose.WhenTrue, choose.WhenFalse];
+                    break;
+                case CoreConstruct construct:
+                    parts = construct.Fields;
+                    break;
+                case CoreIsCase isCase:
+                    parts = [isCase.Value];
+                    break;
+                case CoreGetField field:
+                    parts = [field.Value];
+                    break;
+                case CoreForeignCall foreign:
+                    parts = foreign.Arguments;
+                    break;
+                case CoreAwait awaited:
+                    parts = [awaited.Call];
+                    break;
+                default:
+                    break;
+            }
+
+            foreach (CoreExpression part in parts)
+            {
+                pending.Push(part);
+            }
+        }
+
+        return new Uses(calls, values, callsValue);
+    }
+
+    private static void Statements(IEnumerable<CoreStatement> statements, List<CoreExpression> expressions, HashSet<string> calls)
+    {
+        foreach (CoreStatement statement in statements)
+        {
+            switch (statement)
+            {
+                case CoreSet set:
+                    expressions.Add(set.Value);
+                    break;
+                case CoreDo effect:
+                    expressions.Add(effect.Value);
+                    break;
+                case CoreJump { Value: { } value }:
+                    expressions.Add(value);
+                    break;
+                case CoreCheck check:
+                    expressions.Add(check.Condition);
+                    break;
+                case CoreIf choice:
+                    expressions.Add(choice.Condition);
+                    Statements(choice.Then, expressions, calls);
+                    Statements(choice.Else, expressions, calls);
+                    break;
+                case CoreYield item:
+                    expressions.Add(item.Value);
+                    break;
+                case CoreSequenceLoop loop:
+                    expressions.Add(loop.Source);
+                    Statements(loop.Before, expressions, calls);
+                    Statements(loop.Body, expressions, calls);
+                    break;
+                case CoreLoop loop:
+                    expressions.Add(loop.Condition);
+                    Statements(loop.Before, expressions, calls);
+                    Statements(loop.Body, expressions, calls);
+                    Statements(loop.Next, expressions, calls);
+                    foreach (CoreLoopPromise promise in loop.Promises)
+                    {
+                        calls.Add(promise.Helper);
+                        expressions.AddRange(promise.Arguments);
+                    }
+
+                    if (loop.Quantifier is { } quantifier)
+                    {
+                        Statements(quantifier.BodyPrelude, expressions, calls);
+                        expressions.Add(quantifier.Body);
+                    }
+
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+}

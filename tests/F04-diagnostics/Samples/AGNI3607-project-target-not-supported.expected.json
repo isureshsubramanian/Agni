@@ -1,0 +1,1 @@
+{"ok":false,"status":"usage-error","exitCode":2,"problems":["AGNI3607: agni.toml:2:10: Agni supports net11.0. \u0027net8.0\u0027 is older than the minimum .NET 11."]}

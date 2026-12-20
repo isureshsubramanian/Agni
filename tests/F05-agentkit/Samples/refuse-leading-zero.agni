@@ -1,0 +1,4 @@
+fn main() {
+    let agent = 007
+    print("{agent}")
+}

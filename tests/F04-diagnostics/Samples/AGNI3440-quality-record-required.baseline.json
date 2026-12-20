@@ -1,0 +1,40 @@
+{
+  "command": "contracts",
+  "ok": true,
+  "status": "listed",
+  "file": "AGNI3440-quality-record-required.agni",
+  "exitCode": 0,
+  "sheetVersion": 1,
+  "functions": [
+    {
+      "name": "withdraw",
+      "intent": [
+        "// Takes an amount out of a balance."
+      ],
+      "header": "fn withdraw(balance: Int, amount: Int) -> Int",
+      "promises": [
+        {
+          "kind": "requires",
+          "text": "requires amount > 0 and amount <= balance",
+          "verdict": "Guarded",
+          "reading": "amount is more than 0 and amount is at most balance"
+        },
+        {
+          "kind": "ensures",
+          "text": "ensures result >= 0",
+          "verdict": "Guarded",
+          "reading": "the result is at least 0"
+        }
+      ],
+      "reading": "Needs: amount is more than 0 and amount is at most balance. Guarantees: the result is at least 0."
+    }
+  ],
+  "foreign": [],
+  "assumptionCount": 0,
+  "important": [
+    "withdraw"
+  ],
+  "formatVersion": 1,
+  "diagnostics": [],
+  "problems": []
+}

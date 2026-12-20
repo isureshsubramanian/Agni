@@ -1,0 +1,8 @@
+fn double(n: Int) -> Int {
+    return n * 2
+}
+
+async fn main() {
+    let n = await double(4)
+    print("{n}")
+}

@@ -1,0 +1,13 @@
+// A file with no main is a library. agni test runs its tests.
+pub fn square(n: Int) -> Int {
+    return n * n
+}
+
+fn is_even(n: Int) -> Bool {
+    return n % 2 == 0
+}
+
+test "squares" {
+    assert square(4) == 16
+    assert is_even(square(4))
+}

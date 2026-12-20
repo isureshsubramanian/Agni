@@ -1,0 +1,5 @@
+fn r(x: Float) -> Int
+    requires x >= 0.0
+{
+    return x.round()
+}

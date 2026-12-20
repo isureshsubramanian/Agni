@@ -1,0 +1,8 @@
+fn double(n: Int) -> Int {
+    return n * 2
+    print("done")
+}
+
+fn main() {
+    print("{double(4)}")
+}

@@ -1,0 +1,211 @@
+using System.Text.Json;
+using Agni.Tests.InLanguageTests;
+using Agni.TestRunner;
+
+namespace Agni.Tests.Tested;
+
+internal static class GeneratedCommandTests
+{
+    private static async Task<string> CopyAsync(TestKit kit, string name, CancellationToken cancellationToken)
+    {
+        string target = Path.Combine(kit.Folder, name);
+        await File.WriteAllBytesAsync(target, await File.ReadAllBytesAsync(GeneratedKit.SamplePath(name), cancellationToken).ConfigureAwait(false), cancellationToken)
+            .ConfigureAwait(false);
+        return target;
+    }
+
+    [Test(Smoke = true)]
+    private static async Task The_generated_command_saves_a_reproducible_failure_once(CancellationToken cancellationToken)
+    {
+        (string Label, Func<CancellationToken, Task> Check)[] cases =
+        [
+            ("saved failure reproduces", A_broken_function_is_caught_shown_and_saved_as_a_test_that_agni_test_repeats),
+            ("saved imported range", A_saved_set_with_an_imported_range_repeats),
+            ("no duplicate on rerun", A_second_run_does_not_save_the_same_test_twice),
+            ("no ensures lines", A_file_without_ensures_lines_has_no_generated_tests),
+            ("async fn saved and repeated", A_broken_async_fn_is_saved_with_await_and_an_async_fn_that_calls_dotnet_is_refused),
+        ];
+
+        foreach (var row in cases)
+        {
+            await TestRows.RunAsync(row.Label, row.Check, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task A_broken_function_is_caught_shown_and_saved_as_a_test_that_agni_test_repeats(CancellationToken cancellationToken)
+    {
+        using TestKit kit = TestKit.Open("generated-broken");
+        string path = await CopyAsync(kit, "tested-broken.agni", cancellationToken).ConfigureAwait(false);
+        string before = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "test", "tested-broken.agni", "--generated").ConfigureAwait(false);
+        Check.Equal(1, result.ExitCode, "exit code: " + result.Error);
+        Check.Equal(
+            "BROKEN      withdraw  (failed on input 1)\n"
+            + "      input: balance = 1, amount = 1\n"
+            + "      Agni stopped the program: withdraw broke its promise ensures result == balance - amount at tested-broken.agni:8:5\n"
+            + "      saved as the test \"withdraw generated failing input\" at the end of tested-broken.agni; 'agni test' repeats it\n"
+            + "TESTED      deposit  (100 inputs; 504 more did not meet its requires lines or type rules)\n"
+            + "Result: 1 tested, 1 broken, 0 not tested, 2 total in # s (seed 1, up to 100 inputs per function)\n",
+            TestKit.WithoutTimes(result.Output),
+            "report");
+        string after = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+        Check.True(after.StartsWith(before.TrimEnd('\n'), StringComparison.Ordinal), "the file is only added to");
+        Check.Contains("\n\ntest \"withdraw generated failing input\" {\n    let _ = withdraw(", after);
+
+        ProcessResult again = await kit.AgniAsync(cancellationToken, "test", "tested-broken.agni").ConfigureAwait(false);
+        Check.Equal(1, again.ExitCode, "the saved test fails in the compiled program");
+        Check.Contains("FAIL  withdraw generated failing input  (# ms)\n      Agni stopped the program: withdraw broke its promise ensures result == balance - amount at tested-broken.agni:8:5\n", TestKit.WithoutTimes(again.Output));
+        Check.Contains("PASS  withdraws a little", again.Output);
+
+        ProcessResult format = await kit.AgniAsync(cancellationToken, "fmt", "--check", "tested-broken.agni").ConfigureAwait(false);
+        Check.Equal(0, format.ExitCode, "the saved test is in the standard layout: " + format.Output + format.Error);
+    }
+
+    private static async Task A_broken_async_fn_is_saved_with_await_and_an_async_fn_that_calls_dotnet_is_refused(CancellationToken cancellationToken)
+    {
+        using TestKit kit = TestKit.Open("generated-async");
+        string path = Path.Combine(kit.Folder, "both.agni");
+        await File.WriteAllTextAsync(
+            path,
+            "foreign \"System.IO.File\" {\n    async fn ReadAllTextAsync(path: Text) -> Result<Text, ForeignError>\n}\n\n"
+            + "fn count(xs: List<Int>) -> Int\n    ensures result == xs.length\n{\n    return xs.length\n}\n\n"
+            + "async fn both(xs: List<Int>) -> Int\n    ensures result == count(xs) + count(xs) + 1\n{\n    let (a, b) = await parallel { count(xs), count(xs) }\n    return a + b\n}\n\n"
+            + "async fn size_of(path: Text) -> Int\n    ensures result >= 0\n{\n    match await ReadAllTextAsync(path) {\n        Ok(text) => return text.length\n        Err(why) => return 0\n    }\n}\n",
+            cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "test", "both.agni", "--generated").ConfigureAwait(false);
+        Check.Equal(1, result.ExitCode, "exit code: " + result.Output + result.Error);
+        Check.Equal(
+            "TESTED      count  (100 inputs)\n"
+            + "BROKEN      both  (failed on input 1)\n"
+            + "      input: xs = []\n"
+            + "      Agni stopped the program: both broke its promise ensures result == count(xs) + count(xs) + 1 at both.agni:15:5\n"
+            + "      saved as the test \"both generated failing input\" at the end of both.agni; 'agni test' repeats it\n"
+            + "NOT TESTED  size_of: it calls .NET, directly or through another function, and such a call may change things outside the program\n"
+            + "Result: 1 tested, 1 broken, 1 not tested, 3 total in # s (seed 1, up to 100 inputs per function)\n",
+            TestKit.WithoutTimes(result.Output),
+            "report");
+        string after = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+        Check.Contains("\n\ntest \"both generated failing input\" {\n    let _ = await both([])\n}\n", after);
+        ProcessResult again = await kit.AgniAsync(cancellationToken, "test", "both.agni").ConfigureAwait(false);
+        Check.Equal(1, again.ExitCode, "the saved test fails in the compiled program");
+        Check.Contains("FAIL  both generated failing input  (# ms)\n      Agni stopped the program: both broke its promise ensures result == count(xs) + count(xs) + 1 at both.agni:15:5\n", TestKit.WithoutTimes(again.Output));
+    }
+
+    private static async Task A_saved_set_with_an_imported_range_repeats(CancellationToken cancellationToken)
+    {
+        using TestKit kit = TestKit.Open("generated-imported-range");
+        string path = Path.Combine(kit.Folder, "app.agni");
+        await File.WriteAllTextAsync(Path.Combine(kit.Folder, "keys.agni"),
+            "pub type Key = Int where value >= 1 and value <= 9\n", cancellationToken).ConfigureAwait(false);
+        await File.WriteAllTextAsync(path,
+            "use keys\n\ntype Local = Int where value >= 1 and value <= 9\n\nfn count(mut s: Set<keys.Key>, mut m: Map<Local, Int>) -> Int\n    requires s.length > 0 and m.length > 0\n    ensures result == 0\n{\n    return s.length + m.length\n}\n",
+            cancellationToken).ConfigureAwait(false);
+
+        ProcessResult generated = await kit.AgniAsync(cancellationToken, "test", "app.agni", "--generated").ConfigureAwait(false);
+        Check.Equal(1, generated.ExitCode, generated.Output + generated.Error);
+        Check.Contains("saved as the test", generated.Output);
+        string saved = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+        Check.Contains("var s: Set<keys.Key> = Set([", saved);
+        Check.Contains("var m: Map<Local, Int> = [", saved);
+        Check.Contains("let _ = count(mut s, mut m)", saved);
+
+        ProcessResult again = await kit.AgniAsync(cancellationToken, "test", "app.agni").ConfigureAwait(false);
+        Check.Equal(1, again.ExitCode, again.Output + again.Error);
+        Check.Contains("FAIL  count generated failing input", again.Output);
+        Check.Contains("count broke its promise ensures result == 0", again.Output);
+    }
+
+    private static async Task A_second_run_does_not_save_the_same_test_twice(CancellationToken cancellationToken)
+    {
+        using TestKit kit = TestKit.Open("generated-twice");
+        string path = await CopyAsync(kit, "tested-broken.agni", cancellationToken).ConfigureAwait(false);
+        ProcessResult first = await kit.AgniAsync(cancellationToken, "test", "tested-broken.agni", "--generated").ConfigureAwait(false);
+        Check.Equal(1, first.ExitCode, "first run");
+        string saved = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+        ProcessResult second = await kit.AgniAsync(cancellationToken, "test", "tested-broken.agni", "--generated").ConfigureAwait(false);
+        Check.Equal(1, second.ExitCode, "the function is still broken");
+        Check.Contains("already saved as a test in tested-broken.agni", second.Output);
+        Check.Equal(saved, await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false), "file unchanged");
+    }
+
+    [Test]
+    private static Task The_generated_command_reports_eligible_functions_and_refusals(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("JSON function results", Json_lists_each_function_and_its_promises_and_skips_functions_that_call_dotnet),
+                ("type rules without requires lines", Reports_type_rules_without_requires_lines),
+                ("errors and name filter", A_file_with_mistakes_runs_nothing_and_a_name_filter_is_not_built_yet),
+            ], cancellationToken);
+
+    private static async Task Reports_type_rules_without_requires_lines(CancellationToken cancellationToken)
+    {
+        using TestKit kit = TestKit.Open("generated-type-rules");
+        await File.WriteAllTextAsync(Path.Combine(kit.Folder, "rules.agni"), """
+            type Quantity = Int where value >= 1 and value <= 10
+            record Line {
+                quantity: Quantity
+            }
+
+            fn quantity(line: Line) -> Int
+                ensures result == line.quantity
+            {
+                return line.quantity
+            }
+            """, cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "test", "rules.agni", "--generated").ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, result.Output + result.Error);
+        Check.Contains("more did not meet its type rules", result.Output);
+        Check.DoesNotContain("requires lines", result.Output);
+    }
+
+    private static async Task Json_lists_each_function_and_its_promises_and_skips_functions_that_call_dotnet(CancellationToken cancellationToken)
+    {
+        using TestKit kit = TestKit.Open("generated-json");
+        string path = await CopyAsync(kit, "tested-correct.agni", cancellationToken).ConfigureAwait(false);
+        string before = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "test", "tested-correct.agni", "--generated", "--json").ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, "exit code: " + result.Output + result.Error);
+        using JsonDocument doc = JsonDocument.Parse(result.Output);
+        JsonElement root = doc.RootElement;
+        Check.Equal("passed", root.GetProperty("status").GetString(), "status");
+        Check.True(root.GetProperty("generated").GetBoolean(), "generated");
+        Check.Equal(1, root.GetProperty("seed").GetInt32(), "seed");
+        Check.Equal(1, root.GetProperty("tested").GetInt32(), "tested");
+        Check.Equal(1, root.GetProperty("notTested").GetInt32(), "not tested");
+        JsonElement[] functions = [.. root.GetProperty("functions").EnumerateArray()];
+        Check.SameItems(["larger not-tested", "clamp tested"], functions.Select(static f => f.GetProperty("name").GetString() + " " + f.GetProperty("outcome").GetString()), "functions");
+        Check.Contains(".NET", functions[0].GetProperty("reason").GetString()!);
+        Check.SameItems(["requires low <= high", "ensures result >= low and result <= high"], functions[1].GetProperty("promises").EnumerateArray().Select(static p => p.GetString()), "promises");
+        Check.Equal(100, functions[1].GetProperty("inputsTried").GetInt32(), "inputs");
+        Check.Equal(before, await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false), "nothing is saved when nothing is broken");
+    }
+
+    private static async Task A_file_without_ensures_lines_has_no_generated_tests(CancellationToken cancellationToken)
+    {
+        using TestKit kit = TestKit.Open("generated-none");
+        await CopyAsync(kit, "tested-none.agni", cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "test", "tested-none.agni", "--generated").ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, "exit code");
+        Check.Equal("tested-none.agni has no function with an ensures line or a range fit check, so no generated tests ran.\n", result.Output, "message");
+        ProcessResult json = await kit.AgniAsync(cancellationToken, "test", "tested-none.agni", "--generated", "--json").ConfigureAwait(false);
+        using JsonDocument doc = JsonDocument.Parse(json.Output);
+        Check.Equal("no-tests", doc.RootElement.GetProperty("status").GetString(), "status");
+    }
+
+    private static async Task A_file_with_mistakes_runs_nothing_and_a_name_filter_is_not_built_yet(CancellationToken cancellationToken)
+    {
+        using TestKit kit = TestKit.Open("generated-refused");
+        await File.WriteAllTextAsync(Path.Combine(kit.Folder, "bad.agni"), "fn f(x: Int) -> Int\n    ensures result == x\n{\n    return y\n}\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult bad = await kit.AgniAsync(cancellationToken, "test", "bad.agni", "--generated", "--json").ConfigureAwait(false);
+        Check.Equal(1, bad.ExitCode, "exit code");
+        using (JsonDocument doc = JsonDocument.Parse(bad.Output))
+        {
+            Check.Equal("not-built", doc.RootElement.GetProperty("status").GetString(), "status");
+        }
+
+        await CopyAsync(kit, "tested-broken.agni", cancellationToken).ConfigureAwait(false);
+        ProcessResult filtered = await kit.AgniAsync(cancellationToken, "test", "tested-broken.agni", "withdraw", "--generated").ConfigureAwait(false);
+        Check.Equal(3, filtered.ExitCode, "exit code");
+        Check.Contains("with a name filter is not built yet", filtered.Error);
+    }
+}

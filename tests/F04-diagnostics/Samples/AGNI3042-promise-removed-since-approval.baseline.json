@@ -1,0 +1,37 @@
+{
+  "command": "contracts",
+  "ok": true,
+  "status": "listed",
+  "file": "AGNI3042-promise-removed-since-approval.agni",
+  "exitCode": 0,
+  "sheetVersion": 1,
+  "functions": [
+    {
+      "name": "with_tip",
+      "intent": [
+        "// Adds a tip of at most 30 percent."
+      ],
+      "header": "fn with_tip(cents: Int, percent: Int) -> Int",
+      "promises": [
+        {
+          "kind": "requires",
+          "text": "requires percent >= 0 and percent <= 30",
+          "verdict": "Guarded",
+          "reading": "percent is from 0 to 30"
+        },
+        {
+          "kind": "ensures",
+          "text": "ensures result >= cents",
+          "verdict": "Guarded",
+          "reading": "the result is at least cents"
+        }
+      ],
+      "reading": "Needs: percent is from 0 to 30. Guarantees: the result is at least cents."
+    }
+  ],
+  "foreign": [],
+  "assumptionCount": 0,
+  "formatVersion": 1,
+  "diagnostics": [],
+  "problems": []
+}

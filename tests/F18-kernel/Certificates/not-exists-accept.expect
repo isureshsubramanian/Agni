@@ -1,0 +1,4 @@
+verdict: accepted
+step: 5
+goal: (not (P a))
+assumption: (not (exists y (P y)))

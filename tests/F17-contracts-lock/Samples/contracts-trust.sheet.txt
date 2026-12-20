@@ -1,0 +1,18 @@
+Contract sheet for contracts-trust.agni: 1 function, 0 type rules, 0 unused type rules, 0 keeper rules, 2 .NET bindings.
+
+1. larger_size
+   // The larger of two numbers, never negative.
+   fn larger_size(a: Int, b: Int) -> Int
+       requires a >= -1000 and a <= 1000
+       ensures result >= 0
+   Reading. Needs: a is from -1,000 to 1,000. Guarantees: the result is at least 0.
+
+2. System.Math.Max
+   foreign "System.Math" fn Max(a: Int, b: Int) -> Int
+   Reading. Calls the .NET method System.Math.Max. Agni takes what it does on trust: none of it is checked or proved.
+
+3. System.Math.Abs
+   foreign "System.Math" fn Abs(n: Int) -> Int
+   Reading. Calls the .NET method System.Math.Abs. Agni takes what it does on trust: none of it is checked or proved.
+
+Taken on trust: 2 (one for each .NET binding).

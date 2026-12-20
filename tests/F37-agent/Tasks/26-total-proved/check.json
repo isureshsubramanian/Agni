@@ -1,0 +1,12 @@
+{
+  "file": "total.agni",
+  "output": "445\n",
+  "verdicts": [
+    {
+      "function": "total",
+      "promise": "ensures result >= 0 and result <= 100000 * prices.length",
+      "verdict": "Proved"
+    }
+  ],
+  "noLockRefusal": true
+}

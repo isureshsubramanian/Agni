@@ -1,0 +1,7 @@
+verdict: accepted
+step: 9
+goal: (not (< (+ (+ (+ (+ (+ (+ h l) (+ h l)) (+ (+ h l) (+ h (+ l h)))) (+ (+ (+ l h) (+ l h)) (+ (+ l h) (+ l (+ h l))))) (+ (+ (+ (+ h l) (+ h l)) (+ (+ h l) (+ h (+ l h)))) (+ (+ (+ l h) (+ l (+ h l))) (+ (+ h l) (+ h (+ l h)))))) (+ (+ (+ (+ (+ l h) (+ l h)) (+ (+ l h) (+ l (+ h l)))) (+ (+ (+ h l) (+ h (+ l h))) (+ (+ l h) (+ l (+ h l))))) (+ (+ (+ (+ h l) (+ h l)) (+ (+ h l) (+ h (+ l h)))) (+ (+ (+ l h) (+ l (+ h l))) (+ (+ h l) (+ h (+ l h))))))) 0))
+assumption: (<= 0 h)
+assumption: (<= h 255)
+assumption: (<= 0 l)
+assumption: (<= l 255)

@@ -1,0 +1,5 @@
+// A function whose parameter list is never closed: a syntax error.
+
+fn   broken( a: Int {
+  return  a
+}

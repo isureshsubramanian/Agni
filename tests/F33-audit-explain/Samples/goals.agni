@@ -1,0 +1,30 @@
+fn keep(x: Int) -> Int
+    requires x >= 0 and x <= 100
+    ensures result > 0
+{
+    let n = x + 1
+    assert n > 0
+    return n
+}
+
+fn wrong(x: Int) -> Int
+    requires x >= 0 and x <= 100
+    ensures result > 0
+{
+    if x == 0 {
+        return x
+    }
+    return 1
+}
+
+fn checks(x: Int) -> Int
+    requires x >= 0 and x <= 100
+{
+    assert x + 1 > 0
+    return x
+}
+
+fn rounded(x: Float) -> Int
+{
+    return x.round()
+}

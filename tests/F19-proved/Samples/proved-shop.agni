@@ -1,0 +1,150 @@
+record Line {
+    quantity: Int
+    cents: Int
+}
+
+choice Discount {
+    NoDiscount
+    Percent(rate: Int)
+    Fixed(cents: Int)
+}
+
+fn add_fee(amount: Int) -> Int
+    requires amount >= 0 and amount <= 1_000_000
+    ensures result == amount + 25
+    ensures result > amount
+{
+    return amount + 25
+}
+
+fn withdraw(balance: Int, amount: Int) -> Int
+    requires amount > 0
+    requires amount <= balance
+    ensures result >= 0
+    ensures result == balance - amount
+{
+    return balance - amount
+}
+
+fn triple(n: Int) -> Int
+    requires n >= -1000 and n <= 1000
+    ensures result == 3 * n
+{
+    return n * 3
+}
+
+fn larger(a: Int, b: Int) -> Int
+    ensures result >= a and result >= b
+    ensures result == a or result == b
+{
+    if a >= b {
+        return a
+    }
+    return b
+}
+
+fn distance(a: Int, b: Int) -> Int
+    requires a >= 0 and a <= 1_000_000
+    requires b >= 0 and b <= 1_000_000
+    ensures result >= 0
+    ensures result == a - b or result == b - a
+{
+    if a < b {
+        return b - a
+    }
+    return a - b
+}
+
+fn half(n: Int) -> Int
+    requires n >= 0
+    ensures result * 2 <= n
+    ensures n <= result * 2 + 1
+{
+    return n / 2
+}
+
+fn last_digit(n: Int) -> Int
+    requires n >= 0
+    ensures result >= 0 and result <= 9
+{
+    return n % 10
+}
+
+fn line_total(line: Line) -> Int
+    requires line.quantity >= 0 and line.quantity <= 1000
+    requires line.cents >= 0 and line.cents <= 1000
+    ensures result >= 0
+{
+    var total = 0
+    total = total + line.cents
+    total = total + line.cents
+    return total
+}
+
+fn bigger_line(line: Line) -> Line
+    requires line.quantity >= 0 and line.quantity < 1000
+    ensures result.quantity == line.quantity + 1
+    ensures result.cents == line.cents
+{
+    var changed = line
+    changed.quantity = changed.quantity + 1
+    return changed
+}
+
+fn same_line(line: Line) -> Line
+    ensures result == line
+{
+    return Line(quantity: line.quantity, cents: line.cents)
+}
+
+fn discount_cents(discount: Discount, price: Int) -> Int
+    requires price >= 0 and price <= 1_000_000
+    ensures result >= 0 and result <= price
+{
+    match discount {
+        NoDiscount => return 0
+        Percent(rate) => {
+            if rate >= 50 {
+                return price / 2
+            }
+            return 0
+        }
+        Fixed(cents) => {
+            if cents < 0 or cents > price {
+                return 0
+            }
+            return cents
+        }
+    }
+}
+
+fn fixed(cents: Int) -> Discount
+    ensures result == Fixed(cents: cents)
+{
+    return Fixed(cents: cents)
+}
+
+fn price_after_fee(amount: Int) -> Int
+    requires amount >= 0 and amount <= 1000
+    ensures result > amount
+{
+    let with_fee = add_fee(amount)
+    return withdraw(with_fee, 1)
+}
+
+fn both(a: Bool, b: Bool) -> Bool
+    ensures result == (a and b)
+    ensures not result or a
+{
+    if a {
+        return b
+    }
+    return false
+}
+
+fn main() {
+    print("{add_fee(100)} {withdraw(10, 3)} {triple(4)} {larger(2, 9)} {distance(3, 8)}")
+    print("{half(7)} {last_digit(1234)} {line_total(Line(quantity: 2, cents: 50))}")
+    print("{discount_cents(Percent(rate: 10), 500)} {price_after_fee(10)} {both(true, false)}")
+    print("{bigger_line(Line(quantity: 1, cents: 5)).quantity} {same_line(Line(quantity: 1, cents: 5)) == Line(quantity: 1, cents: 5)} {fixed(5) == Fixed(cents: 5)}")
+}

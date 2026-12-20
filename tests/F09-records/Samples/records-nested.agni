@@ -1,0 +1,48 @@
+// Patterns can look inside cases, and fixed values can be matched too.
+choice Problem {
+    NotFound(name: Text)
+    TooBig(limit: Int)
+}
+
+choice Answer {
+    Found(cents: Int)
+    Failed(problem: Problem)
+}
+
+record Order {
+    item: Text
+    answer: Answer
+}
+
+fn explain(answer: Answer) -> Text {
+    return match answer {
+        Found(0) => "free"
+        Found(cents) => "costs {cents}"
+        Failed(NotFound("")) => "no name given"
+        Failed(NotFound(name)) => "no {name}"
+        Failed(TooBig(_)) => "too big"
+    }
+}
+
+fn size(count: Int) -> Text {
+    return match count {
+        0 => "none"
+        1 => "one"
+        -1 => "minus one"
+        else => "many"
+    }
+}
+
+fn main() {
+    let order = Order(item: "say \"hi\"", answer: Failed(problem: NotFound(name: "tea")))
+    print("{order}")
+    print("{explain(Found(cents: 0))}, {explain(Found(cents: 5))}, {explain(order.answer)}")
+    print("{explain(Failed(problem: NotFound(name: "")))}, {explain(Failed(problem: TooBig(limit: 3)))}")
+    print("{size(0)} {size(1)} {size(-1)} {size(7)}")
+    let same = Order(item: "say \"hi\"", answer: Failed(problem: NotFound(name: "tea")))
+    print("{order == same} {order == Order(item: "x", answer: Found(cents: 1))}")
+    match true {
+        true => print("yes")
+        false => print("no")
+    }
+}

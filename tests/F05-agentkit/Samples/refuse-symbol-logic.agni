@@ -1,0 +1,7 @@
+fn main() {
+    let ready = true
+    let done = false
+    if ready && !done {
+        print("go")
+    }
+}

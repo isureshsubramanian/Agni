@@ -1,0 +1,5 @@
+agni-certificate 1
+1 hyp 1 : (= x y)
+2 plin #1 1 : (= x y)
+3 goal : (not (= x y))
+4 contra #2 #3 : false

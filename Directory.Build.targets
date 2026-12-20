@@ -1,0 +1,14 @@
+<Project>
+  <!--
+    Zero-package rule (D-04): no project may reference a NuGet package of any kind.
+    This target runs during restore and during build, so a package is refused before it is downloaded.
+  -->
+  <Target Name="AgniRefusePackages" BeforeTargets="CollectPackageReferences;CollectPackageDownloads;ResolvePackageAssets;BeforeBuild">
+    <Error Code="AGNI0001"
+           Condition="'@(PackageReference)' != ''"
+           Text="Agni allows no NuGet packages (D-04). Remove the package reference: @(PackageReference)" />
+    <Error Code="AGNI0001"
+           Condition="'@(PackageDownload)' != ''"
+           Text="Agni allows no NuGet packages (D-04). Remove the package download: @(PackageDownload)" />
+  </Target>
+</Project>

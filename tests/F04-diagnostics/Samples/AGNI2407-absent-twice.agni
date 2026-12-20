@@ -1,0 +1,3 @@
+fn lookup(key: Text) -> Int?? {
+    return None
+}

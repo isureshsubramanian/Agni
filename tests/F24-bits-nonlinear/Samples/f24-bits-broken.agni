@@ -1,0 +1,142 @@
+// Bit promises that are false, or true only when no bits are lost. `agni verify` shows each
+// Broken one with inputs that really fail when run, and never proves them.
+
+// R1: Broken, x = 4611686018427387904 (the shift loses the top bit).
+fn r1(x: Int) -> Int
+    requires x >= 0
+    ensures result >= x
+{
+    return x << 1
+}
+
+// R2: Broken, x = 4611686018427387904.
+fn r2(x: Int) -> Int
+    ensures (result >> 1) == x
+{
+    return x << 1
+}
+
+// R3: Broken, a = -1, b = 0 (sign facts need a >= 0).
+fn r3(a: Int, b: Int) -> Int
+    ensures result <= a
+{
+    return a & b
+}
+
+// R4: Broken, a = -1, b = -1.
+fn r4(a: Int, b: Int) -> Int
+    ensures result <= a + b
+{
+    return a | b
+}
+
+// R8: the shift count is Broken, x = 0, n = -1.
+fn r8(x: Int, n: Int) -> Int
+    requires n >= -1 and n <= 3
+{
+    return x << n
+}
+
+// R8 again: the shift count is Broken, n = -1.
+fn r8one(n: Int) -> Int
+    requires n >= -1 and n <= 3
+{
+    return 1 << n
+}
+
+// R10: Proved as maths, where '<<' never loses bits.
+lemma r10(x: Int)
+    ensures (x << 1) >> 1 == x
+{
+}
+
+// R10 in code: the lemma does not help; Broken, x = 4611686018427387904.
+fn r10code(x: Int) -> Int
+    ensures (result >> 1) == x
+{
+    return x << 1
+}
+
+// R12: Broken, x = -1 (the mask gives 255, the remainder -1).
+fn r12(x: Int) -> Int
+    ensures result == x % 256
+{
+    return x & 0xFF
+}
+
+// R13: the mask written on either side reads the same; both Proved.
+fn r13a(x: Int) -> Int
+    ensures result >= 0 and result <= 255
+{
+    return 0xFF & x
+}
+
+fn r13b(x: Int) -> Int
+    ensures result >= 0 and result <= 255
+{
+    return x & 0xFF
+}
+
+// Found by trying every value of small inputs: Broken, x = 5, y = 0.
+fn tried_cubes(x: Int, y: Int) -> Int
+    requires x >= 0 and x <= 255 and y >= 0 and y <= 255
+    ensures result != 3
+{
+    return (x * x + y * y * y) % 11
+}
+
+// Broken, x = 2.
+fn tried_squares(x: Int) -> Int
+    requires x >= -300 and x <= 300
+    ensures result != 4
+{
+    return x * x % 7
+}
+
+// Broken, x = 3, y = 1.
+fn tried_mask(x: Int, y: Int) -> Int
+    requires x >= 0 and x <= 255 and y >= 0 and y <= 255
+    ensures (result ^ 0x0F) != 0x0C
+{
+    return (x * y) & 0xFF
+}
+
+// The promise's own '<<' loses bits: Broken, x = -3.
+fn own_shift(x: Int) -> Int
+    ensures (result << 62) != 7
+{
+    return x
+}
+
+// The invariant's own '<<' loses bits after a time round the loop: Broken, not kept, n = 1.
+fn lost_kept(n: Int) -> Int
+    requires n >= 1 and n <= 10
+    ensures result == 0
+{
+    var i = 0
+    var k = 1
+    while i < n
+        invariant (k << 62) >= -100
+        decreases n - i
+    {
+        i += 1
+        k = k * 2
+    }
+    return i
+}
+
+// The invariant's own '<<' loses bits at the start: Broken, fails at the start, n = 1.
+fn lost_start(n: Int) -> Int
+    requires n >= 1 and n <= 10
+    ensures result == 0
+{
+    var i = 0
+    var k = 2
+    while i < n
+        invariant (k << 62) >= -100
+        decreases n - i
+    {
+        i += 1
+    }
+    return i
+}

@@ -1,0 +1,5 @@
+fn smile() -> Int
+    ensures result == 1
+{
+    return "\u{1F600}".length
+}

@@ -1,0 +1,12 @@
+{
+  "file": "account.agni",
+  "output": "70\n",
+  "verdicts": [
+    {
+      "function": "Account.withdraw",
+      "promise": "ensures balance == old(balance) - amount",
+      "verdict": "Proved"
+    }
+  ],
+  "noLockRefusal": true
+}

@@ -1,0 +1,3 @@
+verdict: refused
+step: 0
+goal: (<= mulbound 1)

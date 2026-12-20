@@ -1,0 +1,13 @@
+fn sum_down(n: Int) -> Int
+    requires n >= 0
+    ensures result >= n
+{
+    if n == 0 {
+        return 0
+    }
+    return n + sum_down(n - 1)
+}
+
+fn main() {
+    print("{sum_down(4)}")
+}

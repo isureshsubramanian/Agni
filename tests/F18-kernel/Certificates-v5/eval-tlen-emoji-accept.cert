@@ -1,0 +1,6 @@
+agni-certificate 1
+1 goal : (not (and (= (tlen (tone 128512)) 1) (= (tone 128512) 128513)))
+2 eval (tlen (tone 128512)) : (= (tlen (tone 128512)) 1)
+3 eval (tone 128512) : (= (tone 128512) 128513)
+4 and-intro #2 #3 : (and (= (tlen (tone 128512)) 1) (= (tone 128512) 128513))
+5 contra #4 #1 : false

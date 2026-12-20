@@ -1,0 +1,1 @@
+fn bad(s: Seq<Int>, t: Seq<Text>) -> Bool { return s != t }

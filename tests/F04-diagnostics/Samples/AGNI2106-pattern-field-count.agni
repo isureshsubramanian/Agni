@@ -1,0 +1,13 @@
+choice Shape {
+    Rect(width: Float, height: Float)
+}
+
+fn area(s: Shape) -> Float {
+    return match s {
+        Rect(w) => w
+    }
+}
+
+fn main() {
+    print("{area(Rect(width: 1.0, height: 2.0))}")
+}

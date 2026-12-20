@@ -1,0 +1,11 @@
+fn area(
+    width: Int,
+    height: Int,
+) -> Int {
+    return width * height
+}
+
+fn main() {
+    print("{area(2, 3,)}")
+    print("{area(width: 4, height: 5)}")
+}

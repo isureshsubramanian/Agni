@@ -1,0 +1,5 @@
+verdict: refused
+step: 3
+goal: (<= 0 h)
+assumption: (<= 0 h)
+assumption: (<= h 255)

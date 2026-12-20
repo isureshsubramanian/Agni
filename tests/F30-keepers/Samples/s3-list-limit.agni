@@ -1,0 +1,28 @@
+keeper Basket {
+    var items: List<Int>
+    invariant items.length <= 100
+}
+
+fn add(basket: Basket, item: Int) -> Bool {
+    with basket {
+        if basket.items.length >= 100 {
+            return false
+        }
+        mut basket.items.push(item)
+    }
+    return true
+}
+
+fn main() {
+    let basket = Basket(items: [])
+    var added = 0
+    for i in 0..105 {
+        if add(basket, i) {
+            added += 1
+        }
+    }
+    let held = with basket {
+        basket.items.length
+    }
+    print("{added} {held}")
+}

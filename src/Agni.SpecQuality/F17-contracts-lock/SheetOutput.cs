@@ -1,0 +1,388 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Agni.Diagnostics;
+
+namespace Agni.SpecQuality;
+
+public static class SheetOutput
+{
+    public static string Text(ContractSheet sheet)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        var text = new StringBuilder();
+        if (sheet.Refinement is { } refinement)
+        {
+            text.Append("refines ").Append(refinement.Target).Append('\n');
+        }
+
+        text.Append(CultureInfo.InvariantCulture, $"Contract sheet for {ShownPaths.Slashes(sheet.Path)}: {Count(sheet.Functions.Count, "function")}, ");
+        if (sheet.Interfaces.Count > 0)
+        {
+            text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.Interfaces.Count, "interface")}, ");
+        }
+
+        List<SheetTypeFact> unused = [.. sheet.RulesOutsideTypeFacts()];
+        text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.TypeFacts.Count, "type rule")}, ");
+        text.Append(CultureInfo.InvariantCulture, $"{Count(unused.Count, "unused type rule")}, ");
+        text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.KeeperRules.Count, "keeper rule")}, ");
+        text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.Foreign.Count, ".NET binding")}.\n");
+        int number = 0;
+        foreach (SheetFunction function in sheet.Functions)
+        {
+            number++;
+            text.Append(CultureInfo.InvariantCulture, $"\n{number}. {function.Name}\n");
+            EntryText(text, function, "   ", interfaceMember: false);
+        }
+
+        if (sheet.Interfaces.Count > 0)
+        {
+            text.Append("\nInterfaces:\n");
+            foreach (SheetInterface iface in sheet.Interfaces)
+            {
+                text.Append("   ").Append(iface.Header).Append('\n');
+                foreach (SheetFunction member in iface.Members)
+                {
+                    EntryText(text, member, "      ", interfaceMember: true);
+                }
+            }
+        }
+
+        foreach (SheetForeign binding in sheet.Foreign)
+        {
+            number++;
+            text.Append(CultureInfo.InvariantCulture, $"\n{number}. {binding.Name}\n");
+            text.Append(CultureInfo.InvariantCulture, $"   foreign \"{binding.TypeName}\" {binding.Header}\n");
+            text.Append("   Reading. ").Append(binding.Reading).Append('\n');
+        }
+
+        if (sheet.TypeFacts.Count > 0)
+        {
+            text.Append("\nType facts:\n");
+            foreach (SheetTypeFact fact in sheet.TypeFacts)
+            {
+                text.Append("   ").Append(fact.Reading).Append('\n');
+                IReadOnlyList<string> uses = fact.TextUses;
+                if (uses.Count > 0)
+                {
+                    text.Append("     Applies to: ").Append(string.Join("; ", uses)).Append('\n');
+                }
+
+                Calls(text, "     ", fact.Helpers);
+            }
+        }
+
+        if (unused.Count > 0)
+        {
+            text.Append("\nType rules no function header uses:\n");
+            foreach (SheetTypeFact fact in unused)
+            {
+                text.Append("   ").Append(fact.Reading).Append('\n');
+                Calls(text, "     ", fact.Helpers);
+            }
+        }
+
+        foreach (IGrouping<string, SheetTypeFact> keeper in sheet.KeeperRules.GroupBy(static rule => rule.Name, StringComparer.Ordinal))
+        {
+            text.Append("\nkeeper ").Append(keeper.Key).Append('\n');
+            foreach (SheetTypeFact rule in keeper)
+            {
+                text.Append("   ").Append(rule.Text).Append('\n');
+                text.Append("   Reading. ").Append(rule.Reading).Append('\n');
+                Calls(text, "     ", rule.Helpers);
+            }
+        }
+
+        text.Append(CultureInfo.InvariantCulture, $"\nTaken on trust: {sheet.AssumptionCount} ");
+        text.Append(sheet.ProofHoles == 0 && sheet.AcceptedLowerCount == 0
+            ? "(one for each .NET binding)."
+            : "(one for each .NET binding, proof hole and accepted lower verdict).");
+        return text.ToString();
+    }
+
+    private static void EntryText(StringBuilder text, SheetFunction function, string indent, bool interfaceMember)
+    {
+        foreach (string intent in function.Intent)
+        {
+            text.Append(indent).Append(intent).Append('\n');
+        }
+
+        text.Append(indent).Append(function.Header).Append('\n');
+        foreach (string member in function.KeepsPromisesOf)
+        {
+            text.Append(indent).Append(PlainReading.KeepsPromiseOf(member)).Append('\n');
+        }
+
+        foreach (SheetPromise promise in function.Promises)
+        {
+            text.Append(indent).Append("    ").Append(promise.Text).Append('\n');
+            if (interfaceMember)
+            {
+                text.Append(indent).Append("      Reading. ").Append(promise.Reading).Append('\n');
+            }
+
+            if (promise.Verdict == Verdict.Bounded && promise.Bound is { } bound)
+            {
+                text.Append(CultureInfo.InvariantCulture, $"{indent}      Bounded: no input breaks it while loops run at most {bound} times and recursive calls nest at most {bound} deep\n");
+            }
+
+            if (promise.Broken is { } broken)
+            {
+                text.Append(indent).Append("      Broken: fails when run as ").Append(broken).Append('\n');
+            }
+
+            Calls(text, indent + "      ", promise.Helpers);
+        }
+
+        if (function.Twin is { } twin)
+        {
+            text.Append(indent).Append("    ").Append(twin.Reading).Append(" (").Append(twin.Verdict);
+            if (twin.Bound is { } limit)
+            {
+                text.Append(CultureInfo.InvariantCulture, $" {limit}");
+            }
+
+            text.Append(")\n");
+            if (twin.RuntimeNote is { } note)
+            {
+                text.Append(indent).Append("      ").Append(note).Append('\n');
+            }
+
+            if (twin.Broken is { } inputs)
+            {
+                text.Append(indent).Append("      Broken: fails when run as ").Append(inputs).Append('\n');
+            }
+
+            if (twin.Reason is { Length: > 0 } reason)
+            {
+                text.Append(indent).Append("      ").Append(reason).Append('\n');
+            }
+        }
+
+        if (!interfaceMember)
+        {
+            text.Append(indent).Append("Reading. ").Append(function.Reading).Append('\n');
+        }
+    }
+
+    private static void Calls(StringBuilder text, string indent, IReadOnlyList<SheetHelper> helpers)
+    {
+        if (helpers.Count > 0)
+        {
+            text.Append(indent).Append("Calls: ").Append(string.Join(", ", helpers.Select(static h => h.Name))).Append('\n');
+        }
+    }
+
+    private static string Count(int count, string noun) =>
+        count == 1 ? "1 " + noun : count.ToString(CultureInfo.InvariantCulture) + " " + noun + "s";
+
+    public static void Write(Utf8JsonWriter writer, ContractSheet sheet)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(sheet);
+        writer.WriteNumber("sheetVersion", ContractSheet.SheetVersion);
+        if (sheet.Refinement is { } refinement)
+        {
+            writer.WriteString("refines", refinement.Target);
+        }
+
+        writer.WriteStartArray("functions");
+        foreach (SheetFunction function in sheet.Functions)
+        {
+            WriteEntry(writer, function, sheet.Path);
+        }
+
+        writer.WriteEndArray();
+        writer.WriteStartArray("interfaces");
+        foreach (SheetInterface iface in sheet.Interfaces)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("name", iface.Name);
+            writer.WriteString("header", iface.Header);
+            writer.WriteStartArray("members");
+            foreach (SheetFunction member in iface.Members)
+            {
+                WriteEntry(writer, member, sheet.Path);
+            }
+
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteStartArray("foreign");
+        foreach (SheetForeign binding in sheet.Foreign)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("name", binding.Name);
+            writer.WriteString("file", sheet.Path);
+            writer.WriteString("type", binding.TypeName);
+            writer.WriteString("header", binding.Header);
+            writer.WriteString("reading", binding.Reading);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        WriteTypeFacts(writer, "typeFacts", sheet.TypeFacts, sheet.Path, true);
+        if (sheet.DeclaredTypeRules.Count > 0)
+        {
+            WriteTypeFacts(writer, "declaredTypeRules", sheet.DeclaredTypeRules, sheet.Path, false);
+        }
+
+        if (sheet.KeeperRules.Count > 0)
+        {
+            WriteTypeFacts(writer, "keeperRules", sheet.KeeperRules, sheet.Path, false);
+        }
+
+        if (sheet.ProofHoles > 0)
+        {
+            writer.WriteNumber("proofHoles", sheet.ProofHoles);
+        }
+
+        LibraryAssumption.Write(writer, sheet.LibraryAssumptions);
+        writer.WriteNumber("assumptionCount", sheet.AssumptionCount);
+    }
+
+    private static void WriteEntry(Utf8JsonWriter writer, SheetFunction function, string path)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("name", function.Name);
+        writer.WriteString("file", path);
+        writer.WriteStartArray("intent");
+        foreach (string intent in function.Intent)
+        {
+            writer.WriteStringValue(intent);
+        }
+
+        writer.WriteEndArray();
+        writer.WriteString("header", function.Header);
+        if (function.KeepsPromisesOf.Count > 0)
+        {
+            writer.WriteStartArray("keepsPromisesOf");
+            foreach (string member in function.KeepsPromisesOf)
+            {
+                writer.WriteStringValue(member);
+            }
+
+            writer.WriteEndArray();
+        }
+
+        writer.WriteStartArray("promises");
+        foreach (SheetPromise promise in function.Promises)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("kind", promise.Kind);
+            writer.WriteString("file", path);
+            writer.WriteString("text", promise.Text);
+            writer.WriteString("verdict", Verdicts.Name(promise.Verdict));
+            if (promise.Verdict == Verdict.Bounded && promise.Bound is { } bound)
+            {
+                writer.WriteNumber("bound", bound);
+            }
+            writer.WriteString("reading", promise.Reading);
+            if (promise.InheritedFrom is { } origin)
+            {
+                writer.WriteString("inheritedFrom", origin);
+            }
+
+            if (promise.AcceptedLower)
+            {
+                writer.WriteBoolean("acceptedLower", true);
+            }
+
+            if (promise.Broken is { } broken)
+            {
+                writer.WriteString("broken", broken);
+            }
+
+            if (promise.Key is { } key)
+            {
+                writer.WriteString("key", key);
+                Helpers(writer, promise.Helpers);
+            }
+
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        if (function.Twin is { } twin)
+        {
+            writer.WriteStartObject("twin");
+            writer.WriteString("target", twin.Target);
+            writer.WriteString("verdict", twin.Verdict);
+            writer.WriteString("reading", twin.Reading);
+            if (twin.Bound is { } bound)
+            {
+                writer.WriteNumber("bound", bound);
+            }
+
+            if (twin.RuntimeNote is { } note)
+            {
+                writer.WriteString("runtimeNote", note);
+            }
+
+            if (twin.Broken is { } inputs)
+            {
+                writer.WriteString("broken", inputs);
+            }
+
+            if (twin.Reason is { Length: > 0 } reason)
+            {
+                writer.WriteString("reason", reason);
+            }
+
+            writer.WriteEndObject();
+        }
+
+        string reading = function.KeepsPromisesOf.Count == 0 ? function.Reading
+            : string.Join(". ", function.KeepsPromisesOf.Select(PlainReading.KeepsPromiseOf)) + ". " + function.Reading;
+        writer.WriteString("reading", reading);
+        writer.WriteEndObject();
+    }
+
+    private static void WriteTypeFacts(Utf8JsonWriter writer, string field, IReadOnlyList<SheetTypeFact> facts, string path, bool withUses)
+    {
+        writer.WriteStartArray(field);
+        foreach (SheetTypeFact fact in facts)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("name", fact.Name);
+            writer.WriteString("file", path);
+            writer.WriteString("text", fact.Text);
+            writer.WriteString("reading", fact.Reading);
+            if (fact.Key is { } key)
+            {
+                writer.WriteString("key", key);
+                Helpers(writer, fact.Helpers);
+                if (withUses)
+                {
+                    writer.WriteStartArray("uses");
+                    foreach (string use in fact.Uses)
+                    {
+                        writer.WriteStringValue(use);
+                    }
+
+                    writer.WriteEndArray();
+                }
+            }
+
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+    }
+
+    private static void Helpers(Utf8JsonWriter writer, IReadOnlyList<SheetHelper> helpers)
+    {
+        writer.WriteStartArray("helpers");
+        foreach (SheetHelper helper in helpers)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("name", helper.Name);
+            writer.WriteString("key", helper.Key);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+    }
+}

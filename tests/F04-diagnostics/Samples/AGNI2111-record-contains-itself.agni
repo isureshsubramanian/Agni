@@ -1,0 +1,8 @@
+record Node {
+    number: Int
+    next: Node
+}
+
+fn main() {
+    print("a")
+}

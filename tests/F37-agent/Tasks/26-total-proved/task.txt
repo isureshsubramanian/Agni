@@ -1,0 +1,1 @@
+Write the body of total with a while loop and the invariant and decreases lines that let agni verify prove the ensures line and that no addition overflows.

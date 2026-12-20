@@ -1,0 +1,8 @@
+fn counts(words: List<Text>) -> Map<Text, Int> {
+    var found: Map<Text, Int> = [:]
+    return found
+}
+
+fn main() {
+    print("{counts(["tea", "cake", "tea", "jam", "tea"])}")
+}

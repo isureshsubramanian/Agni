@@ -1,0 +1,13 @@
+// fn main() -> Int: the number main gives back becomes the exit code (0 to 255).
+fn count_failures(scores: Int, pass_mark: Int) -> Int {
+    if scores < pass_mark {
+        return 1
+    }
+    return 0
+}
+
+fn main() -> Int {
+    let failures = count_failures(41, 50) + count_failures(73, 50) + count_failures(12, 50)
+    print("{failures} of 3 failed")
+    return failures
+}

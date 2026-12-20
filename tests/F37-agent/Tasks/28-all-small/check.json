@@ -1,0 +1,12 @@
+{
+  "file": "small.agni",
+  "output": "true false\n",
+  "verdicts": [
+    {
+      "function": "all_small",
+      "promise": "ensures result == (forall x in xs: x < 10)",
+      "verdict": "Proved"
+    }
+  ],
+  "noLockRefusal": true
+}

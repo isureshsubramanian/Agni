@@ -1,0 +1,7 @@
+fn safe_divide(a: Int, b: Int) -> Result<Int, Text> {
+    return Ok(0)
+}
+
+fn main() {
+    print("start")
+}

@@ -1,0 +1,33 @@
+// Bool results, nested loops, break and continue.
+fn is_prime(n: Int) -> Bool {
+    if n < 2 {
+        return false
+    }
+    var divisor = 2
+    while divisor * divisor <= n {
+        if n % divisor == 0 {
+            return false
+        }
+        divisor += 1
+    }
+    return true
+}
+
+fn main() {
+    var found = 0
+    for n in 0..100 {
+        if not is_prime(n) {
+            continue
+        }
+        found += 1
+        print("prime number {found} is {n}")
+        if found == 8 {
+            break
+        }
+    }
+}
+
+test "small primes" {
+    assert is_prime(2) and is_prime(3) and is_prime(97)
+    assert not is_prime(1) and not is_prime(91)
+}

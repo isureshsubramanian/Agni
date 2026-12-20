@@ -1,0 +1,13 @@
+foreign "System.Text.StringBuilder" {
+    type Builder
+    fn new() -> Builder
+    fn Append(builder: Builder, part: Text) -> Builder
+    fn Length(builder: Builder) -> Int
+}
+
+fn main() {
+    let builder = new()
+    let alias = Append(builder, "abc")
+    let appended = Append(alias, "de")
+    print("{Length(builder)} {Length(appended)}")
+}

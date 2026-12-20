@@ -1,0 +1,11 @@
+record Point {
+    x: Int
+}
+
+record Point {
+    y: Int
+}
+
+fn main() {
+    print("a")
+}

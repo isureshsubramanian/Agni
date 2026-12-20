@@ -1,0 +1,8 @@
+fn show(count: Int) {
+    print("{count}")
+}
+
+fn main() {
+    var count = 1
+    show(mut count)
+}

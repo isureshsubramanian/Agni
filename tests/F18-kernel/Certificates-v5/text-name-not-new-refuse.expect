@@ -1,0 +1,8 @@
+verdict: refused
+step: 6
+goal: (= a b)
+assumption: (<= 0 a)
+assumption: (<= 0 b)
+assumption: (= (tlen a) (tlen b))
+assumption: (forall i (implies (and (<= 0 i) (< i (tlen a))) (= (tat a i) (tat b i))))
+pending: text

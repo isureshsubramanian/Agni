@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (= (ffrom 9007199254740993) 4845873199050653697)
+pending: ffrom

@@ -1,0 +1,12 @@
+{
+  "file": "zeros.agni",
+  "output": "3\n",
+  "verdicts": [
+    {
+      "function": "count_zeros",
+      "promise": "ensures result >= 0 and result <= xs.length",
+      "verdict": "Proved"
+    }
+  ],
+  "noLockRefusal": true
+}

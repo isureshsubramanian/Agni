@@ -1,0 +1,1 @@
+Write the body of count_zeros with a while loop and invariant and decreases lines so that agni verify proves the ensures line.

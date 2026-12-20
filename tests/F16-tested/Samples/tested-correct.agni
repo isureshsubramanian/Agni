@@ -1,0 +1,26 @@
+foreign "System.Math" {
+    fn Max(a: Int, b: Int) -> Int
+}
+
+fn larger(a: Int, b: Int) -> Int
+    ensures result >= a and result >= b
+{
+    return Max(a, b)
+}
+
+fn clamp(x: Int, low: Int, high: Int) -> Int
+    requires low <= high
+    ensures result >= low and result <= high
+{
+    if x < low {
+        return low
+    }
+    if x > high {
+        return high
+    }
+    return x
+}
+
+fn helper(x: Int) -> Int {
+    return x
+}

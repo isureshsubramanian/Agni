@@ -1,0 +1,4 @@
+fn main() {
+    let million = 1__000
+    print("{million}")
+}

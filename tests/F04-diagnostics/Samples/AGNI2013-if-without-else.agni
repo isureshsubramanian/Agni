@@ -1,0 +1,5 @@
+fn main() {
+    let ready = true
+    let word = if ready { "go" }
+    print(word)
+}

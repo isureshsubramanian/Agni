@@ -1,0 +1,5 @@
+fn accent() -> Bool
+    ensures result
+{
+    return "\u{E9}" == "e\u{301}"
+}

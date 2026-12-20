@@ -1,0 +1,9 @@
+fn small(n: Int) -> Bool
+    ensures forall x in n: x > 0
+{
+    return n > 0
+}
+
+fn main() {
+    print("{small(3)}")
+}

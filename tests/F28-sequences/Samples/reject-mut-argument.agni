@@ -1,0 +1,6 @@
+fn one() -> Seq<Int> { yield 1 }
+fn reset(mut s: Seq<Int>) { s = one() }
+fn main() {
+    var s = one()
+    for x in s { reset(mut s) }
+}

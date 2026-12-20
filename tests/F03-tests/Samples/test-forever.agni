@@ -1,0 +1,16 @@
+// The second test never ends; the time limit stops it and the third never runs.
+
+test "quick one" {
+    assert 1 + 1 == 2
+}
+
+test "never ends" {
+    var turns = 0
+    while true {
+        turns = turns + 0
+    }
+}
+
+test "after the endless one" {
+    assert true
+}

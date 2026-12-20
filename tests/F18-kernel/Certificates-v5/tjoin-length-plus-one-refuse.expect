@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (and (<= 0 (tcat a b)) (and (= (tlen (tcat a b)) (+ (+ (tlen a) (tlen b)) 1)) (and (forall j (implies (and (<= 0 j) (< j (tlen a))) (= (tat (tcat a b) j) (tat a j)))) (forall j (implies (and (<= 0 j) (< j (tlen b))) (= (tat (tcat a b) (+ (tlen a) j)) (tat b j)))))))
+pending: tjoin

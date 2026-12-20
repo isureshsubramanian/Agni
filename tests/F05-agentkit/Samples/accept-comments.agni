@@ -1,0 +1,8 @@
+// A comment on its own line.
+fn main() { // A comment after code.
+    //no space after the slashes is fine too
+    let a = 1 // the value one
+    print("{a}") // a // inside a comment is just text
+}
+
+// A comment at the very end of the file.

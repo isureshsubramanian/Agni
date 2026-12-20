@@ -1,0 +1,16 @@
+fn wait(n: Int) -> Int
+    requires n >= 0
+{
+    var i = n
+    while i > 0
+        decreases i
+        decreases i + 1
+    {
+        i -= 1
+    }
+    return i
+}
+
+fn main() {
+    print("{wait(3)}")
+}

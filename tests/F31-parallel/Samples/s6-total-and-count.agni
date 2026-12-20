@@ -1,0 +1,28 @@
+fn total(xs: List<Int>) -> Int
+    ensures result >= 0
+{
+    var sum = 0
+    for x in xs {
+        sum += x
+    }
+
+    return sum
+}
+
+fn count(xs: List<Int>) -> Int
+    ensures result == xs.length
+{
+    return xs.length
+}
+
+async fn both(xs: List<Int>) -> Int
+    ensures result == total(xs) + count(xs)
+{
+    let (a, b) = await parallel { total(xs), count(xs) }
+    return a + b
+}
+
+async fn main() {
+    let n = await both([4, 5, 6])
+    print("{n}")
+}

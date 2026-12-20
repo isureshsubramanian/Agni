@@ -1,0 +1,12 @@
+fn clamp(x: Float, lo: Float, hi: Float) -> Float
+    requires lo <= hi
+    ensures result >= lo and result <= hi
+{
+    if x < lo {
+        return lo
+    }
+    if x > hi {
+        return hi
+    }
+    return x
+}

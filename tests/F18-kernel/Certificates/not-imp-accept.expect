@@ -1,0 +1,3 @@
+verdict: accepted
+step: 5
+goal: (implies p p)

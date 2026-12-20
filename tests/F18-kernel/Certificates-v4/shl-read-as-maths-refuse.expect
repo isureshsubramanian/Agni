@@ -1,0 +1,3 @@
+verdict: refused
+step: 2
+goal: (<= (shl x 1) (* 2 x))

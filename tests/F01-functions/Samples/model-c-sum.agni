@@ -1,0 +1,47 @@
+// Counts the values that are greater than zero.
+pub fn count_positive(values: List<Int>) -> Int
+    ensures result >= 0 and result <= values.length
+{
+    var count = 0
+    var i = 0
+    while i < values.length
+        invariant 0 <= i and i <= values.length
+        invariant 0 <= count and count <= i
+        decreases values.length - i
+    {
+        if values[i] > 0 {
+            count += 1
+        }
+        i += 1
+    }
+    return count
+}
+
+// Tells whether every value is greater than zero.
+pub fn all_positive(values: List<Int>) -> Bool
+    ensures result == (forall v in values: v > 0)
+{
+    var i = 0
+    while i < values.length
+        invariant 0 <= i and i <= values.length
+        invariant forall v in values[0..i]: v > 0
+        decreases values.length - i
+    {
+        if values[i] <= 0 {
+            return false
+        }
+        i += 1
+    }
+    return true
+}
+
+test "count_positive" {
+    assert count_positive([]) == 0
+    assert count_positive([1, -2, 3, 0]) == 2
+}
+
+test "all_positive" {
+    assert all_positive([])
+    assert all_positive([1, 2, 3])
+    assert not all_positive([1, 0, 3])
+}

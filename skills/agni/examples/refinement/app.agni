@@ -1,0 +1,9 @@
+use fast_sum
+
+fn main() {
+    print("{fast_sum.sum_to(10)}")
+}
+
+test "sums ten integers" {
+    assert fast_sum.sum_to(10) == 55
+}

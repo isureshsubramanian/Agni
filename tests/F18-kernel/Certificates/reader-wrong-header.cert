@@ -1,0 +1,4 @@
+agni-certificate 2
+1 hyp 1 : p
+2 goal : (not p)
+3 contra #1 #2 : false

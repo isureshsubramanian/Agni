@@ -1,0 +1,6 @@
+fn smallest(xs: List<Float>) -> Float
+    requires xs.length > 0 and is_sorted(xs)
+    ensures forall x in xs: result <= x
+{
+    return xs[0]
+}

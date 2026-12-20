@@ -1,0 +1,5 @@
+fn double(n: Int) -> Int
+    requires n < 1000
+{
+    return n * 2
+}

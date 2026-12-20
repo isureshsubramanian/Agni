@@ -1,0 +1,5 @@
+fn main() {
+    let cents = 250
+    let message = "total {cents
+    print(message)
+}

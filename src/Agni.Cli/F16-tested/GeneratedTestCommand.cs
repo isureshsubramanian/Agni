@@ -1,0 +1,518 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Agni.Core;
+using Agni.Diagnostics;
+using Agni.Emit;
+using Agni.Fallbacks;
+using Agni.Semantics;
+
+namespace Agni.Cli;
+
+internal static class GeneratedTestCommand
+{
+    public const string Option = "--generated";
+
+    public const string SaveOption = "--save";
+
+    public const string SeedOption = "--seed";
+
+    public const string Detail =
+        " With --generated it runs no written tests: for every function with an ensures line or a range fit check in its body or requires lines it makes up to 100 inputs and checks the requires lines, from a fixed seed (1, or --seed <n>), calls the function on the reference interpreter, and reports each function as TESTED, BROKEN or NOT TESTED. "
+        + "The first failing input of a broken function, made as small as possible, is shown and saved as an ordinary test at the end of the file, so 'agni test' repeats it. Twin comparisons are saved when you include --save. It gives 1 when a function is broken.";
+
+    private const string Indent = "      ";
+
+    private static readonly UTF8Encoding Utf8NoMark = new(false);
+
+    public static async Task<int> RunAsync(
+        SingleFileCommands.SourceInput source,
+        CheckedProgram checkedProgram,
+        CommandLineInput input,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        if (input.Operands.Count > 1)
+        {
+            return await NotAvailableAsync(input, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        TimeSpan limit = TestCommand.TimeLimit(input);
+        using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timer.CancelAfter(limit);
+        var watch = Stopwatch.StartNew();
+        Diagnostic[] diagnostics = [.. checkedProgram.AllDiagnostics];
+        if (checkedProgram.HasErrors)
+        {
+            return await ReportNotBuiltAsync(source.Path, diagnostics, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!input.Json)
+        {
+            await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
+        }
+
+        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
+        if (GeneratedTests.Candidates(program).Count == 0)
+        {
+            string message = $"{ShownPaths.Slashes(source.Path)} has no function with an ensures line or a range fit check, so no generated tests ran.";
+            return await ReportEmptyAsync(source.Path, diagnostics, message, limit, SeedOf(input), input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        string current = string.Empty;
+        GeneratedReport report;
+        try
+        {
+            report = await GeneratedTests.RunAsync(program, new GeneratedTestOptions { Seed = SeedOf(input) }, name => current = name, timer.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            string message = $"The time limit of {TestCommand.Describe(limit)} for the whole run ran out while inputs were being generated for {current}, so it was stopped and no further functions were tested.";
+            return await ReportTimedOutAsync(source.Path, diagnostics, current, message, limit, SeedOf(input), input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        var saved = new Dictionary<string, Saving>(StringComparer.Ordinal);
+        bool saveTwins = input.Options.ContainsKey(SaveOption);
+        foreach (var group in report.Functions.Where(f => f.Outcome == GeneratedOutcome.Broken && (f.TwinSource is null || saveTwins))
+            .GroupBy(f => f.TwinSource ?? source.Path, StringComparer.Ordinal))
+        {
+            SingleFileCommands.SourceInput owner = group.Key == source.Path ? source
+                : new SingleFileCommands.SourceInput(group.Key, await File.ReadAllBytesAsync(group.Key, cancellationToken).ConfigureAwait(false));
+            await SaveAsync(owner, program, group, saved, timer.Token, cancellationToken).ConfigureAwait(false);
+        }
+        watch.Stop();
+        int code = report.Broken == 0 ? ExitCodes.Success : ExitCodes.Failures;
+        if (input.Json)
+        {
+            await WriteJsonAsync(source.Path, diagnostics, report, saved, code, watch.Elapsed, limit, output, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            foreach (GeneratedFunctionReport function in report.Functions)
+            {
+                string line = Line(function, saved.GetValueOrDefault(function.Name), function.TwinSource ?? source.Path);
+                await output.WriteLineAsync(line.AsMemory(), cancellationToken).ConfigureAwait(false);
+            }
+
+            await output.WriteLineAsync(Summary(report, watch.Elapsed).AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        return code;
+    }
+
+    private static ulong SeedOf(CommandLineInput input) =>
+        input.Options.TryGetValue(SeedOption, out string? text) && text is not null
+        && ulong.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out ulong seed)
+            ? seed
+            : GeneratedTestOptions.DefaultSeed;
+
+    private enum SaveKind
+    {
+        Saved,
+        AlreadySaved,
+        NotSaved,
+    }
+
+    private sealed record Saving(SaveKind Kind, string TestName, string Reason);
+
+    private static async Task SaveAsync(SingleFileCommands.SourceInput source, CoreProgram program,
+        IEnumerable<GeneratedFunctionReport> failures, Dictionary<string, Saving> saved, CancellationToken timeLimit, CancellationToken cancellationToken)
+    {
+        var taken = new HashSet<string>(program.Tests.Where(t => program.SourceAt(t.Span).Path == source.Path)
+            .Select(t => program.ShownName(t.Name)), StringComparer.Ordinal);
+        string text = source.Text.ReplaceLineEndings("\n");
+        string original = text;
+        HashSet<string> existing = await SavedTestBodies.OfAsync(source.Path, text, cancellationToken).ConfigureAwait(false);
+        foreach (GeneratedFunctionReport function in failures)
+        {
+            string body = SavedTest.Body(function);
+            if (existing.Contains(SavedTestBodies.Block(body)))
+            {
+                saved[function.Name] = new Saving(SaveKind.AlreadySaved, string.Empty, string.Empty);
+                continue;
+            }
+
+            if (Unrepeatable(function) is { } limit)
+            {
+                saved[function.Name] = new Saving(SaveKind.NotSaved, string.Empty, limit);
+                continue;
+            }
+
+            string name = SavedTest.Name(function, taken);
+            string candidate = SavedTest.Append(text, name, body);
+            string? problem;
+            try
+            {
+                (string? mismatch, string? unavailable) = await RepeatsAsync(source.Path, candidate, name, function.StopKey, timeLimit).ConfigureAwait(false);
+                problem = unavailable ?? mismatch;
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                problem = "the time limit for the whole run ran out while the test Agni wrote for it was being run again, so it was not saved";
+            }
+            catch (FileWriteException exception)
+            {
+                problem = ConfirmationWriteProblem(exception);
+            }
+
+            if (problem is not null)
+            {
+                saved[function.Name] = new Saving(SaveKind.NotSaved, string.Empty, problem);
+                continue;
+            }
+
+            text = candidate;
+            taken.Add(name);
+            existing.Add(SavedTestBodies.Block(body));
+            saved[function.Name] = new Saving(SaveKind.Saved, name, string.Empty);
+        }
+
+        if (!string.Equals(text, original, StringComparison.Ordinal))
+        {
+            string written = SavedTestBodies.Written(source.Text, original, text);
+            byte[] mark = source.HasByteOrderMark ? [0xEF, 0xBB, 0xBF] : [];
+            byte[] bytes = [.. mark, .. Utf8NoMark.GetBytes(written)];
+            try
+            {
+                await SavedTestBodies.ReplaceAsync(source.Path, source.Text, bytes, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
+            {
+                string reason = FileProblem.NotWritten(source.Path, exception);
+                foreach (string name in saved.Where(entry => entry.Value.Kind == SaveKind.Saved && failures.Any(f => f.Name == entry.Key)).Select(entry => entry.Key).ToList())
+                {
+                    saved[name] = new Saving(SaveKind.NotSaved, string.Empty, reason);
+                }
+            }
+        }
+    }
+
+    internal static bool UsesWindowsLineEndings(string text)
+    {
+        int crlf = 0;
+        int lf = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '\n')
+            {
+                lf++;
+                if (i > 0 && text[i - 1] == '\r')
+                {
+                    crlf++;
+                }
+            }
+        }
+
+        return crlf > 0 && crlf == lf;
+    }
+
+    private static string? Unrepeatable(GeneratedFunctionReport function) => function.StoppedBy switch
+    {
+        CoreRunOutcome.OutOfSteps =>
+            string.Create(CultureInfo.InvariantCulture, $"it failed only because the reference interpreter's budget of {GeneratedTestOptions.DefaultStepBudget:N0} steps ran out. A compiled 'agni test' run has no step budget, so a saved test would not repeat the failure. Look for a loop that runs too long or never ends"),
+        CoreRunOutcome.TooDeep =>
+            string.Create(CultureInfo.InvariantCulture, $"it failed only because the reference interpreter stops calls nested more than {CoreRunLimits.Default.MaxCallDepth:N0} deep. A compiled 'agni test' run has no such limit, so a saved test would not repeat the failure. Look for recursion that goes very deep or never ends"),
+        _ => null,
+    };
+
+    internal static string ConfirmationWriteProblem(FileWriteException exception) =>
+        "the failing input was not confirmed in a compiled run, and no test was saved, because compiled confirmation could not write its files. "
+        + FileProblem.NotWritten(exception.Target, exception);
+
+    internal static async Task<(string? Mismatch, string? Unavailable)> RepeatsAsync(
+        string path, string text, string name, string expected, CancellationToken cancellationToken)
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "agni-test", Guid.NewGuid().ToString("N"));
+        try
+        {
+            TestBuild build = await AgniTestCompiler
+                .CompileAsync(text, path, folder, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken)
+                .ConfigureAwait(false);
+            if (build.RuntimeAssetProblem is { } asset)
+            {
+                return (null, "the failing test could not be confirmed in a compiled run. " + asset);
+            }
+
+            if (build.Refused || build.Files is null)
+            {
+                Diagnostic? first = build.Diagnostics.FirstOrDefault(static d => d.Severity == Severity.Error);
+                string why = first is null ? string.Join("; ", build.Problems) : first.Code;
+                return ("the test Agni wrote for it does not compile (" + why + "), so it was not saved; this is a bug in agni, please report it", null);
+            }
+
+            int index = build.TestNames.ToList().IndexOf(name);
+            if (index < 0)
+            {
+                return ("the test Agni wrote for it was not found after compiling, so it was not saved; this is a bug in agni, please report it", null);
+            }
+
+            using var printed = new StringWriter(CultureInfo.InvariantCulture);
+            using var stopped = new StringWriter(CultureInfo.InvariantCulture);
+            var environment = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [CodeGenTests.SelectorVariable] = CodeGenTests.SelectorFor(index),
+                [Agni.Runtime.StopReport.Variable] = string.Empty,
+            };
+            int code = await ProgramRunner
+                .RunAsync(DotnetHost.Executable(DotnetHost.Root()), build.Files.ProgramPath, [], environment, printed, stopped, cancellationToken)
+                .ConfigureAwait(false);
+            string again = StopReason.Key(stopped.ToString());
+            if (code == Agni.Runtime.ProgramStop.ExitCode && string.Equals(again, expected, StringComparison.Ordinal))
+            {
+                return (null, null);
+            }
+
+            string seen = code == 0 && again.Length == 0 ? "it passed" : "it stopped with: " + (again.Length == 0 ? "exit code " + code.ToString(CultureInfo.InvariantCulture) : again);
+            return ("the test Agni wrote for it did not fail the same way when compiled and run as 'agni test' runs it (" + seen + "), so it was not saved; this is a bug in agni, please report it", null);
+        }
+        finally
+        {
+            SingleFileCommands.TryDelete(folder);
+        }
+    }
+
+    private static string Line(GeneratedFunctionReport function, Saving? saving, string path)
+    {
+        var text = new StringBuilder();
+        switch (function.Outcome)
+        {
+            case GeneratedOutcome.Tested:
+                text.Append(CultureInfo.InvariantCulture, $"TESTED      {function.Name}  ({Inputs(function.InputsTried)}");
+                if (function.InputsSkipped > 0)
+                {
+                    text.Append(CultureInfo.InvariantCulture, $"; {function.InputsSkipped} more did not meet {function.InputRules}");
+                }
+
+                if (function.PackageSkipped > 0)
+                {
+                    text.Append(CultureInfo.InvariantCulture, $"; {function.PackageSkipped} more reached package code, which the checker does not run");
+                }
+
+                text.Append(')');
+                if (function.TwinSource is not null)
+                {
+                    text.Append("  ").Append(function.Promises[0]);
+                }
+
+                break;
+            case GeneratedOutcome.Broken:
+                text.Append(CultureInfo.InvariantCulture, $"BROKEN      {function.Name}  (failed on input {function.InputsTried})");
+                string input = string.Join(", ", function.FailingInput.Select(static i => i.Name + " = " + i.Text));
+                text.Append('\n').Append(Indent).Append("input: ").Append(input.Length == 0 ? "none (it takes no parameters)" : input);
+                foreach (string line in function.Message.Split('\n'))
+                {
+                    text.Append('\n').Append(Indent).Append(line);
+                }
+
+                text.Append('\n').Append(Indent).Append(saving switch
+                {
+                    { Kind: SaveKind.Saved } => $"saved as the test \"{saving.TestName}\" at the end of {ShownPaths.Slashes(path)}; 'agni test' repeats it",
+                    { Kind: SaveKind.AlreadySaved } => $"already saved as a test in {ShownPaths.Slashes(path)}",
+                    { Kind: SaveKind.NotSaved } => "not saved: " + saving.Reason,
+                    _ => "not saved",
+                });
+                break;
+            default:
+                text.Append(CultureInfo.InvariantCulture, $"NOT TESTED  {function.Name}: {function.Reason}");
+                break;
+        }
+
+        return text.ToString();
+    }
+
+    private static string Inputs(int count) => count == 1 ? "1 input" : count.ToString(CultureInfo.InvariantCulture) + " inputs";
+
+    private static string Summary(GeneratedReport report, TimeSpan duration) =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"Result: {report.Tested} tested, {report.Broken} broken, {report.NotTested} not tested, {report.Functions.Count} total in {duration.TotalSeconds:0.0} s (seed {report.Seed}, up to {report.InputsPerFunction} inputs per function)");
+
+    private static async Task<int> NotAvailableAsync(CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        string message = "'agni test --generated' with a name filter is not built yet. Run it on all eligible functions, as in 'agni test math.agni --generated'.";
+        if (input.Json)
+        {
+            string json = AgniCommandLine.Json("test", w =>
+            {
+                w.WriteBoolean("ok", false);
+                w.WriteString("status", "not-available");
+                w.WriteString("message", message);
+                w.WriteNumber("exitCode", ExitCodes.NotBuiltYet);
+            });
+            await output.WriteLineAsync(json.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await error.WriteLineAsync(message.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        return ExitCodes.NotBuiltYet;
+    }
+
+    private static async Task<int> ReportNotBuiltAsync(
+        string path, Diagnostic[] diagnostics, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        if (json)
+        {
+            await SingleFileCommands.WriteJsonAsync(output, "test", path, "not-built", ExitCodes.Failures, diagnostics, [],
+                static w => w.WriteBoolean("generated", true), cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
+            string summary = SingleFileCommands.Summary(path, diagnostics, []);
+            await error.WriteLineAsync((summary + " No generated tests ran.").AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        return ExitCodes.Failures;
+    }
+
+    private static async Task<int> ReportEmptyAsync(
+        string path, Diagnostic[] diagnostics, string message, TimeSpan limit, ulong seed, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        if (json)
+        {
+            await SingleFileCommands.WriteJsonAsync(output, "test", path, "no-tests", ExitCodes.Success, diagnostics, [], w =>
+            {
+                WriteHeader(w, limit, seed);
+                w.WriteString("message", message);
+                WriteCounts(w, 0, 0, 0, 0, 0);
+                w.WriteStartArray("functions");
+                w.WriteEndArray();
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await output.WriteLineAsync(message.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        return ExitCodes.Success;
+    }
+
+    private static async Task<int> ReportTimedOutAsync(
+        string path, Diagnostic[] diagnostics, string current, string message, TimeSpan limit, ulong seed, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        if (json)
+        {
+            await SingleFileCommands.WriteJsonAsync(output, "test", path, "timed-out", ExitCodes.Failures, diagnostics, [], w =>
+            {
+                WriteHeader(w, limit, seed);
+                w.WriteString("message", message);
+                w.WriteString("running", current);
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await error.WriteLineAsync(("TIMED OUT   " + current + "\n" + Indent + message).AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        return ExitCodes.Failures;
+    }
+
+    private static void WriteHeader(Utf8JsonWriter w, TimeSpan limit, ulong seed)
+    {
+        w.WriteBoolean("generated", true);
+        w.WriteNumber("seed", seed);
+        w.WriteNumber("inputsPerFunction", GeneratedTestOptions.DefaultInputs);
+        w.WriteNumber("timeLimitSeconds", (long)limit.TotalSeconds);
+    }
+
+    private static void WriteCounts(Utf8JsonWriter w, int tested, int broken, int notTested, int total, long durationMs)
+    {
+        w.WriteNumber("tested", tested);
+        w.WriteNumber("broken", broken);
+        w.WriteNumber("notTested", notTested);
+        w.WriteNumber("total", total);
+        w.WriteNumber("durationMs", durationMs);
+    }
+
+    private static async Task WriteJsonAsync(
+        string path,
+        Diagnostic[] diagnostics,
+        GeneratedReport report,
+        Dictionary<string, Saving> saved,
+        int code,
+        TimeSpan duration,
+        TimeSpan limit,
+        TextWriter output,
+        CancellationToken cancellationToken)
+    {
+        string status = report.Broken == 0 ? "passed" : "failed";
+        await SingleFileCommands.WriteJsonAsync(output, "test", path, status, code, diagnostics, [], w =>
+        {
+            WriteHeader(w, limit, report.Seed);
+            WriteCounts(w, report.Tested, report.Broken, report.NotTested, report.Functions.Count, (long)duration.TotalMilliseconds);
+            w.WriteStartArray("functions");
+            foreach (GeneratedFunctionReport function in report.Functions)
+            {
+                WriteFunction(w, path, function, saved.GetValueOrDefault(function.Name));
+            }
+
+            w.WriteEndArray();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void WriteFunction(Utf8JsonWriter w, string path, GeneratedFunctionReport function, Saving? saving)
+    {
+        w.WriteStartObject();
+        w.WriteString("name", function.Name);
+        w.WriteString("file", function.TwinSource ?? path);
+        w.WriteString("outcome", function.Outcome switch
+        {
+            GeneratedOutcome.Tested => "tested",
+            GeneratedOutcome.Broken => "broken",
+            _ => "not-tested",
+        });
+        w.WriteStartArray("promises");
+        foreach (string promise in function.Promises)
+        {
+            w.WriteStringValue(promise);
+        }
+
+        w.WriteEndArray();
+        w.WriteNumber("inputsTried", function.InputsTried);
+        w.WriteNumber("inputsSkipped", function.InputsSkipped);
+        if (function.PackageSkipped > 0)
+        {
+            w.WriteNumber("inputsReachingPackageCode", function.PackageSkipped);
+        }
+        if (function.Outcome == GeneratedOutcome.NotTested)
+        {
+            w.WriteString("reason", function.Reason);
+        }
+
+        if (function.Outcome == GeneratedOutcome.Broken)
+        {
+            w.WriteStartArray("failingInput");
+            foreach (GeneratedInput input in function.FailingInput)
+            {
+                w.WriteStartObject();
+                w.WriteString("name", input.Name);
+                w.WriteString("value", input.Text);
+                w.WriteEndObject();
+            }
+
+            w.WriteEndArray();
+            w.WriteString("message", function.Message);
+            w.WriteString("saved", saving?.Kind switch
+            {
+                SaveKind.Saved => "saved",
+                SaveKind.AlreadySaved => "already-saved",
+                _ => "not-saved",
+            });
+            if (saving is { Kind: SaveKind.Saved })
+            {
+                w.WriteString("savedTest", saving.TestName);
+            }
+
+            if (saving is { Kind: SaveKind.NotSaved })
+            {
+                w.WriteString("reason", saving.Reason);
+            }
+        }
+
+        w.WriteEndObject();
+    }
+}

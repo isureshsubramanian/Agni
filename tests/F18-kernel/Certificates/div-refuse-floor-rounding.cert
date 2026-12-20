@@ -1,0 +1,4 @@
+agni-certificate 1
+1 hyp 1 : (= x -3)
+2 goal : (not (= (% x 2) 1))
+3 div x 2 : (and (= x (+ (* 2 (/ x 2)) (% x 2))) (and (< (% x 2) 2) (and (< -2 (% x 2)) (and (implies (<= 0 x) (<= 0 (% x 2))) (implies (<= x 0) (<= 0 (% x 2)))))))

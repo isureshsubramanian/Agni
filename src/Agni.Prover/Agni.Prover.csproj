@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Agni.Prover</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Agni.Algebra/Agni.Algebra.csproj" />
+    <ProjectReference Include="../Agni.Kernel/Agni.Kernel.csproj" />
+    <ProjectReference Include="../Agni.Kernel.Second/Agni.Kernel.Second.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,3 @@
+agni-certificate 1
+1 hyp 1 : (not (= x 0))
+2 lin #1 1 : false

@@ -1,0 +1,7 @@
+pub foreign "System.Math" {
+    fn Abs(n: Int) -> Int
+}
+
+fn main() {
+    print("ready")
+}

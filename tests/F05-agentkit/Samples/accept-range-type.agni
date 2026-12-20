@@ -1,0 +1,13 @@
+type Quantity = Int where value >= 1 and value <= 1000
+
+pub type Name = Text where value != ""
+
+fn cost(quantity: Quantity) -> Int {
+    return quantity * 250
+}
+
+fn main() {
+    let q: Quantity = 3
+    let checked = Quantity.from(12)
+    print("{cost(q)} {checked}")
+}

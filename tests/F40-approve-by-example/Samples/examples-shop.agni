@@ -1,0 +1,36 @@
+// Works out the total price in cents.
+pub fn total_cents(quantity: Int, price: Int) -> Int
+    requires quantity >= 0 and quantity <= 100
+    requires price >= 0 and price <= 10000
+    ensures result == quantity * price
+{
+    return quantity * price
+}
+
+pub record Point {
+    x: Int
+    y: Int
+}
+
+// Moves a point one step to the right.
+pub fn step_right(p: Point) -> Point
+    ensures result.x == p.x + 1 and result.y == p.y
+{
+    return Point(x: p.x + 1, y: p.y)
+}
+
+fn half(n: Int) -> Int?
+    requires n >= -100 and n <= 100
+    ensures n < 0 or result != None
+{
+    if n < 0 {
+        return None
+    }
+    return Some(n / 2)
+}
+
+fn greet(name: Text) -> Text
+    ensures result != ""
+{
+    return "hi {name}"
+}

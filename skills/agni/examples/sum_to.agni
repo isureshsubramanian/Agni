@@ -1,0 +1,18 @@
+// Sum of 1 to n, written with a function that calls itself. The bound on the result is what lets
+// agni verify prove that the '+' cannot overflow; decreases shows the calls end.
+fn sum_to(n: Int) -> Int
+    requires n >= 0 and n <= 1000
+    ensures result >= n
+    ensures result <= 1000 * n
+    decreases n
+{
+    if n == 0 {
+        return 0
+    }
+    return n + sum_to(n - 1)
+}
+
+fn main() {
+    print("{sum_to(10)}")
+    print("{sum_to(1000)}")
+}

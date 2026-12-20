@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Agni.Emit</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Agni.Core/Agni.Core.csproj" />
+    <ProjectReference Include="../Agni.Obligations/Agni.Obligations.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,4 @@
+agni-certificate 1
+1 goal : (not (= (band -8 -3) -8))
+2 eval (band -8 -3) : (= (band -8 -3) -8)
+3 contra #2 #1 : false

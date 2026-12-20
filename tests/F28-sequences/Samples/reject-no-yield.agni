@@ -1,0 +1,1 @@
+fn bad() -> Seq<Int> { return }

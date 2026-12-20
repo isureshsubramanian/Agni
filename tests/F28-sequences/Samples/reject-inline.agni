@@ -1,0 +1,1 @@
+fn main() { let f = fn() -> Seq<Int> { yield 1 } }

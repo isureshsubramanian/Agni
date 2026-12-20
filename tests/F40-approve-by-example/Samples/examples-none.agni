@@ -1,0 +1,25 @@
+fn shout(text: Text) {
+    print(text)
+}
+
+fn names(n: Int) -> List<Text>
+    requires n >= 0 and n <= 3
+    ensures result.length == n
+{
+    var xs: List<Text> = []
+    for i in 0..n {
+        mut xs.push("a")
+    }
+    return xs
+}
+
+fn bump(mut n: Int) -> Int
+    ensures result == n
+{
+    n += 1
+    return n
+}
+
+fn quiet(n: Int) -> Int {
+    return n
+}

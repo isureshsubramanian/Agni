@@ -1,0 +1,385 @@
+(* The Agni grammar: exactly what the compiler accepts today (Milestone 1).
+
+   Agni today has functions, tests, foreign bindings to .NET methods and objects, the types Int, Float, Bool, Text and Byte,
+   let / var, if / else, while, for over a range, assert and print, and (from Milestone 2) records, choices and match,
+   and changing data safely with mut, owned and frozen, and absent values and failures as values:
+   T?, Some / None, Result<T, E>, Ok / Err, ? and .unwrap(), waiting with async and await,
+   and lists, maps and generic functions: List<T>, Map<K, V>, [1, 2], ["a": 1], xs[i], xs[a..b], fn first<T>,
+   for over a list, set or map, sets made with Set(xs), changed with mut .add/.remove and printed, and function values: fn(x: Int) -> Int { x * 2 };
+   and (from Milestone 3) promises: requires and ensures lines with result and old(...), checked
+   while the program runs, and range types: type Quantity = Int where value >= 1 and value <= 1000,
+   whose rule is checked wherever a plain value becomes one, with Quantity.from(n) giving a Result,
+   and (from Milestone 8) parallel blocks: await parallel { f(), g() }, await parallel for x in xs { f(x) }
+   and let (a, b) = ... for their results, and keepers: keeper Stock { var on_hand: Int  invariant on_hand >= 0 },
+   reached only inside a visit, with stock { ... }. Sequences use Seq<T> and yield to produce items for
+   a for loop or .to_list().
+   Everything else in the language is designed but not built yet; see the list at the end.
+
+   How to read this file
+     rule = definition ;    defines a rule
+     "x"  or  'x'           exactly the characters x
+     a b                    a, then b
+     a | b                  a or b
+     [ a ]                  a, or nothing
+     { a }                  a, repeated zero or more times
+     ( a )                  grouping
+     a - b                  a, but not when the same characters are also a b
+                            (- binds tighter than "a b", so write  X = Y - Z ;  with Y a rule)
+     "a" .. "z"             any one character from a to z
+     ? any character ?      any one character
+     ? tab ?  ? line feed ?  ? carriage return ?   that one invisible character
+     ? expr ?               (inside TEXT only) words and symbols that together form one expr
+
+   Rules named in CAPITALS work on characters: they say how a file is cut into tokens
+   (words, numbers, texts and symbols). Rules named in lower case work on tokens.
+
+   Cutting a file into tokens
+     A byte order mark at the very start of the file is ignored.
+     SPACE, LINE_BREAK and COMMENT separate tokens and are otherwise ignored.
+     At each point the longest TOKEN is taken. When two kinds of TOKEN are equally long,
+     the one listed first in TOKEN wins, so "for" is a reserved word and not a NAME.
+
+   Where a statement ends: the token NL
+     There are no semicolons. NL ("new line") is not a character; it is the end of a statement.
+     A line break gives an NL when all four of these hold:
+       1. the line holds at least one token;
+       2. no ( or [ opened earlier is still open; an open { does not count;
+       3. the last token of the line is not a GOES_ON_AFTER, such as + , = ( { and or not;
+       4. the first token of the next line is not a GOES_ON_BEFORE, such as else { .
+          An else followed by => starts an arm of a match, so it does not continue the line before.
+     The end of the file always gives an NL.
+     So a long expression may break after an operator or a comma, and "} else {" may also be
+     written with else on the next line.
+
+   Rules this grammar does not show (the checker enforces them, each with an error code)
+     types must agree; Int and Float never mix; every name is declared before use and means one
+     thing inside a function; a value that is computed must be used, or thrown away with let _ = ;
+     an ordinary function with -> Type ends with return, or with an if or match whose every branch returns;
+     yield is allowed only in a named, synchronous sequence function returning Seq<T>. That function
+     has at least one yield of type T, no return with a value, no mut or owned parameters, and no ensures
+     or await. Its requires is checked at the call. A sequence loop starts a fresh traversal, permits
+     invariant, and forbids decreases and changing the source variable within the loop. A sequence can
+     be read by for or .to_list(), with no arguments to .to_list(). Equality, printing, interpolation,
+     forall and exists do not work on sequences;
+     every type name is Int, Float, Bool, Text, Byte, ForeignError, a record, choice or range type of the file,
+     an interface, or a declared type parameter; List and Seq take one type in < > and Map two; generic records and choices take their declared type arguments; a map key is
+     Int, Text, Byte or Bool; all items of a list, and all keys and all values of a map, have one type, and an
+     empty [] or [:] stands where its type is written; a generic function learns each type parameter from its
+     arguments; a list index is an Int; a list or map changes only through mut xs.push(item) and mut m.set(k, v);
+     a >> that closes two type argument lists counts as two >;
+     a value that may be absent (T?) or may be a failure (Result) is handled with match, ? or .unwrap()
+     before it is used, and a Result is never left unused; ? is written only where the function gives
+     back the same kind of T? or Result; None, Ok and Err are written where their type is known;
+     Nothing is written only inside Result<Nothing, E>, and its Ok is written Ok(); a match handles
+     every case, and no arm is hidden by the arms above it; a pattern text has no {inserted values};
+     a record or case value gives every field by name, in the declared order; a program has exactly one main, written
+     fn main() or fn main() -> Int, with async in front when it waits; a test name has no {inserted values} and is used once;
+     whole numbers fit in 64 bits; a \u{...} escape names a real character (at most 10FFFF);
+     a call writes mut or owned in front of an argument exactly where the parameter says mut or owned;
+     a mut argument, and the value before the dot of a mut call, is a var, a mut or owned parameter, or a
+     field of one; a mut call ("mut" postfix) calls a record's mut fn, and a mut fn is always called that way;
+     one call never changes the same value twice; a value handed over with owned is not used again, unless a
+     var is first given a new value; a value made frozen with frozen is not changed again;
+     every call of an async fn or an async binding has await right in front of it, await is written
+     only there and only inside an async fn or a test, an async fn has no mut parameter and is
+     not a mut fn, and a binding is async exactly when its .NET method gives back a Task or a
+     ValueTask; a binding leaves out a last optional CancellationToken parameter of its .NET method.
+     a promise is a Bool; result and old(...) appear only in an ensures line, result only when the
+     function gives back a value, and old(...) never holds old(...) or result; a promise calls no
+     function with a side effect (print, a foreign call, or a function that makes one), passes
+     nothing with mut or owned, changes no parameter or field, and holds no return and no ?;
+     all requires lines come before all ensures lines; main has no requires line, and a binding
+     has no promises.
+     A parallel block holds two or more items; an item calls an async fn without await, holds no
+     await, ?, return, break or continue that leaves it, reads no var of the function around it (frozen x
+     may), changes nothing of that function and uses no owned or mut parameter of it; owned x is written
+     in one item only and x is not used after the block; the results of a block whose items give values
+     are taken apart with let (...), and a block whose items give nothing stands on a line of its own.
+     A keeper is made like a record, with every field by name; its fields and its functions are reached
+     only inside a with that names it, never from an inline function; with names let values or plain
+     parameters of a keeper type, each once; inside a with there is no await, parallel, yield, other with,
+     or call of a function that visits a keeper, directly or through other calls, and the same holds
+     inside a keeper's own functions, which are not async; a fn of a keeper only reads its fields and a
+     mut fn changes them; a promise reads no keeper, except that a keeper's invariant lines and the
+     promises of its own functions read its fields by name; an invariant is a Bool with no side effect;
+     a function value never visits a keeper and a visiting function is not passed as a value; a keeper
+     is never compared, printed, inserted in a text or given a new keeper with =; a pub fn uses only pub keepers.
+     The rule of a range type follows the same rules as a promise; in it, value is the value being
+     checked and has the plain type; value is written nowhere else; the type after = may be another
+     range type of the file (both rules must hold, the base rule first), never a circle, and a type line
+     always has where. A rule must not give a value to its own range type, directly or through
+     functions. A number, text or decimal written in the code that breaks the rule is refused before
+     running. A range value is used like its plain
+     type; a plain value is given where a range type is wanted (its rule is checked there), except a value
+     straight from a foreign call, which goes through Quantity.from(n); a foreign line never gives back a
+     range type; Quantity(n) is not written, and from is a range type's only function; a mut argument has
+     exactly the parameter's type. List<Quantity> and List<Int> are different types.
+     The layout (spaces, blank lines, indentation) is fixed by "agni fmt", not by this grammar. *)
+
+
+(* ---------- Tokens: characters ---------- *)
+
+TOKEN          = RESERVED | SETTER_NAME | NAME | TYPENAME | FLOAT | INT | TEXT | SYMBOL | "_" ;
+
+SPACE          = " " | ? tab ? ;
+LINE_BREAK     = ? carriage return ? ? line feed ? | ? line feed ? | ? carriage return ? ;
+COMMENT        = "//" { ? any character ? - LINE_BREAK } ;
+
+LOWER          = "a" .. "z" ;
+UPPER          = "A" .. "Z" ;
+DIGIT          = "0" .. "9" ;
+HEX_DIGIT      = DIGIT | "a" .. "f" | "A" .. "F" ;
+BINARY_DIGIT   = "0" | "1" ;
+
+(* The 43 reserved words and the 5 built-in names. None of them can be a NAME. *)
+RESERVED       = "fn" | "let" | "var" | "record" | "choice" | "interface" | "type" | "use" | "pub"
+               | "test" | "foreign" | "keeper" | "lemma"
+               | "if" | "else" | "match" | "for" | "in" | "while" | "return" | "break" | "continue"
+               | "yield"
+               | "and" | "or" | "not"
+               | "requires" | "ensures" | "invariant" | "decreases" | "forall" | "exists" | "assert"
+               | "where" | "calc" | "refines"
+               | "mut" | "owned" | "frozen" | "with" | "parallel"
+               | "async" | "await"
+               | "true" | "false" | "result" | "old" | "value" ;
+
+(* Functions, parameters and values: lower_case_with_underscores. An underscore stands between
+   two letters or digits: never first, never last, never twice in a row. A lone _ is not a name. *)
+NAME           = WORD - RESERVED ;
+WORD           = LOWER { [ "_" ] ( LOWER | DIGIT ) } ;
+
+(* Types start with a capital letter: Int, Float, Bool, Text, Byte. *)
+TYPENAME       = UPPER { UPPER | LOWER | DIGIT } ;
+SETTER_NAME    = "set_" TYPENAME ;
+
+(* Whole numbers: 0, 42, 1_000_000, 0xFF, 0b1010. No leading zeros (007), small x and b only.
+   An underscore stands between two digits. *)
+INT            = WHOLE
+               | "0x" HEX_DIGIT { [ "_" ] HEX_DIGIT }
+               | "0b" BINARY_DIGIT { [ "_" ] BINARY_DIGIT } ;
+WHOLE          = "0" | "1" .. "9" { [ "_" ] DIGIT } ;
+DIGITS         = DIGIT { [ "_" ] DIGIT } ;
+
+(* Decimals always have a point with digits on both sides: 3.14, 0.5, 1.5e20, 2.0e-3.
+   The exponent uses a small e and has no plus sign. *)
+FLOAT          = WHOLE "." DIGITS [ "e" [ "-" ] DIGITS ] ;
+
+(* Text sits on one line, in double quotes. {expr} inserts a value: "total {cents}". *)
+TEXT           = '"' { TEXT_CHARACTER | ESCAPE | INSERT } '"' ;
+TEXT_CHARACTER = ? any character ? - ( '"' | "\" | "{" | LINE_BREAK ) ;
+ESCAPE         = "\" ( '"' | "\" | "n" | "t" | "{" | "}" | "u{" HEX_DIGIT [ HEX_DIGIT [ HEX_DIGIT
+                 [ HEX_DIGIT [ HEX_DIGIT [ HEX_DIGIT ] ] ] ] ] "}" ) ;
+INSERT         = "{" ? expr ? "}" ;
+
+SYMBOL         = "->" | "=>" | "==" | "!=" | "<=" | ">=" | "<<" | ">>" | ".."
+               | "+=" | "-=" | "*=" | "/=" | "%="
+               | "+" | "-" | "*" | "/" | "%" | "<" | ">" | "=" | "&" | "|" | "^" | "~"
+               | "." | ":" | "," | "?" | "(" | ")" | "[" | "]" | "{" | "}" ;
+
+(* A line that ends with one of these goes on to the next line. *)
+GOES_ON_AFTER  = SYMBOL - ( "?" | ")" | "]" | "}" ) | "and" | "or" | "not" ;
+
+(* A line that starts with one of these continues the line before it. *)
+GOES_ON_BEFORE = "else" | "{" | "." | "requires" | "ensures" | "invariant" | "decreases" ;
+
+
+(* ---------- The program: tokens ---------- *)
+
+file          = [ refines_line NL ] { use_line NL } { item NL } ;
+refines_line  = "refines" NAME ;
+use_line      = "use" ( NAME | "package" TEXT ) ;  (* A package name is plain text without interpolation. *)
+item          = function | lemma | test | foreign | record | choice | range_type | keeper | interface_decl ;
+
+(* type Quantity = Int where value >= 1 and value <= 1000 gives a kind of value its rule once.
+   Quantity.from(n) gives Ok(n) when n keeps the rule and Err(message) when it does not. *)
+range_type    = [ "pub" ] "type" TYPENAME "=" ( "Int" | "Float" | "Text" | "Byte" | qualified_type ) "where" expr ;
+
+function      = [ "pub" ] [ "async" ] "fn" NAME [ type_params ] "(" [ parameters ] ")" [ "->" type ] { promise } [ decreases ] block ;
+type_params   = "<" type_param { "," type_param } [ "," ] ">" ;
+type_param    = TYPENAME [ ":" limit ] ;
+limit         = TYPENAME ;
+
+(* A lemma is a proof that never runs: agni verify proves its ensures from its requires once, and a
+   call on a line of its own, such as same_double(n), adds its ensures as a fact after its requires
+   is proved at the call. It gives back nothing and is not pub. Its block holds only let, if,
+   match, assert, calc, ?? and lemma calls; a lemma that calls itself has a decreases line. A file
+   whose name ends in .proof.agni holds proof-only code: no main, no test, no foreign; a file that
+   runs does not use it. *)
+lemma         = "lemma" NAME "(" [ parameters ] ")" { promise } [ decreases ] block ;
+
+(* Promises sit between the function's first line and its {, one per line; requires and ensures
+   continue the line before them (GOES_ON_BEFORE), so no NL separates them. result and old(...)
+   are written only in an ensures line. *)
+promise       = ( "requires" | "ensures" ) expr ;
+
+(* A loop promise sits between the loop's first line and its {, one per line. invariant is a Bool
+   that holds each time the loop is about to test its condition; decreases is a whole number that
+   stays 0 or more and gets smaller each time round (a while loop or a function that calls itself;
+   at most one). A for loop needs no decreases. The value a for loop takes is not written in its
+   invariants; result and old(...) are written in neither. *)
+loop_promise  = "invariant" expr | decreases ;
+decreases     = "decreases" expr ;
+parameters    = parameter { "," parameter } [ "," ] ;
+parameter     = [ "mut" | "owned" ] NAME ":" type ;
+type          = ( "Result" "<" type "," type ">" | "List" "<" type ">" | "Map" "<" type "," type ">"
+                | "Set" "<" type ">" | "Seq" "<" type ">" | fn_type | qualified_type [ "<" type { "," type } [ "," ] ">" ] ) [ "?" ] ;
+
+qualified_type = [ NAME "." ] TYPENAME ;
+
+(* fn(Int, Text) -> Bool is the type of a function value; fn(Text) gives back nothing. Its
+   parameters have types but no names, and no mut or owned (not decided yet). *)
+fn_type       = "fn" "(" [ type { "," type } [ "," ] ] ")" [ "->" type ] ;
+
+test          = "test" TEXT block ;
+
+(* foreign "System.Math" { fn Max(a: Int, b: Int) -> Int } binds static .NET methods.
+   An opaque declaration such as type Queue<T> names a .NET object handle. Bind an instance
+   member with the receiver first, and declare generic bindings with their type parameters. *)
+foreign       = "foreign" TEXT "{" [ foreign_line { NL foreign_line } [ NL ] ] "}" ;
+foreign_line  = "type" TYPENAME [ type_params ] | binding ;
+binding       = [ "async" ] "fn" ( NAME | TYPENAME | SETTER_NAME ) [ type_params ] "(" [ parameters ] ")" [ "->" type ] ;
+
+(* record Line { name: Text  cents: Int } bundles named fields; its own functions read the fields
+   by their bare names. choice Shape { Circle(radius: Float), Square(side: Float) } is exactly one of
+   its cases; a case is made and matched by its bare name. Members are separated by a line break or
+   by one comma. *)
+record        = [ "pub" ] "record" TYPENAME [ type_params ] [ provided_list ] "{" [ member { separator member } [ separator ] ] "}" ;
+member        = field | function | mut_function ;
+provided_list = ":" TYPENAME { "," TYPENAME } [ "," ] ;
+
+(* The checker requires local interface names in a provided list. A limit names an interface,
+   Ordered or Equal. Records inherit each provided member's promises and can add ensures. *)
+interface_decl = [ "pub" ] "interface" TYPENAME "{" [ interface_member { NL interface_member } [ NL ] ] "}" ;
+interface_member = [ "mut" ] "fn" NAME "(" [ parameters ] ")" [ "->" type ] { promise } ;
+
+(* A record's mut fn changes the record's fields; it gives back nothing. It is called as
+   mut order.add_tip(50). *)
+mut_function  = [ "pub" ] "mut" "fn" NAME "(" [ parameters ] ")" { promise } block ;
+field         = NAME ":" type ;
+
+(* keeper Stock { var on_hand: Int  invariant on_hand >= 0  mut fn take(n: Int) { ... } } holds
+   fields that change, one visitor at a time. Members are one per line; an invariant line continues
+   the line before it (GOES_ON_BEFORE), so no NL comes before it. Its fn and mut fn read the fields
+   by their bare names; a mut fn is called as mut stock.take(3). *)
+keeper        = [ "pub" ] "keeper" TYPENAME "{" [ keeper_member { keeper_next } [ NL ] ] "}" ;
+keeper_next   = NL keeper_member | keeper_rule ;
+keeper_member = "var" NAME ":" type | keeper_rule | function | mut_function ;
+keeper_rule   = "invariant" expr ;
+choice        = [ "pub" ] "choice" TYPENAME [ type_params ] "{" [ case { separator case } [ separator ] ] "}" ;
+case          = TYPENAME [ "(" field { "," field } [ "," ] ")" ] ;
+separator     = "," | NL ;
+
+block         = "{" [ statement { NL statement } [ NL ] ] "}" ;
+
+(* An expr on a line of its own is a call such as print("hi"), an if, or the value that ends
+   the block of an if that gives a value. *)
+statement     = let | var | assignment | return | yield_stmt | "break" | "continue" | assert
+              | while | for | mut_call | calc | hole | expr ;
+let           = "let" ( ( NAME | "_" ) [ ":" type ] | let_names ) "=" expr ;
+(* let (a, _, c) = await parallel { f(), g(), h() } names the results of a parallel block, one name
+   or _ per item, in written order. It takes apart nothing else. *)
+let_names     = "(" ( NAME | "_" ) "," ( NAME | "_" ) { "," ( NAME | "_" ) } ")" ;
+var           = "var" NAME [ ":" type ] "=" expr ;
+assignment    = NAME { "." NAME } ( "=" | "+=" | "-=" | "*=" | "/=" | "%=" ) expr ;
+return        = "return" [ expr ] ;
+yield_stmt    = "yield" expr ;
+assert        = "assert" expr ;
+while         = "while" expr { loop_promise } block ;
+(* for x in xs goes through a list in order, or a set in the order its items first appeared in
+   the list it was made from. A map loop uses (key, count), in first-added key order.
+   The loop works on the collection as it was when the loop started. *)
+for           = "for" ( NAME | "_" | map_loop_binding ) "in" expr { loop_promise } block ;
+mut_call      = "mut" postfix ;
+
+(* calc { a == b <= c } proves each step (a == b, then b <= c) on its own, then gives the fact from
+   the first to the last term (a <= c). The steps all use == and either < and <= or > and >=;
+   a term may start a new line. Terms are whole numbers. It never runs. *)
+calc          = "calc" "{" [ NL ] bit_or { [ NL ] ( "==" | "<" | "<=" | ">" | ">=" ) bit_or } [ NL ] "}" ;
+
+(* ?? is a proof hole: agni check and agni verify print what is still to prove there and what is
+   known; the promise it stands in for stays not sure. It never runs. *)
+hole          = "?" "?" ;
+range         = bit_or ".." bit_or ;
+
+(* Expressions, from the loosest to the tightest binding. Comparisons do not chain:
+   write a < b and b < c. Bit operators bind tighter than comparisons. *)
+expr          = or_expr ;
+or_expr       = and_expr { "or" and_expr } ;
+and_expr      = not_expr { "and" not_expr } ;
+not_expr      = "not" not_expr | compare ;
+compare       = range_expr [ ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) range_expr ] ;
+range_expr    = bit_or [ ".." bit_or ] ;
+bit_or        = bit_xor { "|" bit_xor } ;
+bit_xor       = bit_and { "^" bit_and } ;
+bit_and       = shift { "&" shift } ;
+shift         = sum { ( "<<" | ">>" ) sum } ;
+sum           = product { ( "+" | "-" ) product } ;
+product       = unary { ( "*" | "/" | "%" ) unary } ;
+unary         = ( "-" | "~" | "frozen" ) unary | awaited | postfix ;
+postfix       = primary { access | "?" | "[" bit_or [ ".." bit_or ] "]" } ;
+(* A module prefix qualifies functions, types, constructors and choice cases. *)
+access        = "." ( NAME | TYPENAME ) [ "(" [ arguments ] ")" ] ;
+
+(* await waits for the call right after it; a ? after the call applies to the waited value:
+   await read(path)? is (await read(path))? . *)
+awaited       = "await" primary { access } { "?" { access } } ;
+primary       = INT | FLOAT | TEXT | "true" | "false" | call | NAME | TYPENAME | "(" expr ")" | if | match
+              | map | list | "result" | "old" "(" expr ")" | "value" | fn_value | quantifier
+              | parallel | parallel_for | with ;
+
+(* with stock, ledger { ... } visits the keepers it names: it waits until no one else is inside
+   them, takes them in one fixed order, and lets the next visitor in at the end. Like if, its block's
+   last line is its value when it is used as one. *)
+with          = "with" NAME { "," NAME } block ;
+
+(* await parallel { total(xs), count(xs) } runs its items at the same time and waits for all of
+   them; it is written right after await. Items are separated by commas, on one line or one per
+   line with a trailing comma. await parallel for x in xs { f(x) } runs the block once per item of
+   xs at the same time and gives a list of the results in the order of xs. *)
+parallel      = "parallel" "{" [ NL ] [ expr { "," expr } [ "," ] ] [ NL ] "}" ;
+parallel_for  = "parallel" "for" NAME "in" expr block ;
+
+(* forall v in values: v <= best is true when the condition holds for every item; exists ... when
+   it holds for at least one. It goes through a range a..b, a list or a set, and is written only
+   in a promise (requires, ensures, invariant). *)
+quantifier    = ( "forall" | "exists" ) NAME "in" expr ":" expr ;
+
+(* An inline function: fn(x: Int) -> Int { x * 2 }. The last line of its block is the value it
+   gives back (return also works). It may read let values and parameters around it, never a var,
+   a mut or an owned parameter. It is called like any function: f(3), with no argument names. *)
+fn_value      = "fn" "(" [ parameters ] ")" [ "->" type ] block ;
+
+(* [1, 2, 3] is a list; ["tea": 4, "cake": 5] is a map; [] and [:] are empty. xs[i] reads one item
+   (the first is xs[0]); xs[a..b] is a new list of the items from a up to, not including, b. *)
+list          = "[" [ expr { "," expr } [ "," ] ] "]" ;
+map           = "[" ( ":" | entry { "," entry } [ "," ] ) "]" ;
+entry         = expr ":" expr ;
+
+call          = ( NAME | TYPENAME | SETTER_NAME ) "(" [ arguments ] ")" ;
+arguments     = argument { "," argument } [ "," ] ;
+argument      = [ NAME ":" ] [ "mut" | "owned" ] expr ;
+
+if            = "if" expr block { "else" "if" expr block } [ "else" block ] ;
+
+(* Each arm is on a line of its own. The arms are tried from the top; the first that fits runs. *)
+match         = "match" expr "{" [ arm { NL arm } [ NL ] ] "}" ;
+arm           = ( pattern | "else" ) "=>" ( block | statement ) ;
+pattern       = "_" | NAME | [ "-" ] INT | TEXT | "true" | "false"
+              | TYPENAME [ "(" [ pattern { "," pattern } [ "," ] ] ")" ] ;
+
+
+(* ---------- Not available yet ----------
+   The words below are reserved and designed, but the compiler refuses them today with
+   an error (often AGNI1108, "not yet supported"). They are deliberately not part of the rules above.
+     ? on a parameter of a foreign line, a mut fn that gives back a value,
+     set methods other than .contains, .length, mut .add and mut .remove, reading a map with m[k],
+     mut or owned in a function value or function type, a var captured by an inline function, calling a function value
+     that is not a plain name (make()(3), r.f(3)), passing a function with requires, a built-in, foreign or async function as a value,
+     == and printing on function values, calling a function value inside a promise,
+     generic functions inside a record, more than one limit on a type parameter,
+     owned in front of a field or a mut parameter, a type line without where, a range type over another
+     type than Int, Float, Text or Byte,
+     methods and properties of .NET objects, creating .NET objects,
+     decreases on a for loop, forall / exists over a map. *)
+
+map_loop_binding = "(" ( NAME | "_" ) "," ( NAME | "_" ) ")" ;

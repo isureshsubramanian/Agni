@@ -1,0 +1,14 @@
+fn main() {
+    let whole = 1_000_000
+    let hex = 0xFF
+    let hex_upper_digits = 0xAB_CD
+    let binary = 0b1010_0101
+    let zero = 0
+    let decimal = 3.14
+    let small = 0.5
+    let huge = 1.5e20
+    let tiny = 2.0e-3
+    let grouped = 1_000.000_1
+    print("{whole} {hex} {hex_upper_digits} {binary} {zero}")
+    print("{decimal} {small} {huge} {tiny} {grouped}")
+}

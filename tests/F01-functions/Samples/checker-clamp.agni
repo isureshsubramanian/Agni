@@ -1,0 +1,36 @@
+pub type Percent = Int where value >= 0 and value <= 100
+
+// Keeps a number inside the range from low to high.
+pub fn clamp(n: Int, low: Int, high: Int) -> Int
+    requires low <= high
+    ensures  low <= result and result <= high
+    ensures  not (low <= n and n <= high) or result == n
+{
+    if n < low {
+        return low
+    }
+    if n > high {
+        return high
+    }
+    return n
+}
+
+// Turns a whole number into a percent by keeping it between 0 and 100.
+pub fn to_percent(n: Int) -> Percent
+    ensures not (0 <= n and n <= 100) or result == n
+{
+    return clamp(n, 0, 100)
+}
+
+test "clamp keeps numbers inside" {
+    assert clamp(5, 0, 10) == 5
+    assert clamp(-3, 0, 10) == 0
+    assert clamp(42, 0, 10) == 10
+    assert clamp(7, 7, 7) == 7
+}
+
+test "to_percent" {
+    assert to_percent(50) == 50
+    assert to_percent(-1) == 0
+    assert to_percent(250) == 100
+}

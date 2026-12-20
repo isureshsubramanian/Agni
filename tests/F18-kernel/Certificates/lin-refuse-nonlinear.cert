@@ -1,0 +1,4 @@
+agni-certificate 1
+1 hyp 1 : (<= (* x y) -1)
+2 hyp 2 : (<= 0 (* x y))
+3 lin #1 1 #2 1 : false

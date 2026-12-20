@@ -1,0 +1,4 @@
+// Return the total price.
+pub fn total() -> Bogus {
+    return 1
+}

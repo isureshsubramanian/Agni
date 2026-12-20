@@ -1,0 +1,5 @@
+agni-certificate 1
+1 hyp 1 : (<= 1 d)
+2 hyp 2 : (<= 0 a)
+3 goal : (not (<= (/ a d) a))
+4 assume : (>= d 1)

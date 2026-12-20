@@ -1,0 +1,5 @@
+verdict: accepted
+step: 5
+goal: (or (= h 0) (<= (/ 1 h) 1))
+assumption: (<= 0 h)
+assumption: (<= h 0)

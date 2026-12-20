@@ -1,0 +1,440 @@
+using Agni.Core;
+using Agni.Obligations;
+using Agni.Runtime;
+
+namespace Agni.Fallbacks;
+
+public enum GeneratedOutcome
+{
+    Tested,
+
+    Broken,
+
+    NotTested,
+}
+
+public sealed record GeneratedInput(string Name, string Text);
+
+public sealed record GeneratedTestOptions
+{
+    public const ulong DefaultSeed = 1;
+
+    public const int DefaultInputs = 100;
+
+    public const int DiscardFactor = 10;
+
+    public const long DefaultStepBudget = 1_000_000;
+
+    public const int MaxShrinkTries = 2_000;
+
+    public ulong Seed { get; init; } = DefaultSeed;
+
+    public int Inputs { get; init; } = DefaultInputs;
+
+    public long StepBudget { get; init; } = DefaultStepBudget;
+}
+
+public sealed record GeneratedFunctionReport(
+    string Name,
+    GeneratedOutcome Outcome,
+    IReadOnlyList<string> Promises,
+    int InputsTried,
+    int InputsSkipped,
+    string Reason)
+{
+    public string InputRules { get; init; } = "its type rules";
+
+    public int PackageSkipped { get; init; }
+
+    public IReadOnlyList<GeneratedInput> FailingInput { get; init; } = [];
+
+    public string Message { get; init; } = string.Empty;
+
+    public string Call { get; init; } = string.Empty;
+
+    public IReadOnlyList<string> Setup { get; init; } = [];
+
+    public bool GivesValue { get; init; }
+
+    public CoreRunOutcome StoppedBy { get; init; } = CoreRunOutcome.Stopped;
+
+    public string StopKey { get; init; } = string.Empty;
+
+    public string? TwinBody { get; init; }
+
+    public string? TwinSource { get; init; }
+}
+
+public sealed record GeneratedReport(ulong Seed, int InputsPerFunction, IReadOnlyList<GeneratedFunctionReport> Functions)
+{
+    public int Tested => Functions.Count(static f => f.Outcome == GeneratedOutcome.Tested);
+
+    public int Broken => Functions.Count(static f => f.Outcome == GeneratedOutcome.Broken);
+
+    public int NotTested => Functions.Count(static f => f.Outcome == GeneratedOutcome.NotTested);
+}
+
+public static partial class GeneratedTests
+{
+    public static IReadOnlyList<CoreFunction> Candidates(CoreProgram program)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        return [.. program.Functions.Where(f =>
+            f.Kind == CoreFunctionKind.Function
+            && (TwinPromises.SimpleOf(program, f) is not null || HasGeneratedChecks(program, f)))];
+    }
+
+    private static bool HasGeneratedChecks(CoreProgram program, CoreFunction function) =>
+        program.SourceAt(function.Span) == program.Source
+        && !function.Name.Contains('$', StringComparison.Ordinal)
+        && (Verifier.RangeFitsOf(function).Any()
+            || function.Promises.Concat(function.InheritedPromises).Any(p => p.Kind == CorePromiseKind.Ensures
+                || program.FindFunction(p.Helper) is { } helper && Verifier.RangeFitsOf(helper).Any()));
+
+    public static async Task<GeneratedReport> RunAsync(
+        CoreProgram program,
+        GeneratedTestOptions options,
+        Action<string>? starting,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(options);
+        var reports = new List<GeneratedFunctionReport>();
+        var reach = new ForeignReach(program);
+        foreach (CoreFunction function in Candidates(program))
+        {
+            if (HasGeneratedChecks(program, function))
+            {
+                string name = program.NameInFile(function);
+                starting?.Invoke(name);
+                reports.Add(await TestAsync(program, function, null, options, unchecked(options.Seed ^ NameSeed(name)), reach, cancellationToken).ConfigureAwait(false));
+            }
+
+            if (TwinPromises.SimpleOf(program, function) is { } simple)
+            {
+                starting?.Invoke(function.Name);
+                reports.Add(await TestAsync(program, function, simple, options, unchecked(options.Seed ^ NameSeed(function.Name)), reach, cancellationToken).ConfigureAwait(false));
+            }
+        }
+
+        return new GeneratedReport(options.Seed, options.Inputs, reports);
+    }
+
+    private static ulong NameSeed(string name)
+    {
+        ulong hash = 14695981039346656037UL;
+        foreach (char c in name)
+        {
+            hash = unchecked((hash ^ c) * 1099511628211UL);
+        }
+
+        return hash;
+    }
+
+    private static async Task<GeneratedFunctionReport> TestAsync(
+        CoreProgram program, CoreFunction function, CoreFunction? simple, GeneratedTestOptions options, ulong seed, ForeignReach reach, CancellationToken cancellationToken)
+    {
+        string[] promises = simple is null ? [.. function.Promises.Concat(function.InheritedPromises).Select(static p => p.Text)]
+            : ["same answers as " + simple.Name];
+        string name = simple is null ? program.NameInFile(function) : function.Name;
+        string? twinSource = simple is null ? null : program.SourceAt(function.Span).Path;
+        GeneratedFunctionReport Skip(string reason) => new(name, GeneratedOutcome.NotTested, promises, 0, 0, reason) { TwinSource = twinSource };
+
+        if (simple is not null && (TwinReplay.Unsupported(simple, reach) is { } ||
+            !TwinReplay.SupportsReturnEquality(program, function)
+            || function.Parameters.Any(p => p.Kind == CoreLocalKind.MutParameter && !TwinReplay.SupportsEquality(program, p.Type))))
+        {
+            return Skip(TwinReplay.Unsupported(simple, reach) ?? TwinReplay.UnsupportedEquality);
+        }
+
+        if (function.Parameters.Any(static p => p.Type.Kind == CoreTypeKind.Seq))
+        {
+            return Skip(ValueMaker.SequenceInputReason);
+        }
+
+        if (!ValueMaker.HasExamples(function))
+        {
+            return Skip("it works for any type, and inputs for a type parameter are not generated yet");
+        }
+
+        if (reach.Reaches(function.Name) || function.Promises.Concat(function.InheritedPromises)
+            .Any(p => p.Kind == CorePromiseKind.Requires && reach.Reaches(p.Helper)))
+        {
+            return Skip("it calls .NET, directly or through another function, and such a call may change things outside the program");
+        }
+
+        foreach (CoreLocal parameter in function.Parameters)
+        {
+            if (ValueMaker.Unsupported(parameter.Type, program) is { } why)
+            {
+                return Skip(why);
+            }
+        }
+
+        var random = new SplitMix(seed);
+        var maker = new ValueMaker(program, random) { WrittenNumbers = WrittenNumbers(program, function) };
+        var limits = new CoreRunLimits { StepBudget = options.StepBudget };
+        CorePromise[] requires = [.. function.Promises.Concat(function.InheritedPromises).Where(static p => p.Kind == CorePromiseKind.Requires)];
+        string inputRules = requires.Length > 0 ? "its requires lines or type rules" : "its type rules";
+        bool requiresAny = requires.Length > 0;
+        int tried = 0;
+        int skipped = 0;
+        int attempts = 0;
+        bool incomplete = false;
+        int packageSkips = 0;
+        int most = function.Parameters.Count == 0 ? 1 : options.Inputs * GeneratedTestOptions.DiscardFactor;
+        bool[] collections = [.. function.Parameters.Select(p => ValueMaker.IsCollection(p.Type) && (requiresAny || p.RangeShape is not null || p.RangeType is not null))];
+        var metLengths = new List<int?[]>();
+        List<int?[]> explicitLengths = ExplicitLengths(program, function, requires, out bool tooLarge);
+        int nextLength = 0;
+        bool lengthUnavailable = false;
+        while (nextLength < explicitLengths.Count || (tried < options.Inputs && attempts < most))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            bool explicitLength = nextLength < explicitLengths.Count;
+            if (!explicitLength)
+            {
+                attempts++;
+            }
+
+            int size = 1 + (Math.Min(tried, options.Inputs) * 99 / Math.Max(1, options.Inputs - 1));
+            int?[] lengths = explicitLength ? explicitLengths[nextLength++] : PlanLengths(random, collections, metLengths, skipped > tried);
+            Generated[] inputs;
+            try
+            {
+                inputs = await maker.MakeInputsAsync(function, size, options.StepBudget, lengths, cancellationToken).ConfigureAwait(false);
+            }
+            catch (CannotGenerateException cannot)
+            {
+                return Skip(cannot.Message);
+            }
+
+            if (explicitLength && inputs.Where((input, i) => lengths[i] is int wanted && InputLength(input) != wanted).Any())
+            {
+                lengthUnavailable = true;
+                skipped++;
+                continue;
+            }
+
+            object[] values = [.. inputs.Select(static i => i.Value!)];
+            if (!await RangeInputs.MeetsAsync(program, function, values, limits, cancellationToken).ConfigureAwait(false)
+                || !await KeeperInputs.MeetAsync(program, values, limits, cancellationToken).ConfigureAwait(false))
+            {
+                skipped++;
+                continue;
+            }
+
+            CoreRunResult? rejected = await FirstFailedRequirementAsync(program, function, requires, values, limits, cancellationToken).ConfigureAwait(false);
+            if (rejected?.Outcome == CoreRunOutcome.PackageCall)
+            {
+                packageSkips++;
+                continue;
+            }
+
+            if (rejected is not null && (simple is not null || !IsRangeStop(rejected)))
+            {
+                skipped++;
+                continue;
+            }
+
+            CoreRunResult run = rejected ?? await RunInputAsync(program, function, simple, KeeperInputs.CopyAll(values), limits, cancellationToken).ConfigureAwait(false);
+            if (run.Outcome == CoreRunOutcome.PackageCall)
+            {
+                packageSkips++;
+                continue;
+            }
+
+            if (simple is not null && run.Outcome is CoreRunOutcome.OutOfSteps or CoreRunOutcome.TooDeep)
+            {
+                incomplete = true;
+                skipped++;
+                continue;
+            }
+
+            tried++;
+            if (collections.Any(static c => c))
+            {
+                metLengths.Add([.. inputs.Select((input, i) => collections[i] ? input.Parts.Count : (int?)null)]);
+            }
+
+            if (run.Outcome != CoreRunOutcome.Finished)
+            {
+                (Generated[] smallest, string message) = await ShrinkAsync(
+                    program, function, simple, requires, inputs, run, limits, cancellationToken).ConfigureAwait(false);
+                string difference = simple is null ? message : message.Split('\n', 2)[1];
+                return Broken(program, function with { Name = name }, promises, tried, skipped, smallest, difference) with
+                {
+                    StoppedBy = run.Outcome,
+                    StopKey = InputStopKey(message, simple),
+                    TwinSource = twinSource,
+                    TwinBody = simple is null ? null : SavedTest.TwinBody(program, function, simple, smallest, difference),
+                    PackageSkipped = packageSkips,
+                };
+            }
+        }
+
+        if (tooLarge || lengthUnavailable)
+        {
+            string reason = tooLarge ? "a requires length exceeds the generation limit of " + MostExplicitLength.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : "an exact size requested by a requires line could not be generated";
+            return new GeneratedFunctionReport(name, GeneratedOutcome.NotTested, promises, tried, skipped, reason) { TwinSource = twinSource, PackageSkipped = packageSkips };
+        }
+
+        if (tried == 0)
+        {
+            return new GeneratedFunctionReport(name, GeneratedOutcome.NotTested, promises, 0, skipped,
+                incomplete ? "neither version could be compared to completion on a generated input"
+                    : packageSkips > 0 && skipped == 0 ? $"all {packageSkips} generated inputs reached package code, which the checker does not run"
+                    : packageSkips > 0 ? $"no generated input could be run: {skipped} did not meet {inputRules} and {packageSkips} reached package code, which the checker does not run"
+                    : $"none of the {skipped} generated inputs met {inputRules}") { TwinSource = twinSource, PackageSkipped = packageSkips };
+        }
+
+        return new GeneratedFunctionReport(name, GeneratedOutcome.Tested, promises, tried, skipped, string.Empty) { TwinSource = twinSource, InputRules = inputRules, PackageSkipped = packageSkips };
+    }
+
+    private static long[] WrittenNumbers(CoreProgram program, CoreFunction function)
+    {
+        IEnumerable<CoreFunction> parts = [function, .. function.Promises.Select(p => program.FindFunction(p.Helper)).OfType<CoreFunction>()];
+        var numbers = new List<long>();
+        foreach (long value in parts.SelectMany(static f => Replay.Statements(f.Body)).SelectMany(ValueMaker.Constants).Select(static c => c.Value).OfType<long>())
+        {
+            foreach (long near in (long[])[value, value == long.MinValue ? value : value - 1, value == long.MaxValue ? value : value + 1])
+            {
+                if (!numbers.Contains(near))
+                {
+                    numbers.Add(near);
+                }
+            }
+        }
+
+        return [.. numbers];
+    }
+
+    private static int?[] PlanLengths(SplitMix random, bool[] collections, List<int?[]> met, bool struggling)
+    {
+        if (!struggling || !collections.Any(static c => c))
+        {
+            return new int?[collections.Length];
+        }
+
+        if (met.Count > 0 && random.Below(4) != 0)
+        {
+            return met[random.Below(met.Count)];
+        }
+
+        return [.. collections.Select(c => c ? random.Below(MostPlannedLength + 1) : (int?)null)];
+    }
+
+    private const int MostPlannedLength = 10;
+
+    private static async Task<CoreRunResult> RunInputAsync(CoreProgram program, CoreFunction function, CoreFunction? simple,
+        object[] values, CoreRunLimits limits, CancellationToken cancellationToken)
+    {
+        if (simple is null)
+        {
+            return await CoreInterpreter.CallAsync(program, function.Name, values, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+        }
+
+        TwinRun run = await TwinReplay.CompareAsync(program, function, simple, values, limits, cancellationToken).ConfigureAwait(false);
+        return run.Difference is { } difference
+            ? new CoreRunResult(CoreRunOutcome.Stopped, null, (run.Compared ? "assert failed" : run.StopKey) + "\n" + difference, null, run.Steps)
+            : new CoreRunResult(run.Compared ? CoreRunOutcome.Finished : CoreRunOutcome.OutOfSteps, null, null, null, run.Steps);
+    }
+
+    private static async Task<(Generated[] Inputs, string Message)> ShrinkAsync(
+        CoreProgram program, CoreFunction function, CoreFunction? simple, CorePromise[] requires, Generated[] failing, CoreRunResult first, CoreRunLimits limits, CancellationToken cancellationToken)
+    {
+        var shrinker = new Shrinker(program);
+        Generated[] current = failing;
+        string currentMessage = first.StopMessage ?? "The function did not finish.";
+        string key = InputStopKey(first.StopMessage, simple);
+        long steps = 0;
+        int tries = 0;
+        bool improved = true;
+        while (improved)
+        {
+            improved = false;
+            for (int p = 0; p < current.Length && !improved; p++)
+            {
+                foreach (Generated candidate in shrinker.Candidates(current[p]))
+                {
+                    if (tries >= GeneratedTestOptions.MaxShrinkTries || steps >= limits.StepBudget)
+                    {
+                        return (current, currentMessage);
+                    }
+
+                    tries++;
+                    Generated[] attempt = [.. current.Select((x, i) => i == p ? candidate : x)];
+                    object[] values = [.. attempt.Select(static i => i.Value!)];
+                    if (!ValueMaker.ConsistentTypes(function, attempt)
+                        || !await RangeInputs.MeetsAsync(program, function, values, limits, cancellationToken).ConfigureAwait(false)
+                        || !await KeeperInputs.MeetAsync(program, values, limits, cancellationToken).ConfigureAwait(false))
+                    {
+                        steps += 1;
+                        continue;
+                    }
+
+                    CoreRunResult? rejected = await FirstFailedRequirementAsync(program, function, requires, values, limits, cancellationToken).ConfigureAwait(false);
+                    if (rejected is not null && (simple is not null || !IsRangeStop(rejected)))
+                    {
+                        steps += 1;
+                        continue;
+                    }
+
+                    CoreRunResult run = rejected ?? await RunInputAsync(program, function, simple, KeeperInputs.CopyAll(values), limits, cancellationToken).ConfigureAwait(false);
+                    steps += run.Steps + 1;
+                    if (run.Outcome == first.Outcome && string.Equals(InputStopKey(run.StopMessage, simple), key, StringComparison.Ordinal))
+                    {
+                        current = attempt;
+                        currentMessage = run.StopMessage ?? currentMessage;
+                        improved = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return (current, currentMessage);
+    }
+
+    private static string InputStopKey(string? message, CoreFunction? simple) =>
+        simple is null ? StopReason.Key(message) : message?.Split('\n', 2)[0] ?? string.Empty;
+
+    private static bool IsRangeStop(CoreRunResult result) =>
+        result.Outcome == CoreRunOutcome.Stopped
+        && result.StopMessage?.StartsWith(ProgramStop.Prefix + "a value does not fit ", StringComparison.Ordinal) == true;
+
+    private static async Task<CoreRunResult?> FirstFailedRequirementAsync(CoreProgram program, CoreFunction function, CorePromise[] requires, object[] values, CoreRunLimits limits, CancellationToken cancellationToken)
+    {
+        foreach (CorePromise promise in requires)
+        {
+            CoreRunResult check = await CoreInterpreter
+                .CallAsync(program, promise.Helper, function.InheritedPromises.Contains(promise) ? values[1..] : values, TextWriter.Null, limits, cancellationToken)
+                .ConfigureAwait(false);
+            if (check.Outcome != CoreRunOutcome.Finished || check.Value is not true)
+            {
+                return check;
+            }
+        }
+
+        return null;
+    }
+
+    private static GeneratedFunctionReport Broken(
+        CoreProgram program, CoreFunction function, string[] promises, int tried, int skipped, Generated[] inputs, string message)
+    {
+        (IReadOnlyList<string> setup, string call) = SavedTest.CallOf(function, inputs, program);
+        GeneratedInput[] shown = [.. function.Parameters.Select((p, i) => new GeneratedInput(ShownName(function, p), inputs[i].Text))];
+        return new GeneratedFunctionReport(function.Name, GeneratedOutcome.Broken, promises, tried, skipped, string.Empty)
+        {
+            FailingInput = shown,
+            Message = message.TrimEnd('\n'),
+            Call = call,
+            Setup = setup,
+            GivesValue = function.ReturnType != CoreType.Nothing,
+        };
+    }
+
+    private static string ShownName(CoreFunction function, CoreLocal parameter) =>
+        string.Equals(parameter.Name, SavedTest.SelfName, StringComparison.Ordinal) ? SavedTest.ReceiverName(function) : parameter.Name;
+}

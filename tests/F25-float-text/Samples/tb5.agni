@@ -1,0 +1,5 @@
+fn has(a: Text, b: Text) -> Text
+    ensures result.contains(b)
+{
+    return "{a}"
+}

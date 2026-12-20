@@ -1,0 +1,2 @@
+fn one() -> Seq<Int> { yield 1 }
+fn bad() -> Int { return one().count() }

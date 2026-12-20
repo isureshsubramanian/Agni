@@ -1,0 +1,12 @@
+{
+  "file": "order.agni",
+  "output": "750\n",
+  "verdicts": [
+    {
+      "function": "order_cost",
+      "promise": "ensures result >= 0 and result <= 100000000",
+      "verdict": "Proved"
+    }
+  ],
+  "noLockRefusal": true
+}

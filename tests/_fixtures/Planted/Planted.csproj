@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A tiny test program with a deliberately failing test. The runner's own tests start it and check what it reports. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Agni.Fixtures.Planted</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Agni.TestRunner/Agni.TestRunner.csproj" />
+  </ItemGroup>
+</Project>

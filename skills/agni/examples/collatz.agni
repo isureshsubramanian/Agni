@@ -1,0 +1,39 @@
+// Counting the steps of the Collatz sequence; for _ in when the loop value is not needed.
+fn next_value(n: Int) -> Int {
+    if n % 2 == 0 {
+        return n / 2
+    }
+    return 3 * n + 1
+}
+
+fn steps_to_one(start: Int) -> Int {
+    var n = start
+    var steps = 0
+    while n != 1 {
+        n = next_value(n)
+        steps += 1
+    }
+    return steps
+}
+
+fn main() {
+    var longest = 0
+    var longest_start = 1
+    for start in 1..30 {
+        let steps = steps_to_one(start)
+        if steps > longest {
+            longest = steps
+            longest_start = start
+        }
+    }
+    print("below 30, {longest_start} takes the most steps: {longest}")
+    for _ in 0..3 {
+        print("done")
+    }
+}
+
+test "steps for small numbers" {
+    assert steps_to_one(1) == 0
+    assert steps_to_one(6) == 8
+    assert steps_to_one(27) == 111
+}

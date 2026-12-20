@@ -1,0 +1,3 @@
+verdict: refused
+step: 2
+goal: (= (band b 18446744073709551600) (- (band b 18446744073709551615) (band b 15)))

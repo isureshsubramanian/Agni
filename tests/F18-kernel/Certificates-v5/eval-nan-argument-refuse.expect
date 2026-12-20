@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (= (fadd 9221120237041090560 0) 9221120237041090560)
+pending: fadd

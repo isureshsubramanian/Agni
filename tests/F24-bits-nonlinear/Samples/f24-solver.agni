@@ -1,0 +1,45 @@
+// Algebra solver samples, A1 to A8. Proved by `agni verify`; A1, A3 to A6 and A8 need the solver,
+// which runs only in `agni verify`, so `agni check` and `agni build` leave them not sure.
+
+// A1: substituting equations into each other.
+lemma chain(x: Int, y: Int, z: Int)
+    requires y == x * x and z == y * y
+    ensures z == x * x * x * x
+{ }
+
+// A2: an identity; proved without the solver too.
+lemma expand(a: Int, b: Int)
+    ensures (a + b) * (a + b) == a*a + 2*a*b + b*b
+{ }
+
+// A3: the square (x - 5) * (x - 5) is never negative.
+lemma parabola(x: Int)
+    ensures x * (10 - x) <= 25
+{ }
+
+// A4: a quadratic with cross terms that is always positive.
+lemma bowl(a: Int, b: Int)
+    ensures 5*a*a + 2*a*b + 3*b*b - 4*a + 6 > 0
+{ }
+
+// A5: a degree-4 sum of squares.
+lemma parrilo(x: Int, y: Int)
+    ensures 2*x*x*x*x + 2*x*x*x*y - x*x*y*y + 5*y*y*y*y >= 0
+{ }
+
+// A6: Cauchy-Schwarz in two dimensions; the gap is (a*d - b*c) squared.
+lemma cauchy(a: Int, b: Int, c: Int, d: Int)
+    ensures (a*c + b*d) * (a*c + b*d) <= (a*a + b*b) * (c*c + d*d)
+{ }
+
+// A7: equations and inequalities together; proved without the solver too.
+lemma circle(x: Int, y: Int)
+    requires x*x + y*y == 25 and x >= 0 and y >= 0
+    ensures x + y >= 5 and x + y <= 7
+{ }
+
+// A8: the solver inside code; every '*', '-' and '+' is Proved to fit too.
+fn mix(p: Int, q: Int) -> Int
+    requires p >= 0 and p <= 1000 and q >= 0 and q <= 1000
+    ensures result >= 0
+{ return p * p - 3 * p * q + 3 * q * q }

@@ -1,0 +1,5 @@
+{
+  "file": "main.agni",
+  "output": "Hello, Agni!\n",
+  "noLockRefusal": true
+}

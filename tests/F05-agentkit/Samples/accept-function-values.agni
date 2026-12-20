@@ -1,0 +1,27 @@
+fn apply<T>(values: List<T>, change: fn(T) -> T) -> List<T> {
+    var made: List<T> = []
+    for v in values {
+        mut made.push(change(v))
+    }
+    return made
+}
+
+fn twice(x: Int) -> Int {
+    return x * 2
+}
+
+fn main() {
+    let step = 3
+    let add: fn(Int) -> Int = fn(x: Int) -> Int { x + step }
+    let say = fn(t: Text) {
+        print(t)
+    }
+    say("{apply([1, 2], twice)} {apply([1], add)}")
+    let kinds = Set(["a", "b", "a"])
+    for k in kinds {
+        print(k)
+    }
+    var xs = [1, 2]
+    mut xs.set(0, 5)
+    print("{xs.get(0)} {xs == [5, 2]} {kinds.length}")
+}

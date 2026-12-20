@@ -1,0 +1,10 @@
+fn describe(n: Int) -> Text {
+    return match n {
+        else => "many"
+        0 => "zero"
+    }
+}
+
+fn main() {
+    print(describe(0))
+}

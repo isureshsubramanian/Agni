@@ -1,0 +1,28 @@
+fn upto(n: Int) -> List<Int> {
+    var xs: List<Int> = []
+    for i in 0..n {
+        mut xs.push(i)
+    }
+
+    return xs
+}
+
+fn square(n: Int) -> Int
+    requires n >= 0
+    requires n < 1000
+{
+    return n * n
+}
+
+async fn main() {
+    let numbers = upto(1000)
+    let squares = await parallel for x in numbers { square(x) }
+    var in_order = true
+    for i in 0..squares.length {
+        if squares[i] != i * i {
+            in_order = false
+        }
+    }
+
+    print("{squares.length} {in_order} {squares[0]} {squares[1]} {squares[999]}")
+}

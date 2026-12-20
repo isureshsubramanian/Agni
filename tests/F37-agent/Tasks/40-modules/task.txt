@@ -1,0 +1,1 @@
+Make main print the cost of 3 tea and 2 cake using the public functions of the module prices: the price of each times its count, added up.

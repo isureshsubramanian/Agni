@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Agni.Cache</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Agni.Kernel/Agni.Kernel.csproj" />
+    <InternalsVisibleTo Include="Agni.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,5 @@
+verdict: accepted
+step: 6
+goal: (<= (/ (+ x 1) (* 2 k)) (+ x 1))
+assumption: (<= 1 (* 2 k))
+assumption: (<= 0 (+ x 1))

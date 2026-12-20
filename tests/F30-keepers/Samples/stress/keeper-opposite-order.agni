@@ -1,0 +1,48 @@
+// Two tasks visit the same two keepers in opposite order, 10,000 rounds each.
+keeper Account {
+    var balance: Int
+    var visits: Int
+
+    invariant balance >= 0
+}
+
+fn a_then_b(a: Account, b: Account, rounds: Int) -> Int {
+    var done = 0
+    for i in 0..rounds {
+        with a, b {
+            a.balance -= 1
+            b.balance += 1
+            a.visits += 1
+            b.visits += 1
+        }
+        done += 1
+    }
+
+    return done
+}
+
+fn b_then_a(a: Account, b: Account, rounds: Int) -> Int {
+    var done = 0
+    for i in 0..rounds {
+        with b, a {
+            b.balance -= 2
+            a.balance += 2
+            a.visits += 1
+            b.visits += 1
+        }
+        done += 1
+    }
+
+    return done
+}
+
+async fn main() {
+    let a = Account(balance: 50000, visits: 0)
+    let b = Account(balance: 50000, visits: 0)
+    let (first, second) = await parallel { a_then_b(a, b, 10000), b_then_a(a, b, 10000) }
+    let totals = with a, b {
+        "a {a.balance} b {b.balance} sum {a.balance + b.balance} visits {a.visits} {b.visits}"
+    }
+    print("rounds {first} {second}")
+    print(totals)
+}

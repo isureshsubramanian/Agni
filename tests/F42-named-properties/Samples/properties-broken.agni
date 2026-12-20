@@ -1,0 +1,21 @@
+fn misorder(a: Int, b: Int) -> List<Int>
+    ensures is_sorted(result) and same_items(result, [a, b])
+{
+    return [a, b]
+}
+
+fn lose_one(a: Int, b: Int, c: Int) -> List<Int>
+    ensures same_items(result, [a, b, c])
+{
+    return [a, b, b]
+}
+
+fn add_one(a: Int, b: Int) -> List<Int>
+    ensures same_items(result, [a, b])
+{
+    return [a, b, a]
+}
+
+fn main() {
+    print("{misorder(1, 2)}")
+}

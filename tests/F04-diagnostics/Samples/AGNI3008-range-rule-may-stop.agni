@@ -1,0 +1,1 @@
+type Share = Int where 10 / value > 1

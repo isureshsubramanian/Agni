@@ -1,0 +1,10 @@
+type Quantity = Int where value >= 1 and value <= 1000
+
+foreign "System.Int64" {
+    fn Parse(text: Text) -> Result<Int, ForeignError>
+}
+
+fn main() {
+    let quantity: Quantity = Parse("12").unwrap()
+    print("{quantity}")
+}

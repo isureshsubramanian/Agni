@@ -1,0 +1,450 @@
+using System.IO.Compression;
+using System.Reflection;
+using System.Xml.Linq;
+using Agni.Diagnostics;
+using Agni.SpecQuality;
+using Agni.TestRunner;
+using Agni.Tests.Foundation;
+using AgniTool = Agni.Tests.Tooling.Agni;
+
+namespace Agni.Tests.NugetBuild;
+
+internal static class SdkBuildTests
+{
+    [Test(TimeoutSeconds = 300)]
+    private static Task Dotnet_build_uses_the_Agni_SDK(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("build, run and clean a program", BuildProgramAsync),
+                ("report an error at its source location", ReportErrorAsync),
+                ("report a missing agni.toml, an ignored TargetFramework and failed builds without MSBuild's own lines", ReportProjectMistakesAsync),
+                ("build and call an Agni library from C#", BuildReferenceAsync),
+                ("report the failing C# list item and field at its parameter", ReportListFieldAsync),
+                ("call a program built from main.agni in inventory.agniproj from C# as Inventory.main", CallProgramByFileClassAsync),
+                ("build a library with no main.agni and pass it an AgniList from C# with only a ProjectReference", BuildLibraryWithoutMainAsync),
+                ("pack the three release packages and keep the release workflow manual", PackReleaseAsync),
+            ],
+            cancellationToken);
+
+    private static async Task BuildProgramAsync(CancellationToken cancellationToken)
+    {
+        using var kit = new SdkFixture();
+        string project = await kit.ProjectAsync("fn main() { print(\"from Agni\") }", "", cancellationToken).ConfigureAwait(false);
+        ProcessResult built = await kit.DotnetAsync(["build", project], cancellationToken, "-v:m").ConfigureAwait(false);
+        Check.Equal(0, built.ExitCode, built.Output + built.Error);
+        Check.DoesNotContain("Agni build", built.Output);
+        await kit.CheckOutputAsync(Path.Combine("shop", "bin", "shop.dll"), "from Agni", cancellationToken).ConfigureAwait(false);
+
+        string bin = Path.Combine(kit.Folder, "shop", "bin");
+        string unrelated = Path.Combine(bin, "keep.txt");
+        await File.WriteAllTextAsync(unrelated, "keep", cancellationToken).ConfigureAwait(false);
+        await kit.SucceedAsync(["clean", project], cancellationToken).ConfigureAwait(false);
+        Check.SameItems(["keep.txt"], Directory.GetFiles(bin).Select(Path.GetFileName), "cleaned output");
+    }
+
+    private static async Task ReportErrorAsync(CancellationToken cancellationToken)
+    {
+        using var kit = new SdkFixture();
+        string project = await kit.ProjectAsync("fn main() {\n    print(missing)\n}\n", "", cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.DotnetAsync(["build", project], cancellationToken).ConfigureAwait(false);
+        Check.True(result.ExitCode != 0, "the Agni error fails the MSBuild project");
+        Check.Contains(ShownPaths.Slashes(Path.Combine(kit.Folder, "shop", "main.agni")) + "(2,11): error AGNI", result.Output);
+        Check.True(!File.Exists(Path.Combine(kit.Folder, "shop", "bin", "shop.dll")), "no assembly was emitted");
+
+        await kit.WriteAsync("shop/agni.toml", "kind = \"program\"\nnmae = \"shop\"\n", cancellationToken).ConfigureAwait(false);
+        result = await kit.DotnetAsync(["build", project], cancellationToken).ConfigureAwait(false);
+        Check.True(result.ExitCode != 0, "the project file error fails the MSBuild project");
+        Check.Contains(ShownPaths.Slashes(Path.Combine(kit.Folder, "shop", "agni.toml")) + "(2,1): error AGNI3601:", result.Output);
+
+        await kit.WriteAsync("shop/agni.toml", "name = \"shop\"\n", cancellationToken).ConfigureAwait(false);
+        File.Delete(Path.Combine(kit.Folder, "shop", "main.agni"));
+        result = await kit.DotnetAsync(["build", project], cancellationToken).ConfigureAwait(false);
+        Check.True(result.ExitCode != 0, "a missing entry file fails the MSBuild project");
+        Check.Contains(ShownPaths.Slashes(Path.Combine(kit.Folder, "shop", "main.agni")) + "(1,1): error AGNI3619:", result.Output);
+    }
+
+    private static async Task ReportProjectMistakesAsync(CancellationToken cancellationToken)
+    {
+        using var kit = new SdkFixture();
+        string project = await kit.ProjectAsync("fn main() {\n    print(missing)\n}\n", "", cancellationToken).ConfigureAwait(false);
+        ProcessResult failed = await kit.DotnetAsync(["build", project], cancellationToken).ConfigureAwait(false);
+        Check.True(failed.ExitCode != 0, "the Agni error fails the MSBuild project");
+        Check.Contains("shop.agniproj : error AGNI3619: Agni found the errors above, so shop.agniproj was not built.", failed.Output);
+        Check.DoesNotContain("MSB3073", failed.Output);
+        Check.DoesNotContain("Sdk.targets", failed.Output);
+
+        File.Delete(Path.Combine(kit.Folder, "shop", "agni.toml"));
+        ProcessResult noToml = await kit.DotnetAsync(["build", project], cancellationToken).ConfigureAwait(false);
+        Check.True(noToml.ExitCode != 0, "a missing agni.toml fails the MSBuild project");
+        Check.Contains("shop.agniproj : error AGNI3619: There is no agni.toml beside shop.agniproj.", noToml.Output);
+        Check.DoesNotContain("MSB4064", noToml.Output);
+
+        await kit.WriteAsync("shop/agni.toml", "name = \"shop\"\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("shop/main.agni", "fn main() { print(\"x\") }\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("shop/shop.agniproj", """
+            <Project Sdk="Agni.Sdk/1.0.0">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+            </Project>
+            """, cancellationToken).ConfigureAwait(false);
+        ProcessResult target = await kit.DotnetAsync(["build", project], cancellationToken).ConfigureAwait(false);
+        Check.True(target.ExitCode != 0, "a TargetFramework Agni does not use fails the MSBuild project");
+        Check.Contains("error AGNI3607: shop.agniproj sets TargetFramework to net10.0, but Agni does not use it", target.Output);
+
+        await kit.WriteAsync("shop/shop.agniproj", """
+            <Project Sdk="Agni.Sdk/1.0.0">
+              <PropertyGroup>
+                <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
+              </PropertyGroup>
+            </Project>
+            """, cancellationToken).ConfigureAwait(false);
+        ProcessResult targets = await kit.DotnetAsync(["build", project], cancellationToken).ConfigureAwait(false);
+        Check.True(targets.ExitCode != 0, "TargetFrameworks fails the MSBuild project");
+        Check.Contains("error AGNI3607: shop.agniproj sets TargetFrameworks to net11.0;net10.0, but Agni does not use it", targets.Output);
+
+        await kit.WriteAsync("shop/shop.agniproj", """
+            <Project Sdk="Agni.Sdk/1.0.0">
+              <PropertyGroup>
+                <TargetFrameworks />
+              </PropertyGroup>
+            </Project>
+            """, cancellationToken).ConfigureAwait(false);
+        await kit.SucceedAsync(["build", project], cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task BuildReferenceAsync(CancellationToken cancellationToken)
+    {
+        using var kit = new SdkFixture();
+        await kit.ProjectAsync("use prices\n", "kind = \"library\"\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("shop/agni.toml", "name = \"catalog\"\nkind = \"library\"\n", cancellationToken).ConfigureAwait(false);
+        string intent = new('/', 2);
+        await kit.WriteAsync("shop/prices.agni", intent + " Prints the current price.\npub fn show() { print(\"42\") }\n"
+            + "pub type Qty = Int where value > 0\npub record Line {\n    qty: Qty\n    "
+            + intent + " Returns the quantity.\n    pub fn total(limit: Int) -> Int\n"
+            + "        requires qty <= limit\n    { return qty }\n}\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("consumer/consumer.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <OutputType>Exe</OutputType>
+                <TargetFramework>net11.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <ProjectReference Include="../shop/shop.agniproj" />
+              </ItemGroup>
+            </Project>
+            """, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("consumer/Program.cs", """
+            Catalog.prices.show();
+            long qty = args.Length > 0 && args[0] == "field" ? 0 : 3;
+            long limit = args.Length > 0 && args[0] == "requires" ? 2 : 3;
+            System.Console.WriteLine(Catalog.prices.Line_total(new Catalog.prices.Line(qty), limit));
+            """, cancellationToken).ConfigureAwait(false);
+        await kit.SucceedAsync(["build", "consumer/consumer.csproj"], cancellationToken).ConfigureAwait(false);
+        string consumer = Path.Combine("consumer", "bin", "Debug", "net11.0", "consumer.dll");
+        await kit.CheckOutputAsync(consumer, "42\n3", cancellationToken).ConfigureAwait(false);
+        ProcessResult requires = await kit.DotnetAsync([consumer, "requires"], cancellationToken).ConfigureAwait(false);
+        Check.Equal(70, requires.ExitCode, requires.Output + requires.Error);
+        Check.Contains("requires qty <= limit of prices.Line.total", requires.Error);
+        ProcessResult field = await kit.DotnetAsync([consumer, "field"], cancellationToken).ConfigureAwait(false);
+        Check.Equal(70, field.ExitCode, field.Output + field.Error);
+        Check.Contains("line.qty does not fit Qty", field.Error);
+        Check.True(!field.Error.Contains("$self", StringComparison.Ordinal), field.Error);
+
+        string bin = Path.Combine(kit.Folder, "shop", "bin");
+        LibraryContractRead read = LibraryAssemblies.ReadContract(Path.Combine(bin, "catalog.dll"));
+        Check.True(read.IsValid, string.Join(Environment.NewLine, read.Problems));
+        Check.Equal("catalog", read.Contract!.Library);
+        Check.SameItems(["show", "Line.total"], read.Contract.Functions.Select(static function => function.Name), "embedded contract functions");
+        Check.True(!File.Exists(Path.Combine(bin, "shop.dll")), "only the TOML-named assembly is emitted");
+        await kit.SucceedAsync(["clean", "shop/shop.agniproj"], cancellationToken).ConfigureAwait(false);
+        Check.SameItems([], Directory.GetFiles(bin), "cleaned library output");
+    }
+
+    private static async Task CallProgramByFileClassAsync(CancellationToken cancellationToken)
+    {
+        using var kit = new SdkFixture();
+        await kit.WriteAsync("inventory/inventory.agniproj", """<Project Sdk="Agni.Sdk/1.0.0" />""", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("inventory/agni.toml", "name = \"inventory\"\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("inventory/main.agni", new string('/', 2) + " Returns one.\npub fn one() -> Int {\n    return 1\n}\n\nfn main() {}\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("client/client.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <OutputType>Exe</OutputType>
+                <TargetFramework>net11.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <ProjectReference Include="../inventory/inventory.agniproj" />
+              </ItemGroup>
+            </Project>
+            """, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("client/Program.cs", "System.Console.WriteLine(Inventory.main.one());\n", cancellationToken).ConfigureAwait(false);
+        await kit.SucceedAsync(["build", "client/client.csproj"], cancellationToken).ConfigureAwait(false);
+        await kit.CheckOutputAsync(Path.Combine("client", "bin", "Debug", "net11.0", "client.dll"), "1", cancellationToken).ConfigureAwait(false);
+        Check.True(File.Exists(Path.Combine(kit.Folder, "inventory", "bin", "inventory.dll")), "the project file stem still names the DLL");
+    }
+
+    private static async Task BuildLibraryWithoutMainAsync(CancellationToken cancellationToken)
+    {
+        using var kit = new SdkFixture();
+        await kit.WriteAsync("invoice/invoice.agniproj", """<Project Sdk="Agni.Sdk/1.0.0" />""", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("invoice/agni.toml", "name = \"invoice\"\nkind = \"library\"\n", cancellationToken).ConfigureAwait(false);
+        string comment = new('/', 2);
+        await kit.WriteAsync("invoice/invoice.agni", "use rates\n\npub type Qty = Int where value >= 1 and value <= 1000\n\n"
+            + "pub record Line {\n    name: Text\n    qty: Qty\n}\n\npub choice Off {\n    Zero\n    Cut(cents: Int)\n}\n\n"
+            + comment + " Prices the lines.\npub fn total(items: List<Line>, off: Off) -> Int {\n    var sum = 0\n    for item in items {\n        sum += item.qty * rates.unit()\n    }\n"
+            + "    return match off {\n        Zero => sum\n        Cut(c) => sum - c\n    }\n}\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("invoice/rates.agni", comment + " Gives the unit price.\npub fn unit() -> Int { return 10 }\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("consumer/consumer.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <OutputType>Exe</OutputType>
+                <TargetFramework>net11.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <ProjectReference Include="../invoice/invoice.agniproj" />
+              </ItemGroup>
+            </Project>
+            """, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("consumer/Program.cs", """
+            using Agni.Runtime;
+            using Invoice;
+
+            var items = new AgniList<invoice.Line>(2).Add(new invoice.Line("tea", 2)).Add(new invoice.Line("mug", 3));
+            System.Console.WriteLine(invoice.total(items, new invoice.Off.Cut(5)) + " " + invoice.total(items, new invoice.Off.Zero()));
+            """, cancellationToken).ConfigureAwait(false);
+        ProcessResult built = await kit.DotnetAsync(["build", "consumer/consumer.csproj"], cancellationToken, "-v:n").ConfigureAwait(false);
+        Check.Equal(0, built.ExitCode, built.Output + built.Error);
+        Check.Contains("Agni build \"invoice.agni\"", built.Output);
+        Check.DoesNotContain("build main.agni", built.Output);
+        await kit.CheckOutputAsync(Path.Combine("consumer", "bin", "Debug", "net11.0", "consumer.dll"), "45 50", cancellationToken).ConfigureAwait(false);
+        string bin = Path.Combine(kit.Folder, "invoice", "bin");
+        LibraryContractRead read = LibraryAssemblies.ReadContract(Path.Combine(bin, "invoice.dll"));
+        Check.True(read.IsValid, string.Join(Environment.NewLine, read.Problems));
+        Check.SameItems(["total", "unit"], read.Contract!.Functions.Select(static function => function.Name).Order(StringComparer.Ordinal), "the library is built from invoice.agni");
+        Check.True(!File.Exists(Path.Combine(kit.Folder, "invoice", "main.agni")), "no main.agni was needed");
+
+        await kit.WriteAsync("invoice/notes.agni", comment + " Not used.\nfn spare() -> Int { return 1 }\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.DotnetAsync(["build", "invoice/invoice.agniproj"], cancellationToken).ConfigureAwait(false);
+        Check.True(result.ExitCode != 0, "two possible entry files fail the MSBuild project");
+        Check.Contains(ShownPaths.Slashes(Path.Combine(kit.Folder, "invoice", "agni.toml")) + "(1,1): error AGNI3619:", result.Output);
+        Check.Contains("but there are 2: invoice.agni, notes.agni.", result.Output);
+    }
+
+    private static async Task ReportListFieldAsync(CancellationToken cancellationToken)
+    {
+        using var kit = new SdkFixture();
+        await kit.ProjectAsync("use prices\n", "kind = \"library\"\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("shop/prices.agni", $$"""
+            pub type Quantity = Int where value >= 1 and value <= 1000
+            pub record Line {
+                quantity: Quantity
+            }
+            {{new string('/', 2)}} Counts the lines.
+            pub fn total(
+                items: List<Line>
+            ) -> Int
+                requires items.length <= 1000
+            {
+                return items.length
+            }
+            """, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("consumer/consumer.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <OutputType>Exe</OutputType>
+                <TargetFramework>net11.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <ProjectReference Include="../shop/shop.agniproj" />
+                <Reference Include="Agni.Runtime">
+                  <HintPath>../shop/bin/Agni.Runtime.dll</HintPath>
+                </Reference>
+              </ItemGroup>
+            </Project>
+            """, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("consumer/Program.cs", """
+            using Agni.Runtime;
+            using Shop;
+
+            var items = new AgniList<prices.Line>(2).Add(new prices.Line(2));
+            prices.total(items.Add(new prices.Line(0)));
+            """, cancellationToken).ConfigureAwait(false);
+        await kit.SucceedAsync(["build", "consumer/consumer.csproj"], cancellationToken).ConfigureAwait(false);
+
+        string assembly = Path.Combine("consumer", "bin", "Debug", "net11.0", "consumer.dll");
+        ProcessResult stopped = await kit.RunAsync(assembly, cancellationToken).ConfigureAwait(false);
+        Check.Equal(Agni.Runtime.ProgramStop.ExitCode, stopped.ExitCode, stopped.Error);
+        Check.Contains("items[1].quantity does not fit Quantity where value >= 1 and value <= 1000 at ", stopped.Error);
+        Check.Contains(Path.Combine("shop", "prices.agni") + ":7:5", stopped.Error);
+    }
+
+    private static async Task PackReleaseAsync(CancellationToken cancellationToken)
+    {
+        string folder = Directory.CreateTempSubdirectory("agni-release-").FullName;
+        try
+        {
+            string configuration = string.Equals(Path.GetFileName(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)), "release", StringComparison.OrdinalIgnoreCase)
+                ? "Release"
+                : "Debug";
+            foreach (string project in new[] { "Agni.Cli", "Agni.Runtime", "Agni.Sdk" })
+            {
+                ProcessResult packed = await ProcessRun.RunAsync(ProcessRun.DotnetPath(),
+                    ["pack", Path.Combine("src", project, project + ".csproj"), "--no-build", "-c", configuration, "-o", folder,
+                        "-nologo", "-v:q", "-m:1", "-p:UseSharedCompilation=false", "-nr:false"],
+                    Repo.Root, environment: null, cancellationToken).ConfigureAwait(false);
+                Check.Equal(0, packed.ExitCode, packed.Output + packed.Error);
+            }
+
+            string version = typeof(Agni.Runtime.SourceLocation).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+            string[] ids = ["Agni", "Agni.Runtime", "Agni.Sdk"];
+            Check.SameItems(ids.Select(id => id + "." + version + ".nupkg"),
+                Directory.GetFiles(folder, "*.nupkg").Select(Path.GetFileName).Order(StringComparer.Ordinal), "packages at the one version");
+            foreach (string id in ids)
+            {
+                using ZipArchive package = ZipFile.OpenRead(Path.Combine(folder, id + "." + version + ".nupkg"));
+                string[] entries = [.. package.Entries.Select(static e => e.FullName)];
+                XDocument nuspec;
+                using (Stream stream = package.GetEntry(id + ".nuspec")!.Open())
+                {
+                    nuspec = XDocument.Load(stream);
+                }
+
+                XElement[] all = [.. nuspec.Descendants()];
+                Check.Equal(id, all.Single(static e => e.Name.LocalName == "id").Value, "package id");
+                Check.Equal(version, all.Single(static e => e.Name.LocalName == "version").Value, id + " version");
+                Check.Equal("Apache-2.0", all.Single(static e => e.Name.LocalName == "license").Value, id + " licence");
+                Check.True(entries.Contains("README.md"), id + " carries its README");
+                string[] outside = [.. all.Where(static e => e.Name.LocalName == "dependency")
+                    .Select(static e => (string?)e.Attribute("id") ?? "")
+                    .Where(d => !ids.Contains(d, StringComparer.OrdinalIgnoreCase))];
+                Check.SameItems([], outside, id + " dependencies outside the three");
+                string[] types = [.. all.Where(static e => e.Name.LocalName == "packageType").Select(static e => (string?)e.Attribute("name") ?? "")];
+                if (id == "Agni")
+                {
+                    Check.SameItems(["DotnetTool"], types, "Agni is a .NET tool");
+                    string settings = entries.Single(static e => e.EndsWith("/DotnetToolSettings.xml", StringComparison.Ordinal));
+                    using Stream stream = package.GetEntry(settings)!.Open();
+                    XElement command = XDocument.Load(stream).Descendants().Single(static e => e.Name.LocalName == "Command");
+                    Check.Equal("agni", (string?)command.Attribute("Name"), "tool command name");
+                    Check.True(entries.Contains(settings[..(settings.LastIndexOf('/') + 1)] + "Agni.Runtime.dll"), "the tool carries the runtime library");
+                }
+                else if (id == "Agni.Sdk")
+                {
+                    Check.SameItems(["MSBuildSdk"], types, "Agni.Sdk is an MSBuild SDK");
+                    foreach (string file in new[] { "Sdk/Sdk.props", "Sdk/Sdk.targets", "tools/agni.dll", "tools/agni.runtimeconfig.json", "tools/Agni.Runtime.dll" })
+                    {
+                        Check.True(entries.Contains(file), "Agni.Sdk holds " + file);
+                    }
+                }
+                else
+                {
+                    Check.True(entries.Contains("lib/net11.0/Agni.Runtime.dll"), "Agni.Runtime holds its library");
+                }
+            }
+
+            Check.SameItems(["release.yml"], Directory.GetFiles(Path.Combine(Repo.Root, ".github", "workflows")).Select(Path.GetFileName), "workflow files");
+            string[] lines = File.ReadAllLines(Path.Combine(Repo.Root, ".github", "workflows", "release.yml"));
+            int on = Array.IndexOf(lines, "on:");
+            Check.True(on >= 0, "the workflow has an on: block");
+            string[] triggers = [.. lines.Skip(on + 1).TakeWhile(static l => l.Length == 0 || l.StartsWith(' ')).Where(static l => l.Trim().Length > 0)];
+            Check.SameItems(["  push:", "    tags: ['v*']", "  workflow_dispatch:"], triggers, "only the tag and manual triggers");
+            string workflow = string.Join("\n", lines);
+            Check.Contains("      id-token: write\n", workflow);
+            Check.DoesNotContain("secrets.", workflow);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private sealed class SdkFixture : IDisposable
+    {
+        private readonly Dictionary<string, string?> environment;
+
+        public SdkFixture()
+        {
+            Folder = Directory.CreateTempSubdirectory("agni-sdk-").FullName;
+            Directory.CreateDirectory(Path.Combine(Folder, "feed"));
+            using ZipArchive package = ZipFile.Open(Path.Combine(Folder, "feed", "Agni.Sdk.1.0.0.nupkg"), ZipArchiveMode.Create);
+            using (var manifest = new StreamWriter(package.CreateEntry("Agni.Sdk.nuspec").Open()))
+            {
+                manifest.Write("""
+                    <package>
+                      <metadata>
+                        <id>Agni.Sdk</id><version>1.0.0</version><authors>Agni</authors>
+                        <description>Agni MSBuild project SDK</description>
+                      </metadata>
+                    </package>
+                    """);
+            }
+
+            foreach (string file in new[] { "Sdk.props", "Sdk.targets" })
+            {
+                package.CreateEntryFromFile(Path.Combine(Repo.Root, "src", "Agni.Sdk", "Sdk", file), "Sdk/" + file);
+            }
+
+            File.WriteAllText(Path.Combine(Folder, "Directory.Build.props"), "<Project />");
+            File.WriteAllText(Path.Combine(Folder, "Directory.Build.targets"), "<Project />");
+            File.WriteAllText(Path.Combine(Folder, "NuGet.Config"), """
+                <configuration>
+                  <packageSources>
+                    <clear />
+                    <add key="local" value="feed" />
+                  </packageSources>
+                  <auditSources><clear /></auditSources>
+                </configuration>
+                """);
+            environment = new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["AgniCommand"] = $"\"{ProcessRun.DotnetPath()}\" \"{AgniTool.Program}\"",
+                ["NUGET_PACKAGES"] = Path.Combine(Folder, "packages"),
+                ["NUGET_HTTP_CACHE_PATH"] = Path.Combine(Folder, "http-cache"),
+                ["DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE"] = "true",
+                ["MSBuildEnableWorkloadResolver"] = "false",
+            };
+        }
+
+        public string Folder { get; }
+
+        public async Task<string> ProjectAsync(string source, string settings, CancellationToken cancellationToken)
+        {
+            const string project = "shop/shop.agniproj";
+            await WriteAsync(project, """<Project Sdk="Agni.Sdk/1.0.0" />""", cancellationToken).ConfigureAwait(false);
+            await WriteAsync("shop/agni.toml", "name = \"shop\"\n" + settings, cancellationToken).ConfigureAwait(false);
+            await WriteAsync("shop/main.agni", source, cancellationToken).ConfigureAwait(false);
+            return project;
+        }
+
+        public Task WriteAsync(string relativePath, string contents, CancellationToken cancellationToken)
+        {
+            string path = Path.Combine(Folder, relativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            return File.WriteAllTextAsync(path, contents, cancellationToken);
+        }
+
+        public Task<ProcessResult> DotnetAsync(string[] arguments, CancellationToken cancellationToken, string verbosity = "-v:q") =>
+            ProcessRun.RunAsync(ProcessRun.DotnetPath(),
+                [.. arguments, "-nologo", verbosity, "-m:1", "-p:UseSharedCompilation=false", "-nr:false"],
+                Folder, environment, cancellationToken);
+
+        public async Task SucceedAsync(string[] arguments, CancellationToken cancellationToken)
+        {
+            ProcessResult result = await DotnetAsync(arguments, cancellationToken).ConfigureAwait(false);
+            Check.Equal(0, result.ExitCode, result.Output + result.Error);
+        }
+
+        public Task<ProcessResult> RunAsync(string assembly, CancellationToken cancellationToken) =>
+            ProcessRun.RunAsync(ProcessRun.DotnetPath(), [assembly], Folder, environment, cancellationToken);
+
+        public async Task CheckOutputAsync(string assembly, string output, CancellationToken cancellationToken)
+        {
+            ProcessResult result = await RunAsync(assembly, cancellationToken).ConfigureAwait(false);
+            Check.Equal(0, result.ExitCode, result.Error);
+            Check.Equal(output + "\n", result.Output.ReplaceLineEndings("\n"), "program output");
+        }
+
+        public void Dispose() => Directory.Delete(Folder, recursive: true);
+    }
+}

@@ -1,0 +1,6 @@
+agni-certificate 1
+1 goal : (not (= (tlen (tcat a b)) (+ (tlen a) (tlen b))))
+2 tjoin a b i : (and (<= 0 (tcat a b)) (and (= (tlen (tcat a b)) (+ (tlen a) (tlen b))) (and (forall i (implies (and (<= 0 i) (< i (tlen a))) (= (tat (tcat a b) i) (tat a i)))) (forall i (implies (and (<= 0 i) (< i (tlen b))) (= (tat (tcat a b) (+ (tlen a) i)) (tat b i)))))))
+3 and-elim #2 : (and (= (tlen (tcat a b)) (+ (tlen a) (tlen b))) (and (forall i (implies (and (<= 0 i) (< i (tlen a))) (= (tat (tcat a b) i) (tat a i)))) (forall i (implies (and (<= 0 i) (< i (tlen b))) (= (tat (tcat a b) (+ (tlen a) i)) (tat b i))))))
+4 and-elim #3 : (= (tlen (tcat a b)) (+ (tlen a) (tlen b)))
+5 contra #4 #1 : false

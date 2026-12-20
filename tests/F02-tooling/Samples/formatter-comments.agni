@@ -1,0 +1,36 @@
+   // first line, indented
+// second line
+
+use package "x"   // the package
+//   own-line before use
+use other
+
+
+   // about main
+fn main() {   // opening note
+        // leading in body
+
+    let a = 1     // trailing a
+
+
+
+    // detached
+
+
+    let b = [
+        1, // one
+        // between
+        2,
+    ]
+    if a > 0 {
+            // inside if
+        return
+    } // after if
+    // last in body
+}
+// directly under
+fn two() {
+    // only a comment
+}
+    // end of file one
+	// end of file two

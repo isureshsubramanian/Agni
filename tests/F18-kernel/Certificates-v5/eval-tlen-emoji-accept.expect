@@ -1,0 +1,4 @@
+verdict: accepted
+step: 5
+goal: (and (= (tlen (tone 128512)) 1) (= (tone 128512) 128513))
+pending: tlen tone

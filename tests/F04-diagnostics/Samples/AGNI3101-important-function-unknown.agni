@@ -1,0 +1,7 @@
+// Takes an amount out of a balance.
+fn take_out(balance: Int, amount: Int) -> Int
+    requires amount > 0 and amount <= balance
+    ensures result >= 0
+{
+    return balance - amount
+}

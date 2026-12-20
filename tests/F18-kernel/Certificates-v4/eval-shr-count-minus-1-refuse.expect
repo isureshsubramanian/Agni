@@ -1,0 +1,3 @@
+verdict: refused
+step: 2
+goal: (= (shr 1 -1) 2)

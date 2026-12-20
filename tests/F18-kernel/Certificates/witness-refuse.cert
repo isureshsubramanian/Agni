@@ -1,0 +1,3 @@
+agni-certificate 1
+1 hyp 1 : (exists x (< x 0))
+2 witness #1 w : (< v 0)

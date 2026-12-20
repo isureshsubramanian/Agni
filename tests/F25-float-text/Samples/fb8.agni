@@ -1,0 +1,6 @@
+fn inv(x: Float) -> Float
+    requires x >= 0.0
+    ensures result > 0.0
+{
+    return 1.0 / x
+}

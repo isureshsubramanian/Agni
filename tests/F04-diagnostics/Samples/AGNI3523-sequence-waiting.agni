@@ -1,0 +1,1 @@
+async fn bad() -> Seq<Int> { yield 1 }

@@ -1,0 +1,5 @@
+agni-certificate 1
+1 hyp 1 : (implies p q)
+2 imp-or #1 : (or p q)
+3 goal : (not (or p q))
+4 contra #2 #3 : false

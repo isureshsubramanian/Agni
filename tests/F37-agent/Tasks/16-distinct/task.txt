@@ -1,0 +1,1 @@
+Make distinct_count(xs) give how many different numbers the list holds. Use a set.

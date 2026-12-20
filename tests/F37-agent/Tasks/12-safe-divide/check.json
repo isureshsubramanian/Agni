@@ -1,0 +1,5 @@
+{
+  "file": "divide.agni",
+  "output": "Ok(5)\nErr(\"divide by zero\")\n",
+  "noLockRefusal": true
+}

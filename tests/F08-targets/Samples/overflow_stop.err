@@ -1,0 +1,1 @@
+Agni stopped the program: whole-number overflow in 9223372036854775807 + 1 at overflow_stop.agni:5:27

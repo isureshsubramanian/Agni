@@ -1,0 +1,14 @@
+// A test stopped by a run-time safety check (F06) fails; the next test still runs.
+
+fn grow(n: Int) -> Int {
+    return n * 1_000_000_000
+}
+
+test "grows too far" {
+    let big = grow(1_000_000_000_000)
+    assert big > 0
+}
+
+test "grows a little" {
+    assert grow(2) == 2_000_000_000
+}

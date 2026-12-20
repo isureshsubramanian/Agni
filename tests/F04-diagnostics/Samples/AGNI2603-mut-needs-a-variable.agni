@@ -1,0 +1,7 @@
+fn bump(mut count: Int) {
+    count += 1
+}
+
+fn main() {
+    bump(mut 1 + 2)
+}

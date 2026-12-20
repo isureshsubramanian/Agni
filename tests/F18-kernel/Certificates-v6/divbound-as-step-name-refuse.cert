@@ -1,0 +1,3 @@
+agni-certificate 1
+1 assume : (<= 0 divbound)
+2 contra #1 #1 : false

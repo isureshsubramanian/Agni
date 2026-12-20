@@ -1,0 +1,10 @@
+.DS_Store
+
+# Build output
+artifacts/
+bin/
+obj/
+/REPORT*.md
+/REVIEW*.md
+/BRIEF*.md
+/FIX-BRIEF*.md

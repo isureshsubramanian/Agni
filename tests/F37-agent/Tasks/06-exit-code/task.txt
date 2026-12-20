@@ -1,0 +1,1 @@
+Write a program that prints nothing and whose exit code is the number of prime numbers below 20.

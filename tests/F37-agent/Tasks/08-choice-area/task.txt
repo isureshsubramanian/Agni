@@ -1,0 +1,1 @@
+Write area(s) for the choice Shape: a circle's area is 3.0 * radius * radius and a square's is side * side. Make main print the area of a square of side 2.0 and then of a circle of radius 1.0.

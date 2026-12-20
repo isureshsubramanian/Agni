@@ -1,0 +1,27 @@
+// The largest item of a list. The loop says what stays true each time round (invariant) and
+// what gets smaller (decreases); agni verify proves every promise in this file.
+fn largest(values: List<Int>) -> Int
+    requires values.length > 0
+    ensures forall v in values: v <= result
+    ensures exists v in values: v == result
+{
+    var best = values[0]
+    var i = 1
+    while i < values.length
+        invariant 1 <= i and i <= values.length
+        invariant forall v in values[0..i]: v <= best
+        invariant exists v in values[0..i]: v == best
+        decreases values.length - i
+    {
+        if values[i] > best {
+            best = values[i]
+        }
+        i += 1
+    }
+    return best
+}
+
+fn main() {
+    print("{largest([3, 9, 4])}")
+    print("{largest([-5, -2, -7])}")
+}

@@ -1,0 +1,8 @@
+fn sign(n: Int) -> Int {
+    if n > 0 return 1
+    return 0
+}
+
+fn main() {
+    print("{sign(2)}")
+}

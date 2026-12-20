@@ -1,0 +1,125 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Text.Json;
+using Agni.Diagnostics;
+
+namespace Agni.SpecQuality;
+
+public static class LibraryAssemblies
+{
+    public const string ContractResourceName = "Agni.Contract.json";
+
+    public const int LargestContractBytes = 16 * 1024 * 1024;
+
+    public static LibraryContractRead ReadContract(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        byte[] bytes;
+        try
+        {
+            bytes = File.ReadAllBytes(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return Refused(DiagnosticCodes.LibraryContractUnreadable, "The library '" + path + "' could not be read: " + exception.Message);
+        }
+
+        return ReadContract(bytes);
+    }
+
+    public static LibraryContractRead ReadContract(ReadOnlyMemory<byte> library)
+    {
+        byte[]? json;
+        try
+        {
+            using var reader = new PEReader(ImmutableArray.Create(library.Span));
+            if (!reader.HasMetadata || reader.PEHeaders.CorHeader is null)
+            {
+                return Refused(DiagnosticCodes.LibraryContractUnreadable, "The file is not a .NET library.");
+            }
+
+            json = FindContract(reader);
+        }
+        catch (Exception exception) when (exception is BadImageFormatException or InvalidOperationException or ArgumentException)
+        {
+            return Refused(DiagnosticCodes.LibraryContractUnreadable, "The file is not a .NET library that can be read: " + exception.Message);
+        }
+
+        if (json is null)
+        {
+            return Refused(DiagnosticCodes.LibraryContractMissing, "The library holds no " + ContractResourceName + ".");
+        }
+
+        if (NewerFormat(json) is { } version)
+        {
+            return Refused(DiagnosticCodes.LibraryContractNewer, string.Create(CultureInfo.InvariantCulture,
+                $"The library contract uses format version {version}, which is newer than this Agni reads (version {LibraryContract.CurrentFormatVersion}). Update Agni to use this library."));
+        }
+
+        LibraryContractRead read = LibraryContracts.Read(json);
+        return read.Contract is not null && read.Problems.Count == 0
+            ? read
+            : new LibraryContractRead(null, [.. read.Problems.Select(static p => DiagnosticCodes.LibraryContractUnreadable.Code + ": " + p)]);
+    }
+
+    private static byte[]? FindContract(PEReader reader)
+    {
+        MetadataReader metadata = reader.GetMetadataReader();
+        foreach (ManifestResourceHandle handle in metadata.ManifestResources)
+        {
+            ManifestResource resource = metadata.GetManifestResource(handle);
+            if (!metadata.StringComparer.Equals(resource.Name, ContractResourceName) || !resource.Implementation.IsNil)
+            {
+                continue;
+            }
+
+            DirectoryEntry directory = reader.PEHeaders.CorHeader!.ResourcesDirectory;
+            if (directory.Size <= 0 || resource.Offset > directory.Size - sizeof(int))
+            {
+                throw new BadImageFormatException("the contract resource lies outside the resource section");
+            }
+
+            PEMemoryBlock block = reader.GetSectionData(directory.RelativeVirtualAddress);
+            if (block.Length < directory.Size)
+            {
+                throw new BadImageFormatException("the resource section is cut short");
+            }
+
+            BlobReader blob = block.GetReader();
+            blob.Offset = (int)resource.Offset;
+            int length = blob.ReadInt32();
+            if (length < 0 || length > LargestContractBytes || length > directory.Size - (int)resource.Offset - sizeof(int))
+            {
+                throw new BadImageFormatException("the contract resource has an impossible length");
+            }
+
+            return blob.ReadBytes(length);
+        }
+
+        return null;
+    }
+
+    private static int? NewerFormat(byte[] json)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 32 });
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("formatVersion", out JsonElement version)
+                && version.ValueKind == JsonValueKind.Number
+                && version.TryGetInt32(out int number)
+                && number > LibraryContract.CurrentFormatVersion
+                ? number
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static LibraryContractRead Refused(DiagnosticCodeInfo code, string message) =>
+        new(null, [code.Code + ": " + message]);
+}

@@ -1,0 +1,9 @@
+use price
+
+fn price() -> Int {
+    return 1
+}
+
+fn main() {
+    print("{price()} {price.total()}")
+}

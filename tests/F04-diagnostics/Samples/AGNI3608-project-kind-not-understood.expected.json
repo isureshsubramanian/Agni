@@ -1,0 +1,1 @@
+{"ok":false,"status":"usage-error","exitCode":2,"problems":["AGNI3608: agni.toml:2:8: \u0027tool\u0027 is not a project kind. Write \u0022program\u0022 or \u0022library\u0022."]}

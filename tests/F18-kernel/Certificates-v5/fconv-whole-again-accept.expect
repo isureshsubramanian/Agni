@@ -1,0 +1,6 @@
+verdict: accepted
+step: 36
+goal: (= (fto (ffrom n)) n)
+assumption: (<= -9007199254740992 n)
+assumption: (<= n 9007199254740992)
+pending: fconv

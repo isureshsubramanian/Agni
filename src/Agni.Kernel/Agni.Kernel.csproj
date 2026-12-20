@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Agni.Kernel</RootNamespace>
+  </PropertyGroup>
+</Project>

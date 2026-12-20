@@ -1,0 +1,4 @@
+fn main() {
+    let huge = 1.0e999
+    print("{huge}")
+}

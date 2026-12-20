@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (and (<= 0 (tsub t m n)) (and (= (tlen (tsub t m n)) (- n m)) (forall j (implies (and (<= 0 j) (< j (- n m))) (= (tat (tsub t m n) j) (tat t (+ m j)))))))
+pending: tpart

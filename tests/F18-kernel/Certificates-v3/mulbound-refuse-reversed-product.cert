@@ -1,0 +1,6 @@
+agni-certificate 1
+1 hyp 1 : (<= -3 x)
+2 hyp 2 : (<= x 4)
+3 hyp 3 : (<= -5 y)
+4 hyp 4 : (<= y 2)
+5 mulbound #1 #2 #3 #4 : (and (<= -20 (* y x)) (<= (* y x) 15))

@@ -1,0 +1,18 @@
+refines simple
+
+// Implements the operation for this module.
+pub fn power(b: Int, e: Int) -> Int {
+    var answer = 1
+    var factor = b
+    var left = e
+    while left > 0 {
+        if left % 2 == 1 {
+            answer *= factor
+        }
+        left /= 2
+        if left > 0 {
+            factor *= factor
+        }
+    }
+    return answer
+}

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Deliberately breaks the zero-package rule. It is not in the solution. A test builds it and expects error AGNI0001. -->
+  <ItemGroup>
+    <PackageReference Include="Agni.Planted.Package.That.Does.Not.Exist" Version="1.0.0" />
+  </ItemGroup>
+</Project>

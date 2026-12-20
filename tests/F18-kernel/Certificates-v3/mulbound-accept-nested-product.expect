@@ -1,0 +1,9 @@
+verdict: accepted
+step: 13
+goal: (<= (* (* x y) z) 6)
+assumption: (<= 1 x)
+assumption: (<= x 2)
+assumption: (<= 1 y)
+assumption: (<= y 3)
+assumption: (<= -1 z)
+assumption: (<= z 1)

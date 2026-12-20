@@ -1,0 +1,7 @@
+// main gives back a number, which becomes the exit code (D-130).
+// expect: leaving with 7
+
+fn main() -> Int {
+    print("leaving with 7")
+    return 7
+}

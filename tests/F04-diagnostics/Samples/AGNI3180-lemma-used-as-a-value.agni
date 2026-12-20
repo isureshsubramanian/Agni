@@ -1,0 +1,9 @@
+lemma zero_times(n: Int)
+    ensures n * 0 == 0
+{
+}
+
+fn main() {
+    let f = zero_times
+    print("done")
+}

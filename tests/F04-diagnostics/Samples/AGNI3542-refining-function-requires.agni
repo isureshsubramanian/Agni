@@ -1,0 +1,5 @@
+refines simple
+// Returns its input.
+pub fn identity(n: Int) -> Int
+    requires n >= 0
+{ return n }

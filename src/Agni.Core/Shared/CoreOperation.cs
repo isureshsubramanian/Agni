@@ -1,0 +1,155 @@
+namespace Agni.Core;
+
+public enum CoreOperation
+{
+    AddInt,
+    SubtractInt,
+    MultiplyInt,
+    DivideInt,
+    RemainderInt,
+    NegateInt,
+
+    BitAnd,
+    BitOr,
+    BitXor,
+    BitNot,
+    ShiftLeft,
+    ShiftRight,
+
+    AddFloat,
+    SubtractFloat,
+    MultiplyFloat,
+    DivideFloat,
+    RemainderFloat,
+    NegateFloat,
+
+    Equal,
+    NotEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+
+    Not,
+
+    IntToFloat,
+    RoundToInt,
+    ByteToInt,
+
+    TextOf,
+    Concat,
+
+    Print,
+
+    QuoteText,
+
+    ListMake,
+    ListLength,
+    ListGet,
+    ListSlice,
+    ListPush,
+    SetAdd,
+    SetRemove,
+    MapValue,
+
+    MapMake,
+    MapLength,
+    MapGet,
+    MapSet,
+    MapContains,
+    MapKeys,
+
+    ListTryGet,
+    ListSet,
+
+    SetMake,
+    SetLength,
+    SetContains,
+    SetItems,
+
+    CaptureMake,
+    CaptureGet,
+    CallValue,
+
+    CompareText,
+
+    FirstVisit,
+    ListSameItems,
+    HashItem,
+    CombineItemHashes,
+
+    TextLength,
+    TextPart,
+    TextAt,
+    TextContains,
+    TextStartsWith,
+    TextEndsWith,
+    FloatIsNaN,
+    FloatIsFinite,
+    SequenceToList,
+    ListSort,
+    ListIsSorted,
+    ListSameItemsGeneric,
+
+    TaskStart,
+    DeepShare,
+
+    KeeperMake,
+    KeeperGet,
+    KeeperSet,
+    KeeperEnter,
+    KeeperLeave,
+}
+
+public static class CoreOperations
+{
+    public static bool CanStop(CoreOperation operation) => operation is
+        CoreOperation.AddInt or CoreOperation.SubtractInt or CoreOperation.MultiplyInt
+        or CoreOperation.DivideInt or CoreOperation.RemainderInt or CoreOperation.NegateInt
+        or CoreOperation.RoundToInt or CoreOperation.ListGet or CoreOperation.ListSlice or CoreOperation.ListSet or CoreOperation.CallValue
+        or CoreOperation.TextPart or CoreOperation.TextAt or CoreOperation.SequenceToList or CoreOperation.TaskStart;
+
+    public static bool HasEffect(CoreOperation operation) => operation is CoreOperation.Print or CoreOperation.CallValue or CoreOperation.FirstVisit
+        or CoreOperation.SequenceToList or CoreOperation.TaskStart or CoreOperation.KeeperMake or CoreOperation.KeeperSet
+        or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave;
+
+    public static int ArgumentCount(CoreOperation operation) => operation switch
+    {
+        CoreOperation.NegateInt or CoreOperation.BitNot or CoreOperation.NegateFloat or CoreOperation.Not
+            or CoreOperation.FloatIsNaN or CoreOperation.FloatIsFinite or CoreOperation.SequenceToList or CoreOperation.ListSort or CoreOperation.ListIsSorted
+            or CoreOperation.IntToFloat or CoreOperation.RoundToInt or CoreOperation.ByteToInt or CoreOperation.TextOf or CoreOperation.Print
+            or CoreOperation.QuoteText or CoreOperation.ListLength or CoreOperation.MapLength or CoreOperation.MapKeys
+            or CoreOperation.SetMake or CoreOperation.SetLength or CoreOperation.SetItems or CoreOperation.HashItem or CoreOperation.TextLength
+            or CoreOperation.TaskStart or CoreOperation.DeepShare => 1,
+        CoreOperation.Concat or CoreOperation.ListMake or CoreOperation.MapMake or CoreOperation.CaptureMake or CoreOperation.CallValue
+            or CoreOperation.KeeperMake or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave => -1,
+        CoreOperation.ListSlice or CoreOperation.MapSet or CoreOperation.ListSet or CoreOperation.TextAt or CoreOperation.KeeperSet => 3,
+        CoreOperation.TextPart => 4,
+        CoreOperation.ListSameItems => 4,
+        _ => 2,
+    };
+
+    public static string Symbol(CoreOperation operation) => operation switch
+    {
+        CoreOperation.AddInt or CoreOperation.AddFloat => "+",
+        CoreOperation.SubtractInt or CoreOperation.SubtractFloat or CoreOperation.NegateInt or CoreOperation.NegateFloat => "-",
+        CoreOperation.MultiplyInt or CoreOperation.MultiplyFloat => "*",
+        CoreOperation.DivideInt or CoreOperation.DivideFloat => "/",
+        CoreOperation.RemainderInt or CoreOperation.RemainderFloat => "%",
+        CoreOperation.BitAnd => "&",
+        CoreOperation.BitOr => "|",
+        CoreOperation.BitXor => "^",
+        CoreOperation.BitNot => "~",
+        CoreOperation.ShiftLeft => "<<",
+        CoreOperation.ShiftRight => ">>",
+        CoreOperation.Equal => "==",
+        CoreOperation.NotEqual => "!=",
+        CoreOperation.Less => "<",
+        CoreOperation.LessEqual => "<=",
+        CoreOperation.Greater => ">",
+        CoreOperation.GreaterEqual => ">=",
+        CoreOperation.Not => "not",
+        CoreOperation.RoundToInt => ".round()",
+        _ => operation.ToString(),
+    };
+}

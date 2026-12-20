@@ -1,0 +1,4 @@
+verdict: accepted
+step: 5
+goal: (= (tlen (tcat a b)) (+ (tlen a) (tlen b)))
+pending: tjoin

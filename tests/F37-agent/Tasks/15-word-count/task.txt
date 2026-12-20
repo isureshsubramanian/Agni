@@ -1,0 +1,1 @@
+Make counts(words) give a map from each word to how many times it appears in the list, keeping the order in which words first appear.

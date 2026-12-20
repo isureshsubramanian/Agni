@@ -1,0 +1,11 @@
+// M1: F26's example split by hand without bounds on r. The last step is proved by F26-2's remainder split on r = x % 3.
+
+lemma m1_cube_minus_x_mod3(x: Int)
+    ensures (x*x*x - x) % 3 == 0
+{
+    let q = x / 3
+    let r = x % 3
+    assert x == 3 * q + r
+    assert x*x*x - x == 3 * (9*q*q*q + 9*q*q*r + 3*q*r*r - q) + (r*r*r - r)
+    assert r*r*r - r == 0 or r*r*r - r == 6 or r*r*r - r == -6
+}

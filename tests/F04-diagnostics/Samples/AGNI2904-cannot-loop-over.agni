@@ -1,0 +1,6 @@
+fn main() {
+    let count = 5
+    for n in count {
+        print("{n}")
+    }
+}

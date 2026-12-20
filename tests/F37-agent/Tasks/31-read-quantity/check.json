@@ -1,0 +1,5 @@
+{
+  "file": "quantity.agni",
+  "output": "Ok(3)\nErr(\"the value does not fit Quantity where value >= 1 and value <= 1000\")\nErr(\"not a whole number\")\n",
+  "noLockRefusal": true
+}

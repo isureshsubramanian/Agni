@@ -1,0 +1,8 @@
+fn seconds_in_years(years: Int) -> Int {
+    let too_many = 9223372036854775807 + 1
+    return years * 31536000 + too_many
+}
+
+fn main() {
+    print("{seconds_in_years(2)}")
+}

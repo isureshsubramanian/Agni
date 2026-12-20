@@ -1,0 +1,4 @@
+verdict: refused
+step: 3
+goal: (and (= t (+ (* c (/ t c)) (% t c))) (and (implies (<= 0 t) (<= 0 (% t c))) (and (implies (<= t 0) (<= (% t c) 0)) (and (implies (< 0 c) (and (< (% t c) c) (< (- 0 c) (% t c)))) (implies (< c 0) (and (< c (% t c)) (< (% t c) (- 0 c))))))))
+assumption: (not (= 0 c))

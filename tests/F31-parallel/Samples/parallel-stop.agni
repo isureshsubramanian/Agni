@@ -1,0 +1,9 @@
+fn share(total: Int, people: Int) -> Int {
+    return total / people
+}
+
+async fn main() {
+    let people = 0
+    let (a, b) = await parallel { share(100, 4), share(100, people) }
+    print("never {a} {b}")
+}

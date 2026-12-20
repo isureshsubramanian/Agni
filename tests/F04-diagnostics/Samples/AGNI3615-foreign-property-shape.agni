@@ -1,0 +1,4 @@
+foreign "System.Text.StringBuilder" {
+    type Builder
+    fn set_Capacity(builder: Builder)
+}

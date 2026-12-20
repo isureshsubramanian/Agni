@@ -1,0 +1,16 @@
+fn steps(n: Int) -> Int
+    requires n >= 0 and n <= 1000
+    ensures result == n
+{
+    var done = 0
+    var left = n
+    while left > 0 {
+        left = left - 1
+        done = done + 1
+    }
+    return done
+}
+
+fn main() {
+    print("{steps(5)}")
+}

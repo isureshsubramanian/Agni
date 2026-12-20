@@ -1,0 +1,8 @@
+fn gcd(a: Int, b: Int) -> Int {
+    return 1
+}
+
+fn main() {
+    print("{gcd(48, 36)}")
+    print("{gcd(17, 5)}")
+}

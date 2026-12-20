@@ -1,0 +1,26 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{json,yml,yaml,props,targets,csproj,slnx}]
+indent_size = 2
+
+[*.cs]
+csharp_style_namespace_declarations = file_scoped:warning
+dotnet_sort_system_directives_first = true
+
+# Intentional opt-outs from the analysers. Each one says why.
+
+# CA1707 (no underscores in names): test names read as sentences, for example Runner_fails_on_planted_test.
+[tests/**.cs]
+dotnet_diagnostic.CA1707.severity = none
+
+# CA1031 (do not catch general exceptions): a test may throw anything, and the runner reports every exception as that test's failure.
+[src/Agni.TestRunner/Shared/TestExecutor.cs]
+dotnet_diagnostic.CA1031.severity = none

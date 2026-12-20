@@ -1,0 +1,7 @@
+foreign "System.Threading.Tasks.Task" {
+    async fn Delay(milliseconds: Int) -> Result<Nothing, ForeignError>
+}
+
+async fn main() {
+    print("waiting")
+}

@@ -1,0 +1,1 @@
+{"ok":false,"status":"usage-error","exitCode":2,"problems":["AGNI3620: agni.toml: kind is \u0022library\u0022 but there is no name line. Add a line such as name = \u0022shop\u0022."]}

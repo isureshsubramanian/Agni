@@ -1,0 +1,6 @@
+use price
+
+fn main() -> Int {
+    let price = price.total()
+    return price
+}

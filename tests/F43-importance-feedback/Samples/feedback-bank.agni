@@ -1,0 +1,21 @@
+// Takes an amount out of a balance.
+fn withdraw(balance: Int, amount: Int) -> Int
+    requires amount > 0
+    ensures result >= 0
+{
+    return balance - amount
+}
+
+// Adds a deposit to a balance.
+fn deposit(balance: Int, amount: Int) -> Int
+    requires amount > 0
+    ensures result > balance
+{
+    return balance + amount
+}
+
+fn main() {
+    print("{deposit(10, 5)}")
+    print("{withdraw(10, 3)}")
+    print("{withdraw(5, 9)}")
+}

@@ -1,0 +1,6 @@
+// Adds a tip of at most 30 percent.
+fn with_tip(cents: Int, percent: Int) -> Int
+    requires percent >= 0 and percent <= 30
+{
+    return cents + cents * percent / 100
+}

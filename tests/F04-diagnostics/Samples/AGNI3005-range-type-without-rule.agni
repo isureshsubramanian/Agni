@@ -1,0 +1,6 @@
+type Count = Int
+
+fn main() {
+    let count: Count = 3
+    print("{count}")
+}

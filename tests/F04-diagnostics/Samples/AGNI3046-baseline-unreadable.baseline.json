@@ -1,0 +1,29 @@
+{
+  "command": "contracts",
+  "ok": true,
+  "status": "listed",
+  "file": "AGNI3046-baseline-unreadable.agni",
+  "exitCode": 0,
+  "sheetVersion": 1,
+  "functions": [
+    {
+      "name": "larger",
+      "intent": [],
+      "header": "fn larger(a: Int, b: Int) -> Int",
+      "promises": [],
+      "reading": "Needs: nothing. Guarantees: nothing."
+    }
+  ],
+  "foreign": [
+    {
+      "name": "System.Math.Max",
+      "type": "System.Math",
+      "header": "fn Max(a: Int, b: Int) -> Int",
+      "reading": "Calls the .NET method System.Math.Max. Agni takes what it does on trust: none of it is checked or proved."
+    }
+  ],
+  "assumptionCount": 0,
+  "formatVersion": 1,
+  "diagnostics": [],
+  "problems": []
+}

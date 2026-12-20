@@ -1,0 +1,7 @@
+// agni edit add-line --fn half --text "requires n < 100": the promises are locked and the file has an error.
+fn half(n: Int) -> Int
+    requires n >= 0
+    ensures result >= 0
+{
+    return m / 2
+}

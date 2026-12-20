@@ -1,0 +1,6 @@
+use price
+use rates
+
+fn main() -> Int {
+    return price.total() + rates.rate()
+}

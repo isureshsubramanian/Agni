@@ -1,0 +1,69 @@
+// Lists, maps, sets, a generic function and function values.
+record Item {
+    name: Text
+    cents: Int
+}
+
+// T stands for any type; each call fills it in from its argument.
+fn first<T>(values: List<T>) -> T? {
+    if values.length == 0 {
+        return None
+    }
+    return Some(values[0])
+}
+
+fn total(items: List<Item>) -> Int {
+    var sum = 0
+    for item in items {
+        sum += item.cents
+    }
+    return sum
+}
+
+// keep is a function value: any function from T to Bool.
+fn only<T>(values: List<T>, keep: fn(T) -> Bool) -> List<T> {
+    var kept: List<T> = []
+    for v in values {
+        if keep(v) {
+            mut kept.push(v)
+        }
+    }
+    return kept
+}
+
+fn is_cheap(item: Item) -> Bool {
+    return item.cents < 300
+}
+
+fn main() {
+    var basket: List<Item> = []
+    mut basket.push(Item(name: "tea", cents: 250))
+    mut basket.push(Item(name: "cake", cents: 400))
+    let saved = basket
+    print("{basket.length} items, {total(basket)} cents")
+
+    var stock = ["tea": 3, "cake": 0]
+    mut stock.set("bun", 12)
+    match stock.get("cake") {
+        Some(count) => print("cake in stock: {count}")
+        None => print("no cake")
+    }
+    print("{stock.contains("pie")} {stock.length}")
+
+    let scores: List<Float> = [9.5, 7.0, 8.25]
+    let top = scores[0..2]
+    print("{top.length} {scores.contains(7.0)} {first(top)} {first(saved)}")
+    let empty: List<Byte> = []
+    print("{first(empty)}")
+
+    print("{only(basket, is_cheap)}")
+    let limit = 300
+    let dear = only(basket, fn(item: Item) -> Bool { item.cents >= limit })
+    print("{dear.length} {saved == basket} {basket.get(5)}")
+    let kinds = Set(["tea", "cake", "tea"])
+    print("{kinds.length} {kinds.contains("tea")}")
+}
+
+test "the total adds every item" {
+    assert total([Item(name: "a", cents: 1), Item(name: "b", cents: 2)]) == 3
+}

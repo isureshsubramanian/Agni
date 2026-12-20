@@ -1,0 +1,9 @@
+foreign "System.Math" {
+    fn Sqrt(x: Float) -> Float
+}
+
+fn root(x: Float) -> Float
+    ensures result >= 0.0
+{
+    return Sqrt(x)
+}

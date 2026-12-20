@@ -1,0 +1,9 @@
+foreign "Agni.LibraryReaderFixture.DelegateFixture" {
+    fn Apply(callback: fn(Int) -> Int, input: Int) -> Int
+}
+
+fn main() {
+    let offset = 4
+    let add = fn(n: Int) -> Int { n + offset }
+    print("{Apply(add, 9)}")
+}

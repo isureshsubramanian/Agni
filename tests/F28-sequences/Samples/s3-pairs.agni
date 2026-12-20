@@ -1,0 +1,23 @@
+fn evens(limit: Int) -> Seq<Int>
+    requires limit >= 0
+{
+    for i in 0..limit {
+        if i % 2 == 0 {
+            yield i
+        }
+    }
+}
+
+fn pairs(n: Int) -> Seq<Int> {
+    for a in evens(n) {
+        for b in evens(a) {
+            yield a * 100 + b
+        }
+    }
+}
+
+fn main() {
+    for item in pairs(5) {
+        print("{item}")
+    }
+}

@@ -1,0 +1,4 @@
+agni-certificate 1
+1 refl : (= (bxor x 1) (bxor x 1))
+2 goal : (not (= (bxor x 1) (bxor x 1)))
+3 contra #1 #2 : false

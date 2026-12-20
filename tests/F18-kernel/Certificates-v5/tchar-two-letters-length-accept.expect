@@ -1,0 +1,4 @@
+verdict: accepted
+step: 25
+goal: (= (tlen (tcat (tone 104) (tone 105))) 2)
+pending: tchar tjoin

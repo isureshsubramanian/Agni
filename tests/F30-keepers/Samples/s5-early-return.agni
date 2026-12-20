@@ -1,0 +1,29 @@
+keeper Account {
+    var balance: Int
+    var limit: Int
+    invariant balance >= 0
+    invariant balance <= limit
+}
+
+fn deposit(account: Account, amount: Int) -> Text
+    requires amount > 0
+{
+    with account {
+        if account.balance > account.limit - amount {
+            return "over the limit"
+        }
+        if amount > 1000 {
+            return "too large"
+        }
+        account.balance += amount
+    }
+    return "done"
+}
+
+fn main() {
+    let account = Account(balance: 0, limit: 5000)
+    print(deposit(account, 500))
+    print(deposit(account, 2000))
+    print(deposit(account, 4600))
+    print(deposit(account, 800))
+}

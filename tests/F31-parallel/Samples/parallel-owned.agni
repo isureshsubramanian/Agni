@@ -1,0 +1,26 @@
+record Order {
+    lines: List<Int>
+}
+
+fn archive(owned order: Order) -> Int {
+    var sum = 0
+    for line in order.lines {
+        sum += line
+    }
+
+    return sum
+}
+
+fn count(xs: List<Int>) -> Int {
+    return xs.length
+}
+
+async fn main() {
+    var total = 7
+    total += 1
+    let snapshot = total
+    let order = Order(lines: [100, 250])
+    let other = [1, 2, 3]
+    let (archived, n, t) = await parallel { archive(owned order), count(other), snapshot * 2 }
+    print("{archived} {n} {t}")
+}

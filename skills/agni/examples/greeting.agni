@@ -1,0 +1,20 @@
+// Text in double quotes; {name} inserts a value. There is no + for text.
+fn greeting(name: Text, visits: Int) -> Text {
+    let times = if visits == 1 { "time" } else { "times" }
+    return "Welcome back, {name}! You have been here {visits} {times}."
+}
+
+fn main() {
+    print(greeting("Ana", 1))
+    print(greeting(name: "Ravi", visits: 3))
+    print("A brace is written \{ or \}, a quote \", a backslash \\.")
+    print("Two lines:\nsecond line\tafter a tab")
+}
+
+test "one visit uses the word time" {
+    assert greeting("Ana", 1) == "Welcome back, Ana! You have been here 1 time."
+}
+
+test "named arguments give the same text" {
+    assert greeting(name: "Li", visits: 2) == greeting("Li", 2)
+}

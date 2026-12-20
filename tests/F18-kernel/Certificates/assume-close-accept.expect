@@ -1,0 +1,6 @@
+verdict: accepted
+step: 11
+goal: r
+assumption: (or p q)
+assumption: (implies p r)
+assumption: (implies q r)

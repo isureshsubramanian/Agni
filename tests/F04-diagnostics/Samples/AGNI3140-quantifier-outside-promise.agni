@@ -1,0 +1,7 @@
+fn all_positive(xs: List<Int>) -> Bool {
+    return forall x in xs: x > 0
+}
+
+fn main() {
+    print("{all_positive([1, 2])}")
+}

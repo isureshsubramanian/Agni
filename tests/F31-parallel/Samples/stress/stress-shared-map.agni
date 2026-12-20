@@ -1,0 +1,39 @@
+// Tasks share one map of lists, each changes its own copy and reports sizes.
+fn extend(stock: Map<Text, List<Int>>, name: Text, count: Int) -> Int {
+    var mine = stock
+    for i in 0..count {
+        mut mine.set("{name}-{i}", [i, i + 1])
+    }
+
+    var total = 0
+    for (key, items) in mine {
+        total += items.length
+    }
+
+    return mine.length * 1000 + total
+}
+
+fn shelf(stock: Map<Text, List<Int>>, name: Text) -> Int {
+    var items: List<Int> = []
+    match stock.get(name) {
+        Some(found) => items = found
+        None => items = []
+    }
+
+    mut items.push(99)
+    return items.length
+}
+
+fn show(stock: Map<Text, List<Int>>, name: Text) {
+    print("{name} has {shelf(stock, name)} after a push, stock still {stock.length}")
+}
+
+async fn main() {
+    let stock = ["tea": [1, 2, 3], "cake": [4], "jam": []]
+    let sizes = await parallel for n in [10, 20, 30, 40, 50, 60] { extend(stock, "k{n}", n) }
+    let (t, c, j) = await parallel { shelf(stock, "tea"), shelf(stock, "cake"), shelf(stock, "jam") }
+    await parallel for name in ["tea", "cake", "jam", "rice"] { show(stock, name) }
+    print("sizes {sizes}")
+    print("shelves {t} {c} {j}")
+    print("stock {stock}")
+}

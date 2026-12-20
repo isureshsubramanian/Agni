@@ -1,0 +1,17 @@
+{
+  "file": "abs.agni",
+  "output": "7 4\n",
+  "verdicts": [
+    {
+      "function": "abs_value",
+      "promise": "ensures result >= 0",
+      "verdict": "Proved"
+    },
+    {
+      "function": "abs_value",
+      "promise": "ensures result == n or result == -n",
+      "verdict": "Proved"
+    }
+  ],
+  "noLockRefusal": true
+}

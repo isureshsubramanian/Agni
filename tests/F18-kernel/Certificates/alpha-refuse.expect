@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: false
+assumption: (forall x (exists y (< x y)))

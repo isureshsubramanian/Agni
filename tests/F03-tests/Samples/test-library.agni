@@ -1,0 +1,14 @@
+// A library: no main, only functions and their tests.
+
+fn square(n: Int) -> Int {
+    return n * n
+}
+
+test "squares two" {
+    assert square(2) == 4
+}
+
+test "squares minus three" {
+    print("minus three")
+    assert square(-3) == 9
+}

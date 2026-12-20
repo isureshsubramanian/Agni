@@ -1,0 +1,13 @@
+record Account {
+    balance: Int
+
+    mut fn withdraw(amount: Int)
+        requires amount > 0 and amount <= balance
+        ensures balance == old(balance) - amount
+    {}
+}
+
+fn main() {
+    var account = Account(balance: 100)
+    print("{account.balance}")
+}

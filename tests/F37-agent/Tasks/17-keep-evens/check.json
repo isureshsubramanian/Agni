@@ -1,0 +1,5 @@
+{
+  "file": "filter.agni",
+  "output": "[2, 4, 6]\n",
+  "noLockRefusal": true
+}

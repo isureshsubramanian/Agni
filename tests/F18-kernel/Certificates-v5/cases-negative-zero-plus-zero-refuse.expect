@@ -1,0 +1,6 @@
+verdict: refused
+step: 3
+goal: (= (fadd x 0) x)
+assumption: (<= -9223372036854775808 x)
+assumption: (<= x -9223372036854775806)
+pending: fadd

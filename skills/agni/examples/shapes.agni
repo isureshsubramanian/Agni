@@ -1,0 +1,35 @@
+interface Shape {
+    fn area() -> Float
+        ensures result >= 0.0
+}
+
+record Square: Shape {
+    side: Float
+
+    fn area() -> Float
+        ensures result == 0.0 or result == side * side
+    {
+        if not (side * side >= 0.0) {
+            return 0.0
+        }
+        return side * side
+    }
+}
+
+fn total_area<T: Shape>(shapes: List<T>) -> Float
+    ensures result >= 0.0
+{
+    var sum = 0.0
+    for i in 0..shapes.length
+        invariant sum >= 0.0
+    {
+        sum += shapes[i].area()
+    }
+    return sum
+}
+
+fn main() {
+    let shapes: List<Shape> = [Square(side: 2.0), Square(side: 3.0)]
+    print("{total_area(shapes)}")
+    print("{sort([3, 1, 2])}")
+}

@@ -1,0 +1,1 @@
+{"ok":false,"status":"usage-error","exitCode":2,"problems":["AGNI3676: agni.lock:2:1: This line of agni.lock is not a package, an exact version and a sha512- content hash separated by spaces. Undo the hand edit, or delete agni.lock to have it written again."]}

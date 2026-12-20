@@ -1,0 +1,11 @@
+agni-certificate 1
+1 hyp 1 : (<= 0 x)
+2 goal : (not (<= (* 2 (/ x 2)) x))
+3 div x 2 : (and (= x (+ (* 2 (/ x 2)) (% x 2))) (and (< (% x 2) 2) (and (< -2 (% x 2)) (and (implies (<= 0 x) (<= 0 (% x 2))) (implies (<= x 0) (<= (% x 2) 0))))))
+4 and-elim #3 : (= x (+ (* 2 (/ x 2)) (% x 2)))
+5 and-elim #3 : (and (< (% x 2) 2) (and (< -2 (% x 2)) (and (implies (<= 0 x) (<= 0 (% x 2))) (implies (<= x 0) (<= (% x 2) 0)))))
+6 and-elim #5 : (and (< -2 (% x 2)) (and (implies (<= 0 x) (<= 0 (% x 2))) (implies (<= x 0) (<= (% x 2) 0))))
+7 and-elim #6 : (and (implies (<= 0 x) (<= 0 (% x 2))) (implies (<= x 0) (<= (% x 2) 0)))
+8 and-elim #7 : (implies (<= 0 x) (<= 0 (% x 2)))
+9 imp-elim #8 #1 : (<= 0 (% x 2))
+10 lin #2 1 #4 -1 #9 1 : false

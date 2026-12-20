@@ -1,0 +1,4 @@
+verdict: accepted
+step: 13
+goal: (and (= (tone 1114112) 0) (and (= (tone -1) 0) (and (= (tone 1114111) 1114112) (and (= (tlen -5) 0) (and (= (tlen 1114113) 2) (= (tat 1114113 0) 0))))))
+pending: tat tlen tone

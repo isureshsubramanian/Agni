@@ -1,0 +1,4 @@
+verdict: accepted
+step: 9
+goal: (and (= (tcmp (tone 65535) (tone 128512)) -1) (and (= (tcmp (tone 97) (tcat (tone 97) (tone 98))) -1) (and (= (tcmp (tcat (tone 97) (tone 98)) (tone 98)) -1) (= (tcmp 0 -7) 0))))
+pending: tcat tcmp tone

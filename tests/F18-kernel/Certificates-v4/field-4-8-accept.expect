@@ -1,0 +1,3 @@
+verdict: accepted
+step: 3
+goal: (= (band b 240) (- (band b 255) (band b 15)))

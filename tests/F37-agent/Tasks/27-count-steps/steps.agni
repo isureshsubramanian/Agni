@@ -1,0 +1,10 @@
+fn count_steps(n: Int) -> Int
+    requires n >= 0 and n <= 1000000
+    ensures result == n
+{
+    return 0
+}
+
+fn main() {
+    print("{count_steps(12)}")
+}

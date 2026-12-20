@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Agni.PackageFixture</AssemblyName>
+    <PackageId>Agni.PackageFixture</PackageId>
+    <Authors>Agni</Authors>
+    <Description>A tiny library packed by the Agni tests.</Description>
+    <IsPackable>true</IsPackable>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(IncludeBuildOutput)' == 'false'">
+    <None Include="readme.txt" Pack="true" PackagePath="" />
+  </ItemGroup>
+</Project>

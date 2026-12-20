@@ -1,0 +1,37 @@
+{
+  "command": "contracts",
+  "ok": true,
+  "status": "listed",
+  "file": "AGNI3040-promise-changed-since-approval.agni",
+  "exitCode": 0,
+  "sheetVersion": 1,
+  "functions": [
+    {
+      "name": "absolute",
+      "intent": [
+        "// The approved promise was \"ensures result >= 0\"."
+      ],
+      "header": "fn absolute(n: Int) -> Int",
+      "promises": [
+        {
+          "kind": "requires",
+          "text": "requires n > -1000",
+          "verdict": "Guarded",
+          "reading": "n is more than -1,000"
+        },
+        {
+          "kind": "ensures",
+          "text": "ensures result >= 0",
+          "verdict": "Guarded",
+          "reading": "the result is at least 0"
+        }
+      ],
+      "reading": "Needs: n is more than -1,000. Guarantees: the result is at least 0."
+    }
+  ],
+  "foreign": [],
+  "assumptionCount": 0,
+  "formatVersion": 1,
+  "diagnostics": [],
+  "problems": []
+}

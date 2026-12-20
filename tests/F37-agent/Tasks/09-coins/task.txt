@@ -1,0 +1,1 @@
+Write cents(c) giving the value of a coin in cents (penny 1, nickel 5, dime 10, quarter 25), and make main print the total of the coins in purse.
