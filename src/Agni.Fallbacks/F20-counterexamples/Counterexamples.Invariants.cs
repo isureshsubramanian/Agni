@@ -141,7 +141,7 @@ internal sealed partial class Replay
         var limits = new CoreRunLimits { StepBudget = Counterexamples.StepBudget };
         return found.Test is { } test
             ? await CoreInterpreter.RunTestAsync(copy, test, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false)
-            : await CoreInterpreter.CallAsync(copy, found.Function!.Name, found.Values, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+            : await CoreInterpreter.CallAsync(copy, found.Function!.Name, KeeperInputs.CopyAll(found.Values), TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
     }
 
     private static List<CoreStatement> StartOnly(IReadOnlyList<CoreStatement> statements, CoreCheck check) =>

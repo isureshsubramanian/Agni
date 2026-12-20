@@ -117,6 +117,28 @@ internal sealed class SetSym : Sym
     public override string Key => "{set " + Items.Key + "}";
 }
 
+internal sealed class KeeperSym : Sym
+{
+    public KeeperSym(int id, CoreDataType data, CoreType type)
+    {
+        Id = id;
+        Data = data;
+        Type = type;
+    }
+
+    public int Id { get; }
+
+    public CoreDataType Data { get; }
+
+    public CoreType Type { get; }
+
+    public IReadOnlyList<Sym>? Entry { get; set; }
+
+    public IReadOnlyList<CoreField> Fields => Data.Cases.Count > 0 ? Data.Cases[0].Fields : [];
+
+    public override string Key => "k" + Id.ToString(CultureInfo.InvariantCulture);
+}
+
 internal sealed class NothingSym : Sym
 {
     public static NothingSym Value { get; } = new();
@@ -181,10 +203,14 @@ internal sealed class PathState
 
     public ImmutableList<PromiseLine> Lines { get; set; } = [];
 
+    public ImmutableDictionary<(int Keeper, int Field), Sym> KeeperFields { get; set; } = ImmutableDictionary<(int Keeper, int Field), Sym>.Empty;
+
+    public ImmutableHashSet<int> KeepersVisited { get; set; } = [];
+
     public static PathState Empty() =>
         new(ImmutableDictionary<int, Sym>.Empty, [], ImmutableDictionary<string, Sym>.Empty.WithComparers(StringComparer.Ordinal), [], afterLoop: false);
 
-    public PathState Copy() => new(Locals, Facts, Memo, Limits, AfterLoop) { Proving = Proving, Lines = Lines };
+    public PathState Copy() => new(Locals, Facts, Memo, Limits, AfterLoop) { Proving = Proving, Lines = Lines, KeeperFields = KeeperFields, KeepersVisited = KeepersVisited };
 
     public void Assume(Formula fact)
     {

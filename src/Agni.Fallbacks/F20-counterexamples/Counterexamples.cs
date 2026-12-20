@@ -176,7 +176,7 @@ internal sealed partial class Replay
         }
 
         if (runMain && !result.Proved
-            && result.Obligation is { Test: null, Kind: ObligationKind.Overflow or ObligationKind.DivisorNotZero or ObligationKind.ShiftCount or ObligationKind.RoundFits or ObligationKind.TextInRange or ObligationKind.ListInRange or ObligationKind.InnerCheck }
+            && result.Obligation is { Test: null, Kind: ObligationKind.Overflow or ObligationKind.DivisorNotZero or ObligationKind.ShiftCount or ObligationKind.RoundFits or ObligationKind.TextInRange or ObligationKind.ListInRange or ObligationKind.InnerCheck or ObligationKind.KeeperInvariant }
             && program.FindFunction(result.Obligation.Function) is { Parameters.Count: 0 } alone)
         {
             (Counterexample? stopped, string why) = await FixedAsync(result.Obligation, alone, cancellationToken).ConfigureAwait(false);
@@ -304,7 +304,7 @@ internal sealed partial class Replay
         }
 
         choice.Built = true;
-        string shown = string.Join(", ", obligation.Inputs.Select((input, i) => Shown(function, input.Parameter) + " = " + made[i].Text));
+        string shown = string.Join(", ", obligation.Inputs.SelectMany((input, i) => Listed(function, input, made[i])).Select(static listed => listed.Name + " = " + listed.Text));
         string key = obligation.Kind + "|" + obligation.Span.Start + "|" + obligation.Helper + "|" + function.Name + "|" + shown;
         if (seen.TryGetValue(key, out (Counterexample? Broken, string Note) known))
         {
@@ -379,6 +379,14 @@ internal sealed partial class Replay
             return (null, ruleNote);
         }
 
+        foreach (object value in values)
+        {
+            if (await KeeperInputs.BrokenAsync(program, value, limits, 0, cancellationToken).ConfigureAwait(false) is { } keeperRule)
+            {
+                return (null, "the candidate inputs " + shown + " make a keeper that breaks " + keeperRule + ", so no visit could start with it and it is not reported as broken");
+            }
+        }
+
         foreach (CorePromise promise in function.Promises.Where(static p => p.Kind == CorePromiseKind.Requires))
         {
             CoreRunResult check = await CoreInterpreter.CallAsync(program, promise.Helper, values, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
@@ -396,9 +404,9 @@ internal sealed partial class Replay
         }
 
         choice.Ran = true;
-        CoreRunResult run = await CoreInterpreter.CallAsync(program, function.Name, values, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+        CoreRunResult run = await CoreInterpreter.CallAsync(program, function.Name, KeeperInputs.CopyAll(values), TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
         string stop = (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
-        CounterexampleInput[] inputs = [.. obligation.Inputs.Select((input, i) => new CounterexampleInput(Shown(function, input.Parameter), made[i].Text))];
+        CounterexampleInput[] inputs = [.. obligation.Inputs.SelectMany((input, i) => Listed(function, input, made[i]))];
         if (run.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, stop, run.TextIndexPromise))
         {
             return (new Counterexample(function.Name, inputs, stop), string.Empty);
@@ -575,6 +583,14 @@ internal sealed partial class Replay
             return false;
         }
 
+        if (obligation.Kind == ObligationKind.KeeperInvariant)
+        {
+            string details = check.Kind == CoreCheckKind.KeeperMade
+                ? KeeperChecks.MadeDetails(check.Promiser, check.Description)
+                : KeeperChecks.VisitDetails(check.Promiser, check.Description);
+            return string.Equals(ProgramStop.Format(StopKind.InvariantBroken, program.Locate(check.Span), details).Trim(), stop, StringComparison.Ordinal);
+        }
+
         if (obligation.Kind == ObligationKind.InnerCheck)
         {
             return check.Kind == CoreCheckKind.Assert
@@ -674,6 +690,17 @@ internal sealed partial class Replay
         }
 
         return null;
+    }
+
+    private static IEnumerable<CounterexampleInput> Listed(CoreFunction function, ParameterInput input, Generated made)
+    {
+        string name = Shown(function, input.Parameter);
+        if (made.Value is CoreKeeperValue && input.Shape is DataInput { Data: { IsKeeper: true, Cases: [CoreCase fields, ..] } } && fields.Fields.Count == made.Parts.Count)
+        {
+            return fields.Fields.Select((field, i) => new CounterexampleInput(name + "." + field.Name, made.Parts[i].Text));
+        }
+
+        return [new CounterexampleInput(name, made.Text)];
     }
 
     private static string Shown(CoreFunction function, CoreLocal parameter) =>

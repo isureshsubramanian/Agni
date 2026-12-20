@@ -26,18 +26,27 @@ public static class SavedTest
         return name.Length == 0 ? "receiver" : name.ToString();
     }
 
-    internal static (IReadOnlyList<string> Setup, string Call) CallOf(CoreFunction function, Generated[] inputs)
+    internal static (IReadOnlyList<string> Setup, string Call) CallOf(CoreFunction function, Generated[] inputs) => CallOf(function, inputs, null);
+
+    internal static (IReadOnlyList<string> Setup, string Call) CallOf(CoreFunction function, Generated[] inputs, CoreProgram? program)
     {
         var setup = new List<string>();
         var arguments = new List<string>();
         string? receiver = null;
+        string? visited = null;
         for (int i = 0; i < function.Parameters.Count; i++)
         {
             CoreLocal parameter = function.Parameters[i];
             string text = inputs[i].Text;
             if (string.Equals(parameter.Name, SelfName, StringComparison.Ordinal))
             {
-                if (parameter.Kind == CoreLocalKind.MutParameter)
+                if (program is not null && KeeperInputs.IsKeeperFunction(program, function))
+                {
+                    visited = ReceiverName(function);
+                    setup.Add("let " + visited + " = " + text);
+                    receiver = (KeeperInputs.ChangesKeeper(program, function) ? "mut " : string.Empty) + visited;
+                }
+                else if (parameter.Kind == CoreLocalKind.MutParameter)
                 {
                     string name = ReceiverName(function);
                     setup.Add("var " + name + " = " + text);
@@ -70,7 +79,8 @@ public static class SavedTest
         string bare = function.Name[(function.Name.IndexOf('.', StringComparison.Ordinal) + 1)..];
         string call = bare + "(" + string.Join(", ", arguments) + ")";
         string full = receiver is null ? call : receiver + "." + call;
-        return (setup, function.IsAsync ? "await " + full : full);
+        string awaited = function.IsAsync ? "await " + full : full;
+        return (setup, visited is null ? awaited : "with " + visited + " { " + awaited + " }");
     }
 
     public static string Body(CoreFunction function, IReadOnlyList<string> inputs)

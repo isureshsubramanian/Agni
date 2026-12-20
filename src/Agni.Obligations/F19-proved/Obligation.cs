@@ -20,6 +20,7 @@ public enum ObligationKind
     RoundFits,
     TextInRange,
     ListInRange,
+    KeeperInvariant,
 }
 
 public sealed record Obligation(
@@ -243,6 +244,10 @@ public static class Limits
     public const string NoPathToAssert = "no path through the function that reaches this assert could be followed, so it is only checked as the program runs";
 
     public const string NoReturn = "no return of the function could be checked";
+
+    public const string KeeperLoop = "it depends on a keeper field changed inside a loop, which the prover does not follow yet";
+
+    public const string KeeperElsewhere = "it depends on a keeper declared in another file, whose invariant lines the prover does not see";
 
     public static string? Sharpen(string? limit, Formula goal)
     {

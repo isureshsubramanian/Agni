@@ -169,8 +169,12 @@ internal static class VerifyCommand
         return report.Promises.All(static p => p.Proved && !p.IsBroken && !p.IsBounded && !p.NoCaller)
             && report.Loops.All(static l => l.Proved)
             && report.Overflows.All(static o => o.Proved && !o.IsBroken && !o.IsBounded)
-            && report.Asserts.All(static a => a.Proved && !a.IsBroken && !a.IsBounded);
+            && report.Asserts.All(static a => a.Proved && !a.IsBroken && !a.IsBounded)
+            && report.Keepers.All(static k => k.Proved && !k.IsBroken && !k.IsBounded);
     }
+
+    public const string KeeperNotConfirmedNote =
+        "this could not be confirmed in compiled code or saved as a test yet, because its inputs hold a keeper; the run on the reference interpreter stopped as shown";
 
     public static string NotConfirmedNote(string shown) =>
         "this could not be confirmed in compiled code or saved as a test, because a test cannot call " + shown + " by name; the run on the reference interpreter stopped as shown";
@@ -205,6 +209,12 @@ internal static class VerifyCommand
             if (function.Name.StartsWith(LiftedFunctions.Prefix, StringComparison.Ordinal))
             {
                 results.Add(result with { Counterexample = broken with { Note = NotConfirmedNote(program.ShownName(function.Name)) } });
+                continue;
+            }
+
+            if (function.Parameters.Any(p => program.FindDataType(p.Type.Name) is { IsKeeper: true }))
+            {
+                results.Add(result with { Counterexample = broken with { Note = KeeperNotConfirmedNote } });
                 continue;
             }
 
@@ -353,14 +363,29 @@ internal static class VerifyCommand
         int loopBroken = report.Loops.Count(static l => l.IsBroken);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{proved} of {report.Promises.Count} {(report.Promises.Count == 1 ? "promise" : "promises")} proved{BoundedCount(bounded)}{BrokenCount(broken)}; {overflowProved} of {report.Overflows.Count} arithmetic {(report.Overflows.Count == 1 ? "check" : "checks")} proved{BoundedCount(overflowBounded)}{BrokenCount(overflowBroken)}{LoopBrokenCount(loopBroken)}{AssertCount(report)}{ProofOutput.Count(report)}.");
+            $"{proved} of {report.Promises.Count} {(report.Promises.Count == 1 ? "promise" : "promises")} proved{BoundedCount(bounded)}{BrokenCount(broken)}; {overflowProved} of {report.Overflows.Count} arithmetic {(report.Overflows.Count == 1 ? "check" : "checks")} proved{BoundedCount(overflowBounded)}{BrokenCount(overflowBroken)}{LoopBrokenCount(loopBroken)}{AssertCount(report)}{KeeperCount(report)}{ProofOutput.Count(report)}.");
     }
 
     public static bool AnyBroken(VerificationReport report)
     {
         ArgumentNullException.ThrowIfNull(report);
         return report.Promises.Any(static p => p.IsBroken) || report.Overflows.Any(static o => o.IsBroken) || report.Loops.Any(static l => l.IsBroken)
-            || report.Asserts.Any(static a => a.IsBroken);
+            || report.Asserts.Any(static a => a.IsBroken) || report.Keepers.Any(static k => k.IsBroken);
+    }
+
+    private static string KeeperCount(VerificationReport report)
+    {
+        if (report.Keepers.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        int proved = report.Keepers.Count(static k => k.Proved);
+        int bounded = report.Keepers.Count(static k => k.IsBounded);
+        int broken = report.Keepers.Count(static k => k.IsBroken);
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"; {proved} of {report.Keepers.Count} keeper invariant {(report.Keepers.Count == 1 ? "check" : "checks")} proved{BoundedCount(bounded)}{BrokenCount(broken)}");
     }
 
     private static string AssertCount(VerificationReport report)
@@ -426,6 +451,11 @@ internal static class VerifyCommand
         foreach (AssertVerdict assert in report.Asserts)
         {
             Line(text, assert.Proved, assert.Counterexample, program.ShownName(assert.Function) + "  " + AssertText(program, assert), assert.Reason, assert.IsBounded ? assert.Bound : null);
+        }
+
+        foreach (KeeperVerdict keeper in report.Keepers)
+        {
+            Line(text, keeper.Proved, keeper.Counterexample, program.ShownName(keeper.Function) + "  " + keeper.Shown + " at " + Verifier.Where(program, keeper.Check.Span), keeper.Reason, keeper.IsBounded ? keeper.Bound : null);
         }
 
         foreach (OverflowVerdict overflow in report.Overflows)
@@ -594,6 +624,7 @@ internal static class VerifyCommand
         }
 
         writer.WriteEndArray();
+        WriteKeepers(writer, program, report);
         writer.WriteStartArray("arithmetic");
         foreach (OverflowVerdict overflow in report.Overflows)
         {
@@ -624,6 +655,34 @@ internal static class VerifyCommand
             writer.WriteString("reason", assert.Reason);
             WriteReasonCode(writer, assert.Reason);
             WriteCounterexample(writer, program, assert.Counterexample);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+    }
+
+    private static void WriteKeepers(Utf8JsonWriter writer, CoreProgram program, VerificationReport report)
+    {
+        if (report.Keepers.Count == 0)
+        {
+            return;
+        }
+
+        writer.WriteStartArray("keepers");
+        foreach (KeeperVerdict keeper in report.Keepers)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("function", program.ShownName(keeper.Function));
+            writer.WriteString("id", StableId(program, keeper.Function));
+            writer.WriteString("kind", keeper.AtMaking ? "made" : "visit");
+            writer.WriteString("keeper", keeper.Keeper);
+            writer.WriteString("text", keeper.Check.Description);
+            WritePlace(writer, program, keeper.Check.Span);
+            writer.WriteString("verdict", Word(keeper.Proved, keeper.Counterexample, keeper.IsBounded ? keeper.Bound : null));
+            WriteBound(writer, keeper.IsBounded ? keeper.Bound : null);
+            writer.WriteString("reason", keeper.Reason);
+            WriteReasonCode(writer, keeper.Reason);
+            WriteCounterexample(writer, program, keeper.Counterexample);
             writer.WriteEndObject();
         }
 

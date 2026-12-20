@@ -1,5 +1,6 @@
 using Agni.Diagnostics;
 using Agni.Semantics;
+using Agni.Syntax;
 
 namespace Agni.Core;
 
@@ -19,6 +20,20 @@ public static partial class CoreLowering
             }
 
             TextSpan span = data.Declaration?.Span ?? data.NameSpan;
+            List<string> invariants = [];
+            bool rulesKnown = data.Definition.IsKeeper && data.Declaration is { Kind: SyntaxKind.KeeperDeclaration } declared
+                && ReferenceEquals(file.SymbolOf(declared), data);
+            if (rulesKnown && data.Declaration is { } keeperNode)
+            {
+                int number = 0;
+                foreach (SyntaxNode invariant in new KeeperSyntax(keeperNode).Invariants)
+                {
+                    string helper = FunctionLowerer.KeeperInvariantName(type.Name, ++number);
+                    functions.Add(new FunctionLowerer(file, lifted).LowerKeeperInvariant(data, invariant, helper));
+                    invariants.Add(helper);
+                }
+            }
+
             var cases = data.Cases
                 .Select((c, i) => new CoreCase(c.Name, i, [.. c.Fields.Select(f => new CoreField(f.Name, TypeOf(f.Type)) { RangeType = f.Type.Range?.Name, RangeShape = RangeShapeOf(f.Type) })]))
                 .ToList();
@@ -28,6 +43,8 @@ public static partial class CoreLowering
                 GenericDefinition = data.Arguments.Count == 0 ? null : data.Definition.Name,
                 IsGenericDefinition = data.TypeParameters.Count != 0,
                 IsKeeper = data.Definition.IsKeeper,
+                KeeperInvariants = invariants,
+                KeeperRulesKnown = rulesKnown,
             });
         }
 

@@ -57,6 +57,8 @@ internal sealed partial class Walker
                 return StartTask(start, scope, path, promise);
             case CorePrimitive { Operation: CoreOperation.DeepShare, Arguments: [CoreExpression shared] }:
                 return Eval(shared, scope, path, promise);
+            case CorePrimitive keeper when IsKeeperOperation(keeper.Operation):
+                return Keeper(keeper, scope, path, promise);
             case CorePrimitive primitive:
                 return Primitive(primitive, scope, path, promise);
             case CoreInterfaceCall:
@@ -96,6 +98,7 @@ internal sealed partial class Walker
                     Eval(argument, scope, path, promise);
                 }
 
+                ForgetAllKeepers(path);
                 return Limited(Limits.Foreign, foreign.Type, "dotnet", path);
             case CoreAwait { WaitsForStarted: true } awaited:
                 return AwaitStarted(awaited, scope, path, promise);
@@ -247,6 +250,7 @@ internal sealed partial class Walker
                 or CoreOperation.TextContains or CoreOperation.TextStartsWith or CoreOperation.TextEndsWith:
                 return TextLibrary(primitive, values, path, promise);
             case CoreOperation.CallValue:
+                ForgetAllKeepers(path);
                 return Limited(Limits.FunctionValue, primitive.Type, "value", path);
             case CoreOperation.AddFloat or CoreOperation.SubtractFloat or CoreOperation.MultiplyFloat or CoreOperation.DivideFloat
                 or CoreOperation.RemainderFloat or CoreOperation.NegateFloat or CoreOperation.IntToFloat or CoreOperation.RoundToInt:
@@ -495,6 +499,8 @@ internal sealed partial class Walker
 
             case (OpaqueSym a, OpaqueSym b) when a.Id == b.Id:
                 return a;
+            case (KeeperSym a, KeeperSym b) when a.Id == b.Id:
+                return a;
             case (TextSym a, TextSym b):
                 return MergeText(condition, a, b, path);
             case (ListSym or SetSym, ListSym or SetSym) when string.Equals(whenTrue.Key, whenFalse.Key, StringComparison.Ordinal):
@@ -618,6 +624,8 @@ internal sealed partial class Walker
         }
 
         bool hasRequires = callee.Promises.Any(static p => p.Kind == CorePromiseKind.Requires);
+        List<Sym>? olds = !promise || !hasRequires ? OldValues(callee, values, path) : null;
+        KeepersAfterCall(callee, path);
         if (!promise || !hasRequires)
         {
             var given = new List<Sym>(after);
@@ -626,7 +634,7 @@ internal sealed partial class Walker
                 given.Add(result);
             }
 
-            if (OldValues(callee, values, path) is { } olds)
+            if (olds is not null)
             {
                 given.AddRange(olds);
             }

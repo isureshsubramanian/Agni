@@ -136,6 +136,11 @@ public static class InputShapes
             [.. data.Fields.Select((fields, c) => (IReadOnlyList<InputShape>)[.. fields.Select((f, i) => Of(f, data.Type.Cases[c].Fields[i].Type))])]),
         ListSym list => ListOf(list, type),
         SetSym set => new SetInput(type, ListOf(set.Items, CoreType.ListOf(set.Items.Element))),
+        KeeperSym { Entry: { } entry } keeper when entry.Count == keeper.Fields.Count => new DataInput(
+            type,
+            keeper.Data,
+            Term.Number(0),
+            [[.. entry.Select((f, i) => Of(f, keeper.Fields[i].Type))]]),
         _ => new OtherInput(type),
     };
 

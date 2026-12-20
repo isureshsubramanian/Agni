@@ -69,7 +69,13 @@ public static class AgniCompiler
         }
 
         CoreProgram lowered = program;
-        program = await DeepWork.RunAsync(() => lowered with { ProvedSafe = Verifier.VerifyForBuild(lowered, cancellationToken).ProvedSafe }, cancellationToken).ConfigureAwait(false);
+        program = await DeepWork.RunAsync(
+            () =>
+            {
+                VerificationReport built = Verifier.VerifyForBuild(lowered, cancellationToken);
+                return KeeperVerdicts.MarkProved(lowered, built) with { ProvedSafe = built.ProvedSafe };
+            },
+            cancellationToken).ConfigureAwait(false);
 
         if (!File.Exists(runtimeLibraryPath))
         {

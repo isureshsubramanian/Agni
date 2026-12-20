@@ -204,6 +204,24 @@ internal sealed partial class FunctionLowerer
         }
     }
 
+    internal static string KeeperInvariantName(string keeper, int number) =>
+        keeper + "$keeper$invariant$" + number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    public CoreFunction LowerKeeperInvariant(DataTypeSymbol keeper, SyntaxNode invariant, string name)
+    {
+        var receiver = new CoreLocal(_locals.Count, "$self", CoreLowering.TypeOf(keeper.Type), CoreLocalKind.Parameter, keeper.NameSpan);
+        _locals.Add(receiver);
+        _receiver = receiver;
+        SyntaxNode condition = Expression(invariant);
+        var body = new List<CoreStatement>();
+        CoreExpression kept = LowerValue(condition, body);
+        body.Add(new CoreJump(CoreJumpKind.Return, null, kept, condition.Span));
+        return new CoreFunction(name, CoreFunctionKind.Function, IsPublic: false, [receiver], CoreType.Bool, [.. _locals], body, invariant.Span, invariant.Span)
+        {
+            IsPromise = true,
+        };
+    }
+
     private static string KeeperWords(string typeName)
     {
         var words = new StringBuilder();

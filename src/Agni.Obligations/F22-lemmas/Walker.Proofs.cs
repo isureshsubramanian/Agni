@@ -167,7 +167,7 @@ internal sealed partial class Walker
         if (!Proving(path) || callee.IsLemma || changes || callee.IsAsync || callee.TypeParameters.Count > 0
             || values.Count != callee.Parameters.Count || result is not (IntSym or BoolSym)
             || CoreWalk.IsPromiseHelper(callee.Name) || CoreDataNames.IsHelper(callee.Name)
-            || unfolds >= MostUnfolds || Termination.Open(callee, facts) is not null || !unfolding.Add(callee.Name))
+            || unfolds >= MostUnfolds || Termination.Open(callee, facts) is not null || UsesKeepers(callee) || !unfolding.Add(callee.Name))
         {
             return;
         }

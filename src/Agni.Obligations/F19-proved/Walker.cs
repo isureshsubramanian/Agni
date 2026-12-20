@@ -171,6 +171,7 @@ internal sealed partial class Walker
                 arguments.Add(value);
             }
 
+            PrepareKeeperInputs(arguments, path);
             Inputs = [.. function.Parameters.Select((p, i) => new ParameterInput(p, InputShapes.Of(arguments[i], p.Type)))];
 
             foreach (CorePromise promise in function.Promises.Where(static p => p.Kind == CorePromiseKind.Requires))
@@ -304,6 +305,9 @@ internal sealed partial class Walker
                 return Unwind(next, frame => (frame is BodyEndFrame end && end.Loop.Id == jump.Loop) || (frame is RoundEndFrame round && round.Loop.Id == jump.Loop));
             case CoreCheck { Kind: CoreCheckKind.Invariant }:
                 return next;
+            case CoreCheck { Kind: CoreCheckKind.KeeperMade or CoreCheckKind.KeeperVisitEnd } kept:
+                KeeperCheck(kept, path);
+                return next;
             case CoreCheck check:
                 Check(check, path);
                 return next;
@@ -339,6 +343,7 @@ internal sealed partial class Walker
             path.Locals = path.Locals.SetItem(index, Fresh(local.Type, local.Name, path, 0));
         }
 
+        KeepersInLoop(loop, path);
         if (changed.Count > 0 && !loop.Promises.Any(static p => p.IsInvariant))
         {
             path.Note(Limits.Loop);
@@ -559,6 +564,8 @@ internal sealed partial class Walker
                 return FreshList(type.Arguments[0], hint, path);
             case CoreTypeKind.Set:
                 return new SetSym(FreshList(type.Arguments[0], hint, path));
+            case CoreTypeKind.Record when program.FindDataType(type.Name) is { IsKeeper: true } keeper:
+                return NewKeeper(keeper, type);
             case CoreTypeKind.Record or CoreTypeKind.Choice when depth < 4 && program.FindDataType(type.Name) is { } data:
             {
                 Term tag;

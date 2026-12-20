@@ -156,6 +156,7 @@ public static class GeneratedTests
 
             object[] values = [.. inputs.Select(static i => i.Value!)];
             if (!await RangeInputs.MeetsAsync(program, function, values, limits, cancellationToken).ConfigureAwait(false)
+                || !await KeeperInputs.MeetAsync(program, values, limits, cancellationToken).ConfigureAwait(false)
                 || !await MeetsAsync(program, requires, values, limits, cancellationToken).ConfigureAwait(false))
             {
                 skipped++;
@@ -164,13 +165,13 @@ public static class GeneratedTests
 
             tried++;
             CoreRunResult run = await CoreInterpreter
-                .CallAsync(program, function.Name, values, TextWriter.Null, limits, cancellationToken)
+                .CallAsync(program, function.Name, KeeperInputs.CopyAll(values), TextWriter.Null, limits, cancellationToken)
                 .ConfigureAwait(false);
             if (run.Outcome != CoreRunOutcome.Finished)
             {
                 (Generated[] smallest, string message) = await ShrinkAsync(
                     program, function, requires, inputs, run, limits, cancellationToken).ConfigureAwait(false);
-                return Broken(function, promises, tried, skipped, smallest, message) with
+                return Broken(program, function, promises, tried, skipped, smallest, message) with
                 {
                     StoppedBy = run.Outcome,
                     StopKey = StopReason.Key(run.StopMessage),
@@ -213,6 +214,7 @@ public static class GeneratedTests
                     Generated[] attempt = [.. current.Select((x, i) => i == p ? candidate : x)];
                     object[] values = [.. attempt.Select(static i => i.Value!)];
                     if (!await RangeInputs.MeetsAsync(program, function, values, limits, cancellationToken).ConfigureAwait(false)
+                || !await KeeperInputs.MeetAsync(program, values, limits, cancellationToken).ConfigureAwait(false)
                 || !await MeetsAsync(program, requires, values, limits, cancellationToken).ConfigureAwait(false))
                     {
                         steps += 1;
@@ -220,7 +222,7 @@ public static class GeneratedTests
                     }
 
                     CoreRunResult run = await CoreInterpreter
-                        .CallAsync(program, function.Name, values, TextWriter.Null, limits, cancellationToken)
+                        .CallAsync(program, function.Name, KeeperInputs.CopyAll(values), TextWriter.Null, limits, cancellationToken)
                         .ConfigureAwait(false);
                     steps += run.Steps + 1;
                     if (run.Outcome == first.Outcome && string.Equals(StopReason.Key(run.StopMessage), key, StringComparison.Ordinal))
@@ -254,9 +256,9 @@ public static class GeneratedTests
     }
 
     private static GeneratedFunctionReport Broken(
-        CoreFunction function, string[] promises, int tried, int skipped, Generated[] inputs, string message)
+        CoreProgram program, CoreFunction function, string[] promises, int tried, int skipped, Generated[] inputs, string message)
     {
-        (IReadOnlyList<string> setup, string call) = SavedTest.CallOf(function, inputs);
+        (IReadOnlyList<string> setup, string call) = SavedTest.CallOf(function, inputs, program);
         GeneratedInput[] shown = [.. function.Parameters.Select((p, i) => new GeneratedInput(ShownName(function, p), inputs[i].Text))];
         return new GeneratedFunctionReport(function.Name, GeneratedOutcome.Broken, promises, tried, skipped, string.Empty)
         {

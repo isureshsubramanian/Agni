@@ -73,9 +73,9 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
                     return "a ForeignError comes only from .NET, so it is not generated";
                 }
 
-                if (data.IsKeeper)
+                if (data.IsKeeper && !data.KeeperRulesKnown)
                 {
-                    return "the keeper " + type.Name + " is not generated yet";
+                    return "the keeper " + type.Name + " is declared in another file, so its invariant cannot be checked on generated values";
                 }
 
                 return data.Cases.SelectMany(c => c.Fields).Select(f => Unsupported(f.Type, program, seen)).FirstOrDefault(r => r is not null);
@@ -326,7 +326,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
         CoreCase made = cases[random.Below(cases.Count)];
         Generated[] fields = [.. made.Fields.Select((f, i) => MakeRange(f.Type, size, depth + 1, ShapeOf(data, made, i, shape)))];
-        return OfData(type, data, made, fields);
+        return data.IsKeeper ? OfKeeper(type, made, fields) : OfData(type, data, made, fields);
     }
 
     private int CaseHeight(CoreCase made)
@@ -404,6 +404,14 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
             }
         }
     }
+
+    public static Generated OfKeeper(CoreType type, CoreCase made, IReadOnlyList<Generated> fields) =>
+        new(new CoreKeeperValue(type.Name, [.. fields.Select(static f => f.Value)]),
+            type.Name + "(" + string.Join(", ", made.Fields.Select((f, i) => f.Name + ": " + fields[i].Text)) + ")")
+        {
+            Type = type,
+            Parts = fields,
+        };
 
     public static Generated OfData(CoreType type, CoreDataType data, CoreCase made, Generated[] fields)
     {

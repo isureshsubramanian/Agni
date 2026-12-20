@@ -305,6 +305,7 @@ public static class BoundedVerifier
             Loops = plain.Loops,
             ProofSteps = plain.ProofSteps,
             Asserts = asserts,
+            Keepers = KeeperVerdicts.Merge(plain.Keepers, bounded, owners => Judged(owners, bounded), mine => Reachable(mine, bounded.Effort), Untried, bounded.Bound),
             SolverWork = plain.SolverWork + (bounded.Effort.Account?.Used ?? bounded.Report.SolverWork),
         };
     }
@@ -313,7 +314,7 @@ public static class BoundedVerifier
         string.Equals(reason, TooMuchToProve, StringComparison.Ordinal) || string.Equals(reason, Limits.TooManyPaths, StringComparison.Ordinal)
         || string.Equals(reason, Verifier.FileBudgetUsed, StringComparison.Ordinal);
 
-    private static string WithBound(int bound, string reason) =>
+    internal static string WithBound(int bound, string reason) =>
         "; with --bounded " + bound.ToString(CultureInfo.InvariantCulture) + ": " + reason;
 
     private static bool Reachable(List<ObligationResult> results, ProofEffort effort)
@@ -329,11 +330,11 @@ public static class BoundedVerifier
         return results.Count > MostReachChecks;
     }
 
-    private static string Unreached(int bound) =>
+    internal static string Unreached(int bound) =>
         "; following loops up to " + bound.ToString(CultureInfo.InvariantCulture) + " times and recursive calls up to "
         + bound.ToString(CultureInfo.InvariantCulture) + " deep reached it with no input at all, so the bound says nothing about it; a larger bound may";
 
-    private static string Within(int bound) =>
+    internal static string Within(int bound) =>
         " (found while following loops and recursive calls up to " + bound.ToString(CultureInfo.InvariantCulture) + " times)";
 
     private static string? Judged(IEnumerable<string> owners, BoundedRun bounded)

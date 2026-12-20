@@ -74,6 +74,8 @@ public sealed record VerificationReport(
 
     public IReadOnlyList<AssertVerdict> Asserts { get; init; } = [];
 
+    public IReadOnlyList<KeeperVerdict> Keepers { get; init; } = [];
+
     public IReadOnlySet<CoreExpression> ProvedSafe
     {
         get
@@ -245,6 +247,7 @@ public static class Verifier
             Tests = set.Tests,
             ProofSteps = shownSteps,
             Asserts = Asserts(program, set.Functions, results, allLoops, onlyFunctions),
+            Keepers = KeeperVerdicts.Judge(program, set.Functions, results, allLoops, onlyFunctions),
             ProofWork = work,
             SolverWork = effort.Account?.Used ?? 0,
             OnlyFunctions = onlyFunctions,
@@ -334,6 +337,7 @@ public static class Verifier
             Tests = report.Tests,
             ProofSteps = report.ProofSteps,
             Asserts = Asserts(program, report.Functions, all, report.Loops, only),
+            Keepers = KeeperVerdicts.Judge(program, report.Functions, all, report.Loops, only),
             ProofWork = report.ProofWork,
             SolverWork = report.SolverWork,
             OnlyFunctions = only,
@@ -381,7 +385,8 @@ public static class Verifier
 
     private static string? Skipped(Obligation obligation, ProofEffort effort)
     {
-        if (effort.ForBuild && obligation.Operation is null && obligation.Limitation is not (Limits.NonLinear or Limits.TwoProducts))
+        if (effort.ForBuild && obligation.Operation is null && obligation.Kind != ObligationKind.KeeperInvariant
+            && obligation.Limitation is not (Limits.NonLinear or Limits.TwoProducts))
         {
             return obligation.Limitation ?? CannotHold;
         }

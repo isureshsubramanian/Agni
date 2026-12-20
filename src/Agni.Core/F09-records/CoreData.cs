@@ -24,6 +24,10 @@ public sealed record CoreDataType(string Name, bool IsChoice, bool IsPublic, IRe
 
     public bool IsKeeper { get; init; }
 
+    public IReadOnlyList<string> KeeperInvariants { get; init; } = [];
+
+    public bool KeeperRulesKnown { get; init; }
+
     public CoreType Type => CoreType.Data(IsChoice ? CoreTypeKind.Choice : CoreTypeKind.Record, Name, TypeArguments);
 
     public CoreCase? FindCase(string name) => Cases.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal));
