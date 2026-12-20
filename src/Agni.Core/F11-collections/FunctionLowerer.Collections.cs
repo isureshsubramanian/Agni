@@ -8,7 +8,7 @@ internal sealed partial class FunctionLowerer
 {
     private CorePrimitive LowerList(SyntaxNode list, List<CoreStatement> into)
     {
-        CoreType type = CoreLowering.TypeOf(_file.TypeOf(list));
+        CoreType type = Names.TypeOf(_file.TypeOf(list));
         var parts = new List<Lowered>();
         foreach (SyntaxNode item in new CollectionSyntax(list).Elements)
         {
@@ -20,7 +20,7 @@ internal sealed partial class FunctionLowerer
 
     private CorePrimitive LowerMap(SyntaxNode map, List<CoreStatement> into)
     {
-        CoreType type = CoreLowering.TypeOf(_file.TypeOf(map));
+        CoreType type = Names.TypeOf(_file.TypeOf(map));
         var parts = new List<Lowered>();
         foreach ((SyntaxNode key, SyntaxNode value) in new CollectionSyntax(map).Entries)
         {
@@ -41,7 +41,7 @@ internal sealed partial class FunctionLowerer
 
         SyntaxNode range = Unwrap(parts[1]);
         TextSpan at = expression.ChildToken(TokenKind.OpenBracket)?.Span ?? expression.Span;
-        CoreType type = CoreLowering.TypeOf(_file.TypeOf(expression));
+        CoreType type = Names.TypeOf(_file.TypeOf(expression));
         if (range.Kind == SyntaxKind.BinaryExpression && new BinarySyntax(range).Operator.Kind == TokenKind.DotDot)
         {
             var ends = new BinarySyntax(range);
@@ -72,7 +72,7 @@ internal sealed partial class FunctionLowerer
         var syntax = new CallSyntax(call);
         var access = new FieldAccessSyntax(syntax.Callee);
         SyntaxNode place = Unwrap(access.Target);
-        CoreType type = CoreLowering.TypeOf(function.ReturnType);
+        CoreType type = Names.TypeOf(function.ReturnType);
         TextSpan at = access.Name.Span;
         if (!function.ChangesOwner)
         {

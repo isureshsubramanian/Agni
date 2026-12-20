@@ -65,9 +65,8 @@ internal static class ForeignWrappers
             : Outcome.Failed<IReadOnlyDictionary<string, MethodWriter>>(string.Join(" ", problems));
     }
 
-    public static void WriteCall(MethodWriter method, CodeGenContext context, CoreForeignCall call)
+    public static void WriteCall(MethodWriter method, CodeGenContext context, CoreForeignCall call, RuntimeLocation location)
     {
-        RuntimeLocation location = context.Program.Locate(call.Span);
         method.LoadText(location.File);
         method.LoadInt(location.Line);
         method.LoadInt(location.Column);

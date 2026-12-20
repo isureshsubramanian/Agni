@@ -1,0 +1,19 @@
+fn naturals() -> Seq<Int> {
+    var n = 0
+    while true {
+        print("making {n}")
+        yield n
+        n += 1
+    }
+}
+
+fn main() {
+    let items = naturals()
+    print("ready")
+    for i in items {
+        print("got {i}")
+        if i == 1 {
+            break
+        }
+    }
+}

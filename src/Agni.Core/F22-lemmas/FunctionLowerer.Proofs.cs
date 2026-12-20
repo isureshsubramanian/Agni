@@ -33,7 +33,7 @@ internal sealed partial class FunctionLowerer
                 LowerEffect(Expression(statement), statement.Span, steps);
                 into.Add(new CoreProof(CoreProofKind.LemmaCall, steps, [], null, Formatter.OneLine(_file.Tree, Expression(statement)), statement.Span)
                 {
-                    Lemma = lemma.Name,
+                    Lemma = Names.Function(lemma),
                 });
                 return true;
             }

@@ -30,6 +30,7 @@ internal sealed class SequenceWriter
     public SequenceWriter(ClassWriter enclosing, CoreFunction function, int index)
     {
         Enclosing = enclosing;
+        ParameterLimits = CodeGenBody.InterfaceLimits(function.TypeParameters);
         TypeParameters = [.. function.TypeParameters.Select(static p => p.Name)];
         string name = "$sequence$" + function.Name;
         if (TypeParameters.Count > 0)
@@ -96,6 +97,8 @@ internal sealed class SequenceWriter
     public ClassWriter Enclosing { get; }
 
     public IReadOnlyList<string> TypeParameters { get; }
+
+    public IReadOnlyList<ClrType?> ParameterLimits { get; }
 
     public string Name => _definition.Name;
 
@@ -345,7 +348,7 @@ internal sealed partial class MetadataEmitter
 
             for (int i = 0; i < sequence.TypeParameters.Count; i++)
             {
-                AddGenericParameter(row, sequence.TypeParameters[i], i);
+                AddGenericParameter(row, sequence.TypeParameters[i], i, sequence.ParameterLimits[i]);
             }
 
             foreach (SequenceField field in sequence.Fields)

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Agni.Diagnostics;
 using Agni.Fallbacks;
+using Agni.Semantics;
 
 namespace Agni.Cli;
 
@@ -64,8 +65,19 @@ internal static class ExplainCommand
     public static async Task<int> RunAsync(
         SingleFileCommands.SourceInput source, ExplainSubject subject, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
-        var (checkedFile, program, report) = await VerifyCommand.VerifyAsync(source, new ReplayRuns(), null, cancellationToken).ConfigureAwait(false);
-        Diagnostic[] diagnostics = [.. checkedFile.AllDiagnostics];
+        CheckedProgram checkedProgram;
+        try
+        {
+            checkedProgram = await ProgramCommands.LoadAsync(source.Path, source.Text, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return await AgniCommandLine.ReportUsageAsync([exception.Message], json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        CheckedFile checkedFile = checkedProgram.EntryFile;
+        var (program, report) = await VerifyCommand.VerifyAsync(checkedProgram, new ReplayRuns(), null, cancellationToken).ConfigureAwait(false);
+        Diagnostic[] diagnostics = [.. checkedProgram.AllDiagnostics];
         if (program is null || report is null)
         {
             if (json)

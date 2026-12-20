@@ -21,6 +21,7 @@ internal sealed partial class CodeGenBody
         _function = function;
         _method = method;
         _promiseRead = function.IsPromise;
+        _method.SetDocument(method.Document ?? context.Document);
     }
 
     public void Write()
@@ -282,6 +283,9 @@ internal sealed partial class CodeGenBody
             case CoreCall call:
                 WriteCall(call);
                 break;
+            case CoreInterfaceCall dispatch:
+                WriteInterfaceCall(dispatch);
+                break;
             case CoreChoose choose:
             {
                 CodeLabel otherwise = _method.DefineLabel();
@@ -305,7 +309,7 @@ internal sealed partial class CodeGenBody
                     WriteHandedOn(argument);
                 }
 
-                ForeignWrappers.WriteCall(_method, _context, foreign);
+                ForeignWrappers.WriteCall(_method, _context, foreign, Locate(foreign.Span));
                 break;
             case CoreConstruct or CoreIsCase or CoreGetField:
                 WriteData(expression);
@@ -352,7 +356,7 @@ internal sealed partial class CodeGenBody
 
     private void WritePrimitive(CorePrimitive primitive)
     {
-        if (WriteSequencePrimitive(primitive) || WriteCollection(primitive, quietFirst: false) || WriteParallel(primitive) || WriteKeeper(primitive))
+        if (WriteLimitedComparison(primitive) || WriteLimitedListOperation(primitive) || WriteSequencePrimitive(primitive) || WriteCollection(primitive, quietFirst: false) || WriteParallel(primitive) || WriteKeeper(primitive))
         {
             return;
         }
@@ -488,7 +492,7 @@ internal sealed partial class CodeGenBody
                 CallChecked(library.Round, primitive.Span);
                 break;
             case CoreOperation.TextOf:
-                WriteTextOf(operand);
+                WriteTextOf(primitive);
                 break;
             case CoreOperation.Concat:
                 for (int i = 1; i < primitive.Arguments.Count; i++)
@@ -529,9 +533,10 @@ internal sealed partial class CodeGenBody
         }
     }
 
-    private void WriteTextOf(CoreTypeKind operand)
+    private void WriteTextOf(CorePrimitive primitive)
     {
-        switch (operand)
+        CoreType operand = primitive.Arguments[0].Type;
+        switch (operand.Kind)
         {
             case CoreTypeKind.IntType:
                 _method.Call(_context.Library.IntText);
@@ -544,6 +549,10 @@ internal sealed partial class CodeGenBody
                 break;
             case CoreTypeKind.Bool:
                 _method.Call(_context.Library.BoolText);
+                break;
+            case CoreTypeKind.Interface or CoreTypeKind.TypeParameter:
+                BoxIfValue(operand);
+                _method.Call(_context.Runtime.Method(ClrType.Runtime("Agni.Runtime", "InterfaceText"), "Format", ClrType.AnyObject));
                 break;
             default:
                 break;
@@ -603,15 +612,15 @@ internal sealed partial class CodeGenBody
 
     private void MarkLine(TextSpan span)
     {
-        SourceFile source = _context.Program.Source;
-        int startOffset = Math.Min(span.Start, source.Text.Length);
-        int endOffset = Math.Min(Math.Max(span.End, startOffset), source.Text.Length);
+        SourceFile source = _context.Program.SourceOf(_function);
+        int startOffset = Math.Clamp(_context.Program.LocalOffset(span.Start, span), 0, source.Text.Length);
+        int endOffset = Math.Clamp(_context.Program.LocalOffset(span.End, span), startOffset, source.Text.Length);
         LinePosition start = source.GetPosition(startOffset);
         LinePosition end = source.GetPosition(endOffset);
         int startColumn = Math.Min(start.Column, SourceSpan.MaxColumn - 1);
         int endColumn = end.Line == start.Line ? Math.Max(end.Column, startColumn + 1) : Math.Max(end.Column, 1);
         _method.MarkSequencePoint(
-            _context.Document,
+            _method.Document!,
             new SourceSpan(start.Line, startColumn, Math.Max(end.Line, start.Line), Math.Min(endColumn, SourceSpan.MaxColumn)));
     }
 }

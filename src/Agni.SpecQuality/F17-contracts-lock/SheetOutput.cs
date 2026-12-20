@@ -152,7 +152,7 @@ public static class SheetOutput
         writer.WriteStartArray("functions");
         foreach (SheetFunction function in sheet.Functions)
         {
-            WriteEntry(writer, function);
+            WriteEntry(writer, function, sheet.Path);
         }
 
         writer.WriteEndArray();
@@ -165,7 +165,7 @@ public static class SheetOutput
             writer.WriteStartArray("members");
             foreach (SheetFunction member in iface.Members)
             {
-                WriteEntry(writer, member);
+                WriteEntry(writer, member, sheet.Path);
             }
 
             writer.WriteEndArray();
@@ -178,6 +178,7 @@ public static class SheetOutput
         {
             writer.WriteStartObject();
             writer.WriteString("name", binding.Name);
+            writer.WriteString("file", sheet.Path);
             writer.WriteString("type", binding.TypeName);
             writer.WriteString("header", binding.Header);
             writer.WriteString("reading", binding.Reading);
@@ -185,15 +186,15 @@ public static class SheetOutput
         }
 
         writer.WriteEndArray();
-        WriteTypeFacts(writer, "typeFacts", sheet.TypeFacts, true);
+        WriteTypeFacts(writer, "typeFacts", sheet.TypeFacts, sheet.Path, true);
         if (sheet.DeclaredTypeRules.Count > 0)
         {
-            WriteTypeFacts(writer, "declaredTypeRules", sheet.DeclaredTypeRules, false);
+            WriteTypeFacts(writer, "declaredTypeRules", sheet.DeclaredTypeRules, sheet.Path, false);
         }
 
         if (sheet.KeeperRules.Count > 0)
         {
-            WriteTypeFacts(writer, "keeperRules", sheet.KeeperRules, false);
+            WriteTypeFacts(writer, "keeperRules", sheet.KeeperRules, sheet.Path, false);
         }
 
         if (sheet.ProofHoles > 0)
@@ -204,10 +205,11 @@ public static class SheetOutput
         writer.WriteNumber("assumptionCount", sheet.AssumptionCount);
     }
 
-    private static void WriteEntry(Utf8JsonWriter writer, SheetFunction function)
+    private static void WriteEntry(Utf8JsonWriter writer, SheetFunction function, string path)
     {
         writer.WriteStartObject();
         writer.WriteString("name", function.Name);
+        writer.WriteString("file", path);
         writer.WriteStartArray("intent");
         foreach (string intent in function.Intent)
         {
@@ -232,6 +234,7 @@ public static class SheetOutput
         {
             writer.WriteStartObject();
             writer.WriteString("kind", promise.Kind);
+            writer.WriteString("file", path);
             writer.WriteString("text", promise.Text);
             writer.WriteString("verdict", Verdicts.Name(promise.Verdict));
             if (promise.Verdict == Verdict.Bounded && promise.Bound is { } bound)
@@ -265,13 +268,14 @@ public static class SheetOutput
         writer.WriteEndObject();
     }
 
-    private static void WriteTypeFacts(Utf8JsonWriter writer, string field, IReadOnlyList<SheetTypeFact> facts, bool withUses)
+    private static void WriteTypeFacts(Utf8JsonWriter writer, string field, IReadOnlyList<SheetTypeFact> facts, string path, bool withUses)
     {
         writer.WriteStartArray(field);
         foreach (SheetTypeFact fact in facts)
         {
             writer.WriteStartObject();
             writer.WriteString("name", fact.Name);
+            writer.WriteString("file", path);
             writer.WriteString("text", fact.Text);
             writer.WriteString("reading", fact.Reading);
             if (fact.Key is { } key)

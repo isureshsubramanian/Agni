@@ -181,9 +181,9 @@ public static class TextBoundary
         void Fill(object?[] items);
     }
 
-    private sealed record Node(IReadOnlyList<object?> Items, Func<object?[], object>? Rebuild);
+    internal sealed record Node(IReadOnlyList<object?> Items, Func<object?[], object>? Rebuild);
 
-    private static Node? Describe(object value)
+    internal static Node? Describe(object value)
     {
         if (value is ICollection collection)
         {

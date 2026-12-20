@@ -1,0 +1,3 @@
+fn bad() -> Seq<Int>
+    ensures result == result
+{ yield 1 }

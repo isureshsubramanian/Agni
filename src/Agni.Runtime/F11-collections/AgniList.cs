@@ -105,6 +105,13 @@ public sealed class AgniList<T> : ISharedValue, TextBoundary.ICollection
         return target;
     }
 
+    public AgniList<T> Sort() => AgniOrder.Sort(this);
+
+    public bool IsSorted() => AgniOrder.IsSorted(_items.Take(_count));
+
+    public bool SameItemsGeneric(AgniList<T> other) =>
+        SameItems(other, value => AgniOrder.EqualityHash(value), (left, right) => AgniOrder.EqualCompiled(left, right));
+
     public bool SameItems(AgniList<T> other, Func<T, long> hash, Func<T, T, bool> equal)
     {
         ArgumentNullException.ThrowIfNull(other);

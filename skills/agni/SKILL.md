@@ -17,7 +17,7 @@ yet; they are listed under "Not available yet" in `ERRORS.md`. The compiler refu
 
 This file holds the rules for ordinary code, the commands and the verdict words. Three more files
 in this folder hold the rest. Before you use `foreign`, `async`, `T?` or `Result`, records,
-choices, lists, maps, function values or `mut`, read `LANGUAGE.md`. Before you write a promise
+choices, lists, maps, sequences, function values or `mut`, read `LANGUAGE.md`. Before you write a promise
 (`requires`, `ensures`, `invariant`), a lemma or a `type ... where` line, read `PROOFS.md`. When
 `agni` reports a mistake or a program stops, read `ERRORS.md`.
 
@@ -28,6 +28,7 @@ choices, lists, maps, function values or `mut`, read `LANGUAGE.md`. Before you w
 | [Absent values and failures](LANGUAGE.md#absent-values-and-failures-t-and-result) in `LANGUAGE.md` | you use `T?`, `Result`, `?` or `.unwrap()` |
 | [Records, choices and `match`](LANGUAGE.md#records-choices-and-match) in `LANGUAGE.md` | you write a `record`, a `choice` or a `match` |
 | [Lists, maps and generic functions](LANGUAGE.md#lists-maps-and-generic-functions) in `LANGUAGE.md` | you use a list, a map, a set or `fn name<T>` |
+| [Sequences: `yield` and `Seq<T>`](LANGUAGE.md#sequences-yield-and-seqt) | you produce items with `yield` or read a sequence |
 | [Function values](LANGUAGE.md#function-values) in `LANGUAGE.md` | you pass a function or write `fn(x: Int) -> Int { ... }` |
 | [Changing data: `mut`, `owned`, `frozen`](LANGUAGE.md#changing-data-mut-owned-frozen) in `LANGUAGE.md` | a function changes or takes over a value |
 | [Keepers: `keeper` and `with`](LANGUAGE.md#keepers-keeper-and-with) in `LANGUAGE.md` | data that changes is shared, for example by the items of a `parallel` block; `agni verify` lists keeper invariants ([Keeper invariants](PROOFS.md#keeper-invariants)) |
@@ -242,7 +243,7 @@ for _ in 0..3 {         // _ when the loop value is not needed
 ```
 
 - An `if` gives a value when the last line of each of its blocks is a value.
-- `for` loops over ranges, lists, sets and maps. Ranges also work in quantifiers and list slices. Either end
+- `for` loops over ranges, lists, sets, maps and sequences. Ranges also work in quantifiers and list slices. Either end
   may be any Int expression: `for i in 1..n + 1` (spaces around `+`, none around `..`).
 - `break` leaves the loop; `continue` goes to the next lap. Both work only inside a loop.
 

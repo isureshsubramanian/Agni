@@ -208,8 +208,8 @@ internal static class FormatterRuleTests
     private static async Task Not_yet_supported_text_is_kept_and_only_its_first_line_is_moved(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        FormatResult result = Formatter.FormatText("   refines Shape {\n  fn area() -> Float\n      fn name() -> Text\n}\nfn a() {}\n");
+        FormatResult result = Formatter.FormatText("   pub foreign \"System.Math\" {\n  fn Abs(n: Int) -> Int\n      fn Max(a: Int, b: Int) -> Int\n}\nfn a() {}\n");
         Check.True(result.IsFormatted, "formatted");
-        Check.Equal("refines Shape {\n  fn area() -> Float\n      fn name() -> Text\n}\n\nfn a() {}\n", result.Text, "formatted text");
+        Check.Equal("pub foreign \"System.Math\" {\n  fn Abs(n: Int) -> Int\n      fn Max(a: Int, b: Int) -> Int\n}\n\nfn a() {}\n", result.Text, "formatted text");
     }
 }

@@ -236,7 +236,7 @@ internal sealed partial class MetadataEmitter
             _metadata.AddTypeDefinition(
                 (keeper.IsPublic ? TypeAttributes.NestedPublic : TypeAttributes.NestedAssembly) | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit | TypeAttributes.Class,
                 default,
-                _metadata.GetOrAddString(keeper.Name),
+                _metadata.GetOrAddString(keeper.Name[(keeper.Name.LastIndexOf('.') + 1)..]),
                 TypeHandle(KeeperTypeWriter.BaseType),
                 firstField,
                 _ownMethods[keeper.Methods[0]]);

@@ -79,7 +79,9 @@ public sealed partial class ProgramWriter
         return document;
     }
 
-    public ClassWriter DefineStaticClass(string namespaceName, string name)
+    public ClassWriter DefineStaticClass(string namespaceName, string name) => DefineStaticClass(namespaceName, name, document: null);
+
+    internal ClassWriter DefineStaticClass(string namespaceName, string name, SourceDocument? document)
     {
         ArgumentNullException.ThrowIfNull(namespaceName);
         CheckName(name, nameof(name));
@@ -88,7 +90,7 @@ public sealed partial class ProgramWriter
             throw new ArgumentException("The class " + namespaceName + "." + name + " is already defined.", nameof(name));
         }
 
-        var type = new ClassWriter(this, namespaceName, name);
+        var type = new ClassWriter(this, namespaceName, name) { Document = document };
         _classes.Add(type);
         return type;
     }

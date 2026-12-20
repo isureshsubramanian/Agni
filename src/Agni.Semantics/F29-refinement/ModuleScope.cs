@@ -3,8 +3,10 @@ using Agni.Syntax;
 
 namespace Agni.Semantics;
 
-internal sealed class ModuleScope(Dictionary<string, CheckedFile?> imports, Dictionary<SyntaxNode, CheckedFile> declarations)
+internal sealed class ModuleScope(Dictionary<string, CheckedFile?> imports, Dictionary<SyntaxNode, CheckedFile> declarations, SyntaxNode? refines)
 {
+    public SyntaxNode? Refines { get; } = refines;
+
     public bool Contains(string name) => imports.ContainsKey(name);
 
     public bool TryGet(string name, out CheckedFile? file) => imports.TryGetValue(name, out file);

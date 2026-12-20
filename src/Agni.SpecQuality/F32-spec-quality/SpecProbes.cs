@@ -271,16 +271,21 @@ public static class SpecProbes
 
         string copy = subject.Text.TrimEnd('\n') + "\n\n" + string.Join("\n", probes.Select(static p => p.Text));
         SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(source.Path, copy)), cancellationToken).ConfigureAwait(false);
-        CheckedFile checkedFile = source.Check is { } check
+        CheckedProgram? checkedProgram = source.CheckProgram is { } checkProgram
+            ? await checkProgram(source.Path, copy, cancellationToken).ConfigureAwait(false)
+            : null;
+        CheckedFile checkedFile = checkedProgram?.EntryFile ?? (source.Check is { } check
             ? await check(tree, cancellationToken).ConfigureAwait(false)
-            : await DeepWork.RunAsync(() => Checker.Check(tree), cancellationToken).ConfigureAwait(false);
-        if (checkedFile.AllDiagnostics.FirstOrDefault(static d => d.Severity == Severity.Error) is { } error)
+            : await DeepWork.RunAsync(() => Checker.Check(tree), cancellationToken).ConfigureAwait(false));
+        if ((checkedProgram?.AllDiagnostics ?? checkedFile.AllDiagnostics).FirstOrDefault(static d => d.Severity == Severity.Error) is { } error)
         {
             return NotChecked(CopyHasErrors + error.Code + " " + error.Message);
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
-        var names = new HashSet<string>(probes.Select(static p => p.Name), StringComparer.Ordinal);
+        CoreProgram program = await DeepWork.RunAsync(() => checkedProgram is null ? CoreLowering.Lower(checkedFile) : CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
+        var names = probes.Select(static p => p.Name).ToHashSet(StringComparer.Ordinal);
+        names = program.Functions.Where(f => program.SourceOf(f) == program.Source && names.Contains(program.NameInFile(f)))
+            .Select(static f => f.Name).ToHashSet(StringComparer.Ordinal);
         var options = new VerifyOptions
         {
             OnlyFunctions = names,

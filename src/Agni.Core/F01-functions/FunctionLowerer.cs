@@ -7,12 +7,14 @@ namespace Agni.Core;
 
 internal sealed partial class FunctionLowerer
 {
-    private readonly CheckedFile _file;
+    private CheckedFile _file;
     private readonly List<CoreLocal> _locals = [];
     private readonly Dictionary<Symbol, CoreLocal> _bySymbol = new(ReferenceEqualityComparer.Instance);
     private readonly Stack<int> _loops = new();
     private int _nextLoop;
     private int _nextTemporary;
+
+    private CoreNames Names => _lifted.Names;
 
     public FunctionLowerer(CheckedFile file, LiftedFunctions lifted)
     {
@@ -23,26 +25,32 @@ internal sealed partial class FunctionLowerer
     public CoreFunction LowerFunction(SyntaxNode node, FunctionSymbol function)
     {
         var parameters = new List<CoreLocal>();
-        _owner = function.Name;
+        _owner = Names.Function(function);
         _proofOnly = new FunctionSyntax(node).IsLemma;
-        _typeParameters = [.. function.TypeParameters.Select(CoreLowering.TypeOf)];
+        _typeParameters = [.. function.TypeParameters.Select(Names.TypeOf)];
         foreach (ParameterSymbol parameter in function.Parameters)
         {
             parameters.Add(Declare(parameter, KindOf(parameter)));
         }
 
-        CoreType returnType = CoreLowering.TypeOf(function.ReturnType);
+        CoreType returnType = Names.TypeOf(function.ReturnType);
         SyntaxNode body = new FunctionSyntax(node).Body;
-        List<CoreStatement> prologue = StartEnsures(function, function.Name);
+        List<CoreStatement> prologue = StartEnsures(function, _owner);
+        AddRefinementEnsures(function, parameters, prologue);
         List<CoreStatement> statements = FinishEnsures(prologue, LowerBody(body, returnType), parameters, returnType);
         List<CoreStatement> entry = function.IsPublic && !_proofOnly
             ? EntryFor([.. function.Parameters.Select((p, i) => (p.Type, parameters[i], p.NameSpan))])
             : [];
         List<CoreStatement> sequenceEntry = returnType.Kind == CoreTypeKind.Seq
-            ? LowerSequenceEntryChecks(function, function.Name, parameters)
+            ? LowerSequenceEntryChecks(function, _owner, parameters)
             : [];
+        if (returnType.Kind != CoreTypeKind.Seq)
+        {
+            AddRefinementEntryChecks(function, parameters, entry);
+        }
+
         return new CoreFunction(
-            function.Name,
+            _owner,
             CoreFunctionKind.Function,
             function.IsPublic,
             parameters,
@@ -55,9 +63,9 @@ internal sealed partial class FunctionLowerer
             IsAsync = function.IsAsync,
             IsSequence = returnType.Kind == CoreTypeKind.Seq,
             SequenceEntryChecks = sequenceEntry,
-            Promises = Describe(_file, function, function.Name),
+            Promises = Describe(_file, function, _owner, Names),
             TypeParameters = _typeParameters,
-            ReturnRange = function.ReturnType.Kind == TypeKind.Range ? function.ReturnType.Name : null,
+            ReturnRange = Names.Range(function.ReturnType),
             Decreases = LowerFunctionDecreases(node, function),
             EntryChecks = entry,
         };
@@ -65,7 +73,7 @@ internal sealed partial class FunctionLowerer
 
     public CoreFunction LowerTest(SyntaxNode node, TestSymbol test)
     {
-        _owner = "test";
+        _owner = Names.Qualify(test, "test");
         SyntaxNode body = new TestSyntax(node).Body;
         List<CoreStatement> statements = LowerBody(body, CoreType.Nothing);
         return new CoreFunction(
@@ -99,10 +107,10 @@ internal sealed partial class FunctionLowerer
 
     private CoreLocal Declare(Symbol symbol, CoreLocalKind kind)
     {
-        var local = new CoreLocal(_locals.Count, symbol.Name, CoreLowering.TypeOf(symbol.Type), kind, symbol.NameSpan)
+        var local = new CoreLocal(_locals.Count, symbol.Name, Names.TypeOf(symbol.Type), kind, symbol.NameSpan)
         {
-            RangeType = symbol.Type.Kind == TypeKind.Range ? symbol.Type.Name : null,
-            RangeShape = CoreLowering.RangeShapeOf(symbol.Type),
+            RangeType = Names.Range(symbol.Type),
+            RangeShape = Names.RangeShapeOf(symbol.Type),
         };
         _locals.Add(local);
         _bySymbol[symbol] = local;
@@ -128,7 +136,7 @@ internal sealed partial class FunctionLowerer
         return _bySymbol.TryGetValue(symbol, out CoreLocal? local) ? local : throw Unexpected(node, "names no local");
     }
 
-    private CoreType TypeOf(SyntaxNode expression) => CoreLowering.TypeOf(_file.TypeOf(expression));
+    private CoreType TypeOf(SyntaxNode expression) => Names.TypeOf(_file.TypeOf(expression));
 
     private string TextOf(SyntaxNode node) => _file.Tree.TextOf(node);
 

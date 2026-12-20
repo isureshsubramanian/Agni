@@ -147,32 +147,65 @@ internal static class SingleFileCommands
         {
             return await AgniCommandLine.ReportUsageAsync(["The input file is not valid UTF-8."], input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
-        if (command.Name is "run" or "build" && await DeepWork.RunAsync(() => HasNoMain(source), cancellationToken).ConfigureAwait(false))
+        CheckedProgram? program = null;
+        if (command.Name is "check" or "build" or "run" or "test" or "verify" or "contracts" or "fmt" or "audit" or "spec")
+        {
+            try
+            {
+                program = await ProgramCommands.LoadAsync(source.Path, source.Text, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return await AgniCommandLine.ReportUsageAsync([exception.Message], input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        bool usesModules = program is not null && AgniCompiler.UsesModules(program.EntryFile.Tree);
+        if (program is { HasErrors: false } && (command.Name == "run" || (command.Name == "build" && !usesModules))
+            && program.Files.Values.All(file => file.Main is null || ProofCode.IsProofFile(file.Tree.File.Path)))
         {
             return await RefuseLibraryAsync(command.Name, source.Path, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
+        if (command.Name == "fmt" && program is not null)
+        {
+            Diagnostic[] imported = [.. program.AllDiagnostics.Where(d => d.Location.File != program.EntryFile.Tree.File)];
+            if (imported.Any(d => d.Severity == Severity.Error))
+            {
+                if (input.Json)
+                {
+                    await WriteFormatJsonAsync(output, source.Path, "not-formatted", false, ExitCodes.Failures,
+                        "An imported file has errors.", imported, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await WriteDiagnosticsAsync(error, imported, [], cancellationToken).ConfigureAwait(false);
+                }
+
+                return ExitCodes.Failures;
+            }
+
+            if (!input.Json)
+            {
+                await WriteDiagnosticsAsync(error, imported, [], cancellationToken).ConfigureAwait(false);
+            }
+        }
+
         return command.Name switch
         {
-            "check" => await CheckAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
-            "build" => await BuildAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
-            "run" => await RunAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
-            "spec" => await SpecCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
-            "audit" => await AuditCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
-            "test" => await TestCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
-            "contracts" when ExampleCommand.Wanted(input) => await ExampleCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
-            "contracts" => await ContractsCommand.RunAsync(source, input.Json, input.Options.ContainsKey("--approve"), input.Options.GetValueOrDefault("--clear"), input.Options.GetValueOrDefault("--by"), input.Options.GetValueOrDefault("--seen"), output, error, cancellationToken).ConfigureAwait(false),
-            "verify" => await VerifyCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false),
+            "check" => await CheckAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
+            "build" => await BuildAsync(source, usesModules ? program : null, input.Json, output, error, cancellationToken).ConfigureAwait(false),
+            "run" => await RunAsync(source, usesModules ? program : null, input.Json, output, error, cancellationToken).ConfigureAwait(false),
+            "spec" => await SpecCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
+            "audit" => await AuditCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
+            "test" => await TestCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
+            "contracts" when ExampleCommand.Wanted(input) => await ExampleCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
+            "contracts" => await ContractsCommand.RunAsync(source, program!, input.Json, input.Options.ContainsKey("--approve"), input.Options.GetValueOrDefault("--clear"), input.Options.GetValueOrDefault("--by"), input.Options.GetValueOrDefault("--seen"), output, error, cancellationToken).ConfigureAwait(false),
+            "verify" => await VerifyCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
             "explain" => await ExplainCommand.RunAsync(source, subject!, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             _ when input.Options.ContainsKey(CheckOption) => await FormatCheckAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             _ => await FormatAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false),
         };
-    }
-
-    private static bool HasNoMain(SourceInput source)
-    {
-        CheckedFile checkedFile = Checker.Check(Parser.Parse(new SourceFile(source.Path, source.Text)));
-        return !checkedFile.HasErrors && checkedFile.Main is null;
     }
 
     private static async Task<int> RefuseLibraryAsync(
@@ -194,19 +227,19 @@ internal static class SingleFileCommands
         return ExitCodes.Failures;
     }
 
-    private static async Task<int> CheckAsync(SourceInput source, CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    private static async Task<int> CheckAsync(SourceInput source, CheckedProgram checkedProgram, CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         bool json = input.Json;
         string? reportPath = input.Options.GetValueOrDefault(CommandCatalog.Report.Name);
-        SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(source.Path, source.Text)), cancellationToken).ConfigureAwait(false);
-        CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, TargetProfiles.Default, CompileRoot(), cancellationToken).ConfigureAwait(false);
-        Diagnostic[] diagnostics = [.. checkedFile.AllDiagnostics];
-        IReadOnlyList<string> problems = checkedFile.HasErrors || checkedFile.Main is null
+        Diagnostic[] diagnostics = [.. checkedProgram.AllDiagnostics];
+        CoreProgram? program = checkedProgram.HasErrors ? null
+            : await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<string> problems = program is null
             ? []
-            : await DeepWork.RunAsync(() => CodeGenerator.CheckProgram(CoreLowering.Lower(checkedFile)), cancellationToken).ConfigureAwait(false);
+            : await DeepWork.RunAsync(() => CodeGenerator.CheckProgram(program, allowLibrary: true), cancellationToken).ConfigureAwait(false);
         if (!HasErrors(diagnostics, problems))
         {
-            diagnostics = [.. diagnostics, .. await ContractsCommand.LockAsync(source, cancellationToken).ConfigureAwait(false)];
+            diagnostics = [.. diagnostics, .. await ProgramCommands.LockAsync(checkedProgram, program, null, cancellationToken).ConfigureAwait(false)];
         }
 
         if (reportPath is not null)
@@ -225,7 +258,7 @@ internal static class SingleFileCommands
 
         bool failed = HasErrors(diagnostics, problems);
         int code = failed ? ExitCodes.Failures : ExitCodes.Success;
-        (string Counts, bool Broken)? proofs = failed ? null : await ProofCountsAsync(checkedFile, cancellationToken).ConfigureAwait(false);
+        (string Counts, bool Broken)? proofs = failed ? null : await ProofCountsAsync(program!, cancellationToken).ConfigureAwait(false);
         if (json)
         {
             await WriteJsonAsync(output, "check", source.Path, failed ? "errors" : "checked", code, diagnostics, problems, w =>
@@ -252,9 +285,8 @@ internal static class SingleFileCommands
         return code;
     }
 
-    private static async Task<(string Counts, bool Broken)?> ProofCountsAsync(CheckedFile checkedFile, CancellationToken cancellationToken)
+    private static async Task<(string Counts, bool Broken)?> ProofCountsAsync(CoreProgram program, CancellationToken cancellationToken)
     {
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
         if (!program.Functions.Concat(program.Lemmas).Any(static f => f.Promises.Count > 0)
             && !program.Functions.Any(static f => f.Name.Contains("$invariant$", StringComparison.Ordinal)))
         {
@@ -272,15 +304,15 @@ internal static class SingleFileCommands
         return (counts, VerifyCommand.AnyBroken(report));
     }
 
-    private static async Task<int> BuildAsync(SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    private static async Task<int> BuildAsync(SourceInput source, CheckedProgram? modules, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         string folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(source.Path)) ?? ".", "bin");
-        if (await RefuseLockedAsync("build", source, json, output, error, cancellationToken).ConfigureAwait(false) is int locked)
+        if (await RefuseLockedAsync("build", source, modules, json, output, error, cancellationToken).ConfigureAwait(false) is int locked)
         {
             return locked;
         }
 
-        CompileResult result = await CompileAsync(source, folder, cancellationToken).ConfigureAwait(false);
+        CompileResult result = await CompileAsync(source, modules, folder, allowLibrary: true, cancellationToken).ConfigureAwait(false);
         if (!result.Succeeded)
         {
             return await ReportRefusedAsync("build", source.Path, result, json, output, error, cancellationToken).ConfigureAwait(false);
@@ -310,12 +342,13 @@ internal static class SingleFileCommands
 
     private static async Task<int> RunAsync(
         SourceInput source,
+        CheckedProgram? modules,
         bool json,
         TextWriter output,
         TextWriter error,
         CancellationToken cancellationToken)
     {
-        if (await RefuseLockedAsync("run", source, json, output, error, cancellationToken).ConfigureAwait(false) is int locked)
+        if (await RefuseLockedAsync("run", source, modules, json, output, error, cancellationToken).ConfigureAwait(false) is int locked)
         {
             return locked;
         }
@@ -323,7 +356,7 @@ internal static class SingleFileCommands
         string folder = Path.Combine(Path.GetTempPath(), "agni-run", Guid.NewGuid().ToString("N"));
         try
         {
-            CompileResult result = await CompileAsync(source, folder, cancellationToken).ConfigureAwait(false);
+            CompileResult result = await CompileAsync(source, modules, folder, allowLibrary: false, cancellationToken).ConfigureAwait(false);
             if (!result.Succeeded)
             {
                 return await ReportRefusedAsync("run", source.Path, result, json, output, error, cancellationToken).ConfigureAwait(false);
@@ -335,7 +368,7 @@ internal static class SingleFileCommands
                 await WriteDiagnosticsAsync(error, result.Diagnostics, result.Problems, cancellationToken).ConfigureAwait(false);
                 using var tail = new FailureFeedback.TailWriter(error);
                 int ran = await ProgramRunner.RunAsync(dotnet, result.Files!.ProgramPath, [], output, tail, cancellationToken).ConfigureAwait(false);
-                await FailureFeedback.AfterRunAsync(source.Path, ran, tail.Tail, json: false, error, cancellationToken).ConfigureAwait(false);
+                await FailureFeedback.AfterRunAsync(source.Path, modules, ran, tail.Tail, json: false, error, cancellationToken).ConfigureAwait(false);
                 return ran;
             }
 
@@ -343,7 +376,7 @@ internal static class SingleFileCommands
             using var programError = new StringWriter(CultureInfo.InvariantCulture);
             int code = await ProgramRunner.RunAsync(dotnet, result.Files!.ProgramPath, [], programOutput, programError, cancellationToken)
                 .ConfigureAwait(false);
-            Agni.Lock.ReReviewFlag? flag = await FailureFeedback.AfterRunAsync(source.Path, code, programError.ToString(), json: true, error, cancellationToken)
+            Agni.Lock.ReReviewFlag? flag = await FailureFeedback.AfterRunAsync(source.Path, modules, code, programError.ToString(), json: true, error, cancellationToken)
                 .ConfigureAwait(false);
             await WriteJsonAsync(output, "run", source.Path, "ran", code, result.Diagnostics, result.Problems, w =>
             {
@@ -360,9 +393,11 @@ internal static class SingleFileCommands
     }
 
     private static async Task<int?> RefuseLockedAsync(
-        string command, SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        string command, SourceInput source, CheckedProgram? modules, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
-        IReadOnlyList<Diagnostic> refused = await ContractsCommand.LockAsync(source, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<Diagnostic> refused = modules is null
+            ? await ContractsCommand.LockAsync(source, cancellationToken).ConfigureAwait(false)
+            : await ProgramCommands.LockAsync(modules, null, null, cancellationToken).ConfigureAwait(false);
         if (refused.Count == 0)
         {
             return null;
@@ -461,11 +496,11 @@ internal static class SingleFileCommands
         return root.Length == 0 ? Path.GetPathRoot(Environment.CurrentDirectory) ?? "." : root;
     }
 
-    private static async Task<CompileResult> CompileAsync(SourceInput source, string folder, CancellationToken cancellationToken)
-    {
-        string root = CompileRoot();
-        return await AgniCompiler.CompileAsync(source.Text, source.Path, folder, TargetProfiles.Default, root, cancellationToken).ConfigureAwait(false);
-    }
+    private static Task<CompileResult> CompileAsync(SourceInput source, CheckedProgram? modules, string folder,
+        bool allowLibrary, CancellationToken cancellationToken) =>
+        modules is null
+            ? AgniCompiler.CompileAsync(source.Text, source.Path, folder, TargetProfiles.Default, CompileRoot(), cancellationToken)
+            : AgniCompiler.CompileAsync(modules, folder, TargetProfiles.Default, CompileRoot(), allowLibrary, cancellationToken);
 
     private static async Task<int> ReportRefusedAsync(
         string command,

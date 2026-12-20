@@ -61,7 +61,7 @@ internal sealed partial class FunctionLowerer
         var handles = new CoreLocal[items.Length];
         for (int i = 0; i < items.Length; i++)
         {
-            CoreType result = CoreLowering.TypeOf(types[i]);
+            CoreType result = Names.TypeOf(types[i]);
             CoreFunctionValue task = LiftTask(items[i], isBlock: false, result);
             CoreType started = CoreType.StartedOf(result);
             handles[i] = Handle(started, items[i].Span);

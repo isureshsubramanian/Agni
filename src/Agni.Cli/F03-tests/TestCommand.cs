@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Agni.Emit;
+using Agni.Semantics;
 
 namespace Agni.Cli;
 
@@ -21,6 +22,7 @@ internal static class TestCommand
 
     public static async Task<int> RunAsync(
         SingleFileCommands.SourceInput source,
+        CheckedProgram program,
         CommandLineInput input,
         TextWriter output,
         TextWriter error,
@@ -37,7 +39,7 @@ internal static class TestCommand
 
         if (input.Options.ContainsKey(GeneratedTestCommand.Option))
         {
-            return await GeneratedTestCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false);
+            return await GeneratedTestCommand.RunAsync(source, program, input, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         string? filter = input.Operands.Count > 1 ? input.Operands[1] : null;
@@ -45,7 +47,7 @@ internal static class TestCommand
         try
         {
             TestBuild build = await AgniTestCompiler
-                .CompileAsync(source.Text, source.Path, folder, TargetProfiles.Default, SingleFileCommands.CompileRoot(), cancellationToken)
+                .CompileAsync(program, source.Path, folder, TargetProfiles.Default, SingleFileCommands.CompileRoot(), AgniCompiler.DefaultRuntimeLibraryPath, cancellationToken)
                 .ConfigureAwait(false);
             if (build.Refused)
             {
@@ -274,6 +276,7 @@ internal static class TestCommand
             {
                 w.WriteStartObject();
                 w.WriteString("name", result.Name);
+                w.WriteString("file", path);
                 w.WriteString("outcome", result.Kind switch
                 {
                     OutcomeKind.Passed => "passed",

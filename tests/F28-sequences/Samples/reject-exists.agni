@@ -1,0 +1,1 @@
+fn bad(s: Seq<Int>) -> Bool { return exists x in s: x == 1 }

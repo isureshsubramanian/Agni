@@ -35,6 +35,7 @@ internal sealed partial class MetadataEmitter
                 }
 
                 _constructorRows[made] = MetadataTokens.MethodDefinitionHandle(methodRow++);
+                methodRow += made.Owner.InterfaceBridges.Count + (made.Owner.RangeValidator is null ? 0 : 1);
             }
         }
 
@@ -75,7 +76,7 @@ internal sealed partial class MetadataEmitter
                 _metadata.AddInterfaceImplementation(self, TypeHandle(ClrType.Runtime("Agni.Runtime", "IAgniData")));
                 _metadata.AddNestedType(self, enclosing);
                 AddDataParameters(self, type);
-                EmitConstructor([], objectConstructor, MethodAttributes.Assembly, ref parameterRow);
+                EmitConstructor([], objectConstructor, MethodAttributes.Assembly, ref parameterRow, type.Enclosing.Document);
                 ClrType baseClass = type.Parameters.Count == 0 ? type.Type
                     : ClrType.GenericInstance(type.Type, [.. Enumerable.Range(0, type.Parameters.Count).Select(ClrType.TypeParameter)]);
                 EntityHandle baseType = TypeHandle(baseClass);
@@ -111,16 +112,17 @@ internal sealed partial class MetadataEmitter
             var signature = new BlobBuilder();
             EncodeType(new BlobEncoder(signature).Field().Type(), field.Type);
             _metadata.AddFieldDefinition(
-                FieldAttributes.Public | FieldAttributes.InitOnly,
+                made.Owner.HasMutatingInterfaceMember ? FieldAttributes.Public : FieldAttributes.Public | FieldAttributes.InitOnly,
                 _metadata.GetOrAddString(field.Name),
                 _metadata.GetOrAddBlob(signature));
             fieldRow++;
         }
 
-        EmitConstructor(made.Fields, baseConstructor, MethodAttributes.Public, ref parameterRow, made);
+        EmitConstructor(made.Fields, baseConstructor, MethodAttributes.Public, ref parameterRow, made.Owner.Enclosing.Document, made);
+        EmitInterfaceBridges(row, made, ref parameterRow);
     }
 
-    private void EmitConstructor(IReadOnlyList<NamedParameter> fields, EntityHandle baseConstructor, MethodAttributes access, ref int parameterRow, DataCaseWriter? made = null)
+    private void EmitConstructor(IReadOnlyList<NamedParameter> fields, EntityHandle baseConstructor, MethodAttributes access, ref int parameterRow, SourceDocument? document, DataCaseWriter? made = null)
     {
         var code = new BlobBuilder();
         var encoder = new InstructionEncoder(code);
@@ -161,7 +163,7 @@ internal sealed partial class MetadataEmitter
             _metadata.GetOrAddBlob(signature),
             bodyOffset,
             firstParameter);
-        _pdb.AddMethodDebugInformation(default, default);
+        _pdb.AddMethodDebugInformation(document is null ? default : MetadataTokens.DocumentHandle(document.Row), default);
     }
 
     private MemberReferenceHandle ConstructorReference(EntityHandle type, IReadOnlyList<NamedParameter>? fields = null)
@@ -183,7 +185,7 @@ internal sealed partial class MetadataEmitter
     {
         for (int i = 0; i < type.Parameters.Count; i++)
         {
-            AddGenericParameter(row, type.Parameters[i], i);
+            AddGenericParameter(row, type.Parameters[i], i, type.ParameterLimits[i]);
         }
     }
 

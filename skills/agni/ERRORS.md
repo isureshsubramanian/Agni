@@ -116,7 +116,7 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
 | `AGNI3140` | `forall` or `exists` outside a promise | write a loop, or move it into a promise |
 | `AGNI3141` | `forall` or `exists` over something that is not a list, a set or a range | go through a range `0..n` or a list |
 | `AGNI3142` | a second `decreases` line on one loop or function | keep one |
-| `AGNI3143` | `decreases` on a `for` loop | remove it; a `for` loop always finishes |
+| `AGNI3143` | `decreases` on a `for` loop | remove it |
 | `AGNI3144` | the value a `for` loop takes, used in its `invariant` | loop over `0..xs.length` and use `xs[0..i]` |
 | `AGNI3400` | a keeper's field or function reached outside a `with` that names it | put the line inside `with stock { ... }`; for a keeper in a field, `let stock = order.stock` first |
 | `AGNI3401` | `with` names a field path, a call, a `var`, a loop value, a `mut` or `owned` parameter, or something that is not a keeper | name a `let` value or plain parameter of a keeper type |
@@ -137,6 +137,20 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
 | `AGNI3427` | the results of a `parallel` block are not taken apart | `let (a, b) = await parallel { ... }` |
 | `AGNI3428` | `let (...)` on something that is not a `parallel` block | `let` with one name |
 | `AGNI3429` | the names in `let (...)` do not match the items | one name or `_` per item |
+| `AGNI3520` | `yield` outside a sequence function | move it into a named synchronous function returning `Seq<T>`, or use `return` when giving a single result |
+| `AGNI3521` | a sequence function has no `yield` | add a `yield`, or return a list from an ordinary function |
+| `AGNI3522` | a sequence function returns a value | use `yield item` to give an item or a bare `return` to finish |
+| `AGNI3523` | a sequence function is `async` or uses `await`, or an ordinary `async` function uses `yield` | wait before calling the sequence function and pass it the ready value. Use `return` to give a result from an ordinary `async` function |
+| `AGNI3524` | a sequence function has a `mut` or `owned` parameter | pass an ordinary parameter |
+| `AGNI3525` | a sequence function has an `ensures` line | remove the `ensures`. Use `requires` for conditions the caller must meet |
+| `AGNI3526` | equality or inequality on a sequence or a value containing one | use `.to_list()` on finite sequences and compare the lists if the items support equality |
+| `AGNI3527` | printing or interpolating a sequence or a value containing one | print items in a `for` loop, or collect a finite sequence into a list if its items can be printed |
+| `AGNI3528` | `forall` or `exists` over a sequence | quantify over a list, set, or range in the promise |
+| `AGNI3529` | a yielded value has the wrong type | yield a value of the item type in `Seq<T>` |
+| `AGNI3530` | `decreases` on a sequence loop | remove the `decreases` line |
+| `AGNI3531` | changing the sequence variable during its loop | change it after the loop or loop over a separate binding |
+| `AGNI3532` | `Seq` has missing or invalid type arguments | give exactly one item type with values, as in `Seq<Int>` |
+| `AGNI3533` | a sequence method other than `.to_list()`, or arguments passed to `.to_list()` | use `.to_list()` with no arguments for a finite sequence, or read items with `for` |
 
 ## When a program stops
 
@@ -216,7 +230,7 @@ These are designed and will come, but the compiler refuses them today. Do not wr
 - async limits listed under [Waiting: `async` and `await`](LANGUAGE.md#waiting-async-and-await) in `LANGUAGE.md`
 - `requires` on `main`, `decreases` on a `for` loop, `forall` / `exists` over a map, `value` outside a type's rule, promises on
   `foreign` lines; and `refines`
-- `yield`; the function value limits listed under [Function values](LANGUAGE.md#function-values) in `LANGUAGE.md`
+- the function value limits listed under [Function values](LANGUAGE.md#function-values) in `LANGUAGE.md`
 - text functions such as `find`, `split`, `trim`, and `to_upper`
 
 ## Habits to drop

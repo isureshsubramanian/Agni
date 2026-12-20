@@ -54,14 +54,19 @@ internal static class SamplesTests
             (int line, int column, string? underlined) = SamplesKit.DocumentedPositions[code];
             Check.Equal(line, own.GetProperty("start").GetProperty("line").GetInt32(), name + " line");
             Check.Equal(column, own.GetProperty("start").GetProperty("column").GetInt32(), name + " column");
+            string diagnosticFile = own.GetProperty("file").GetString()!;
+            string diagnosticText = string.Equals(name, diagnosticFile, StringComparison.Ordinal)
+                ? text
+                : await File.ReadAllTextAsync(Path.Combine(SamplesKit.Dependencies(name), diagnosticFile), cancellationToken).ConfigureAwait(false);
             if (underlined is not null)
             {
                 int offset = own.GetProperty("offset").GetInt32();
                 int length = own.GetProperty("length").GetInt32();
-                Check.Equal(underlined, text.Substring(offset, length), name + " underlined text");
+                Check.Equal(underlined, diagnosticText.Substring(offset, length), name + " underlined text");
             }
 
-            Check.Equal(name, own.GetProperty("file").GetString(), name + " file");
+            Check.True(string.Equals(name, diagnosticFile, StringComparison.Ordinal)
+                || File.Exists(Path.Combine(SamplesKit.Dependencies(name), diagnosticFile)), name + " file");
             Check.True(DiagnosticCodes.Find(code) is not null, name + " names a registered code");
         }
     }
@@ -106,7 +111,7 @@ internal static class SamplesTests
 
             fixedCount++;
             string text = await SamplesKit.ReadSampleAsync(name, cancellationToken).ConfigureAwait(false);
-            FixResult applied = SamplesKit.ApplySafeFixes(name, text);
+            FixResult applied = await SamplesKit.ApplySafeFixesAsync(name, text, cancellationToken).ConfigureAwait(false);
             if (!applied.Succeeded || applied.AppliedFixes == 0 || applied.Text == text)
             {
                 failures.Add($"{name}: the fixes did not apply: {string.Join("; ", applied.Problems)}");

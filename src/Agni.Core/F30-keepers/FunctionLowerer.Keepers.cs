@@ -12,8 +12,8 @@ internal sealed partial class FunctionLowerer
 
     private static bool IsKeeperField(FieldSymbol field) => field.Owner.Owner.Definition.IsKeeper;
 
-    private static CorePrimitive KeeperGet(CoreExpression keeper, FieldSymbol field, TextSpan span) =>
-        new(CoreOperation.KeeperGet, [keeper, FieldNumber(field, span)], CoreLowering.TypeOf(field.Type), span);
+    private CorePrimitive KeeperGet(CoreExpression keeper, FieldSymbol field, TextSpan span) =>
+        new(CoreOperation.KeeperGet, [keeper, FieldNumber(field, span)], Names.TypeOf(field.Type), span);
 
     private static CoreDo KeeperSet(CoreExpression keeper, FieldSymbol field, CoreExpression value, TextSpan span) =>
         new(new CorePrimitive(CoreOperation.KeeperSet, [keeper, FieldNumber(field, span), value], CoreType.Nothing, span), span);
@@ -35,7 +35,7 @@ internal sealed partial class FunctionLowerer
             given.Add(value is CoreConstant ? value : Hold(value, value.Span, into));
         }
 
-        CoreType type = CoreLowering.TypeOf(made.Owner.Type);
+        CoreType type = Names.TypeOf(made.Owner.Type);
         CoreLocal keeper = Temporary(type, call.Span);
         into.Add(Set(keeper, new CorePrimitive(CoreOperation.KeeperMake, given, type, call.Span), call.Span));
         AddKeeperInvariantChecks(
@@ -50,7 +50,7 @@ internal sealed partial class FunctionLowerer
 
     private CoreRead LowerWithValue(SyntaxNode node, List<CoreStatement> into)
     {
-        CoreLocal result = Temporary(CoreLowering.TypeOf(_file.TypeOf(node)), node.Span);
+        CoreLocal result = Temporary(Names.TypeOf(_file.TypeOf(node)), node.Span);
         LowerWith(node, into, result);
         return new CoreRead(result, node.Span);
     }
@@ -209,7 +209,7 @@ internal sealed partial class FunctionLowerer
 
     public CoreFunction LowerKeeperInvariant(DataTypeSymbol keeper, SyntaxNode invariant, string name)
     {
-        var receiver = new CoreLocal(_locals.Count, "$self", CoreLowering.TypeOf(keeper.Type), CoreLocalKind.Parameter, keeper.NameSpan);
+        var receiver = new CoreLocal(_locals.Count, "$self", Names.TypeOf(keeper.Type), CoreLocalKind.Parameter, keeper.NameSpan);
         _locals.Add(receiver);
         _receiver = receiver;
         SyntaxNode condition = Expression(invariant);

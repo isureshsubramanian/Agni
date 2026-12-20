@@ -12,8 +12,8 @@ internal sealed partial class FunctionLowerer
     {
         SyntaxNode node = member.Declaration;
         FunctionSymbol function = member.Function;
-        _owner = member.QualifiedName;
-        var receiver = new CoreLocal(_locals.Count, "$self", CoreLowering.TypeOf(member.Owner.Type), function.ChangesOwner && !member.Owner.IsKeeper ? CoreLocalKind.MutParameter : CoreLocalKind.Parameter, member.Owner.NameSpan);
+        _owner = Names.Member(member);
+        var receiver = new CoreLocal(_locals.Count, "$self", Names.TypeOf(member.Owner.Type), function.ChangesOwner && !member.Owner.IsKeeper ? CoreLocalKind.MutParameter : CoreLocalKind.Parameter, member.Owner.NameSpan);
         _locals.Add(receiver);
         _receiver = receiver;
         var parameters = new List<CoreLocal> { receiver };
@@ -22,8 +22,8 @@ internal sealed partial class FunctionLowerer
             parameters.Add(Declare(parameter, KindOf(parameter)));
         }
 
-        CoreType returnType = CoreLowering.TypeOf(function.ReturnType);
-        List<CoreStatement> prologue = StartEnsures(function, member.QualifiedName, member.Owner.TypeParameters);
+        CoreType returnType = Names.TypeOf(function.ReturnType);
+        List<CoreStatement> prologue = StartEnsures(function, _owner, member.Owner.TypeParameters);
         AddInheritedEnsures(function, parameters, prologue);
         List<CoreStatement> statements = FinishEnsures(prologue, LowerBody(new FunctionSyntax(node).Body, returnType), parameters, returnType);
         List<CoreStatement> entry = function.IsPublic
@@ -31,10 +31,10 @@ internal sealed partial class FunctionLowerer
             : [];
         CheckInheritedRequires(function, parameters.Select(p => (CoreExpression)new CoreRead(p, p.Span)).ToList(), function.NameSpan, entry);
         List<CoreStatement> sequenceEntry = returnType.Kind == CoreTypeKind.Seq
-            ? LowerSequenceEntryChecks(function, member.QualifiedName, parameters)
+            ? LowerSequenceEntryChecks(function, _owner, parameters)
             : [];
         return new CoreFunction(
-            member.QualifiedName,
+            _owner,
             CoreFunctionKind.Function,
             function.IsPublic,
             parameters,
@@ -48,7 +48,8 @@ internal sealed partial class FunctionLowerer
             IsSequence = returnType.Kind == CoreTypeKind.Seq,
             SequenceEntryChecks = sequenceEntry,
             TypeParameters = _ownTypeArguments,
-            Promises = Describe(_file, function, member.QualifiedName),
+            Promises = Describe(_file, function, _owner, Names),
+            InheritedPromises = DescribeInherited(function),
             EntryChecks = entry,
         };
     }
@@ -57,7 +58,7 @@ internal sealed partial class FunctionLowerer
 
     private CoreExpression ReadSymbol(SyntaxNode expression) => _file.SymbolOf(expression) switch
     {
-        CaseSymbol made => new CoreConstruct(CoreLowering.TypeOf(made.Owner.Type), made.Name, [], expression.Span),
+        CaseSymbol made => new CoreConstruct(Names.TypeOf(made.Owner.Type), made.Name, [], expression.Span),
         FunctionSymbol function => NamedFunctionValue(expression, function),
         FieldSymbol field when _keeperFields?.Invoke(field, expression.Span) is { } given => given,
         FieldSymbol field when _receiver is not null && IsKeeperField(field) => KeeperGet(new CoreRead(_receiver, expression.Span), field, expression.Span),
@@ -65,7 +66,7 @@ internal sealed partial class FunctionLowerer
             new CoreRead(_receiver, expression.Span),
             field.Owner.Name,
             field.Index,
-            CoreLowering.TypeOf(field.Type),
+            Names.TypeOf(field.Type),
             expression.Span),
         _ => new CoreRead(LocalOf(expression), expression.Span),
     };
@@ -80,7 +81,7 @@ internal sealed partial class FunctionLowerer
             return KeeperGet(target, field, expression.Span);
         }
 
-        return new CoreGetField(target, field.Owner.Name, field.Index, CoreLowering.TypeOf(field.Type), expression.Span);
+        return new CoreGetField(target, field.Owner.Name, field.Index, Names.TypeOf(field.Type), expression.Span);
     }
 
     private CoreExpression LowerConstruction(SyntaxNode call, CaseSymbol made, List<CoreStatement> into)
@@ -97,7 +98,7 @@ internal sealed partial class FunctionLowerer
         }
 
         List<CoreExpression> values = Combine(parts, into);
-        return new CoreConstruct(CoreLowering.TypeOf(made.Owner.Type), made.Name, values, call.Span);
+        return new CoreConstruct(Names.TypeOf(made.Owner.Type), made.Name, values, call.Span);
     }
 
     private MemberFunction? MemberOf(Symbol? symbol) =>
@@ -129,9 +130,9 @@ internal sealed partial class FunctionLowerer
 
         List<CoreExpression> arguments = Combine(parts, into);
         IReadOnlyList<CoreType> typeArguments = arguments[0].Type.Arguments;
-        List<CoreExpression> values = CheckRequires(member.Function, member.QualifiedName, arguments, call.Span, into, typeArguments);
+        List<CoreExpression> values = CheckRequires(member.Function, Names.Member(member), arguments, call.Span, into, typeArguments);
         values = CheckInheritedRequires(member.Function, values, call.Span, into);
-        return FinishCall(new CoreCall(member.QualifiedName, values, TypeOf(call), call.Span) { TypeArguments = typeArguments }, writeBacks, into);
+        return FinishCall(new CoreCall(Names.Member(member), values, TypeOf(call), call.Span) { TypeArguments = typeArguments }, writeBacks, into);
     }
 
     private static CoreExpression DataEquality(List<CoreExpression> operands, bool negate, TextSpan span)
@@ -227,7 +228,7 @@ internal sealed partial class FunctionLowerer
                 for (int i = 0; i < inner.Length && i < made.Fields.Count; i++)
                 {
                     FieldSymbol field = made.Fields[i];
-                    var read = new CoreGetField(value, made.Name, i, CoreLowering.TypeOf(field.Type), inner[i].Span);
+                    var read = new CoreGetField(value, made.Name, i, Names.TypeOf(field.Type), inner[i].Span);
                     condition = Both(condition, Test(inner[i], read, bindings), at);
                 }
 
@@ -245,7 +246,7 @@ internal sealed partial class FunctionLowerer
     private void LowerFieldAssignment(SyntaxNode statement, AssignmentSyntax assignment, SyntaxNode place, List<CoreStatement> into)
     {
         FieldSymbol field = _file.SymbolOf(place) as FieldSymbol ?? throw Unexpected(place, "changes no known field");
-        CoreType type = CoreLowering.TypeOf(field.Type);
+        CoreType type = Names.TypeOf(field.Type);
         SyntaxToken op = assignment.Operator;
         CoreExpression changed;
         if (op.Kind == TokenKind.Equal)
@@ -279,7 +280,7 @@ internal sealed partial class FunctionLowerer
             ReadPlace(new FieldAccessSyntax(place).Target),
             field.Owner.Name,
             field.Index,
-            CoreLowering.TypeOf(field.Type),
+            Names.TypeOf(field.Type),
             place.Span);
     }
 
@@ -300,10 +301,10 @@ internal sealed partial class FunctionLowerer
         {
             fields.Add(i == field.Index
                 ? changed
-                : new CoreGetField(current, made.Name, i, CoreLowering.TypeOf(made.Fields[i].Type), place.Span));
+                : new CoreGetField(current, made.Name, i, Names.TypeOf(made.Fields[i].Type), place.Span));
         }
 
-        var rebuilt = new CoreConstruct(CoreLowering.TypeOf(made.Owner.Type), made.Name, fields, span);
+        var rebuilt = new CoreConstruct(Names.TypeOf(made.Owner.Type), made.Name, fields, span);
         if (target.Kind == SyntaxKind.FieldAccessExpression)
         {
             Rebuild(target, rebuilt, span, into);

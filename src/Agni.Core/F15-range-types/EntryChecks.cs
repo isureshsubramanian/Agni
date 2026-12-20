@@ -8,23 +8,26 @@ internal sealed class EntryChecks
     private readonly Dictionary<string, string> _helpers = new(StringComparer.Ordinal);
     private readonly List<CoreFunction> _into;
 
-    public EntryChecks(List<CoreFunction> into)
+    private readonly CoreNames _names;
+
+    public EntryChecks(List<CoreFunction> into, CoreNames names)
     {
         _into = into;
+        _names = names;
     }
 
-    public static bool HoldsRange(AgniType type) => Holds(type, new HashSet<string>(StringComparer.Ordinal));
+    public static bool HoldsRange(AgniType type) => Holds(type, new HashSet<AgniType>(ReferenceEqualityComparer.Instance));
 
     public static IReadOnlyList<RangeTypeSymbol> RangesIn(AgniType type)
     {
         var found = new List<RangeTypeSymbol>();
-        Collect(type, new HashSet<string>(StringComparer.Ordinal), found);
+        Collect(type, new HashSet<AgniType>(ReferenceEqualityComparer.Instance), found);
         return found;
     }
 
     public string HelperFor(AgniType type)
     {
-        string key = CoreBuiltInData.KeyOf(type);
+        string key = CoreBuiltInData.KeyOf(type, _names);
         if (_helpers.TryGetValue(key, out string? name))
         {
             return name;
@@ -36,18 +39,18 @@ internal sealed class EntryChecks
         return name;
     }
 
-    private static bool Holds(AgniType type, HashSet<string> seen) => type.Kind switch
+    private static bool Holds(AgniType type, HashSet<AgniType> seen) => type.Kind switch
     {
         TypeKind.Range => true,
         TypeKind.Option or TypeKind.List or TypeKind.Set => Holds(type.Element!, seen),
         TypeKind.Result => Holds(type.Element!, seen) || Holds(type.Failure!, seen),
         TypeKind.Map => Holds(type.Key!, seen) || Holds(type.Element!, seen),
         TypeKind.Record or TypeKind.Choice when type.Data is { } data =>
-            !data.Definition.IsKeeper && seen.Add(type.Name) && data.Cases.SelectMany(static c => c.Fields).Any(f => Holds(f.Type, seen)),
+            !data.Definition.IsKeeper && seen.Add(type) && data.Cases.SelectMany(static c => c.Fields).Any(f => Holds(f.Type, seen)),
         _ => false,
     };
 
-    private static void Collect(AgniType type, HashSet<string> seen, List<RangeTypeSymbol> found)
+    private static void Collect(AgniType type, HashSet<AgniType> seen, List<RangeTypeSymbol> found)
     {
         switch (type.Kind)
         {
@@ -69,7 +72,7 @@ internal sealed class EntryChecks
                 Collect(type.Key!, seen, found);
                 Collect(type.Element!, seen, found);
                 break;
-            case TypeKind.Record or TypeKind.Choice when type.Data is { } data && !data.Definition.IsKeeper && seen.Add(type.Name):
+            case TypeKind.Record or TypeKind.Choice when type.Data is { } data && !data.Definition.IsKeeper && seen.Add(type):
                 foreach (FieldSymbol field in data.Cases.SelectMany(static c => c.Fields))
                 {
                     Collect(field.Type, seen, found);
@@ -81,18 +84,18 @@ internal sealed class EntryChecks
         }
     }
 
-    private static CoreFunction Build(AgniType type, string name)
+    private CoreFunction Build(AgniType type, string name)
     {
         TextSpan at = default;
-        var value = new CoreLocal(0, "value", CoreLowering.TypeOf(type), CoreLocalKind.Parameter, at);
-        var walk = new Walk([value]);
+        var value = new CoreLocal(0, "value", _names.TypeOf(type), CoreLocalKind.Parameter, at);
+        var walk = new Walk([value], _names);
         var pushes = new List<CoreStatement>();
         walk.Push(type, new CoreRead(value, at), pushes);
         var branches = new List<(CoreLocal Stack, CoreLocal Top, List<CoreStatement> Work)>();
         for (int i = 0; i < walk.Kinds.Count; i++)
         {
             (AgniType kind, CoreLocal stack, CoreLocal top) = walk.Kinds[i];
-            CoreLocal item = walk.Add("item", CoreLowering.TypeOf(kind));
+            CoreLocal item = walk.Add("item", _names.TypeOf(kind));
             var work = new List<CoreStatement>
             {
                 new CoreSet(top, Minus(top), at),
@@ -160,9 +163,12 @@ internal sealed class EntryChecks
         private readonly Dictionary<string, int> _kindOf = new(StringComparer.Ordinal);
         private int _loops;
 
-        public Walk(List<CoreLocal> locals)
+        private readonly CoreNames _names;
+
+        public Walk(List<CoreLocal> locals, CoreNames names)
         {
             Locals = locals;
+            _names = names;
             Order = Add("kinds", CoreType.ListOf(CoreType.IntType));
             OrderTop = Add("top", CoreType.IntType);
         }
@@ -192,14 +198,14 @@ internal sealed class EntryChecks
                 return;
             }
 
-            CoreLocal held = Add("held", CoreLowering.TypeOf(type));
+            CoreLocal held = Add("held", _names.TypeOf(type));
             into.Add(new CoreSet(held, value, at));
             switch (type.Kind)
             {
                 case TypeKind.Option:
                 {
                     var inside = new List<CoreStatement>();
-                    Push(type.Element!, new CoreGetField(new CoreRead(held, at), BuiltInTypes.Some, 0, CoreLowering.TypeOf(type.Element!), at), inside);
+                    Push(type.Element!, new CoreGetField(new CoreRead(held, at), BuiltInTypes.Some, 0, _names.TypeOf(type.Element!), at), inside);
                     into.Add(new CoreIf(new CoreIsCase(new CoreRead(held, at), BuiltInTypes.Some, at), inside, [], at));
                     break;
                 }
@@ -209,11 +215,11 @@ internal sealed class EntryChecks
                     var ok = new List<CoreStatement>();
                     if (type.Element!.Kind != TypeKind.Nothing)
                     {
-                        Push(type.Element!, new CoreGetField(new CoreRead(held, at), BuiltInTypes.Ok, 0, CoreLowering.TypeOf(type.Element!), at), ok);
+                        Push(type.Element!, new CoreGetField(new CoreRead(held, at), BuiltInTypes.Ok, 0, _names.TypeOf(type.Element!), at), ok);
                     }
 
                     var err = new List<CoreStatement>();
-                    Push(type.Failure!, new CoreGetField(new CoreRead(held, at), BuiltInTypes.Err, 0, CoreLowering.TypeOf(type.Failure!), at), err);
+                    Push(type.Failure!, new CoreGetField(new CoreRead(held, at), BuiltInTypes.Err, 0, _names.TypeOf(type.Failure!), at), err);
                     into.Add(new CoreIf(new CoreIsCase(new CoreRead(held, at), BuiltInTypes.Ok, at), ok, err, at));
                     break;
                 }
@@ -248,8 +254,8 @@ internal sealed class EntryChecks
                     foreach (RangeTypeSymbol step in range.Chain)
                     {
                         into.Add(new CoreIf(
-                            new CorePrimitive(CoreOperation.Not, [new CoreCall(step.Helper, [new CoreRead(item, at)], CoreType.Bool, at)], CoreType.Bool, at),
-                            [new CoreJump(CoreJumpKind.Return, null, new CoreConstant(CoreType.Text, step.Name, at), at)],
+                            new CorePrimitive(CoreOperation.Not, [new CoreCall(_names.Rule(step), [new CoreRead(item, at)], CoreType.Bool, at)], CoreType.Bool, at),
+                            [new CoreJump(CoreJumpKind.Return, null, new CoreConstant(CoreType.Text, _names.Qualify(step, step.Name), at), at)],
                             [],
                             at));
                     }
@@ -262,7 +268,7 @@ internal sealed class EntryChecks
                         for (int i = made.Fields.Count - 1; i >= 0; i--)
                         {
                             FieldSymbol field = made.Fields[i];
-                            Push(field.Type, new CoreGetField(new CoreRead(item, at), made.Name, field.Index, CoreLowering.TypeOf(field.Type), at), fields);
+                            Push(field.Type, new CoreGetField(new CoreRead(item, at), made.Name, field.Index, _names.TypeOf(field.Type), at), fields);
                         }
 
                         if (fields.Count > 0 && data.IsChoice)
@@ -279,7 +285,7 @@ internal sealed class EntryChecks
                 case TypeKind.List or TypeKind.Set or TypeKind.Map:
                 {
                     AgniType walked = type.Kind == TypeKind.Map ? type.Key! : type.Element!;
-                    CoreType listType = type.Kind == TypeKind.List ? item.Type : CoreType.ListOf(CoreLowering.TypeOf(walked));
+                    CoreType listType = type.Kind == TypeKind.List ? item.Type : CoreType.ListOf(_names.TypeOf(walked));
                     CoreExpression items = type.Kind switch
                     {
                         TypeKind.Map => new CorePrimitive(CoreOperation.MapKeys, [new CoreRead(item, at)], listType, at),
@@ -295,8 +301,8 @@ internal sealed class EntryChecks
                     };
                     if (type.Kind == TypeKind.Map)
                     {
-                        var found = new CorePrimitive(CoreOperation.MapGet, [new CoreRead(item, at), new CoreRead(current, at)], CoreBuiltInData.OptionOf(type.Element!), at);
-                        Push(type.Element!, new CoreGetField(found, BuiltInTypes.Some, 0, CoreLowering.TypeOf(type.Element!), at), each);
+                        var found = new CorePrimitive(CoreOperation.MapGet, [new CoreRead(item, at), new CoreRead(current, at)], CoreBuiltInData.OptionOf(type.Element!, _names), at);
+                        Push(type.Element!, new CoreGetField(found, BuiltInTypes.Some, 0, _names.TypeOf(type.Element!), at), each);
                     }
 
                     Push(walked, new CoreRead(current, at), each);
@@ -323,7 +329,7 @@ internal sealed class EntryChecks
 
         private int KindFor(AgniType type)
         {
-            string key = CoreBuiltInData.KeyOf(type);
+            string key = CoreBuiltInData.KeyOf(type, _names);
             if (_kindOf.TryGetValue(key, out int kind))
             {
                 return kind;
@@ -331,7 +337,7 @@ internal sealed class EntryChecks
 
             kind = Kinds.Count;
             _kindOf.Add(key, kind);
-            CoreLocal stack = Add("stack", CoreType.ListOf(CoreLowering.TypeOf(type)));
+            CoreLocal stack = Add("stack", CoreType.ListOf(_names.TypeOf(type)));
             CoreLocal top = Add("top", CoreType.IntType);
             Kinds.Add((type, stack, top));
             return kind;

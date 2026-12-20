@@ -46,12 +46,9 @@ public static class LoopVerdicts
                 continue;
             }
 
-            foreach (CoreLoop loop in CoreWalk.Statements(function.Body).OfType<CoreLoop>())
+            foreach (CoreLoopPromise promise in CoreWalk.LoopPromises(function.Body))
             {
-                foreach (CoreLoopPromise promise in loop.Promises)
-                {
-                    yield return (function.Name, promise);
-                }
+                yield return (function.Name, promise);
             }
 
             if (function.Decreases is { } shrinking)
@@ -63,12 +60,9 @@ public static class LoopVerdicts
         foreach (CoreFunction test in program.Tests)
         {
             string caller = TestCaller(test.Name);
-            foreach (CoreLoop loop in CoreWalk.Statements(test.Body).OfType<CoreLoop>())
+            foreach (CoreLoopPromise promise in CoreWalk.LoopPromises(test.Body))
             {
-                foreach (CoreLoopPromise promise in loop.Promises)
-                {
-                    yield return (caller, promise);
-                }
+                yield return (caller, promise);
             }
         }
     }

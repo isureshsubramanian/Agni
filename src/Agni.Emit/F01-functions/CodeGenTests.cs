@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Reflection.Metadata;
 using Agni.Core;
+using Agni.Diagnostics;
 
 namespace Agni.Emit;
 
@@ -41,10 +42,19 @@ public static class CodeGenTests
         }
 
         var writer = new ProgramWriter(catalog, profile, programName, new Version(1, 0, 0, 0));
-        SourceDocument document = writer.AddDocument(Path.GetFullPath(program.Source.Path), program.Source.Text);
-        ClassWriter type = writer.DefineStaticClass(string.Empty, programName);
-        IReadOnlyDictionary<string, DataTypeWriter> data = DataTypes.Define(writer, type, program);
-        (Dictionary<string, MethodWriter> methods, Dictionary<string, MethodWriter> entries) = CodeGenBody.DefineFunctions(type, catalog, program);
+        var classes = new Dictionary<string, ClassWriter>(StringComparer.Ordinal);
+        IReadOnlyDictionary<string, SourceFile> sources = program.Modules?.Sources
+            ?? new Dictionary<string, SourceFile>(StringComparer.Ordinal) { [programName] = program.Source };
+        foreach ((string module, SourceFile source) in sources)
+        {
+            SourceDocument document = writer.AddDocument(Path.GetFullPath(source.Path), source.Text);
+            classes.Add(module, writer.DefineStaticClass(string.Empty, module, document));
+        }
+
+        ClassWriter type = classes[program.Modules is null ? programName : CodeGenerator.ProgramNameFor(program.Source.Path)];
+        IReadOnlyDictionary<string, DataTypeWriter> data = DataTypes.Define(writer, type, program, program.Modules is null ? null : classes);
+        (Dictionary<string, MethodWriter> methods, Dictionary<string, MethodWriter> entries) =
+            CodeGenBody.DefineFunctions(type, catalog, program, program.Modules is null ? null : classes);
 
         var tests = new List<MethodWriter>();
         for (int i = 0; i < program.Tests.Count; i++)
@@ -62,7 +72,8 @@ public static class CodeGenTests
             return Outcome.Failed<ProgramWriter>(string.Join(" ", wrappers.Problems));
         }
 
-        var context = new CodeGenContext(program, document, library.Value, methods) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog, Runtime = runtime, Entries = entries };
+        var context = new CodeGenContext(program, type.Document!, library.Value, methods) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog, Runtime = runtime, Entries = entries };
+        InterfaceWriter.Define(writer, context);
         CodeGenBody.WriteFunctions(context, entries);
 
         for (int i = 0; i < program.Tests.Count; i++)

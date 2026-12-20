@@ -54,7 +54,8 @@ internal sealed partial class FormatPlanner
                 promiseDepth++;
             }
 
-            if (node.Kind == SyntaxKind.NotYetSupported)
+            if (node.Kind == SyntaxKind.NotYetSupported
+                || node.Kind == SyntaxKind.ForeignDeclaration && node.FirstToken.Kind == TokenKind.PubKeyword)
             {
                 AddVerbatim(node, promiseDepth);
                 continue;
@@ -123,7 +124,7 @@ internal sealed partial class FormatPlanner
             case SyntaxKind.File:
                 foreach (SyntaxNode child in node.ChildNodes())
                 {
-                    Flag(child, child.Kind == SyntaxKind.UseLine ? ItemFlags.TopLevelStart | ItemFlags.UseLine : ItemFlags.TopLevelStart);
+                    Flag(child, child.Kind is SyntaxKind.UseLine or SyntaxKind.RefinesLine ? ItemFlags.TopLevelStart | ItemFlags.UseLine : ItemFlags.TopLevelStart);
                 }
 
                 break;

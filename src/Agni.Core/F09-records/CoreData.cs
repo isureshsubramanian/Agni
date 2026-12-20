@@ -74,6 +74,8 @@ public static class CoreDataNames
 
     public const string FitsPrefix = "$fits$";
 
+    public static string InterfaceRangeValidator(string record) => "$interfaceRanges$" + record;
+
     public static string EqualsFunction(string typeName) => EqualsPrefix + typeName;
 
     public static string TextFunction(string typeName) => TextPrefix + typeName;

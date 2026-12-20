@@ -6,7 +6,7 @@ public sealed partial class ProgramWriter
 
     internal IReadOnlyList<DataTypeWriter> DataTypes => _dataTypes;
 
-    internal DataTypeWriter DefineDataType(ClassWriter enclosing, string name, bool isChoice, IReadOnlyList<string> parameters)
+    internal DataTypeWriter DefineDataType(ClassWriter enclosing, string name, bool isChoice, IReadOnlyList<string> parameters, IReadOnlyList<ClrType?> limits)
     {
         ArgumentNullException.ThrowIfNull(enclosing);
         CheckName(name, nameof(name));
@@ -15,12 +15,12 @@ public sealed partial class ProgramWriter
             throw new ArgumentException("The enclosing class belongs to another program.", nameof(enclosing));
         }
 
-        if (_dataTypes.Any(d => string.Equals(d.Name, name, StringComparison.Ordinal)))
+        var type = new DataTypeWriter(enclosing, name, isChoice, parameters) { ParameterLimits = limits };
+        if (_dataTypes.Any(d => string.Equals(d.Type.Key, type.Type.Key, StringComparison.Ordinal)))
         {
             throw new ArgumentException("The type " + name + " is already defined.", nameof(name));
         }
 
-        var type = new DataTypeWriter(enclosing, name, isChoice, parameters);
         _dataTypes.Add(type);
         return type;
     }

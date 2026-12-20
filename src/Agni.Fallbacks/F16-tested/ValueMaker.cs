@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Agni.Core;
+using Agni.Obligations;
 using Agni.Runtime;
 using Agni.Semantics;
 
@@ -20,6 +21,8 @@ internal sealed class CannotGenerateException(string reason) : Exception(reason)
 
 internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 {
+    internal const string SequenceInputReason = "cannot generate a sequence input";
+
     private const int DeepestPlain = 3;
     private const int DeepestAtAll = 12;
 
@@ -29,6 +32,10 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
     private static readonly long[] IntEdges =
         [0, 1, -1, 2, -2, 10, -10, 100, -100, 1000, -1000, int.MaxValue, int.MinValue, long.MaxValue, long.MinValue, long.MaxValue - 1, long.MinValue + 1];
+
+    private readonly Dictionary<CoreType, CoreType> _typeArguments = [];
+
+    private readonly Dictionary<string, int> _nextProvider = new(StringComparer.Ordinal);
 
     private readonly Dictionary<string, int> _heights = new(StringComparer.Ordinal);
 
@@ -52,6 +59,17 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
         {
             case CoreTypeKind.IntType or CoreTypeKind.FloatType or CoreTypeKind.Bool or CoreTypeKind.Text or CoreTypeKind.Byte or CoreTypeKind.Nothing:
                 return null;
+            case CoreTypeKind.Seq:
+                return SequenceInputReason;
+            case CoreTypeKind.Interface:
+            case CoreTypeKind.TypeParameter when type.LimitExample is not null:
+                if (!seen.Add(type.Name))
+                {
+                    return null;
+                }
+
+                return Choices(type, program, seen).Any() ? null
+                    : "no record providing " + (type.LimitExample ?? type).Name + " can be generated";
             case CoreTypeKind.TypeParameter:
                 return "it works for any type, and inputs for a type parameter are not generated yet";
             case CoreTypeKind.List or CoreTypeKind.Map:
@@ -81,6 +99,78 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
                 return data.Cases.SelectMany(c => c.Fields).Select(f => Unsupported(f.Type, program, seen)).FirstOrDefault(r => r is not null);
             default:
                 return "the type " + type.Name + " is not generated yet";
+        }
+    }
+
+    private static IEnumerable<CoreType> Choices(CoreType type, CoreProgram program, HashSet<string> seen) =>
+        InputShapes.ConcreteTypes(type, program).Where(candidate =>
+            Unsupported(candidate, program, new HashSet<string>(seen, StringComparer.Ordinal)) is null);
+
+    internal static IEnumerable<CoreType> Choices(CoreType type, CoreProgram program) =>
+        Choices(type, program, new HashSet<string>(StringComparer.Ordinal));
+
+    public void StartInputs() => _typeArguments.Clear();
+
+    private CoreType ChooseType(CoreType type, int depth)
+    {
+        if (type.Kind == CoreTypeKind.TypeParameter && _typeArguments.TryGetValue(type, out CoreType? bound))
+        {
+            return bound;
+        }
+
+        CoreType[] choices = [.. Choices(type, program).Where(candidate => FieldHeight(candidate) < Unreachable)];
+        if (depth >= DeepestPlain)
+        {
+            choices = [.. choices.Where(candidate => FieldHeight(candidate) <= DeepestAtAll - depth + 1)];
+        }
+
+        if (choices.Length == 0)
+        {
+            throw new CannotGenerateException("no finite input of type " + type.Name + " could be made");
+        }
+
+        int next = _nextProvider.GetValueOrDefault(type.Name) % choices.Length;
+        _nextProvider[type.Name] = next + 1;
+        CoreType chosen = choices[next];
+        if (type.Kind == CoreTypeKind.TypeParameter)
+        {
+            _typeArguments.Add(type, chosen);
+        }
+
+        return chosen;
+    }
+
+    internal static bool HasExamples(CoreFunction function) =>
+        function.TypeParameters.All(static parameter => parameter.LimitExample is not null);
+
+    internal static bool ConsistentTypes(CoreFunction function, IReadOnlyList<Generated> inputs)
+    {
+        if (function.TypeParameters.Count == 0)
+        {
+            return true;
+        }
+
+        var types = new Dictionary<CoreType, CoreType>();
+        return function.Parameters.Select((parameter, i) => Fits(parameter.Type, inputs[i])).All(static fits => fits);
+
+        bool Fits(CoreType type, Generated input)
+        {
+            if (type.Kind == CoreTypeKind.TypeParameter)
+            {
+                if (input.Type is not { } actual)
+                {
+                    return false;
+                }
+
+                return types.TryAdd(type, actual) || types[type] == actual;
+            }
+
+            if (type.IsComposite)
+            {
+                return input.Parts.Select((part, i) => Fits(type.Arguments[i % type.Arguments.Count], part)).All(static fits => fits);
+            }
+
+            return input.Case is not { } dataCase || input.Parts.Select((part, i) => Fits(dataCase.Fields[i].Type, part)).All(static fits => fits);
         }
     }
 
@@ -151,6 +241,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
         return type.Kind switch
         {
+            CoreTypeKind.Interface or CoreTypeKind.TypeParameter => Make(ChooseType(type, depth), size, depth, shape),
             CoreTypeKind.IntType => Int(size),
             CoreTypeKind.FloatType => Float(size),
             CoreTypeKind.Bool => Bool(),
@@ -348,6 +439,11 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
     private int FieldHeight(CoreType type)
     {
+        if (type.Kind == CoreTypeKind.Interface || type.LimitExample is not null)
+        {
+            return InputShapes.ConcreteTypes(type, program).Select(FieldHeight).DefaultIfEmpty(Unreachable).Min();
+        }
+
         if (type.Kind is not (CoreTypeKind.Record or CoreTypeKind.Choice))
         {
             return 0;
@@ -377,9 +473,9 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
             found[next] = data;
             foreach (CoreField field in data.Cases.SelectMany(static c => c.Fields))
             {
-                if (field.Type.Kind is CoreTypeKind.Record or CoreTypeKind.Choice)
+                foreach (CoreType dependency in InputShapes.ConcreteTypes(field.Type, program).Where(static type => type.IsData))
                 {
-                    waiting.Push(field.Type.Name);
+                    waiting.Push(dependency.Name);
                 }
             }
         }

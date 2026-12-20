@@ -18,7 +18,7 @@ public static partial class CoreLowering
         _ => new CorePrimitive(CoreOperation.TextOf, [value], CoreType.Text, at),
     };
 
-    private static List<CoreFunction> CompositeHelpers(CheckedFile file, IReadOnlyDictionary<string, CoreDataType> types)
+    private static List<CoreFunction> CompositeHelpers(CheckedFile file, IReadOnlyDictionary<string, CoreDataType> types, CoreNames names)
     {
         var made = new SortedDictionary<string, CoreFunction>(StringComparer.Ordinal);
         foreach (AgniType used in file.TypesInUse())
@@ -28,8 +28,8 @@ public static partial class CoreLowering
                 continue;
             }
 
-            CoreType type = TypeOf(used);
-            CoreType? option = used.Kind == TypeKind.Map ? CoreBuiltInData.OptionOf(used.Element!) : null;
+            CoreType type = names.TypeOf(used);
+            CoreType? option = used.Kind == TypeKind.Map ? CoreBuiltInData.OptionOf(used.Element!, names) : null;
             if (!CoreCollectionNames.CannotCompare(type, types))
             {
                 made.TryAdd(CoreDataNames.EqualsFunction(type.Name), EqualsOf(type, option));

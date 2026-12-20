@@ -101,6 +101,7 @@ public sealed partial class MethodWriter
         ReturnType = returnType;
         Parameters = parameters;
         IsRuntimeAsync = isRuntimeAsync;
+        Document = declaringClass.Document;
     }
 
     public ClassWriter DeclaringClass { get; }
@@ -175,6 +176,12 @@ public sealed partial class MethodWriter
 
     public void MarkSequencePoint(SourceDocument document, SourceSpan span)
     {
+        SetDocument(document);
+        _instructions.Add(new SequencePointInstruction(span, Hidden: false));
+    }
+
+    internal void SetDocument(SourceDocument document)
+    {
         ArgumentNullException.ThrowIfNull(document);
         if (!ReferenceEquals(document.Program, DeclaringClass.Program))
         {
@@ -187,7 +194,6 @@ public sealed partial class MethodWriter
         }
 
         Document = document;
-        _instructions.Add(new SequencePointInstruction(span, Hidden: false));
     }
 
     public void MarkHiddenSequencePoint() => _instructions.Add(new SequencePointInstruction(default, Hidden: true));

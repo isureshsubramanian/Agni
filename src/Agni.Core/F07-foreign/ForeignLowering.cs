@@ -7,12 +7,12 @@ internal static class ForeignLowering
 {
     public static CoreForeignCall Lower(ForeignBinding binding, IReadOnlyList<CoreExpression> arguments, TextSpan span)
     {
-        CoreType returnType = CoreLowering.TypeOf(binding.ReturnType);
+        CoreType returnType = CoreNames.SingleFile.TypeOf(binding.ReturnType);
         var target = new CoreForeignTarget(
             binding.TypeName,
             binding.MemberName,
             binding.LibraryName,
-            [.. binding.ParameterTypes.Select(CoreLowering.TypeOf)],
+            [.. binding.ParameterTypes.Select(CoreNames.SingleFile.TypeOf)],
             returnType,
             binding.ChecksAbsentResult,
             binding.NarrowedParameters,

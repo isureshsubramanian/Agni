@@ -24,6 +24,8 @@ public sealed record ListInput(CoreType Type, Term List, Term Length, CoreType E
 
 public sealed record SetInput(CoreType Type, ListInput Items) : InputShape(Type);
 
+public sealed record LimitedInput(CoreType Type) : InputShape(Type);
+
 public sealed record OtherInput(CoreType Type) : InputShape(Type);
 
 public sealed record ParameterInput(CoreLocal Parameter, InputShape Shape);
@@ -64,7 +66,42 @@ public static class InputShapes
     public static IReadOnlyList<string> FloatNames(IReadOnlyList<ParameterInput> inputs)
     {
         ArgumentNullException.ThrowIfNull(inputs);
-        return [.. inputs.Select(static i => i.Shape).OfType<FloatInput>().Select(static f => f.Name).Distinct(StringComparer.Ordinal)];
+        return [.. inputs.SelectMany(input => DecimalNames(input.Shape)).Distinct(StringComparer.Ordinal)];
+    }
+
+    public static bool HasDecimal(InputShape shape) => DecimalNames(shape).Any();
+
+    private static IEnumerable<string> DecimalNames(InputShape shape) => shape switch
+    {
+        FloatInput number => [number.Name],
+        DataInput data => data.Fields.SelectMany(static fields => fields).SelectMany(DecimalNames),
+        _ => [],
+    };
+
+    public static IEnumerable<CoreType> ConcreteTypes(CoreType type, CoreProgram program)
+    {
+        CoreType example = type.LimitExample ?? type;
+        if (example.Kind != CoreTypeKind.Interface)
+        {
+            if (example.Kind != CoreTypeKind.TypeParameter)
+            {
+                yield return example;
+            }
+
+            yield break;
+        }
+
+        if (program.InterfaceProviders.TryGetValue(example.Name, out var providers))
+        {
+            foreach (CoreDataType data in program.DataTypes)
+            {
+                if (!data.IsChoice && data.Cases.Count == 1 && !data.Type.HoldsTypeParameter
+                    && providers.Contains(data.Cases[0].Name))
+                {
+                    yield return data.Type;
+                }
+            }
+        }
     }
 
     public static IReadOnlyList<string> TextCodes(IReadOnlyList<ParameterInput> inputs)
@@ -141,6 +178,7 @@ public static class InputShapes
             keeper.Data,
             Term.Number(0),
             [[.. entry.Select((f, i) => Of(f, keeper.Fields[i].Type))]]),
+        _ when type.Kind == CoreTypeKind.Interface || type.LimitExample is not null => new LimitedInput(type),
         _ => new OtherInput(type),
     };
 

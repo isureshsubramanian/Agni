@@ -9,4 +9,7 @@ public enum CorePromiseKind
     Ensures,
 }
 
-public sealed record CorePromise(CorePromiseKind Kind, string Helper, string Text, TextSpan Span);
+public sealed record CorePromise(CorePromiseKind Kind, string Helper, string Text, TextSpan Span)
+{
+    public IReadOnlyList<string> EntryValues { get; init; } = [];
+}

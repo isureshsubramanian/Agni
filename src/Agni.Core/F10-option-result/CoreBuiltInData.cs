@@ -45,45 +45,47 @@ public static class CoreBuiltInData
     internal static CoreType ResultType(CoreType success, CoreType failure, string successKey, string failureKey) =>
         CoreType.Data(CoreTypeKind.Choice, ResultPrefix + successKey + "$" + failureKey, [success, failure]);
 
-    internal static CoreType OptionOf(AgniType element) => OptionType(CoreLowering.TypeOf(element), KeyOf(element));
+    internal static CoreType OptionOf(AgniType element, CoreNames names) => OptionType(names.TypeOf(element), KeyOf(element, names));
 
-    internal static CoreType ResultOf(AgniType success, AgniType failure) =>
-        ResultType(CoreLowering.TypeOf(success), CoreLowering.TypeOf(failure), KeyOf(success), KeyOf(failure));
+    internal static CoreType ResultOf(AgniType success, AgniType failure, CoreNames names) =>
+        ResultType(names.TypeOf(success), names.TypeOf(failure), KeyOf(success, names), KeyOf(failure, names));
 
-    internal static string KeyOf(AgniType type) => type.Kind switch
+    internal static string KeyOf(AgniType type, CoreNames names) => type.Kind switch
     {
-        TypeKind.Range => type.Name,
-        TypeKind.Seq => "Seq<" + KeyOf(type.Element!) + ">",
-        TypeKind.List => "List<" + KeyOf(type.Element!) + ">",
-        TypeKind.Set => "Set<" + KeyOf(type.Element!) + ">",
-        TypeKind.Map => "Map<" + KeyOf(type.Key!) + ", " + KeyOf(type.Element!) + ">",
-        _ => CoreLowering.TypeOf(type).Name,
+        TypeKind.Range => names.Range(type)!,
+        TypeKind.List => "List<" + KeyOf(type.Element!, names) + ">",
+        TypeKind.Set => "Set<" + KeyOf(type.Element!, names) + ">",
+        TypeKind.Seq => "Seq<" + KeyOf(type.Element!, names) + ">",
+        TypeKind.Map => "Map<" + KeyOf(type.Key!, names) + ", " + KeyOf(type.Element!, names) + ">",
+        _ => names.TypeOf(type).Name,
     };
 
-    public static CoreDataType? Describe(AgniType type)
+    public static CoreDataType? Describe(AgniType type) => Describe(type, CoreNames.SingleFile);
+
+    private static CoreDataType? Describe(AgniType type, CoreNames names)
     {
         ArgumentNullException.ThrowIfNull(type);
         TextSpan nowhere = default;
         switch (type.Kind)
         {
             case TypeKind.Option:
-                CoreType element = CoreLowering.TypeOf(type.Element!);
+                CoreType element = names.TypeOf(type.Element!);
                 return new CoreDataType(
-                    OptionOf(type.Element!).Name,
+                    OptionOf(type.Element!, names).Name,
                     IsChoice: true,
                     IsPublic: true,
-                    [new CoreCase(BuiltInTypes.Some, 0, [new CoreField(BuiltInTypes.ValueField, element) { RangeType = type.Element!.Range?.Name, RangeShape = CoreLowering.RangeShapeOf(type.Element!) }]), new CoreCase(BuiltInTypes.None, 1, [])],
+                    [new CoreCase(BuiltInTypes.Some, 0, [new CoreField(BuiltInTypes.ValueField, element) { RangeType = names.Range(type.Element!), RangeShape = names.RangeShapeOf(type.Element!) }]), new CoreCase(BuiltInTypes.None, 1, [])],
                     nowhere)
                 { Origin = CoreDataOrigin.Option, TypeArguments = [element] };
             case TypeKind.Result:
-                CoreType success = CoreLowering.TypeOf(type.Element!);
-                CoreType failure = CoreLowering.TypeOf(type.Failure!);
-                IReadOnlyList<CoreField> kept = success == CoreType.Nothing ? [] : [new CoreField(BuiltInTypes.ValueField, success) { RangeType = type.Element!.Range?.Name, RangeShape = CoreLowering.RangeShapeOf(type.Element!) }];
+                CoreType success = names.TypeOf(type.Element!);
+                CoreType failure = names.TypeOf(type.Failure!);
+                IReadOnlyList<CoreField> kept = success == CoreType.Nothing ? [] : [new CoreField(BuiltInTypes.ValueField, success) { RangeType = names.Range(type.Element!), RangeShape = names.RangeShapeOf(type.Element!) }];
                 return new CoreDataType(
-                    ResultOf(type.Element!, type.Failure!).Name,
+                    ResultOf(type.Element!, type.Failure!, names).Name,
                     IsChoice: true,
                     IsPublic: true,
-                    [new CoreCase(BuiltInTypes.Ok, 0, kept), new CoreCase(BuiltInTypes.Err, 1, [new CoreField(BuiltInTypes.ErrorField, failure) { RangeType = type.Failure!.Range?.Name, RangeShape = CoreLowering.RangeShapeOf(type.Failure!) }])],
+                    [new CoreCase(BuiltInTypes.Ok, 0, kept), new CoreCase(BuiltInTypes.Err, 1, [new CoreField(BuiltInTypes.ErrorField, failure) { RangeType = names.Range(type.Failure!), RangeShape = names.RangeShapeOf(type.Failure!) }])],
                     nowhere)
                 { Origin = CoreDataOrigin.Result, TypeArguments = [success, failure] };
             case TypeKind.Record when ReferenceEquals(type, BuiltInTypes.ForeignError):
@@ -114,10 +116,15 @@ public static class CoreBuiltInData
     public static IReadOnlyList<CoreDataType> InUse(CheckedFile file)
     {
         ArgumentNullException.ThrowIfNull(file);
+        return InUse([file], CoreNames.SingleFile);
+    }
+
+    internal static IReadOnlyList<CoreDataType> InUse(IEnumerable<CheckedFile> files, CoreNames names)
+    {
         var found = new SortedDictionary<string, CoreDataType>(StringComparer.Ordinal);
-        foreach (AgniType type in file.TypesInUse())
+        foreach (AgniType type in files.SelectMany(file => file.TypesInUse()))
         {
-            if (Describe(type) is { } data && !found.TryAdd(data.Name, data) && !SameRanges(found[data.Name], data))
+            if (Describe(type, names) is { } data && !found.TryAdd(data.Name, data) && !SameRanges(found[data.Name], data))
             {
                 found[data.Name] = WithoutRanges(data);
             }

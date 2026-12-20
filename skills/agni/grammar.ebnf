@@ -11,7 +11,8 @@
    whose rule is checked wherever a plain value becomes one, with Quantity.from(n) giving a Result,
    and (from Milestone 8) parallel blocks: await parallel { f(), g() }, await parallel for x in xs { f(x) }
    and let (a, b) = ... for their results, and keepers: keeper Stock { var on_hand: Int  invariant on_hand >= 0 },
-   reached only inside a visit, with stock { ... }.
+   reached only inside a visit, with stock { ... }. Sequences use Seq<T> and yield to produce items for
+   a for loop or .to_list().
    Everything else in the language is designed but not built yet; see the list at the end.
 
    How to read this file
@@ -53,13 +54,19 @@
    Rules this grammar does not show (the checker enforces them, each with an error code)
      types must agree; Int and Float never mix; every name is declared before use and means one
      thing inside a function; a value that is computed must be used, or thrown away with let _ = ;
-     a function with -> Type ends with return, or with an if or match whose every branch returns;
+     an ordinary function with -> Type ends with return, or with an if or match whose every branch returns;
+     yield is allowed only in a named, synchronous sequence function returning Seq<T>. That function
+     has at least one yield of type T, no return with a value, no mut or owned parameters, and no ensures
+     or await. Its requires is checked at the call. A sequence loop starts a fresh traversal, permits
+     invariant, and forbids decreases and changing the source variable within the loop. A sequence can
+     be read by for or .to_list(), with no arguments to .to_list(). Equality, printing, interpolation,
+     forall and exists do not work on sequences;
      every type name is Int, Float, Bool, Text, Byte, ForeignError, a record, choice or range type of the file,
-     or a type parameter of the function; List takes one type in < > and Map two, and nothing else takes any; a map key is
+     or a type parameter of the function; List and Seq take one type in < > and Map takes two; a map key is
      Int, Text, Byte or Bool; all items of a list, and all keys and all values of a map, have one type, and an
      empty [] or [:] stands where its type is written; a generic function learns each type parameter from its
      arguments; a list index is an Int; a list or map changes only through mut xs.push(item) and mut m.set(k, v);
-     a >> that closes two lists of types counts as two >;
+     a >> that closes two type argument lists counts as two >;
      a value that may be absent (T?) or may be a failure (Result) is handled with match, ? or .unwrap()
      before it is used, and a Result is never left unused; ? is written only where the function gives
      back the same kind of T? or Result; None, Ok and Err are written where their type is known;
@@ -212,7 +219,7 @@ decreases     = "decreases" expr ;
 parameters    = parameter { "," parameter } [ "," ] ;
 parameter     = [ "mut" | "owned" ] NAME ":" type ;
 type          = ( "Result" "<" type "," type ">" | "List" "<" type ">" | "Map" "<" type "," type ">"
-                | "Set" "<" type ">" | fn_type | TYPENAME ) [ "?" ] ;
+                | "Set" "<" type ">" | "Seq" "<" type ">" | fn_type | TYPENAME ) [ "?" ] ;
 
 (* fn(Int, Text) -> Bool is the type of a function value; fn(Text) gives back nothing. Its
    parameters have types but no names, and no mut or owned (not decided yet). *)
@@ -254,7 +261,7 @@ block         = "{" [ statement { NL statement } [ NL ] ] "}" ;
 
 (* An expr on a line of its own is a call such as print("hi"), an if, or the value that ends
    the block of an if that gives a value. *)
-statement     = let | var | assignment | return | "break" | "continue" | assert
+statement     = let | var | assignment | return | yield_stmt | "break" | "continue" | assert
               | while | for | mut_call | calc | hole | expr ;
 let           = "let" ( ( NAME | "_" ) [ ":" type ] | let_names ) "=" expr ;
 (* let (a, _, c) = await parallel { f(), g(), h() } names the results of a parallel block, one name
@@ -263,6 +270,7 @@ let_names     = "(" ( NAME | "_" ) "," ( NAME | "_" ) { "," ( NAME | "_" ) } ")"
 var           = "var" NAME [ ":" type ] "=" expr ;
 assignment    = NAME { "." NAME } ( "=" | "+=" | "-=" | "*=" | "/=" | "%=" ) expr ;
 return        = "return" [ expr ] ;
+yield_stmt    = "yield" expr ;
 assert        = "assert" expr ;
 while         = "while" expr { loop_promise } block ;
 (* for x in xs goes through a list in order, or a set in the order its items first appeared in
@@ -359,6 +367,6 @@ pattern       = "_" | NAME | [ "-" ] INT | TEXT | "true" | "false"
      owned in front of a field or a mut parameter, interface, a type line without where, a range type over another
      type than Int, Float, Text or Byte,
      methods and properties of .NET objects, creating .NET objects,
-     decreases on a for loop, forall / exists over a map, refines, yield. *)
+     decreases on a for loop, forall / exists over a map, refines. *)
 
 map_loop_binding = "(" ( NAME | "_" ) "," ( NAME | "_" ) ")" ;

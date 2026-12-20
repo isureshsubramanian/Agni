@@ -49,6 +49,10 @@ internal sealed partial class Walker
                     string text when constant.Type.Kind == CoreTypeKind.Text => WrittenText(text, path),
                     _ => Constant(constant.Type, constant.Value),
                 };
+            case SequenceHasItem:
+                return Fresh(CoreType.Bool, "has_item", path, 0);
+            case SequenceItem item:
+                return FreshReal(item.Type, item.Local.RangeType, item.Local.Name, path);
             case CoreRead read:
                 return Read(read.Local, scope, path);
             case CoreRef reference:
@@ -61,8 +65,8 @@ internal sealed partial class Walker
                 return Keeper(keeper, scope, path, promise);
             case CorePrimitive primitive:
                 return Primitive(primitive, scope, path, promise);
-            case CoreInterfaceCall:
-                throw new UnsupportedCoreForm();
+            case CoreInterfaceCall call:
+                return InterfaceCall(call, scope, path, promise);
             case CoreCall call:
                 return Call(call, scope, path, promise);
             case CoreChoose choose:
@@ -598,29 +602,10 @@ internal sealed partial class Walker
             AssumeRange(returned, result, Formula.True, path);
             Trust(callee, path);
         }
-        var after = new List<Sym>(values);
-        for (int i = 0; i < call.Arguments.Count; i++)
+        List<Sym> after = AfterCall(call.Arguments, values, scope, path, callee);
+        if (callee.InheritedPromises.Count > 0)
         {
-            if (call.Arguments[i] is not CoreRef reference)
-            {
-                if (i < callee.Parameters.Count && callee.Parameters[i].IsChangeable)
-                {
-                    after[i] = Fresh(callee.Parameters[i].Type, callee.Parameters[i].Name, path, 0);
-                }
-            }
-            else
-            {
-                Sym changed = Fresh(reference.Local.Type, reference.Local.Name, path, 0);
-                after[i] = changed;
-                if (scope is null)
-                {
-                    path.Locals = path.Locals.SetItem(reference.Local.Index, changed);
-                }
-                else
-                {
-                    scope[reference.Local.Index] = changed;
-                }
-            }
+            AssumeInterfaceEnsures(callee.InheritedPromises, values, after, result, path, promise);
         }
 
         bool hasRequires = callee.Promises.Any(static p => p.Kind == CorePromiseKind.Requires);

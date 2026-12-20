@@ -37,7 +37,7 @@ public static class CoreNamedProperties
 
 public static partial class CoreLowering
 {
-    private static List<CoreFunction> PropertyHelpers(CheckedFile file, IReadOnlyDictionary<string, CoreDataType> types)
+    private static List<CoreFunction> PropertyHelpers(CheckedFile file, IReadOnlyDictionary<string, CoreDataType> types, CoreNames names)
     {
         var used = new SortedDictionary<string, CoreFunction>(StringComparer.Ordinal);
         foreach (SyntaxNode call in file.Tree.Root.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.CallExpression))
@@ -49,7 +49,12 @@ public static partial class CoreLowering
                 continue;
             }
 
-            CoreType item = TypeOf(list.Element!);
+            CoreType item = names.TypeOf(list.Element!);
+            if (item.HoldsTypeParameter)
+            {
+                continue;
+            }
+
             string name = CoreNamedProperties.FunctionName(function.Name, item);
             if (!used.ContainsKey(name))
             {

@@ -88,8 +88,9 @@ public static class SavedTest
         ArgumentNullException.ThrowIfNull(function);
         ArgumentNullException.ThrowIfNull(inputs);
         (IReadOnlyList<string> setup, string call) = CallOf(function, [.. inputs.Select(static text => new Generated(null, text))]);
-        return string.Concat(setup.Select(static line => "    " + line + "\n"))
-            + "    " + (function.ReturnType != CoreType.Nothing ? "let _ = " : string.Empty) + call + "\n";
+        string run = function.IsSequence ? "for _ in " + call + " {}"
+            : function.ReturnType != CoreType.Nothing ? "let _ = " + call : call;
+        return string.Concat(setup.Select(static line => "    " + line + "\n")) + "    " + run + "\n";
     }
 
     public static string Body(GeneratedFunctionReport report)

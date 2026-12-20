@@ -1,0 +1,5 @@
+fn one() -> Seq<Int> { yield 1 }
+fn main() {
+    var s = one()
+    for x in s { s = one() }
+}

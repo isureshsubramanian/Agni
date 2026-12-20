@@ -7,9 +7,12 @@ namespace Agni.Semantics;
 
 public sealed class CheckedProgram
 {
-    internal CheckedProgram(CheckedFile entryFile, Dictionary<string, CheckedFile> files)
+    private readonly IReadOnlyDictionary<SyntaxNode, CheckedFile> _declarations;
+
+    internal CheckedProgram(CheckedFile entryFile, Dictionary<string, CheckedFile> files, Dictionary<SyntaxNode, CheckedFile> declarations)
     {
         EntryFile = entryFile;
+        _declarations = declarations;
         Files = new ReadOnlyDictionary<string, CheckedFile>(files);
     }
 
@@ -20,11 +23,16 @@ public sealed class CheckedProgram
     public IEnumerable<Diagnostic> AllDiagnostics => Files.Values.SelectMany(file => file.AllDiagnostics);
 
     public bool HasErrors => Files.Values.Any(file => file.HasErrors);
+
+    public CheckedFile? FileOf(SyntaxNode node) => _declarations.GetValueOrDefault(node);
 }
 
 public static class ProgramLoader
 {
-    public static async Task<CheckedProgram> LoadAsync(string entryPath, CancellationToken cancellationToken, ReferenceSet? references = null)
+    public static Task<CheckedProgram> LoadAsync(string entryPath, CancellationToken cancellationToken, ReferenceSet? references = null) =>
+        LoadAsync(entryPath, entryText: null, cancellationToken, references);
+
+    public static async Task<CheckedProgram> LoadAsync(string entryPath, string? entryText, CancellationToken cancellationToken, ReferenceSet? references = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(entryPath);
         string path = Path.GetFullPath(entryPath);
@@ -35,15 +43,25 @@ public static class ProgramLoader
         var active = new Dictionary<string, int>(StringComparer.Ordinal);
         var stack = new List<PendingModule>();
 
-        async Task PushAsync(string name, string filePath, CancellationToken token)
+        async Task PushAsync(string name, string filePath, CancellationToken token, string? sourceText = null)
         {
-            string text = await File.ReadAllTextAsync(filePath, token).ConfigureAwait(false);
+            string text;
+            try
+            {
+                byte[] bytes = sourceText is null ? await File.ReadAllBytesAsync(filePath, token).ConfigureAwait(false) : [];
+                int start = bytes.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }) ? 3 : 0;
+                text = sourceText ?? new System.Text.UTF8Encoding(false, true).GetString(bytes, start, bytes.Length - start);
+            }
+            catch (System.Text.DecoderFallbackException failure)
+            {
+                throw new IOException($"The file '{filePath}' is not valid UTF-8.", failure);
+            }
             SyntaxTree tree = Parser.Parse(new SourceFile(filePath, text));
             active.Add(name, stack.Count);
             stack.Add(new PendingModule(name, tree));
         }
 
-        await PushAsync(entryName, path, cancellationToken).ConfigureAwait(false);
+        await PushAsync(entryName, entryText is null ? path : entryPath, cancellationToken, entryText).ConfigureAwait(false);
         while (stack.Count > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -56,7 +74,11 @@ public static class ProgramLoader
 
             if (current.NextUse == current.Uses.Length)
             {
-                CheckedFile file = Checker.Run(current.Tree, references, new ModuleScope(current.Imports, declarations));
+                CheckedFile file = await DeepWork.RunAsync(
+                    () => entryText is not null && current.Name == entryName && current.Uses.All(use => use.ChildNodes().Any())
+                        ? references is null ? Checker.Check(current.Tree) : Checker.Check(current.Tree, references)
+                        : Checker.Run(current.Tree, references, new ModuleScope(current.Imports, declarations, current.Refines)),
+                    cancellationToken).ConfigureAwait(false);
                 file.ModuleName = current.Name;
                 file.Diagnostics = [.. current.Diagnostics, .. file.Diagnostics];
                 checkedFiles.Add(current.Name, file);
@@ -71,6 +93,7 @@ public static class ProgramLoader
             }
 
             SyntaxNode use = current.Uses[current.NextUse++];
+            bool refines = use.Kind == SyntaxKind.RefinesLine;
             if (TreeReader.NameToken(use) is not { IsMissing: false } token
                 || use.ChildNodes().Any() || current.Imports.ContainsKey(current.Tree.TextOf(token)))
             {
@@ -85,17 +108,33 @@ public static class ProgramLoader
                 continue;
             }
 
+            string keyword = refines ? "refines" : "use";
             if (!char.IsAsciiLetterLower(name[0]) || name.Any(char.IsAsciiLetterUpper)
                 || name.EndsWith('_') || name.Contains("__", StringComparison.Ordinal))
             {
                 current.Report(DiagnosticCodes.NameStyle, token.Span, "Module names are written lower_case_with_underscores.",
-                    "Remove this 'use' line and use the lowercase file name", use.Span);
+                    $"Remove this '{keyword}' line and use the lowercase file name", use.Span);
+            }
+            else if (refines && (name == current.Name || ProofCode.IsProofFile(current.Tree.File.Path)))
+            {
+                current.Report(DiagnosticCodes.InvalidRefinementTarget, token.Span,
+                    name == current.Name ? "A module cannot refine itself." : "A proof file cannot refine a module.",
+                    "Remove the 'refines' line", use.Span);
             }
             else if (active.TryGetValue(name, out int start))
             {
-                string circle = string.Join(" -> ", stack.Skip(start).Select(module => module.Name).Append(name));
-                current.Report(DiagnosticCodes.ModuleUseCircle, token.Span, $"These 'use' lines form a circle: {circle}.",
-                    "Remove a 'use' line in the circle", use.Span);
+                if (refines && stack[start].Refines is not null)
+                {
+                    current.Report(DiagnosticCodes.InvalidRefinementTarget, token.Span,
+                        $"'{name}' already refines another module, so it cannot be refined.",
+                        "Remove the 'refines' line", use.Span);
+                }
+                else
+                {
+                    string circle = string.Join(" -> ", stack.Skip(start).Select(module => module.Name).Append(name));
+                    current.Report(DiagnosticCodes.ModuleUseCircle, token.Span, $"These module dependencies form a circle: {circle}.",
+                        $"Remove the '{keyword}' line or another dependency in the circle", use.Span);
+                }
             }
             else if (checkedFiles.TryGetValue(name, out CheckedFile? imported))
             {
@@ -109,23 +148,23 @@ public static class ProgramLoader
                     current.Dependency = name;
                     await PushAsync(name, importedPath, cancellationToken).ConfigureAwait(false);
                 }
-                else if (!ProofCode.IsProofFile(current.Tree.File.Path) && File.Exists(Path.Combine(folder, name + ProofCode.ProofFileEnding)))
+                else if ((refines || !ProofCode.IsProofFile(current.Tree.File.Path)) && File.Exists(Path.Combine(folder, name + ProofCode.ProofFileEnding)))
                 {
-                    current.Report(DiagnosticCodes.DependsOnProofFile, token.Span,
+                    current.Report(refines ? DiagnosticCodes.InvalidRefinementTarget : DiagnosticCodes.DependsOnProofFile, token.Span,
                         $"'{name}' is the proof file {name}.proof.agni; code that runs and carries promises cannot depend on proof-only code.",
-                        "Remove the 'use' line", use.Span);
+                        $"Remove the '{keyword}' line", use.Span);
                 }
                 else
                 {
                     current.Report(DiagnosticCodes.ModuleFileMissing, token.Span, $"There is no file {name}.agni next to this file.",
-                        $"Remove the 'use' line if {name}.agni is unnecessary", use.Span);
+                        $"Remove the '{keyword}' line if {name}.agni is unnecessary", use.Span);
                 }
             }
         }
 
         CheckedFile entry = checkedFiles[entryName];
         CheckMainDeclarations(checkedFiles.Values.Prepend(entry).Distinct());
-        return new CheckedProgram(entry, checkedFiles);
+        return new CheckedProgram(entry, checkedFiles, declarations);
     }
 
     private static void CheckMainDeclarations(IEnumerable<CheckedFile> files)
@@ -159,7 +198,9 @@ public static class ProgramLoader
 
         public SyntaxTree Tree { get; } = tree;
 
-        public SyntaxNode[] Uses { get; } = [.. tree.Root.ChildNodes().Where(node => node.Kind == SyntaxKind.UseLine)];
+        public SyntaxNode[] Uses { get; } = [.. tree.Root.ChildNodes().Where(node => node.Kind is SyntaxKind.UseLine or SyntaxKind.RefinesLine)];
+
+        public SyntaxNode? Refines { get; } = tree.Root.ChildNodes().FirstOrDefault(node => node.Kind == SyntaxKind.RefinesLine);
 
         public Dictionary<string, CheckedFile?> Imports { get; } = new(StringComparer.Ordinal);
 

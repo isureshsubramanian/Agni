@@ -505,7 +505,7 @@ public static class Verifier
 
             foreach (CoreExpression expression in CoreWalk.Expressions(function.EntryChecks.Concat(function.Body)))
             {
-                if (expression is CoreForeignCall or CoreAwait or CoreFunctionValue
+                if (expression is CoreForeignCall or CoreAwait or CoreFunctionValue or CoreInterfaceCall
                     or CorePrimitive { Operation: CoreOperation.CallValue or CoreOperation.Print })
                 {
                     return null;
@@ -590,11 +590,12 @@ public static class Verifier
             }
 
             bool notVisited = UncheckedCaller(program, summaries, walkedTests, function.Name);
-            foreach (CorePromise promise in function.Promises)
+            foreach (CorePromise promise in function.Promises.Concat(function.InheritedPromises))
             {
                 PromiseVerdict verdict = promise.Kind == CorePromiseKind.Ensures
                     ? Ensures(program, function, promise, summary, results)
-                    : Requires(program, function, promise, results, crowded.Any(c => facts.Calls(c, function.Name)) || crowdedTests.Any(t => TestCalls(program, t, function.Name)), notVisited);
+                    : Requires(program, function.Name, promise, results, crowded.Any(c => facts.Calls(c, function.Name)) || crowdedTests.Any(t => TestCalls(program, t, function.Name)),
+                        notVisited || (function.InheritedPromises.Contains(promise) && UncheckedInterfaceCaller(program, summaries, walkedTests, promise.Helper)));
                 if ((verdict.Proved || string.Equals(verdict.Reason, Limits.MayNotFinishValue, StringComparison.Ordinal)) && promise.Kind == CorePromiseKind.Ensures && facts.MayNotFinish(function.Name, f => Finishes(program, facts, summaries, f, results)) is { } endless)
                 {
                     verdict = verdict with { Proved = false, Reason = Limits.CalleeMayNotFinish + " (" + facts.DescribeCall(function.Name, endless) + ")" };
@@ -605,6 +606,21 @@ public static class Verifier
                 }
 
                 verdicts.Add(verdict.Proved ? LoopVerdicts.Relying(program, verdict, promise.Kind == CorePromiseKind.Ensures, results, loops) : verdict);
+            }
+        }
+
+        foreach (var ((iface, member), contract) in program.InterfaceContracts)
+        {
+            if (program.InterfaceImplementations.Keys.Any(key => key.Interface == iface && key.Member == member)
+                || !IsNamedOrLifted(iface + "." + member, only))
+            {
+                continue;
+            }
+
+            foreach (CorePromise promise in contract.Where(static p => p.Kind == CorePromiseKind.Requires))
+            {
+                verdicts.Add(Requires(program, iface + "." + member, promise, results, crowdedCaller: false,
+                    UncheckedInterfaceCaller(program, summaries, walkedTests, promise.Helper)));
             }
         }
 
@@ -629,6 +645,16 @@ public static class Verifier
     private static bool TestCalls(CoreProgram program, string test, string name) =>
         program.FindTest(test) is { } found
         && CoreWalk.Expressions(found.Body).Any(e => e is CoreCall call && string.Equals(call.Function, name, StringComparison.Ordinal));
+
+    private static bool UncheckedInterfaceCaller(CoreProgram program, Dictionary<string, FunctionSummary> walked,
+        HashSet<string> walkedTests, string helper)
+    {
+        return program.Functions.Concat(program.Tests).Any(caller =>
+            (caller.Kind == CoreFunctionKind.Test ? !walkedTests.Contains(caller.Name)
+                : !walked.TryGetValue(caller.Name, out var summary) || summary.TooComplex is not null)
+            && CoreWalk.Statements(caller.Body).OfType<CoreCheck>().Any(check =>
+                check.Kind == CoreCheckKind.Requires && check.Condition is CoreCall call && call.Function == helper));
+    }
 
     private static bool UncheckedCaller(CoreProgram program, Dictionary<string, FunctionSummary> walked, HashSet<string> walkedTests, string name)
     {
@@ -671,7 +697,7 @@ public static class Verifier
 
         if (mine.FirstOrDefault(static r => r.Counterexample is not null) is { } broken)
         {
-            return new PromiseVerdict(function.Name, promise, false, "at the return on " + Where(program, broken.Obligation.Span) + " it fails when run with " + broken.Counterexample!.Shown)
+            return new PromiseVerdict(function.Name, promise, false, "at the return on " + Where(program, broken.Obligation.Check?.Condition.Span ?? broken.Obligation.Span) + " it fails when run with " + broken.Counterexample!.Shown)
             {
                 Counterexample = broken.Counterexample,
             };
@@ -679,7 +705,7 @@ public static class Verifier
 
         if ((mine.FirstOrDefault(static r => !r.Proved && !r.ReliesOnUnproved) ?? mine.FirstOrDefault(static r => !r.Proved)) is { } failed)
         {
-            return new PromiseVerdict(function.Name, promise, false, failed.ReliesOnUnproved ? failed.Reason : "at the return on " + Where(program, failed.Obligation.Span) + ": " + failed.Reason);
+            return new PromiseVerdict(function.Name, promise, false, failed.ReliesOnUnproved ? failed.Reason : "at the return on " + Where(program, failed.Obligation.Check?.Condition.Span ?? failed.Obligation.Span) + ": " + failed.Reason);
         }
 
         if (summary.MayNotFinish is { } open)
@@ -692,11 +718,11 @@ public static class Verifier
             : new PromiseVerdict(function.Name, promise, true, ProvedReason);
     }
 
-    private static PromiseVerdict Requires(CoreProgram program, CoreFunction function, CorePromise promise, List<ObligationResult> results, bool crowdedCaller, bool notVisited)
+    private static PromiseVerdict Requires(CoreProgram program, string function, CorePromise promise, List<ObligationResult> results, bool crowdedCaller, bool notVisited)
     {
         if (crowdedCaller)
         {
-            return new PromiseVerdict(function.Name, promise, false, Limits.TooManyPaths);
+            return new PromiseVerdict(function, promise, false, Limits.TooManyPaths);
         }
 
         var calls = results.Where(r => r.Obligation.Kind == ObligationKind.Requires
@@ -704,21 +730,21 @@ public static class Verifier
         if (calls.Count == 0)
         {
             return notVisited
-                ? new PromiseVerdict(function.Name, promise, false, Limits.UncheckedCaller)
-                : new PromiseVerdict(function.Name, promise, false, Limits.NoCaller) { NoCaller = true };
+                ? new PromiseVerdict(function, promise, false, Limits.UncheckedCaller)
+                : new PromiseVerdict(function, promise, false, Limits.NoCaller) { NoCaller = true };
         }
 
         if (calls.FirstOrDefault(static r => r.Counterexample is not null) is { } broken)
         {
-            return new PromiseVerdict(function.Name, promise, false, "the call on " + Where(program, broken.Obligation.Span) + " in " + program.ShownName(broken.Obligation.Function) + " fails " + (broken.Counterexample!.Test is not null ? "when the test is run" : broken.Counterexample.FixedCall ? "when " + broken.Counterexample.CalledText + " is run" : "when run with " + broken.Counterexample.Shown))
+            return new PromiseVerdict(function, promise, false, "the call on " + Where(program, broken.Obligation.Span) + " in " + program.ShownName(broken.Obligation.Function) + " fails " + (broken.Counterexample!.Test is not null ? "when the test is run" : broken.Counterexample.FixedCall ? "when " + broken.Counterexample.CalledText + " is run" : "when run with " + broken.Counterexample.Shown))
             {
                 Counterexample = broken.Counterexample,
             };
         }
 
         return (calls.FirstOrDefault(static r => !r.Proved && !r.ReliesOnUnproved) ?? calls.FirstOrDefault(static r => !r.Proved)) is { } failed
-            ? new PromiseVerdict(function.Name, promise, false, failed.ReliesOnUnproved ? failed.Reason : "the call on " + Where(program, failed.Obligation.Span) + " in " + program.ShownName(failed.Obligation.Function) + ": " + failed.Reason)
-            : new PromiseVerdict(function.Name, promise, true, ProvedReason);
+            ? new PromiseVerdict(function, promise, false, failed.ReliesOnUnproved ? failed.Reason : "the call on " + Where(program, failed.Obligation.Span) + " in " + program.ShownName(failed.Obligation.Function) + ": " + failed.Reason)
+            : new PromiseVerdict(function, promise, true, ProvedReason);
     }
 
     public static IEnumerable<CoreCheck> AssertsOf(CoreFunction function)
@@ -836,7 +862,8 @@ public static class Verifier
     public static string Where(CoreProgram program, TextSpan span)
     {
         ArgumentNullException.ThrowIfNull(program);
-        LinePosition position = program.Source.GetPosition(Math.Min(span.Start, program.Source.Text.Length));
-        return "line " + position.Line.ToString(CultureInfo.InvariantCulture) + ", column " + position.Column.ToString(CultureInfo.InvariantCulture);
+        LinePosition position = program.PositionAt(span.Start, span);
+        string file = program.Modules is null ? string.Empty : program.SourceAt(span).Path + ", ";
+        return file + "line " + position.Line.ToString(CultureInfo.InvariantCulture) + ", column " + position.Column.ToString(CultureInfo.InvariantCulture);
     }
 }

@@ -29,6 +29,8 @@ public sealed record CoreFunction(
 
     public IReadOnlyList<CorePromise> Promises { get; init; } = [];
 
+    public IReadOnlyList<CorePromise> InheritedPromises { get; init; } = [];
+
     public IReadOnlyList<CoreType> TypeParameters { get; init; } = [];
 
     public string? ReturnRange { get; init; }
@@ -42,10 +44,22 @@ public sealed record CoreFunction(
     public IReadOnlyList<CoreStatement> EntryChecks { get; init; } = [];
 }
 
+public sealed record CoreModuleSource(string Name, SourceFile File, int Offset);
+
 public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> Functions, IReadOnlyList<CoreFunction> Tests)
 {
+    public IReadOnlyDictionary<string, string[]> ProvidedInterfaces { get; init; } = new Dictionary<string, string[]>();
+
+    public IReadOnlyList<CoreInterface> Interfaces { get; init; } = [];
+
     public IReadOnlyDictionary<(string Record, string Interface, string Member), string> InterfaceImplementations { get; init; } =
         new Dictionary<(string, string, string), string>();
+
+    public IReadOnlyDictionary<(string Interface, string Member), IReadOnlyList<CorePromise>> InterfaceContracts { get; init; } =
+        new Dictionary<(string, string), IReadOnlyList<CorePromise>>();
+
+    public IReadOnlyDictionary<string, IReadOnlySet<string>> InterfaceProviders { get; init; } =
+        new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
 
     public IReadOnlyList<CoreDataType> DataTypes { get; init; } = [];
 
@@ -54,10 +68,50 @@ public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> 
     public IReadOnlyList<CoreFunction> Lemmas { get; init; } = [];
     public IReadOnlySet<CoreExpression> ProvedSafe { get; init; } = new HashSet<CoreExpression>(ReferenceEqualityComparer.Instance);
 
+    public CoreProgramSet? Modules { get; init; }
+
+    public SourceFile SourceOf(CoreFunction function) => SourceAt(function.Span);
+
+    public CoreModuleSource? ModuleAt(TextSpan span)
+    {
+        IReadOnlyList<CoreModuleSource> positions = Modules?.Positions ?? [];
+        int first = 0;
+        int past = positions.Count;
+        while (first < past)
+        {
+            int middle = first + (past - first) / 2;
+            if (positions[middle].Offset <= span.Start)
+            {
+                first = middle + 1;
+            }
+            else
+            {
+                past = middle;
+            }
+        }
+
+        return first == 0 ? null : positions[first - 1];
+    }
+
+    public string NameInFile(CoreFunction function)
+    {
+        string? module = ModuleAt(function.Span)?.Name;
+        return module is not null && function.Name.StartsWith(module + ".", StringComparison.Ordinal)
+            ? function.Name[(module.Length + 1)..]
+            : ShownName(function.Name);
+    }
+
+    public SourceFile SourceAt(TextSpan span) => ModuleAt(span)?.File ?? Source;
+
+    public int LocalOffset(int offset, TextSpan span) => offset - (ModuleAt(span)?.Offset ?? 0);
+
+    public LinePosition PositionAt(int offset, TextSpan span) =>
+        SourceAt(span).GetPosition(Math.Clamp(LocalOffset(offset, span), 0, SourceAt(span).Text.Length));
+
     public CoreDataType? FindDataType(string name) =>
         DataTypes.FirstOrDefault(d => string.Equals(d.Name, name, StringComparison.Ordinal));
 
-    public CoreFunction? Main => Functions.FirstOrDefault(f => string.Equals(f.Name, "main", StringComparison.Ordinal));
+    public CoreFunction? Main => FindFunction(Modules is { } modules ? modules.Main ?? string.Empty : "main");
 
     public CoreFunction? FindFunction(string name) =>
         Functions.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.Ordinal));
@@ -80,13 +134,18 @@ public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> 
                 : "a function value";
         }
 
+        if (function.StartsWith("$module$", StringComparison.Ordinal))
+        {
+            return function[(function.IndexOf('$', "$module$".Length) + 1)..];
+        }
+
         int mark = function.IndexOf('$', StringComparison.Ordinal);
         return mark > 0 ? function[..mark] : function;
     }
 
     public RuntimeLocation Locate(TextSpan span)
     {
-        LinePosition position = Source.GetPosition(Math.Min(span.Start, Source.Text.Length));
-        return new RuntimeLocation(Source.Path, position.Line, position.Column);
+        LinePosition position = PositionAt(span.Start, span);
+        return new RuntimeLocation(SourceAt(span).Path, position.Line, position.Column);
     }
 }

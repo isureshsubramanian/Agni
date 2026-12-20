@@ -7,7 +7,7 @@ namespace Agni.Emit;
 internal sealed partial class MetadataEmitter
 {
     private readonly List<(ClrType Definition, TypeDefinitionHandle Row, MethodDefinitionHandle Constructor)> _ownDelegates = [];
-    private readonly List<(EntityHandle Owner, string Name, int Index)> _genericParameters = [];
+    private readonly List<(EntityHandle Owner, string Name, int Index, ClrType? Limit)> _genericParameters = [];
     private int _nextTypeRow;
     private int _nextMethodRow;
     private int _nextFieldRow;
@@ -21,13 +21,13 @@ internal sealed partial class MetadataEmitter
         return row;
     }
 
-    private void AddGenericParameter(EntityHandle owner, string name, int index) => _genericParameters.Add((owner, name, index));
+    private void AddGenericParameter(EntityHandle owner, string name, int index, ClrType? limit = null) => _genericParameters.Add((owner, name, index, limit));
 
     private void EmitGenericParameters()
     {
-        foreach ((EntityHandle owner, string name, int index) in _genericParameters.OrderBy(static p => CodedIndex.TypeOrMethodDef(p.Owner)).ThenBy(static p => p.Index))
+        foreach ((EntityHandle owner, string name, int index, ClrType? limit) in _genericParameters.OrderBy(static p => CodedIndex.TypeOrMethodDef(p.Owner)).ThenBy(static p => p.Index))
         {
-            _metadata.AddGenericParameter(owner, GenericParameterAttributes.None, _metadata.GetOrAddString(name), index);
+            EmitGenericParameter(owner, name, index, limit);
         }
     }
 

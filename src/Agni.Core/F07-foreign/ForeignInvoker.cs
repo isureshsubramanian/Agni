@@ -12,7 +12,7 @@ internal static class ForeignInvoker
 {
     private static readonly ConcurrentDictionary<string, MethodInfo> Found = new(StringComparer.Ordinal);
 
-    public static ForeignOutcome Invoke(CoreForeignCall call, object?[] arguments, CoreProgram program, TextWriter output, CancellationToken cancellationToken)
+    public static ForeignOutcome Invoke(CoreForeignCall call, object?[] arguments, SourceLocation location, TextWriter output, CancellationToken cancellationToken)
     {
         CoreForeignTarget target = call.Target;
         MethodInfo method = Found.GetOrAdd(target.Key + " in " + target.LibraryName, _ => Resolve(target));
@@ -29,7 +29,7 @@ internal static class ForeignInvoker
             {
                 return new ForeignOutcome(
                     null,
-                    ProgramStop.Format(StopKind.ForeignNumberTooBig, program.Locate(call.Span), ForeignChecks.IntegerDetails(target.FullMemberName, i + 1, target.ClrParameters?[i] ?? "System.Int32")));
+                    ProgramStop.Format(StopKind.ForeignNumberTooBig, location, ForeignChecks.IntegerDetails(target.FullMemberName, i + 1, target.ClrParameters?[i] ?? "System.Int32")));
             }
 
             if (ReferenceEquals(passed, arguments))
@@ -67,7 +67,7 @@ internal static class ForeignInvoker
         {
             return new ForeignOutcome(
                 null,
-                ProgramStop.Format(StopKind.ForeignFailed, program.Locate(call.Span), ForeignChecks.FailedDetails(error, target.FullMemberName)));
+                ProgramStop.Format(StopKind.ForeignFailed, location, ForeignChecks.FailedDetails(error, target.FullMemberName)));
         }
         finally
         {
@@ -78,7 +78,7 @@ internal static class ForeignInvoker
         {
             return new ForeignOutcome(
                 null,
-                ProgramStop.Format(StopKind.ForeignGaveAbsent, program.Locate(call.Span), ForeignChecks.AbsentDetails(target.FullMemberName)));
+                ProgramStop.Format(StopKind.ForeignGaveAbsent, location, ForeignChecks.AbsentDetails(target.FullMemberName)));
         }
 
         object? kept = target.NarrowedReturn ? Convert.ToInt64(value, CultureInfo.InvariantCulture) : value is string text ? TextBoundary.RepairText(text) : value;

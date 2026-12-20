@@ -6,7 +6,9 @@ namespace Agni.Core;
 
 public static partial class CoreLowering
 {
-    public static CoreProgram Lower(CheckedFile file)
+    public static CoreProgram Lower(CheckedFile file) => LowerFile(file, CoreNames.SingleFile);
+
+    private static CoreProgram LowerFile(CheckedFile file, CoreNames names, IReadOnlyDictionary<string, CoreDataType>? allTypes = null)
     {
         ArgumentNullException.ThrowIfNull(file);
         if (file.HasErrors)
@@ -20,18 +22,19 @@ public static partial class CoreLowering
         var functions = new List<CoreFunction>();
         var lemmas = new List<CoreFunction>();
         var tests = new List<CoreFunction>();
-        var lifted = new LiftedFunctions();
+        var lifted = new LiftedFunctions(names);
         foreach (SyntaxNode item in file.Tree.Root.ChildNodes())
         {
             switch (item.Kind)
             {
                 case SyntaxKind.FunctionDeclaration when file.SymbolOf(item) is FunctionSymbol lemma && ProofCode.IsLemma(lemma):
                     lemmas.Add(new FunctionLowerer(file, lifted).LowerFunction(item, lemma) with { IsLemma = true });
-                    lemmas.AddRange(PromiseHelpers(file, lemma, null, lemma.Name));
+                    lemmas.AddRange(PromiseHelpers(file, lemma, null, names.Function(lemma), names));
                     break;
                 case SyntaxKind.FunctionDeclaration when file.SymbolOf(item) is FunctionSymbol function:
                     functions.Add(new FunctionLowerer(file, lifted).LowerFunction(item, function));
-                    functions.AddRange(PromiseHelpers(file, function, null, function.Name));
+                    functions.AddRange(PromiseHelpers(file, function, null, names.Function(function), names));
+                    functions.AddRange(RefinementPromiseHelpers(file, function, lifted));
                     break;
                 case SyntaxKind.TestDeclaration when file.SymbolOf(item) is TestSymbol test:
                     tests.Add(new FunctionLowerer(file, lifted).LowerTest(item, test));
@@ -47,54 +50,17 @@ public static partial class CoreLowering
         }
 
         functions.AddRange(InterfacePromiseHelpers(file, lifted));
-        return WithData(file, functions, tests, lifted) with
+        functions.AddRange(InterfaceRangeValidators(file, lifted));
+        return WithData(file, functions, tests, lifted, names, allTypes) with
         {
-            RangeTypes = [.. file.RangeTypes.Select(FunctionLowerer.DescribeRange)],
+            RangeTypes = [.. file.RangeTypes.Select(range => FunctionLowerer.DescribeRange(range, names))],
             Lemmas = lemmas,
-            InterfaceImplementations = InterfaceImplementations(file),
+            Interfaces = DescribeInterfaces(file, names),
+            ProvidedInterfaces = ProvidedInterfaces(file, names),
+            InterfaceContracts = InterfaceContracts([file], names),
+            InterfaceProviders = InterfaceProviders([file], names),
+            InterfaceImplementations = InterfaceImplementations(file, names),
         };
     }
 
-    internal static CoreRangeShape? RangeShapeOf(AgniType type)
-    {
-        string? range = type.Kind == TypeKind.Range ? type.Name : null;
-        AgniType plain = type;
-        while (plain.Kind == TypeKind.Range && plain.Base is { } inner)
-        {
-            plain = inner;
-        }
-
-        CoreRangeShape?[] arguments = plain.Kind switch
-        {
-            TypeKind.List or TypeKind.Set => [RangeShapeOf(plain.Element!)],
-            TypeKind.Map => [RangeShapeOf(plain.Key!), RangeShapeOf(plain.Element!)],
-            TypeKind.Option => [RangeShapeOf(plain.Element!)],
-            TypeKind.Result => [RangeShapeOf(plain.Element!), RangeShapeOf(plain.Failure!)],
-            _ => [],
-        };
-        return range is null && arguments.All(static a => a is null) ? null : new CoreRangeShape(range, arguments);
-    }
-
-    internal static CoreType TypeOf(AgniType type) => type.Kind switch
-    {
-        TypeKind.Nothing => CoreType.Nothing,
-        TypeKind.IntType => CoreType.IntType,
-        TypeKind.FloatType => CoreType.FloatType,
-        TypeKind.Bool => CoreType.Bool,
-        TypeKind.Text => CoreType.Text,
-        TypeKind.Byte => CoreType.Byte,
-        TypeKind.Interface => CoreType.Interface(type.Name),
-        TypeKind.Record => DeclaredDataType(type, CoreTypeKind.Record),
-        TypeKind.Choice => DeclaredDataType(type, CoreTypeKind.Choice),
-        TypeKind.Option => CoreBuiltInData.OptionOf(type.Element!),
-        TypeKind.Result => CoreBuiltInData.ResultOf(type.Element!, type.Failure!),
-        TypeKind.Seq => CoreType.SequenceOf(TypeOf(type.Element!)),
-        TypeKind.List => CoreType.ListOf(TypeOf(type.Element!)),
-        TypeKind.Map => CoreType.MapOf(TypeOf(type.Key!), TypeOf(type.Element!)),
-        TypeKind.TypeParameter => CoreType.Parameter(type.Name, type.Position),
-        TypeKind.Range => TypeOf(type.Base!),
-        TypeKind.Set => CoreType.SetOf(TypeOf(type.Element!)),
-        TypeKind.Function => CoreType.FunctionOf([.. type.Parameters.Select(TypeOf)], TypeOf(type.Element!)),
-        _ => throw new ArgumentException($"The type {type} has no core form.", nameof(type)),
-    };
 }

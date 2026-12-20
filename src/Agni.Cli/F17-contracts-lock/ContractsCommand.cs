@@ -4,7 +4,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Agni.Core;
 using Agni.Diagnostics;
-using Agni.Emit;
 using Agni.Fallbacks;
 using Agni.Lock;
 using Agni.Obligations;
@@ -28,12 +27,12 @@ internal static class ContractsCommand
         + "Use --seen <finding id> with --approve --by <name> after reading a finding. Agents never pass --clear.";
 
     public static async Task<int> RunAsync(
-        SingleFileCommands.SourceInput source, bool json, bool approve, string? clear, string? by, string? seen, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        SingleFileCommands.SourceInput source, CheckedProgram checkedProgram, bool json, bool approve, string? clear, string? by, string? seen, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(source);
-        (CheckedFile checkedFile, ContractSheet? sheet) = await SheetAsync(source, cancellationToken).ConfigureAwait(false);
-        Diagnostic[] diagnostics = [.. checkedFile.AllDiagnostics];
-        if (sheet is null)
+        ArgumentNullException.ThrowIfNull(checkedProgram);
+        Diagnostic[] diagnostics = [.. checkedProgram.AllDiagnostics];
+        if (checkedProgram.HasErrors)
         {
             if (json)
             {
@@ -51,6 +50,9 @@ internal static class ContractsCommand
             return ExitCodes.Failures;
         }
 
+        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
+        VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: false, cancellationToken).ConfigureAwait(false);
+        ContractSheet sheet = Sheet(checkedProgram, checkedProgram.EntryFile, program, report);
         if (clear is not null)
         {
             return await ClearAsync(source, sheet, clear, approve, json, by, output, error, cancellationToken).ConfigureAwait(false);
@@ -58,7 +60,7 @@ internal static class ContractsCommand
 
         if (approve)
         {
-            return await ApproveAsync(source, checkedFile.Tree, sheet, diagnostics, json, by, seen, output, error, cancellationToken).ConfigureAwait(false);
+            return await ApproveAsync(source, checkedProgram.EntryFile.Tree, sheet, diagnostics, json, by, seen, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         if (json)
@@ -337,21 +339,19 @@ internal static class ContractsCommand
         }
     }
 
-    private static async Task<(CheckedFile File, ContractSheet? Sheet)> SheetAsync(
-        SingleFileCommands.SourceInput source, CancellationToken cancellationToken)
+    public static ContractSheet Sheet(CheckedProgram checkedProgram, CheckedFile file, CoreProgram program, VerificationReport report)
     {
-        SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(source.Path, source.Text)), cancellationToken).ConfigureAwait(false);
-        CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, TargetProfiles.Default, SingleFileCommands.CompileRoot(), cancellationToken)
-            .ConfigureAwait(false);
-        if (checkedFile.HasErrors)
+        SourceFile source = file.Tree.File;
+        VerificationReport local = ProgramCommands.ForFile(program, report, source);
+        int offset = program.Modules?.Positions.FirstOrDefault(module => module.File == source)?.Offset ?? 0;
+        local = local with
         {
-            return (checkedFile, null);
-        }
-
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
-        VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: false, cancellationToken).ConfigureAwait(false);
-        ContractSheet sheet = await DeepWork.RunAsync(() => SheetBuilder.Build(tree, VerifyCommand.VerdictOf(report), VerifyCommand.BoundsOf(report), checkedFile), cancellationToken).ConfigureAwait(false);
-        return (checkedFile, WithBroken(sheet, report));
+            Promises = [.. local.Promises.Select(p => p with
+            {
+                Promise = p.Promise with { Span = new TextSpan(p.Promise.Span.Start - offset, p.Promise.Span.Length) },
+            })],
+        };
+        return WithBroken(SheetBuilder.Build(file.Tree, VerifyCommand.VerdictOf(local), VerifyCommand.BoundsOf(local), file, checkedProgram), local);
     }
 
     private static ContractSheet WithBroken(ContractSheet sheet, VerificationReport report)
@@ -381,14 +381,8 @@ internal static class ContractsCommand
 
     public static async Task<IReadOnlyList<Diagnostic>> LockAsync(SingleFileCommands.SourceInput source, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(source);
-        if (!ApprovalLock.BaselineMayExist(Baseline.PathFor(source.Path)))
-        {
-            return [];
-        }
-
-        (CheckedFile checkedFile, ContractSheet? sheet) = await SheetAsync(source, cancellationToken).ConfigureAwait(false);
-        return sheet is null ? [] : await ApprovalLock.CheckAsync(sheet, checkedFile.Tree.File, cancellationToken).ConfigureAwait(false);
+        CheckedProgram program = await ProgramCommands.LoadAsync(source.Path, source.Text, cancellationToken).ConfigureAwait(false);
+        return await ProgramCommands.LockAsync(program, null, null, cancellationToken).ConfigureAwait(false);
     }
 
     private static string Json(string path, ContractSheet sheet, IReadOnlyList<Diagnostic> diagnostics, IReadOnlyList<string>? important = null)

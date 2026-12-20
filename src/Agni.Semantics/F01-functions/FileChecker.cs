@@ -71,6 +71,7 @@ internal sealed partial class FileChecker
 
         ReportFunctionsNamedLikeMembers();
         CheckConformance();
+        CheckRefines();
         CheckPendingLimits();
         CheckRangeRules();
         CheckInterfacePromises();

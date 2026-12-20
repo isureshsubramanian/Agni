@@ -1410,10 +1410,40 @@ public static class DiagnosticCodes
         "Invalid sequence method call",
         "Use '.to_list()' with no arguments, or read the sequence with 'for'.");
 
+    public static readonly DiagnosticCodeInfo RefiningFunctionMissing = new(
+        "AGNI3540",
+        "Refining function missing",
+        "Provide a public function for each public function of the simple module.");
+
+    public static readonly DiagnosticCodeInfo RefiningSignatureMismatch = new(
+        "AGNI3541",
+        "Refining signature differs",
+        "Match the public function signature in the simple module.");
+
+    public static readonly DiagnosticCodeInfo RefiningFunctionRequires = new(
+        "AGNI3542",
+        "Refining function adds a requirement",
+        "Remove the requires line and inherit the simple function’s requirements.");
+
+    public static readonly DiagnosticCodeInfo RefiningFunctionExtra = new(
+        "AGNI3543",
+        "Extra public refining function",
+        "Remove pub from this function or provide a public counterpart in the simple module.");
+
+    public static readonly DiagnosticCodeInfo InvalidRefinementTarget = new(
+        "AGNI3544",
+        "Invalid refinement target",
+        "Choose an ordinary module that has no refines line of its own.");
+
+    public static readonly DiagnosticCodeInfo InvalidRefinesLine = new(
+        "AGNI3545",
+        "Invalid refines line",
+        "Write one refines line with a module name before all use lines and declarations.");
+
     public static readonly DiagnosticCodeInfo ModuleFileMissing = new(
         "AGNI3560",
         "Module file missing",
-        "A use line names an ordinary Agni file next to this file. Create it or correct the use line.");
+        "A use or refines line names an ordinary Agni file next to this file. Create it or correct the module name.");
 
     public static readonly DiagnosticCodeInfo ModuleUseCircle = new(
         "AGNI3561",
@@ -1637,6 +1667,31 @@ public static class DiagnosticCodes
         ProvidedInterfaceName,
         GenericDataArguments,
         ExpandingGenericData,
+        YieldOutsideSequence,
+        SequenceMissingYield,
+        SequenceReturnValue,
+        SequenceWaiting,
+        SequenceParameter,
+        SequenceEnsures,
+        SequenceComparison,
+        SequencePrinting,
+        SequenceQuantifier,
+        SequenceYieldType,
+        SequenceLoopDecreases,
+        SequenceLoopChange,
+        SequenceTypeArguments,
+        SequenceMethod,
+        RefiningFunctionMissing,
+        RefiningSignatureMismatch,
+        RefiningFunctionRequires,
+        RefiningFunctionExtra,
+        InvalidRefinementTarget,
+        InvalidRefinesLine,
+        ModuleFileMissing,
+        ModuleUseCircle,
+        ModuleNameConflict,
+        ModuleMemberPrivate,
+        PublicSignaturePrivateType,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

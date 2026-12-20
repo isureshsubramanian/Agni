@@ -42,6 +42,8 @@ internal sealed partial class FunctionLowerer
                 return LowerCall(expression, into);
             case SyntaxKind.IfExpression:
                 return LowerIfValue(expression, into);
+            case SyntaxKind.FieldAccessExpression when _file.SymbolOf(expression) is CaseSymbol made:
+                return new CoreConstruct(Names.TypeOf(made.Owner.Type), made.Name, [], expression.Span);
             case SyntaxKind.FieldAccessExpression when _file.SymbolOf(expression) is not FieldSymbol:
                 return LowerLength(expression, into);
             case SyntaxKind.FieldAccessExpression:
@@ -280,8 +282,8 @@ internal sealed partial class FunctionLowerer
             return LowerUnwrap(call, new FieldAccessSyntax(syntax.Callee), into);
         }
 
-        CoreType type = function.IsGeneric ? TypeOf(call) : CoreLowering.TypeOf(function.ReturnType);
-        if (syntax.Callee.Kind == SyntaxKind.FieldAccessExpression)
+        CoreType type = function.IsGeneric ? TypeOf(call) : Names.TypeOf(function.ReturnType);
+        if (syntax.Callee.Kind == SyntaxKind.FieldAccessExpression && function.IsBuiltIn)
         {
             var access = new FieldAccessSyntax(syntax.Callee);
 
@@ -316,9 +318,21 @@ internal sealed partial class FunctionLowerer
             return new CorePrimitive(CoreOperation.CompareText, arguments, CoreType.IntType, call.Span);
         }
 
+        if (function == BuiltIns.Sort)
+        {
+            return new CorePrimitive(CoreOperation.ListSort, arguments, type, call.Span);
+        }
+
         if (NamedProperties.IsProperty(function))
         {
-            return new CoreCall(CoreNamedProperties.FunctionName(function.Name, arguments[0].Type.Arguments[0]), arguments, CoreType.Bool, call.Span);
+            CoreType item = arguments[0].Type.Arguments[0];
+            if (item.HoldsTypeParameter)
+            {
+                CoreOperation operation = function == NamedProperties.IsSorted ? CoreOperation.ListIsSorted : CoreOperation.ListSameItemsGeneric;
+                return new CorePrimitive(operation, arguments, CoreType.Bool, call.Span);
+            }
+
+            return new CoreCall(CoreNamedProperties.FunctionName(function.Name, item), arguments, CoreType.Bool, call.Span);
         }
 
         if (function.IsBuiltIn)
@@ -331,9 +345,10 @@ internal sealed partial class FunctionLowerer
             return ForeignLowering.Lower(binding, arguments, call.Span);
         }
 
-        CoreType[] typeArguments = [.. _file.TypeArgumentsOf(call).Select(CoreLowering.TypeOf)];
-        arguments = CheckRequires(function, function.Name, arguments, call.Span, into, typeArguments);
-        return FinishCall(new CoreCall(function.Name, arguments, type, call.Span) { TypeArguments = typeArguments }, writeBacks, into);
+        CoreType[] typeArguments = [.. _file.TypeArgumentsOf(call).Select(Names.TypeOf)];
+        string target = Names.Function(function);
+        arguments = CheckRequires(function, target, arguments, call.Span, into, typeArguments);
+        return FinishCall(new CoreCall(target, arguments, type, call.Span) { TypeArguments = typeArguments }, writeBacks, into);
     }
 
     private CoreExpression LowerIfValue(SyntaxNode ifExpression, List<CoreStatement> into)

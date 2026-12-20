@@ -5,7 +5,7 @@ namespace Agni.SpecQuality;
 
 internal static class TypeFacts
 {
-    public static IReadOnlyList<SheetTypeFact> Collect(SyntaxTree tree, CheckedFile? checkedFile, IReadOnlyList<SyntaxNode> functions)
+    public static IReadOnlyList<SheetTypeFact> Collect(SyntaxTree tree, CheckedFile? checkedFile, IReadOnlyList<SyntaxNode> functions, CheckedProgram? program = null)
     {
         if (checkedFile is null || functions.Count == 0)
         {
@@ -40,7 +40,7 @@ internal static class TypeFacts
             }
         }
 
-        var walk = new Walk(tree, checkedFile);
+        var walk = new Walk(tree, checkedFile, program);
         foreach (SyntaxNode node in functions)
         {
             if (!symbols.TryGetValue(node, out (FunctionSymbol Function, string Name, DataTypeSymbol? Record) found))
@@ -48,6 +48,7 @@ internal static class TypeFacts
                 continue;
             }
 
+            walk.Signature = found.Function.NameSpan;
             if (found.Record is { } record)
             {
                 walk.Visit(record.Type, null);
@@ -64,7 +65,7 @@ internal static class TypeFacts
         return walk.Facts;
     }
 
-    public static IReadOnlyList<SheetTypeFact> Declared(SyntaxTree tree, CheckedFile? checkedFile)
+    public static IReadOnlyList<SheetTypeFact> Declared(SyntaxTree tree, CheckedFile? checkedFile, CheckedProgram? program = null)
     {
         if (checkedFile is null)
         {
@@ -74,10 +75,10 @@ internal static class TypeFacts
         return [.. checkedFile.RangeTypes.Select(range =>
         {
             SyntaxNode[] rules = [.. range.Chain.Select(static c => c.Rule)];
-            return new SheetTypeFact(range.Name, Chain(range), Reading(tree, range, range.Name), range.NameSpan)
+            return new SheetTypeFact(range.Name, Chain(range), Reading(tree, range, range.Name, program), range.NameSpan)
             {
-                Key = Meaning.Key(tree, checkedFile, rules, range.Name + ":" + range.Base.Name),
-                Helpers = Meaning.Helpers(tree, checkedFile, rules),
+                Key = Meaning.Key(tree, checkedFile, rules, range.Name + ":" + range.Base.Name, program),
+                Helpers = Meaning.Helpers(tree, checkedFile, rules, program),
             };
         })];
     }
@@ -85,17 +86,19 @@ internal static class TypeFacts
     private static string Chain(RangeTypeSymbol range) =>
         range.Base.Name + string.Concat(range.Chain.Select(static c => " where " + c.RuleText));
 
-    private static string Reading(SyntaxTree tree, RangeTypeSymbol range, string subject) =>
+    private static string Reading(SyntaxTree tree, RangeTypeSymbol range, string subject, CheckedProgram? program) =>
         range.Chain.Count == 1
-            ? PlainReading.Rule(tree, range.Rule, subject)
-            : string.Join(" and ", range.Chain.Select(c => PlainReading.RuleInChain(tree, c.Rule, subject)));
+            ? PlainReading.Rule(program?.FileOf(range.Rule)?.Tree ?? tree, range.Rule, subject)
+            : string.Join(" and ", range.Chain.Select(c => PlainReading.RuleInChain(program?.FileOf(c.Rule)?.Tree ?? tree, c.Rule, subject)));
 
-    private sealed class Walk(SyntaxTree tree, CheckedFile file)
+    private sealed class Walk(SyntaxTree tree, CheckedFile file, CheckedProgram? program = null)
     {
         private readonly HashSet<DataTypeSymbol> _records = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<string, int> _names = new(StringComparer.Ordinal);
         private readonly List<SheetTypeFact> _facts = [];
         private readonly List<List<string>> _uses = [];
+
+        public Agni.Diagnostics.TextSpan Signature { get; set; }
 
         public IReadOnlyList<SheetTypeFact> Facts =>
             [.. _facts.Select((f, i) => f with { Uses = _uses[i] }).OrderBy(static f => f.Span.Start).ThenBy(static f => f.Name, StringComparer.Ordinal)];
@@ -109,7 +112,8 @@ internal static class TypeFacts
 
             if (type.Range is { } range)
             {
-                Add(range.Name, Chain(range), Reading(tree, range, range.Name), range.NameSpan, range, place);
+                string name = NameInSheet(range, range.Name);
+                Add(name, Chain(range), Reading(tree, range, name, program), SpanInSheet(range), range, place);
                 return;
             }
 
@@ -177,15 +181,27 @@ internal static class TypeFacts
 
         private void Field(DataTypeSymbol data, CaseSymbol dataCase, FieldSymbol field)
         {
-            string owner = data.IsChoice ? data.Name + "." + dataCase.Name : data.Name;
+            string dataName = NameInSheet(data.Definition, data.Name);
+            string owner = data.IsChoice ? dataName + "." + dataCase.Name : dataName;
             if (field.Type.Range is not { } range)
             {
                 Visit(field.Type, owner + "." + field.Name);
                 return;
             }
 
-            Add(owner + "." + field.Name, range.Name + ": " + Chain(range), owner + ": " + Reading(tree, range, field.Name), field.NameSpan, range, null);
+            Add(owner + "." + field.Name, range.Name + ": " + Chain(range), owner + ": " + Reading(tree, range, field.Name, program), ExternalFile(data.Definition) is null ? field.NameSpan : Signature, range, null);
         }
+
+        private CheckedFile? ExternalFile(Symbol symbol) =>
+            symbol.Declaration is { } declaration && program?.FileOf(declaration) is { } owner && !ReferenceEquals(owner, file)
+                ? owner
+                : null;
+
+        private string NameInSheet(Symbol symbol, string name) =>
+            ExternalFile(symbol)?.ModuleName is { } module ? module + "." + name : name;
+
+        private Agni.Diagnostics.TextSpan SpanInSheet(Symbol symbol) =>
+            ExternalFile(symbol) is null ? symbol.NameSpan : Signature;
 
         private void Add(string name, string text, string reading, Agni.Diagnostics.TextSpan span, RangeTypeSymbol range, string? place)
         {
@@ -196,8 +212,8 @@ internal static class TypeFacts
                 SyntaxNode[] rules = [.. range.Chain.Select(static c => c.Rule)];
                 _facts.Add(new SheetTypeFact(name, text, reading, span)
                 {
-                    Key = Meaning.Key(tree, file, rules, range.Name + ":" + range.Base.Name),
-                    Helpers = Meaning.Helpers(tree, file, rules),
+                    Key = Meaning.Key(tree, file, rules, range.Name + ":" + range.Base.Name, program),
+                    Helpers = Meaning.Helpers(tree, file, rules, program),
                 });
                 _uses.Add([]);
             }

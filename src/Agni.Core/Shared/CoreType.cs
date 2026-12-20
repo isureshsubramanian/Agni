@@ -63,7 +63,11 @@ public sealed record CoreType
 
     public IReadOnlyList<CoreType> Arguments { get; private init; } = [];
 
+    public string? InterfaceLimit { get; init; }
+
     public int Position { get; private init; }
+
+    public CoreType? LimitExample { get; private init; }
 
     public bool IsCollection => Kind is CoreTypeKind.List or CoreTypeKind.Map;
 
@@ -128,11 +132,11 @@ public sealed record CoreType
 
     public bool IsComposite => Kind is CoreTypeKind.List or CoreTypeKind.Map or CoreTypeKind.Set;
 
-    public static CoreType Parameter(string name, int position)
+    public static CoreType Parameter(string name, int position, CoreType? limitExample = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentOutOfRangeException.ThrowIfNegative(position);
-        return new CoreType(CoreTypeKind.TypeParameter, name) { Position = position };
+        return new CoreType(CoreTypeKind.TypeParameter, name) { Position = position, LimitExample = limitExample };
     }
 
     public bool HoldsTypeParameter => Kind == CoreTypeKind.TypeParameter || Arguments.Any(static a => a.HoldsTypeParameter);

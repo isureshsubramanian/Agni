@@ -1,0 +1,2 @@
+fn noop() {}
+fn bad() -> Seq<Int> { yield noop() }

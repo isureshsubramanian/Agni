@@ -16,8 +16,8 @@ namespace Agni.Cli;
 internal static class VerifyCommand
 {
     public const string Detail =
-        "Tries to prove every promise of one file, and that no whole-number arithmetic can overflow or divide by zero (the arithmetic checks), with no proof lines written. "
-        + "Each promise is listed as Proved, Broken or not sure with the reason; a requires that nothing in the file calls, test blocks included, is listed as no caller yet. A proof counts only when the proof kernel accepted its certificate. "
+        "Tries to prove every promise of the program, and that no whole-number arithmetic can overflow or divide by zero (the arithmetic checks), with no proof lines written. "
+        + "Each promise is listed as Proved, Broken or not sure with the reason; a requires that nothing in the program calls, test blocks included, is listed as no caller yet. A proof counts only when the proof kernel accepted its certificate. "
         + "Each 'assert' in a function (not in a test) is listed too, as Proved, Broken or not sure; it is still checked every time the program runs, Proved or not. "
         + "Broken means the prover's case was turned into concrete inputs and the function really failed when run with them on the reference interpreter; the inputs and the stop are shown. "
         + "A call in a test block that breaks a requires is Broken too, named by the test, once the test block was run and stopped there; --save adds nothing for it, as the test is already in the file. "
@@ -47,20 +47,19 @@ internal static class VerifyCommand
 
     public const string NoCallerWord = "no caller yet";
 
-    public static async Task<int> RunAsync(SingleFileCommands.SourceInput source, CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    public static async Task<int> RunAsync(SingleFileCommands.SourceInput source, CheckedProgram checkedProgram, CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(source);
         bool json = input.Json;
         VerifyProgress? progress = VerifyProgress.ForTerminal(error, json);
         var runs = new ReplayRuns();
-        CheckedFile checkedFile;
         CoreProgram? program;
         VerificationReport? report;
         BoundedRun? run = null;
         int? bound = BoundOf(input);
         try
         {
-            (checkedFile, program, report) = await VerifyAsync(source, runs, progress is null ? null : p => progress.Report(string.Empty, p), cancellationToken).ConfigureAwait(false);
+            (program, report) = await VerifyAsync(checkedProgram, runs, progress is null ? null : p => progress.Report(string.Empty, p), cancellationToken).ConfigureAwait(false);
             if (program is not null && report is not null && bound is { } n)
             {
                 run = await BoundedChecks.RunAsync(
@@ -72,7 +71,7 @@ internal static class VerifyCommand
             progress?.Finish();
         }
 
-        Diagnostic[] diagnostics = [.. checkedFile.AllDiagnostics];
+        Diagnostic[] diagnostics = [.. checkedProgram.AllDiagnostics];
         string? reportPath = input.Options.GetValueOrDefault(CommandCatalog.Report.Name);
         if (program is null || report is null)
         {
@@ -98,6 +97,7 @@ internal static class VerifyCommand
             return ExitCodes.Failures;
         }
 
+        IReadOnlyList<HoleView> holes = ProgramCommands.Holes(checkedProgram, program);
         TimeSpan? compiledDuration = null;
         if (input.Options.ContainsKey("--compiled") || input.Options.ContainsKey("--save"))
         {
@@ -135,7 +135,7 @@ internal static class VerifyCommand
             {
                 w.WriteBoolean("allProved", allProved);
                 WriteJson(w, program, report, bound);
-                ProofOutput.WriteJson(w, program, report, ProofCode.Holes(checkedFile));
+                ProofOutput.WriteJson(w, program, report, holes);
                 if (compiledDuration is { } duration)
                 {
                     w.WriteNumber("compiledDurationMs", (long)duration.TotalMilliseconds);
@@ -146,7 +146,12 @@ internal static class VerifyCommand
         }
 
         await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
-        await output.WriteAsync((Text(source.Path, program, report, bound) + ProofOutput.Text(report, ProofCode.Holes(checkedFile))).AsMemory(), cancellationToken).ConfigureAwait(false);
+        foreach (CheckedFile file in ProgramCommands.InFileOrder(checkedProgram))
+        {
+            SourceFile current = file.Tree.File;
+            VerificationReport local = ProgramCommands.ForFile(program, report, current);
+            await output.WriteAsync((Text(current.Path, program, local, bound) + ProofOutput.Text(local, holes)).AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
         if (wantsAllProved && !allProved)
         {
             await output.WriteLineAsync(NotAllProvedLine.AsMemory(), cancellationToken).ConfigureAwait(false);
@@ -179,9 +184,15 @@ internal static class VerifyCommand
     public static string NotConfirmedNote(string shown) =>
         "this could not be confirmed in compiled code or saved as a test, because a test cannot call " + shown + " by name; the run on the reference interpreter stopped as shown";
 
-    private sealed class Saving(string text, HashSet<string> taken)
+    private sealed class Saving(SingleFileCommands.SourceInput source, string? standaloneModule, HashSet<string> taken)
     {
-        public string Text { get; set; } = text;
+        public SingleFileCommands.SourceInput Source { get; } = source;
+
+        public string? StandaloneModule { get; } = standaloneModule;
+
+        public string Original { get; } = source.Text.ReplaceLineEndings("\n");
+
+        public string Text { get; set; } = source.Text.ReplaceLineEndings("\n");
 
         public HashSet<string> Taken { get; } = taken;
     }
@@ -189,14 +200,33 @@ internal static class VerifyCommand
     private static async Task<(List<ObligationResult> Results, List<LoopVerdict> Loops)> ConfirmResultsAsync(
         SingleFileCommands.SourceInput source, CoreProgram program, IReadOnlyList<ObligationResult> found, IReadOnlyList<LoopVerdict> loops, bool save, CancellationToken cancellationToken)
     {
-        string original = source.Text.ReplaceLineEndings("\n");
-        var saving = new Saving(original, new HashSet<string>(program.Tests.Select(static test => test.Name), StringComparer.Ordinal));
+        var saves = new Dictionary<string, Saving>(StringComparer.Ordinal);
+
+        async Task<Saving> SavingForAsync(CoreFunction function, CancellationToken token)
+        {
+            CoreModuleSource? module = program.ModuleAt(function.Span);
+            SourceFile owner = module?.File ?? program.Source;
+            if (saves.TryGetValue(owner.Path, out Saving? existing))
+            {
+                return existing;
+            }
+
+            bool entry = owner == program.Source;
+            SingleFileCommands.SourceInput input = entry ? source
+                : new SingleFileCommands.SourceInput(owner.Path, await File.ReadAllBytesAsync(owner.Path, token).ConfigureAwait(false));
+            var taken = new HashSet<string>(program.Tests.Where(t => program.SourceAt(t.Span) == owner).Select(program.NameInFile), StringComparer.Ordinal);
+            string? standaloneModule = module is not null && !AgniCompiler.UsesModules(Parser.Parse(owner)) ? module.Name : null;
+            var saved = new Saving(input, standaloneModule, taken);
+            saves.Add(owner.Path, saved);
+            return saved;
+        }
         var results = new List<ObligationResult>();
         foreach (ObligationResult result in found)
         {
-            if (result.Counterexample is { Test: { } test } failing)
+            if (result.Counterexample is { Test: { } test } failing && program.FindTest(test) is { } writtenTest)
             {
-                results.Add(await ConfirmTestAsync(source, original, result, test, failing, cancellationToken).ConfigureAwait(false));
+                Saving saved = await SavingForAsync(writtenTest, cancellationToken).ConfigureAwait(false);
+                results.Add(await ConfirmTestAsync(saved, result, program.NameInFile(writtenTest), failing, cancellationToken).ConfigureAwait(false));
                 continue;
             }
 
@@ -218,7 +248,8 @@ internal static class VerifyCommand
                 continue;
             }
 
-            string? problem = await ConfirmCaseAsync(source, function, broken, save, saving, cancellationToken).ConfigureAwait(false);
+            Saving saving = await SavingForAsync(function, cancellationToken).ConfigureAwait(false);
+            string? problem = await ConfirmCaseAsync(function with { Name = program.NameInFile(function) }, broken, save, saving, cancellationToken).ConfigureAwait(false);
             results.Add(problem is null ? result : result with
             {
                 Counterexample = null,
@@ -235,9 +266,10 @@ internal static class VerifyCommand
                 continue;
             }
 
-            if (broken.Test is { } test)
+            if (broken.Test is { } test && program.FindTest(test) is { } writtenTest)
             {
-                string? failed = await RepeatsAsync(source, original, test, broken, cancellationToken).ConfigureAwait(false);
+                Saving saved = await SavingForAsync(writtenTest, cancellationToken).ConfigureAwait(false);
+                string? failed = await RepeatsAsync(saved, saved.Original, program.NameInFile(writtenTest), broken, cancellationToken).ConfigureAwait(false);
                 confirmedLoops.Add(failed is null ? loop : loop with
                 {
                     Counterexample = null,
@@ -252,7 +284,8 @@ internal static class VerifyCommand
                 continue;
             }
 
-            string? problem = await ConfirmCaseAsync(source, function, broken, save, saving, cancellationToken).ConfigureAwait(false);
+            Saving saving = await SavingForAsync(function, cancellationToken).ConfigureAwait(false);
+            string? problem = await ConfirmCaseAsync(function with { Name = program.NameInFile(function) }, broken, save, saving, cancellationToken).ConfigureAwait(false);
             confirmedLoops.Add(problem is null ? loop : loop with
             {
                 Counterexample = null,
@@ -260,23 +293,22 @@ internal static class VerifyCommand
             });
         }
 
-        if (!string.Equals(saving.Text, original, StringComparison.Ordinal))
+        foreach (Saving saving in saves.Values.Where(saved => saved.Text != saved.Original))
         {
-            string written = GeneratedTestCommand.UsesWindowsLineEndings(source.Text)
-                ? saving.Text.ReplaceLineEndings("\r\n")
-                : source.Text.TrimEnd(' ', '\t', '\r', '\n') + saving.Text[original.TrimEnd(' ', '\t', '\r', '\n').Length..];
-            byte[] mark = source.HasByteOrderMark ? [0xEF, 0xBB, 0xBF] : [];
-            await File.WriteAllBytesAsync(source.Path, [.. mark, .. new UTF8Encoding(false).GetBytes(written)], cancellationToken).ConfigureAwait(false);
+            SingleFileCommands.SourceInput input = saving.Source;
+            string written = SavedTestBodies.Written(input.Text, saving.Original, saving.Text);
+            byte[] mark = input.HasByteOrderMark ? [0xEF, 0xBB, 0xBF] : [];
+            await File.WriteAllBytesAsync(input.Path, [.. mark, .. new UTF8Encoding(false).GetBytes(written)], cancellationToken).ConfigureAwait(false);
         }
 
         return (results, confirmedLoops);
     }
 
     private static async Task<string?> ConfirmCaseAsync(
-        SingleFileCommands.SourceInput source, CoreFunction function, Counterexample broken, bool save, Saving saving, CancellationToken cancellationToken)
+        CoreFunction function, Counterexample broken, bool save, Saving saving, CancellationToken cancellationToken)
     {
         string body = SavedTest.Body(function, [.. broken.Inputs.Select(static value => value.Text)]);
-        string first = broken.Function + " verify failing input";
+        string first = function.Name + " verify failing input";
         string name = first;
         for (int n = 2; saving.Taken.Contains(name); n++)
         {
@@ -284,7 +316,7 @@ internal static class VerifyCommand
         }
 
         string candidate = SavedTest.Append(saving.Text, name, body);
-        string? problem = await RepeatsAsync(source, candidate, name, broken, cancellationToken).ConfigureAwait(false);
+        string? problem = await RepeatsAsync(saving, candidate, name, broken, cancellationToken).ConfigureAwait(false);
         if (save && problem is null && !broken.FixedCall && !saving.Text.Contains(" {\n" + body + "}", StringComparison.Ordinal))
         {
             saving.Text = candidate;
@@ -294,13 +326,21 @@ internal static class VerifyCommand
         return problem;
     }
 
-    private static async Task<string?> RepeatsAsync(SingleFileCommands.SourceInput source, string text, string test, Counterexample broken, CancellationToken cancellationToken)
+    private static async Task<string?> RepeatsAsync(Saving saving, string text, string test, Counterexample broken, CancellationToken cancellationToken)
     {
         using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timer.CancelAfter(TestCommand.DefaultTimeLimit);
         try
         {
-            return await GeneratedTestCommand.RepeatsAsync(source.Path, text, test, StopReason.Key(broken.Stop), timer.Token).ConfigureAwait(false);
+            string key = StopReason.Key(broken.Stop);
+            if (saving.StandaloneModule is { } module)
+            {
+                string prefix = module + ".";
+                key = key.StartsWith(prefix, StringComparison.Ordinal) ? key[prefix.Length..]
+                    : key.Replace(" of " + prefix, " of ", StringComparison.Ordinal);
+            }
+
+            return await GeneratedTestCommand.RepeatsAsync(saving.Source.Path, text, test, key, timer.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -309,9 +349,9 @@ internal static class VerifyCommand
     }
 
     private static async Task<ObligationResult> ConfirmTestAsync(
-        SingleFileCommands.SourceInput source, string text, ObligationResult result, string test, Counterexample failing, CancellationToken cancellationToken)
+        Saving saving, ObligationResult result, string test, Counterexample failing, CancellationToken cancellationToken)
     {
-        string? problem = await RepeatsAsync(source, text, test, failing, cancellationToken).ConfigureAwait(false);
+        string? problem = await RepeatsAsync(saving, saving.Original, test, failing, cancellationToken).ConfigureAwait(false);
         return problem is null ? result : result with
         {
             Counterexample = null,
@@ -319,21 +359,17 @@ internal static class VerifyCommand
         };
     }
 
-    public static async Task<(CheckedFile File, CoreProgram? Program, VerificationReport? Report)> VerifyAsync(
-        SingleFileCommands.SourceInput source, ReplayRuns runs, Action<ProofProgress>? progress, CancellationToken cancellationToken)
+    internal static async Task<(CoreProgram? Program, VerificationReport? Report)> VerifyAsync(
+        CheckedProgram checkedProgram, ReplayRuns runs, Action<ProofProgress>? progress, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(source);
-        SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(source.Path, source.Text)), cancellationToken).ConfigureAwait(false);
-        CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, TargetProfiles.Default, SingleFileCommands.CompileRoot(), cancellationToken)
-            .ConfigureAwait(false);
-        if (checkedFile.HasErrors)
+        if (checkedProgram.HasErrors)
         {
-            return (checkedFile, null, null);
+            return (null, null);
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
+        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
         VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: true, runs, progress, cancellationToken).ConfigureAwait(false);
-        return (checkedFile, program, report);
+        return (program, report);
     }
 
     public static Func<SyntaxNode, Verdict> VerdictOf(VerificationReport report)
@@ -516,6 +552,8 @@ internal static class VerifyCommand
         writer.WriteStartObject("counterexample");
         writer.WriteString("function", program.ShownName(broken.Function));
         writer.WriteString("id", StableId(program, broken.Function));
+        CoreFunction? function = broken.Test is { } test ? program.FindTest(test) : program.FindFunction(broken.Function);
+        writer.WriteString("file", function is null ? program.Source.Path : program.SourceAt(function.Span).Path);
         writer.WriteStartArray("inputs");
         foreach (CounterexampleInput input in broken.Inputs)
         {
@@ -545,7 +583,7 @@ internal static class VerifyCommand
             return program.ShownName(function);
         }
 
-        LinePosition position = program.Source.GetPosition(Math.Min(lifted.Span.Start, program.Source.Text.Length));
+        LinePosition position = program.PositionAt(lifted.Span.Start, lifted.Span);
         return StableId(program, function[LiftedFunctions.Prefix.Length..mark]) + ".fn@"
             + position.Line.ToString(CultureInfo.InvariantCulture) + ":" + position.Column.ToString(CultureInfo.InvariantCulture);
     }
@@ -556,7 +594,7 @@ internal static class VerifyCommand
     private static string OperationShown(CoreOperation operation) => operation switch
     {
         CoreOperation.TextPart or CoreOperation.ListSlice => "[..]",
-        CoreOperation.TextAt or CoreOperation.ListGet => "[]",
+        CoreOperation.TextAt or CoreOperation.ListGet or CoreOperation.ListSet => "[]",
         _ => CoreOperations.Symbol(operation),
     };
 
@@ -567,7 +605,7 @@ internal static class VerifyCommand
             CoreOperation.RemainderInt => " cannot divide by zero",
             CoreOperation.ShiftLeft or CoreOperation.ShiftRight => " has a count from 0 to 63",
             CoreOperation.TextPart or CoreOperation.TextAt => " stays inside the text",
-            CoreOperation.ListSlice or CoreOperation.ListGet => " stays inside the list",
+            CoreOperation.ListSlice or CoreOperation.ListGet or CoreOperation.ListSet => " stays inside the list",
             _ => " cannot overflow",
         };
 
@@ -697,9 +735,10 @@ internal static class VerifyCommand
         }
     }
 
-    private static void WritePlace(Utf8JsonWriter writer, CoreProgram program, TextSpan span)
+    internal static void WritePlace(Utf8JsonWriter writer, CoreProgram program, TextSpan span)
     {
-        LinePosition position = program.Source.GetPosition(Math.Min(span.Start, program.Source.Text.Length));
+        LinePosition position = program.PositionAt(span.Start, span);
+        writer.WriteString("file", program.SourceAt(span).Path);
         writer.WriteNumber("line", position.Line);
         writer.WriteNumber("column", position.Column);
     }
@@ -712,7 +751,6 @@ internal static class VerifyCommand
             entries.Add(SarifEntry.FromDiagnostic(diagnostic));
         }
 
-        string filePath = program.Source.Path;
         foreach (PromiseVerdict promise in report.Promises)
         {
             if (promise.Proved && !promise.IsBroken && !promise.IsBounded && !promise.NoCaller)
@@ -720,7 +758,8 @@ internal static class VerifyCommand
                 continue;
             }
 
-            LinePosition pos = program.Source.GetPosition(Math.Min(promise.Promise.Span.Start, program.Source.Text.Length));
+            LinePosition pos = program.PositionAt(promise.Promise.Span.Start, promise.Promise.Span);
+            string filePath = program.SourceAt(promise.Promise.Span).Path;
             string code = promise.IsBroken ? "AGNI3120" : "AGNI3121";
             string title = promise.IsBroken ? "Promise broken" : "Promise not proved";
             Severity severity = promise.IsBroken ? Severity.Error : promise.IsBounded || promise.NoCaller ? Severity.Note : Severity.Warning;
@@ -735,7 +774,8 @@ internal static class VerifyCommand
                 continue;
             }
 
-            LinePosition pos = program.Source.GetPosition(Math.Min(loop.Promise.Span.Start, program.Source.Text.Length));
+            LinePosition pos = program.PositionAt(loop.Promise.Span.Start, loop.Promise.Span);
+            string filePath = program.SourceAt(loop.Promise.Span).Path;
             string code = loop.IsBroken ? "AGNI3122" : "AGNI3123";
             string title = loop.IsBroken ? "Loop promise broken" : "Loop promise not proved";
             Severity severity = loop.IsBroken ? Severity.Error : Severity.Warning;
@@ -750,7 +790,8 @@ internal static class VerifyCommand
                 continue;
             }
 
-            LinePosition pos = program.Source.GetPosition(Math.Min(assert.Check.Span.Start, program.Source.Text.Length));
+            LinePosition pos = program.PositionAt(assert.Check.Span.Start, assert.Check.Span);
+            string filePath = program.SourceAt(assert.Check.Span).Path;
             string code = assert.IsBroken ? "AGNI3126" : "AGNI3127";
             string title = assert.IsBroken ? "Assert broken" : "Assert not proved";
             Severity severity = assert.IsBroken ? Severity.Error : Severity.Warning;
@@ -765,7 +806,8 @@ internal static class VerifyCommand
                 continue;
             }
 
-            LinePosition pos = program.Source.GetPosition(Math.Min(overflow.Operation.Span.Start, program.Source.Text.Length));
+            LinePosition pos = program.PositionAt(overflow.Operation.Span.Start, overflow.Operation.Span);
+            string filePath = program.SourceAt(overflow.Operation.Span).Path;
             string code = overflow.IsBroken ? "AGNI3124" : "AGNI3125";
             string title = overflow.IsBroken ? "Arithmetic check broken" : "Arithmetic check not proved";
             Severity severity = overflow.IsBroken ? Severity.Error : overflow.IsBounded ? Severity.Note : Severity.Warning;
@@ -780,7 +822,8 @@ internal static class VerifyCommand
                 continue;
             }
 
-            LinePosition pos = program.Source.GetPosition(Math.Min(step.Span.Start, program.Source.Text.Length));
+            LinePosition pos = program.PositionAt(step.Span.Start, step.Span);
+            string filePath = program.SourceAt(step.Span).Path;
             string message = $"{step.Function}: {step.Text} ({step.Reason})";
             entries.Add(new SarifEntry("AGNI3127", Severity.Warning, message, filePath, pos.Line, pos.Column, "Proof step not proved"));
         }

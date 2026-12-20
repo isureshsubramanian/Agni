@@ -26,13 +26,14 @@ internal sealed partial class Replay
     private long searchSteps;
 
     private static bool Searchable(Obligation obligation) =>
-        obligation.Inputs.Any(static input => input.Shape is FloatInput or TextInput);
+        obligation.Inputs.Any(static input => input.Shape is FloatInput or TextInput or LimitedInput
+            || InputShapes.HasDecimal(input.Shape));
 
-    private static bool Special(Generated value) => value.Value is double number && !double.IsFinite(number);
+    private static bool Special(Generated value) => (value.Value is double number && !double.IsFinite(number)) || value.Parts.Any(Special);
 
     private async Task<SearchOutcome> SearchAsync(Obligation obligation, Candidate candidate, bool special, CancellationToken cancellationToken)
     {
-        if (program.FindFunction(obligation.Function) is not { } function || function.TypeParameters.Count > 0
+        if (program.FindFunction(obligation.Function) is not { } function || !ValueMaker.HasExamples(function)
             || reach.Reaches(function.Name) || function.Parameters.Any(static p => p.Type.Kind == CoreTypeKind.Captures)
             || searchSteps >= MostFileSearchSteps)
         {
@@ -46,14 +47,16 @@ internal sealed partial class Replay
         }
 
         List<int[]> tuples = Tuples(slots, special);
-        string[] requires = [.. function.Promises.Where(static p => p.Kind == CorePromiseKind.Requires).Select(static p => p.Helper)];
+        CorePromise[] requires = [.. function.Promises.Concat(function.InheritedPromises).Where(static p => p.Kind == CorePromiseKind.Requires)];
+        CoreProgram screenProgram = function.IsSequence ? WithSequenceReplay(program, function) : program;
+        string screenFunction = function.IsSequence ? SequenceReplayName : function.Name;
         int from = 0;
         int tried = 0;
         long budget = Math.Min(MostSearchSteps, MostFileSearchSteps - searchSteps);
         for (int confirm = 0; confirm < MostSearchConfirms && from < tuples.Count && budget > 0; confirm++)
         {
             (int found, int screened, long steps) = await CoreInterpreter.ScreenAsync(
-                program, call => Screen(call, obligation, function.Name, requires, slots, tuples, from, budget, cancellationToken), cancellationToken).ConfigureAwait(false);
+                screenProgram, call => Screen(call, obligation, function, screenFunction, requires, slots, tuples, from, budget, cancellationToken), cancellationToken).ConfigureAwait(false);
             tried += screened;
             budget -= steps;
             searchSteps += steps;
@@ -77,7 +80,7 @@ internal sealed partial class Replay
     }
 
     private (int Found, int Screened, long Steps) Screen(
-        CoreScreenCall call, Obligation obligation, string function, string[] requires, List<SearchSlot> slots, List<int[]> tuples, int from, long budget, CancellationToken cancellationToken)
+        CoreScreenCall call, Obligation obligation, CoreFunction function, string screenFunction, CorePromise[] requires, List<SearchSlot> slots, List<int[]> tuples, int from, long budget, CancellationToken cancellationToken)
     {
         long steps = 0;
         int screened = 0;
@@ -85,11 +88,17 @@ internal sealed partial class Replay
         {
             cancellationToken.ThrowIfCancellationRequested();
             screened++;
-            object[] values = [.. Made(slots, tuples[t]).Select(static m => m.Value!)];
-            bool allowed = true;
-            foreach (string helper in requires)
+            List<Generated> made = Made(slots, tuples[t]);
+            if (!ValueMaker.ConsistentTypes(function, made))
             {
-                CoreRunResult check = call(helper, values, Math.Min(Counterexamples.StepBudget, budget - steps));
+                continue;
+            }
+
+            object[] values = [.. made.Select(static m => m.Value!)];
+            bool allowed = true;
+            foreach (CorePromise promise in requires)
+            {
+                CoreRunResult check = call(promise.Helper, function.InheritedPromises.Contains(promise) ? values[1..] : values, Math.Min(Counterexamples.StepBudget, budget - steps));
                 steps += check.Steps;
                 if (check.Outcome != CoreRunOutcome.Finished || check.Value is not true)
                 {
@@ -103,7 +112,7 @@ internal sealed partial class Replay
                 continue;
             }
 
-            CoreRunResult run = call(function, values, Math.Min(Counterexamples.StepBudget, budget - steps));
+            CoreRunResult run = call(screenFunction, values, Math.Min(Counterexamples.StepBudget, budget - steps));
             steps += run.Steps;
             string stop = (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
             if (run.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, stop, run.TextIndexPromise))
@@ -133,6 +142,10 @@ internal sealed partial class Replay
                 string[] texts = [.. written.OfType<string>().Concat(RangeConstants(range?.Range, CoreType.Text).Select(static c => c.Value).OfType<string>())];
                 values = SearchValues.Texts(texts).Select(static t => ValueMaker.OfText(t));
             }
+            else if (input.Shape is LimitedInput)
+            {
+                values = ConcreteValues(input.Shape.Type);
+            }
             else
             {
                 MadeInput fixedInput = await MakeAsync(input.Shape, range, candidate, new FillChoice(0), cancellationToken).ConfigureAwait(false);
@@ -141,8 +154,13 @@ internal sealed partial class Replay
                     return null;
                 }
 
-                slots.Add(new SearchSlot([held], 1));
-                continue;
+                if (!InputShapes.HasDecimal(input.Shape))
+                {
+                    slots.Add(new SearchSlot([held], 1));
+                    continue;
+                }
+
+                values = DecimalVariants(held);
             }
 
             var kept = new List<Generated>();
@@ -159,10 +177,58 @@ internal sealed partial class Replay
                 return null;
             }
 
-            slots.Add(new SearchSlot(kept, kept.Count(static v => !Special(v))));
+            var sorted = kept.OrderBy(Special).ToList();
+            slots.Add(new SearchSlot(sorted, sorted.Count(static v => !Special(v))));
         }
 
         return slots;
+    }
+
+    private IEnumerable<Generated> ConcreteValues(CoreType type)
+    {
+        var maker = new ValueMaker(program, new SplitMix(FillSeed));
+        CoreType[] choices = [.. ValueMaker.Choices(type, program)];
+        if (choices is [{ Kind: CoreTypeKind.IntType }])
+        {
+            return SearchValues.Integers.Select(ValueMaker.OfInt);
+        }
+
+        return Enumerable.Range(0, 8).SelectMany(sample => choices.Select(choice => Sample(choice, sample)).OfType<Generated>());
+
+        Generated? Sample(CoreType choice, int sample)
+        {
+            try
+            {
+                return maker.Make(choice, sample + 1);
+            }
+            catch (CannotGenerateException)
+            {
+                return null;
+            }
+        }
+    }
+
+    private static IEnumerable<Generated> DecimalVariants(Generated original)
+    {
+        yield return original;
+        if (original.Data is not { } data || original.Case is not { } made || original.Type is not { } type)
+        {
+            yield break;
+        }
+
+        for (int i = 0; i < original.Parts.Count; i++)
+        {
+            Generated field = original.Parts[i];
+            IEnumerable<Generated> replacements = field.Value is double
+                ? SearchValues.FloatsWith([]).Select(Decimal)
+                : DecimalVariants(field).Skip(1);
+            foreach (Generated replacement in replacements)
+            {
+                Generated[] fields = [.. original.Parts];
+                fields[i] = replacement;
+                yield return ValueMaker.OfData(type, data, made, fields);
+            }
+        }
     }
 
     private static List<int[]> Tuples(List<SearchSlot> slots, bool special)
@@ -229,6 +295,17 @@ internal sealed partial class Replay
                 case CoreIf branch:
                     yield return branch.Condition;
                     foreach (CoreExpression inner in Statements([.. branch.Then, .. branch.Else]))
+                    {
+                        yield return inner;
+                    }
+
+                    break;
+                case CoreYield item:
+                    yield return item.Value;
+                    break;
+                case CoreSequenceLoop loop:
+                    yield return loop.Source;
+                    foreach (CoreExpression inner in Statements([.. loop.Before, .. loop.Body]))
                     {
                         yield return inner;
                     }

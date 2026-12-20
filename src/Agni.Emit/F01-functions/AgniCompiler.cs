@@ -1,5 +1,6 @@
 using Agni.Core;
 using Agni.Diagnostics;
+using Agni.Metadata;
 using Agni.Obligations;
 using Agni.Semantics;
 using Agni.Syntax;
@@ -54,6 +55,13 @@ public static class AgniCompiler
         ArgumentException.ThrowIfNullOrWhiteSpace(runtimeLibraryPath);
 
         SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(fileName, sourceText)), cancellationToken).ConfigureAwait(false);
+        if (UsesModules(tree))
+        {
+            CheckedProgram modules = await LoadProgramAsync(tree.File, profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
+            return await CompileAsync(modules, outputFolder, profile, dotnetRoot, runtimeLibraryPath, allowLibrary: true, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
         Diagnostic[] diagnostics = [.. checkedFile.AllDiagnostics];
         if (checkedFile.HasErrors)
@@ -62,20 +70,69 @@ public static class AgniCompiler
         }
 
         CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
-        IReadOnlyList<string> programProblems = await DeepWork.RunAsync(() => CodeGenerator.CheckProgram(program), cancellationToken).ConfigureAwait(false);
+        return await WriteAsync(program, diagnostics, outputFolder, profile, dotnetRoot, runtimeLibraryPath, allowLibrary: false, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public static bool UsesModules(SyntaxTree tree) =>
+        tree.Root.ChildNodes().Any(node => node.Kind == SyntaxKind.UseLine && !node.ChildNodes().Any());
+
+    public static async Task<CheckedProgram> LoadProgramAsync(SourceFile entry, TargetProfile profile, string dotnetRoot, CancellationToken cancellationToken)
+    {
+        CheckedProgram program = await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken).ConfigureAwait(false);
+        if (!program.Files.Values.Any(file => ForeignCheck.HasBindings(file.Tree)))
+        {
+            return program;
+        }
+
+        Outcome<string> folder = await ReferencePack.LocateAsync(profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
+        if (!folder.Succeeded)
+        {
+            return program;
+        }
+
+        using ReferenceSet references = await ReferenceSet.OpenAsync(folder.Value, cancellationToken).ConfigureAwait(false);
+        return await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, references).ConfigureAwait(false);
+    }
+
+    public static Task<CompileResult> CompileAsync(CheckedProgram program, string outputFolder, TargetProfile profile,
+        string dotnetRoot, bool allowLibrary, CancellationToken cancellationToken) =>
+        CompileAsync(program, outputFolder, profile, dotnetRoot, DefaultRuntimeLibraryPath, allowLibrary, cancellationToken);
+
+    private static async Task<CompileResult> CompileAsync(CheckedProgram program, string outputFolder, TargetProfile profile,
+        string dotnetRoot, string runtimeLibraryPath, bool allowLibrary, CancellationToken cancellationToken)
+    {
+        Diagnostic[] diagnostics = [.. program.AllDiagnostics];
+        if (program.HasErrors)
+        {
+            return Refused(diagnostics);
+        }
+
+        CoreProgram lowered = await DeepWork.RunAsync(() => CoreLowering.Lower(program), cancellationToken).ConfigureAwait(false);
+        return await WriteAsync(lowered, diagnostics, outputFolder, profile, dotnetRoot, runtimeLibraryPath, allowLibrary, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task<CompileResult> WriteAsync(CoreProgram program, Diagnostic[] diagnostics, string outputFolder,
+        TargetProfile profile, string dotnetRoot, string runtimeLibraryPath, bool allowLibrary, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<string> programProblems = await DeepWork.RunAsync(() => CodeGenerator.CheckProgram(program, allowLibrary), cancellationToken).ConfigureAwait(false);
         if (programProblems.Count != 0)
         {
             return Refused(diagnostics, programProblems);
         }
 
-        CoreProgram lowered = program;
-        program = await DeepWork.RunAsync(
-            () =>
-            {
-                VerificationReport built = Verifier.VerifyForBuild(lowered, cancellationToken);
-                return KeeperVerdicts.MarkProved(lowered, built) with { ProvedSafe = built.ProvedSafe };
-            },
-            cancellationToken).ConfigureAwait(false);
+        if (program.Modules is null)
+        {
+            CoreProgram lowered = program;
+            program = await DeepWork.RunAsync(
+                () =>
+                {
+                    VerificationReport built = Verifier.VerifyForBuild(lowered, cancellationToken);
+                    return KeeperVerdicts.MarkProved(lowered, built) with { ProvedSafe = built.ProvedSafe };
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
 
         if (!File.Exists(runtimeLibraryPath))
         {
@@ -91,13 +148,13 @@ public static class AgniCompiler
         }
 
         using ReferenceCatalog references = catalog.Value;
-        string programName = CodeGenerator.ProgramNameFor(fileName);
+        string programName = CodeGenerator.ProgramNameFor(program.Main is { } main ? program.SourceOf(main).Path : program.Source.Path);
         if (CodeGenerator.LibraryNameClash(programName, references) is { } clash)
         {
             return Refused(diagnostics, [clash]);
         }
 
-        Outcome<ProgramWriter> writer = await DeepWork.RunAsync(() => CodeGenerator.Generate(program, references, profile, programName), cancellationToken).ConfigureAwait(false);
+        Outcome<ProgramWriter> writer = await DeepWork.RunAsync(() => CodeGenerator.Generate(program, references, profile, programName, allowLibrary), cancellationToken).ConfigureAwait(false);
         if (!writer.Succeeded)
         {
             return Refused(diagnostics, writer.Problems);

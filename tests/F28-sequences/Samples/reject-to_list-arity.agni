@@ -1,0 +1,2 @@
+fn one() -> Seq<Int> { yield 1 }
+fn bad() -> List<Int> { return one().to_list(1) }

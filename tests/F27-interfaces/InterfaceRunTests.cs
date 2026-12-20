@@ -1,7 +1,11 @@
+using System.Reflection;
+using System.Runtime.Loader;
 using Agni.Core;
+using Agni.Emit;
 using Agni.Runtime;
 using Agni.TestRunner;
 using Agni.Tests.Functions;
+using Agni.Tests.RuntimeChecks;
 
 namespace Agni.Tests.Interfaces;
 
@@ -29,20 +33,54 @@ internal static class InterfaceRunTests
     [Test]
     private static Task Interface_runs(CancellationToken cancellationToken) => CaseRows.RunAsync(
     [
-        ("mixed list dispatch", token => InterpretedAsync(Shapes + """
+        ("direct inherited promise agrees with compiled output", token => AgreesAsync("""
+            interface Size {
+                fn size() -> Int
+                    ensures result >= 0
+            }
+            record Box: Size { fn size() -> Int { return 4 } }
+            fn main() { print("{Box.size()}") }
+            """, "4\n", token)),
+        ("mixed list dispatch", token => AgreesAsync(Shapes + """
             fn main() {
                 let shapes: List<Shape> = [Circle, Square]
                 for i in 0..shapes.length { print("{shapes[i].area(2.0)}") }
             }
             """, "4.0\n8.0\n", token)),
-        ("direct and widened return", token => InterpretedAsync(Shapes + """
+        ("constrained dispatch through a list item", token => AgreesAsync(Shapes + """
+            fn total<T: Shape>(shapes: List<T>) -> Float {
+                var amount = 0.0
+                for i in 0..shapes.length { amount += shapes[i].area(2.0) }
+                return amount
+            }
+            fn main() {
+                let shapes: List<Shape> = [Circle, Square]
+                print("{total([Circle, Circle])} {total(shapes)}")
+            }
+            """, "8.0 12.0\n", token)),
+        ("generic order and equality", token => AgreesAsync("""
+            record Item { number: Int }
+            fn same<T: Equal>(a: T, b: T) -> Bool { return a == b and not (a != b) }
+            fn order<T: Ordered>(a: T, b: T) -> Bool { return a < b and b > a and a <= b and b >= a }
+            fn sorted<T: Ordered>(items: List<T>) -> Bool {
+                let ordered = sort(items)
+                return is_sorted(ordered) and same_items(items, ordered)
+            }
+            fn main() {
+                print("{order(1, 2)} {order("", "𐀀")} {order(0.0 / 0.0, 1.0)}")
+                print("{same(Item(number: 1), Item(number: 1))} {same([1, 2], [1, 3])}")
+                print("{sorted([3, 1, 2])} {sorted([0.0 / 0.0, 2.0])}")
+            }
+            """, "true true false\ntrue false\ntrue false\n", token)),
+        ("CLR interface, generic constraints, and range boundary", CheckClrInterfacesAsync),
+        ("direct and widened return", token => AgreesAsync(Shapes + """
             fn make() -> Shape { return Square }
             fn main() {
                 print("{Circle.area(3.0)}")
                 print("{make().area(3.0)}")
             }
             """, "6.0\n12.0\n", token)),
-        ("generic record receiver", token => InterpretedAsync("""
+        ("generic record receiver", token => AgreesAsync("""
             interface Counter { fn read() -> Int }
             record Box<T>: Counter {
                 item: T
@@ -55,7 +93,7 @@ internal static class InterfaceRunTests
                 print("{get(Box(item: "item", count: 2))}")
             }
             """, "1\n2\n", token)),
-        ("mutating interface receiver in a field", token => InterpretedAsync("""
+        ("mutating interface receiver in a field", token => AgreesAsync("""
             interface Counter {
                 mut fn grow()
                 fn read() -> Int
@@ -68,11 +106,12 @@ internal static class InterfaceRunTests
             record Holder { counter: Counter }
             fn main() {
                 var h = Holder(counter: Count(count: 4))
+                let original = h
                 mut h.counter.grow()
-                print("{h.counter.read()}")
+                print("{h.counter.read()} {original.counter.read()}")
             }
-            """, "5\n", token)),
-        ("receiver and argument evaluated once in order", token => InterpretedAsync(Shapes + """
+            """, "5 4\n", token)),
+        ("receiver and argument evaluated once in order", token => AgreesAsync(Shapes + """
             fn make() -> Shape {
                 print("receiver")
                 return Circle
@@ -83,7 +122,7 @@ internal static class InterfaceRunTests
             }
             fn main() { print("{make().area(pick_scale())}") }
             """, "receiver\nargument\n4.0\n", token)),
-        ("multiple interface guarantees have independent old snapshots", token => InterpretedAsync("""
+        ("multiple interface guarantees have independent old snapshots", token => AgreesAsync("""
             interface First {
                 mut fn update(mut n: Int)
                     ensures n == old(n) + 1
@@ -114,7 +153,7 @@ internal static class InterfaceRunTests
             Check.Contains("(call Circle.area", CoreKit.Printed(program, "direct"));
             Check.Contains("(interface-call Shape.area", CoreKit.Printed(program, "through"));
         }, token)),
-        ("interface-typed return from a record member", token => InterpretedAsync(Shapes + """
+        ("interface-typed return from a record member", token => AgreesAsync(Shapes + """
             record Factory {
                 fn make() -> Shape { return Square }
             }
@@ -123,14 +162,23 @@ internal static class InterfaceRunTests
                 print("{f.make().area(3.0)}")
             }
             """, "12.0\n", token)),
-        ("dispatch through a record field", token => InterpretedAsync(Shapes + """
+        ("print widened records", token => AgreesAsync("""
+            interface Shape {}
+            record Circle: Shape { radius: Float }
+            record Label: Shape { text: Text }
+            fn main() {
+                let values: List<Shape> = [Circle(radius: 2.0), Label(text: "blue")]
+                print("{values}")
+            }
+            """, "[Circle(radius: 2.0), Label(text: \"blue\")]\n", token)),
+        ("dispatch through a record field", token => AgreesAsync(Shapes + """
             record Group { shape: Shape }
             fn main() {
                 let group = Group(shape: Square)
                 print("{group.shape.area(2.0)}")
             }
             """, "8.0\n", token)),
-        ("one implementation, selected interface requirements", token => InterpretedAsync("""
+        ("one implementation, selected interface requirements", token => AgreesAsync("""
             interface Positive {
                 fn read(n: Int) -> Int
                     requires n > 0
@@ -148,14 +196,14 @@ internal static class InterfaceRunTests
                 print("{positive.read(1)} {negative.read(-1)}")
             }
             """, "1 -1\n", token)),
-        ("discarded result still checks and invokes", token => InterpretedAsync(Shapes + """
+        ("discarded result still checks and invokes", token => AgreesAsync(Shapes + """
             fn main() {
                 let shape: Shape = Square
                 let _ = shape.area(2.0)
                 print("done")
             }
             """, "done\n", token)),
-        ("interface member with an implicit return", token => InterpretedAsync("""
+        ("interface member with an implicit return", token => AgreesAsync("""
             interface Receiver {
                 fn receive(n: Int)
                     requires n > 0
@@ -282,11 +330,67 @@ internal static class InterfaceRunTests
         return Task.CompletedTask;
     }
 
-    private static async Task InterpretedAsync(string source, string expected, CancellationToken cancellationToken)
+    private static async Task AgreesAsync(string source, string expected, CancellationToken cancellationToken)
     {
         CoreKit.Run run = await CoreKit.RunAsync(source, cancellationToken).ConfigureAwait(false);
         CoreKit.Finished(run);
-        Check.Equal(expected, run.Output, "program output");
+        Check.Equal(expected, run.Output, "interpreted output");
+        await CodeGenKit.PrintsAsync("interface-run", source, run.Output, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task CheckClrInterfacesAsync(CancellationToken cancellationToken)
+    {
+        const string name = "interfacereflection";
+        string source = """
+            type Positive = Int where value > 0
+            pub interface Shape {
+            """ + "\n    " + CheckerKit.IntentLine + """
+                fn area() -> Int
+            }
+            interface Marker {}
+            record Circle: Shape, Marker {
+                radius: Positive
+                fn area() -> Int { return radius }
+            }
+            record Box<T: Shape> { item: T }
+            """ + "\n" + CheckerKit.IntentLine + """
+            pub fn read<T: Shape>(shape: T) -> Int { return shape.area() }
+            """ + "\n" + CheckerKit.IntentLine + """
+            pub fn count(shapes: List<Shape>) -> Int { return shapes.length }
+            fn main() {}
+            """;
+        using CodeGenKit kit = CodeGenKit.Open(name);
+        ProgramFiles files = await kit.CompileOrFailAsync(source, name + ".agni", cancellationToken).ConfigureAwait(false);
+        var context = new AssemblyLoadContext(name, isCollectible: true);
+        try
+        {
+            await using var stream = File.OpenRead(files.ProgramPath);
+            Assembly assembly = context.LoadFromStream(stream);
+            Type program = assembly.GetType(name, throwOnError: true)!;
+            Type shape = assembly.GetType("Shape", throwOnError: true)!;
+            Type marker = assembly.GetType("Marker", throwOnError: true)!;
+            Type circle = program.GetNestedType("Circle")!;
+            MethodInfo member = shape.GetMethod("area")!;
+            Check.True(shape.IsInterface && shape.IsPublic && member.IsAbstract && !member.IsStatic, "CLR interface signature");
+            Check.True(marker.IsInterface && marker.IsNotPublic && marker.IsAssignableFrom(circle), "internal marker interface");
+            Check.True(shape.IsAssignableFrom(circle), "Circle implements Shape");
+            MethodInfo read = program.GetMethod("read")!;
+            Check.Equal(shape, read.GetGenericArguments()[0].GetGenericParameterConstraints().Single());
+            Check.Equal(shape, program.GetNestedType("Box`1")!.GetGenericArguments()[0].GetGenericParameterConstraints().Single());
+            object good = Activator.CreateInstance(circle, 2L)!;
+            Check.Equal(2L, (long)member.Invoke(good, null)!);
+            Check.Equal(2L, (long)read.MakeGenericMethod(circle).Invoke(null, [good])!);
+            object bad = Activator.CreateInstance(circle, 0L)!;
+            MethodInfo count = program.GetMethod("count")!;
+            object shapes = Activator.CreateInstance(count.GetParameters()[0].ParameterType, 1L)!;
+            shapes.GetType().GetMethod("Add")!.Invoke(shapes, [bad]);
+            Check.Contains("a value does not fit Positive", StopCapture.Stopped(() =>
+                count.Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, parameters: [shapes], culture: null)).Message);
+        }
+        finally
+        {
+            context.Unload();
+        }
     }
 
     private static async Task StopsAsync(string source, string expected, CancellationToken cancellationToken)
@@ -296,5 +400,9 @@ internal static class InterfaceRunTests
         Check.Equal(70, run.Result.ExitCode, "exit code");
         Check.Contains(expected, run.Result.StopMessage ?? string.Empty);
         Check.Equal(string.Empty, run.Output, "no output following the failed check");
+        var compiled = await CodeGenKit.RunSourceAsync("interface-stop", source, cancellationToken).ConfigureAwait(false);
+        Check.Equal(run.Result.ExitCode, compiled.ExitCode, "compiled exit code");
+        Check.Equal(run.Output, compiled.Output, "compiled output");
+        Check.Contains(expected, compiled.Error);
     }
 }

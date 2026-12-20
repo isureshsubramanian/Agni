@@ -179,6 +179,8 @@ internal sealed partial class Walker
                 path.Assume(Inline(promise.Helper, arguments, path));
             }
 
+            AssumeInheritedRequirements(arguments, path);
+
             if (function.Decreases is { } shrinking)
             {
                 entryMeasure = InlineTerm(shrinking.Helper, arguments, path);
@@ -290,8 +292,8 @@ internal sealed partial class Walker
             case CoreYield item:
                 Eval(item.Value, null, path, promise: false);
                 return next;
-            case CoreSequenceLoop:
-                throw new UnsupportedCoreForm();
+            case CoreSequenceLoop loop:
+                return EnterSequenceLoop(loop, path, next);
             case CoreLoop { Quantifier: null } loop when Mode.Bound > 0:
                 return Unroll(loop, next);
             case CoreLoop loop:
@@ -374,8 +376,9 @@ internal sealed partial class Walker
     {
         ObligationKind kind = check.Kind == CoreCheckKind.Requires ? ObligationKind.Requires : ObligationKind.Ensures;
         string key = (check.Condition as CoreCall)?.Function ?? check.Description;
+        var site = kind == ObligationKind.Ensures ? check.Condition.Span : check.Span;
         PromiseLine? last = path.Lines.Count > 0 ? path.Lines[^1] : null;
-        if (last is null || last.Kind != kind || last.Span != check.Span || path.Lines.Any(l => string.Equals(l.Helper, key, StringComparison.Ordinal)))
+        if (last is null || last.Kind != kind || last.Span != site || path.Lines.Any(l => string.Equals(l.Helper, key, StringComparison.Ordinal)))
         {
             path.Lines = [];
             lineGroup = ++lineGroups;
@@ -390,13 +393,13 @@ internal sealed partial class Walker
         CheckOther(check, path);
         if (lineAssumed)
         {
-            path.Lines = path.Lines.Add(new PromiseLine(kind, check.Span, key, check.Description, lineGroup, [.. lineFacts]));
+            path.Lines = path.Lines.Add(new PromiseLine(kind, site, key, check.Description, lineGroup, [.. lineFacts]));
         }
     }
 
     private Obligation Leaning(Obligation obligation, PathState path)
     {
-        var earlier = path.Lines.Where(l => l.Group == lineGroup && l.Kind == obligation.Kind && l.Span == obligation.Span).ToList();
+        var earlier = path.Lines.Where(l => l.Group == lineGroup && l.Kind == obligation.Kind).ToList();
         if (earlier.Count == 0)
         {
             return obligation with { Group = lineGroup };

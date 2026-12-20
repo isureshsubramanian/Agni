@@ -149,6 +149,11 @@ public sealed class CheckedFile
             }
         }
 
+        foreach (AgniType example in GenericData.InterfaceExamples(DataTypes))
+        {
+            Add(example);
+        }
+
         foreach (AgniType type in _types.Values)
         {
             Add(type);

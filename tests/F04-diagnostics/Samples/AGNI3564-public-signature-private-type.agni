@@ -1,0 +1,4 @@
+use other
+record Item { number: Int }
+// Returns an item.
+pub fn item() -> Item { return Item(number: 1) }

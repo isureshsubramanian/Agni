@@ -1,0 +1,18 @@
+fn evens(limit: Int) -> Seq<Int>
+    requires limit >= 0
+{
+    for i in 0..limit {
+        if i % 2 == 0 {
+            yield i
+        }
+    }
+}
+
+fn main() {
+    let items = evens(5)
+    for i in items {
+        print("{i}")
+    }
+    let values = items.to_list()
+    print("again: {values[0]}, {values[1]}, {values[2]}")
+}

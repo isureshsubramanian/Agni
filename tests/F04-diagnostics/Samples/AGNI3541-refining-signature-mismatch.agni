@@ -1,0 +1,3 @@
+refines simple
+// Returns its input.
+pub fn identity(n: Byte) -> Int { return 0 }

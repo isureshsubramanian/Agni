@@ -69,10 +69,11 @@ public static class GeneratedTests
     public static IReadOnlyList<CoreFunction> Candidates(CoreProgram program)
     {
         ArgumentNullException.ThrowIfNull(program);
-        return [.. program.Functions.Where(static f =>
+        return [.. program.Functions.Where(f =>
             f.Kind == CoreFunctionKind.Function
+            && program.SourceAt(f.Span) == program.Source
             && !f.Name.Contains('$', StringComparison.Ordinal)
-            && f.Promises.Any(static p => p.Kind == CorePromiseKind.Ensures))];
+            && f.Promises.Concat(f.InheritedPromises).Any(static p => p.Kind == CorePromiseKind.Ensures))];
     }
 
     public static async Task<GeneratedReport> RunAsync(
@@ -87,8 +88,8 @@ public static class GeneratedTests
         var reach = new ForeignReach(program);
         foreach (CoreFunction function in Candidates(program))
         {
-            starting?.Invoke(function.Name);
-            ulong seed = unchecked(options.Seed ^ NameSeed(function.Name));
+            starting?.Invoke(program.NameInFile(function));
+            ulong seed = unchecked(options.Seed ^ NameSeed(program.NameInFile(function)));
             reports.Add(await TestAsync(program, function, options, seed, reach, cancellationToken).ConfigureAwait(false));
         }
 
@@ -109,10 +110,16 @@ public static class GeneratedTests
     private static async Task<GeneratedFunctionReport> TestAsync(
         CoreProgram program, CoreFunction function, GeneratedTestOptions options, ulong seed, ForeignReach reach, CancellationToken cancellationToken)
     {
-        string[] promises = [.. function.Promises.Select(static p => p.Text)];
-        GeneratedFunctionReport Skip(string reason) => new(function.Name, GeneratedOutcome.NotTested, promises, 0, 0, reason);
+        string[] promises = [.. function.Promises.Concat(function.InheritedPromises).Select(static p => p.Text)];
+        string name = program.NameInFile(function);
+        GeneratedFunctionReport Skip(string reason) => new(name, GeneratedOutcome.NotTested, promises, 0, 0, reason);
 
-        if (function.TypeParameters.Count > 0 || function.Parameters.Any(static p => p.Type.HoldsTypeParameter))
+        if (function.Parameters.Any(static p => p.Type.Kind == CoreTypeKind.Seq))
+        {
+            return Skip(ValueMaker.SequenceInputReason);
+        }
+
+        if (!ValueMaker.HasExamples(function))
         {
             return Skip("it works for any type, and inputs for a type parameter are not generated yet");
         }
@@ -133,9 +140,7 @@ public static class GeneratedTests
         var random = new SplitMix(seed);
         var maker = new ValueMaker(program, random);
         var limits = new CoreRunLimits { StepBudget = options.StepBudget };
-        CoreFunction[] requires = [.. function.Promises
-            .Where(static p => p.Kind == CorePromiseKind.Requires)
-            .Select(p => program.FindFunction(p.Helper)!)];
+        CorePromise[] requires = [.. function.Promises.Concat(function.InheritedPromises).Where(static p => p.Kind == CorePromiseKind.Requires)];
         int tried = 0;
         int skipped = 0;
         int attempts = 0;
@@ -147,6 +152,7 @@ public static class GeneratedTests
             Generated[] inputs;
             try
             {
+                maker.StartInputs();
                 inputs = [.. function.Parameters.Select(p => maker.Make(p.Type, size, p.RangeShape ?? (p.RangeType is { } name ? new CoreRangeShape(name, []) : null)))];
             }
             catch (CannotGenerateException cannot)
@@ -157,7 +163,7 @@ public static class GeneratedTests
             object[] values = [.. inputs.Select(static i => i.Value!)];
             if (!await RangeInputs.MeetsAsync(program, function, values, limits, cancellationToken).ConfigureAwait(false)
                 || !await KeeperInputs.MeetAsync(program, values, limits, cancellationToken).ConfigureAwait(false)
-                || !await MeetsAsync(program, requires, values, limits, cancellationToken).ConfigureAwait(false))
+                || !await MeetsAsync(program, function, requires, values, limits, cancellationToken).ConfigureAwait(false))
             {
                 skipped++;
                 continue;
@@ -171,7 +177,7 @@ public static class GeneratedTests
             {
                 (Generated[] smallest, string message) = await ShrinkAsync(
                     program, function, requires, inputs, run, limits, cancellationToken).ConfigureAwait(false);
-                return Broken(program, function, promises, tried, skipped, smallest, message) with
+                return Broken(program, function with { Name = name }, promises, tried, skipped, smallest, message) with
                 {
                     StoppedBy = run.Outcome,
                     StopKey = StopReason.Key(run.StopMessage),
@@ -181,15 +187,15 @@ public static class GeneratedTests
 
         if (tried == 0)
         {
-            return new GeneratedFunctionReport(function.Name, GeneratedOutcome.NotTested, promises, 0, skipped,
+            return new GeneratedFunctionReport(name, GeneratedOutcome.NotTested, promises, 0, skipped,
                 $"none of the {skipped} generated inputs met its requires lines");
         }
 
-        return new GeneratedFunctionReport(function.Name, GeneratedOutcome.Tested, promises, tried, skipped, string.Empty);
+        return new GeneratedFunctionReport(name, GeneratedOutcome.Tested, promises, tried, skipped, string.Empty);
     }
 
     private static async Task<(Generated[] Inputs, string Message)> ShrinkAsync(
-        CoreProgram program, CoreFunction function, CoreFunction[] requires, Generated[] failing, CoreRunResult first, CoreRunLimits limits, CancellationToken cancellationToken)
+        CoreProgram program, CoreFunction function, CorePromise[] requires, Generated[] failing, CoreRunResult first, CoreRunLimits limits, CancellationToken cancellationToken)
     {
         var shrinker = new Shrinker(program);
         Generated[] current = failing;
@@ -213,9 +219,10 @@ public static class GeneratedTests
                     tries++;
                     Generated[] attempt = [.. current.Select((x, i) => i == p ? candidate : x)];
                     object[] values = [.. attempt.Select(static i => i.Value!)];
-                    if (!await RangeInputs.MeetsAsync(program, function, values, limits, cancellationToken).ConfigureAwait(false)
-                || !await KeeperInputs.MeetAsync(program, values, limits, cancellationToken).ConfigureAwait(false)
-                || !await MeetsAsync(program, requires, values, limits, cancellationToken).ConfigureAwait(false))
+                    if (!ValueMaker.ConsistentTypes(function, attempt)
+                        || !await RangeInputs.MeetsAsync(program, function, values, limits, cancellationToken).ConfigureAwait(false)
+                        || !await KeeperInputs.MeetAsync(program, values, limits, cancellationToken).ConfigureAwait(false)
+                || !await MeetsAsync(program, function, requires, values, limits, cancellationToken).ConfigureAwait(false))
                     {
                         steps += 1;
                         continue;
@@ -239,12 +246,12 @@ public static class GeneratedTests
         return (current, currentMessage);
     }
 
-    private static async Task<bool> MeetsAsync(CoreProgram program, CoreFunction[] requires, object[] values, CoreRunLimits limits, CancellationToken cancellationToken)
+    private static async Task<bool> MeetsAsync(CoreProgram program, CoreFunction function, CorePromise[] requires, object[] values, CoreRunLimits limits, CancellationToken cancellationToken)
     {
-        foreach (CoreFunction helper in requires)
+        foreach (CorePromise promise in requires)
         {
             CoreRunResult check = await CoreInterpreter
-                .CallAsync(program, helper.Name, values, TextWriter.Null, limits, cancellationToken)
+                .CallAsync(program, promise.Helper, function.InheritedPromises.Contains(promise) ? values[1..] : values, TextWriter.Null, limits, cancellationToken)
                 .ConfigureAwait(false);
             if (check.Outcome != CoreRunOutcome.Finished || check.Value is not true)
             {

@@ -35,14 +35,26 @@ public static class AgniTestCompiler
         ArgumentException.ThrowIfNullOrWhiteSpace(runtimeLibraryPath);
 
         SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(fileName, sourceText)), cancellationToken).ConfigureAwait(false);
-        CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
-        Diagnostic[] diagnostics = [.. checkedFile.AllDiagnostics];
-        if (checkedFile.HasErrors)
+        CheckedProgram checkedProgram = await AgniCompiler.LoadProgramAsync(tree.File, profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
+        return await CompileAsync(checkedProgram, fileName, outputFolder, profile, dotnetRoot, runtimeLibraryPath, cancellationToken).ConfigureAwait(false);
+    }
+
+    public static async Task<TestBuild> CompileAsync(
+        CheckedProgram checkedProgram, string fileName, string outputFolder, TargetProfile profile,
+        string dotnetRoot, string runtimeLibraryPath, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(checkedProgram);
+        Diagnostic[] diagnostics = [.. checkedProgram.AllDiagnostics];
+        if (checkedProgram.HasErrors)
         {
             return Refuse(diagnostics);
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
+        CoreProgram lowered = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
+        CoreProgram program = lowered.Modules is not null
+            ? lowered with { Tests = [.. lowered.Tests.Where(t => lowered.SourceAt(t.Span) == lowered.Source)] }
+            : lowered;
+
         string[] names = [.. program.Tests.Select(static t => t.Name)];
         IReadOnlyList<string> programProblems = await DeepWork.RunAsync(() => CodeGenTests.CheckTestProgram(program), cancellationToken).ConfigureAwait(false);
         if (programProblems.Count != 0)

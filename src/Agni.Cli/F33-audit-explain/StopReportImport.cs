@@ -3,7 +3,8 @@ using System.Text;
 using System.Text.Json;
 using Agni.Emit;
 using Agni.Lock;
-using Agni.Runtime;
+using StopReport = Agni.Runtime.StopReport;
+using Agni.Semantics;
 
 namespace Agni.Cli;
 
@@ -65,12 +66,26 @@ internal static class StopReportImport
             : $"The stop report '{reportPath}' was not found. --stops takes the file that {StopReport.Variable} named when the program ran.";
     }
 
-    public static async Task<(StopImport? Import, string? Problem)> ImportAsync(string sourcePath, string reportPath, CancellationToken cancellationToken)
+    public static async Task<(StopImport? Import, string? Problem)> ImportAsync(CheckedProgram checkedProgram, string reportPath, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(sourcePath);
+        ArgumentNullException.ThrowIfNull(checkedProgram);
         ArgumentNullException.ThrowIfNull(reportPath);
-        string program = CodeGenerator.ProgramNameFor(Path.GetFileName(sourcePath));
-        IReadOnlyList<ReReviewFlag> before = await CurrentFlagsAsync(sourcePath, cancellationToken).ConfigureAwait(false);
+        CheckedFile entryFile = checkedProgram.EntryFile;
+        bool modules = checkedProgram.Files.Count > 1;
+        CheckedFile host = checkedProgram.Files.Values.FirstOrDefault(file =>
+            file.Main is not null && !ProofCode.IsProofFile(file.Tree.File.Path)) ?? entryFile;
+        string program = CodeGenerator.ProgramNameFor(host.Tree.File.Path);
+        var before = new Dictionary<string, IReadOnlyList<ReReviewFlag>>(StringComparer.Ordinal);
+        if (checkedProgram.HasErrors)
+        {
+            return (null, $"The stop report cannot be imported while '{entryFile.Tree.File.Path}' has source errors.");
+        }
+
+        foreach (CheckedFile file in checkedProgram.Files.Values)
+        {
+            string path = file.Tree.File.Path;
+            before.Add(path, await CurrentFlagsAsync(path, cancellationToken).ConfigureAwait(false));
+        }
         var newFlags = new List<ReReviewFlag>();
         int lines = 0, matching = 0, unreadable = 0;
         try
@@ -97,10 +112,15 @@ internal static class StopReportImport
                 }
 
                 matching++;
-                ReReviewFlag? flag = await ReReviewFile.FlagStopAsync(sourcePath, entry.Value.Stop, cancellationToken).ConfigureAwait(false);
-                if (flag is not null && !Importance.IsFlagged(before, flag) && !Importance.IsFlagged(newFlags, flag))
+                foreach (CheckedFile file in checkedProgram.Files.Values)
                 {
-                    newFlags.Add(flag);
+                    string path = file.Tree.File.Path;
+                    ReReviewFlag? flag = await ReReviewFile.FlagStopAsync(path, entry.Value.Stop, modules ? file.ModuleName : null, cancellationToken).ConfigureAwait(false);
+                    if (flag is not null && !Importance.IsFlagged(before[path], flag))
+                    {
+                        newFlags.Add(flag with { File = path });
+                        before[path] = [.. before[path], flag];
+                    }
                 }
             }
         }

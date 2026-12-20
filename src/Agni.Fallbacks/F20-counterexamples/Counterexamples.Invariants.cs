@@ -141,13 +141,17 @@ internal sealed partial class Replay
         var limits = new CoreRunLimits { StepBudget = Counterexamples.StepBudget };
         return found.Test is { } test
             ? await CoreInterpreter.RunTestAsync(copy, test, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false)
-            : await CoreInterpreter.CallAsync(copy, found.Function!.Name, KeeperInputs.CopyAll(found.Values), TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+            : await RunCandidateAsync(copy, copy.FindFunction(found.Function!.Name)!, KeeperInputs.CopyAll(found.Values), limits, cancellationToken).ConfigureAwait(false);
     }
 
     private static List<CoreStatement> StartOnly(IReadOnlyList<CoreStatement> statements, CoreCheck check) =>
         [.. statements.Select(s => s switch
         {
             CoreIf choice => choice with { Then = StartOnly(choice.Then, check), Else = StartOnly(choice.Else, check) },
+            CoreSequenceLoop loop when loop.Before.Any(b => ReferenceEquals(b, check)) =>
+                new CoreLoop(loop.Id, [new CoreDo(loop.Source, loop.Source.Span), .. loop.Before],
+                    new CoreConstant(CoreType.Bool, false, loop.Span), [], [], loop.Span),
+            CoreSequenceLoop loop => loop with { Before = StartOnly(loop.Before, check), Body = StartOnly(loop.Body, check) },
             CoreLoop loop when loop.Before.Any(b => ReferenceEquals(b, check)) => loop with { Condition = new CoreConstant(CoreType.Bool, false, loop.Condition.Span) },
             CoreLoop loop => loop with { Before = StartOnly(loop.Before, check), Body = StartOnly(loop.Body, check), Next = StartOnly(loop.Next, check) },
             _ => s,
@@ -160,9 +164,8 @@ internal sealed partial class Replay
             CoreCheck? found = statement switch
             {
                 CoreIf choice => FindCheck(choice.Then, promise) ?? FindCheck(choice.Else, promise),
-                CoreLoop loop => loop.Before.OfType<CoreCheck>().FirstOrDefault(c => c.Kind == CoreCheckKind.Invariant && c.Span == promise.Span
-                        && string.Equals(c.Description, promise.Text, StringComparison.Ordinal))
-                    ?? FindCheck(loop.Before, promise) ?? FindCheck(loop.Body, promise) ?? FindCheck(loop.Next, promise),
+                CoreSequenceLoop loop => AtHead(loop.Before, promise) ?? FindCheck(loop.Before, promise) ?? FindCheck(loop.Body, promise),
+                CoreLoop loop => AtHead(loop.Before, promise) ?? FindCheck(loop.Before, promise) ?? FindCheck(loop.Body, promise) ?? FindCheck(loop.Next, promise),
                 _ => null,
             };
             if (found is not null)
@@ -174,10 +177,21 @@ internal sealed partial class Replay
         return null;
     }
 
+    private static CoreCheck? AtHead(IReadOnlyList<CoreStatement> before, CoreLoopPromise promise) =>
+        before.OfType<CoreCheck>().FirstOrDefault(c => c.Kind == CoreCheckKind.Invariant && c.Span == promise.Span
+            && string.Equals(c.Description, promise.Text, StringComparison.Ordinal));
+
     private static List<CoreStatement> Mark(IReadOnlyList<CoreStatement> statements, CoreCheck check, CoreCheck kept) =>
         [.. statements.Select(s => s switch
         {
             CoreIf choice => choice with { Then = Mark(choice.Then, check, kept), Else = Mark(choice.Else, check, kept) },
+            CoreSequenceLoop loop => loop with
+            {
+                Before = Mark(loop.Before, check, kept),
+                Body = loop.Before.Any(b => ReferenceEquals(b, check))
+                    ? [.. MarkContinues(loop.Body, loop.Id, kept), kept]
+                    : Mark(loop.Body, check, kept),
+            },
             CoreLoop loop => loop with
             {
                 Before = Mark(loop.Before, check, kept),
@@ -186,4 +200,19 @@ internal sealed partial class Replay
             },
             _ => s,
         })];
+
+    private static IEnumerable<CoreStatement> MarkContinues(IReadOnlyList<CoreStatement> statements, int loop, CoreCheck kept)
+    {
+        foreach (CoreStatement statement in statements)
+        {
+            if (statement is CoreJump { Kind: CoreJumpKind.Continue } jump && jump.Loop == loop)
+            {
+                yield return kept;
+            }
+
+            yield return statement is CoreIf choice
+                ? choice with { Then = [.. MarkContinues(choice.Then, loop, kept)], Else = [.. MarkContinues(choice.Else, loop, kept)] }
+                : statement;
+        }
+    }
 }

@@ -159,7 +159,7 @@ internal sealed partial class Walker
 
             case CoreOperation.ListSet when values is [ListSym list, IntSym index, Sym placed]:
             {
-                Guard(Inside(list, index.Term), path, promise);
+                IndexGuard(primitive, Inside(list, index.Term), path, promise);
                 ListSym made = Copied(list, index.Term, list.Length, path);
                 if (ItemTerm(placed) is { } item && list.HasCodes)
                 {

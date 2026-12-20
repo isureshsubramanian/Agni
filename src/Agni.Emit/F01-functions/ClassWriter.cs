@@ -19,6 +19,8 @@ public sealed class ClassWriter
 
     internal ProgramWriter Program { get; }
 
+    internal SourceDocument? Document { get; init; }
+
     public MethodWriter DefineMethod(string name, ClrType returnType, IReadOnlyList<NamedParameter> parameters) =>
         Define(name, returnType, parameters, isRuntimeAsync: false);
 

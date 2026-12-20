@@ -66,6 +66,8 @@ public sealed record CandidateSearch(Candidate? Found, string Reason);
 
 public static class SearchValues
 {
+    public static IReadOnlyList<long> Integers { get; } = [0, 1, -1, 2, -2, long.MaxValue, long.MinValue];
+
     public static IReadOnlyList<double> Floats { get; } =
     [
         0.0, -0.0, 1.0, -1.0, 2.0, -2.0, 0.5, -0.5, 1024.0, -1024.0,

@@ -67,6 +67,50 @@ public sealed partial class DataTypeSymbol
 
 internal static class GenericData
 {
+    internal static IEnumerable<AgniType> InterfaceExamples(IReadOnlyList<DataTypeSymbol> dataTypes)
+    {
+        var resolving = new HashSet<DataTypeSymbol>(ReferenceEqualityComparer.Instance);
+        foreach (DataTypeSymbol provider in dataTypes.Where(type => type.TypeParameters.Count > 0 && type.Conformances.Count > 0))
+        {
+            if (Example(provider) is { } example)
+            {
+                yield return example;
+            }
+        }
+
+        AgniType? Example(DataTypeSymbol provider)
+        {
+            if (!resolving.Add(provider))
+            {
+                return null;
+            }
+
+            try
+            {
+                var arguments = new List<AgniType>();
+                foreach (AgniType parameter in provider.TypeParameters)
+                {
+                    AgniType? argument = parameter.Limit?.Interface is { } iface
+                        ? dataTypes.Where(type => type.Conformances.Any(c => c.Interface == iface)).Select(Example)
+                            .FirstOrDefault(static example => example is not null)
+                        : AgniType.IntType;
+                    if (argument is null)
+                    {
+                        return null;
+                    }
+
+                    arguments.Add(argument);
+                }
+
+                return provider.Apply(arguments);
+            }
+            finally
+            {
+                resolving.Remove(provider);
+            }
+        }
+    }
+
     internal static AgniType Replace(AgniType type, Func<AgniType, AgniType> parameter) => type.Kind switch
     {
         TypeKind.TypeParameter => parameter(type),

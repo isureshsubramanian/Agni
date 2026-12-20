@@ -6,7 +6,10 @@ public sealed record ProvidedMember(InterfaceSymbol Interface, FunctionSymbol Me
 
 public sealed record InterfaceConformance(InterfaceSymbol Interface, IReadOnlyList<ProvidedMember> Members);
 
-public sealed record InheritedPromise(InterfaceSymbol Interface, FunctionSymbol Member, SyntaxNode Line);
+public sealed record InheritedPromise(InterfaceSymbol? Interface, FunctionSymbol Member, SyntaxNode Line)
+{
+    public CheckedFile? SimpleModule { get; init; }
+}
 
 public sealed partial class DataTypeSymbol
 {
@@ -17,7 +20,7 @@ public sealed partial class DataTypeSymbol
 
 internal static class Conformance
 {
-    internal static string? SignatureDifference(FunctionSymbol wanted, FunctionSymbol given)
+    internal static string? SignatureDifference(FunctionSymbol wanted, FunctionSymbol given, bool refinement = false)
     {
         var differences = new List<string>();
         if (wanted.ChangesOwner != given.ChangesOwner)
@@ -25,12 +28,31 @@ internal static class Conformance
             differences.Add(wanted.ChangesOwner ? "it must be 'mut fn'" : "it must be 'fn' without 'mut'");
         }
 
-        if (given.IsAsync)
+        if (given.IsAsync != (refinement && wanted.IsAsync))
         {
-            differences.Add("it must be 'fn' without 'async'");
+            differences.Add(wanted.IsAsync && refinement ? "it must be 'async fn'" : "it must be 'fn' without 'async'");
         }
 
-        if (wanted.ReturnType != given.ReturnType)
+        var bindings = new Dictionary<AgniType, AgniType>();
+        if (refinement)
+        {
+            if (wanted.TypeParameters.Count != given.TypeParameters.Count
+                || wanted.TypeParameters.Zip(given.TypeParameters).Any(pair =>
+                    pair.First.Limit?.Name != pair.Second.Limit?.Name || pair.First.Limit?.Interface != pair.Second.Limit?.Interface))
+            {
+                return "it must take the same type parameters with the same limits";
+            }
+
+            foreach ((AgniType expected, AgniType actual) in wanted.TypeParameters.Zip(given.TypeParameters))
+            {
+                bindings.Add(expected, actual);
+            }
+        }
+
+        AgniType InGiven(AgniType type) => bindings.Count == 0
+            ? type : GenericData.Replace(type, parameter => bindings.GetValueOrDefault(parameter, parameter));
+
+        if (InGiven(wanted.ReturnType) != given.ReturnType)
         {
             differences.Add($"it must give back {wanted.ReturnType} instead of {given.ReturnType}");
         }
@@ -44,7 +66,7 @@ internal static class Conformance
         {
             foreach ((ParameterSymbol expected, ParameterSymbol actual) in wanted.Parameters.Zip(given.Parameters))
             {
-                if (expected.Name != actual.Name || expected.Type != actual.Type || expected.Marker != actual.Marker)
+                if (expected.Name != actual.Name || InGiven(expected.Type) != actual.Type || expected.Marker != actual.Marker)
                 {
                     differences.Add($"the parameter '{actual.Name}' must be written '{ParameterText(expected)}'");
                 }

@@ -190,6 +190,11 @@ internal sealed partial class Replay
             return result;
         }
 
+        if (result.Obligation.Inputs.Any(static input => input.Parameter.Type.Kind == CoreTypeKind.Seq))
+        {
+            return result with { Reason = result.Reason + "; " + ValueMaker.SequenceInputReason };
+        }
+
         if (result.Candidate is not { } candidate)
         {
             if (result.CandidateProblem is { } problem && Searchable(result.Obligation))
@@ -282,7 +287,7 @@ internal sealed partial class Replay
             return (null, "its function could not be found to run the candidate inputs");
         }
 
-        if (function.TypeParameters.Count > 0)
+        if (!ValueMaker.HasExamples(function))
         {
             return (null, "the candidate inputs were not run, because the function works for any type");
         }
@@ -301,6 +306,11 @@ internal sealed partial class Replay
         if (made is null)
         {
             return (null, failure ?? string.Empty);
+        }
+
+        if (!ValueMaker.ConsistentTypes(function, made))
+        {
+            return (null, "the candidate needs different types for the same type parameter");
         }
 
         choice.Built = true;
@@ -387,9 +397,9 @@ internal sealed partial class Replay
             }
         }
 
-        foreach (CorePromise promise in function.Promises.Where(static p => p.Kind == CorePromiseKind.Requires))
+        foreach (CorePromise promise in function.Promises.Concat(function.InheritedPromises).Where(static p => p.Kind == CorePromiseKind.Requires))
         {
-            CoreRunResult check = await CoreInterpreter.CallAsync(program, promise.Helper, values, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+            CoreRunResult check = await CoreInterpreter.CallAsync(program, promise.Helper, function.InheritedPromises.Contains(promise) ? values[1..] : values, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
             if (check.Outcome != CoreRunOutcome.Finished || check.Value is not true)
             {
                 return (null, "the candidate inputs " + shown + " do not meet '" + promise.Text + "', so they are not reported as broken");
@@ -404,7 +414,7 @@ internal sealed partial class Replay
         }
 
         choice.Ran = true;
-        CoreRunResult run = await CoreInterpreter.CallAsync(program, function.Name, KeeperInputs.CopyAll(values), TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+        CoreRunResult run = await RunCandidateAsync(program, function, KeeperInputs.CopyAll(values), limits, cancellationToken).ConfigureAwait(false);
         string stop = (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
         CounterexampleInput[] inputs = [.. obligation.Inputs.SelectMany((input, i) => Listed(function, input, made[i]))];
         if (run.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, stop, run.TextIndexPromise))
@@ -504,7 +514,7 @@ internal sealed partial class Replay
     private async Task<(Counterexample? Broken, string Note)> FixedAsync(Obligation obligation, CoreFunction function, CancellationToken cancellationToken)
     {
         string called = function.Name.StartsWith(LiftedFunctions.Prefix, StringComparison.Ordinal) ? program.ShownName(function.Name) : function.Name + "()";
-        if (function.TypeParameters.Count > 0)
+        if (!ValueMaker.HasExamples(function))
         {
             return (null, called + " was not run, because the function works for any type");
         }
@@ -512,6 +522,11 @@ internal sealed partial class Replay
         if (reach.Reaches(function.Name))
         {
             return (null, called + " was not run, because it calls .NET, directly or through another function, and such a call may change things outside the program");
+        }
+
+        if (function.IsSequence)
+        {
+            called += ".to_list()";
         }
 
         if (!fixedRuns.TryGetValue(function.Name, out (CoreRunOutcome Outcome, string Stop, string? TextIndexPromise) done))
@@ -522,7 +537,7 @@ internal sealed partial class Replay
             }
 
             var limits = new CoreRunLimits { StepBudget = Counterexamples.StepBudget };
-            CoreRunResult run = await CoreInterpreter.CallAsync(program, function.Name, [], TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+            CoreRunResult run = await RunCandidateAsync(program, function, [], limits, cancellationToken).ConfigureAwait(false);
             shared.Made++;
             done = (run.Outcome, (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim(), run.TextIndexPromise);
             fixedRuns[function.Name] = done;
@@ -543,6 +558,28 @@ internal sealed partial class Replay
             _ => "its calls nested too deep",
         };
         return (null, called + " was run and " + what + ", so it is not reported as broken");
+    }
+
+    private const string SequenceReplayName = "$replay_sequence";
+
+    private static Task<CoreRunResult> RunCandidateAsync(
+        CoreProgram program, CoreFunction function, object[] values, CoreRunLimits limits, CancellationToken cancellationToken)
+    {
+        return function.IsSequence
+            ? CoreInterpreter.CallAsync(WithSequenceReplay(program, function), SequenceReplayName, values, TextWriter.Null, limits, cancellationToken)
+            : CoreInterpreter.CallAsync(program, function.Name, values, TextWriter.Null, limits, cancellationToken);
+    }
+
+    private static CoreProgram WithSequenceReplay(CoreProgram program, CoreFunction function)
+    {
+        var call = new CoreCall(function.Name, [.. function.Parameters.Select(p => new CoreRead(p, p.Span))], function.ReturnType, function.Span);
+        var consume = new CoreSequenceLoop(0, call, null, [], [], function.Span);
+        var wrapper = new CoreFunction(SequenceReplayName, CoreFunctionKind.Function, false, function.Parameters,
+            CoreType.Nothing, function.Locals, [consume], function.Span, function.NameSpan)
+        {
+            EntryChecks = [.. function.EntryChecks, .. function.SequenceEntryChecks],
+        };
+        return program with { Functions = [.. program.Functions, wrapper] };
     }
 
     private bool SameStop(Obligation obligation, string stop, string? textIndexPromise)

@@ -88,13 +88,21 @@ internal static class CoreWalk
         }
     }
 
+    public static IEnumerable<CoreLoopPromise> LoopPromises(IEnumerable<CoreStatement> body) =>
+        Statements(body).SelectMany(static statement => statement switch
+        {
+            CoreLoop loop => loop.Promises,
+            CoreSequenceLoop loop => loop.Promises,
+            _ => [],
+        });
+
     public static HashSet<int> Changed(CoreLoop loop)
     {
         var changed = new HashSet<int>();
         IReadOnlyList<CoreStatement> all = [.. loop.Before, .. loop.Body, .. loop.Next];
         foreach (CoreStatement statement in Statements(all))
         {
-            if (statement is CoreSet set)
+            if (statement is CoreSet { Value: not SequenceItem } set)
             {
                 changed.Add(set.Local.Index);
             }
@@ -145,7 +153,7 @@ internal sealed class ProgramFacts
                         break;
                     case CorePrimitive { Operation: CoreOperation.CallValue or CoreOperation.SequenceToList or CoreOperation.KeeperMake
                         or CoreOperation.KeeperGet or CoreOperation.KeeperSet or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave }:
-                    case CoreForeignCall or CoreAwait:
+                    case CoreForeignCall or CoreAwait or CoreInterfaceCall:
                         steady = false;
                         break;
                     default:
@@ -232,7 +240,7 @@ internal sealed class ProgramFacts
             {
                 if (string.Equals(call.Function, callee, StringComparison.Ordinal) && call.Span.Length > 0)
                 {
-                    string source = program.Source.Text[call.Span.Start..call.Span.End];
+                    string source = program.SourceAt(call.Span).Text.Substring(program.LocalOffset(call.Span.Start, call.Span), call.Span.Length);
                     return "'" + string.Join(" ", source.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
                         + "' at " + Verifier.Where(program, call.Span);
                 }

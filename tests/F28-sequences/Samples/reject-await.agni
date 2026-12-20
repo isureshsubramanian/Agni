@@ -1,0 +1,2 @@
+async fn load() -> Int { return 1 }
+fn bad() -> Seq<Int> { yield await load() }

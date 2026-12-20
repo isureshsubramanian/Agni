@@ -57,6 +57,7 @@ internal sealed partial class MetadataEmitter
         PlanData(_program.Classes.Count + 2, row);
         PlanKeepers();
         PlanSequences();
+        PlanInterfaces();
 
         EntityHandle objectType = TypeReference("System.Object", "System", "Object");
         int nextMethodRow = 1;
@@ -81,6 +82,7 @@ internal sealed partial class MetadataEmitter
         EmitData(objectType, ref parameterRow);
         EmitKeepers(rootScope, ref parameterRow, ref localVariableRow);
         EmitSequences(rootScope, ref parameterRow, ref localVariableRow);
+        EmitInterfaces(ref parameterRow);
         EmitOwnDelegates(ref parameterRow);
         EmitGenericParameters();
 
@@ -176,7 +178,7 @@ internal sealed partial class MetadataEmitter
             firstParameter);
         for (int i = 0; i < method.GenericParameterNames.Count; i++)
         {
-            AddGenericParameter(_ownMethods[method], method.GenericParameterNames[i], i);
+            AddGenericParameter(_ownMethods[method], method.GenericParameterNames[i], i, method.GenericParameterLimits.ElementAtOrDefault(i));
         }
 
         _pdb.AddMethodDebugInformation(

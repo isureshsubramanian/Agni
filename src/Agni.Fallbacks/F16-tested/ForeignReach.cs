@@ -5,11 +5,14 @@ namespace Agni.Fallbacks;
 internal sealed class ForeignReach
 {
     private readonly Dictionary<string, CoreFunction> _functions;
+
+    private readonly CoreProgram _program;
     private readonly Dictionary<string, (bool Direct, List<string> Calls)> _direct = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _known = new(StringComparer.Ordinal);
 
     public ForeignReach(CoreProgram program)
     {
+        _program = program;
         _functions = program.Functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
     }
 
@@ -61,7 +64,7 @@ internal sealed class ForeignReach
         if (!_direct.TryGetValue(function.Name, out (bool Direct, List<string> Calls) found))
         {
             var calls = new List<string>();
-            bool direct = function.Body.Any(s => Statement(s, calls));
+            bool direct = function.EntryChecks.Concat(function.Body).Any(s => Statement(s, calls));
             found = (direct, calls);
             _direct[function.Name] = found;
         }
@@ -69,11 +72,13 @@ internal sealed class ForeignReach
         return found;
     }
 
-    private static bool Statement(CoreStatement statement, List<string> calls) => statement switch
+    private bool Statement(CoreStatement statement, List<string> calls) => statement switch
     {
         CoreSet set => Expression(set.Value, calls),
         CoreDo run => Expression(run.Value, calls),
         CoreIf choice => Expression(choice.Condition, calls) | choice.Then.Any(s => Statement(s, calls)) | choice.Else.Any(s => Statement(s, calls)),
+        CoreYield item => Expression(item.Value, calls),
+        CoreSequenceLoop loop => Expression(loop.Source, calls) | loop.Before.Any(s => Statement(s, calls)) | loop.Body.Any(s => Statement(s, calls)),
         CoreLoop loop => loop.Before.Any(s => Statement(s, calls)) | Expression(loop.Condition, calls) | loop.Body.Any(s => Statement(s, calls)) | loop.Next.Any(s => Statement(s, calls)),
         CoreJump jump => jump.Value is not null && Expression(jump.Value, calls),
         CoreCheck check => Expression(check.Condition, calls),
@@ -81,12 +86,16 @@ internal sealed class ForeignReach
         _ => true,
     };
 
-    private static bool Expression(CoreExpression expression, List<string> calls)
+    private bool Expression(CoreExpression expression, List<string> calls)
     {
         switch (expression)
         {
             case CoreForeignCall:
                 return true;
+            case CoreInterfaceCall dispatch:
+                calls.AddRange(_program.InterfaceImplementations.Where(pair =>
+                    pair.Key.Interface == dispatch.Interface && pair.Key.Member == dispatch.Member).Select(pair => pair.Value));
+                return Expression(dispatch.Target, calls) || dispatch.Arguments.Any(a => Expression(a, calls));
             case CoreCall call:
                 calls.Add(call.Function);
                 return call.Arguments.Any(a => Expression(a, calls));

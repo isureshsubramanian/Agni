@@ -6,55 +6,70 @@ namespace Agni.Core;
 
 public static partial class CoreLowering
 {
-    private static CoreProgram WithData(CheckedFile file, List<CoreFunction> functions, List<CoreFunction> tests, LiftedFunctions lifted)
+    private static IEnumerable<CoreDataType> DeclaredTypes(CheckedFile file, CoreNames names)
     {
-        var types = new List<CoreDataType>(CoreBuiltInData.InUse(file));
         var known = new HashSet<string>(StringComparer.Ordinal);
         foreach (DataTypeSymbol data in file.DataTypes.Concat(file.TypesInUse().Select(t => t.Data)
             .OfType<DataTypeSymbol>().Where(d => d.Definition != d)))
         {
-            CoreType type = TypeOf(data.Type);
+            CoreType type = names.TypeOf(data.Type);
             if (!known.Add(type.Name))
             {
                 continue;
             }
 
             TextSpan span = data.Declaration?.Span ?? data.NameSpan;
-            List<string> invariants = [];
-            bool rulesKnown = data.Definition.IsKeeper && data.Declaration is { Kind: SyntaxKind.KeeperDeclaration } declared
-                && ReferenceEquals(file.SymbolOf(declared), data);
-            if (rulesKnown && data.Declaration is { } keeperNode)
-            {
-                int number = 0;
-                foreach (SyntaxNode invariant in new KeeperSyntax(keeperNode).Invariants)
-                {
-                    string helper = FunctionLowerer.KeeperInvariantName(type.Name, ++number);
-                    functions.Add(new FunctionLowerer(file, lifted).LowerKeeperInvariant(data, invariant, helper));
-                    invariants.Add(helper);
-                }
-            }
-
+            bool rulesKnown = KeeperRulesKnown(file, data);
+            List<string> invariants = rulesKnown && data.Declaration is { } keeperNode
+                ? [.. new KeeperSyntax(keeperNode).Invariants.Select((_, i) => FunctionLowerer.KeeperInvariantName(type.Name, i + 1))]
+                : [];
             var cases = data.Cases
-                .Select((c, i) => new CoreCase(c.Name, i, [.. c.Fields.Select(f => new CoreField(f.Name, TypeOf(f.Type)) { RangeType = f.Type.Range?.Name, RangeShape = RangeShapeOf(f.Type) })]))
+                .Select((c, i) => new CoreCase(c.Name, i, [.. c.Fields.Select(f => new CoreField(f.Name, names.TypeOf(f.Type)) { RangeType = names.Range(f.Type), RangeShape = names.RangeShapeOf(f.Type) })]))
                 .ToList();
-            types.Add(new CoreDataType(type.Name, data.IsChoice, data.IsPublic, cases, span)
+            yield return new CoreDataType(type.Name, data.IsChoice, data.IsPublic, cases, span)
             {
                 TypeArguments = type.Arguments,
-                GenericDefinition = data.Arguments.Count == 0 ? null : data.Definition.Name,
+                GenericDefinition = data.Arguments.Count == 0 ? null : names.Data(data.Definition),
                 IsGenericDefinition = data.TypeParameters.Count != 0,
                 IsKeeper = data.Definition.IsKeeper,
                 KeeperInvariants = invariants,
                 KeeperRulesKnown = rulesKnown,
-            });
+            };
+        }
+    }
+
+    private static bool KeeperRulesKnown(CheckedFile file, DataTypeSymbol data) =>
+        data.Definition.IsKeeper && data.Declaration is { Kind: SyntaxKind.KeeperDeclaration } declared
+        && ReferenceEquals(file.SymbolOf(declared), data);
+
+    private static CoreProgram WithData(CheckedFile file, List<CoreFunction> functions, List<CoreFunction> tests,
+        LiftedFunctions lifted, CoreNames names, IReadOnlyDictionary<string, CoreDataType>? allTypes)
+    {
+        CoreDataType[] types = [.. CoreBuiltInData.InUse([file], names), .. DeclaredTypes(file, names)];
+        var keepers = new HashSet<string>(StringComparer.Ordinal);
+        foreach (DataTypeSymbol data in file.DataTypes.Where(d => KeeperRulesKnown(file, d)))
+        {
+            string typeName = names.TypeOf(data.Type).Name;
+            if (!keepers.Add(typeName) || data.Declaration is not { } keeperNode)
+            {
+                continue;
+            }
+
+            int number = 0;
+            foreach (SyntaxNode invariant in new KeeperSyntax(keeperNode).Invariants)
+            {
+                string helper = FunctionLowerer.KeeperInvariantName(typeName, ++number);
+                functions.Add(new FunctionLowerer(file, lifted).LowerKeeperInvariant(data, invariant, helper));
+            }
         }
 
         foreach (MemberFunction member in file.DataTypes.SelectMany(d => d.Members))
         {
             functions.Add(new FunctionLowerer(file, lifted).LowerMember(member));
-            functions.AddRange(PromiseHelpers(file, member.Function, member.Owner, member.QualifiedName));
+            functions.AddRange(PromiseHelpers(file, member.Function, member.Owner, names.Member(member), names));
         }
 
-        var byName = types.ToDictionary(t => t.Name, StringComparer.Ordinal);
+        var byName = allTypes ?? types.ToDictionary(t => t.Name, StringComparer.Ordinal);
         foreach (CoreDataType type in types)
         {
             if (!CoreCollectionNames.CannotCompare(type.Type, byName))
@@ -68,36 +83,13 @@ public static partial class CoreLowering
             }
         }
 
-        functions.AddRange(ContainsHelpers(file));
-        functions.AddRange(PropertyHelpers(file, byName));
-        functions.AddRange(CompositeHelpers(file, byName));
+        functions.AddRange(ContainsHelpers(file, names));
+        functions.AddRange(PropertyHelpers(file, byName, names));
+        functions.AddRange(CompositeHelpers(file, byName, names));
         functions.AddRange(lifted.Functions);
 
         return new CoreProgram(file.Tree.File, functions, tests) { DataTypes = types };
     }
-
-    private static CoreType DeclaredDataType(AgniType type, CoreTypeKind kind)
-    {
-        if (type.Data is not { Arguments.Count: > 0 } data)
-        {
-            return CoreType.Data(kind, type.Name);
-        }
-
-        CoreType[] arguments = [.. data.Arguments.Select(TypeOf)];
-        string name = data.Name + "<" + string.Join(", ", data.Arguments.Select(DataArgumentKey)) + ">";
-        return CoreType.Data(kind, name, arguments);
-    }
-
-    private static string DataArgumentKey(AgniType type) => type.Kind switch
-    {
-        TypeKind.TypeParameter => "$" + type.Position.ToString(System.Globalization.CultureInfo.InvariantCulture) + type.Name,
-        TypeKind.List or TypeKind.Set or TypeKind.Seq => type.Kind + "<" + DataArgumentKey(type.Element!) + ">",
-        TypeKind.Map => "Map<" + DataArgumentKey(type.Key!) + ", " + DataArgumentKey(type.Element!) + ">",
-        TypeKind.Option => DataArgumentKey(type.Element!) + "?",
-        TypeKind.Result => "Result<" + DataArgumentKey(type.Element!) + ", " + DataArgumentKey(type.Failure!) + ">",
-        TypeKind.Function => "fn(" + string.Join(", ", type.Parameters.Select(DataArgumentKey)) + ") -> " + DataArgumentKey(type.Element!),
-        _ => CoreBuiltInData.KeyOf(type),
-    };
 
     private static CoreFunction EqualsHelper(CoreDataType type)
     {

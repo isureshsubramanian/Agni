@@ -16,6 +16,11 @@ internal sealed partial class CoreMachine
                 return ItemCounts.HashItem(a[0]);
             case CoreOperation.CombineItemHashes:
                 return ItemCounts.CombineItemHashes((long)a[0]!, (long)a[1]!);
+            case CoreOperation.ListIsSorted:
+                return AgniOrder.IsSorted((ImmutableList<object?>)a[0]!);
+            case CoreOperation.ListSameItemsGeneric:
+                return ItemCounts.Same((ImmutableList<object?>)a[0]!, (ImmutableList<object?>)a[1]!,
+                    AgniOrder.EqualityHash, (left, right) => AgniOrder.Equal(left, right, EqualData));
             case CoreOperation.ListSameItems:
                 var hash = (CoreClosure)a[2]!;
                 var equal = (CoreClosure)a[3]!;

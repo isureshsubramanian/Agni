@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Agni.Core;
-using Agni.Diagnostics;
 using Agni.Obligations;
 using Agni.Semantics;
 
@@ -82,9 +81,7 @@ internal static class ProofOutput
             }
 
             writer.WriteString("text", step.Text);
-            LinePosition position = program.Source.GetPosition(Math.Min(step.Span.Start, program.Source.Text.Length));
-            writer.WriteNumber("line", position.Line);
-            writer.WriteNumber("column", position.Column);
+            VerifyCommand.WritePlace(writer, program, step.Span);
             writer.WriteString("verdict", step.Proved ? VerifyCommand.ProvedWord : VerifyCommand.NotSureWord);
             writer.WriteString("reason", step.Reason);
             VerifyCommand.WriteReasonCode(writer, step.Reason);

@@ -76,15 +76,17 @@ public static class ExampleCases
 
     internal static async Task<ExampleFunction> ForAsync(CoreProgram program, CoreFunction function, ForeignReach reach, WrongVersionRun? runInput, List<WrongVersionInput>? selected, CancellationToken cancellationToken)
     {
+        string name = program.NameInFile(function);
+        CoreFunction sourceFunction = function with { Name = name };
         string[] promises = [.. function.Promises.Select(static p => p.Text)];
-        ExampleFunction None(string reason) => new(function.Name, promises, [], reason);
+        ExampleFunction None(string reason) => new(name, promises, [], reason);
 
         if (Unsupported(program, function, reach) is { } why)
         {
             return None(why);
         }
 
-        var random = new SplitMix(unchecked(Seed ^ NameSeed(function.Name)));
+        var random = new SplitMix(unchecked(Seed ^ NameSeed(name)));
         var maker = new ValueMaker(program, random);
         var limits = new CoreRunLimits { StepBudget = GeneratedTestOptions.DefaultStepBudget };
         CoreFunction[] requires = [.. function.Promises
@@ -100,7 +102,7 @@ public static class ExampleCases
             Generated[] inputs;
             try
             {
-                inputs = [.. function.Parameters.Select(p => maker.Make(p.Type, size, p.RangeShape ?? (p.RangeType is { } name ? new CoreRangeShape(name, []) : null)))];
+                inputs = [.. function.Parameters.Select(p => maker.Make(p.Type, size, p.RangeShape ?? (p.RangeType is { } rangeName ? new CoreRangeShape(rangeName, []) : null)))];
             }
             catch (CannotGenerateException cannot)
             {
@@ -112,7 +114,7 @@ public static class ExampleCases
                 continue;
             }
 
-            (IReadOnlyList<string> setup, string call) = SavedTest.CallOf(function, inputs);
+            (IReadOnlyList<string> setup, string call) = SavedTest.CallOf(sourceFunction, inputs);
             if (!seen.Add(call))
             {
                 continue;
@@ -140,17 +142,17 @@ public static class ExampleCases
                 continue;
             }
 
-            GeneratedInput[] shown = [.. function.Parameters.Select((p, i) => new GeneratedInput(ShownName(function, p), inputs[i].Text))];
+            GeneratedInput[] shown = [.. function.Parameters.Select((p, i) => new GeneratedInput(ShownName(sourceFunction, p), inputs[i].Text))];
             string fingerprint = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
-                function.Name + "\n" + string.Join(", ", shown.Select(static i => i.Name + " = " + i.Text)) + "\n" + result)))[..4];
-            string id = function.Name + "-" + (cases.Count + 1).ToString(CultureInfo.InvariantCulture) + "-" + fingerprint;
-            cases.Add(new ExampleCase(id, function.Name, shown, setup, call, result));
+                name + "\n" + string.Join(", ", shown.Select(static i => i.Name + " = " + i.Text)) + "\n" + result)))[..4];
+            string id = name + "-" + (cases.Count + 1).ToString(CultureInfo.InvariantCulture) + "-" + fingerprint;
+            cases.Add(new ExampleCase(id, name, shown, setup, call, result));
             selected?.Add(new WrongVersionInput(values, shown));
         }
 
         return cases.Count == 0
             ? None("no short input that meets its requires lines gave a result that can be shown")
-            : new ExampleFunction(function.Name, promises, cases, string.Empty);
+            : new ExampleFunction(name, promises, cases, string.Empty);
     }
 
     private static string? Unsupported(CoreProgram program, CoreFunction function, ForeignReach reach)

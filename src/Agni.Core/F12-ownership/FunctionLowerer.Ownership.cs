@@ -8,7 +8,7 @@ internal sealed partial class FunctionLowerer
 {
     private static readonly CoreConstant CallAlreadyDone = new(CoreType.Nothing, false, default);
 
-    private static CoreLocalKind KindOf(ParameterSymbol parameter) => parameter.Marker switch
+    internal static CoreLocalKind KindOf(ParameterSymbol parameter) => parameter.Marker switch
     {
         ParameterMarker.Mut => CoreLocalKind.MutParameter,
         ParameterMarker.Owned => CoreLocalKind.OwnedParameter,
@@ -73,7 +73,7 @@ internal sealed partial class FunctionLowerer
     private void LowerOwnFieldAssignment(SyntaxNode statement, AssignmentSyntax assignment, SyntaxNode place, List<CoreStatement> into)
     {
         FieldSymbol field = (FieldSymbol)_file.SymbolOf(place)!;
-        CoreType type = CoreLowering.TypeOf(field.Type);
+        CoreType type = Names.TypeOf(field.Type);
         SyntaxToken op = assignment.Operator;
         CoreExpression changed;
         if (op.Kind == TokenKind.Equal)
@@ -109,10 +109,10 @@ internal sealed partial class FunctionLowerer
         {
             fields.Add(i == field.Index
                 ? value
-                : new CoreGetField(new CoreRead(_receiver, span), made.Name, i, CoreLowering.TypeOf(made.Fields[i].Type), span));
+                : new CoreGetField(new CoreRead(_receiver, span), made.Name, i, Names.TypeOf(made.Fields[i].Type), span));
         }
 
-        into.Add(Set(_receiver, new CoreConstruct(CoreLowering.TypeOf(made.Owner.Type), made.Name, fields, span), span));
+        into.Add(Set(_receiver, new CoreConstruct(Names.TypeOf(made.Owner.Type), made.Name, fields, span), span));
     }
 
     private sealed record WriteBack(SyntaxNode Place, CoreLocal Copy);

@@ -1,0 +1,2 @@
+use price
+fn main() { let price = 1 }

@@ -65,12 +65,19 @@ public sealed class LiftedFunctions
 {
     public const string Prefix = "$fn$";
 
-    public LiftedFunctions()
+    public LiftedFunctions() : this(CoreNames.SingleFile)
     {
-        Entry = new EntryChecks(Functions);
+    }
+
+    internal LiftedFunctions(CoreNames names)
+    {
+        Names = names;
+        Entry = new EntryChecks(Functions, names);
     }
 
     public List<CoreFunction> Functions { get; } = [];
+
+    internal CoreNames Names { get; }
 
     internal EntryChecks Entry { get; }
 
@@ -93,7 +100,7 @@ public sealed class LiftedFunctions
 
 public static partial class CoreLowering
 {
-    private static IEnumerable<CoreFunction> ContainsHelpers(CheckedFile file)
+    private static IEnumerable<CoreFunction> ContainsHelpers(CheckedFile file, CoreNames names)
     {
         var made = new Dictionary<string, CoreType>(StringComparer.Ordinal);
         foreach (SyntaxNode call in file.Tree.Root.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.CallExpression))
@@ -102,7 +109,7 @@ public static partial class CoreLowering
                 && call.ChildNodes().FirstOrDefault() is { Kind: SyntaxKind.FieldAccessExpression } callee
                 && callee.ChildNodes().FirstOrDefault(n => SyntaxFacts.IsExpression(n.Kind)) is { } target)
             {
-                CoreType list = TypeOf(file.TypeOf(target));
+                CoreType list = names.TypeOf(file.TypeOf(target));
                 made.TryAdd(CoreCollectionNames.ContainsFunction(list), list);
             }
         }

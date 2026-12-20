@@ -27,6 +27,11 @@ internal static class CheckedReach
             waiting.Push(range.Helper);
         }
 
+        foreach (string implementation in program.InterfaceImplementations.Values)
+        {
+            waiting.Push(implementation);
+        }
+
         bool valuesAdded = false;
         while (waiting.Count > 0)
         {
@@ -85,6 +90,9 @@ internal static class CheckedReach
                 case CoreCall call:
                     calls.Add(call.Function);
                     parts = call.Arguments;
+                    break;
+                case CoreInterfaceCall dispatch:
+                    parts = [dispatch.Target, .. dispatch.Arguments];
                     break;
                 case CoreFunctionValue value:
                     values.Add(value.Function);

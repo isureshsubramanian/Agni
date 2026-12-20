@@ -7,6 +7,7 @@ using System.Runtime.Loader;
 using Agni.Core;
 using Agni.Obligations;
 using Agni.TestRunner;
+using Agni.Tests.AgentKit;
 using Agni.Tests.Functions;
 using static Agni.Tests.Examples.ExamplesKit;
 
@@ -40,31 +41,16 @@ internal static class SequenceRunTests
     [Test]
     private static Task Sequence_runs(CancellationToken cancellationToken) => CaseRows.RunAsync(
     [
-        ("finite", token => BothAsync(Evens + """
-            fn main() {
-                for i in evens(5) { print("{i}") }
-            }
-            """, "0\n2\n4\n", token)),
-        ("endless with an early break", token => BothAsync(Naturals + """
-            fn main() {
-                let items = naturals()
-                print("ready")
-                for i in items {
-                    print("got {i}")
-                    if i == 1 { break }
-                }
-            }
-            """, "ready\nmaking 0\ngot 0\nmaking 1\ngot 1\n", token)),
-        ("nested sequences", token => BothAsync(Evens + """
-            fn pairs(n: Int) -> Seq<Int> {
-                for a in evens(n) {
-                    for b in evens(a) { yield a * 100 + b }
-                }
-            }
-            fn main() {
-                for item in pairs(5) { print("{item}") }
-            }
-            """, "200\n400\n402\n", token)),
+        ("S1 evens and to_list", async token =>
+        {
+            string source = await RunSampleAsync("s1-evens", "0\n2\n4\nagain: 0, 2, 4\n", token).ConfigureAwait(false);
+            string language = await KitFiles.ReadTextAsync(KitFiles.LanguagePath, token).ConfigureAwait(false);
+            Check.Contains("```agni\n" + source + "```", language);
+        }),
+        ("S2 endless with an early break", token =>
+            RunSampleAsync("s2-naturals", "ready\nmaking 0\ngot 0\nmaking 1\ngot 1\n", token)),
+        ("S3 nested sequences", token =>
+            RunSampleAsync("s3-pairs", "200\n400\n402\n", token)),
         ("restart after break with saved arguments", token => BothAsync(Evens + """
             fn main() {
                 var limit = 5
@@ -240,6 +226,20 @@ internal static class SequenceRunTests
                 }
                 """, "0\n", "invariant n == 0", token).ConfigureAwait(false);
         }),
+        ("range items preserve a consumer loop invariant", token => BothAsync("""
+            type Small = Int where value >= 1 and value <= 9
+            fn items(n: Small) -> Seq<Small> { yield n }
+            fn main() {
+                let n: Small = 3
+                var last = 0
+                for next in items(n)
+                    invariant last >= 0
+                {
+                    last = next
+                    print("{12 / next}")
+                }
+            }
+            """, "4\n", token)),
         ("built DLL and PDB contain the sequence state machines", InspectSequenceAsync),
         ("a sequence loop cannot hide a broken guarantee from verification", token =>
         {
@@ -257,6 +257,16 @@ internal static class SequenceRunTests
             return Task.CompletedTask;
         }),
     ], cancellationToken);
+
+    private static async Task<string> RunSampleAsync(string name, string output, CancellationToken cancellationToken)
+    {
+        string source = (await File.ReadAllTextAsync(SequenceCheckTests.SamplePath(name), cancellationToken)
+            .ConfigureAwait(false)).ReplaceLineEndings("\n");
+        GrammarVerdict verdict = KitFiles.Grammar().Read(source);
+        Check.True(verdict.Accepted, $"{name}: {verdict.Reason}");
+        await BothAsync(source, output, cancellationToken).ConfigureAwait(false);
+        return source;
+    }
 
     private static async Task BothAsync(string source, string output, CancellationToken cancellationToken)
     {

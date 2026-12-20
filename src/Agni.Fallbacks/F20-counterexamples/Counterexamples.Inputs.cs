@@ -117,6 +117,10 @@ internal sealed partial class Replay
             case TextInput text:
                 return await MakeTextAsync(text, range, candidate, choice, cancellationToken).ConfigureAwait(false);
 
+            case LimitedInput { Type.LimitExample.Kind: CoreTypeKind.IntType }:
+                return MadeInput.Of(ValueMaker.OfInt(SearchValues.Integers[choice.Variant % SearchValues.Integers.Count]));
+
+            case LimitedInput:
             case OtherInput { Type.Kind: CoreTypeKind.Record }:
                 choice.Used = true;
                 return await FillAsync(shape.Type, range, 0, choice, cancellationToken).ConfigureAwait(false) is { } record
@@ -424,7 +428,7 @@ internal sealed partial class Replay
             return null;
         }
 
-        ValueMaker maker = choice.Variant == 0
+        ValueMaker maker = choice.Variant == 0 && type.Kind is not (CoreTypeKind.Interface or CoreTypeKind.TypeParameter)
             ? new ValueMaker(program, new SplitMix(FillSeed))
             : choice.Maker ??= new ValueMaker(program, new SplitMix(FillSeed + (ulong)choice.Variant));
         for (int i = 0; i < MostRandomFills; i++)

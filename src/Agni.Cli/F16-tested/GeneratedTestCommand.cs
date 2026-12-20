@@ -7,7 +7,6 @@ using Agni.Diagnostics;
 using Agni.Emit;
 using Agni.Fallbacks;
 using Agni.Semantics;
-using Agni.Syntax;
 
 namespace Agni.Cli;
 
@@ -27,6 +26,7 @@ internal static class GeneratedTestCommand
 
     public static async Task<int> RunAsync(
         SingleFileCommands.SourceInput source,
+        CheckedProgram checkedProgram,
         CommandLineInput input,
         TextWriter output,
         TextWriter error,
@@ -41,8 +41,8 @@ internal static class GeneratedTestCommand
         using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timer.CancelAfter(limit);
         var watch = Stopwatch.StartNew();
-        (CheckedFile checkedFile, Diagnostic[] diagnostics) = await CheckAsync(source.Path, source.Text, cancellationToken).ConfigureAwait(false);
-        if (checkedFile.HasErrors)
+        Diagnostic[] diagnostics = [.. checkedProgram.AllDiagnostics];
+        if (checkedProgram.HasErrors)
         {
             return await ReportNotBuiltAsync(source.Path, diagnostics, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
@@ -52,7 +52,7 @@ internal static class GeneratedTestCommand
             await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
+        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
         if (GeneratedTests.Candidates(program).Count == 0)
         {
             string message = $"{source.Path} has no function with an ensures line, so no generated tests ran.";
@@ -97,13 +97,6 @@ internal static class GeneratedTestCommand
         && ulong.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out ulong seed)
             ? seed
             : GeneratedTestOptions.DefaultSeed;
-
-    private static async Task<(CheckedFile File, Diagnostic[] Diagnostics)> CheckAsync(string path, string text, CancellationToken cancellationToken)
-    {
-        SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(path, text)), cancellationToken).ConfigureAwait(false);
-        CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, TargetProfiles.Default, SingleFileCommands.CompileRoot(), cancellationToken).ConfigureAwait(false);
-        return (checkedFile, [.. checkedFile.AllDiagnostics]);
-    }
 
     private enum SaveKind
     {
@@ -410,17 +403,18 @@ internal static class GeneratedTestCommand
             w.WriteStartArray("functions");
             foreach (GeneratedFunctionReport function in report.Functions)
             {
-                WriteFunction(w, function, saved.GetValueOrDefault(function.Name));
+                WriteFunction(w, path, function, saved.GetValueOrDefault(function.Name));
             }
 
             w.WriteEndArray();
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    private static void WriteFunction(Utf8JsonWriter w, GeneratedFunctionReport function, Saving? saving)
+    private static void WriteFunction(Utf8JsonWriter w, string path, GeneratedFunctionReport function, Saving? saving)
     {
         w.WriteStartObject();
         w.WriteString("name", function.Name);
+        w.WriteString("file", path);
         w.WriteString("outcome", function.Outcome switch
         {
             GeneratedOutcome.Tested => "tested",

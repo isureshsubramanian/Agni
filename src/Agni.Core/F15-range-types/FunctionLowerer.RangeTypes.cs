@@ -26,7 +26,7 @@ internal sealed partial class FunctionLowerer
         CoreExpression kept = value is CoreConstant ? value : Hold(value, node.Span, into);
         foreach (RangeTypeSymbol step in pending)
         {
-            into.Add(new CoreCheck(CoreCheckKind.RangeRule, new CoreCall(step.Helper, [kept], CoreType.Bool, node.Span), step.RuleText, node.Span)
+            into.Add(new CoreCheck(CoreCheckKind.RangeRule, new CoreCall(Names.Rule(step), [kept], CoreType.Bool, node.Span), step.RuleText, node.Span)
             {
                 Promiser = step.Name,
             });
@@ -42,14 +42,14 @@ internal sealed partial class FunctionLowerer
         CoreExpression kept = value is CoreConstant ? value : Hold(value, argument.Span, into);
         CoreType result = TypeOf(call);
         CoreChoose answer = new(
-            new CoreCall(range.Helper, [kept], CoreType.Bool, call.Span),
+            new CoreCall(Names.Rule(range), [kept], CoreType.Bool, call.Span),
             new CoreConstruct(result, BuiltInTypes.Ok, [kept], call.Span),
             new CoreConstruct(result, BuiltInTypes.Err, [new CoreConstant(CoreType.Text, range.FailureText, call.Span)], call.Span),
             call.Span);
         for (RangeTypeSymbol? parent = range.Parent; parent is not null; parent = parent.Parent)
         {
             answer = new CoreChoose(
-                new CoreCall(parent.Helper, [kept], CoreType.Bool, call.Span),
+                new CoreCall(Names.Rule(parent), [kept], CoreType.Bool, call.Span),
                 answer,
                 new CoreConstruct(result, BuiltInTypes.Err, [new CoreConstant(CoreType.Text, parent.FailureText, call.Span)], call.Span),
                 call.Span);
@@ -67,7 +67,7 @@ internal sealed partial class FunctionLowerer
             {
                 foreach (RangeTypeSymbol step in range.Chain)
                 {
-                    checks.Add(new CoreCheck(CoreCheckKind.RangeRule, new CoreCall(step.Helper, [new CoreRead(local, span)], CoreType.Bool, span), step.RuleText, span)
+                    checks.Add(new CoreCheck(CoreCheckKind.RangeRule, new CoreCall(Names.Rule(step), [new CoreRead(local, span)], CoreType.Bool, span), step.RuleText, span)
                     {
                         Promiser = step.Name,
                     });
@@ -81,7 +81,7 @@ internal sealed partial class FunctionLowerer
                 {
                     checks.Add(new CoreCheck(
                         CoreCheckKind.RangeRule,
-                        new CorePrimitive(CoreOperation.NotEqual, [new CoreRead(held, span), new CoreConstant(CoreType.Text, step.Name, span)], CoreType.Bool, span),
+                        new CorePrimitive(CoreOperation.NotEqual, [new CoreRead(held, span), new CoreConstant(CoreType.Text, Names.Qualify(step, step.Name), span)], CoreType.Bool, span),
                         step.RuleText,
                         span)
                     {
@@ -102,7 +102,7 @@ internal sealed partial class FunctionLowerer
         CoreExpression kept = LowerValue(range.Rule, body);
         body.Add(new CoreJump(CoreJumpKind.Return, null, kept, range.Rule.Span));
         return new CoreFunction(
-            range.Helper,
+            Names.Rule(range),
             CoreFunctionKind.Function,
             IsPublic: false,
             [value],
@@ -113,6 +113,6 @@ internal sealed partial class FunctionLowerer
             range.NameSpan);
     }
 
-    internal static CoreRangeType DescribeRange(RangeTypeSymbol range) =>
-        new(range.Name, CoreLowering.TypeOf(range.Base), range.Helper, range.RuleText, range.IsPublic, range.Declaration!.Span, range.Parent?.Name);
+    internal static CoreRangeType DescribeRange(RangeTypeSymbol range, CoreNames names) =>
+        new(names.Qualify(range, range.Name), names.TypeOf(range.Base), names.Rule(range), range.RuleText, range.IsPublic, range.Declaration!.Span, range.Parent is { } parent ? names.Qualify(parent, parent.Name) : null);
 }

@@ -53,7 +53,7 @@ internal sealed partial class CoreMachine
     private int ExitCode(CoreFunction main, long code) =>
         CheckedProgram.IsExitCode(code)
             ? (int)code
-            : throw Stop(StopKind.ExitCodeOutOfRange, main.NameSpan, CheckedProgram.ExitCodeDetails(code, main.Name));
+            : throw new StopSignal(ProgramStop.Format(StopKind.ExitCodeOutOfRange, _program.Locate(main.NameSpan), CheckedProgram.ExitCodeDetails(code, main.Name)));
 
     private object? Invoke(CoreFunction function, object?[] arguments, bool fromOutside = false)
     {
@@ -283,7 +283,7 @@ internal sealed partial class CoreMachine
             case CoreAwait awaited:
                 return Waited(Evaluate(awaited.Call, frame));
             case CoreForeignCall foreign:
-                ForeignOutcome outcome = ForeignInvoker.Invoke(foreign, EvaluateAll(foreign.Arguments, frame), _program, _output, _cancellationToken);
+                ForeignOutcome outcome = ForeignInvoker.Invoke(foreign, EvaluateAll(foreign.Arguments, frame), _program.Locate(foreign.Span), _output, _cancellationToken);
                 return outcome.StopMessage is null ? outcome.Value : throw new StopSignal(outcome.StopMessage);
             case CoreConstruct or CoreIsCase or CoreGetField:
                 return EvaluateData(expression, frame);
@@ -381,7 +381,10 @@ internal sealed partial class CoreMachine
             case CoreOperation.ByteToInt:
                 return (long)(byte)a[0]!;
             case CoreOperation.TextOf:
-                return CoreText.Of(a[0]!, primitive.Arguments[0].Type);
+                CoreType textType = primitive.Arguments[0].Type;
+                return textType.Kind is CoreTypeKind.Interface or CoreTypeKind.TypeParameter
+                    ? FormatInterfaceValue(a[0])
+                    : CoreText.Of(a[0]!, textType);
             case CoreOperation.Concat:
                 var text = new StringBuilder();
                 foreach (object? piece in a)
@@ -390,6 +393,9 @@ internal sealed partial class CoreMachine
                 }
 
                 return text.ToString();
+            case CoreOperation.ListSort:
+                return System.Collections.Immutable.ImmutableList.CreateRange(
+                    AgniOrder.Sort((System.Collections.Immutable.ImmutableList<object?>)a[0]!));
             case CoreOperation.SequenceToList:
                 return MaterializeSequence((CoreSequence)a[0]!);
             case CoreOperation.Print:

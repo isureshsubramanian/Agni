@@ -9,7 +9,8 @@ internal sealed partial class CodeGenBody
     public static (Dictionary<string, MethodWriter> Methods, Dictionary<string, MethodWriter> Entries) DefineFunctions(
         ClassWriter type,
         ReferenceCatalog catalog,
-        CoreProgram program)
+        CoreProgram program,
+        IReadOnlyDictionary<string, ClassWriter>? modules = null)
     {
         var methods = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
         var entries = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
@@ -24,8 +25,14 @@ internal sealed partial class CodeGenBody
                 continue;
             }
 
-            MethodWriter method = AsyncCode.DefineFunction(type, catalog, function, parameters);
+            ClassWriter owner = modules is null ? type : modules[program.Modules!.FunctionModules[function.Name]];
+            string prefix = owner.Name + ".";
+            string name = modules is not null && function.Name.StartsWith(prefix, StringComparison.Ordinal)
+                ? function.Name[prefix.Length..]
+                : function.Name;
+            MethodWriter method = AsyncCode.DefineFunction(owner, catalog, function, parameters, name);
             method.GenericParameterNames = [.. function.TypeParameters.Select(static t => t.Name)];
+            method.GenericParameterLimits = InterfaceLimits(function.TypeParameters);
             method.IsAssemblyOnly = !function.IsPublic;
             bool crossesBoundary = function.IsPublic || (leaving.Count > 0 && Leaves(function, leaving));
             if (function.SequenceEntryChecks.Count == 0 && function.EntryChecks.Count == 0 && !(crossesBoundary && function.Parameters.Any(p => MayHoldText(p.Type)))
@@ -35,8 +42,9 @@ internal sealed partial class CodeGenBody
                 continue;
             }
 
-            MethodWriter body = AsyncCode.DefineFunction(type, catalog, function, parameters, BodyPrefix + function.Name);
+            MethodWriter body = AsyncCode.DefineFunction(owner, catalog, function, parameters, BodyPrefix + name);
             body.GenericParameterNames = method.GenericParameterNames;
+            body.GenericParameterLimits = method.GenericParameterLimits;
             body.IsAssemblyOnly = true;
             methods.Add(function.Name, body);
             entries.Add(function.Name, method);
@@ -75,7 +83,7 @@ internal sealed partial class CodeGenBody
     }
 
     private static bool MayHoldText(CoreType type) =>
-        type.IsData || type.Kind is CoreTypeKind.Text or CoreTypeKind.Function or CoreTypeKind.TypeParameter
+        type.IsData || type.Kind == CoreTypeKind.Interface || type.Kind is CoreTypeKind.Text or CoreTypeKind.Function or CoreTypeKind.TypeParameter
         || type.Arguments.Any(MayHoldText);
 
     private void WriteEntry(MethodWriter body)
@@ -105,6 +113,16 @@ internal sealed partial class CodeGenBody
             else
             {
                 Store(parameter);
+            }
+        }
+
+        if (_context.Program.Interfaces.Count > 0)
+        {
+            foreach (CoreLocal parameter in _function.Parameters.Where(p => MayHoldText(p.Type) && p.Type.Kind != CoreTypeKind.Text))
+            {
+                Load(parameter);
+                BoxIfValue(parameter.Type);
+                _method.Call(_context.Runtime.Method(ClrType.Runtime("Agni.Runtime", "InterfaceBoundary"), "Validate", ClrType.AnyObject));
             }
         }
 

@@ -179,7 +179,8 @@ internal sealed partial class FileChecker
         _dataTypes.Values.SelectMany(d => d.Members).Any(m => ReferenceEquals(m.Function, function));
 
     private static bool HasRequires(FunctionSymbol function) =>
-        function.Declaration is { } declaration
+        function.InheritedPromises.Any(promise => TreeReader.Has(promise.Line, TokenKind.RequiresKeyword))
+        || function.Declaration is { } declaration
         && declaration.ChildNodes().Any(n => n.Kind == SyntaxKind.Promise && TreeReader.Has(n, TokenKind.RequiresKeyword));
 
     private AgniType CheckFunctionExpression(SyntaxNode node)

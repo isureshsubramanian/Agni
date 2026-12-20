@@ -268,6 +268,65 @@ fn main() {
 
 When a promise uses `old(items)` and the function changes `items`, Agni keeps the original list with one copy and gives no `AGNI2903` copy note.
 
+## Sequences: `yield` and `Seq<T>`
+
+A function returning `Seq<T>` gives items one at a time with `yield`. Each yielded
+value has type `T`. Write at least one `yield` in the body. Falling off the end
+or writing a bare `return` ends the sequence.
+
+The call evaluates the arguments and checks the function's `requires` immediately,
+even if you never read the sequence. The body starts when a consumer asks for the
+first item. Each `yield` pauses the body, and the next request resumes it. Each
+`for` loop starts the sequence from the beginning with the saved arguments.
+Breaking out of the loop stops requesting items, so a loop can take a few items
+even from an endless sequence.
+
+Use `for` to read items one by one, or `items.to_list()` to start at the beginning
+and collect all items into a `List<T>`. Use `.to_list()` only on finite
+sequences. Sequence values can be bound to local names, passed as arguments, and
+stored in record fields and lists.
+
+```agni
+fn evens(limit: Int) -> Seq<Int>
+    requires limit >= 0
+{
+    for i in 0..limit {
+        if i % 2 == 0 {
+            yield i
+        }
+    }
+}
+
+fn main() {
+    let items = evens(5)
+    for i in items {
+        print("{i}")
+    }
+    let values = items.to_list()
+    print("again: {values[0]}, {values[1]}, {values[2]}")
+}
+```
+
+This program prints `0`, `2`, and `4` on separate lines, then `again: 0, 2, 4`.
+
+- `yield` belongs in the body of a named, synchronous function returning
+  `Seq<T>`. Ordinary functions, `main`, tests, lemmas, and inline functions
+  cannot use it. A sequence function cannot use `async`, `await`, or a
+  `return` with a value.
+- A sequence function accepts ordinary parameters and `requires` lines.
+  The checker refuses `mut` and `owned` parameters and `ensures` lines.
+- Sequences have no equality or text form. You cannot compare them with
+  `==` or `!=`, print them directly, interpolate them into text, or use
+  them as the source of `forall` or `exists`. These equality and printing
+  restrictions also apply to values such as a list containing sequences.
+- A sequence loop may have an `invariant`. It cannot have a `decreases`
+  line or change the sequence variable it is reading. Use another binding
+  or change that variable after the loop.
+- The only sequence method is `.to_list()`, which takes no arguments.
+
+See [The mistakes you will meet most](ERRORS.md#the-mistakes-you-will-meet-most)
+for the sequence diagnostics and fixes.
+
 ## Function values
 
 ```agni

@@ -31,6 +31,7 @@ internal static class AuditCommand
 
     public static async Task<int> RunAsync(
         SingleFileCommands.SourceInput source,
+        CheckedProgram checkedProgram,
         CommandLineInput input,
         TextWriter output,
         TextWriter error,
@@ -49,7 +50,7 @@ internal static class AuditCommand
             string? problem = StopReportImport.UsageProblem(stopsPath);
             if (problem is null)
             {
-                (stops, problem) = await StopReportImport.ImportAsync(sourcePath, stopsPath, cancellationToken).ConfigureAwait(false);
+                (stops, problem) = await StopReportImport.ImportAsync(checkedProgram, stopsPath, cancellationToken).ConfigureAwait(false);
             }
 
             if (problem is not null || stops is null)
@@ -97,7 +98,7 @@ internal static class AuditCommand
 
         (string status, int code, IReadOnlyList<ReReviewFlag> flags, string header) = FlagsPart(sourcePath, name, baseline);
         (AuditLists? lists, IReadOnlyList<Diagnostic> errors) = await AuditReport
-            .CollectAsync(sourcePath, baseline, cancellationToken).ConfigureAwait(false);
+            .CollectAsync(checkedProgram, baseline, cancellationToken).ConfigureAwait(false);
         if (lists is null)
         {
             return await WriteSourceErrorsAsync(sourcePath, path, flags, header, errors, json, output, error, baseline, stops, wantsStability, cancellationToken).ConfigureAwait(false);
@@ -108,7 +109,7 @@ internal static class AuditCommand
         StabilityReport? stability = null;
         if (wantsStability)
         {
-            (program, stability) = await StabilityAsync(source, cancellationToken).ConfigureAwait(false);
+            (program, stability) = await StabilityAsync(checkedProgram, cancellationToken).ConfigureAwait(false);
             if (stability is not null)
             {
                 text = text.TrimEnd('\n') + "\n" + FormatStability(stability);
@@ -127,17 +128,14 @@ internal static class AuditCommand
             .ConfigureAwait(false);
     }
 
-    private static async Task<(CoreProgram? Program, StabilityReport? Report)> StabilityAsync(SingleFileCommands.SourceInput source, CancellationToken cancellationToken)
+    private static async Task<(CoreProgram? Program, StabilityReport? Report)> StabilityAsync(CheckedProgram checkedProgram, CancellationToken cancellationToken)
     {
-        SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(source.Path, source.Text)), cancellationToken).ConfigureAwait(false);
-        CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, TargetProfiles.Default, SingleFileCommands.CompileRoot(), cancellationToken)
-            .ConfigureAwait(false);
-        if (checkedFile.HasErrors)
+        if (checkedProgram.HasErrors)
         {
             return (null, null);
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
+        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
         StabilityReport report = await StabilityVerifier.CheckAsync(program, cancellationToken).ConfigureAwait(false);
         return (program, report);
     }

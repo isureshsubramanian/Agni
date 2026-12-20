@@ -64,26 +64,23 @@ internal static class AuditReport
     ];
 
     public static async Task<(AuditLists? Lists, IReadOnlyList<Diagnostic> Errors)> CollectAsync(
-        string sourcePath,
+        CheckedProgram checkedProgram,
         Baseline? baseline,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(sourcePath);
-        byte[] bytes = await File.ReadAllBytesAsync(sourcePath, cancellationToken).ConfigureAwait(false);
-        var source = new SingleFileCommands.SourceInput(sourcePath, bytes);
-        SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(source.Path, source.Text)), cancellationToken).ConfigureAwait(false);
-        CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, TargetProfiles.Default, SingleFileCommands.CompileRoot(), cancellationToken)
-            .ConfigureAwait(false);
-        if (checkedFile.HasErrors)
+        ArgumentNullException.ThrowIfNull(checkedProgram);
+        CheckedFile checkedFile = checkedProgram.EntryFile;
+        SyntaxTree tree = checkedFile.Tree;
+        if (checkedProgram.HasErrors)
         {
-            return (null, [.. checkedFile.AllDiagnostics]);
+            return (null, [.. checkedProgram.AllDiagnostics]);
         }
 
         List<AuditedBinding> foreign = CollectForeign(tree, checkedFile);
         List<SyntaxNode> holeNodes = [.. tree.Root.DescendantNodesAndSelf().Where(IsWellFormedHole)];
         List<AuditedAcceptedLower> acceptedLower = CollectAcceptedLower(baseline);
 
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
+        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
         bool needsVerify = holeNodes.Count > 0
             || program.Functions.Concat(program.Lemmas).Any(static f => f.Promises.Count > 0);
         VerificationReport? report = needsVerify
@@ -294,10 +291,11 @@ internal static class AuditReport
 
         IReadOnlyList<HoleView> views = ProofCode.Holes(checkedFile);
         var found = new List<AuditedHole>(holeNodes.Count);
+        int offset = program.Modules?.Positions.FirstOrDefault(module => module.File == tree.File)?.Offset ?? 0;
         foreach (SyntaxNode hole in holeNodes)
         {
             LinePosition position = PositionOf(tree.File, hole.Span);
-            string owner = report?.ProofSteps.FirstOrDefault(s => s.Kind == ProofStepKind.Hole && s.Span == hole.Span) is { } step
+            string owner = report?.ProofSteps.FirstOrDefault(s => s.Kind == ProofStepKind.Hole && s.Span == new TextSpan(hole.Span.Start + offset, hole.Span.Length)) is { } step
                 ? program.ShownName(step.Function)
                 : EnclosingOwner(tree, hole);
             IReadOnlyList<string> goal = views.FirstOrDefault(v => v.Span == hole.Span)?.Goal ?? EnclosingGoal(tree, hole);
@@ -408,7 +406,7 @@ internal static class AuditReport
         foreach (CoreFunction caller in program.Functions)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (caller.IsLemma || caller.IsPromise || IsCompilerHelper(caller.Name))
+            if (program.SourceOf(caller) != program.Source || caller.IsLemma || caller.IsPromise || IsCompilerHelper(caller.Name))
             {
                 continue;
             }
@@ -451,14 +449,17 @@ internal static class AuditReport
 
                 foreach (TextSpan span in reliedSpans)
                 {
-                    LinePosition position = PositionOf(program.Source, span);
+                    LinePosition position = program.PositionAt(span.Start, span);
                     foreach (PromiseVerdict relied in reliedPromises)
                     {
                         found.Add(new AuditedReliedOn(
-                            program.ShownName(caller.Name),
-                            program.ShownName(calleeName),
+                            program.NameInFile(caller),
+                            program.FindFunction(calleeName) is { } callee && program.SourceOf(callee) == program.Source
+                                ? program.NameInFile(callee) : program.ShownName(calleeName),
                             relied.Promise.Text,
-                            PromiseVerdictWord(relied, baseline, program.ShownName(calleeName)),
+                            program.FindFunction(calleeName) is { } local && program.SourceOf(local) == program.Source
+                                ? PromiseVerdictWord(relied, baseline, program.NameInFile(local))
+                                : PromiseVerdictWord(relied, null, program.ShownName(calleeName)),
                             position.Line,
                             position.Column));
                     }

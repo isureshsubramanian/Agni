@@ -26,7 +26,7 @@ internal sealed partial class FunctionLowerer
     internal static string HelperName(string owner, bool ensures, int number) =>
         owner + (ensures ? "$ensures$" : "$requires$") + number.ToString(CultureInfo.InvariantCulture);
 
-    internal static IReadOnlyList<CorePromise> Describe(CheckedFile file, FunctionSymbol function, string owner)
+    internal static IReadOnlyList<CorePromise> Describe(CheckedFile file, FunctionSymbol function, string owner, CoreNames names)
     {
         var promises = new List<CorePromise>();
         int requires = 0;
@@ -41,13 +41,14 @@ internal sealed partial class FunctionLowerer
                 promise.Node.Span));
         }
 
+        promises.AddRange(DescribeRefinement(function, names));
         return promises;
     }
 
     private static string PromiseText(CheckedFile file, PromiseSyntax promise) =>
         file.Tree.TextOf(promise.Keyword) + " " + Formatter.OneLine(file.Tree, promise.Condition!);
 
-    private static IEnumerable<SyntaxNode> OldNodes(FunctionSymbol function) =>
+    internal static IEnumerable<SyntaxNode> OldNodes(FunctionSymbol function) =>
         PromisesOf(function)
             .Where(p => !p.IsRequires)
             .SelectMany(p => p.Condition!.DescendantNodesAndSelf())
@@ -57,7 +58,7 @@ internal sealed partial class FunctionLowerer
     {
         var prologue = new List<CoreStatement>();
         _promiser = owner;
-        _ownTypeArguments = [.. (ownerParameters ?? function.TypeParameters).Select(CoreLowering.TypeOf)];
+        _ownTypeArguments = [.. (ownerParameters ?? function.TypeParameters).Select(Names.TypeOf)];
         int number = 0;
         foreach (PromiseSyntax promise in PromisesOf(function).Where(p => !p.IsRequires))
         {
@@ -166,10 +167,15 @@ internal sealed partial class FunctionLowerer
 
     private List<CoreExpression> CheckRequires(FunctionSymbol function, string owner, List<CoreExpression> arguments, TextSpan span, List<CoreStatement> into, IReadOnlyList<CoreType>? typeArguments = null)
     {
+        if (RefinementRequirements(function, typeArguments ?? []) is { } inherited)
+        {
+            return CheckRequires(arguments, span, into, [inherited]);
+        }
+
         PromiseSyntax[] requires = [.. PromisesOf(function).Where(p => p.IsRequires)];
         return requires.Length == 0
             ? arguments
-            : CheckRequires(arguments, span, into, [new RequiresGroup(owner, requires, SkipReceiver: false, typeArguments ?? [])]);
+            : CheckRequires(arguments, span, into, [new RequiresGroup(owner, requires, SkipReceiver: false, typeArguments ?? [], Names.FileOf(function) ?? _file)]);
     }
 
     private List<CoreExpression> CheckRequires(List<CoreExpression> arguments, TextSpan span, List<CoreStatement> into, IReadOnlyList<RequiresGroup> groups)
@@ -205,10 +211,10 @@ internal sealed partial class FunctionLowerer
                 into.Add(new CoreCheck(
                     CoreCheckKind.Requires,
                     new CoreCall(HelperName(group.Owner, ensures: false, i + 1), inputs, CoreType.Bool, span) { TypeArguments = group.TypeArguments },
-                    PromiseText(_file, group.Lines[i]),
+                    group.Promiser is null ? PromiseText(group.File, group.Lines[i]) : RefinementPromiseText(group.File, group.Lines[i]),
                     span)
                 {
-                    Promiser = group.Owner,
+                    Promiser = group.Promiser ?? group.Owner,
                 });
             }
         }
@@ -216,12 +222,13 @@ internal sealed partial class FunctionLowerer
         return kept;
     }
 
-    public CoreFunction LowerPromiseHelper(FunctionSymbol function, DataTypeSymbol? owner, string name, PromiseSyntax promise)
+    public CoreFunction LowerPromiseHelper(FunctionSymbol function, DataTypeSymbol? owner, string name, PromiseSyntax promise, SyntaxNode? oldValue = null,
+        (CheckedFile Source, SyntaxNode Node)[]? refinementOldNodes = null)
     {
         var parameters = new List<CoreLocal>();
         if (owner is not null)
         {
-            var receiver = new CoreLocal(_locals.Count, "$self", CoreLowering.TypeOf(owner.Type), CoreLocalKind.Parameter, owner.NameSpan);
+            var receiver = new CoreLocal(_locals.Count, "$self", Names.TypeOf(owner.Type), CoreLocalKind.Parameter, owner.NameSpan);
             _locals.Add(receiver);
             _receiver = receiver;
             parameters.Add(receiver);
@@ -232,31 +239,35 @@ internal sealed partial class FunctionLowerer
             parameters.Add(Declare(parameter, CoreLocalKind.Parameter));
         }
 
-        if (!promise.IsRequires)
+        if (!promise.IsRequires && oldValue is null)
         {
             if (function.ReturnType.Kind != TypeKind.Nothing)
             {
-                _resultLocal = HelperParameter("$result", CoreLowering.TypeOf(function.ReturnType), promise.Keyword.Span);
+                _resultLocal = HelperParameter("$result", Names.TypeOf(function.ReturnType), promise.Keyword.Span);
                 parameters.Add(_resultLocal);
             }
 
             int number = 0;
-            foreach (SyntaxNode old in function.InterfaceOwner is null ? OldNodes(function) : OldNodes(promise))
+            var oldNodes = refinementOldNodes
+                ?? (function.InterfaceOwner is null ? OldNodes(function) : OldNodes(promise)).Select(node => (_file, node));
+            foreach ((CheckedFile source, SyntaxNode old) in oldNodes)
             {
                 number++;
-                CoreLocal local = HelperParameter("$old" + number.ToString(CultureInfo.InvariantCulture), TypeOf(old), old.Span);
+                CoreLocal local = HelperParameter("$old" + number.ToString(CultureInfo.InvariantCulture),
+                    Names.TypeOf(source.TypeOf(old)), old.Span);
                 _oldLocals[old] = local;
                 parameters.Add(local);
             }
         }
 
         var body = new List<CoreStatement>();
-        CoreExpression kept = LowerValue(promise.Condition!, body);
-        body.Add(new CoreJump(CoreJumpKind.Return, null, kept, promise.Condition!.Span));
-        return new CoreFunction(name, CoreFunctionKind.Function, IsPublic: false, parameters, CoreType.Bool, [.. _locals], body, promise.Node.Span, promise.Keyword.Span)
+        SyntaxNode expression = oldValue is null ? promise.Condition! : Expression(oldValue);
+        CoreExpression kept = LowerValue(expression, body);
+        body.Add(new CoreJump(CoreJumpKind.Return, null, kept, expression.Span));
+        return new CoreFunction(name, CoreFunctionKind.Function, IsPublic: false, parameters, kept.Type, [.. _locals], body, promise.Node.Span, promise.Keyword.Span)
         {
             IsPromise = true,
-            TypeParameters = [.. (owner?.TypeParameters ?? function.TypeParameters).Select(CoreLowering.TypeOf)],
+            TypeParameters = [.. (owner?.TypeParameters ?? function.TypeParameters).Select(Names.TypeOf)],
         };
     }
 
@@ -277,7 +288,7 @@ internal sealed partial class FunctionLowerer
             ? new CoreRead(local, expression.Span)
             : throw Unexpected(expression, "reads 'old(...)' outside an ensures line");
 
-    private sealed record RequiresGroup(string Owner, IReadOnlyList<PromiseSyntax> Lines, bool SkipReceiver, IReadOnlyList<CoreType> TypeArguments);
+    private sealed record RequiresGroup(string Owner, IReadOnlyList<PromiseSyntax> Lines, bool SkipReceiver, IReadOnlyList<CoreType> TypeArguments, CheckedFile File, string? Promiser = null);
 
     private sealed record EnsuresLine(string Helper, string Text, TextSpan? Origin = null, IReadOnlyList<CoreLocal>? OldValues = null);
 }

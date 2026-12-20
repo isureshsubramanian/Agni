@@ -20,7 +20,7 @@ internal sealed partial class FunctionLowerer
             : new CoreConstruct(
                 _returnType,
                 BuiltInTypes.Err,
-                [new CoreGetField(held, BuiltInTypes.Err, 0, CoreLowering.TypeOf(type.Failure!), mark)],
+                [new CoreGetField(held, BuiltInTypes.Err, 0, Names.TypeOf(type.Failure!), mark)],
                 mark);
         into.Add(new CoreIf(
             new CoreIsCase(held, absent ? BuiltInTypes.None : BuiltInTypes.Err, mark),
@@ -30,7 +30,7 @@ internal sealed partial class FunctionLowerer
         AgniType kept = type.Element!;
         return kept.Kind == TypeKind.Nothing
             ? null
-            : new CoreGetField(held, absent ? BuiltInTypes.Some : BuiltInTypes.Ok, 0, CoreLowering.TypeOf(kept), expression.Span);
+            : new CoreGetField(held, absent ? BuiltInTypes.Some : BuiltInTypes.Ok, 0, Names.TypeOf(kept), expression.Span);
     }
 
     private CoreGetField LowerUnwrap(SyntaxNode call, FieldAccessSyntax access, List<CoreStatement> into)
@@ -46,7 +46,7 @@ internal sealed partial class FunctionLowerer
         AgniType type = _file.TypeOf(access.Target);
         CoreRead held = Hold(LowerValue(access.Target, into), access.Target.Span, into);
         TextSpan at = access.Name.Span;
-        var failure = new CoreGetField(held, BuiltInTypes.Err, 0, CoreLowering.TypeOf(type.Failure!), at);
+        var failure = new CoreGetField(held, BuiltInTypes.Err, 0, Names.TypeOf(type.Failure!), at);
         into.Add(new CoreIf(
             new CoreIsCase(held, BuiltInTypes.Ok, at),
             [],

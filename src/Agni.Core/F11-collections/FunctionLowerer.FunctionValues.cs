@@ -83,9 +83,9 @@ internal sealed partial class FunctionLowerer
     }
 
     private CoreFunctionValue NamedFunctionValue(SyntaxNode expression, FunctionSymbol function) =>
-        new(function.Name, null, TypeOf(expression), expression.Span)
+        new(Names.Function(function), null, TypeOf(expression), expression.Span)
         {
-            TypeArguments = [.. _file.TypeArgumentsOf(expression).Select(CoreLowering.TypeOf)],
+            TypeArguments = [.. _file.TypeArgumentsOf(expression).Select(Names.TypeOf)],
         };
 
     private CorePrimitive LowerValueCall(SyntaxNode call, FunctionSymbol function, List<CoreStatement> into)
@@ -94,7 +94,7 @@ internal sealed partial class FunctionLowerer
         var parts = new List<Lowered> { LowerPart(syntax.Callee) };
         parts.AddRange(syntax.Arguments.Select(a => LowerPart(a.Value)));
         List<CoreExpression> values = Combine(parts, into);
-        CoreType result = CoreLowering.TypeOf(function.ReturnType);
+        CoreType result = Names.TypeOf(function.ReturnType);
         if (!EntryChecks.HoldsRange(function.ReturnType))
         {
             return new CorePrimitive(CoreOperation.CallValue, values, result, call.Span);
@@ -159,7 +159,7 @@ internal sealed partial class FunctionLowerer
             statements.Add(Set(local, read, node.Span));
         }
 
-        CoreType returnType = CoreLowering.TypeOf(function.ReturnType);
+        CoreType returnType = Names.TypeOf(function.ReturnType);
         SyntaxNode body = Block(node);
         if (returnType == CoreType.Nothing)
         {

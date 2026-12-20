@@ -136,13 +136,16 @@ public static class SecondOpinion
             return (null, NoIntentLine);
         }
 
-        CheckedFile checkedFile = await CheckAsync(source, tree, cancellationToken).ConfigureAwait(false);
-        if (FirstError(tree, checkedFile) is not null)
+        CheckedProgram? program = await CheckProgramAsync(source, tree, cancellationToken).ConfigureAwait(false);
+        CheckedFile checkedFile = program?.EntryFile ?? await CheckAsync(source, tree, cancellationToken).ConfigureAwait(false);
+        if (program?.HasErrors == true || FirstError(tree, checkedFile) is not null)
         {
             return (null, SpecProbes.FileHasErrors);
         }
 
-        string[] rules = [.. TypeFacts.Collect(tree, checkedFile, [node]).Select(static f => f.Name + ": " + f.Text)];
+        SyntaxTree checkedTree = checkedFile.Tree;
+        SyntaxNode checkedNode = Find(checkedTree, function) ?? node;
+        string[] rules = [.. TypeFacts.Collect(checkedTree, checkedFile, [checkedNode], program).Select(static f => f.Name + ": " + f.Text)];
         return (new SecondOpinionQuestion(function, SheetBuilder.Header(tree, node), intent, rules), string.Empty);
     }
 
@@ -207,8 +210,10 @@ public static class SecondOpinion
             return new SecondOpinionAnswer(model, [], SpecProbes.LineDoesNotParse + reply.Trim());
         }
 
-        CheckedFile checkedCopy = await CheckAsync(source, copyTree, cancellationToken).ConfigureAwait(false);
-        if (FirstError(copyTree, checkedCopy) is { } error)
+        CheckedProgram? copyProgram = await CheckProgramAsync(source, copyTree, cancellationToken).ConfigureAwait(false);
+        CheckedFile checkedCopy = copyProgram?.EntryFile ?? await CheckAsync(source, copyTree, cancellationToken).ConfigureAwait(false);
+        Diagnostic? error = copyProgram?.AllDiagnostics.FirstOrDefault(static d => d.Severity == Severity.Error) ?? FirstError(copyTree, checkedCopy);
+        if (error is not null)
         {
             return new SecondOpinionAnswer(model, [], error.Code + " " + error.Message);
         }
@@ -354,6 +359,11 @@ public static class SecondOpinion
     }
 
     private static SyntaxTree Parse(string text, string path) => Parser.Parse(new SourceFile(path, text.ReplaceLineEndings("\n")));
+
+    private static async Task<CheckedProgram?> CheckProgramAsync(SpecSource source, SyntaxTree tree, CancellationToken cancellationToken) =>
+        source.CheckProgram is { } check
+            ? await check(tree.File.Path, tree.File.Text, cancellationToken).ConfigureAwait(false)
+            : null;
 
     private static async Task<CheckedFile> CheckAsync(SpecSource source, SyntaxTree tree, CancellationToken cancellationToken) =>
         source.Check is { } check

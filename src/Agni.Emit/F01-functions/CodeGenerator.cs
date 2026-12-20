@@ -1,4 +1,5 @@
 using Agni.Core;
+using Agni.Diagnostics;
 
 namespace Agni.Emit;
 
@@ -21,14 +22,17 @@ public static class CodeGenerator
             : $"A program cannot be named like the .NET library '{clash.Name}'. Rename the file.";
     }
 
-    public static IReadOnlyList<string> CheckProgram(CoreProgram program)
+    public static IReadOnlyList<string> CheckProgram(CoreProgram program, bool allowLibrary = false)
     {
         ArgumentNullException.ThrowIfNull(program);
         var problems = new List<string>();
         CoreFunction? main = program.Main;
         if (main is null)
         {
-            problems.Add("The program has no 'fn main()', so there is nowhere for it to start.");
+            if (!allowLibrary)
+            {
+                problems.Add("The program has no 'fn main()', so there is nowhere for it to start.");
+            }
         }
         else if (main.Parameters.Count != 0 || main.ReturnType.Kind is not (CoreTypeKind.Nothing or CoreTypeKind.IntType))
         {
@@ -38,11 +42,11 @@ public static class CodeGenerator
         return problems;
     }
 
-    public static Outcome<ProgramWriter> Generate(CoreProgram program, ReferenceCatalog catalog, TargetProfile profile, string programName)
+    public static Outcome<ProgramWriter> Generate(CoreProgram program, ReferenceCatalog catalog, TargetProfile profile, string programName, bool allowLibrary = false)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(catalog);
-        IReadOnlyList<string> problems = CheckProgram(program);
+        IReadOnlyList<string> problems = CheckProgram(program, allowLibrary);
         if (problems.Count != 0)
         {
             return Outcome.Failed<ProgramWriter>(string.Join(" ", problems));
@@ -55,10 +59,20 @@ public static class CodeGenerator
         }
 
         var writer = new ProgramWriter(catalog, profile, programName, new Version(1, 0, 0, 0));
-        SourceDocument document = writer.AddDocument(Path.GetFullPath(program.Source.Path), program.Source.Text);
-        ClassWriter type = writer.DefineStaticClass(string.Empty, programName);
-        IReadOnlyDictionary<string, DataTypeWriter> data = DataTypes.Define(writer, type, program);
-        (Dictionary<string, MethodWriter> methods, Dictionary<string, MethodWriter> entries) = CodeGenBody.DefineFunctions(type, catalog, program);
+        var classes = new Dictionary<string, ClassWriter>(StringComparer.Ordinal);
+        IReadOnlyDictionary<string, SourceFile> sources = program.Modules?.Sources
+            ?? new Dictionary<string, SourceFile>(StringComparer.Ordinal) { [programName] = program.Source };
+        foreach ((string module, SourceFile source) in sources)
+        {
+            SourceDocument document = writer.AddDocument(Path.GetFullPath(source.Path), source.Text);
+            classes.Add(module, writer.DefineStaticClass(string.Empty, module, document));
+        }
+
+        SourceFile host = program.Main is { } entryFunction ? program.SourceOf(entryFunction) : program.Source;
+        ClassWriter type = classes[program.Modules is null ? programName : ProgramNameFor(host.Path)];
+        IReadOnlyDictionary<string, DataTypeWriter> data = DataTypes.Define(writer, type, program, program.Modules is null ? null : classes);
+        (Dictionary<string, MethodWriter> methods, Dictionary<string, MethodWriter> entries) =
+            CodeGenBody.DefineFunctions(type, catalog, program, program.Modules is null ? null : classes);
 
         var runtime = new RuntimeData(catalog, data);
         Outcome<IReadOnlyDictionary<string, MethodWriter>> wrappers = ForeignWrappers.Define(program, catalog, library.Value, type, runtime);
@@ -67,10 +81,15 @@ public static class CodeGenerator
             return Outcome.Failed<ProgramWriter>(string.Join(" ", wrappers.Problems));
         }
 
-        var context = new CodeGenContext(program, document, library.Value, methods) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog, Runtime = runtime, Entries = entries };
+        var context = new CodeGenContext(program, type.Document!, library.Value, methods) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog, Runtime = runtime, Entries = entries };
+        InterfaceWriter.Define(writer, context);
         CodeGenBody.WriteFunctions(context, entries);
 
-        CoreFunction main = program.Main!;
+        if (program.Main is not { } main)
+        {
+            return Outcome.Ok(writer);
+        }
+
         if (main.IsAsync && main.ReturnType.Kind != CoreTypeKind.IntType)
         {
             AsyncCode.WriteEntry(type, catalog, library.Value, methods[main.Name], writer);
@@ -142,7 +161,7 @@ public static class CodeGenerator
         CoreTypeKind.Byte => ClrType.AgniByte,
         CoreTypeKind.Choice when CoreBuiltInData.IsOption(type) => RuntimeData.OptionOf(type),
         CoreTypeKind.Choice when CoreBuiltInData.IsResult(type) => RuntimeData.ResultOf(type),
-        CoreTypeKind.Record or CoreTypeKind.Choice => DataTypes.ClrTypeOf(type),
+        CoreTypeKind.Record or CoreTypeKind.Choice or CoreTypeKind.Interface => DataTypes.ClrTypeOf(type),
         CoreTypeKind.Seq => RuntimeData.Generic("AgniSequence", ClrTypeOf(type.Arguments[0])),
         CoreTypeKind.List => RuntimeData.Generic("AgniList", ClrTypeOf(type.Arguments[0])),
         CoreTypeKind.Map => RuntimeData.Generic("AgniMap", ClrTypeOf(type.Arguments[0]), ClrTypeOf(type.Arguments[1])),

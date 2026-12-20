@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Agni.Lock;
+using Agni.Semantics;
 
 namespace Agni.Cli;
 
@@ -9,20 +10,40 @@ internal static class FailureFeedback
     public const int StopExitCode = 70;
 
     public static async Task<ReReviewFlag?> AfterRunAsync(
-        string sourcePath, int exitCode, string programError, bool json, TextWriter error, CancellationToken cancellationToken)
+        string sourcePath, CheckedProgram? modules, int exitCode, string programError, bool json, TextWriter error, CancellationToken cancellationToken)
     {
         if (exitCode != StopExitCode)
         {
             return null;
         }
 
-        ReReviewFlag? flag = await ReReviewFile.FlagStopAsync(sourcePath, programError, cancellationToken).ConfigureAwait(false);
-        if (flag is not null && !json)
+        if (modules is null)
         {
-            await error.WriteLineAsync(Note(sourcePath, flag).AsMemory(), cancellationToken).ConfigureAwait(false);
+            return await FlagAsync(sourcePath, module: null, programError, json, error, cancellationToken).ConfigureAwait(false);
         }
 
-        return flag;
+        foreach ((string module, CheckedFile file) in modules.Files)
+        {
+            ReReviewFlag? flag = await FlagAsync(file.Tree.File.Path, module, programError, json, error, cancellationToken).ConfigureAwait(false);
+            if (flag is not null)
+            {
+                return flag;
+            }
+        }
+
+        return null;
+    }
+
+    private static async Task<ReReviewFlag?> FlagAsync(
+        string path, string? module, string programError, bool json, TextWriter error, CancellationToken cancellationToken)
+    {
+        ReReviewFlag? flag = await ReReviewFile.FlagStopAsync(path, programError, module, cancellationToken).ConfigureAwait(false);
+        if (flag is not null && !json)
+        {
+            await error.WriteLineAsync(Note(path, flag).AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        return flag is null ? null : flag with { File = path };
     }
 
     public static string Note(string sourcePath, ReReviewFlag flag)
@@ -51,6 +72,11 @@ internal static class FailureFeedback
     {
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(flag);
+        if (flag.File is { } file)
+        {
+            writer.WriteString("file", file);
+        }
+
         writer.WriteString("function", flag.Function);
         writer.WriteString("promise", flag.Promise);
         writer.WriteString("stop", flag.Stop);

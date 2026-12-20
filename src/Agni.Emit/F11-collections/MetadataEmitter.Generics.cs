@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 
@@ -6,6 +7,16 @@ namespace Agni.Emit;
 internal sealed partial class MetadataEmitter
 {
     private readonly Dictionary<string, MethodSpecificationHandle> _methodSpecifications = new(StringComparer.Ordinal);
+
+    private void EmitGenericParameter(EntityHandle owner, string name, int index, ClrType? limit)
+    {
+        GenericParameterHandle parameter = _metadata.AddGenericParameter(owner, GenericParameterAttributes.None,
+            _metadata.GetOrAddString(name), index);
+        if (limit is not null)
+        {
+            _metadata.AddGenericParameterConstraint(parameter, TypeHandle(limit));
+        }
+    }
 
     private MethodSpecificationHandle MethodSpecification(MethodDefinitionHandle method, IReadOnlyList<ClrType> typeArguments)
     {

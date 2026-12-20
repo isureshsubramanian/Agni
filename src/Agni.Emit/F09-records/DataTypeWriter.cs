@@ -9,7 +9,7 @@ internal sealed class DataTypeWriter
     internal DataTypeWriter(ClassWriter enclosing, string name, bool isChoice, IReadOnlyList<string> parameters)
     {
         Enclosing = enclosing;
-        Name = name;
+        Name = name[(name.LastIndexOf('.') + 1)..];
         IsChoice = isChoice;
         Parameters = parameters;
         Type = DataTypes.ClrTypeOf(name, parameters.Count);
@@ -30,6 +30,16 @@ internal sealed class DataTypeWriter
     public bool IsChoice { get; }
 
     public IReadOnlyList<string> Parameters { get; } = [];
+
+    public IReadOnlyList<ClrType?> ParameterLimits { get; init; } = [];
+
+    public IReadOnlyList<string> Interfaces { get; set; } = [];
+
+    public MethodWriter? RangeValidator { get; set; }
+
+    public List<InterfaceBridge> InterfaceBridges { get; } = [];
+
+    public bool HasMutatingInterfaceMember => InterfaceBridges.Any(static bridge => bridge.ChangesReceiver);
 
     public ClrType Type { get; }
 
@@ -98,7 +108,7 @@ internal static class DataTypes
     public static ClrType ClrTypeOf(string name, int arity)
     {
         string metadataName = arity == 0 ? name : name + "`" + arity.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        return ClrType.Defined("agni:" + metadataName, metadataName);
+        return ClrType.Defined("agni:" + metadataName, metadataName[(metadataName.LastIndexOf('.') + 1)..]);
     }
 
     public static string DefinitionName(CoreType type)
@@ -121,14 +131,15 @@ internal static class DataTypes
         _ => type,
     };
 
-    public static IReadOnlyDictionary<string, DataTypeWriter> Define(ProgramWriter writer, ClassWriter enclosing, CoreProgram program)
+    public static IReadOnlyDictionary<string, DataTypeWriter> Define(ProgramWriter writer, ClassWriter enclosing, CoreProgram program,
+        IReadOnlyDictionary<string, ClassWriter>? modules = null)
     {
         var defined = new Dictionary<string, DataTypeWriter>(StringComparer.Ordinal);
         foreach (CoreDataType type in program.DataTypes.Where(static t => t.Origin is not (CoreDataOrigin.Option or CoreDataOrigin.Result)
             && !t.IsKeeper && (t.GenericDefinition is null || t.IsGenericDefinition)))
         {
             string name = type.GenericDefinition ?? type.Name;
-            DataTypeWriter data = writer.DefineDataType(enclosing, name, type.IsChoice, [.. type.TypeArguments.Select(t => t.Name)]);
+            DataTypeWriter data = writer.DefineDataType(OwnerOf(name, enclosing, modules), name, type.IsChoice, [.. type.TypeArguments.Select(t => t.Name)], CodeGenBody.InterfaceLimits(type.TypeArguments));
             foreach (CoreCase made in type.Cases)
             {
                 data.Add(made.Name, [.. made.Fields.Select(f => new NamedParameter(f.Name, FieldType(CodeGenerator.ClrTypeOf(f.Type))))]);
@@ -139,9 +150,15 @@ internal static class DataTypes
 
         foreach (CoreDataType keeper in program.DataTypes.Where(static t => t.IsKeeper))
         {
-            writer.DefineKeeper(enclosing, keeper);
+            writer.DefineKeeper(OwnerOf(keeper.Name, enclosing, modules), keeper);
         }
 
         return defined;
+    }
+
+    private static ClassWriter OwnerOf(string name, ClassWriter enclosing, IReadOnlyDictionary<string, ClassWriter>? modules)
+    {
+        int separator = name.LastIndexOf('.');
+        return modules is not null && separator >= 0 ? modules[name[..separator]] : enclosing;
     }
 }

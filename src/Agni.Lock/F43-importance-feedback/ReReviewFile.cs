@@ -14,7 +14,10 @@ public static class ReReviewFile
         NewLine = "\n",
     };
 
-    public static async Task<ReReviewFlag?> FlagStopAsync(string sourcePath, string programError, CancellationToken cancellationToken)
+    public static Task<ReReviewFlag?> FlagStopAsync(string sourcePath, string programError, CancellationToken cancellationToken) =>
+        FlagStopAsync(sourcePath, programError, module: null, cancellationToken);
+
+    public static async Task<ReReviewFlag?> FlagStopAsync(string sourcePath, string programError, string? module, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(sourcePath);
         ArgumentNullException.ThrowIfNull(programError);
@@ -36,7 +39,7 @@ public static class ReReviewFile
         }
 
         (Baseline? baseline, _) = Baseline.Read(text);
-        ReReviewFlag? flag = baseline is null ? null : Importance.FlagFor(stop, baseline);
+        ReReviewFlag? flag = baseline is null ? null : Importance.FlagFor(stop, baseline, module);
         if (baseline is null || flag is null || Importance.IsFlagged(baseline.Flags, flag))
         {
             return flag;

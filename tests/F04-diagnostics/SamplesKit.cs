@@ -32,7 +32,7 @@ internal static class SamplesKit
         ["AGNI1105"] = (2, 5, "= 5"),
         ["AGNI1106"] = (5, 1, "print(\"bye\")"),
         ["AGNI1107"] = (5, 14, "<"),
-        ["AGNI1108"] = (1, 1, "refines"),
+        ["AGNI1108"] = (1, 1, "pub"),
         ["AGNI1109"] = (2, 112, ""),
         ["AGNI1110"] = (2, 15, "let"),
         ["AGNI1111"] = (2, 18, ".."),
@@ -208,6 +208,31 @@ internal static class SamplesKit
         ["AGNI3513"] = (1, 21, "?"),
         ["AGNI3514"] = (3, 13, "Box"),
         ["AGNI3515"] = (1, 24, "List<Loop<List<T>>>"),
+        ["AGNI3520"] = (1, 19, "yield"),
+        ["AGNI3521"] = (1, 13, "Seq<Int>"),
+        ["AGNI3522"] = (3, 12, "5"),
+        ["AGNI3523"] = (1, 1, "async"),
+        ["AGNI3524"] = (1, 8, "mut"),
+        ["AGNI3525"] = (2, 5, "ensures"),
+        ["AGNI3526"] = (1, 53, "=="),
+        ["AGNI3527"] = (1, 29, "s"),
+        ["AGNI3528"] = (1, 50, "s"),
+        ["AGNI3529"] = (1, 30, "\"no\""),
+        ["AGNI3530"] = (3, 9, "decreases"),
+        ["AGNI3531"] = (4, 18, "s"),
+        ["AGNI3532"] = (1, 14, "<Int, Text>"),
+        ["AGNI3533"] = (2, 32, "count"),
+        ["AGNI3540"] = (1, 9, "simple"),
+        ["AGNI3541"] = (3, 8, "identity"),
+        ["AGNI3542"] = (4, 5, "requires"),
+        ["AGNI3543"] = (6, 8, "extra"),
+        ["AGNI3544"] = (1, 9, "simple"),
+        ["AGNI3545"] = (2, 1, "refines"),
+        ["AGNI3560"] = (1, 5, "absent"),
+        ["AGNI3561"] = (1, 5, "rates"),
+        ["AGNI3562"] = (2, 17, "price"),
+        ["AGNI3563"] = (2, 19, "helper"),
+        ["AGNI3564"] = (4, 18, "Item"),
     };
 
     public static readonly IReadOnlyDictionary<string, string[]> EditArguments = new Dictionary<string, string[]>(StringComparer.Ordinal)
@@ -239,8 +264,28 @@ internal static class SamplesKit
 
     public static string ExpectedPath(string sampleName) => Path.Combine(Folder, Path.ChangeExtension(sampleName, ".expected.json"));
 
+    public static string Dependencies(string sampleName) => Path.Combine(Folder, Path.ChangeExtension(sampleName, ".files"));
+
     public static async Task<ProcessResult> AgniOnCopyAsync(CliKit kit, string sampleName, string text, CancellationToken cancellationToken, params string[] options)
     {
+        string dependencies = Dependencies(sampleName);
+        if (Directory.Exists(dependencies))
+        {
+            using CliKit moduleKit = CliKit.Open(CodeOf(sampleName));
+            await moduleKit.WriteAsync(sampleName, text, cancellationToken).ConfigureAwait(false);
+            foreach (string dependency in Directory.EnumerateFiles(dependencies, "*.agni"))
+            {
+                string content = await File.ReadAllTextAsync(dependency, cancellationToken).ConfigureAwait(false);
+                await moduleKit.WriteAsync(Path.GetFileName(dependency), content, cancellationToken).ConfigureAwait(false);
+            }
+
+            ProcessResult result = await moduleKit.AgniAsync(cancellationToken, ["check", sampleName, .. options]).ConfigureAwait(false);
+            string prefix = JsonEncodedText.Encode(moduleKit.Folder + Path.DirectorySeparatorChar).ToString();
+            string resolvedPrefix = JsonEncodedText.Encode("/private" + moduleKit.Folder + Path.DirectorySeparatorChar).ToString();
+            string shown = result.Output.Replace(resolvedPrefix, string.Empty, StringComparison.Ordinal).Replace(prefix, string.Empty, StringComparison.Ordinal);
+            return new ProcessResult(result.ExitCode, shown, result.Error);
+        }
+
         await kit.WriteAsync(sampleName, text, cancellationToken).ConfigureAwait(false);
         string baseline = Path.Combine(Folder, Path.ChangeExtension(sampleName, null) + ".baseline.json");
         if (File.Exists(baseline))
@@ -283,8 +328,16 @@ internal static class SamplesKit
         return false;
     }
 
-    public static FixResult ApplySafeFixes(string sampleName, string text)
+    public static async Task<FixResult> ApplySafeFixesAsync(string sampleName, string text, CancellationToken cancellationToken)
     {
+        string dependencies = Dependencies(sampleName);
+        if (Directory.Exists(dependencies))
+        {
+            string path = Path.Combine(dependencies, sampleName);
+            CheckedProgram program = await ProgramLoader.LoadAsync(path, text, cancellationToken).ConfigureAwait(false);
+            return FixApplier.Apply(program.EntryFile.Tree.File, program.AllDiagnostics);
+        }
+
         SyntaxTree tree = Parser.Parse(new SourceFile(sampleName, text));
         CheckedFile file = Checker.Check(tree);
         return FixApplier.Apply(tree.File, file.AllDiagnostics);

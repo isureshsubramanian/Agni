@@ -5,10 +5,8 @@ using Agni.Core;
 using Agni.Lock;
 using System.Text.Json.Nodes;
 using Agni.Diagnostics;
-using Agni.Emit;
 using Agni.Fallbacks;
 using Agni.Semantics;
-using Agni.Syntax;
 
 namespace Agni.Cli;
 
@@ -48,7 +46,7 @@ internal static class ExampleCommand
     private sealed record FailingExample(string Test, int Line, string Message);
 
     public static async Task<int> RunAsync(
-        SingleFileCommands.SourceInput source, CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        SingleFileCommands.SourceInput source, CheckedProgram checkedProgram, CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(input);
@@ -58,13 +56,13 @@ internal static class ExampleCommand
             return await AgniCommandLine.ReportUsageAsync(answerProblems, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        (CheckedFile checkedFile, Diagnostic[] diagnostics) = await CheckAsync(source.Path, source.Text, cancellationToken).ConfigureAwait(false);
-        if (checkedFile.HasErrors)
+        Diagnostic[] diagnostics = [.. checkedProgram.AllDiagnostics];
+        if (checkedProgram.HasErrors)
         {
             return await ReportErrorsAsync(source.Path, diagnostics, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
+        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
         IReadOnlyList<ExampleFunction> functions = await ExampleCases.MakeAsync(program, cancellationToken).ConfigureAwait(false);
         var known = functions.SelectMany(static f => f.Cases).ToDictionary(static c => c.Id, StringComparer.Ordinal);
         string[] unknown = [.. answers.Keys.Where(id => !known.ContainsKey(id)).Order(StringComparer.Ordinal)];
@@ -160,18 +158,11 @@ internal static class ExampleCommand
         return parts.Length == 2 && parts[0].Length > 0 && parts[1].Length > 0 && parts[1].All(char.IsAsciiDigit);
     }
 
-    private static async Task<(CheckedFile File, Diagnostic[] Diagnostics)> CheckAsync(string path, string text, CancellationToken cancellationToken)
-    {
-        SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(path, text)), cancellationToken).ConfigureAwait(false);
-        CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, TargetProfiles.Default, SingleFileCommands.CompileRoot(), cancellationToken).ConfigureAwait(false);
-        return (checkedFile, [.. checkedFile.AllDiagnostics]);
-    }
-
     private static async Task<IReadOnlyList<FailingExample>> FailingAsync(
         CoreProgram program, IReadOnlyList<ExampleFunction> functions, CancellationToken cancellationToken)
     {
         var failing = new List<FailingExample>();
-        foreach (CoreFunction test in program.Tests)
+        foreach (CoreFunction test in program.Tests.Where(t => program.SourceAt(t.Span) == program.Source))
         {
             if (!functions.Any(f => test.Name.StartsWith(ExampleCases.TestPrefix(f.Name), StringComparison.Ordinal)))
             {
@@ -183,7 +174,7 @@ internal static class ExampleCommand
                 .ConfigureAwait(false);
             if (run.Outcome != CoreRunOutcome.Finished)
             {
-                failing.Add(new FailingExample(test.Name, program.Source.GetLine(test.NameSpan.Start), (run.StopMessage ?? "The test did not finish.").TrimEnd('\n')));
+                failing.Add(new FailingExample(test.Name, program.PositionAt(test.NameSpan.Start, test.NameSpan).Line, (run.StopMessage ?? "The test did not finish.").TrimEnd('\n')));
             }
         }
 
@@ -286,14 +277,14 @@ internal static class ExampleCommand
 
     private static async Task<string?> HoldsAsync(string path, string text, string name, CancellationToken cancellationToken)
     {
-        (CheckedFile checkedFile, _) = await CheckAsync(path, text, cancellationToken).ConfigureAwait(false);
-        if (checkedFile.HasErrors)
+        CheckedProgram checkedProgram = await ProgramCommands.LoadAsync(path, text, cancellationToken).ConfigureAwait(false);
+        if (checkedProgram.HasErrors)
         {
-            Diagnostic first = checkedFile.AllDiagnostics.First(static d => d.Severity == Severity.Error);
+            Diagnostic first = checkedProgram.AllDiagnostics.First(static d => d.Severity == Severity.Error);
             return "the test Agni wrote for it does not compile (" + first.Code + "), so it was not saved; this is a bug in agni, please report it";
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
+        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
         CoreRunResult run = await CoreInterpreter
             .RunTestAsync(program, name, TextWriter.Null, new CoreRunLimits { StepBudget = GeneratedTestOptions.DefaultStepBudget }, cancellationToken)
             .ConfigureAwait(false);
@@ -409,7 +400,7 @@ internal static class ExampleCommand
             w.WriteStartArray("functions");
             foreach (ExampleFunction function in functions)
             {
-                WriteFunction(w, function, reports);
+                WriteFunction(w, path, function, reports);
             }
 
             w.WriteEndArray();
@@ -418,6 +409,7 @@ internal static class ExampleCommand
             {
                 w.WriteStartObject();
                 w.WriteString("test", example.Test);
+                w.WriteString("file", path);
                 w.WriteNumber("line", example.Line);
                 w.WriteString("message", example.Message);
                 w.WriteEndObject();
@@ -427,10 +419,11 @@ internal static class ExampleCommand
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    private static void WriteFunction(Utf8JsonWriter w, ExampleFunction function, Dictionary<string, CaseReport> reports)
+    private static void WriteFunction(Utf8JsonWriter w, string path, ExampleFunction function, Dictionary<string, CaseReport> reports)
     {
         w.WriteStartObject();
         w.WriteString("name", function.Name);
+        w.WriteString("file", path);
         w.WriteStartArray("promises");
         foreach (string promise in function.Promises)
         {
@@ -449,6 +442,7 @@ internal static class ExampleCommand
             CaseReport report = reports[example.Id];
             w.WriteStartObject();
             w.WriteString("id", example.Id);
+            w.WriteString("file", path);
             w.WriteStartArray("inputs");
             foreach (GeneratedInput input in example.Inputs)
             {

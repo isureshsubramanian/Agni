@@ -2,6 +2,7 @@ using Agni.Diagnostics;
 using Agni.Semantics;
 using Agni.Syntax;
 using Agni.TestRunner;
+using Agni.Tests.Foundation;
 using static Agni.Tests.Functions.CheckerKit;
 
 namespace Agni.Tests.Sequences;
@@ -10,52 +11,57 @@ internal static class SequenceCheckTests
 {
     private const string One = "fn one() -> Seq<Int> { yield 1 }\n";
 
+    internal static string SamplePath(string name) =>
+        Path.Combine(Repo.Root, "tests", "F28-sequences", "Samples", name + ".agni");
+
     [Test(Smoke = true)]
     private static Task Sequence_refusals(CancellationToken cancellationToken)
     {
-        (string Label, string Source, DiagnosticCodeInfo Code, string Span)[] rows =
+        (string Name, DiagnosticCodeInfo Code, string Span)[] rows =
         [
-            ("top level", "yield 1", DiagnosticCodes.YieldOutsideSequence, "yield"),
-            ("ordinary", "fn bad() -> Int { yield 1 }", DiagnosticCodes.YieldOutsideSequence, "yield"),
-            ("main", "fn main() { yield unknown }", DiagnosticCodes.YieldOutsideSequence, "yield"),
-            ("test", "test \"bad\" { yield 1 }", DiagnosticCodes.YieldOutsideSequence, "yield"),
-            ("inline", "fn main() { let f = fn() -> Seq<Int> { yield 1 } }", DiagnosticCodes.YieldOutsideSequence, "yield"),
-            ("lemma", "lemma bad() { yield 1 }", DiagnosticCodes.YieldOutsideSequence, "yield"),
-            ("no yield", "fn bad() -> Seq<Int> { return }", DiagnosticCodes.SequenceMissingYield, "Seq<Int>"),
-            ("return value before yield", "fn bad() -> Seq<Int> {\n    return 5\n    yield 1\n}", DiagnosticCodes.SequenceReturnValue, "5"),
-            ("return value", "fn bad() -> Seq<Int> {\n    yield 1\n    return 5\n}", DiagnosticCodes.SequenceReturnValue, "5"),
-            ("wrong item", "fn bad() -> Seq<Int> { yield \"no\" }", DiagnosticCodes.SequenceYieldType, "\"no\""),
-            ("nothing item", "fn noop() {}\nfn bad() -> Seq<Int> { yield noop() }", DiagnosticCodes.SequenceYieldType, "noop()"),
-            ("async", "async fn bad() -> Seq<Int> { yield await missing() }", DiagnosticCodes.SequenceWaiting, "async"),
-            ("ordinary async", "async fn bad() -> Int { yield 1 }", DiagnosticCodes.SequenceWaiting, "yield"),
-            ("await", "async fn load() -> Int { return 1 }\nfn bad() -> Seq<Int> { yield await load() }", DiagnosticCodes.SequenceWaiting, "await"),
-            ("mut parameter", "fn bad(mut n: Int) -> Seq<Int> { yield n }", DiagnosticCodes.SequenceParameter, "mut"),
-            ("owned parameter", "fn bad(owned n: Int) -> Seq<Int> { yield n }", DiagnosticCodes.SequenceParameter, "owned"),
-            ("ensures", "fn bad() -> Seq<Int>\n    ensures result == result\n{ yield 1 }", DiagnosticCodes.SequenceEnsures, "ensures"),
-            ("equality", "fn bad(s: Seq<Int>, t: Seq<Int>) -> Bool { return s == t }", DiagnosticCodes.SequenceComparison, "=="),
-            ("inequality", "fn bad(s: Seq<Int>, t: Seq<Text>) -> Bool { return s != t }", DiagnosticCodes.SequenceComparison, "!="),
-            ("nested equality", "fn bad(s: List<Seq<Int>>) -> Bool { return s == s }", DiagnosticCodes.SequenceComparison, "=="),
-            ("printing", "fn bad(s: Seq<Int>) { print(s) }", DiagnosticCodes.SequencePrinting, "s"),
-            ("interpolation", "fn bad(s: Seq<Int>) { print(\"{s}\") }", DiagnosticCodes.SequencePrinting, "s"),
-            ("nested interpolation", "fn bad(s: List<Seq<Int>>) { print(\"{s}\") }", DiagnosticCodes.SequencePrinting, "s"),
-            ("forall", "fn bad(s: Seq<Int>)\n    requires forall x in s: x + true\n{}", DiagnosticCodes.SequenceQuantifier, "s"),
-            ("exists", "fn bad(s: Seq<Int>) -> Bool { return exists x in s: x == 1 }", DiagnosticCodes.SequenceQuantifier, "s"),
-            ("decreases", "fn bad(s: Seq<Int>) {\n    for x in s\n        decreases missing\n    {}\n}", DiagnosticCodes.SequenceLoopDecreases, "decreases"),
-            ("loop assignment", One + "fn main() {\n    var s = one()\n    for x in (s) { s = one() }\n}", DiagnosticCodes.SequenceLoopChange, "s"),
-            ("nested loop assignment", One + "fn main() {\n    var s = one()\n    for x in s {\n        for y in s {}\n        s = one()\n    }\n}", DiagnosticCodes.SequenceLoopChange, "s"),
-            ("mut argument", One + "fn reset(mut s: Seq<Int>) { s = one() }\nfn main() {\n    var s = one()\n    for x in s { reset(mut s) }\n}", DiagnosticCodes.SequenceLoopChange, "s"),
-            ("bare Seq", "fn bad(s: Seq) {}", DiagnosticCodes.SequenceTypeArguments, ""),
-            ("two item types", "fn bad(s: Seq<Int, Text>) {}", DiagnosticCodes.SequenceTypeArguments, "<Int, Text>"),
-            ("invalid item type", "fn bad(s: Seq<Nothing>) {}", DiagnosticCodes.SequenceTypeArguments, "Nothing"),
-            ("to_list arity", One + "fn bad() -> List<Int> { return one().to_list(1) }", DiagnosticCodes.SequenceMethod, "(1)"),
-            ("unknown sequence method", One + "fn bad() -> Int { return one().count() }", DiagnosticCodes.SequenceMethod, "count"),
+            ("reject-top-level", DiagnosticCodes.YieldOutsideSequence, "yield"),
+            ("reject-ordinary", DiagnosticCodes.YieldOutsideSequence, "yield"),
+            ("reject-main", DiagnosticCodes.YieldOutsideSequence, "yield"),
+            ("reject-test", DiagnosticCodes.YieldOutsideSequence, "yield"),
+            ("reject-inline", DiagnosticCodes.YieldOutsideSequence, "yield"),
+            ("reject-lemma", DiagnosticCodes.YieldOutsideSequence, "yield"),
+            ("reject-no-yield", DiagnosticCodes.SequenceMissingYield, "Seq<Int>"),
+            ("reject-return-value-before-yield", DiagnosticCodes.SequenceReturnValue, "5"),
+            ("reject-return-value", DiagnosticCodes.SequenceReturnValue, "5"),
+            ("reject-wrong-item", DiagnosticCodes.SequenceYieldType, "\"no\""),
+            ("reject-nothing-item", DiagnosticCodes.SequenceYieldType, "noop()"),
+            ("reject-async", DiagnosticCodes.SequenceWaiting, "async"),
+            ("reject-ordinary-async", DiagnosticCodes.SequenceWaiting, "yield"),
+            ("reject-await", DiagnosticCodes.SequenceWaiting, "await"),
+            ("reject-mut-parameter", DiagnosticCodes.SequenceParameter, "mut"),
+            ("reject-owned-parameter", DiagnosticCodes.SequenceParameter, "owned"),
+            ("reject-ensures", DiagnosticCodes.SequenceEnsures, "ensures"),
+            ("reject-equality", DiagnosticCodes.SequenceComparison, "=="),
+            ("reject-inequality", DiagnosticCodes.SequenceComparison, "!="),
+            ("reject-nested-equality", DiagnosticCodes.SequenceComparison, "=="),
+            ("reject-printing", DiagnosticCodes.SequencePrinting, "s"),
+            ("reject-interpolation", DiagnosticCodes.SequencePrinting, "s"),
+            ("reject-nested-interpolation", DiagnosticCodes.SequencePrinting, "s"),
+            ("reject-forall", DiagnosticCodes.SequenceQuantifier, "s"),
+            ("reject-exists", DiagnosticCodes.SequenceQuantifier, "s"),
+            ("reject-decreases", DiagnosticCodes.SequenceLoopDecreases, "decreases"),
+            ("reject-loop-assignment", DiagnosticCodes.SequenceLoopChange, "s"),
+            ("reject-nested-loop-assignment", DiagnosticCodes.SequenceLoopChange, "s"),
+            ("reject-mut-argument", DiagnosticCodes.SequenceLoopChange, "s"),
+            ("reject-bare-seq", DiagnosticCodes.SequenceTypeArguments, ""),
+            ("reject-two-item-types", DiagnosticCodes.SequenceTypeArguments, "<Int, Text>"),
+            ("reject-invalid-item-type", DiagnosticCodes.SequenceTypeArguments, "Nothing"),
+            ("reject-to_list-arity", DiagnosticCodes.SequenceMethod, "(1)"),
+            ("reject-unknown-sequence-method", DiagnosticCodes.SequenceMethod, "count"),
         ];
-        return CaseRows.RunAsync([.. rows.Select(row => (row.Label, (Func<CancellationToken, Task>)(_ =>
+        return CaseRows.RunAsync([.. rows.Select(row => (row.Name, (Func<CancellationToken, Task>)(async token =>
         {
-            Diagnostic error = RejectedWith(row.Source, row.Code);
+            string path = SamplePath(row.Name);
+            string source = await File.ReadAllTextAsync(path, token).ConfigureAwait(false);
+            CheckedFile file = Checker.Check(Parser.Parse(new SourceFile(path, source)));
+            Diagnostic error = Only(file, row.Code);
             Check.Equal(row.Span, Underlined(error), "underline");
             Check.True(error.Fixes.Count > 0 && error.Fixes.All(fix => !fix.IsMachineSafe), "a fix is offered for review");
-            return Task.CompletedTask;
         })))], cancellationToken);
     }
 

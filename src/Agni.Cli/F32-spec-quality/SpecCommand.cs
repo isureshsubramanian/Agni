@@ -38,6 +38,7 @@ internal static class SpecCommand
 
     public static async Task<int> RunAsync(
         SingleFileCommands.SourceInput source,
+        CheckedProgram checkedProgram,
         CommandLineInput input,
         TextWriter output,
         TextWriter error,
@@ -54,11 +55,9 @@ internal static class SpecCommand
                 .ConfigureAwait(false);
         }
 
-        SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(source.Path, source.Text)), cancellationToken).ConfigureAwait(false);
-        CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, TargetProfiles.Default, SingleFileCommands.CompileRoot(), cancellationToken)
-            .ConfigureAwait(false);
-        Diagnostic[] diagnostics = [.. checkedFile.AllDiagnostics];
-        if (checkedFile.HasErrors)
+        SyntaxTree tree = checkedProgram.EntryFile.Tree;
+        Diagnostic[] diagnostics = [.. checkedProgram.AllDiagnostics];
+        if (checkedProgram.HasErrors)
         {
             return await ReportErrorsAsync(source, input, reportPath, diagnostics, output, error, cancellationToken).ConfigureAwait(false);
         }
@@ -66,6 +65,7 @@ internal static class SpecCommand
         var spec = new SpecSource(source.Path, source.Text)
         {
             Check = static (probeTree, token) => ForeignCheck.CheckAsync(probeTree, TargetProfiles.Default, SingleFileCommands.CompileRoot(), token),
+            CheckProgram = ProgramCommands.LoadAsync,
         };
         var budget = new SpecBudget();
         (string Name, FunctionSyntax Function)[] functions =
@@ -78,7 +78,7 @@ internal static class SpecCommand
             reports.Add(await InspectAsync(spec, tree, name, function, budget, findings, cancellationToken).ConfigureAwait(false));
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedFile), cancellationToken).ConfigureAwait(false);
+        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
         Dictionary<string, ExampleFunction> examples = (await ExampleCases.MakeAsync(program, cancellationToken).ConfigureAwait(false))
             .GroupBy(static e => e.Name, StringComparer.Ordinal)
             .ToDictionary(static g => g.Key, static g => g.First(), StringComparer.Ordinal);
@@ -105,7 +105,7 @@ internal static class SpecCommand
             findings[i] = await SpecSteps.SuggestAsync(spec, findings[i], budget, cancellationToken).ConfigureAwait(false);
         }
 
-        IReadOnlySet<string> seen = await SpecSteps.MarkedSeenAsync(spec, tree, checkedFile, findings, cancellationToken).ConfigureAwait(false);
+        IReadOnlySet<string> seen = await SpecSteps.MarkedSeenAsync(spec, tree, checkedProgram.EntryFile, findings, cancellationToken).ConfigureAwait(false);
         bool hasOpenFindings = findings.Any(f => IsOpen(f, seen));
         int exitCode = hasOpenFindings ? ExitCodes.Failures : ExitCodes.Success;
         if (reportPath is not null)
@@ -203,6 +203,7 @@ internal static class SpecCommand
         var spec = new SpecSource(source.Path, source.Text)
         {
             Check = static (probeTree, token) => ForeignCheck.CheckAsync(probeTree, TargetProfiles.Default, SingleFileCommands.CompileRoot(), token),
+            CheckProgram = ProgramCommands.LoadAsync,
         };
         var budget = new SpecBudget();
         var findings = new List<SpecFinding>();

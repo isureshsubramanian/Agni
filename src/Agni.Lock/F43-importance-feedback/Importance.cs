@@ -4,7 +4,10 @@ using Agni.SpecQuality;
 
 namespace Agni.Lock;
 
-public sealed record ReReviewFlag(string Function, string Promise, string Stop);
+public sealed record ReReviewFlag(string Function, string Promise, string Stop)
+{
+    public string? File { get; init; }
+}
 
 public static class Importance
 {
@@ -119,7 +122,7 @@ public static class Importance
         return diagnostics;
     }
 
-    public static ReReviewFlag? FlagFor(string stopLine, Baseline baseline)
+    public static ReReviewFlag? FlagFor(string stopLine, Baseline baseline, string? module = null)
     {
         ArgumentNullException.ThrowIfNull(stopLine);
         ArgumentNullException.ThrowIfNull(baseline);
@@ -132,11 +135,12 @@ public static class Importance
         string rest = stopLine[Prefix.Length..];
         foreach (BaselineFunction function in baseline.Functions)
         {
+            string shown = module is null ? function.Name : module + "." + function.Name;
             foreach (BaselinePromise promise in function.Promises)
             {
                 string expected = promise.Kind == "requires"
-                    ? "the caller broke the promise " + promise.Text + " of " + function.Name + " at "
-                    : function.Name + " broke its promise " + promise.Text + " at ";
+                    ? "the caller broke the promise " + promise.Text + " of " + shown + " at "
+                    : shown + " broke its promise " + promise.Text + " at ";
                 if (rest.StartsWith(expected, StringComparison.Ordinal) && rest.Length > expected.Length)
                 {
                     return new ReReviewFlag(function.Name, promise.Text, stopLine);

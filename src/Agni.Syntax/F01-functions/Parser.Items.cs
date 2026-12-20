@@ -8,10 +8,7 @@ public sealed partial class Parser
     {
         var children = new List<SyntaxElement>();
         bool seenItem = false;
-        if (Kind == TokenKind.RefinesKeyword)
-        {
-            children.Add(ParseNotYetSupportedLine("A 'refines' line is"));
-        }
+        bool seenHeader = false;
 
         while (Kind != TokenKind.EndOfFile)
         {
@@ -19,8 +16,18 @@ public sealed partial class Parser
             {
                 children.Add(Take());
             }
+            else if (Kind == TokenKind.RefinesKeyword)
+            {
+                OwnStatement(() =>
+                {
+                    children.Add(ParseRefinesLine(seenHeader));
+                    ReportSecondDeclarationOnLine();
+                });
+                seenHeader = true;
+            }
             else if (Kind == TokenKind.UseKeyword)
             {
+                seenHeader = true;
                 bool before = !seenItem;
                 OwnStatement(() =>
                 {
@@ -42,9 +49,11 @@ public sealed partial class Parser
                     return true;
                 }));
                 seenItem = true;
+                seenHeader = true;
             }
             else
             {
+                seenHeader = true;
                 children.Add(OwnStatement(() => SkipStrayLine(children)));
                 SkipToNextDeclaration(children);
             }
@@ -344,7 +353,7 @@ public sealed partial class Parser
             case TokenKind.LemmaKeyword:
                 return ParseLemma(pub);
             case TokenKind.RefinesKeyword:
-                return ParseNotYetSupportedLine("A 'refines' line is", pub);
+                return ParseRefinesLine(misplaced: true, pub);
             case TokenKind.UseKeyword when pub is null:
                 return ParseUseLine(seenItem: true);
             default:
@@ -359,7 +368,7 @@ public sealed partial class Parser
         }
     }
 
-    private SyntaxNode ParseNotYetSupportedLine(string what, SyntaxToken? pub = null)
+    private SyntaxNode ParseRefinesLine(bool misplaced, SyntaxToken? pub = null)
     {
         var children = new List<SyntaxElement>();
         if (pub is not null)
@@ -369,9 +378,27 @@ public sealed partial class Parser
 
         SyntaxToken keyword = Take();
         children.Add(keyword);
-        ReportNotYetSupported(keyword, what);
-        children.AddRange(TakeBalanced());
-        return new SyntaxNode(SyntaxKind.NotYetSupported, children);
+        children.Add(ExpectName());
+        if (Kind is not (TokenKind.NewLine or TokenKind.EndOfFile) && !IsItemStart())
+        {
+            children.Add(SkipUntil(kind => kind is TokenKind.NewLine or TokenKind.EndOfFile,
+                DiagnosticCodes.UnexpectedToken, "A 'refines' line contains only the name of a module."));
+        }
+
+        var line = new SyntaxNode(SyntaxKind.RefinesLine, children);
+        if (misplaced)
+        {
+            Report(DiagnosticCodes.InvalidRefinesLine, keyword.Span,
+                "A file can have one 'refines' line, before every 'use' line and declaration.",
+                fix: new SuggestedFix("Remove this 'refines' line or move it to the top if it is the only one",
+                    [new TextEdit(new SourceLocation(_file, line.Span), string.Empty)], false));
+        }
+        else
+        {
+            _useInsertAt = AfterLine(_lastRealEnd);
+        }
+
+        return line;
     }
 
     private SyntaxNode ParseFunction(SyntaxToken? pub)

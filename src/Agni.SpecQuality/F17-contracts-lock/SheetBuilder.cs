@@ -7,7 +7,8 @@ public static class SheetBuilder
 {
     private static readonly string CommentStart = new('/', 2);
 
-    public static ContractSheet Build(SyntaxTree tree, Func<SyntaxNode, Verdict>? verdictOf = null, Func<SyntaxNode, int?>? boundOf = null, CheckedFile? checkedFile = null)
+    public static ContractSheet Build(SyntaxTree tree, Func<SyntaxNode, Verdict>? verdictOf = null, Func<SyntaxNode, int?>? boundOf = null, CheckedFile? checkedFile = null,
+        CheckedProgram? program = null)
     {
         ArgumentNullException.ThrowIfNull(tree);
         Func<SyntaxNode, Verdict> verdict = verdictOf ?? (_ => Verdict.Guarded);
@@ -23,7 +24,7 @@ public static class SheetBuilder
             switch (item.Kind)
             {
                 case SyntaxKind.FunctionDeclaration when !new FunctionSyntax(item).IsLemma:
-                    functions.Add(Function(tree, item, null, verdict, bound, checkedFile));
+                    functions.Add(Function(tree, item, null, verdict, bound, checkedFile, program));
                     used.Add(item);
                     break;
                 case SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration:
@@ -31,7 +32,7 @@ public static class SheetBuilder
                     IEnumerable<SyntaxNode> members = item.ChildNodes().SelectMany(n => n.ChildNodes());
                     foreach (SyntaxNode member in members.Where(n => n.Kind == SyntaxKind.FunctionDeclaration && !new FunctionSyntax(n).IsLemma))
                     {
-                        functions.Add(Function(tree, member, owner, verdict, bound, checkedFile) with
+                        functions.Add(Function(tree, member, owner, verdict, bound, checkedFile, program) with
                         {
                             KeepsPromisesOf = provided.TryGetValue(member, out string[]? names) ? names : [],
                         });
@@ -46,7 +47,7 @@ public static class SheetBuilder
                     foreach (InterfaceMemberSyntax member in iface.Body.Members)
                     {
                         headers.Add(Entry(tree, member.Node, name, member.Name,
-                            Promises(tree, member.Promises, _ => Verdict.Guarded, _ => null, checkedFile)));
+                            Promises(tree, member.Promises, _ => Verdict.Guarded, _ => null, checkedFile, program)));
                         used.Add(member.Node);
                     }
 
@@ -73,8 +74,8 @@ public static class SheetBuilder
         return new ContractSheet(tree.File.Path, functions, foreign)
         {
             Interfaces = interfaces,
-            TypeFacts = TypeFacts.Collect(tree, checkedFile, used),
-            DeclaredTypeRules = TypeFacts.Declared(tree, checkedFile),
+            TypeFacts = TypeFacts.Collect(tree, checkedFile, used, program),
+            DeclaredTypeRules = TypeFacts.Declared(tree, checkedFile, program),
             KeeperRules = keeperRules,
         };
     }
@@ -103,10 +104,10 @@ public static class SheetBuilder
         }
     }
 
-    private static SheetFunction Function(SyntaxTree tree, SyntaxNode node, string? owner, Func<SyntaxNode, Verdict> verdict, Func<SyntaxNode, int?> bound, CheckedFile? checkedFile)
+    private static SheetFunction Function(SyntaxTree tree, SyntaxNode node, string? owner, Func<SyntaxNode, Verdict> verdict, Func<SyntaxNode, int?> bound, CheckedFile? checkedFile, CheckedProgram? program)
     {
         var function = new FunctionSyntax(node);
-        return Entry(tree, node, owner, function.Name, Promises(tree, function.Promises, verdict, bound, checkedFile));
+        return Entry(tree, node, owner, function.Name, Promises(tree, function.Promises, verdict, bound, checkedFile, program));
     }
 
     private static Dictionary<SyntaxNode, string[]> ProvidedMembers(CheckedFile? file) =>
@@ -115,7 +116,7 @@ public static class SheetBuilder
             .GroupBy<ProvidedMember, SyntaxNode>(member => member.Implementation.Declaration, ReferenceEqualityComparer.Instance)
             .ToDictionary(group => group.Key, group => group.Select(member => member.Interface.Name + "." + member.Member.Name).ToArray());
 
-    private static List<SheetPromise> Promises(SyntaxTree tree, IEnumerable<PromiseSyntax> lines, Func<SyntaxNode, Verdict> verdict, Func<SyntaxNode, int?> bound, CheckedFile? checkedFile)
+    private static List<SheetPromise> Promises(SyntaxTree tree, IEnumerable<PromiseSyntax> lines, Func<SyntaxNode, Verdict> verdict, Func<SyntaxNode, int?> bound, CheckedFile? checkedFile, CheckedProgram? program)
     {
         var promises = new List<SheetPromise>();
         foreach (PromiseSyntax promise in lines)
@@ -134,8 +135,8 @@ public static class SheetBuilder
                 promise.Node.Span)
             {
                 Bound = bound(promise.Node),
-                Key = checkedFile is null ? null : Meaning.Key(tree, checkedFile, [condition]),
-                Helpers = checkedFile is null ? [] : Meaning.Helpers(tree, checkedFile, [condition]),
+                Key = checkedFile is null ? null : Meaning.Key(tree, checkedFile, [condition], program: program),
+                Helpers = checkedFile is null ? [] : Meaning.Helpers(tree, checkedFile, [condition], program),
             });
         }
 
@@ -145,12 +146,20 @@ public static class SheetBuilder
     private static SheetFunction Entry(SyntaxTree tree, SyntaxNode node, string? owner, SyntaxToken nameToken, IReadOnlyList<SheetPromise> promises)
     {
         string name = tree.TextOf(nameToken);
+        string reading = PlainReading.Function(promises);
+        if (node.ChildNode(SyntaxKind.ReturnType)?.ChildNode(SyntaxKind.TypeReference) is { } type
+            && new TypeSyntax(type) is { MayBeAbsent: false } returned
+            && tree.TextOf(returned.Name) == "Seq")
+        {
+            reading += " It gives the items one at a time.";
+        }
+
         return new SheetFunction(
             owner is null ? name : owner + "." + name,
             Header(tree, node),
             Intent(tree, node),
             promises,
-            PlainReading.Function(promises),
+            reading,
             nameToken.Span);
     }
 
