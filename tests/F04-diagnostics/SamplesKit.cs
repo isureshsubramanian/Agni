@@ -246,6 +246,7 @@ internal static class SamplesKit
         ["AGNI3690"] = (2, 5, "type Queue<T, U>"),
         ["AGNI3670"] = (1, 13, "\"Humanizer\""),
         ["AGNI3671"] = (1, 13, "\"Humanizer\""),
+        ["AGNI3630"] = (4, 5, "ensures result == n + 2"),
     };
 
     public static readonly IReadOnlyDictionary<string, string[]> EditArguments = new Dictionary<string, string[]>(StringComparer.Ordinal)
@@ -274,7 +275,10 @@ internal static class SamplesKit
         ["AGNI3620"] = [],
         ["AGNI3621"] = ["--pack"],
         ["AGNI3622"] = ["--pack"],
+        ["AGNI3630"] = ["--pack"],
     };
+
+    public static readonly string[] BuildDiagnosticCodes = ["AGNI3630"];
 
     public static readonly string[] ProducedOnlyWithAModel = ["AGNI3651", "AGNI3652", "AGNI3653", "AGNI3654", "AGNI3655", "AGNI3656", "AGNI3657", "AGNI3658"];
 
@@ -283,7 +287,7 @@ internal static class SamplesKit
     public static readonly string[] ProjectFileCodes =
         ["AGNI3600", "AGNI3601", "AGNI3602", "AGNI3603", "AGNI3604", "AGNI3605", "AGNI3606", "AGNI3607", "AGNI3608", "AGNI3609", "AGNI3676"];
 
-    public static bool IsUsageCode(string code) => code == "AGNI3640" || ExplainSubjects.ContainsKey(code) || AssistTasks.ContainsKey(code) || BuildArguments.ContainsKey(code)
+    public static bool IsUsageCode(string code) => code == "AGNI3640" || ExplainSubjects.ContainsKey(code) || AssistTasks.ContainsKey(code) || (BuildArguments.ContainsKey(code) && !BuildDiagnosticCodes.Contains(code, StringComparer.Ordinal))
         || ProjectFileCodes.Contains(code, StringComparer.Ordinal);
 
     public static string Folder => Path.Combine(Repo.Root, "tests", "F04-diagnostics", "Samples");

@@ -605,7 +605,7 @@ internal static class VerifyCommand
             + position.Line.ToString(CultureInfo.InvariantCulture) + ":" + position.Column.ToString(CultureInfo.InvariantCulture);
     }
 
-    private static string AssertText(CoreProgram program, AssertVerdict assert) =>
+    internal static string AssertText(CoreProgram program, AssertVerdict assert) =>
         "assert " + assert.Check.Description + " at " + Verifier.Where(program, assert.Check.Span);
 
     private static string OperationShown(CoreOperation operation) => operation switch
@@ -615,7 +615,7 @@ internal static class VerifyCommand
         _ => CoreOperations.Symbol(operation),
     };
 
-    private static string OverflowText(CoreProgram program, OverflowVerdict overflow) =>
+    internal static string OverflowText(CoreProgram program, OverflowVerdict overflow) =>
         "'" + OperationShown(overflow.Operation.Operation) + "' at " + Verifier.Where(program, overflow.Operation.Span) + overflow.Operation.Operation switch
         {
             CoreOperation.DivideInt => " cannot overflow or divide by zero",

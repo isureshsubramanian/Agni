@@ -26,7 +26,8 @@ internal static class LibraryBuild
         + "named after the project, and agni build first runs agni verify so that the library contract (every pub function's promises with their verdicts) "
         + "is stored inside the DLL as the resource Agni.Contract.json. With --pack it also writes bin/<name>.<version>.nupkg, a NuGet package holding the DLL, "
         + "a .nuspec that depends on Agni.Runtime and on each package of [packages], the library's .agni files under agni/source/ and, under agni/certificates/, "
-        + "one file for each goal of a Proved promise with its kernel certificate. The same input gives the same package bytes.";
+        + "one file for each goal of a Proved promise with its kernel certificate. The same input gives the same package bytes. "
+        + "If agni verify finds any Broken verdict in the library, agni build refuses it with AGNI3630 and writes nothing into bin/.";
 
     private static readonly UTF8Encoding Utf8NoMark = new(false, true);
 
@@ -91,6 +92,11 @@ internal static class LibraryBuild
                 .ToArray();
             contract = LibraryContracts.Write(LibraryContracts.Build(name, files));
             certificates = Certificates(report);
+            Diagnostic[] broken = BrokenVerdicts(program, report);
+            if (broken.Length > 0)
+            {
+                return await RefuseBrokenAsync(source.Path, broken, json, msbuild, output, error, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         var library = new LibraryOutput(name, [new EmbeddedResource(LibraryAssemblies.ContractResourceName, [.. contract])]);
@@ -156,6 +162,74 @@ internal static class LibraryBuild
         }
 
         return ExitCodes.Success;
+    }
+
+    internal static Diagnostic[] BrokenVerdicts(CoreProgram program, VerificationReport report)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(report);
+        var found = new List<Diagnostic>();
+        void Add(string function, string what, TextSpan span, Counterexample? broken)
+        {
+            if (broken is null)
+            {
+                return;
+            }
+
+            SourceFile file = program.SourceAt(span);
+            int start = Math.Clamp(program.LocalOffset(span.Start, span), 0, file.Text.Length);
+            int length = Math.Clamp(span.Length, 0, file.Text.Length - start);
+            string message = $"The library is not built: in {program.ShownName(function)}, {what} is Broken, "
+                + $"for example by {VerifyCommand.Inputs(broken)}. Fix the function or its promise, then build again.";
+            found.Add(new Diagnostic(DiagnosticCodes.LibraryPromiseBroken.Code, Severity.Error, message, new SourceLocation(file, new TextSpan(start, length))));
+        }
+
+        foreach (PromiseVerdict promise in report.Promises)
+        {
+            Add(promise.Function, "the promise '" + promise.Promise.Text + "'", promise.Promise.Span, promise.Counterexample);
+        }
+
+        foreach (LoopVerdict loop in report.Loops)
+        {
+            Add(loop.Function, "the loop promise '" + loop.Promise.Text + "'", loop.Promise.Span, loop.Counterexample);
+        }
+
+        foreach (AssertVerdict assert in report.Asserts)
+        {
+            Add(assert.Function, "the check " + VerifyCommand.AssertText(program, assert), assert.Check.Span, assert.Counterexample);
+        }
+
+        foreach (KeeperVerdict keeper in report.Keepers)
+        {
+            Add(keeper.Function, "the keeper rule " + keeper.Shown + " at " + Verifier.Where(program, keeper.Check.Span), keeper.Check.Span, keeper.Counterexample);
+        }
+
+        foreach (OverflowVerdict overflow in report.Overflows)
+        {
+            Add(overflow.Function, "the arithmetic check " + VerifyCommand.OverflowText(program, overflow), overflow.Operation.Span, overflow.Counterexample);
+        }
+
+        return [.. found];
+    }
+
+    private static async Task<int> RefuseBrokenAsync(
+        string path, Diagnostic[] broken, bool json, bool msbuild, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        if (msbuild)
+        {
+            await SingleFileCommands.WriteBuildDiagnosticsAsync(error, path, broken, [], cancellationToken).ConfigureAwait(false);
+        }
+        else if (json)
+        {
+            await SingleFileCommands.WriteJsonAsync(output, "build", path, "errors", ExitCodes.Failures, broken, [], _ => { }, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await SingleFileCommands.WriteDiagnosticsAsync(error, broken, [], cancellationToken).ConfigureAwait(false);
+            await error.WriteLineAsync(SingleFileCommands.Summary(path, broken, []).AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        return ExitCodes.Failures;
     }
 
     private static async Task<string> WritePackageAsync(

@@ -741,7 +741,7 @@ internal static class SingleFileCommands
         return ExitCodes.Usage;
     }
 
-    private static async Task WriteBuildDiagnosticsAsync(TextWriter writer, string path, IReadOnlyList<Diagnostic> diagnostics,
+    internal static async Task WriteBuildDiagnosticsAsync(TextWriter writer, string path, IReadOnlyList<Diagnostic> diagnostics,
         IReadOnlyList<string> problems, CancellationToken cancellationToken)
     {
         foreach (Diagnostic diagnostic in diagnostics)

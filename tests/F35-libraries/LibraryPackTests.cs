@@ -23,7 +23,7 @@ internal static class LibraryPackTests
         + "pub fn clamp(n: Int, low: Int, high: Int) -> Int\n    requires low <= high\n    ensures result >= low and result <= high\n{\n"
         + "    if n < low {\n        return low\n    }\n    if n > high {\n        return high\n    }\n    return n\n}\n\n"
         + Note + " Gives a number one larger, kept below the top.\n"
-        + "pub fn next(n: Int) -> Int\n    ensures result > n\n{\n    return n + 1\n}\n";
+        + "pub fn next(n: Int) -> Int\n    requires n < 1000\n    ensures result > n\n{\n    return n + 1\n}\n";
 
     [Test]
     private static async Task Pack_writes_what_the_package_holds(CancellationToken cancellationToken)
@@ -34,6 +34,7 @@ internal static class LibraryPackTests
             ("the contract read back from the built library", Contract_reads_back_from_the_built_library),
             ("a library without main builds", Library_without_main_builds),
             ("same sources in two folders give identical packages", Same_sources_in_two_folders_give_identical_packages),
+            ("a Broken promise refuses the library build", Broken_promise_refuses_the_library_build),
         ];
         foreach ((string label, Func<CancellationToken, Task> checkCase) in rows)
         {
@@ -147,6 +148,48 @@ internal static class LibraryPackTests
         using var pe = new PEReader(new MemoryStream(image));
         Check.SameItems([LibraryAssemblies.ContractResourceName],
             pe.GetMetadataReader().ManifestResources.Select(h => pe.GetMetadataReader().GetString(pe.GetMetadataReader().GetManifestResource(h).Name)), "one embedded resource");
+    }
+
+    private static async Task Broken_promise_refuses_the_library_build(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await LibraryAsync("l7-broken", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("shop.agni", Source.Replace("    return n + 1\n", "    return n\n", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+        string bin = Path.Combine(kit.Folder, "bin");
+        foreach (string[] options in new[] { Array.Empty<string>(), ["--pack"], ["--json"], ["--pack", "--json"] })
+        {
+            ProcessResult refused = await kit.AgniAsync(cancellationToken, ["build", "shop.agni", .. options]).ConfigureAwait(false);
+            string shown = string.Join(" ", options);
+            Check.Equal(1, refused.ExitCode, shown + " exit code: " + refused.Output + refused.Error);
+            Check.True(!Directory.Exists(bin) || !Directory.EnumerateFileSystemEntries(bin).Any(), shown + " writes nothing into bin/");
+            string said = refused.Error;
+            if (options.Contains("--json"))
+            {
+                using JsonDocument doc = JsonDocument.Parse(refused.Output);
+                Check.Equal("errors", doc.RootElement.GetProperty("status").GetString(), shown + " status");
+                said = string.Join("\n", doc.RootElement.GetProperty("diagnostics").EnumerateArray()
+                    .Select(static d => d.GetProperty("code").GetString() + ": " + d.GetProperty("message").GetString()));
+            }
+
+            Check.Contains("AGNI3630", said);
+            Check.Contains("in next, the promise 'ensures result > n' is Broken, for example by next with n = ", said);
+            Check.True(!said.Contains("clamp", StringComparison.Ordinal), shown + " names only the Broken promise: " + said);
+        }
+
+        ProcessResult msbuild = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--msbuild").ConfigureAwait(false);
+        Check.Equal(1, msbuild.ExitCode, "MSBuild exit code: " + msbuild.Error);
+        Check.Contains("shop.agni(18,5): error AGNI3630: ", msbuild.Error);
+        Check.True(!Directory.Exists(bin) || !Directory.EnumerateFileSystemEntries(bin).Any(), "MSBuild mode writes nothing into bin/");
+
+        await kit.WriteAsync("shop.agni", Note + " Doubles a number.\npub fn twice(n: Int) -> Int {\n    return n * 2\n}\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult overflow = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
+        Check.Equal(1, overflow.ExitCode, "a Broken overflow check refuses the library: " + overflow.Output + overflow.Error);
+        Check.Contains("shop.agni:3:14: error AGNI3630: The library is not built: in twice, the arithmetic check '*' at line 3, column 14 cannot overflow is Broken, for example by twice with n = ", overflow.Error);
+        Check.True(!Directory.Exists(bin) || !Directory.EnumerateFileSystemEntries(bin).Any(), "a Broken overflow check writes nothing into bin/");
+
+        await kit.WriteAsync("shop.agni", Source, cancellationToken).ConfigureAwait(false);
+        ProcessResult built = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
+        Check.Equal(0, built.ExitCode, "a library whose requires is not proved still builds: " + built.Error);
+        Check.True(File.Exists(Path.Combine(bin, "shop.1.2.0.nupkg")), "the package is written once nothing is Broken");
     }
 
     private static async Task Library_without_main_builds(CancellationToken cancellationToken)

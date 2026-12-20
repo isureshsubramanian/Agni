@@ -1578,6 +1578,12 @@ public static class DiagnosticCodes
         "Library assumptions changed",
         "The library promises taken on trust have changed. Review them and approve the caller again.");
 
+    public static readonly DiagnosticCodeInfo LibraryPromiseBroken = new(
+        "AGNI3630",
+        "Library promise is broken",
+        "agni verify found an input that breaks a promise of the library, so agni build refuses to build it and writes nothing into bin/. "
+        + "The message names the promise and the input that breaks it; fix the function or its promise, then build again.");
+
     public static readonly DiagnosticCodeInfo AssistNeedsModel = new(
         "AGNI3650",
         "Assist needs a model connection",
@@ -1984,6 +1990,7 @@ public static class DiagnosticCodes
         LibraryImportInvalid,
         LibraryVerdictChanged,
         LibraryAssumptionChanged,
+        LibraryPromiseBroken,
         NoCacheNotApplicable,
         AssistNeedsModel,
         AssistReplyMalformed,

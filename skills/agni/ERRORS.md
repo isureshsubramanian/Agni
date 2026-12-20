@@ -288,7 +288,7 @@ problem: the code, then `agni.toml:line:column`, then the message.
 ## Libraries
 
 `agni build` of a library project (see [Libraries](LANGUAGE.md#libraries)) stops with exit code
-`2` and one line per problem for `AGNI3620` to `AGNI3622`. `AGNI3623` to `AGNI3626` come from
+`2` and one line per problem for `AGNI3620` to `AGNI3622`, and with exit code `1` for `AGNI3630`. `AGNI3623` to `AGNI3626` come from
 reading a built library or package.
 
 | Code | Fix |
@@ -303,6 +303,7 @@ reading a built library or package.
 | `AGNI3627` | Check the library alias, contract declaration or DLL signature named in the message. |
 | `AGNI3628` | Rebuild and review the package if a re-verified promise differs from the recorded verdict. |
 | `AGNI3629` | Review the changed library assumptions and approve the caller again. |
+| `AGNI3630` | The library has a Broken verdict (a promise, loop promise, assert, keeper rule or arithmetic check), so `agni build` refused it and wrote nothing into `bin/`: fix what the message names, then build again. |
 
 ## Proof cache
 

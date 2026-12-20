@@ -1,0 +1,7 @@
+// Gives a number two larger, but adds only one.
+pub fn bump(n: Int) -> Int
+    requires n < 1000
+    ensures result == n + 2
+{
+    return n + 1
+}

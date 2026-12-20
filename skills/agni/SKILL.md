@@ -369,7 +369,8 @@ fragile verdicts in a stability review.
 Run `agni new shop`, enter `shop`, and use `agni add <name>` for each dependency. Declare the
 package use in the source. Run `agni check main.agni`, then `agni verify main.agni` and
 `agni build main.agni`. For a library, set its kind and version in the project file and run
-`agni build main.agni --pack` to create a package. With an [.agniproj using Agni.Sdk](LANGUAGE.md#building-with-dotnet-build), run `dotnet build shop.agniproj`.
+`agni build main.agni --pack` to create a package. A library with any Broken verdict is refused (`AGNI3630`, exit 1, nothing written).
+With an [.agniproj using Agni.Sdk](LANGUAGE.md#building-with-dotnet-build), run `dotnet build shop.agniproj`.
 See [Project file](LANGUAGE.md#project-file) and [Packages](LANGUAGE.md#packages).
 
 ## Verdict words

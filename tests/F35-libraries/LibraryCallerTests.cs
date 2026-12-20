@@ -65,7 +65,9 @@ internal static class LibraryCallerTests
             await TestRows.RunAsync(row.Name, async ct =>
             {
                 using CliKit kit = CliKit.Open("library-caller");
-                string source = row.Name == "unproved ensures are ignored" ? Library.Replace("result == n", "result == 0", StringComparison.Ordinal) : Library;
+                string source = row.Name == "unproved ensures are ignored"
+                    ? Library.Replace("    return n\n", "    var total = 0\n    while total < n {\n        total = total + 1\n    }\n    return total\n", StringComparison.Ordinal)
+                    : Library;
                 await PrepareAsync(kit, "1.0.0", source, ct).ConfigureAwait(false);
                 if (row.ReplaceSource)
                 {
