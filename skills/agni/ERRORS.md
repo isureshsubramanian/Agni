@@ -118,6 +118,16 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
 | `AGNI3142` | a second `decreases` line on one loop or function | keep one |
 | `AGNI3143` | `decreases` on a `for` loop | remove it; a `for` loop always finishes |
 | `AGNI3144` | the value a `for` loop takes, used in its `invariant` | loop over `0..xs.length` and use `xs[0..i]` |
+| `AGNI3420` | `parallel` without `await` in front | write `await parallel { ... }` |
+| `AGNI3421` | a `parallel` block with fewer than two items | call the one item directly |
+| `AGNI3422` | `await` inside an item of a `parallel` block | drop `await` from a whole-item call; wait for other calls before the block |
+| `AGNI3423` | `?`, `return`, `break` or `continue` leaving an item | take the results apart after the block, then use `?` |
+| `AGNI3424` | an item reads a `var` of the function around the block | `let snapshot = total` before the block, or `frozen total` |
+| `AGNI3425` | an item changes a value of the function around it, or uses its `owned` or `mut` parameter | give the new value back as the item's result |
+| `AGNI3426` | a value handed to one item with `owned` is used by another item | hand it to one item only |
+| `AGNI3427` | the results of a `parallel` block are not taken apart | `let (a, b) = await parallel { ... }` |
+| `AGNI3428` | `let (...)` on something that is not a `parallel` block | `let` with one name |
+| `AGNI3429` | the names in `let (...)` do not match the items | one name or `_` per item |
 
 ## When a program stops
 
@@ -134,7 +144,8 @@ range`, `decimal does not fit in a whole number` (from `.round()`), `list index 
 `exit code out of range` (from `fn main() -> Int`), a broken promise (`the caller broke the
 promise ...` or `... broke its promise ...`, see Promises in `PROOFS.md`), and for `foreign` calls `a .NET method
 failed`, `a .NET method gave back no value` and `number too big for .NET`, and `a value does not
-fit ...` (a range type's rule, see Range types in `PROOFS.md`). A Float divided by zero does not stop:
+fit ...` (a range type's rule, see Range types in `PROOFS.md`). When an item of a `parallel` block
+stops, the program stops once, with that item's message. A Float divided by zero does not stop:
 `1.0 / 0.0` is `Infinity`.
 
 A text indexing stop shows the expression, the text length in Unicode code points, and the
@@ -175,7 +186,7 @@ These are designed and will come, but the compiler refuses them today. Do not wr
 - async limits listed under [Waiting: `async` and `await`](LANGUAGE.md#waiting-async-and-await) in `LANGUAGE.md`
 - `requires` on `main`, `decreases` on a `for` loop, `forall` / `exists` over a map, `value` outside a type's rule, promises on
   `foreign` lines; and `refines`
-- `keeper`, `parallel`, `with`, `yield`; the function value limits listed under [Function values](LANGUAGE.md#function-values) in `LANGUAGE.md`
+- `keeper`, `with`, `yield`; the function value limits listed under [Function values](LANGUAGE.md#function-values) in `LANGUAGE.md`
 - text functions such as `find`, `split`, `trim`, and `to_upper`
 
 ## Habits to drop
@@ -195,7 +206,7 @@ Agni does not have these at all. Use the right column.
 | classes, inheritance, `this`, `self` | records and choices (later: interfaces) |
 | two functions with one name | a different name for each |
 | your own operators, macros, reflection | ordinary functions |
-| global variables, threads, locks, pointers | not in Agni |
+| global variables, threads, locks, pointers | not in Agni; to run work at once, `await parallel { ... }` |
 | `/* ... */` comments | `//` on each line |
 | `camelCase` or `PascalCase` function names | `snake_case` |
 

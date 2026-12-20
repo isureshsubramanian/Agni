@@ -69,7 +69,8 @@ public static class SavedTest
 
         string bare = function.Name[(function.Name.IndexOf('.', StringComparison.Ordinal) + 1)..];
         string call = bare + "(" + string.Join(", ", arguments) + ")";
-        return (setup, receiver is null ? call : receiver + "." + call);
+        string full = receiver is null ? call : receiver + "." + call;
+        return (setup, function.IsAsync ? "await " + full : full);
     }
 
     public static string Body(CoreFunction function, IReadOnlyList<string> inputs)

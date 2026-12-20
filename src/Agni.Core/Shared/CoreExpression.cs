@@ -12,6 +12,8 @@ public sealed record CorePrimitive(CoreOperation Operation, IReadOnlyList<CoreEx
     : CoreExpression(Type, Span)
 {
     public CoreResultCheck? ResultCheck { get; init; }
+
+    public bool Written { get; init; }
 }
 
 public sealed record CoreResultCheck(CoreLocal Value, IReadOnlyList<CoreStatement> Checks);

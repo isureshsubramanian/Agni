@@ -64,6 +64,12 @@ internal static class BrokenTests
             ("exact callee promise",
                 "fn twice(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n + n\n{\n    return n + n\n}\n\nfn grow(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result > n\n{\n    return twice(n)\n}\n",
                 "grow", "ensures result > n", "n = 0", null),
+            ("async fn with a parallel block",
+                "fn total(xs: List<Int>) -> Int\n    ensures result >= 0\n{\n    var sum = 0\n    for x in xs {\n        if x > 0 {\n            sum += 1\n        }\n    }\n\n    return sum\n}\n\nfn count(xs: List<Int>) -> Int\n    ensures result == xs.length\n{\n    return xs.length\n}\n\nasync fn both(xs: List<Int>) -> Int\n    ensures result == total(xs) + count(xs) + 1\n{\n    let (a, b) = await parallel { total(xs), count(xs) }\n    return a + b\n}\n",
+                "both", "ensures result == total(xs) + count(xs) + 1", "xs = []", "both broke its promise"),
+            ("async fn calling an async fn",
+                "async fn inner(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == n + n\n{\n    return n + n\n}\n\nasync fn outer(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result > n * 2\n{\n    let a = await inner(n)\n    return a\n}\n",
+                "outer", "ensures result > n * 2", "n = 0", "outer broke its promise"),
         ];
         foreach (var row in cases)
         {

@@ -275,7 +275,7 @@ internal sealed partial class Walker
         switch (primitive.Operation)
         {
             case CoreOperation.ListGet when values is [ListSym { Element.Kind: CoreTypeKind.FloatType } list, IntSym index]:
-                Guard(Inside(list, index.Term), path, promise);
+                ListGuard(primitive, Inside(list, index.Term), [index.Term], path, promise);
                 return FloatItem(At(list.List, Term.Add(list.Start, index.Term)), path);
             case CoreOperation.ListMake when primitive.Type.Arguments is [{ Kind: CoreTypeKind.FloatType } element]:
             {

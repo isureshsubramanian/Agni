@@ -46,11 +46,11 @@ internal sealed partial class FunctionLowerer
         {
             var ends = new BinarySyntax(range);
             List<CoreExpression> values = Combine([LowerPart(parts[0]), LowerPart(ends.Left), LowerPart(ends.Right)], into);
-            return new CorePrimitive(CoreOperation.ListSlice, values, type, at);
+            return new CorePrimitive(CoreOperation.ListSlice, values, type, at) { Written = true };
         }
 
         List<CoreExpression> operands = Combine([LowerPart(parts[0]), LowerPart(parts[1])], into);
-        return new CorePrimitive(CoreOperation.ListGet, operands, type, at);
+        return new CorePrimitive(CoreOperation.ListGet, operands, type, at) { Written = true };
     }
 
     private CorePrimitive LowerLength(SyntaxNode expression, List<CoreStatement> into)

@@ -22,6 +22,8 @@ public static class Counterexamples
 
     public const string TextIndexPhrase = "text index out of range";
 
+    public const string ListIndexPhrase = "list index out of range";
+
     public const int MostListItems = 1_000;
 
     public const int MostFills = 8;
@@ -174,7 +176,7 @@ internal sealed partial class Replay
         }
 
         if (runMain && !result.Proved
-            && result.Obligation is { Test: null, Kind: ObligationKind.Overflow or ObligationKind.DivisorNotZero or ObligationKind.ShiftCount or ObligationKind.RoundFits or ObligationKind.TextInRange or ObligationKind.InnerCheck }
+            && result.Obligation is { Test: null, Kind: ObligationKind.Overflow or ObligationKind.DivisorNotZero or ObligationKind.ShiftCount or ObligationKind.RoundFits or ObligationKind.TextInRange or ObligationKind.ListInRange or ObligationKind.InnerCheck }
             && program.FindFunction(result.Obligation.Function) is { Parameters.Count: 0 } alone)
         {
             (Counterexample? stopped, string why) = await FixedAsync(result.Obligation, alone, cancellationToken).ConfigureAwait(false);
@@ -278,11 +280,6 @@ internal sealed partial class Replay
         if (program.FindFunction(obligation.Function) is not { } function)
         {
             return (null, "its function could not be found to run the candidate inputs");
-        }
-
-        if (function.IsAsync)
-        {
-            return (null, "the candidate inputs were not run, because running an async fn to check them is not built yet");
         }
 
         if (function.TypeParameters.Count > 0)
@@ -499,11 +496,6 @@ internal sealed partial class Replay
     private async Task<(Counterexample? Broken, string Note)> FixedAsync(Obligation obligation, CoreFunction function, CancellationToken cancellationToken)
     {
         string called = function.Name.StartsWith(LiftedFunctions.Prefix, StringComparison.Ordinal) ? program.ShownName(function.Name) : function.Name + "()";
-        if (function.IsAsync)
-        {
-            return (null, called + " was not run, because running an async fn to check it is not built yet");
-        }
-
         if (function.TypeParameters.Count > 0)
         {
             return (null, called + " was not run, because the function works for any type");
@@ -571,6 +563,11 @@ internal sealed partial class Replay
         if (obligation.Kind == ObligationKind.TextInRange)
         {
             return stop.EndsWith(at, StringComparison.Ordinal) && string.Equals(StopReason.Key(stop), Counterexamples.TextIndexPhrase, StringComparison.Ordinal);
+        }
+
+        if (obligation.Kind == ObligationKind.ListInRange)
+        {
+            return stop.EndsWith(at, StringComparison.Ordinal) && string.Equals(StopReason.Key(stop), Counterexamples.ListIndexPhrase, StringComparison.Ordinal);
         }
 
         if (obligation.Check is not { } check)

@@ -228,6 +228,8 @@ internal sealed partial class Walker
                     return known;
                 }
 
+                UnknownListGuard(primitive, values, path, promise);
+
                 return Limited(CollectionLimit(primitive.Operation is CoreOperation.ListMake or CoreOperation.SetMake or CoreOperation.MapMake || primitive.Arguments.Count == 0 ? primitive.Type : primitive.Arguments[0].Type), primitive.Type, "collection", path);
             case CoreOperation.MapKeys or CoreOperation.MapValue:
                 return Limited(Limits.Maps, primitive.Type, "collection", path);

@@ -117,11 +117,6 @@ public static class GeneratedTests
             return Skip("it works for any type, and inputs for a type parameter are not generated yet");
         }
 
-        if (function.IsAsync)
-        {
-            return Skip("it is an async fn, and generated inputs for async functions are not built yet");
-        }
-
         if (reach.Reaches(function.Name))
         {
             return Skip("it calls .NET, directly or through another function, and such a call may change things outside the program");

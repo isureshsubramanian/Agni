@@ -1,0 +1,24 @@
+async fn load(id: Int) -> Int {
+    return id * 10
+}
+
+fn price(cents: Int) -> Int {
+    return cents + 5
+}
+
+fn square(n: Int) -> Int {
+    return n * n
+}
+
+fn note(n: Int) {
+    print("note {n}")
+}
+
+async fn main() {
+    let (a, b, c) = await parallel { load(1), load(2), price(30) }
+    print("{a} {b} {c}")
+    let xs = [3, 1, 2]
+    let squares = await parallel for x in xs { square(x) }
+    print("{squares} {xs}")
+    await parallel { note(1), note(2) }
+}

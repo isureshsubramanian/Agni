@@ -50,12 +50,21 @@ internal static class ParallelProvedTests
     [Test]
     private static async Task Parallel_proved_and_broken(CancellationToken cancellationToken)
     {
-        await TestRows.RunAsync("results are the items' calls at the start point", async token =>
+        await TestRows.RunAsync("results are the items' calls at the start point (sample S6)", async token =>
         {
-            await Task.Yield();
-            VerificationReport report = ProvedKit.Verify(Sums, token);
+            string sample = await ParallelSamplesTests.SampleAsync("s6-total-and-count.agni", token).ConfigureAwait(false);
+            VerificationReport report = ProvedKit.Verify(sample.ReplaceLineEndings("\n"), token);
             ProvedKit.IsProved(report, "both", "ensures result == total(xs) + count(xs)");
             ProvedKit.EveryProofPassesTheKernel(report);
+        }, cancellationToken).ConfigureAwait(false);
+
+        await TestRows.RunAsync("a wrong promise of a function with a parallel block is Broken with its inputs", async token =>
+        {
+            VerificationReport report = await BoundedKit.PlainAsync(Sums.Replace("total(xs) + count(xs)\n", "total(xs) + count(xs) + 1\n", StringComparison.Ordinal), token).ConfigureAwait(false);
+            PromiseVerdict both = ProvedKit.Promise(report, "both", "ensures result == total(xs) + count(xs) + 1");
+            Check.True(both.IsBroken && !both.Proved, "Broken by running both to the end: " + both.Reason);
+            Check.Equal("xs = []", both.Counterexample!.Shown, "the inputs that break it");
+            Check.Contains("both broke its promise", both.Counterexample.Stop);
         }, cancellationToken).ConfigureAwait(false);
 
         await TestRows.RunAsync("items are checked where they start, with the values they take", async token =>
@@ -73,7 +82,9 @@ internal static class ParallelProvedTests
         await TestRows.RunAsync("wrong promises, sibling items and items the prover cannot follow are never Proved", async token =>
         {
             VerificationReport report = await BoundedKit.PlainAsync(Honest, token).ConfigureAwait(false);
-            ProvedKit.NotSure(report, "wrong", "ensures result == n * 3", Verifier.CannotHold);
+            PromiseVerdict wrong = ProvedKit.Promise(report, "wrong", "ensures result == n * 3");
+            Check.True(wrong.IsBroken && !wrong.Proved, "a wrong promise of an async fn is Broken by running it: " + wrong.Reason);
+            Check.Equal("n = 0", wrong.Counterexample!.Shown, "the inputs that break it");
             ProvedKit.NotSure(report, "picked", "ensures result == n / 2 + 2", "it depends on a construct the prover does not model yet");
             PromiseVerdict needs = ProvedKit.Promise(report, "needs", "requires n > 5");
             Check.True(!needs.Proved, "a sibling item's promise is not a fact while the items run: " + needs.Reason);
@@ -102,9 +113,7 @@ internal static class ParallelProvedTests
             GeneratedReport report = await GeneratedKit.RunAsync(Halves, token).ConfigureAwait(false);
             GeneratedKit.Survives(report, "half");
             GeneratedKit.Survives(report, "twice");
-            GeneratedFunctionReport both = GeneratedKit.Only(report, "both");
-            Check.Equal(GeneratedOutcome.NotTested, both.Outcome, "both outcome");
-            Check.Contains("it is an async fn", both.Reason);
+            GeneratedKit.Survives(report, "both");
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -136,12 +145,12 @@ internal static class ParallelProvedTests
             using CliKit kit = CliKit.Open("f31-verify-json-for");
             await kit.WriteAsync("spread.agni", Spread, token).ConfigureAwait(false);
             ProcessResult result = await kit.AgniAsync(token, "verify", "spread.agni", "--json").ConfigureAwait(false);
-            Check.Equal(0, result.ExitCode, "exit code. " + result.Error);
+            Check.Equal(1, result.ExitCode, "exit code: half(0) is really called for xs = [0]. " + result.Error);
             using JsonDocument document = JsonDocument.Parse(result.Output);
             JsonElement[] promises = [.. document.RootElement.GetProperty("promises").EnumerateArray()];
             JsonElement requires = promises.Single(static p => p.GetProperty("function").GetString() == "half" && p.GetProperty("kind").GetString() == "requires");
-            Check.Equal("not sure", requires.GetProperty("verdict").GetString(), "half(x) for any item x");
-            Check.Contains("the call on line 11, column 44 in halves", requires.GetProperty("reason").GetString() ?? string.Empty);
+            Check.Equal("Broken", requires.GetProperty("verdict").GetString(), "half(x) for any item x, replayed by running halves");
+            Check.Contains("the call on line 11, column 44 in halves fails when run with xs = [0]", requires.GetProperty("reason").GetString() ?? string.Empty);
             JsonElement length = promises.Single(static p => p.GetProperty("function").GetString() == "halves");
             Check.Equal("not sure", length.GetProperty("verdict").GetString(), "the result list of parallel for");
         }, cancellationToken).ConfigureAwait(false);

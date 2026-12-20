@@ -503,6 +503,20 @@ These notes go with the commands table in `SKILL.md`.
 - A `not sure` line under a `requires` names the call the prover could not check, such as
   `the call on line 8, column 13 in main: the prover found a case it could not rule out`: it could
   not show that this call meets the `requires`. Look at what that caller knows about its arguments.
+
+### Parallel blocks
+
+`agni verify` treats each item of `await parallel { ... }` as a call made where the block starts:
+the item's calls must meet their `requires` with the values the item takes, and after the `await`
+each result is known as if the item had been called there. So `let (a, b) = await parallel { total(xs),
+count(xs) }` then `return a + b` proves `ensures result == total(xs) + count(xs)`. One item's promises
+are never used to prove another item of the same block, because the items run at the same time; a
+fact an item needs from its sibling holds only after the `await`. These stay `not sure`: results of
+an item with its own `if`, `match` or loop, the result list of `parallel for`, and calls inside an
+item of a `test` that takes values. `--bounded` follows blocks too. Every function with a block is
+an `async fn`, so `agni test --generated` says `NOT TESTED` for it, and candidate inputs the prover
+finds for it are not run: such a doubt stays `not sure`.
+
 ## What `agni verify` cannot prove yet
 
 Each item below was seen with the tool. None of them breaks the program: an unproved promise or

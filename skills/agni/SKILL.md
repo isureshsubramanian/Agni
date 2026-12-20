@@ -30,6 +30,7 @@ choices, lists, maps, function values or `mut`, read `LANGUAGE.md`. Before you w
 | [Lists, maps and generic functions](LANGUAGE.md#lists-maps-and-generic-functions) in `LANGUAGE.md` | you use a list, a map, a set or `fn name<T>` |
 | [Function values](LANGUAGE.md#function-values) in `LANGUAGE.md` | you pass a function or write `fn(x: Int) -> Int { ... }` |
 | [Changing data: `mut`, `owned`, `frozen`](LANGUAGE.md#changing-data-mut-owned-frozen) in `LANGUAGE.md` | a function changes or takes over a value |
+| [Parallel work: `await parallel`](LANGUAGE.md#parallel-work-await-parallel) in `LANGUAGE.md` | several calls should run at the same time |
 | [Built-in functions](LANGUAGE.md#built-in-functions) and [Examples](LANGUAGE.md#examples) in `LANGUAGE.md` | you need `compare_text` or a list method, or a whole program to copy from |
 | [Promises: `requires` and `ensures`](PROOFS.md#promises-requires-and-ensures) in `PROOFS.md` | you write `requires`, `ensures`, `invariant`, `decreases`, a lemma, `calc`, `is_sorted` or `same_items` |
 | [Range types: `type ... where`](PROOFS.md#range-types-type--where) in `PROOFS.md` | you write a `type ... where` line or use `Quantity.from(n)` |

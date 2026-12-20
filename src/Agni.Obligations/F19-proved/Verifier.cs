@@ -825,7 +825,7 @@ public static class Verifier
 
     private static OverflowVerdict Overflow(ObligationResult result) =>
         result.Counterexample is { } broken
-            ? new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, false, (result.Obligation.Kind switch { ObligationKind.DivisorNotZero => "it divides by zero ", ObligationKind.ShiftCount => "its shift count is outside 0 to 63 ", ObligationKind.TextInRange => "its text index is out of range ", _ => "it overflows " }) + (broken.FixedCall ? "when " + broken.CalledText + " is run" : "when run with " + broken.Shown)) { Counterexample = broken }
+            ? new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, false, (result.Obligation.Kind switch { ObligationKind.DivisorNotZero => "it divides by zero ", ObligationKind.ShiftCount => "its shift count is outside 0 to 63 ", ObligationKind.TextInRange => "its text index is out of range ", ObligationKind.ListInRange => "its list index is out of range ", _ => "it overflows " }) + (broken.FixedCall ? "when " + broken.CalledText + " is run" : "when run with " + broken.Shown)) { Counterexample = broken }
             : new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, result.Proved, result.Reason);
 
     public static string Where(CoreProgram program, TextSpan span)

@@ -1,5 +1,7 @@
+using Agni.Core;
 using Agni.Obligations;
 using Agni.TestRunner;
+using Agni.Tests.Proved;
 using static Agni.Tests.Replayed.CounterexampleKit;
 
 namespace Agni.Tests.Replayed;
@@ -13,8 +15,102 @@ internal static class ListBrokenTests
                 ("displayed int list", A_false_ensures_over_a_list_of_ints_is_broken_with_the_list_shown),
                 ("length and items", Integer_lists_replay_with_the_required_length_and_items),
                 ("composite inputs", Composite_collection_inputs_replay_with_built_values),
+                ("list index checks", Every_list_index_and_slice_in_a_body_gets_its_own_in_range_check),
             ],
             cancellationToken);
+
+    private static async Task Every_list_index_and_slice_in_a_body_gets_its_own_in_range_check(CancellationToken cancellationToken)
+    {
+        (string Label, string Source, string Function, string? Inputs)[] cases =
+        [
+            ("index proved under a requires",
+                """
+                fn third(xs: List<Int>) -> Int
+                    requires xs.length >= 3
+                {
+                    return xs[2]
+                }
+                """,
+                "third", null),
+            ("index broken with the smallest list",
+                """
+                fn third(xs: List<Int>) -> Int {
+                    return xs[2]
+                }
+                """,
+                "third", "xs = []"),
+            ("slice proved under a requires",
+                """
+                fn middle(xs: List<Int>, a: Int, b: Int) -> List<Int>
+                    requires 0 <= a and a <= b and b <= xs.length
+                {
+                    return xs[a..b]
+                }
+                """,
+                "middle", null),
+            ("slice broken",
+                """
+                fn head(xs: List<Int>) -> List<Int> {
+                    return xs[0..2]
+                }
+                """,
+                "head", "xs = []"),
+            ("index in a loop with an invariant",
+                """
+                fn last(xs: List<Int>) -> Int {
+                    var i = 0
+                    var kept = 0
+                    while i < xs.length
+                        invariant 0 <= i and i <= xs.length
+                        decreases xs.length - i
+                    {
+                        kept = xs[i]
+                        i = i + 1
+                    }
+                    return kept
+                }
+                """,
+                "last", null),
+            ("index on a list of records",
+                """
+                record Line {
+                    quantity: Int
+                }
+
+                fn final_quantity(items: List<Line>) -> Int {
+                    return items[items.length - 1].quantity
+                }
+                """,
+                "final_quantity", "items = []"),
+        ];
+        foreach (var row in cases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                VerificationReport report = await VerifyAsync(row.Source, cancellationToken).ConfigureAwait(false);
+                OverflowVerdict[] checks = [.. ProvedKit.Overflows(report, row.Function)
+                    .Where(static o => o.Operation.Operation is CoreOperation.ListGet or CoreOperation.ListSlice)];
+                Check.Equal(1, checks.Length, "one in-range check for the list index or slice");
+                if (row.Inputs is null)
+                {
+                    Check.True(checks[0].Proved, "the index stays inside the list: " + checks[0].Reason);
+                    ProvedKit.EveryProofPassesTheKernel(report);
+                }
+                else
+                {
+                    Check.True(checks[0].IsBroken && !checks[0].Proved, "the index can leave the list: " + checks[0].Reason);
+                    Check.Equal(row.Inputs, checks[0].Counterexample!.Shown, "the smallest list that breaks it");
+                    Check.Contains("its list index is out of range", checks[0].Reason);
+                    Check.Contains("Agni stopped the program: list index out of range", checks[0].Counterexample!.Stop);
+                }
+            }
+            catch (CheckFailedException failure)
+            {
+                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
+            }
+        }
+    }
 
     private static async Task A_false_ensures_over_a_list_of_ints_is_broken_with_the_list_shown(CancellationToken cancellationToken)
     {

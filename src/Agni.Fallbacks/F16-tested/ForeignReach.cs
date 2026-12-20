@@ -98,6 +98,13 @@ internal sealed class ForeignReach
                 calls.Add(hash.Function);
                 calls.Add(equal.Function);
                 return Expression(first, calls) | Expression(second, calls);
+            case CorePrimitive
+            {
+                Operation: CoreOperation.TaskStart,
+                Arguments: [CoreFunctionValue task],
+            }:
+                calls.Add(task.Function);
+                return task.Captures is { } captures && Expression(captures, calls);
             case CorePrimitive primitive:
                 return primitive.Arguments.Any(a => Expression(a, calls));
             case CoreChoose choose:

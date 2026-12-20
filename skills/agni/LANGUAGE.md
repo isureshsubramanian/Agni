@@ -2,8 +2,8 @@
 
 This file goes with `SKILL.md`: read that first. It holds the language beyond the basics:
 calling .NET with `foreign`, `async` and `await`, absent values and failures, records and
-choices, lists, maps and sets, function values, `mut`, `owned` and `frozen`, the built-in
-functions and the list of examples. Promises and proofs are in [PROOFS.md](PROOFS.md); mistakes
+choices, lists, maps and sets, function values, `mut`, `owned` and `frozen`, parallel work, the
+built-in functions and the list of examples. Promises and proofs are in [PROOFS.md](PROOFS.md); mistakes
 and stops are in [ERRORS.md](ERRORS.md).
 
 ## Calling .NET: `foreign`
@@ -66,8 +66,8 @@ async fn main() {
   waited value: `let text = await read(path)?` passes a failure on, exactly as without `await`.
 - A call of an `async fn` without `await` is refused (`AGNI2700`), and so is `await` in a
   function that is not `async` (`AGNI2701`) and `await` in front of anything that does not wait
-  (`AGNI2702`). Each `await` waits until its call is done before the next line runs; waiting for
-  several things at once is for `parallel` blocks, which are not available yet.
+  (`AGNI2702`). Each `await` waits until its call is done before the next line runs; to wait for
+  several things at once, use a `parallel` block (see [Parallel work](#parallel-work-await-parallel)).
 - A record's own function may be `async fn`; call it with `await basket.total()`.
 - A .NET method that gives back a `Task` or `ValueTask` is bound with `async fn`, and one that
   answers at once without it (`AGNI2703`). Its failure arrives at the `await`, as a `Result` or as
@@ -351,6 +351,81 @@ fn main() {
 - A `mut` parameter is changed through calls with `mut` too: `mut s.add(n)` where `s` is `mut s: Sum`.
 - `frozen x` ends every change to `x` for good, including giving it a new value (`AGNI2606`).
   For a fresh value, declare a new `var`.
+
+## Parallel work: `await parallel`
+
+`await parallel { ... }` runs its items at the same time and waits until every one is done. Name
+the results with `let (a, b) = ...`, one name per item in written order, `_` for one you do not
+need. The results always arrive in written order.
+
+```agni
+fn total(xs: List<Int>) -> Int {
+    var sum = 0
+    for x in xs {
+        sum += x
+    }
+
+    return sum
+}
+
+async fn load(id: Int) -> Int {
+    return id * 10
+}
+
+fn note(n: Int) {
+    print("note {n}")
+}
+
+async fn main() {
+    let xs = [4, 5, 6]
+    let (a, b, _) = await parallel { total(xs), load(2), xs.length }   // 15 20
+    print("{a} {b}")
+    let doubled = await parallel for x in xs { x * 2 }                  // [8, 10, 12]
+    print("{doubled}")
+    await parallel { note(1), note(2) }       // items that give nothing: a line of its own
+}
+```
+
+- `parallel` is written right after `await`, so only in an `async fn` or a test. Without `await` it
+  is refused with a fix that adds it (`AGNI3420`). A block has two or more items (`AGNI3421`).
+- An item is any expression. An item that calls an `async fn` is written without `await`:
+  `await parallel { load(1), load(2) }`. `await` inside an item is refused (`AGNI3422`), and so are
+  `?`, `return`, and a `break` or `continue` that leaves the item (`AGNI3423`). Take the results
+  apart after the block and use `?` there.
+- Many items, one per line: end each with a comma.
+- `await parallel for x in xs { ... }` runs the block once for each item of `xs`, all at the same
+  time, and gives a `List` of the results in the order of `xs`. The same item rules hold; `x` may be used.
+- Results: a block whose items give values is taken apart with `let (...)` (`AGNI3427`), with exactly
+  one name or `_` per item (`AGNI3429`); a nothing-giving item is named `_`. A block whose items all
+  give nothing stands on a line of its own. `let (...)` takes apart nothing else (`AGNI3428`).
+
+### What an item may use
+
+Items run at the same time, so they share only values that cannot change:
+
+- allowed: `let` values, plain parameters, loop values, `frozen x`, function values, and lists,
+  maps and records you made earlier. An item that changes its own copy of a list (`var copy = xs`
+  then `mut copy.push(1)`) never changes `xs` or another item's copy.
+- refused: reading a `var` of the function around the block (`AGNI3424`); write
+  `let snapshot = total` before the block and use `snapshot`, or write `frozen total` in the item.
+- refused: changing anything of the function around the block: a `mut` argument, an assignment, a
+  `mut` call, or using an `owned` or `mut` parameter of that function (`AGNI3425`). Give the new value
+  back as the item's result instead. (The message mentions keepers, which are not available yet.)
+- `owned x` hands `x` to one item only (`AGNI3426` when another item uses it), and `x` cannot be
+  used after the block (`AGNI2604`, naming the block's line).
+- .NET methods called through `foreign` are outside these rules: Agni cannot see what they change.
+  Call one from an item only if it is safe to call from several tasks at once.
+
+### What happens when it runs
+
+- The items really run at the same time in a compiled program, so lines that items print may come
+  out in any order, and in a different order on each run. Results still arrive in written order.
+  Print after the block when the order matters.
+- A failure given as a value (`Err`, `None`) stays in its own item's result; every item is still
+  waited for.
+- If an item stops the program (a failed check such as division by zero), the program stops once,
+  with that item's message, and exits with code 70.
+- How `agni verify` treats items: see [Parallel blocks](PROOFS.md#parallel-blocks) in `PROOFS.md`.
 
 ## Built-in functions
 

@@ -32,7 +32,7 @@ internal sealed partial class Replay
 
     private async Task<SearchOutcome> SearchAsync(Obligation obligation, Candidate candidate, bool special, CancellationToken cancellationToken)
     {
-        if (program.FindFunction(obligation.Function) is not { } function || function.IsAsync || function.TypeParameters.Count > 0
+        if (program.FindFunction(obligation.Function) is not { } function || function.TypeParameters.Count > 0
             || reach.Reaches(function.Name) || function.Parameters.Any(static p => p.Type.Kind == CoreTypeKind.Captures)
             || searchSteps >= MostFileSearchSteps)
         {

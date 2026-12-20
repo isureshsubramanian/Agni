@@ -58,8 +58,9 @@ internal static class ListItemFieldTests
         VerificationReport report = Verify(
             Shop + "fn first(items: List<Line>) -> Int {\n    if items.length > 0 {\n        return items[0].quantity * items[0].note\n    }\n    return 0\n}\n",
             cancellationToken);
-        IReadOnlyList<OverflowVerdict> overflows = Overflows(report, "first");
+        IReadOnlyList<OverflowVerdict> overflows = [.. Overflows(report, "first").Where(static o => o.Operation.Operation == Agni.Core.CoreOperation.MultiplyInt)];
         Check.Equal(1, overflows.Count, "one multiplication");
+        Check.True(Overflows(report, "first").Where(static o => o.Operation.Operation == Agni.Core.CoreOperation.ListGet).Count(static o => o.Proved) == 2, "both items[0] under 'items.length > 0' are proved inside the list");
         Check.True(!overflows[0].Proved, "note has no limits, so quantity * note may overflow");
         Check.True(!overflows[0].IsBroken, "no inputs were found that break it");
     }

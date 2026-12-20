@@ -63,6 +63,39 @@ internal sealed partial class Walker
         }
     }
 
+    private void ListGuard(CorePrimitive primitive, Formula inside, Term[] indexes, PathState path, bool promise)
+    {
+        if (promise || Proving(path) || !primitive.Written || primitive.Span.Length == 0)
+        {
+            Guard(inside, path, promise);
+            return;
+        }
+
+        string limit = LimitOf(indexes, path, division: false) ?? Limits.ListInRange;
+        Found.Add(new Obligation(function.Name, ObligationKind.ListInRange, null, primitive, primitive.Span, inside, path.Facts, limit));
+        path.Assume(inside);
+    }
+
+    private void UnknownListGuard(CorePrimitive primitive, List<Sym> values, PathState path, bool promise)
+    {
+        if (promise || Proving(path) || !primitive.Written || primitive.Span.Length == 0
+            || primitive.Operation is not (CoreOperation.ListGet or CoreOperation.ListSlice))
+        {
+            return;
+        }
+
+        Term length = Term.Name(names.Fresh("llen"));
+        Term[] indexes = [.. values.Skip(1).OfType<IntSym>().Select(static v => v.Term)];
+        Formula inside = (primitive.Operation, indexes) switch
+        {
+            (CoreOperation.ListGet, [Term index]) => Formula.Both(Formula.AtMost(Zero, index), Formula.Below(index, length)),
+            (CoreOperation.ListSlice, [Term from, Term to]) => Formula.AllOf([Formula.AtMost(Zero, from), Formula.AtMost(from, to), Formula.AtMost(to, length)]),
+            _ => Formula.False,
+        };
+        string limit = LimitOf(indexes, path, division: false) ?? Limits.ListInRange;
+        Found.Add(new Obligation(function.Name, ObligationKind.ListInRange, null, primitive, primitive.Span, inside, path.Facts, limit));
+    }
+
     private static Formula Inside(ListSym list, Term index) =>
         Formula.Both(Formula.AtMost(Zero, index), Formula.Below(index, list.Length));
 
@@ -103,7 +136,7 @@ internal sealed partial class Walker
             case CoreOperation.ListLength when values[0] is ListSym list:
                 return new IntSym(list.Length);
             case CoreOperation.ListGet when values is [ListSym list, IntSym index]:
-                Guard(Inside(list, index.Term), path, promise);
+                ListGuard(primitive, Inside(list, index.Term), [index.Term], path, promise);
                 if (list.HasTexts)
                 {
                     return TextItem(At(list.List, Term.Add(list.Start, index.Term)), path);
@@ -117,8 +150,10 @@ internal sealed partial class Walker
 
                 return new IntSym(At(list.List, Term.Add(list.Start, index.Term)));
             case CoreOperation.ListSlice when values is [ListSym list, IntSym from, IntSym to]:
-                Guard(
+                ListGuard(
+                    primitive,
                     Formula.AllOf([Formula.AtMost(Zero, from.Term), Formula.AtMost(from.Term, to.Term), Formula.AtMost(to.Term, list.Length)]),
+                    [from.Term, to.Term],
                     path,
                     promise);
                 return new ListSym(list.List, Term.Add(list.Start, from.Term), Term.Subtract(to.Term, from.Term), list.Element);

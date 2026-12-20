@@ -24,6 +24,7 @@ internal static class SurvivingFunctionTests
                 ("fixed seed", Correct_functions_survive_with_a_fixed_seed),
                 ("repeatability", The_same_seed_gives_the_same_answer),
                 ("requires filter", Requires_lines_filter_the_inputs),
+                ("async functions", Async_functions_are_run_to_the_end_and_tested),
             ], cancellationToken);
 
     private static async Task Correct_functions_survive_with_a_fixed_seed(CancellationToken cancellationToken)
@@ -57,6 +58,23 @@ internal static class SurvivingFunctionTests
         GeneratedFunctionReport function = Only(report, "safe_divide");
         Check.Equal(GeneratedOutcome.Tested, function.Outcome, "no division by zero is ever tried: " + function.Message);
         Check.True(function.InputsSkipped > 0, "inputs that break a requires line are skipped, not run");
+    }
+
+    private static async Task Async_functions_are_run_to_the_end_and_tested(CancellationToken cancellationToken)
+    {
+        const string source =
+            "fn count(xs: List<Int>) -> Int\n    ensures result == xs.length\n{\n    return xs.length\n}\n\n"
+            + "async fn both(xs: List<Int>) -> Int\n    ensures result == count(xs) * 2\n{\n    let (a, b) = await parallel { count(xs), count(xs) }\n    return a + b\n}\n\n"
+            + "async fn inner(n: Int) -> Int\n    requires n >= 0 and n <= 1000\n    ensures result == n + n\n{\n    return n + n\n}\n\n"
+            + "async fn outer(n: Int) -> Int\n    requires n >= 0 and n <= 1000\n    ensures result == n * 2 + 1\n{\n    let a = await inner(n)\n    return a + 1\n}\n\n"
+            + "async fn wrong(xs: List<Int>) -> Int\n    ensures result == count(xs) + 1\n{\n    let (a, b) = await parallel { count(xs), 0 }\n    return a + b\n}\n";
+        GeneratedReport report = await RunAsync(source, cancellationToken).ConfigureAwait(false);
+        Survives(report, "both");
+        Survives(report, "inner");
+        Survives(report, "outer");
+        GeneratedFunctionReport wrong = Caught(report, "wrong", "wrong broke its promise ensures result == count(xs) + 1");
+        Check.Equal("await wrong([])", wrong.Call, "the saved call awaits the async fn");
+        Check.Equal(Agni.Core.CoreRunOutcome.Stopped, (await RunSavedAsync(source, wrong, cancellationToken).ConfigureAwait(false)).Outcome, "the saved test fails in the interpreter");
     }
 
     [Test]

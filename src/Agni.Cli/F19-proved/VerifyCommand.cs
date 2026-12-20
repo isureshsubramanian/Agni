@@ -525,8 +525,8 @@ internal static class VerifyCommand
 
     private static string OperationShown(CoreOperation operation) => operation switch
     {
-        CoreOperation.TextPart => "[..]",
-        CoreOperation.TextAt => "[]",
+        CoreOperation.TextPart or CoreOperation.ListSlice => "[..]",
+        CoreOperation.TextAt or CoreOperation.ListGet => "[]",
         _ => CoreOperations.Symbol(operation),
     };
 
@@ -537,6 +537,7 @@ internal static class VerifyCommand
             CoreOperation.RemainderInt => " cannot divide by zero",
             CoreOperation.ShiftLeft or CoreOperation.ShiftRight => " has a count from 0 to 63",
             CoreOperation.TextPart or CoreOperation.TextAt => " stays inside the text",
+            CoreOperation.ListSlice or CoreOperation.ListGet => " stays inside the list",
             _ => " cannot overflow",
         };
 

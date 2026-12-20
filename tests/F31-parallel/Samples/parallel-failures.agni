@@ -1,0 +1,17 @@
+fn parse(n: Int) -> Result<Int, Text> {
+    if n < 0 {
+        return Err("negative {n}")
+    }
+
+    return Ok(n * 2)
+}
+
+async fn main() {
+    let (a, b) = await parallel { parse(-1), parse(4) }
+    match a {
+        Ok(n) => print("a {n}")
+        Err(problem) => print("a failed: {problem}")
+    }
+
+    print("b {b.unwrap()}")
+}

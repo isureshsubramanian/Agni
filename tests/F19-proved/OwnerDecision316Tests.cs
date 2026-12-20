@@ -33,8 +33,9 @@ internal static class OwnerDecision316Tests
         Check.True(!plain.Proved, "100 / q over the plain type is never proved: " + plain.Reason);
         Check.True(plain.IsBroken, inside + " breaks plain: " + plain.Reason);
         Check.Contains(inside, plain.Counterexample?.Shown ?? string.Empty);
-        OverflowVerdict ranged = ProvedKit.Overflows(report, "inv").Single();
+        OverflowVerdict ranged = ProvedKit.Overflows(report, "inv").Single(static o => o.Operation.Operation == Agni.Core.CoreOperation.DivideInt);
         Check.True(ranged.Proved, "the range type keeps its own internal type, so its rule is a fact: " + ranged.Reason);
+        Check.True(ProvedKit.Overflows(report, "inv").All(static o => o.Proved), "a list index under 'xs.length > 0' is proved inside the list");
         ProvedKit.EveryProofPassesTheKernel(report);
     }
 

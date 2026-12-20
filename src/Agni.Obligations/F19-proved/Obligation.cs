@@ -19,6 +19,7 @@ public enum ObligationKind
     ShiftCount,
     RoundFits,
     TextInRange,
+    ListInRange,
 }
 
 public sealed record Obligation(
@@ -111,6 +112,8 @@ public static class Limits
     public const string TextOfNumber = DecimalsAndText + ": here a number is written as text (such as \"{x}\"), and the prover does not follow how a number is written";
 
     public const string TextInRange = "that the text index or slice is always inside the text is not proved, so it keeps its run-time check";
+
+    public const string ListInRange = "that the list index or slice is always inside the list is not proved, so it keeps its run-time check";
 
     private static readonly (string Code, string Text)[] Codes =
     [
