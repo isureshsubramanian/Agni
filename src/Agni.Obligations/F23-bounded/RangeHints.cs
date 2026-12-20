@@ -127,8 +127,84 @@ public static class RangeHints
     internal static ObligationSet Generate(CoreProgram program, ProofEffort effort, List<VerifiedHint>? verified, CancellationToken cancellationToken) =>
         Build(program, effort, verified, new HashSet<string>(StringComparer.Ordinal), null, cancellationToken);
 
+    internal static ObligationSet Generate(CoreProgram program, ProofEffort effort, List<VerifiedHint>? verified, IReadOnlySet<string>? only, CancellationToken cancellationToken) =>
+        Build(program, effort, verified, new HashSet<string>(StringComparer.Ordinal), WalkTargets(program, only), cancellationToken);
+
     internal static ObligationSet Without(CoreProgram program, ProofEffort effort, IReadOnlySet<string> dropped, IReadOnlySet<string> only, CancellationToken cancellationToken) =>
         Build(program, effort, null, dropped, only, cancellationToken);
+
+    private static HashSet<string>? WalkTargets(CoreProgram program, IReadOnlySet<string>? only)
+    {
+        if (only is null)
+        {
+            return null;
+        }
+
+        CoreProgram viewed = ProofSteps.View(program);
+        var facts = new ProgramFacts(viewed);
+        var targets = new HashSet<string>(StringComparer.Ordinal);
+        foreach (CoreFunction function in viewed.Functions)
+        {
+            if (!CoreWalk.IsPromiseHelper(function.Name) && !CoreDataNames.IsHelper(function.Name)
+                && Verifier.IsNamedOrLifted(function.Name, only))
+            {
+                targets.Add(function.Name);
+            }
+        }
+
+        foreach (CoreFunction test in viewed.Tests)
+        {
+            string caller = LoopVerdicts.TestCaller(test.Name);
+            if (only.Contains(test.Name) || only.Contains(caller))
+            {
+                targets.Add(caller);
+            }
+        }
+
+        bool needsProofTrust = targets.Any(name => viewed.FindFunction(name) is { } fn
+            && CoreWalk.Statements(fn.Body).OfType<CoreProof>().Any());
+        var reached = new HashSet<string>(targets, StringComparer.Ordinal);
+        var pending = new Stack<string>(targets);
+        while (pending.Count > 0)
+        {
+            if (viewed.FindFunction(pending.Pop()) is not { } current)
+            {
+                continue;
+            }
+
+            IEnumerable<string> callees = CoreWalk.Expressions(current.Body).OfType<CoreCall>().Select(static c => c.Function)
+                .Concat(CoreWalk.Statements(current.Body).OfType<CoreProof>().SelectMany(static p => p.Lemma is { } lemma ? [lemma] : Array.Empty<string>()))
+                .Concat(CoreWalk.Statements(current.Body).OfType<CoreProof>().SelectMany(ProofSteps.Parts).SelectMany(CoreWalk.Within).OfType<CoreCall>().Select(static c => c.Function));
+            foreach (string callee in callees)
+            {
+                if (!reached.Add(callee) || CoreWalk.IsPromiseHelper(callee) || CoreDataNames.IsHelper(callee)
+                    || viewed.FindFunction(callee) is not { } found)
+                {
+                    continue;
+                }
+
+                pending.Push(callee);
+                if (needsProofTrust
+                    || found.IsLemma
+                    || facts.CallsItself(found.Name)
+                    || CoreWalk.Statements(found.Body).Any(static s => s is CoreLoop { Quantifier: null }))
+                {
+                    targets.Add(found.Name);
+                }
+            }
+        }
+
+        foreach (CoreFunction lifted in viewed.Functions)
+        {
+            if (!CoreWalk.IsPromiseHelper(lifted.Name) && !CoreDataNames.IsHelper(lifted.Name)
+                && Verifier.IsNamedOrLifted(lifted.Name, targets))
+            {
+                targets.Add(lifted.Name);
+            }
+        }
+
+        return targets;
+    }
 
     private static ObligationSet Build(CoreProgram program, ProofEffort effort, List<VerifiedHint>? verified, IReadOnlySet<string> dropped, IReadOnlySet<string>? only, CancellationToken cancellationToken)
     {
@@ -140,6 +216,7 @@ public static class RangeHints
         var trusts = new List<ProofTrust>();
         var proved = new Dictionary<string, bool>(StringComparer.Ordinal);
         int goals = 0;
+        long hintWork = 0;
         foreach (CoreFunction function in program.Functions)
         {
             if (CoreWalk.IsPromiseHelper(function.Name) || CoreDataNames.IsHelper(function.Name) || (only is not null && !only.Contains(function.Name)))
@@ -172,7 +249,17 @@ public static class RangeHints
                     string key = goal.Obligation.Goal.Text + "\n" + string.Join("\n", goal.Obligation.Assumptions.Select(static a => a.Text));
                     if (!proved.TryGetValue(key, out bool holds))
                     {
-                        holds = Verifier.Prove(goal.Obligation, effort with { ForBuild = false }, cancellationToken).Proved;
+                        if (effort.FileWorkBudget <= 0 || hintWork > effort.FileWorkBudget)
+                        {
+                            holds = false;
+                        }
+                        else
+                        {
+                            (ObligationResult hintResult, long spent) = Verifier.ProveWithWork(goal.Obligation, effort with { ForBuild = false }, cancellationToken);
+                            hintWork += spent;
+                            holds = hintResult.Proved;
+                        }
+
                         proved.Add(key, holds);
                     }
 
@@ -211,6 +298,6 @@ public static class RangeHints
         List<FunctionSummary> tests = only is null
             ? ObligationGenerator.TestCallers(program, facts, obligations, trusts)
             : ObligationGenerator.TestCallers(program, facts, obligations, trusts, dropped, only);
-        return new ObligationSet(obligations, functions) { Tests = tests, Trusts = trusts };
+        return new ObligationSet(obligations, functions) { Tests = tests, Trusts = trusts, HintWork = hintWork };
     }
 }

@@ -59,7 +59,11 @@ public sealed record VerificationReport(
 {
     public long SolverWork { get; init; }
 
-    internal long ProofWork { get; init; }
+    public long ProofWork { get; init; }
+
+    public long TotalWork => ProofWork + SolverWork;
+
+    public IReadOnlySet<string>? OnlyFunctions { get; init; }
 
     public IReadOnlyList<FunctionSummary> Functions { get; init; } = [];
     public IReadOnlyList<LoopVerdict> Loops { get; init; } = [];
@@ -95,6 +99,15 @@ public sealed record ProofProgress(int Done, int Total)
     public bool Solving { get; init; }
 }
 
+public sealed record VerifyOptions
+{
+    public static VerifyOptions Default { get; } = new();
+
+    public IReadOnlySet<string>? OnlyFunctions { get; init; }
+
+    public long FileWorkBudget { get; init; } = Verifier.FileWorkBudget;
+}
+
 internal sealed record ProofEffort(int StepBudget, long WorkBudget, long FileWorkBudget, bool ForBuild)
 {
     public static ProofEffort Full { get; } = new(ProofKernel.DefaultStepBudget, AutoProver.DefaultWorkBudget, Verifier.FileWorkBudget, ForBuild: false);
@@ -121,7 +134,25 @@ public static class Verifier
     public const string CannotHold = "the prover found a case it could not rule out";
 
     public static VerificationReport Verify(CoreProgram program, CancellationToken cancellationToken) =>
-        Verify(program, null, cancellationToken);
+        Verify(program, (Action<ProofProgress>?)null, cancellationToken);
+
+    public static VerificationReport Verify(CoreProgram program, IReadOnlySet<string> onlyFunctions, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(onlyFunctions);
+        return Verify(program, new VerifyOptions { OnlyFunctions = onlyFunctions }, null, cancellationToken);
+    }
+
+    public static VerificationReport Verify(CoreProgram program, VerifyOptions options, CancellationToken cancellationToken) =>
+        Verify(program, options, null, cancellationToken);
+
+    public static VerificationReport Verify(CoreProgram program, VerifyOptions options, Action<ProofProgress>? progress, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(options);
+        program = Obligations.ProofSteps.View(program);
+        ProofEffort effort = ProofEffort.Full with { FileWorkBudget = options.FileWorkBudget };
+        return ProveAll(program, RangeHints.Generate(program, effort, null, options.OnlyFunctions, cancellationToken), effort, cancellationToken, progress, retry: true, onlyFunctions: options.OnlyFunctions);
+    }
 
     public static VerificationReport Verify(CoreProgram program, Action<ProofProgress>? progress, CancellationToken cancellationToken)
     {
@@ -133,15 +164,21 @@ public static class Verifier
 
     public static VerificationReport VerifyAfterReplay(
         CoreProgram program, VerificationReport replayed, SolverBudget solver,
+        Action<ProofProgress>? progress, CancellationToken cancellationToken) =>
+        VerifyAfterReplay(program, replayed, solver, VerifyOptions.Default, progress, cancellationToken);
+
+    public static VerificationReport VerifyAfterReplay(
+        CoreProgram program, VerificationReport replayed, SolverBudget solver, VerifyOptions options,
         Action<ProofProgress>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(replayed);
         ArgumentNullException.ThrowIfNull(solver);
+        ArgumentNullException.ThrowIfNull(options);
         program = Obligations.ProofSteps.View(program);
-        var effort = ProofEffort.Full with { Account = new SolverAccount(solver) };
-        return ProveAll(program, RangeHints.Generate(program, effort, null, cancellationToken), effort, cancellationToken,
-            progress, retry: true, replayed);
+        var effort = ProofEffort.Full with { FileWorkBudget = options.FileWorkBudget, Account = new SolverAccount(solver) };
+        return ProveAll(program, RangeHints.Generate(program, effort, null, options.OnlyFunctions, cancellationToken), effort, cancellationToken,
+            progress, retry: true, replayed, options.OnlyFunctions);
     }
 
     public static VerificationReport VerifyForBuild(CoreProgram program, CancellationToken cancellationToken)
@@ -154,14 +191,14 @@ public static class Verifier
     public static VerificationReport ProveAll(CoreProgram program, ObligationSet set, int stepBudget, CancellationToken cancellationToken) =>
         ProveAll(program, set, ProofEffort.Full with { StepBudget = stepBudget }, cancellationToken);
 
-    internal static VerificationReport ProveAll(CoreProgram program, ObligationSet set, ProofEffort effort, CancellationToken cancellationToken, Action<ProofProgress>? progress = null, bool retry = false, VerificationReport? replayed = null)
+    internal static VerificationReport ProveAll(CoreProgram program, ObligationSet set, ProofEffort effort, CancellationToken cancellationToken, Action<ProofProgress>? progress = null, bool retry = false, VerificationReport? replayed = null, IReadOnlySet<string>? onlyFunctions = null)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(set);
         program = Obligations.ProofSteps.View(program);
         var cache = new Dictionary<string, ObligationResult>(StringComparer.Ordinal);
         var broken = replayed?.Results.Where(static result => result.Counterexample is not null).ToLookup(static result => Site(result.Obligation));
-        long work = 0;
+        long work = set.HintWork;
         List<ObligationResult> results = Run(set.Obligations, progress);
         HashSet<string> retried = new(StringComparer.Ordinal);
         if (retry)
@@ -178,8 +215,20 @@ public static class Verifier
         }
 
         (results, List<ProofStepVerdict> steps) = Obligations.ProofSteps.Settle(program, set, results);
-        List<LoopVerdict> loops = [.. LoopVerdicts.Judge(program, set, results).Select(l => retried.Contains(l.Function) ? l with { OthersRetried = true } : l)];
-        return new VerificationReport(Promises(program, set.Functions, set.Tests, results, loops), Overflows(results), results) { Functions = set.Functions, Loops = loops, Tests = set.Tests, ProofSteps = steps, Asserts = Asserts(program, set.Functions, results, loops), SolverWork = effort.Account?.Used ?? 0, ProofWork = work };
+        List<LoopVerdict> allLoops = [.. LoopVerdicts.Judge(program, set, results).Select(l => retried.Contains(l.Function) ? l with { OthersRetried = true } : l)];
+        List<LoopVerdict> shownLoops = onlyFunctions is null ? allLoops : [.. allLoops.Where(l => IsNamedOrLifted(l.Function, onlyFunctions))];
+        List<ProofStepVerdict> shownSteps = onlyFunctions is null ? steps : [.. steps.Where(s => IsNamedOrLifted(s.Function, onlyFunctions))];
+        return new VerificationReport(Promises(program, set.Functions, set.Tests, results, allLoops, onlyFunctions), Overflows(results, onlyFunctions), results)
+        {
+            Functions = set.Functions,
+            Loops = shownLoops,
+            Tests = set.Tests,
+            ProofSteps = shownSteps,
+            Asserts = Asserts(program, set.Functions, results, allLoops, onlyFunctions),
+            ProofWork = work,
+            SolverWork = effort.Account?.Used ?? 0,
+            OnlyFunctions = onlyFunctions,
+        };
 
         List<ObligationResult> Run(IReadOnlyList<Obligation> obligations, Action<ProofProgress>? report)
         {
@@ -203,7 +252,7 @@ public static class Verifier
                         {
                             known = new ObligationResult(obligation, false, reason, null);
                         }
-                        else if (work > effort.FileWorkBudget)
+                        else if (effort.FileWorkBudget <= 0 || work > effort.FileWorkBudget)
                         {
                             known = new ObligationResult(obligation, false, FileBudgetUsed, null);
                         }
@@ -252,7 +301,18 @@ public static class Verifier
         ArgumentNullException.ThrowIfNull(results);
         program = Obligations.ProofSteps.View(program);
         List<ObligationResult> all = [.. results];
-        return new VerificationReport(Promises(program, report.Functions, report.Tests, all, [.. report.Loops]), Overflows(all), all) { Functions = report.Functions, Loops = report.Loops, Tests = report.Tests, ProofSteps = report.ProofSteps, Asserts = Asserts(program, report.Functions, all, report.Loops), SolverWork = report.SolverWork, ProofWork = report.ProofWork };
+        IReadOnlySet<string>? only = report.OnlyFunctions;
+        return new VerificationReport(Promises(program, report.Functions, report.Tests, all, [.. report.Loops], only), Overflows(all, only), all)
+        {
+            Functions = report.Functions,
+            Loops = report.Loops,
+            Tests = report.Tests,
+            ProofSteps = report.ProofSteps,
+            Asserts = Asserts(program, report.Functions, all, report.Loops, only),
+            ProofWork = report.ProofWork,
+            SolverWork = report.SolverWork,
+            OnlyFunctions = only,
+        };
     }
 
     public static ObligationResult Prove(Obligation obligation, int stepBudget) =>
@@ -265,6 +325,31 @@ public static class Verifier
         Skipped(obligation, effort) is { } reason
             ? (new ObligationResult(obligation, false, reason, null), 0)
             : Attempt(obligation, effort, cancellationToken);
+
+    public static bool IsNamedOrLifted(string functionName, IReadOnlySet<string>? onlyFunctions)
+    {
+        if (onlyFunctions is null)
+        {
+            return true;
+        }
+
+        string current = functionName;
+        while (true)
+        {
+            if (onlyFunctions.Contains(current))
+            {
+                return true;
+            }
+
+            int mark = current.LastIndexOf('$');
+            if (!current.StartsWith(LiftedFunctions.Prefix, StringComparison.Ordinal) || mark <= LiftedFunctions.Prefix.Length)
+            {
+                return false;
+            }
+
+            current = current[LiftedFunctions.Prefix.Length..mark];
+        }
+    }
 
     private static string? Skipped(Obligation obligation, ProofEffort effort)
     {
@@ -456,7 +541,7 @@ public static class Verifier
                 certificate);
     }
 
-    private static List<PromiseVerdict> Promises(CoreProgram program, IReadOnlyList<FunctionSummary> functions, IReadOnlyList<FunctionSummary> tests, List<ObligationResult> results, List<LoopVerdict> loops)
+    private static List<PromiseVerdict> Promises(CoreProgram program, IReadOnlyList<FunctionSummary> functions, IReadOnlyList<FunctionSummary> tests, List<ObligationResult> results, List<LoopVerdict> loops, IReadOnlySet<string>? only = null)
     {
         var verdicts = new List<PromiseVerdict>();
         var summaries = functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
@@ -466,7 +551,7 @@ public static class Verifier
         var crowdedTests = tests.Where(static t => t.TooComplex is not null).Select(static t => t.Name).ToList();
         foreach (CoreFunction function in program.Functions)
         {
-            if (!summaries.TryGetValue(function.Name, out FunctionSummary? summary))
+            if (!summaries.TryGetValue(function.Name, out FunctionSummary? summary) || !IsNamedOrLifted(function.Name, only))
             {
                 continue;
             }
@@ -628,13 +713,13 @@ public static class Verifier
         }
     }
 
-    private static List<AssertVerdict> Asserts(CoreProgram program, IReadOnlyList<FunctionSummary> functions, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops)
+    private static List<AssertVerdict> Asserts(CoreProgram program, IReadOnlyList<FunctionSummary> functions, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops, IReadOnlySet<string>? only = null)
     {
         var verdicts = new List<AssertVerdict>();
         var summaries = functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
         foreach (CoreFunction function in program.Functions)
         {
-            if (!summaries.TryGetValue(function.Name, out FunctionSummary? summary))
+            if (!summaries.TryGetValue(function.Name, out FunctionSummary? summary) || !IsNamedOrLifted(function.Name, only))
             {
                 continue;
             }
@@ -684,13 +769,14 @@ public static class Verifier
             : new AssertVerdict(function.Name, check, false, "it relies on '" + weak.Promise.Text + "' in " + program.ShownName(weak.Function) + ", which is not proved");
     }
 
-    private static List<OverflowVerdict> Overflows(List<ObligationResult> results)
+    private static List<OverflowVerdict> Overflows(List<ObligationResult> results, IReadOnlySet<string>? only = null)
     {
         var verdicts = new List<OverflowVerdict>();
         var index = new Dictionary<CorePrimitive, int>(ReferenceEqualityComparer.Instance);
         foreach (ObligationResult result in results)
         {
-            if (result.Obligation.Operation is not { Span.Length: > 0 } operation)
+            if (result.Obligation.Operation is not { Span.Length: > 0 } operation
+                || !IsNamedOrLifted(result.Obligation.Function, only))
             {
                 continue;
             }

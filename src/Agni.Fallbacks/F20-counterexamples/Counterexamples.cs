@@ -32,20 +32,33 @@ public static class Counterexamples
         VerifyAsync(program, runMain, runs, progress, SolverBudget.Default, cancellationToken);
 
     public static async Task<VerificationReport> VerifyAsync(
-        CoreProgram program, bool runMain, ReplayRuns runs, Action<ProofProgress>? progress, SolverBudget? solver, CancellationToken cancellationToken)
+        CoreProgram program, bool runMain, ReplayRuns runs, Action<ProofProgress>? progress, SolverBudget? solver, CancellationToken cancellationToken) =>
+        await VerifyAsync(program, VerifyOptions.Default, runMain, runs, progress, solver, cancellationToken).ConfigureAwait(false);
+
+    public static async Task<VerificationReport> VerifyAsync(
+        CoreProgram program, VerifyOptions options, bool runMain, ReplayRuns runs, Action<ProofProgress>? progress, SolverBudget? solver, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(runs);
-        VerificationReport report = await Diagnostics.DeepWork.RunAsync(() => Verifier.Verify(program, progress, cancellationToken), cancellationToken).ConfigureAwait(false);
+        VerificationReport report = await Diagnostics.DeepWork.RunAsync(() => Verifier.Verify(program, options, progress, cancellationToken), cancellationToken).ConfigureAwait(false);
         VerificationReport replayed = await ReplayAsync(program, report, runMain, runs, cancellationToken).ConfigureAwait(false);
         if (solver is null || replayed.Results.All(static result => result.Proved || result.Counterexample is not null))
         {
             return replayed;
         }
 
+        long remaining = Math.Max(0, options.FileWorkBudget - report.ProofWork);
+        SolverBudget adjusted = solver with
+        {
+            FileWork = Math.Min(solver.FileWork, remaining),
+            GoalWork = Math.Min(solver.GoalWork, remaining),
+        };
+        VerifyOptions afterReplayOptions = options with { FileWorkBudget = remaining };
         VerificationReport solved = await Diagnostics.DeepWork.RunAsync(
-            () => Verifier.VerifyAfterReplay(program, replayed, solver, progress, cancellationToken), cancellationToken).ConfigureAwait(false);
-        return await ReplayAsync(program, solved, runMain, runs, cancellationToken).ConfigureAwait(false);
+            () => Verifier.VerifyAfterReplay(program, replayed, adjusted, afterReplayOptions, progress, cancellationToken), cancellationToken).ConfigureAwait(false);
+        VerificationReport final = await ReplayAsync(program, solved, runMain, runs, cancellationToken).ConfigureAwait(false);
+        return final with { ProofWork = report.ProofWork + solved.ProofWork, SolverWork = solved.SolverWork };
     }
 
     public static Task<VerificationReport> ReplayAsync(CoreProgram program, VerificationReport report, bool runMain, CancellationToken cancellationToken) =>
@@ -59,9 +72,16 @@ public static class Counterexamples
         var replay = new Replay(program, runMain, runs);
         var results = new List<ObligationResult>(report.Results.Count);
         bool changed = false;
+        IReadOnlySet<string>? only = report.OnlyFunctions;
         foreach (ObligationResult result in report.Results)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (!Verifier.IsNamedOrLifted(result.Obligation.Function, only))
+            {
+                results.Add(result);
+                continue;
+            }
+
             ObligationResult judged = await replay.JudgeAsync(result, results.Count, cancellationToken).ConfigureAwait(false);
             changed |= !ReferenceEquals(judged, result);
             results.Add(judged);

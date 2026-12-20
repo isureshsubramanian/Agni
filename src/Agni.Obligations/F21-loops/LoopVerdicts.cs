@@ -75,11 +75,19 @@ public static class LoopVerdicts
 
     internal static List<LoopVerdict> Judge(CoreProgram program, ObligationSet set, IReadOnlyList<ObligationResult> results)
     {
+        var walked = set.Functions.Select(static f => f.Name)
+            .Concat(set.Tests.Select(static t => TestCaller(t.Name)))
+            .ToHashSet(StringComparer.Ordinal);
         Dictionary<string, string> crowded = Crowded(set);
         var facts = new ProgramFacts(program);
         var verdicts = new List<LoopVerdict>();
         foreach ((string function, CoreLoopPromise promise) in All(program))
         {
+            if (!walked.Contains(function))
+            {
+                continue;
+            }
+
             if (crowded.TryGetValue(function, out string? reason))
             {
                 verdicts.Add(new LoopVerdict(function, promise, false, LoopFailure.None, reason));

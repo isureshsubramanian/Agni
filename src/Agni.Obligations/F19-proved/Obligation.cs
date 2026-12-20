@@ -60,6 +60,8 @@ public sealed record ObligationSet(IReadOnlyList<Obligation> Obligations, IReadO
     public IReadOnlyList<FunctionSummary> Tests { get; init; } = [];
 
     public IReadOnlyList<ProofTrust> Trusts { get; init; } = [];
+
+    public long HintWork { get; init; }
 }
 
 public sealed record ProofTrust(string Function, CoreProof? Step, string Callee)
