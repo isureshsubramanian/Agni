@@ -1564,6 +1564,55 @@ public static class DiagnosticCodes
         "The file changed while assist ran",
         "The file on disk is no longer the one agni assist started from, so it was not overwritten. The proposal was saved beside it as a .assist file.");
 
+    public static readonly DiagnosticCodeInfo PackageUseWithoutProject = new(
+        "AGNI3670",
+        "Package used without a project file",
+        "A use package line needs a project file: packages are listed with their exact versions in agni.toml, "
+        + "beside the program or in a folder above it. Create agni.toml (agni new makes one) and list the package under [packages].");
+
+    public static readonly DiagnosticCodeInfo PackageNotListed = new(
+        "AGNI3671",
+        "Package not listed in the project file",
+        "Every package named in a use package line must be listed under [packages] in agni.toml with one exact version, "
+        + "as in Humanizer = \"2.14.1\". Add the line to agni.toml or correct the package name.");
+
+    public static readonly DiagnosticCodeInfo PackageNotFound = new(
+        "AGNI3672",
+        "Package not found",
+        "The .NET SDK found no package with this name and exact version in the package sources this machine is set up with. "
+        + "Correct the name or version in agni.toml, or add the package source to nuget.config.");
+
+    public static readonly DiagnosticCodeInfo PackageRestoreFailed = new(
+        "AGNI3673",
+        "Package download failed",
+        "The .NET SDK could not download the packages listed in agni.toml. The message repeats what the SDK said; "
+        + "fix that problem (often a package source that cannot be reached) and run the command again.");
+
+    public static readonly DiagnosticCodeInfo PackageHashChanged = new(
+        "AGNI3674",
+        "Package content changed",
+        "agni.lock records the content hash of every package. The package downloaded now has a different hash, so it is not "
+        + "the package that was used before. Find out why the package changed; delete its line from agni.lock only if the new "
+        + "content is trusted.");
+
+    public static readonly DiagnosticCodeInfo PackageNoLibrary = new(
+        "AGNI3675",
+        "Package has no library for the target",
+        "The package has no .NET library for the project's target, so nothing in it can be called. Use a version of the "
+        + "package that supports the target, or another package.");
+
+    public static readonly DiagnosticCodeInfo PackageLockNotUnderstood = new(
+        "AGNI3676",
+        "Lock file line not understood",
+        "agni.lock is written by Agni: each line names a package, its exact version and its content hash, as in "
+        + "Humanizer 2.14.1 sha512-... Undo the hand edit, or delete agni.lock to have it written again.");
+
+    public static readonly DiagnosticCodeInfo PackageVersionConflict = new(
+        "AGNI3677",
+        "Package versions conflict",
+        "Two packages need different versions of the same package or library, and the exact versions in agni.toml do not "
+        + "agree with them. Change the versions in agni.toml so that every package gets a version it accepts.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -1810,6 +1859,14 @@ public static class DiagnosticCodes
         AssistModelFailed,
         AssistKitMissing,
         AssistFileChanged,
+        PackageUseWithoutProject,
+        PackageNotListed,
+        PackageNotFound,
+        PackageRestoreFailed,
+        PackageHashChanged,
+        PackageNoLibrary,
+        PackageLockNotUnderstood,
+        PackageVersionConflict,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

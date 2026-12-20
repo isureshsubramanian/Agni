@@ -114,15 +114,15 @@ internal static class SingleFileCommands
         {
             if (File.Exists(fileOperands[0]))
             {
-                (ProjectFile? editTarget, IReadOnlyList<string> editProblems) = await ProjectForAsync(fileOperands[0], cancellationToken).ConfigureAwait(false);
+                (ProjectFound? editProject, IReadOnlyList<string> editProblems) = await ProjectForAsync(fileOperands[0], cancellationToken).ConfigureAwait(false);
                 if (editProblems.Count > 0)
                 {
                     return await AgniCommandLine.ReportUsageAsync(editProblems, input.Json, output, error, cancellationToken).ConfigureAwait(false);
                 }
 
-                if (editTarget is not null)
+                if (editProject is not null)
                 {
-                    ProjectTarget.Use(editTarget);
+                    ProjectTarget.UseProject(editProject.File, editProject.FullPath, editProject.ShownPath, editProject.Text);
                 }
             }
 
@@ -154,17 +154,30 @@ internal static class SingleFileCommands
         }
 
         string path = fileOperands[0];
-        (ProjectFile? target, IReadOnlyList<string> projectProblems) = await ProjectForAsync(path, cancellationToken).ConfigureAwait(false);
+        (ProjectFound? project, IReadOnlyList<string> projectProblems) = await ProjectForAsync(path, cancellationToken).ConfigureAwait(false);
         if (projectProblems.Count > 0)
         {
             return await AgniCommandLine.ReportUsageAsync(projectProblems, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        if (target is not null)
+        if (project is not null)
         {
-            ProjectTarget.Use(target);
+            ProjectTarget.UseProject(project.File, project.FullPath, project.ShownPath, project.Text);
         }
 
+        try
+        {
+            return await RunFileCommandAsync(command, input, path, subject, output, error, cancellationToken).ConfigureAwait(false);
+        }
+        catch (PackageProblemsException refused)
+        {
+            return await AgniCommandLine.ReportUsageAsync(refused.Problems, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<int> RunFileCommandAsync(
+        CommandInfo command, CommandLineInput input, string path, ExplainSubject? subject, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
         byte[] bytes;
         try
         {
@@ -199,6 +212,7 @@ internal static class SingleFileCommands
         }
 
         bool usesModules = program is not null && AgniCompiler.UsesModules(program.EntryFile.Tree);
+        bool wholeProgram = usesModules || (program is not null && PackageUses.Collect(program).Count > 0);
         if (program is { HasErrors: false } && (command.Name == "run" || (command.Name == "build" && !usesModules))
             && program.Files.Values.All(file => file.Main is null || ProofCode.IsProofFile(file.Tree.File.Path)))
         {
@@ -232,8 +246,8 @@ internal static class SingleFileCommands
         return command.Name switch
         {
             "check" => await CheckAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
-            "build" => await BuildAsync(source, usesModules ? program : null, input.Json, output, error, cancellationToken).ConfigureAwait(false),
-            "run" => await RunAsync(source, usesModules ? program : null, input.Json, output, error, cancellationToken).ConfigureAwait(false),
+            "build" => await BuildAsync(source, wholeProgram ? program : null, input.Json, output, error, cancellationToken).ConfigureAwait(false),
+            "run" => await RunAsync(source, wholeProgram ? program : null, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             "spec" => await SpecCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
             "audit" => await AuditCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
             "test" => await TestCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
@@ -529,7 +543,9 @@ internal static class SingleFileCommands
         return code;
     }
 
-    internal static async Task<(ProjectFile? Project, IReadOnlyList<string> Problems)> ProjectForAsync(string sourcePath, CancellationToken cancellationToken)
+    internal sealed record ProjectFound(ProjectFile File, string FullPath, string ShownPath, string Text);
+
+    internal static async Task<(ProjectFound? Project, IReadOnlyList<string> Problems)> ProjectForAsync(string sourcePath, CancellationToken cancellationToken)
     {
         string? found = ProjectFileReader.Find(sourcePath);
         if (found is null)
@@ -554,7 +570,7 @@ internal static class SingleFileCommands
             return (null, [.. reading.Diagnostics.Select(ProjectProblem)]);
         }
 
-        return (reading.Project, []);
+        return (new ProjectFound(reading.Project, found, shown, Utf8NoMark.GetString(bytes).TrimStart('\uFEFF')), []);
     }
 
     internal static string ProjectProblem(Diagnostic diagnostic)

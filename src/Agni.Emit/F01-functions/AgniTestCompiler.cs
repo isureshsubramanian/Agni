@@ -73,7 +73,7 @@ public static class AgniTestCompiler
         }
 
         Outcome<ReferenceCatalog> catalog = await ReferenceCatalog
-            .OpenAsync(profile, dotnetRoot, [runtimeLibraryPath], cancellationToken)
+            .OpenAsync(profile, dotnetRoot, PackageLibraries.CatalogLibraries(runtimeLibraryPath), cancellationToken)
             .ConfigureAwait(false);
         if (!catalog.Succeeded)
         {
@@ -99,6 +99,7 @@ public static class AgniTestCompiler
             await CopyAsync(runtimeLibraryPath, runtimeCopy, cancellationToken).ConfigureAwait(false);
         }
 
+        await PackageLibraries.CopyRuntimeAsync(outputFolder, cancellationToken).ConfigureAwait(false);
         return new TestBuild(diagnostics, [], files, names, Refused: false);
     }
 

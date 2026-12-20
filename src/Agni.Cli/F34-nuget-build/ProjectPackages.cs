@@ -1,0 +1,239 @@
+using System.Text;
+using Agni.Core;
+using Agni.Diagnostics;
+using Agni.Emit;
+using Agni.Semantics;
+
+namespace Agni.Cli;
+
+internal sealed class PackageProblemsException(IReadOnlyList<string> problems) : Exception(string.Join(Environment.NewLine, problems))
+{
+    public IReadOnlyList<string> Problems { get; } = problems;
+}
+
+internal sealed record PackagePreparation(IReadOnlyList<string> Problems, IReadOnlyList<string> WithoutLibrary);
+
+internal sealed class ProjectPackages
+{
+    private static readonly UTF8Encoding Utf8NoMark = new(false, true);
+
+    private readonly System.Threading.Lock _gate = new();
+
+    private Task<PackagePreparation>? _prepared;
+
+    public ProjectPackages(ProjectFile project, string fullPath, string shownPath, string text, PackageLibrarySet libraries)
+    {
+        Project = project;
+        FullPath = fullPath;
+        ShownPath = shownPath;
+        Text = text;
+        Libraries = libraries;
+    }
+
+    public ProjectFile Project { get; }
+
+    public string FullPath { get; }
+
+    public string ShownPath { get; }
+
+    public string Text { get; }
+
+    public PackageLibrarySet Libraries { get; }
+
+    public static IReadOnlyList<Diagnostic> CheckUses(IReadOnlyList<PackageUse> uses, ProjectFile? project)
+    {
+        ArgumentNullException.ThrowIfNull(uses);
+        var diagnostics = new List<Diagnostic>();
+        foreach (PackageUse use in uses)
+        {
+            if (use.Name is null)
+            {
+                diagnostics.Add(Error(DiagnosticCodes.PackageNotListed, use,
+                    "A use package line names one package in plain double quotes, as in use package \"Humanizer\"; package names use English letters, digits, dots, dashes and underscores."));
+            }
+            else if (project is null)
+            {
+                diagnostics.Add(Error(DiagnosticCodes.PackageUseWithoutProject, use,
+                    $"The package '{use.Name}' is used, but there is no agni.toml beside this file or in a folder above it to list it with an exact version."));
+            }
+            else if (!project.Packages.Any(p => string.Equals(p.Name, use.Name, StringComparison.OrdinalIgnoreCase)))
+            {
+                diagnostics.Add(Error(DiagnosticCodes.PackageNotListed, use,
+                    $"The package '{use.Name}' is not listed under [packages] in agni.toml. Add a line such as {use.Name} = \"1.0.0\" with the exact version to use."));
+            }
+        }
+
+        return diagnostics;
+    }
+
+    public static IReadOnlyList<Diagnostic> WithoutLibrary(IReadOnlyList<PackageUse> uses, IReadOnlyList<string> names, string target)
+    {
+        ArgumentNullException.ThrowIfNull(uses);
+        ArgumentNullException.ThrowIfNull(names);
+        return [.. uses
+            .Where(use => use.Name is not null && names.Contains(use.Name, StringComparer.OrdinalIgnoreCase))
+            .Select(use => Error(DiagnosticCodes.PackageNoLibrary, use,
+                $"The package '{use.Name}' has no .NET library for the target {target}, so nothing in it can be called."))];
+    }
+
+    public Task<PackagePreparation> PrepareAsync(IReadOnlyList<string> used, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(used);
+        lock (_gate)
+        {
+            _prepared ??= RestoreAsync(used, cancellationToken);
+            return _prepared;
+        }
+    }
+
+    private async Task<PackagePreparation> RestoreAsync(IReadOnlyList<string> used, CancellationToken cancellationToken)
+    {
+        string folder = Path.GetDirectoryName(FullPath) ?? ".";
+        string lockPath = Path.Combine(folder, PackageLock.FileName);
+        string shownLock = Path.Join(Path.GetDirectoryName(ShownPath) ?? string.Empty, PackageLock.FileName);
+        string? lockText = null;
+        try
+        {
+            if (File.Exists(lockPath))
+            {
+                lockText = await File.ReadAllTextAsync(lockPath, Utf8NoMark, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or DecoderFallbackException)
+        {
+            return Refused(PackageLock.Problem(DiagnosticCodes.PackageLockNotUnderstood, shownLock, 1, $"agni.lock could not be read: {exception.Message}"));
+        }
+
+        PackageLockReading locked = PackageLock.Read(shownLock, lockText ?? string.Empty);
+        if (locked.Problems.Count > 0)
+        {
+            return new PackagePreparation(locked.Problems, []);
+        }
+
+        RestoreOutcome restored = await PackageRestore.RestoreAsync(Project, folder, ShownPath, Text, cancellationToken).ConfigureAwait(false);
+        if (restored.Problems.Count > 0)
+        {
+            return new PackagePreparation(restored.Problems, []);
+        }
+
+        var lockedByKey = locked.Packages.ToDictionary(static p => PackageLock.Key(p.Name, p.Version), StringComparer.Ordinal);
+        var changed = new List<string>();
+        foreach (RestoredPackage package in restored.Packages)
+        {
+            if (lockedByKey.TryGetValue(PackageLock.Key(package.Name, package.Version), out LockedPackage? entry)
+                && !string.Equals(entry.Hash, package.Hash, StringComparison.Ordinal))
+            {
+                changed.Add(PackageLock.Problem(DiagnosticCodes.PackageHashChanged, shownLock, entry.Line,
+                    $"The package '{package.Name}' {package.Version} has a different content hash than agni.lock records, so it is not the package used before."));
+            }
+        }
+
+        if (changed.Count > 0)
+        {
+            return new PackagePreparation(changed, []);
+        }
+
+        string newLock = PackageLock.Write(restored.Packages.Select(static p => (p.Name, p.Version, p.Hash)));
+        if (!string.Equals(newLock, lockText, StringComparison.Ordinal))
+        {
+            try
+            {
+                await File.WriteAllTextAsync(lockPath, newLock, Utf8NoMark, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return Refused(PackageLock.Problem(DiagnosticCodes.PackageRestoreFailed, shownLock, 1, $"agni.lock could not be written: {exception.Message}"));
+            }
+        }
+
+        return await ChooseLibrariesAsync(restored.Packages, used, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<PackagePreparation> ChooseLibrariesAsync(IReadOnlyList<RestoredPackage> packages, IReadOnlyList<string> used, CancellationToken cancellationToken)
+    {
+        var byName = packages.ToDictionary(static p => p.Name, StringComparer.OrdinalIgnoreCase);
+        var reached = new List<RestoredPackage>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var waiting = new Queue<string>(used);
+        while (waiting.Count > 0)
+        {
+            string name = waiting.Dequeue();
+            if (!seen.Add(name) || !byName.TryGetValue(name, out RestoredPackage? package))
+            {
+                continue;
+            }
+
+            reached.Add(package);
+            foreach (string dependency in package.Dependencies)
+            {
+                waiting.Enqueue(dependency);
+            }
+        }
+
+        string[] withoutLibrary = [.. used.Where(name => byName.TryGetValue(name, out RestoredPackage? p) && p.References.Count == 0)];
+        HashSet<string> framework = await FrameworkLibrariesAsync(cancellationToken).ConfigureAwait(false);
+        var references = new Dictionary<string, (string Path, string Package)>(StringComparer.OrdinalIgnoreCase);
+        var runtime = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var problems = new List<string>();
+        foreach (RestoredPackage package in reached.OrderBy(static p => p.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            foreach (string library in package.References)
+            {
+                string name = Path.GetFileNameWithoutExtension(library);
+                if (framework.Contains(name))
+                {
+                    continue;
+                }
+
+                if (references.TryGetValue(name, out (string Path, string Package) earlier))
+                {
+                    problems.Add(PackageLock.Problem(DiagnosticCodes.PackageVersionConflict, ShownPath, 1,
+                        $"The packages '{earlier.Package}' and '{package.Name}' both bring a library named {name}; Agni cannot tell which one a binding means."));
+                    continue;
+                }
+
+                references[name] = (library, package.Name);
+            }
+
+            foreach (string library in package.Runtime)
+            {
+                string name = Path.GetFileNameWithoutExtension(library);
+                if (!framework.Contains(name))
+                {
+                    runtime.TryAdd(name, library);
+                }
+            }
+        }
+
+        if (problems.Count > 0)
+        {
+            return new PackagePreparation(problems, []);
+        }
+
+        string[] runtimePaths = [.. runtime.Values.Order(StringComparer.Ordinal)];
+        Libraries.Use([.. references.Values.Select(static r => r.Path).Order(StringComparer.Ordinal)], runtimePaths);
+        ForeignLibraries.Register(runtimePaths);
+        return new PackagePreparation([], withoutLibrary);
+    }
+
+    private async Task<HashSet<string>> FrameworkLibrariesAsync(CancellationToken cancellationToken)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Outcome<string> folder = await ReferencePack.LocateAsync(Project.Target, SingleFileCommands.CompileRoot(), cancellationToken).ConfigureAwait(false);
+        if (folder.Succeeded)
+        {
+            foreach (string library in Directory.EnumerateFiles(folder.Value, "*.dll"))
+            {
+                names.Add(Path.GetFileNameWithoutExtension(library));
+            }
+        }
+
+        names.Add(Path.GetFileNameWithoutExtension(AgniCompiler.RuntimeLibraryName));
+        return names;
+    }
+
+    private static PackagePreparation Refused(string problem) => new([problem], []);
+
+    private static Diagnostic Error(DiagnosticCodeInfo code, PackageUse use, string message) =>
+        new(code.Code, Severity.Error, message, use.Location);
+}

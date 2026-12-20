@@ -10,7 +10,7 @@ namespace Agni.Tests.Diagnostics;
 
 internal static class SamplesKit
 {
-    public static readonly string[] NotProducibleYet = ["AGNI0001", "AGNI2207", "AGNI3045", "AGNI3187"];
+    public static readonly string[] NotProducibleYet = ["AGNI0001", "AGNI2207", "AGNI3045", "AGNI3187", "AGNI3672", "AGNI3673", "AGNI3674", "AGNI3675", "AGNI3677"];
 
     public static readonly IReadOnlyDictionary<string, (int Line, int Column, string? Text)> DocumentedPositions = new Dictionary<string, (int Line, int Column, string? Text)>(StringComparer.Ordinal)
     {
@@ -233,6 +233,8 @@ internal static class SamplesKit
         ["AGNI3562"] = (2, 17, "price"),
         ["AGNI3563"] = (2, 19, "helper"),
         ["AGNI3564"] = (4, 18, "Item"),
+        ["AGNI3670"] = (1, 13, "\"Humanizer\""),
+        ["AGNI3671"] = (1, 13, "\"Humanizer\""),
     };
 
     public static readonly IReadOnlyDictionary<string, string[]> EditArguments = new Dictionary<string, string[]>(StringComparer.Ordinal)
@@ -261,7 +263,7 @@ internal static class SamplesKit
     public static readonly string[] NoteCodes = ["AGNI2903", "AGNI3184"];
 
     public static readonly string[] ProjectFileCodes =
-        ["AGNI3600", "AGNI3601", "AGNI3602", "AGNI3603", "AGNI3604", "AGNI3605", "AGNI3606", "AGNI3607", "AGNI3608", "AGNI3609"];
+        ["AGNI3600", "AGNI3601", "AGNI3602", "AGNI3603", "AGNI3604", "AGNI3605", "AGNI3606", "AGNI3607", "AGNI3608", "AGNI3609", "AGNI3676"];
 
     public static bool IsUsageCode(string code) => ExplainSubjects.ContainsKey(code) || AssistTasks.ContainsKey(code) || ProjectFileCodes.Contains(code, StringComparer.Ordinal);
 
@@ -294,6 +296,13 @@ internal static class SamplesKit
             {
                 string project = await File.ReadAllTextAsync(projectFile, cancellationToken).ConfigureAwait(false);
                 await moduleKit.WriteAsync("agni.toml", project, cancellationToken).ConfigureAwait(false);
+            }
+
+            string lockFile = Path.Combine(dependencies, "agni.lock");
+            if (File.Exists(lockFile))
+            {
+                string locked = await File.ReadAllTextAsync(lockFile, cancellationToken).ConfigureAwait(false);
+                await moduleKit.WriteAsync("agni.lock", locked, cancellationToken).ConfigureAwait(false);
             }
 
             ProcessResult result = await moduleKit.AgniAsync(cancellationToken, ["check", sampleName, .. options]).ConfigureAwait(false);

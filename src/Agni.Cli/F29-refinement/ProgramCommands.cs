@@ -10,8 +10,37 @@ namespace Agni.Cli;
 
 internal static class ProgramCommands
 {
-    public static Task<CheckedProgram> LoadAsync(string path, string text, CancellationToken cancellationToken) =>
-        AgniCompiler.LoadProgramAsync(new SourceFile(path, text), ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken);
+    public static async Task<CheckedProgram> LoadAsync(string path, string text, CancellationToken cancellationToken)
+    {
+        var entry = new SourceFile(path, text);
+        CheckedProgram program = await AgniCompiler.LoadProgramAsync(entry, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<PackageUse> uses = PackageUses.Collect(program);
+        if (uses.Count == 0)
+        {
+            return program;
+        }
+
+        ProjectPackages? project = ProjectTarget.Project;
+        IReadOnlyList<Diagnostic> refused = ProjectPackages.CheckUses(uses, project?.Project);
+        if (refused.Count > 0 || project is null)
+        {
+            PackageUses.Attach(program, refused);
+            return program;
+        }
+
+        string[] used = [.. uses.Select(static use => use.Name!).Distinct(StringComparer.OrdinalIgnoreCase)];
+        PackagePreparation prepared = await project.PrepareAsync(used, cancellationToken).ConfigureAwait(false);
+        if (prepared.Problems.Count > 0)
+        {
+            throw new PackageProblemsException(prepared.Problems);
+        }
+
+        CheckedProgram withPackages = project.Libraries.References.Count == 0
+            ? program
+            : await AgniCompiler.LoadProgramAsync(entry, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken).ConfigureAwait(false);
+        PackageUses.Attach(withPackages, ProjectPackages.WithoutLibrary(PackageUses.Collect(withPackages), prepared.WithoutLibrary, project.Project.Target.Moniker));
+        return withPackages;
+    }
 
     public static IEnumerable<CheckedFile> InFileOrder(CheckedProgram program) =>
         program.Files.Values.OrderBy(file => Path.GetFileName(file.Tree.File.Path), StringComparer.Ordinal);

@@ -102,7 +102,7 @@ public static class AgniCompiler
             return program;
         }
 
-        using ReferenceSet references = await ReferenceSet.OpenAsync(folder.Value, cancellationToken).ConfigureAwait(false);
+        using ReferenceSet references = await PackageLibraries.OpenReferencesAsync(folder.Value, cancellationToken).ConfigureAwait(false);
         return await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, references).ConfigureAwait(false);
     }
 
@@ -160,7 +160,7 @@ public static class AgniCompiler
         }
 
         Outcome<ReferenceCatalog> catalog = await ReferenceCatalog
-            .OpenAsync(profile, dotnetRoot, [runtimeLibraryPath], cancellationToken)
+            .OpenAsync(profile, dotnetRoot, PackageLibraries.CatalogLibraries(runtimeLibraryPath), cancellationToken)
             .ConfigureAwait(false);
         if (!catalog.Succeeded)
         {
@@ -187,6 +187,7 @@ public static class AgniCompiler
             await CopyAsync(runtimeLibraryPath, runtimeCopy, cancellationToken).ConfigureAwait(false);
         }
 
+        await PackageLibraries.CopyRuntimeAsync(outputFolder, cancellationToken).ConfigureAwait(false);
         return new CompileResult(diagnostics, [], files, runtimeCopy);
     }
 

@@ -28,7 +28,7 @@ public static class ForeignCheck
             return await DeepWork.RunAsync(() => Checker.Check(tree), cancellationToken).ConfigureAwait(false);
         }
 
-        using ReferenceSet references = await ReferenceSet.OpenAsync(folder.Value, cancellationToken).ConfigureAwait(false);
+        using ReferenceSet references = await PackageLibraries.OpenReferencesAsync(folder.Value, cancellationToken).ConfigureAwait(false);
         return await DeepWork.RunAsync(() => Checker.Check(tree, references), cancellationToken).ConfigureAwait(false);
     }
 }

@@ -279,6 +279,24 @@ problem: the code, then `agni.toml:line:column`, then the message.
 | `AGNI3657` | The kit's `SKILL.md` was not found next to `agni` or above it. Nothing was sent. |
 | `AGNI3658` | The file changed on disk while `agni assist` ran, so it was not overwritten; the proposal is in `file.agni.assist`. |
 
+## Packages
+
+A `use package` line that is not backed by `agni.toml` is an ordinary error at that line (exit code
+`1`). A package that cannot be downloaded or does not match `agni.lock` stops every command that
+loads the file, with exit code `2` and one line per problem: the code, then `agni.toml:line:column`
+or `agni.lock:line:column`, then the message, which repeats what the .NET SDK said.
+
+| Code | Fix |
+|---|---|
+| `AGNI3670` | Create `agni.toml` (`agni new` makes one) and list the package under `[packages]`. |
+| `AGNI3671` | Add `Name = "exact version"` under `[packages]`, or correct the name in `use package`. |
+| `AGNI3672` | Correct the package name or version in `agni.toml`, or add the package source to `nuget.config`. |
+| `AGNI3673` | Fix what the .NET SDK reports (often a package source that cannot be reached), then run again. |
+| `AGNI3674` | Find out why the package changed; delete its line from `agni.lock` only if the new content is trusted. |
+| `AGNI3675` | Use a version of the package that has a library for the target, or another package. |
+| `AGNI3676` | Undo the hand edit of `agni.lock`, or delete `agni.lock` to have it written again. |
+| `AGNI3677` | Change the versions in `agni.toml` so every package gets a version it accepts. |
+
 ## Not available yet
 
 These are designed and will come, but the compiler refuses them today. Do not write them:

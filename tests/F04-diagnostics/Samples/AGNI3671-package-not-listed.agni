@@ -1,0 +1,5 @@
+use package "Humanizer"
+
+fn main() {
+    print("hi")
+}

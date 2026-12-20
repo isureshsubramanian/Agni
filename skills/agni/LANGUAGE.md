@@ -22,9 +22,7 @@ Use one `main` across the program. Each source file keeps its own approval basel
 
 ## Project file
 
-A project has a project file `agni.toml` in its top folder. `agni new shop` makes one. Every
-command that takes a file looks for `agni.toml` in the file's folder, then in each folder above,
-and uses the first it finds; with none, the command works as before.
+A project has a project file `agni.toml` in its top folder. `agni new shop` makes one. Every command that takes a file looks for `agni.toml` in the file's folder, then in each folder above, and uses the first it finds; with none, the command works as before.
 
 ```toml
 # The shop project
@@ -36,13 +34,24 @@ target = "net11.0"
 Humanizer = "2.14.1"
 ```
 
-Each line is blank, a `#` comment, the header `[packages]`, or `key = "text"` with the value in
-double quotes and nothing after it. The settings are `name` (an English letter, then letters,
-digits and underscores), `version` (three whole numbers), `target` (the .NET version to build
-for; today `net11.0`, also the default) and `kind` (`"program"`, the default, or `"library"`).
-Under `[packages]` each line names a .NET package and one exact version; today they are only
-checked, not downloaded or used. A broken `agni.toml` stops the command with exit code `2` and
-codes `AGNI3600` to `AGNI3609` ([ERRORS.md](ERRORS.md#the-project-file-agnitoml)).
+Each line is blank, a `#` comment, the header `[packages]`, or `key = "text"` with the value in double quotes and nothing after it. The settings are `name` (an English letter, then letters, digits and underscores), `version` (three whole numbers), `target` (the .NET version to build for; today `net11.0`, also the default) and `kind` (`"program"`, the default, or `"library"`). Under `[packages]` each line names a .NET package and one exact version (see [Packages](#packages)). A broken `agni.toml` stops the command with exit code `2` and codes `AGNI3600` to `AGNI3609` ([ERRORS.md](ERRORS.md#the-project-file-agnitoml)).
+
+## Packages
+
+A NuGet package (a .NET library published on a package source such as nuget.org) is used in two places: `use package "Name"` at the top of the file, and the line `Name = "exact version"` under `[packages]` in `agni.toml`. Its static methods are then bound with `foreign` like any .NET method, and the binding is checked against the package's library.
+
+```agni
+use package "Humanizer"
+
+foreign "Humanizer.NumberToWordsExtension" {
+    fn ToWords(number: Int) -> Text
+}
+```
+
+- The installed .NET SDK downloads the packages, from the package sources the machine is set up with (`nuget.config`). Agni downloads nothing itself. Each command that loads a file with a `use package` line does this first; the work folder is `.agni/` beside `agni.toml`.
+- `agni.lock` beside `agni.toml` records every package and the packages it needs, each with its exact version and content hash. Keep it with the program's files. A package whose content hash differs from `agni.lock` stops the command (`AGNI3674`); a package not yet in `agni.lock` is added.
+- `agni build` and `agni run` copy the package libraries next to the program.
+- A `use package` without `agni.toml` (`AGNI3670`) or not listed in it (`AGNI3671`) is an error; download problems stop the command with exit code `2` (`AGNI3672` to `AGNI3677`).
 
 ## Calling Agni from C#
 

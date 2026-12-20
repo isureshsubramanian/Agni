@@ -38,6 +38,8 @@
     "src/Agni.Metadata/F07-foreign": ["F07-foreign", "F34-nuget-build"],
     "tests/F34-nuget-build": ["F34-nuget-build"],
     "tests/_fixtures/LibraryReader": ["F34-nuget-build"],
+    "tests/_fixtures/Package": ["F34-nuget-build"],
+    "tests/_fixtures/PackageExtra": ["F34-nuget-build"],
     "src/Agni.Runtime/Agni.Runtime.csproj": ["F06-runtime-checks", "F31-parallel"],
     "src/Agni.Runtime/F27-interfaces": ["F27-interfaces"],
     "src/Agni.Emit/F28-sequences": ["F28-sequences"],
