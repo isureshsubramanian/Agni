@@ -55,6 +55,7 @@ internal sealed partial class MetadataEmitter
         }
 
         PlanData(_program.Classes.Count + 2, row);
+        PlanKeepers();
         PlanSequences();
 
         EntityHandle objectType = TypeReference("System.Object", "System", "Object");
@@ -78,6 +79,7 @@ internal sealed partial class MetadataEmitter
         }
 
         EmitData(objectType, ref parameterRow);
+        EmitKeepers(rootScope, ref parameterRow, ref localVariableRow);
         EmitSequences(rootScope, ref parameterRow, ref localVariableRow);
         EmitOwnDelegates(ref parameterRow);
         EmitGenericParameters();
@@ -139,18 +141,19 @@ internal sealed partial class MetadataEmitter
         int bodyOffset = _bodies.AddMethodBody(encoder, Math.Max(method.MaxStack, 1), localSignature, MethodBodyAttributes.InitLocals);
 
         ParameterHandle firstParameter = MetadataTokens.ParameterHandle(parameterRow);
-        for (int i = 0; i < method.Parameters.Count; i++)
+        int receivers = method.ReceiverCount;
+        for (int i = receivers; i < method.Parameters.Count; i++)
         {
-            _metadata.AddParameter(ParameterAttributes.None, _metadata.GetOrAddString(method.Parameters[i].Name), i + 1);
+            _metadata.AddParameter(ParameterAttributes.None, _metadata.GetOrAddString(method.Parameters[i].Name), i + 1 - receivers);
             parameterRow++;
         }
 
         var signature = new BlobBuilder();
         new BlobEncoder(signature)
-            .MethodSignature(SignatureCallingConvention.Default, method.GenericParameterNames.Count, isInstanceMethod: method.Sequence is not null)
-            .Parameters(method.Parameters.Count, out ReturnTypeEncoder returns, out ParametersEncoder parameters);
+            .MethodSignature(SignatureCallingConvention.Default, method.GenericParameterNames.Count, isInstanceMethod: method.Sequence is not null || method.Keeper is not null)
+            .Parameters(method.Parameters.Count - receivers, out ReturnTypeEncoder returns, out ParametersEncoder parameters);
         EncodeReturn(returns, method.ReturnType);
-        foreach (NamedParameter parameter in method.Parameters)
+        foreach (NamedParameter parameter in method.Parameters.Skip(receivers))
         {
             EncodeParameter(parameters.AddParameter(), parameter.Type);
         }
@@ -162,7 +165,8 @@ internal sealed partial class MetadataEmitter
         }
 
         _metadata.AddMethodDefinition(
-            method.Sequence is null
+            method.Keeper is not null ? method.KeeperAttributes
+            : method.Sequence is null
                 ? (method.IsAssemblyOnly ? MethodAttributes.Assembly : MethodAttributes.Public) | MethodAttributes.Static | MethodAttributes.HideBySig
                 : method.SequenceAttributes,
             implementation,
@@ -270,7 +274,7 @@ internal sealed partial class MetadataEmitter
 
                     break;
                 default:
-                    if (!EncodeDataInstruction(instruction, encoder) && !EncodeReferenceInstruction(instruction, encoder)
+                    if (!EncodeDataInstruction(instruction, encoder) && !EncodeReferenceInstruction(instruction, encoder) && !EncodeKeeperInstruction(instruction, encoder)
                         && !EncodeSequenceInstruction(method, instruction, encoder, LabelFor))
                     {
                         throw new InvalidOperationException("Unknown instruction " + instruction + ".");

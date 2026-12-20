@@ -87,6 +87,11 @@ internal sealed partial class CodeGenBody
             return;
         }
 
+        if (WriteKeeperGetInto(set))
+        {
+            return;
+        }
+
         if (ChangesInPlace(set))
         {
             WriteCollection((CorePrimitive)set.Value, quietFirst: true);

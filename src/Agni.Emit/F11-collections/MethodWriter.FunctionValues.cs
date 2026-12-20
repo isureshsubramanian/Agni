@@ -33,6 +33,11 @@ public sealed partial class MethodWriter
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(typeArguments);
+        if (target.Keeper is not null)
+        {
+            throw new InvalidOperationException("The keeper function " + target.Name + " cannot be used as a function value.");
+        }
+
         Track(0, 1);
         _instructions.Add(new LoadFunctionInstruction(target, [.. typeArguments]));
     }

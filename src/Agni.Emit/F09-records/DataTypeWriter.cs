@@ -125,7 +125,7 @@ internal static class DataTypes
     {
         var defined = new Dictionary<string, DataTypeWriter>(StringComparer.Ordinal);
         foreach (CoreDataType type in program.DataTypes.Where(static t => t.Origin is not (CoreDataOrigin.Option or CoreDataOrigin.Result)
-            && (t.GenericDefinition is null || t.IsGenericDefinition)))
+            && !t.IsKeeper && (t.GenericDefinition is null || t.IsGenericDefinition)))
         {
             string name = type.GenericDefinition ?? type.Name;
             DataTypeWriter data = writer.DefineDataType(enclosing, name, type.IsChoice, [.. type.TypeArguments.Select(t => t.Name)]);
@@ -135,6 +135,11 @@ internal static class DataTypes
             }
 
             defined.Add(name, data);
+        }
+
+        foreach (CoreDataType keeper in program.DataTypes.Where(static t => t.IsKeeper))
+        {
+            writer.DefineKeeper(enclosing, keeper);
         }
 
         return defined;

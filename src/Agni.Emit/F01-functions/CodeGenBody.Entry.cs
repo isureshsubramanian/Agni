@@ -14,14 +14,22 @@ internal sealed partial class CodeGenBody
         var methods = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
         var entries = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
         IReadOnlySet<CoreType> leaving = LeavingFunctions.From(program);
+        Dictionary<string, KeeperTypeWriter> keepers = type.Program.Keepers.ToDictionary(static k => k.Name, StringComparer.Ordinal);
         foreach (CoreFunction function in program.Functions)
         {
             NamedParameter[] parameters = [.. function.Parameters.Select(static p => new NamedParameter(p.Name, ParameterType(p)))];
+            if (KeeperTypeWriter.IsKeeperFunction(function, keepers, out KeeperTypeWriter keeper))
+            {
+                DefineKeeperFunction(keeper, function, parameters, methods, entries);
+                continue;
+            }
+
             MethodWriter method = AsyncCode.DefineFunction(type, catalog, function, parameters);
             method.GenericParameterNames = [.. function.TypeParameters.Select(static t => t.Name)];
             method.IsAssemblyOnly = !function.IsPublic;
             bool crossesBoundary = function.IsPublic || (leaving.Count > 0 && Leaves(function, leaving));
-            if (function.SequenceEntryChecks.Count == 0 && function.EntryChecks.Count == 0 && !(crossesBoundary && function.Parameters.Any(p => MayHoldText(p.Type))))
+            if (function.SequenceEntryChecks.Count == 0 && function.EntryChecks.Count == 0 && !(crossesBoundary && function.Parameters.Any(p => MayHoldText(p.Type)))
+                && !(crossesBoundary && TakesKeeper(function, program)))
             {
                 methods.Add(function.Name, method);
                 continue;
@@ -77,7 +85,7 @@ internal sealed partial class CodeGenBody
             _slots[set.Local.Index] = _method.DeclareLocal(CodeGenerator.ClrTypeOf(set.Local.Type), null);
         }
 
-        foreach (CoreLocal parameter in _function.Parameters.Where(p => MayHoldText(p.Type)))
+        foreach (CoreLocal parameter in _function.Parameters.Where(p => MayHoldText(p.Type) && !IsKeeperType(p.Type, _context.Program)))
         {
             ClrType type = CodeGenerator.ClrTypeOf(parameter.Type);
             bool byReference = parameter.Kind == CoreLocalKind.MutParameter;
@@ -100,6 +108,7 @@ internal sealed partial class CodeGenBody
             }
         }
 
+        WriteKeeperEntryChecks();
         WriteStatements(_function.EntryChecks);
         WriteStatements(_function.SequenceEntryChecks);
         for (int i = 0; i < _function.Parameters.Count; i++)

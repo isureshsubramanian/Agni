@@ -68,11 +68,6 @@ public static class AgniCompiler
             return Refused(diagnostics, programProblems);
         }
 
-        if (KeepersNotYetBuilt.Check(program) is { Count: > 0 } keepers)
-        {
-            return Refused([.. diagnostics, .. keepers]);
-        }
-
         CoreProgram lowered = program;
         program = await DeepWork.RunAsync(() => lowered with { ProvedSafe = Verifier.VerifyForBuild(lowered, cancellationToken).ProvedSafe }, cancellationToken).ConfigureAwait(false);
 

@@ -189,6 +189,11 @@ internal sealed partial class CodeGenBody
 
     private void WriteCheck(CoreCheck check)
     {
+        if (WriteKeeperCheck(check))
+        {
+            return;
+        }
+
         MarkLine(check.Span);
         bool promiseRead = _promiseRead;
         _promiseRead = promiseRead || check.Kind == CoreCheckKind.Assert;
@@ -347,7 +352,7 @@ internal sealed partial class CodeGenBody
 
     private void WritePrimitive(CorePrimitive primitive)
     {
-        if (WriteSequencePrimitive(primitive) || WriteCollection(primitive, quietFirst: false) || WriteParallel(primitive))
+        if (WriteSequencePrimitive(primitive) || WriteCollection(primitive, quietFirst: false) || WriteParallel(primitive) || WriteKeeper(primitive))
         {
             return;
         }

@@ -111,7 +111,7 @@ public sealed partial class ProgramWriter
 
     public ProgramImage Build()
     {
-        foreach (MethodWriter method in _classes.SelectMany(static c => c.Methods).Concat(_sequences.SelectMany(static s => s.Methods)))
+        foreach (MethodWriter method in _classes.SelectMany(static c => c.Methods).Concat(_sequences.SelectMany(static s => s.Methods)).Concat(_keepers.SelectMany(static k => k.Methods)))
         {
             method.CheckComplete();
         }
