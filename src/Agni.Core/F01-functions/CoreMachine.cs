@@ -241,6 +241,8 @@ internal sealed partial class CoreMachine
                 return Reference(frame, reference.Local);
             case CoreChoose choose:
                 return (bool)Evaluate(choose.Condition, frame)! ? Evaluate(choose.WhenTrue, frame) : Evaluate(choose.WhenFalse, frame);
+            case CoreInterfaceCall dispatch:
+                return Dispatch(dispatch, frame);
             case CoreCall call:
                 CoreFunction function = _functions.TryGetValue(call.Function, out CoreFunction? found)
                     ? found
@@ -340,14 +342,20 @@ internal sealed partial class CoreMachine
             case CoreOperation.FloatIsFinite:
                 return double.IsFinite((double)a[0]!);
             case CoreOperation.Equal:
-                return AreEqual(a[0]!, a[1]!);
+                return AgniOrder.Equal(a[0], a[1], EqualData);
             case CoreOperation.NotEqual:
-                return !AreEqual(a[0]!, a[1]!);
+                return !AgniOrder.Equal(a[0], a[1], EqualData);
             case CoreOperation.Less:
             case CoreOperation.LessEqual:
             case CoreOperation.Greater:
             case CoreOperation.GreaterEqual:
-                return Compare(primitive.Operation, a[0]!, a[1]!);
+                return primitive.Operation switch
+                {
+                    CoreOperation.Less => AgniOrder.Less(a[0], a[1]),
+                    CoreOperation.LessEqual => AgniOrder.LessOrEqual(a[0], a[1]),
+                    CoreOperation.Greater => AgniOrder.Less(a[1], a[0]),
+                    _ => AgniOrder.LessOrEqual(a[1], a[0]),
+                };
             case CoreOperation.Not:
                 return !(bool)a[0]!;
             case CoreOperation.IntToFloat:
@@ -445,39 +453,6 @@ internal sealed partial class CoreMachine
         }
 
         return op == "<<" ? value << (int)count : value >> (int)count;
-    }
-
-    private static bool AreEqual(object left, object right) => (left, right) switch
-    {
-        (long l, long r) => l == r,
-        (double l, double r) => l == r,
-        (bool l, bool r) => l == r,
-        (byte l, byte r) => l == r,
-        (string l, string r) => string.Equals(l, r, StringComparison.Ordinal),
-        _ => throw new InvalidOperationException($"Cannot compare {left.GetType().Name} with {right.GetType().Name}."),
-    };
-
-    private static bool Compare(CoreOperation operation, object left, object right)
-    {
-        (bool less, bool equal) = (left, right) switch
-        {
-            (long l, long r) => (l < r, l == r),
-            (double l, double r) => (l < r, l == r),
-            (byte l, byte r) => (l < r, l == r),
-            _ => throw new InvalidOperationException($"Cannot order {left.GetType().Name} and {right.GetType().Name}."),
-        };
-        bool greater = left switch
-        {
-            double l => l > (double)right,
-            _ => !less && !equal,
-        };
-        return operation switch
-        {
-            CoreOperation.Less => less,
-            CoreOperation.LessEqual => less || equal,
-            CoreOperation.Greater => greater,
-            _ => greater || equal,
-        };
     }
 
     private static string Expression(long left, string op, long right) =>

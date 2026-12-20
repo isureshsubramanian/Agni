@@ -169,7 +169,8 @@ item          = function | lemma | test | foreign | record | choice | range_type
 range_type    = [ "pub" ] "type" TYPENAME "=" ( "Int" | "Float" | "Text" | "Byte" | TYPENAME ) "where" expr ;
 
 function      = [ "pub" ] [ "async" ] "fn" NAME [ type_params ] "(" [ parameters ] ")" [ "->" type ] { promise } [ decreases ] block ;
-type_params   = "<" TYPENAME { "," TYPENAME } [ "," ] ">" ;
+type_params   = "<" type_param { "," type_param } [ "," ] ">" ;
+type_param    = TYPENAME [ ":" TYPENAME ] ;
 
 (* A lemma is a proof that never runs: agni verify proves its ensures from its requires once, and a
    call on a line of its own, such as same_double(n), adds its ensures as a fact after its requires
@@ -312,7 +313,7 @@ pattern       = "_" | NAME | [ "-" ] INT | TEXT | "true" | "false"
      mut or owned in a function value or function type, a var captured by an inline function, calling a function value
      that is not a plain name (make()(3), r.f(3)), passing a function with requires, a built-in, foreign or async function as a value,
      == and printing on function values, calling a function value inside a promise,
-     generic functions inside a record, limits on a type parameter such as <T: Ordered>, == and printing on a value of a type parameter,
+     generic functions inside a record, more than one limit on a type parameter, == and printing on a value of a type parameter,
      owned in front of a field or a mut parameter, interface, a type line without where, a range type over another
      type than Int, Float, Text or Byte,
      methods and properties of .NET objects, creating .NET objects,

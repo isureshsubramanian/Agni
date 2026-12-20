@@ -35,6 +35,11 @@ public static class CoreCollectionNames
             return true;
         }
 
+        if (!printing && type.Kind == CoreTypeKind.Interface)
+        {
+            return true;
+        }
+
         if (type.IsComposite)
         {
             return type.Arguments.Any(a => Holds(a, types, printing, seen));

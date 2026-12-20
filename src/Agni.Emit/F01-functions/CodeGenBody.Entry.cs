@@ -21,7 +21,7 @@ internal sealed partial class CodeGenBody
             method.GenericParameterNames = [.. function.TypeParameters.Select(static t => t.Name)];
             method.IsAssemblyOnly = !function.IsPublic;
             bool crossesBoundary = function.IsPublic || (leaving.Count > 0 && Leaves(function, leaving));
-            if (function.EntryChecks.Count == 0 && !(crossesBoundary && function.Parameters.Any(p => MayHoldText(p.Type))))
+            if (function.SequenceEntryChecks.Count == 0 && function.EntryChecks.Count == 0 && !(crossesBoundary && function.Parameters.Any(p => MayHoldText(p.Type))))
             {
                 methods.Add(function.Name, method);
                 continue;
@@ -42,7 +42,15 @@ internal sealed partial class CodeGenBody
         foreach (CoreFunction function in context.Program.Functions)
         {
             MethodWriter body = context.Methods[function.Name];
-            new CodeGenBody(context, function, body).Write();
+            var generator = new CodeGenBody(context, function, body);
+            if (function.IsSequence)
+            {
+                generator.WriteSequenceFactory();
+            }
+            else
+            {
+                generator.Write();
+            }
             if (entries.TryGetValue(function.Name, out MethodWriter? entry))
             {
                 new CodeGenBody(context, function, entry).WriteEntry(body);
@@ -64,7 +72,7 @@ internal sealed partial class CodeGenBody
 
     private void WriteEntry(MethodWriter body)
     {
-        foreach (CoreSet set in _function.EntryChecks.OfType<CoreSet>().Where(s => !_slots.ContainsKey(s.Local.Index)))
+        foreach (CoreSet set in _function.EntryChecks.Concat(_function.SequenceEntryChecks).OfType<CoreSet>().Where(s => !_slots.ContainsKey(s.Local.Index)))
         {
             _slots[set.Local.Index] = _method.DeclareLocal(CodeGenerator.ClrTypeOf(set.Local.Type), null);
         }
@@ -93,6 +101,7 @@ internal sealed partial class CodeGenBody
         }
 
         WriteStatements(_function.EntryChecks);
+        WriteStatements(_function.SequenceEntryChecks);
         for (int i = 0; i < _function.Parameters.Count; i++)
         {
             _method.LoadArgument(i);

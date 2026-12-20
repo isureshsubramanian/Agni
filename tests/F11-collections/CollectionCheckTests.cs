@@ -212,7 +212,7 @@ internal static class CollectionCheckTests
     }
 
     [Test]
-    private static async Task Generic_and_function_values_cannot_be_compared_or_printed(CancellationToken cancellationToken)
+    private static async Task Generic_and_function_value_operations_obey_their_type_rules(CancellationToken cancellationToken)
     {
         await Task.Yield();
         (string Label, string Source, Action<string> CheckCase)[] rows =
@@ -221,10 +221,10 @@ internal static class CollectionCheckTests
                 "fn same<T>(a: T, b: T) -> Bool {\n    return a == b\n}\n",
                 static source =>
                 {
-                    Diagnostic same = RejectedWith(source, DiagnosticCodes.NotYetSupported);
+                    Diagnostic same = RejectedWith(source, DiagnosticCodes.TypeParameterNeedsLimit);
                     Check.Equal("==", Underlined(same), "operator");
-                    RejectedWith("fn show<T>(a: T) {\n    print(\"{a}\")\n}\n", DiagnosticCodes.NotYetSupported);
-                    RejectedWith("fn big<T: Ordered>(a: T) -> T {\n    return a\n}\n", DiagnosticCodes.NotYetSupported);
+                    Accepted(CheckText("fn show<T>(a: T) {\n    print(\"{a}\")\n}\n"));
+                    Accepted(CheckText("fn big<T: Ordered>(a: T) -> T {\n    return a\n}\n"));
                     RejectedWith("fn has<T>(xs: List<T>, x: T) -> Bool {\n    return xs.contains(x)\n}\n", DiagnosticCodes.NotYetSupported);
                 }),
             ("function value operations",

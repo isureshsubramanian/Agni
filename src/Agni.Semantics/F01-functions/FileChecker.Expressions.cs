@@ -367,6 +367,12 @@ internal sealed partial class FileChecker
 
         AgniType leftType = CheckValue(left).Plain;
         AgniType rightType = (op.Kind is TokenKind.EqualEqual or TokenKind.BangEqual ? CheckValue(right, leftType) : CheckValue(right)).Plain;
+        if ((leftType.Kind == TypeKind.TypeParameter || rightType.Kind == TypeKind.TypeParameter)
+            && op.Kind is TokenKind.EqualEqual or TokenKind.BangEqual or TokenKind.Less or TokenKind.LessEqual or TokenKind.Greater or TokenKind.GreaterEqual)
+        {
+            return CheckLimitedComparison(expression, op, leftType, rightType);
+        }
+
         if (op.Kind is not (TokenKind.EqualEqual or TokenKind.BangEqual)
             && (ReportUnhandledOperand(left, leftType, $"'{TextOf(op)}'") || ReportUnhandledOperand(right, rightType, $"'{TextOf(op)}'")))
         {
@@ -764,10 +770,10 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
-        return CheckNamedCall(call, function, arguments, argumentList, token);
+        return CheckNamedCall(call, function, arguments, argumentList, token, expected);
     }
 
-    private AgniType CheckNamedCall(SyntaxNode call, FunctionSymbol function, SyntaxNode[] arguments, SyntaxNode? argumentList, SyntaxToken token)
+    private AgniType CheckNamedCall(SyntaxNode call, FunctionSymbol function, SyntaxNode[] arguments, SyntaxNode? argumentList, SyntaxToken token, AgniType? expected = null)
     {
         _symbols[call] = function;
         if (_brokenBindings.Contains(function))
@@ -783,9 +789,9 @@ internal sealed partial class FileChecker
 
         CheckAwaitedCall(call, function);
 
-        if (NamedProperties.IsProperty(function))
+        if (NamedProperties.IsProperty(function) || function == BuiltIns.Sort)
         {
-            return CheckPropertyCall(call, function, arguments, argumentList);
+            return CheckPropertyCall(call, function, arguments, argumentList, expected);
         }
 
         if (function.IsGeneric)
@@ -1047,6 +1053,11 @@ internal sealed partial class FileChecker
 
         string name = TextOf(nameToken);
         AgniType known = CheckValue(receiver);
+        if (known.Kind == TypeKind.TypeParameter)
+        {
+            return CheckLimitedMemberCall(call, known, nameToken, arguments);
+        }
+
         if (known.Interface is { } iface)
         {
             return CheckInterfaceCall(call, iface, nameToken, arguments);
@@ -1097,13 +1108,6 @@ internal sealed partial class FileChecker
 
             if (known is { IsError: true })
             {
-                CheckArgumentsQuietly(arguments);
-                return AgniType.Error;
-            }
-
-            if (known is { Kind: TypeKind.TypeParameter })
-            {
-                ReportNotYetSupported(nameToken.Span, $"Calling '.{name}()' on a value of the type parameter {known} (it can be any type; limiting it to an interface comes later) is");
                 CheckArgumentsQuietly(arguments);
                 return AgniType.Error;
             }

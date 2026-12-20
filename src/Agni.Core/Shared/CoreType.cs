@@ -31,6 +31,8 @@ public enum CoreTypeKind
     Captures,
 
     Seq,
+
+    Interface,
 }
 
 public sealed record CoreType
@@ -80,6 +82,8 @@ public sealed record CoreType
         ArgumentNullException.ThrowIfNull(arguments);
         return Data(kind, name) with { Arguments = [.. arguments] };
     }
+
+    public static CoreType Interface(string name) => new(CoreTypeKind.Interface, name);
 
     public static CoreType ListOf(CoreType item)
     {

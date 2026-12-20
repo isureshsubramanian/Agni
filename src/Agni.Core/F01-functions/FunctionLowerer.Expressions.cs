@@ -242,6 +242,11 @@ internal sealed partial class FunctionLowerer
         }
 
         FunctionSymbol function = _file.SymbolOf(call) as FunctionSymbol ?? throw Unexpected(call, "calls no known function");
+        if (function.InterfaceOwner is { } iface)
+        {
+            return LowerInterfaceCall(call, function, iface, into);
+        }
+
         if (function == BuiltIns.Unwrap && _file.TypeOf(new FieldAccessSyntax(syntax.Callee).Target).Kind == TypeKind.Result)
         {
             return LowerUnwrapResult(call, new FieldAccessSyntax(syntax.Callee), into);

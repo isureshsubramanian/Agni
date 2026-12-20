@@ -193,16 +193,21 @@ public static class CollectionTypes
         return ContainsInterface(type) || Holds(type, new HashSet<AgniType>(ReferenceEqualityComparer.Instance));
     }
 
+    internal static bool ProvidesEquality(AgniType type) =>
+        Find(type, static t => t.Kind is TypeKind.Nothing or TypeKind.Seq or TypeKind.Function or TypeKind.Interface
+            || t.Kind == TypeKind.TypeParameter && t.Limit != TypeParameterLimit.Equal && t.Limit != TypeParameterLimit.Ordered,
+            new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) is null;
+
     public static bool CannotPrint(AgniType type)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return Holds(type, new HashSet<AgniType>(ReferenceEqualityComparer.Instance));
+        return Find(type, static t => t.Kind == TypeKind.Function, new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) is not null;
     }
 
     public static string UndecidedPart(AgniType type, bool printing)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return Find(type, t => IsUndecided(t) || (!printing && t.Kind == TypeKind.Interface), new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) switch
+        return Find(type, t => t.Kind == TypeKind.Function || !printing && (t.Kind is TypeKind.Interface or TypeKind.TypeParameter), new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) switch
         {
             { Kind: TypeKind.Interface } => "interface values cannot be compared; use a type parameter with the limit 'T: Equal'",
             { Kind: TypeKind.Set } => "how a set prints is not decided yet",

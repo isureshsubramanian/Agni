@@ -23,6 +23,18 @@ internal sealed partial class FileChecker
                     }
 
                     break;
+                case SyntaxKind.InterfaceDeclaration when !_broken.Contains(item)
+                    && _symbols.TryGetValue(item, out Symbol? symbol) && symbol is InterfaceSymbol { IsPublic: true } iface:
+                    foreach (FunctionSymbol member in iface.Members)
+                    {
+                        SyntaxNode declaration = member.Declaration!;
+                        if (TreeReader.NameToken(declaration) is { } memberName)
+                        {
+                            CheckIntentLine(declaration, memberName, iface.Name, "interface member");
+                        }
+                    }
+
+                    break;
                 default:
                     break;
             }
@@ -34,25 +46,36 @@ internal sealed partial class FileChecker
     private void CheckIntentLine(SyntaxNode node, string? owner)
     {
         var function = new FunctionSyntax(node);
-        if (!function.IsPublic || function.Name.IsMissing || _broken.Contains(node))
+        if (function.IsPublic)
+        {
+            CheckIntentLine(node, function.Name, owner, "function");
+        }
+    }
+
+    private void CheckIntentLine(SyntaxNode node, SyntaxToken token, string? owner, string declaration)
+    {
+        if (token.IsMissing || _broken.Contains(node))
         {
             return;
         }
 
         int line = _file.GetLine(node.Span.Start);
-        string above = line > 1 ? _file.GetLineText(line - 1).Trim() : string.Empty;
+        int lineStart = _file.GetLineSpan(line).Start;
+        bool canHaveIntent = node.Kind != SyntaxKind.InterfaceMember
+            || _file.Text.AsSpan(lineStart, node.Span.Start - lineStart).IsWhiteSpace();
+        string above = canHaveIntent && line > 1 ? _file.GetLineText(line - 1).Trim() : string.Empty;
         if (above.StartsWith(CommentStart, StringComparison.Ordinal) && above[CommentStart.Length..].Trim().Length > 0)
         {
             return;
         }
 
-        string name = owner is null ? TextOf(function.Name) : owner + "." + TextOf(function.Name);
+        string name = owner is null ? TextOf(token) : owner + "." + TextOf(token);
         string why = above.StartsWith(CommentStart, StringComparison.Ordinal) ? "the comment directly above it is empty"
-            : above.Length == 0 && line > 2 && IsComment(line - 2) ? "a blank line separates it from the comment above"
+            : canHaveIntent && above.Length == 0 && line > 2 && IsComment(line - 2) ? "a blank line separates it from the comment above"
             : "there is no comment directly above it";
         Report(
             DiagnosticCodes.IntentLineMissing,
-            function.Name.Span,
-            $"The public function {name} has no intent line: {why}. Write one plain sentence on the line directly above it, as a comment starting with {CommentStart}, saying what {name} is for.");
+            token.Span,
+            $"The public {declaration} {name} has no intent line: {why}. Write one plain sentence on the line directly above it, as a comment starting with {CommentStart}, saying what {name} is for.");
     }
 }

@@ -13,6 +13,8 @@ public static class SheetBuilder
         Func<SyntaxNode, Verdict> verdict = verdictOf ?? (_ => Verdict.Guarded);
         Func<SyntaxNode, int?> bound = boundOf ?? (_ => null);
         var functions = new List<SheetFunction>();
+        var interfaces = new List<SheetInterface>();
+        var provided = ProvidedMembers(checkedFile);
         var foreign = new List<SheetForeign>();
         var used = new List<SyntaxNode>();
         foreach (SyntaxNode item in new FileSyntax(tree.Root).Items)
@@ -28,10 +30,27 @@ public static class SheetBuilder
                     IEnumerable<SyntaxNode> members = item.ChildNodes().SelectMany(n => n.ChildNodes());
                     foreach (SyntaxNode member in members.Where(n => n.Kind == SyntaxKind.FunctionDeclaration && !new FunctionSyntax(n).IsLemma))
                     {
-                        functions.Add(Function(tree, member, owner, verdict, bound, checkedFile));
+                        functions.Add(Function(tree, member, owner, verdict, bound, checkedFile) with
+                        {
+                            KeepsPromisesOf = provided.TryGetValue(member, out string[]? names) ? names : [],
+                        });
                         used.Add(member);
                     }
 
+                    break;
+                case SyntaxKind.InterfaceDeclaration:
+                    var iface = new InterfaceSyntax(item);
+                    string name = tree.TextOf(iface.Name);
+                    var headers = new List<SheetFunction>();
+                    foreach (InterfaceMemberSyntax member in iface.Body.Members)
+                    {
+                        headers.Add(Entry(tree, member.Node, name, member.Name,
+                            Promises(tree, member.Promises, _ => Verdict.Guarded, _ => null, checkedFile)));
+                        used.Add(member.Node);
+                    }
+
+                    interfaces.Add(new SheetInterface(name,
+                        Formatter.OneLine(tree, new SyntaxNode(item.Kind, [.. item.ChildTokens()])), headers));
                     break;
                 case SyntaxKind.ForeignDeclaration:
                     var block = new ForeignSyntax(item);
@@ -49,6 +68,7 @@ public static class SheetBuilder
 
         return new ContractSheet(tree.File.Path, functions, foreign)
         {
+            Interfaces = interfaces,
             TypeFacts = TypeFacts.Collect(tree, checkedFile, used),
             DeclaredTypeRules = TypeFacts.Declared(tree, checkedFile),
         };
@@ -57,8 +77,19 @@ public static class SheetBuilder
     private static SheetFunction Function(SyntaxTree tree, SyntaxNode node, string? owner, Func<SyntaxNode, Verdict> verdict, Func<SyntaxNode, int?> bound, CheckedFile? checkedFile)
     {
         var function = new FunctionSyntax(node);
+        return Entry(tree, node, owner, function.Name, Promises(tree, function.Promises, verdict, bound, checkedFile));
+    }
+
+    private static Dictionary<SyntaxNode, string[]> ProvidedMembers(CheckedFile? file) =>
+        (file?.DataTypes ?? []).SelectMany(data => data.Conformances)
+            .SelectMany(conformance => conformance.Members)
+            .GroupBy<ProvidedMember, SyntaxNode>(member => member.Implementation.Declaration, ReferenceEqualityComparer.Instance)
+            .ToDictionary(group => group.Key, group => group.Select(member => member.Interface.Name + "." + member.Member.Name).ToArray());
+
+    private static List<SheetPromise> Promises(SyntaxTree tree, IEnumerable<PromiseSyntax> lines, Func<SyntaxNode, Verdict> verdict, Func<SyntaxNode, int?> bound, CheckedFile? checkedFile)
+    {
         var promises = new List<SheetPromise>();
-        foreach (PromiseSyntax promise in function.Promises)
+        foreach (PromiseSyntax promise in lines)
         {
             if (promise.Condition is not { } condition)
             {
@@ -79,14 +110,19 @@ public static class SheetBuilder
             });
         }
 
-        string name = tree.TextOf(function.Name);
+        return promises;
+    }
+
+    private static SheetFunction Entry(SyntaxTree tree, SyntaxNode node, string? owner, SyntaxToken nameToken, IReadOnlyList<SheetPromise> promises)
+    {
+        string name = tree.TextOf(nameToken);
         return new SheetFunction(
             owner is null ? name : owner + "." + name,
             Header(tree, node),
             Intent(tree, node),
             promises,
             PlainReading.Function(promises),
-            function.Name.Span);
+            nameToken.Span);
     }
 
     private static SheetForeign Foreign(SyntaxTree tree, string typeName, SyntaxNode binding)

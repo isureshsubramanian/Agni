@@ -143,6 +143,7 @@ public static class CodeGenerator
         CoreTypeKind.Choice when CoreBuiltInData.IsOption(type) => RuntimeData.OptionOf(type),
         CoreTypeKind.Choice when CoreBuiltInData.IsResult(type) => RuntimeData.ResultOf(type),
         CoreTypeKind.Record or CoreTypeKind.Choice => DataTypes.ClrTypeOf(type),
+        CoreTypeKind.Seq => RuntimeData.Generic("AgniSequence", ClrTypeOf(type.Arguments[0])),
         CoreTypeKind.List => RuntimeData.Generic("AgniList", ClrTypeOf(type.Arguments[0])),
         CoreTypeKind.Map => RuntimeData.Generic("AgniMap", ClrTypeOf(type.Arguments[0]), ClrTypeOf(type.Arguments[1])),
         CoreTypeKind.TypeParameter => ClrType.MethodParameter(type.Position),

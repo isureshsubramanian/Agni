@@ -172,6 +172,17 @@ public static partial class CorePrinter
 
                 text.Append(')');
                 break;
+            case CoreInterfaceCall dispatch:
+                text.Append("(interface-call ").Append(dispatch.Interface).Append('.').Append(dispatch.Member).Append(' ');
+                Expression(text, dispatch.Target);
+                foreach (CoreExpression argument in dispatch.Arguments)
+                {
+                    text.Append(' ');
+                    Expression(text, argument);
+                }
+
+                text.Append(')');
+                break;
             case CoreCall call:
                 text.Append("(call ").Append(call.Function);
                 if (call.TypeArguments.Count > 0)

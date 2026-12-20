@@ -24,10 +24,12 @@ internal sealed partial class FunctionLowerer
 
         CoreType returnType = CoreLowering.TypeOf(function.ReturnType);
         List<CoreStatement> prologue = StartEnsures(function, member.QualifiedName, member.Owner.TypeParameters);
+        AddInheritedEnsures(function, parameters, prologue);
         List<CoreStatement> statements = FinishEnsures(prologue, LowerBody(new FunctionSyntax(node).Body, returnType), parameters, returnType);
         List<CoreStatement> entry = function.IsPublic
             ? EntryFor([(member.Owner.Type, receiver, function.NameSpan), .. function.Parameters.Select((p, i) => (p.Type, parameters[i + 1], p.NameSpan))])
             : [];
+        CheckInheritedRequires(function, parameters.Select(p => (CoreExpression)new CoreRead(p, p.Span)).ToList(), function.NameSpan, entry);
         List<CoreStatement> sequenceEntry = returnType.Kind == CoreTypeKind.Seq
             ? LowerSequenceEntryChecks(function, member.QualifiedName, parameters)
             : [];
@@ -116,6 +118,7 @@ internal sealed partial class FunctionLowerer
         List<CoreExpression> arguments = Combine(parts, into);
         IReadOnlyList<CoreType> typeArguments = arguments[0].Type.Arguments;
         List<CoreExpression> values = CheckRequires(member.Function, member.QualifiedName, arguments, call.Span, into, typeArguments);
+        values = CheckInheritedRequires(member.Function, values, call.Span, into);
         return FinishCall(new CoreCall(member.QualifiedName, values, TypeOf(call), call.Span) { TypeArguments = typeArguments }, writeBacks, into);
     }
 

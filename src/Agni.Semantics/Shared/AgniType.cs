@@ -79,6 +79,8 @@ public sealed class AgniType
 
     public AgniType? Key { get; private set; }
 
+    public TypeParameterLimit? Limit { get; internal init; }
+
     public int Position { get; private set; }
 
     public bool IsCollection => Kind is TypeKind.List or TypeKind.Map;
@@ -102,7 +104,7 @@ public sealed class AgniType
     public bool IsNumber => Kind is TypeKind.IntType or TypeKind.FloatType;
 
     public bool CanBeInsertedInText => Kind is TypeKind.Set or TypeKind.IntType or TypeKind.FloatType or TypeKind.Bool or TypeKind.Text or TypeKind.Byte
-        or TypeKind.Record or TypeKind.Choice or TypeKind.Option or TypeKind.Result or TypeKind.Range or TypeKind.List or TypeKind.Map or TypeKind.Interface;
+        or TypeKind.Record or TypeKind.Choice or TypeKind.Option or TypeKind.Result or TypeKind.Range or TypeKind.List or TypeKind.Map or TypeKind.Interface or TypeKind.TypeParameter;
 
     public AgniType Plain => Base ?? this;
 
@@ -145,11 +147,13 @@ public sealed class AgniType
 
     internal void Attach(RangeTypeSymbol range) => Range ??= range;
 
-    public static AgniType ForTypeParameter(string name, int position)
+    public static AgniType ForTypeParameter(string name, int position) => ForTypeParameter(name, position, null);
+
+    internal static AgniType ForTypeParameter(string name, int position, TypeParameterLimit? limit)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentOutOfRangeException.ThrowIfNegative(position);
-        return new AgniType(TypeKind.TypeParameter, name) { Position = position };
+        return new AgniType(TypeKind.TypeParameter, name) { Position = position, Limit = limit };
     }
 
     public override string ToString() => Name;

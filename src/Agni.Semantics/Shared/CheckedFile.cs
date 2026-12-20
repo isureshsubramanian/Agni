@@ -63,6 +63,9 @@ public sealed class CheckedFile
     public IReadOnlyDictionary<SyntaxNode, RangeTypeSymbol> RangeConversions { get; init; } =
         new Dictionary<SyntaxNode, RangeTypeSymbol>(ReferenceEqualityComparer.Instance);
 
+    public IReadOnlyDictionary<SyntaxNode, AgniType> GenericComparisons { get; init; } =
+        new Dictionary<SyntaxNode, AgniType>(ReferenceEqualityComparer.Instance);
+
     public IReadOnlyDictionary<SyntaxNode, IReadOnlyList<AgniType>> TypeArguments { get; init; } =
         new Dictionary<SyntaxNode, IReadOnlyList<AgniType>>(ReferenceEqualityComparer.Instance);
 

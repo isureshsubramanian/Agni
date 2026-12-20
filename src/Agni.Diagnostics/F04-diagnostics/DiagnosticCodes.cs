@@ -1146,6 +1146,21 @@ public static class DiagnosticCodes
         "Interface provided twice",
         "Remove the repeated interface name.");
 
+    public static readonly DiagnosticCodeInfo TypeParameterNeedsLimit = new(
+        "AGNI3505",
+        "Type parameter needs a limit",
+        "Add the required limit to the type parameter, or change the operation.");
+
+    public static readonly DiagnosticCodeInfo TypeArgumentLacksLimit = new(
+        "AGNI3506",
+        "Type argument does not provide its limit",
+        "Use a type argument that provides the required limit.");
+
+    public static readonly DiagnosticCodeInfo InvalidTypeLimit = new(
+        "AGNI3507",
+        "Invalid type parameter limit",
+        "Use an interface declared in this file, Ordered, or Equal.");
+
     public static readonly DiagnosticCodeInfo InterfaceMemberExpected = new(
         "AGNI3510",
         "Expected an interface member",
@@ -1431,6 +1446,9 @@ public static class DiagnosticCodes
         InterfaceImplementationRequires,
         ProvidedTypeIsNotInterface,
         InterfaceProvidedTwice,
+        TypeParameterNeedsLimit,
+        TypeArgumentLacksLimit,
+        InvalidTypeLimit,
         InterfaceMemberExpected,
         InterfaceMemberBody,
         InterfaceHeader,

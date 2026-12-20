@@ -10,9 +10,9 @@ public static class NamedProperties
 
     public const string OrderedItems = "Int, Byte, Float or Text (texts by character code, as compare_text orders them), or a range type of one of these";
 
-    public static FunctionSymbol IsSorted { get; } = Property(IsSortedName, ["values"]);
+    public static FunctionSymbol IsSorted { get; } = Property(IsSortedName, ["values"], TypeParameterLimit.Ordered);
 
-    public static FunctionSymbol SameItems { get; } = Property(SameItemsName, ["first", "second"]);
+    public static FunctionSymbol SameItems { get; } = Property(SameItemsName, ["first", "second"], TypeParameterLimit.Equal);
 
     public static IReadOnlyList<FunctionSymbol> All { get; } = [IsSorted, SameItems];
 
@@ -34,9 +34,9 @@ public static class NamedProperties
     public static bool IsOrdered(AgniType item) =>
         Unranged(item).Kind is TypeKind.IntType or TypeKind.Byte or TypeKind.FloatType or TypeKind.Text;
 
-    private static FunctionSymbol Property(string name, IReadOnlyList<string> parameters)
+    private static FunctionSymbol Property(string name, IReadOnlyList<string> parameters, TypeParameterLimit limit)
     {
-        AgniType item = AgniType.ForTypeParameter("T", 0);
+        AgniType item = AgniType.ForTypeParameter("T", 0, limit);
         return new(
             name,
             [.. parameters.Select(p => new ParameterSymbol(p, CollectionTypes.ListOf(item), ParameterMarker.None, null, default(TextSpan)))],

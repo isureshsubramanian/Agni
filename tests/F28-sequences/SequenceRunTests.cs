@@ -1,7 +1,14 @@
+using System.Collections;
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+using System.Runtime.Loader;
 using Agni.Core;
 using Agni.Obligations;
 using Agni.TestRunner;
 using Agni.Tests.Functions;
+using static Agni.Tests.Examples.ExamplesKit;
 
 namespace Agni.Tests.Sequences;
 
@@ -33,12 +40,12 @@ internal static class SequenceRunTests
     [Test]
     private static Task Sequence_runs(CancellationToken cancellationToken) => CaseRows.RunAsync(
     [
-        ("finite", token => InterpretedAsync(Evens + """
+        ("finite", token => BothAsync(Evens + """
             fn main() {
                 for i in evens(5) { print("{i}") }
             }
             """, "0\n2\n4\n", token)),
-        ("endless with an early break", token => InterpretedAsync(Naturals + """
+        ("endless with an early break", token => BothAsync(Naturals + """
             fn main() {
                 let items = naturals()
                 print("ready")
@@ -48,7 +55,7 @@ internal static class SequenceRunTests
                 }
             }
             """, "ready\nmaking 0\ngot 0\nmaking 1\ngot 1\n", token)),
-        ("nested sequences", token => InterpretedAsync(Evens + """
+        ("nested sequences", token => BothAsync(Evens + """
             fn pairs(n: Int) -> Seq<Int> {
                 for a in evens(n) {
                     for b in evens(a) { yield a * 100 + b }
@@ -58,7 +65,7 @@ internal static class SequenceRunTests
                 for item in pairs(5) { print("{item}") }
             }
             """, "200\n400\n402\n", token)),
-        ("restart after break with saved arguments", token => InterpretedAsync(Evens + """
+        ("restart after break with saved arguments", token => BothAsync(Evens + """
             fn main() {
                 var limit = 5
                 let items = evens(limit)
@@ -71,7 +78,7 @@ internal static class SequenceRunTests
                 print("limit = {limit}")
             }
             """, "0\n0\n2\n4\nlimit = 1\n", token)),
-        ("to_list consumes once through a record field", token => InterpretedAsync("""
+        ("to_list consumes once through a record field", token => BothAsync("""
             record Holder { source: Seq<Int> }
             fn items() -> Seq<Int> {
                 print("start")
@@ -87,7 +94,7 @@ internal static class SequenceRunTests
                 print("{values.length}: {values[0]}, {values[1]}")
             }
             """, "start\nend\n2: 4, 5\n", token)),
-        ("continue, break and return in a producer", token => InterpretedAsync(Evens + """
+        ("continue, break and return in a producer", token => BothAsync(Evens + """
             fn pick() -> Seq<Int> {
                 for i in evens(7) {
                     if i == 0 { continue }
@@ -103,46 +110,48 @@ internal static class SequenceRunTests
                 for item in pick() { print("{item}") }
             }
             """, "2\n4\n0\n", token)),
-        ("requires fails at the call", async token =>
-        {
-            CoreKit.Run run = await CoreKit.RunAsync("""
-                fn checked_items(n: Int) -> Seq<Int>
-                    requires n >= 0
-                {
-                    print("producer")
-                    yield n
-                }
-                fn main() {
-                    let _ = checked_items(-1)
-                    print("after call")
-                }
-                """, token).ConfigureAwait(false);
-            Check.Equal(CoreRunOutcome.Stopped, run.Result.Outcome, "outcome");
-            Check.True(run.Result.StopMessage?.Contains("core.agni:8:13", StringComparison.Ordinal) == true, run.Result.StopMessage ?? "stop message");
-            Check.Equal(string.Empty, run.Output, "neither the producer nor the next statement runs");
-        }),
+        ("requires fails at the call", token => StopsInBothAsync("""
+            fn checked_items(n: Int) -> Seq<Int>
+                requires n >= 0
+            {
+                print("producer")
+                yield n
+            }
+            fn main() {
+                let _ = checked_items(-1)
+                print("after call")
+            }
+            """, "", "seqrun.agni:8:13", token)),
         ("external call checks requires", async token =>
         {
-            CoreRunResult result = await CoreKit.CallAsync(Evens, "evens", [-1L], token).ConfigureAwait(false);
+            string source = Intent("Yields the even numbers below the limit.") + Evens.Replace("fn evens", "pub fn evens", StringComparison.Ordinal);
+            CoreRunResult result = await CoreKit.CallAsync(source, "evens", [-1L], token).ConfigureAwait(false);
             Check.Equal(CoreRunOutcome.Stopped, result.Outcome, "outcome");
             Check.True(result.StopMessage?.Contains("requires limit >= 0", StringComparison.Ordinal) == true, result.StopMessage ?? "stop message");
+
+            string? message = null;
+            using IDisposable redirect = Agni.Runtime.ProgramStop.Redirected(text => message = text, _ => throw new OperationCanceledException());
+            try
+            {
+                await BehaviourKit.CallCompiledAsync("seqrun", source + "fn main() {}", "evens", [-1L], token).ConfigureAwait(false);
+                Check.Fail("the exported factory should check its requires");
+            }
+            catch (TargetInvocationException error) when (error.InnerException is OperationCanceledException)
+            {
+                Check.Equal(result.StopMessage!.Replace("core.agni", "seqrun.agni", StringComparison.Ordinal),
+                    message, "compiled external call stop");
+            }
         }),
-        ("invariant stops before requesting another item", async token =>
-        {
-            CoreKit.Run run = await CoreKit.RunAsync(Naturals + """
-                fn main() {
-                    var count = 0
-                    for _ in naturals()
-                        invariant count == 0
+        ("invariant stops before requesting another item", token => StopsInBothAsync(Naturals + """
+            fn main() {
+                var count = 0
+                for _ in naturals()
+                    invariant count == 0
                     {
                         count += 1
                     }
-                }
-                """, token).ConfigureAwait(false);
-            Check.Equal(CoreRunOutcome.Stopped, run.Result.Outcome, "outcome");
-            Check.True(run.Result.StopMessage?.Contains("invariant count == 0", StringComparison.Ordinal) == true, run.Result.StopMessage ?? "stop message");
-            Check.Equal("making 0\n", run.Output, "only one item requested");
-        }),
+            }
+            """, "making 0\n", "invariant count == 0", token)),
         ("step budget stops a producer before its first yield", async token =>
         {
             CoreKit.Run run = await CoreKit.RunAsync("""
@@ -176,6 +185,62 @@ internal static class SequenceRunTests
             Check.Equal(CoreRunOutcome.TooDeep, run.Result.Outcome, "outcome");
             Check.Equal(string.Empty, run.Output, "no item passed through the depth limit");
         }),
+        ("generic producer saves locals and captures the original list", token => BothAsync("""
+            fn identity<T>(x: T) -> T { return x }
+            fn repeat<T>(xs: List<T>) -> Seq<T> {
+                let saved = identity(xs[0])
+                yield saved
+                yield saved
+            }
+            fn first(xs: List<Int>) -> Seq<Int> { yield xs[0] }
+            fn main() {
+                var xs = [7]
+                let items = repeat(xs)
+                var ys = [8]
+                let one = first(ys)
+                mut xs.set(0, 9)
+                mut ys.set(0, 10)
+                let values = items.to_list()
+                for x in one { print("{x}") }
+                print("{values[0]}, {values[1]}, {xs[0]}, {ys[0]}")
+            }
+            """, "8\n7, 7, 9, 10\n", token)),
+        ("overflow, list index and invariant checks on resumption", async token =>
+        {
+            await StopsInBothAsync("""
+                fn items(n: Int) -> Seq<Int> {
+                    yield 1
+                    yield n + 1
+                }
+                fn main() {
+                    for x in items(9223372036854775807) { print("{x}") }
+                }
+                """, "1\n", "whole-number overflow", token).ConfigureAwait(false);
+            await StopsInBothAsync("""
+                fn items(xs: List<Int>) -> Seq<Int> {
+                    yield xs[0]
+                    yield xs[1]
+                }
+                fn main() {
+                    for x in items([3]) { print("{x}") }
+                }
+                """, "3\n", "list index out of range", token).ConfigureAwait(false);
+            await StopsInBothAsync("""
+                fn items() -> Seq<Int> {
+                    var n = 0
+                    while n < 2
+                        invariant n == 0
+                        {
+                            yield n
+                            n += 1
+                        }
+                }
+                fn main() {
+                    for x in items() { print("{x}") }
+                }
+                """, "0\n", "invariant n == 0", token).ConfigureAwait(false);
+        }),
+        ("built DLL and PDB contain the sequence state machines", InspectSequenceAsync),
         ("a sequence loop cannot hide a broken guarantee from verification", token =>
         {
             CoreProgram program = CoreKit.Lower(Evens + """
@@ -193,10 +258,88 @@ internal static class SequenceRunTests
         }),
     ], cancellationToken);
 
-    private static async Task InterpretedAsync(string source, string output, CancellationToken cancellationToken)
+    private static async Task BothAsync(string source, string output, CancellationToken cancellationToken)
     {
         CoreKit.Run run = await CoreKit.RunAsync(source, cancellationToken).ConfigureAwait(false);
         CoreKit.Finished(run);
         Check.Equal(output, run.Output, "interpreter output");
+        await CodeGenKit.PrintsAsync("seqrun", source, output, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task StopsInBothAsync(string source, string output, string detail, CancellationToken cancellationToken)
+    {
+        CoreKit.Run run = await CoreKit.RunAsync(source, cancellationToken, path: "seqrun.agni").ConfigureAwait(false);
+        Check.Equal(CoreRunOutcome.Stopped, run.Result.Outcome, "interpreter outcome");
+        Check.Contains(detail, run.Result.StopMessage ?? string.Empty);
+        Check.Equal(output, run.Output, "interpreter output before stop");
+        await CodeGenKit.StopsAsync("seqrun", source, output, run.Result.StopMessage!.TrimEnd('\n'), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task InspectSequenceAsync(CancellationToken cancellationToken)
+    {
+        using CodeGenKit kit = CodeGenKit.Open("seqimage");
+        var files = await kit.CompileOrFailAsync("""
+            fn items() -> Seq<Int> {
+                let ephemeral = 3
+                let saved = ephemeral + 2
+                yield ephemeral
+                yield saved
+            }
+            fn words() -> Seq<Text> { yield "word" }
+            fn main() {
+                for x in items() { print("{x}") }
+                for word in words() { print(word) }
+            }
+            """, "seqimage.agni", cancellationToken).ConfigureAwait(false);
+
+        using var pe = new PEReader(File.OpenRead(files.ProgramPath));
+        MetadataReader metadata = pe.GetMetadataReader();
+        TypeDefinition[] generated = [.. metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
+            .Where(type => metadata.GetString(type.Name).StartsWith("$sequence$", StringComparison.Ordinal))];
+        Check.Equal(2, generated.Length, "one generated class per producer");
+        Check.True(generated.All(type => type.IsNested && (type.Attributes & TypeAttributes.Sealed) != 0), "nested sealed types");
+        Check.True(!metadata.TypeReferences.Select(metadata.GetTypeReference)
+            .Any(type => metadata.GetString(type.Name) == "AgniList`1"), "iteration does not reference a list type");
+
+        TypeDefinition items = generated.Single(type => metadata.GetString(type.Name) == "$sequence$items");
+        Check.Equal(1, items.GetFields().Select(metadata.GetFieldDefinition)
+            .Count(field => metadata.GetString(field.Name).StartsWith("$local$", StringComparison.Ordinal)), "only one local survives a yield");
+        MethodDefinitionHandle moveNext = items.GetMethods()
+            .Single(method => metadata.GetString(metadata.GetMethodDefinition(method).Name) == "MoveNext");
+        using MetadataReaderProvider provider = MetadataReaderProvider.FromPortablePdbStream(File.OpenRead(files.PdbPath));
+        int row = MetadataTokens.GetRowNumber(moveNext);
+        int[] lines = [.. provider.GetMetadataReader().GetMethodDebugInformation(MetadataTokens.MethodDebugInformationHandle(row))
+            .GetSequencePoints().Where(point => !point.IsHidden).Select(point => point.StartLine)];
+        Check.True(lines.Contains(4) && lines.Contains(5), "MoveNext maps to both yield lines");
+
+        var context = new AssemblyLoadContext("seqimage", isCollectible: true);
+        try
+        {
+            using var image = File.OpenRead(files.ProgramPath);
+            Type program = context.LoadFromStream(image).GetType("seqimage")!;
+            MethodInfo factory = program.GetMethod("items", BindingFlags.Static | BindingFlags.NonPublic)!;
+            var sequence = (Agni.Runtime.AgniSequence<long>)factory.Invoke(null, null)!;
+            using IEnumerator<long> first = sequence.GetEnumerator();
+            using IEnumerator<long> second = sequence.GetEnumerator();
+            Check.True(first.MoveNext() && second.MoveNext(), "independent enumerators start at the first yield");
+            Check.Equal(3L, (long)((IEnumerator)first).Current, "boxed Current");
+            Check.True(first.MoveNext(), "resumes");
+            Check.Equal(5L, first.Current, "typed Current");
+            Check.Equal(3L, second.Current, "moving the first enumerator leaves the second at its first value");
+            Check.True(!first.MoveNext() && !first.MoveNext(), "exhaustion is stable");
+            try
+            {
+                first.Reset();
+                Check.Fail("Reset should throw");
+            }
+            catch (NotSupportedException)
+            {
+            }
+        }
+        finally
+        {
+            context.Unload();
+        }
     }
 }

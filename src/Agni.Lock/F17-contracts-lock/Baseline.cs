@@ -37,6 +37,8 @@ public sealed record Baseline(
 {
     public JsonElement? RejectedExamples { get; init; }
 
+    public IReadOnlyList<BaselineFunction> InterfaceMembers { get; init; } = [];
+
     public int ProofHoles { get; init; }
 
     public IReadOnlyList<BaselineTypeFact>? TypeFacts { get; init; }
@@ -88,6 +90,7 @@ public sealed record Baseline(
         }
 
         List<BaselineFunction> functions = ReadFunctions(root, problems);
+        List<BaselineFunction> interfaceMembers = ReadInterfaceMembers(root, problems);
         List<string> foreign = ReadForeign(root, problems);
         List<BaselineTypeFact>? typeFacts = ReadTypeFacts(root, "typeFacts", problems);
         List<BaselineTypeFact>? declaredTypeRules = ReadTypeFacts(root, "declaredTypeRules", problems);
@@ -137,37 +140,90 @@ public sealed record Baseline(
         }
         return problems.Count > 0
             ? (null, problems)
-            : (new Baseline(functions, foreign, count) { ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, Important = important, Flags = flags, Approvals = approvals, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
+            : (new Baseline(functions, foreign, count) { InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, Important = important, Flags = flags, Approvals = approvals, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
     }
 
     private static List<BaselineFunction> ReadFunctions(JsonElement root, List<string> problems)
     {
-        var functions = new List<BaselineFunction>();
         if (!root.TryGetProperty("functions", out JsonElement list) || list.ValueKind != JsonValueKind.Array)
         {
             problems.Add("it has no \"functions\" list");
-            return functions;
+            return [];
         }
 
+        return ReadEntries(list, null, problems);
+    }
+
+    private static List<BaselineFunction> ReadInterfaceMembers(JsonElement root, List<string> problems)
+    {
+        var members = new List<BaselineFunction>();
+        if (!root.TryGetProperty("interfaces", out JsonElement list))
+        {
+            return members;
+        }
+
+        if (list.ValueKind != JsonValueKind.Array)
+        {
+            problems.Add("its \"interfaces\" is not a list");
+            return members;
+        }
+
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (JsonElement item in list.EnumerateArray())
+        {
+            if (StringOf(item, "name") is not { Length: > 0 } name || name.Contains('.', StringComparison.Ordinal))
+            {
+                problems.Add("an interface in \"interfaces\" has no valid \"name\"");
+                continue;
+            }
+
+            if (!names.Add(name))
+            {
+                problems.Add($"the interface {name} is listed twice");
+            }
+
+            if (!item.TryGetProperty("members", out JsonElement entries) || entries.ValueKind != JsonValueKind.Array)
+            {
+                problems.Add($"the interface {name} has no \"members\" list");
+                continue;
+            }
+
+            members.AddRange(ReadEntries(entries, name, problems));
+        }
+
+        return members;
+    }
+
+    private static List<BaselineFunction> ReadEntries(JsonElement list, string? iface, List<string> problems)
+    {
+        var entries = new List<BaselineFunction>();
+        string declaration = iface is null ? "function" : "interface member";
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (JsonElement item in list.EnumerateArray())
         {
             string? name = StringOf(item, "name");
             if (name is null || name.Length == 0)
             {
-                problems.Add("a function in \"functions\" has no \"name\"");
+                problems.Add(iface is null ? "a function in \"functions\" has no \"name\"" : $"a member of {iface} has no \"name\"");
+                continue;
+            }
+
+            if (iface is not null && (!name.StartsWith(iface + ".", StringComparison.Ordinal)
+                || name.Length == iface.Length + 1 || name.IndexOf('.', iface.Length + 1) >= 0))
+            {
+                problems.Add($"the interface member {name} needs a qualified name starting with {iface}.");
                 continue;
             }
 
             if (!names.Add(name))
             {
-                problems.Add($"the function {name} is listed twice");
+                problems.Add($"the {declaration} {name} is listed twice");
             }
 
             string? header = StringOf(item, "header");
             if (header is null || header.Length == 0)
             {
-                problems.Add($"the function {name} has no \"header\"");
+                problems.Add($"the {declaration} {name} has no \"header\"");
                 continue;
             }
 
@@ -175,7 +231,7 @@ public sealed record Baseline(
             if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("promises", out JsonElement promiseList)
                 || promiseList.ValueKind != JsonValueKind.Array)
             {
-                problems.Add($"the function {name} has no \"promises\" list");
+                problems.Add($"the {declaration} {name} has no \"promises\" list");
                 continue;
             }
 
@@ -203,10 +259,10 @@ public sealed record Baseline(
                 promises.Add(new BaselinePromise(kind, text, verdict) { AcceptedLower = acceptedLower, Bound = bound, Key = key, Helpers = ReadHelpers(promise, $"the promise '{text}' of {name}", problems) });
             }
 
-            functions.Add(new BaselineFunction(name, promises) { Header = header });
+            entries.Add(new BaselineFunction(name, promises) { Header = header });
         }
 
-        return functions;
+        return entries;
     }
 
     private static List<string> ReadForeign(JsonElement root, List<string> problems)

@@ -55,6 +55,8 @@ internal sealed partial class Walker
                 return Read(reference.Local, scope, path);
             case CorePrimitive primitive:
                 return Primitive(primitive, scope, path, promise);
+            case CoreInterfaceCall:
+                throw new UnsupportedCoreForm();
             case CoreCall call:
                 return Call(call, scope, path, promise);
             case CoreChoose choose:

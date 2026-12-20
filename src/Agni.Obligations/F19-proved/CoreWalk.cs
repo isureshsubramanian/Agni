@@ -68,6 +68,7 @@ internal static class CoreWalk
         IEnumerable<CoreExpression> parts = expression switch
         {
             CorePrimitive primitive => primitive.Arguments,
+            CoreInterfaceCall call => [call.Target, .. call.Arguments],
             CoreCall call => call.Arguments,
             CoreChoose choose => [choose.Condition, choose.WhenTrue, choose.WhenFalse],
             CoreConstruct construct => construct.Fields,

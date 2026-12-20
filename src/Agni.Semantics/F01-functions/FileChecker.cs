@@ -72,6 +72,7 @@ internal sealed partial class FileChecker
 
         ReportFunctionsNamedLikeMembers();
         CheckConformance();
+        CheckPendingLimits();
         CheckRangeRules();
         CheckInterfacePromises();
         foreach ((SyntaxNode body, BodyContext context, IReadOnlyList<ParameterSymbol> parameters) in bodies)
@@ -102,7 +103,7 @@ internal sealed partial class FileChecker
         ReportChangedParameterLists();
         _diagnostics.RemoveAll(_returnedBranchValues.Contains);
 
-        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Effects = _effects, Bindings = _bindings, DataTypes = [.. _dataTypes.Values], Interfaces = [.. _interfaces.Values], TypeArguments = _typeArguments, RangeTypes = [.. _rangeTypes.Values.OrderBy(r => r.Declaration!.Span.Start)], RangeChecks = _rangeChecks, RangeCheckedAbove = _rangeCheckedAbove, RangeConversions = _rangeConversions, Captures = _captures, SnapshotLoops = _snapshotLoops };
+        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Effects = _effects, Bindings = _bindings, DataTypes = [.. _dataTypes.Values], Interfaces = [.. _interfaces.Values], TypeArguments = _typeArguments, GenericComparisons = _genericComparisons, RangeTypes = [.. _rangeTypes.Values.OrderBy(r => r.Declaration!.Span.Start)], RangeChecks = _rangeChecks, RangeCheckedAbove = _rangeCheckedAbove, RangeConversions = _rangeConversions, Captures = _captures, SnapshotLoops = _snapshotLoops };
     }
 
     private static HashSet<string> LostDeclarationNames(SyntaxTree tree)

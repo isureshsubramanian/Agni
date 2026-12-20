@@ -1,7 +1,7 @@
-fn largest<T: Ordered>(values: List<T>) -> T {
+fn largest<T: Ordered + Equal>(values: List<T>) -> T {
     return values[0]
 }
 
 fn main() {
-    print("limits on a type parameter are not available yet")
+    print("only one limit on a type parameter")
 }

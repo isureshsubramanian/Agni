@@ -60,42 +60,8 @@ public static class ApprovalLock
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(file);
         var diagnostics = new List<Diagnostic>();
-        var approved = baseline.Functions.ToDictionary(f => f.Name, StringComparer.Ordinal);
-        foreach (SheetFunction function in sheet.Functions)
-        {
-            IReadOnlyList<BaselinePromise> before = approved.Remove(function.Name, out BaselineFunction? found) ? found.Promises : [];
-            if (found is not null && before.Count > 0 && function.Promises.Count > 0
-                && !string.Equals(found.Header, function.Header, StringComparison.Ordinal))
-            {
-                diagnostics.Add(new Diagnostic(
-                    DiagnosticCodes.PromiseChangedSinceApproval.Code,
-                    Severity.Error,
-                    $"The header of {function.Name} changed since a person approved its promises: it was '{found.Header}' and is now '{function.Header}'. The same promise text may now mean something else, so a person must approve it.",
-                    new SourceLocation(file, function.NameSpan)));
-            }
-
-            foreach (string kind in (string[])["requires", "ensures"])
-            {
-                ComparePromises(
-                    function,
-                    [.. function.Promises.Where(p => p.Kind == kind)],
-                    [.. before.Where(p => p.Kind == kind)],
-                    file,
-                    diagnostics);
-            }
-        }
-
-        foreach (BaselineFunction gone in baseline.Functions.Where(f => approved.ContainsKey(f.Name)))
-        {
-            foreach (BaselinePromise promise in gone.Promises)
-            {
-                diagnostics.Add(new Diagnostic(
-                    DiagnosticCodes.PromiseRemovedSinceApproval.Code,
-                    Severity.Error,
-                    $"The approved promise '{promise.Text}' of {gone.Name} is gone, because {gone.Name} is no longer in the file. A person must approve its removal.",
-                    Start(file)));
-            }
-        }
+        CompareEntries(sheet.Functions, baseline.Functions, file, diagnostics, interfaceMembers: false);
+        CompareEntries(sheet.Interfaces.SelectMany(iface => iface.Members), baseline.InterfaceMembers, file, diagnostics, interfaceMembers: true);
 
         CompareTypeFacts(sheet, baseline, file, diagnostics);
         var known = new HashSet<string>(baseline.Foreign, StringComparer.Ordinal);
@@ -127,6 +93,55 @@ public static class ApprovalLock
 
         diagnostics.AddRange(Importance.Check(sheet, baseline, file));
         return [.. diagnostics.OrderBy(d => d.Location.Span.Start)];
+    }
+
+    private static void CompareEntries(
+        IEnumerable<SheetFunction> entries, IReadOnlyList<BaselineFunction> approvedEntries,
+        SourceFile file, List<Diagnostic> diagnostics, bool interfaceMembers)
+    {
+        string promiseLabel = interfaceMembers ? "interface promise" : "promise";
+        var approved = approvedEntries.ToDictionary(f => f.Name, StringComparer.Ordinal);
+        foreach (SheetFunction function in entries)
+        {
+            IReadOnlyList<BaselinePromise> before = approved.Remove(function.Name, out BaselineFunction? found) ? found.Promises : [];
+            if (found is not null && before.Count > 0 && function.Promises.Count > 0
+                && !string.Equals(found.Header, function.Header, StringComparison.Ordinal))
+            {
+                diagnostics.Add(new Diagnostic(
+                    DiagnosticCodes.PromiseChangedSinceApproval.Code,
+                    Severity.Error,
+                    $"The header of {function.Name} changed since a person approved its {promiseLabel}s: it was '{found.Header}' and is now '{function.Header}'. The same promise text may now mean something else, so a person must approve it.",
+                    new SourceLocation(file, function.NameSpan)));
+            }
+
+            if (interfaceMembers)
+            {
+                CompareOrder(function, function.Promises, before, file, diagnostics, "interface promises");
+            }
+
+            foreach (string kind in (string[])["requires", "ensures"])
+            {
+                List<SheetPromise> current = [.. function.Promises.Where(p => p.Kind == kind)];
+                List<BaselinePromise> prior = [.. before.Where(p => p.Kind == kind)];
+                ComparePromises(function, current, prior, file, diagnostics, promiseLabel);
+                if (!interfaceMembers)
+                {
+                    CompareOrder(function, current, prior, file, diagnostics, kind + " promises");
+                }
+            }
+        }
+
+        foreach (BaselineFunction gone in approvedEntries.Where(f => approved.ContainsKey(f.Name)))
+        {
+            foreach (BaselinePromise promise in gone.Promises)
+            {
+                diagnostics.Add(new Diagnostic(
+                    DiagnosticCodes.PromiseRemovedSinceApproval.Code,
+                    Severity.Error,
+                    $"The approved {promiseLabel} '{promise.Text}' of {gone.Name} is gone, because {gone.Name} is no longer in the file. A person must approve its removal.",
+                    Start(file)));
+            }
+        }
     }
 
     private static void CompareTypeFacts(ContractSheet sheet, Baseline baseline, SourceFile file, List<Diagnostic> diagnostics)
@@ -293,7 +308,7 @@ public static class ApprovalLock
         BaselinePromise? lastPromise = null;
         foreach (SheetPromise promise in now)
         {
-            int found = unmatched.FindIndex(p => SamePromise(p.Promise, promise));
+            int found = unmatched.FindIndex(p => p.Promise.Kind == promise.Kind && SamePromise(p.Promise, promise));
             if (found < 0)
             {
                 continue;
@@ -359,7 +374,8 @@ public static class ApprovalLock
         List<SheetPromise> now,
         List<BaselinePromise> before,
         SourceFile file,
-        List<Diagnostic> diagnostics)
+        List<Diagnostic> diagnostics,
+        string promiseLabel)
     {
         var unmatched = new List<BaselinePromise>(before);
         var added = new List<SheetPromise>();
@@ -379,7 +395,7 @@ public static class ApprovalLock
                 diagnostics.Add(new Diagnostic(
                     DiagnosticCodes.VerdictLowered.Code,
                     Severity.Error,
-                    $"The promise '{promise.Text}' of {function.Name} is now {BoundedVerdicts.Name(promise.Verdict, promise.Bound)}, but a person approved it as {BoundedVerdicts.Name(match.Verdict, match.Bound)}. Only a person may accept a lower verdict.",
+                    $"The {promiseLabel} '{promise.Text}' of {function.Name} is now {BoundedVerdicts.Name(promise.Verdict, promise.Bound)}, but a person approved it as {BoundedVerdicts.Name(match.Verdict, match.Bound)}. Only a person may accept a lower verdict.",
                     new SourceLocation(file, promise.Span)));
             }
 
@@ -389,23 +405,14 @@ public static class ApprovalLock
                     ? new Diagnostic(
                         DiagnosticCodes.PromiseNotApproved.Code,
                         Severity.Error,
-                        $"The promise '{promise.Text}' of {function.Name} calls {helper}, whose code is not approved yet. A person must approve it.",
+                        $"The {promiseLabel} '{promise.Text}' of {function.Name} calls {helper}, whose code is not approved yet. A person must approve it.",
                         new SourceLocation(file, promise.Span))
                     : new Diagnostic(
                         DiagnosticCodes.PromiseChangedSinceApproval.Code,
                         Severity.Error,
-                        $"The promise '{promise.Text}' of {function.Name} calls {helper}, which changed since a person approved the promise. The promise may now mean something else, so a person must approve it.",
+                        $"The {promiseLabel} '{promise.Text}' of {function.Name} calls {helper}, which changed since a person approved the promise. The promise may now mean something else, so a person must approve it.",
                         new SourceLocation(file, promise.Span)));
             }
-        }
-
-        if (OrderChange(now, before) is { } moved)
-        {
-            diagnostics.Add(new Diagnostic(
-                DiagnosticCodes.PromiseChangedSinceApproval.Code,
-                Severity.Error,
-                $"The order of the {moved.Now.Kind} promises of {function.Name} changed since a person approved them: '{moved.Now.Text}' now comes before '{moved.Before.Text}'. They are checked in the order written, so an earlier one may no longer guard a later one, and a person must approve the new order.",
-                new SourceLocation(file, moved.Now.Span)));
         }
 
         for (int i = 0; i < added.Count; i++)
@@ -417,7 +424,7 @@ public static class ApprovalLock
                 diagnostics.Add(new Diagnostic(
                     DiagnosticCodes.PromiseChangedSinceApproval.Code,
                     Severity.Error,
-                    $"This promise of {function.Name} changed since a person approved it: it was '{unmatched[i].Text}' and is now '{promise.Text}'. The new {promise.Kind} {risk}, so a person must approve it.",
+                    $"This {promiseLabel} of {function.Name} changed since a person approved it: it was '{unmatched[i].Text}' and is now '{promise.Text}'. The new {promise.Kind} {risk}, so a person must approve it.",
                     new SourceLocation(file, promise.Span)));
             }
             else
@@ -425,7 +432,7 @@ public static class ApprovalLock
                 diagnostics.Add(new Diagnostic(
                     DiagnosticCodes.PromiseNotApproved.Code,
                     Severity.Error,
-                    $"The promise '{promise.Text}' of {function.Name} is not approved yet. A person must approve it.",
+                    $"The {promiseLabel} '{promise.Text}' of {function.Name} is not approved yet. A person must approve it.",
                     new SourceLocation(file, promise.Span)));
             }
         }
@@ -435,8 +442,22 @@ public static class ApprovalLock
             diagnostics.Add(new Diagnostic(
                 DiagnosticCodes.PromiseRemovedSinceApproval.Code,
                 Severity.Error,
-                $"The approved promise '{removed.Text}' of {function.Name} was removed. A person must approve its removal.",
+                $"The approved {promiseLabel} '{removed.Text}' of {function.Name} was removed. A person must approve its removal.",
                 new SourceLocation(file, function.NameSpan)));
+        }
+    }
+
+    private static void CompareOrder(
+        SheetFunction function, IReadOnlyList<SheetPromise> now, IReadOnlyList<BaselinePromise> before,
+        SourceFile file, List<Diagnostic> diagnostics, string description)
+    {
+        if (OrderChange(now, before) is { } moved)
+        {
+            diagnostics.Add(new Diagnostic(
+                DiagnosticCodes.PromiseChangedSinceApproval.Code,
+                Severity.Error,
+                $"The order of the {description} of {function.Name} changed since a person approved them: '{moved.Now.Text}' now comes after '{moved.Before.Text}'. They are checked in the order written, so an earlier one may no longer guard a later one, and a person must approve the new order.",
+                new SourceLocation(file, moved.Now.Span)));
         }
     }
 

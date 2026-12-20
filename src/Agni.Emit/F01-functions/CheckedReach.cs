@@ -73,6 +73,7 @@ internal static class CheckedReach
 
         var expressions = new List<CoreExpression>();
         Statements(function.EntryChecks, expressions, calls);
+        Statements(function.SequenceEntryChecks, expressions, calls);
         Statements(function.Body, expressions, calls);
         var pending = new Stack<CoreExpression>(expressions);
         while (pending.Count > 0)
@@ -153,6 +154,14 @@ internal static class CheckedReach
                     expressions.Add(choice.Condition);
                     Statements(choice.Then, expressions, calls);
                     Statements(choice.Else, expressions, calls);
+                    break;
+                case CoreYield item:
+                    expressions.Add(item.Value);
+                    break;
+                case CoreSequenceLoop loop:
+                    expressions.Add(loop.Source);
+                    Statements(loop.Before, expressions, calls);
+                    Statements(loop.Body, expressions, calls);
                     break;
                 case CoreLoop loop:
                     expressions.Add(loop.Condition);

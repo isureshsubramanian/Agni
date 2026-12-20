@@ -95,7 +95,7 @@ internal sealed class TooManyPaths : Exception
     }
 }
 
-internal sealed class UnsupportedSequenceLoop : Exception;
+internal sealed class UnsupportedCoreForm : Exception;
 
 internal abstract record Frame;
 
@@ -192,9 +192,9 @@ internal sealed partial class Walker
             SettleMarkers();
             return true;
         }
-        catch (Exception stopped) when (stopped is TooManyPaths or UnsupportedSequenceLoop)
+        catch (Exception stopped) when (stopped is TooManyPaths or UnsupportedCoreForm)
         {
-            WalkLimit = stopped is UnsupportedSequenceLoop ? Limits.Unknown : Limits.TooManyPaths;
+            WalkLimit = stopped is UnsupportedCoreForm ? Limits.Unknown : Limits.TooManyPaths;
             Found.Clear();
             return false;
         }
@@ -288,7 +288,7 @@ internal sealed partial class Walker
                 Eval(item.Value, null, path, promise: false);
                 return next;
             case CoreSequenceLoop:
-                throw new UnsupportedSequenceLoop();
+                throw new UnsupportedCoreForm();
             case CoreLoop { Quantifier: null } loop when Mode.Bound > 0:
                 return Unroll(loop, next);
             case CoreLoop loop:

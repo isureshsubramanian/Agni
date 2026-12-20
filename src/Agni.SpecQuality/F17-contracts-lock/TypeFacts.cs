@@ -12,12 +12,12 @@ internal static class TypeFacts
             return [];
         }
 
-        var symbols = new Dictionary<SyntaxNode, (FunctionSymbol Function, DataTypeSymbol? Owner)>(ReferenceEqualityComparer.Instance);
+        var symbols = new Dictionary<SyntaxNode, (FunctionSymbol Function, string Name, DataTypeSymbol? Record)>(ReferenceEqualityComparer.Instance);
         foreach (FunctionSymbol function in checkedFile.Functions)
         {
             if (function.Declaration is { } declaration)
             {
-                symbols.TryAdd(declaration, (function, null));
+                symbols.TryAdd(declaration, (function, function.Name, null));
             }
         }
 
@@ -25,30 +25,40 @@ internal static class TypeFacts
         {
             foreach (MemberFunction member in data.Members)
             {
-                symbols.TryAdd(member.Declaration, (member.Function, data));
+                symbols.TryAdd(member.Declaration, (member.Function, member.QualifiedName, data));
+            }
+        }
+
+        foreach (InterfaceSymbol iface in checkedFile.Interfaces)
+        {
+            foreach (FunctionSymbol member in iface.Members)
+            {
+                if (member.Declaration is { } declaration)
+                {
+                    symbols.TryAdd(declaration, (member, iface.Name + "." + member.Name, null));
+                }
             }
         }
 
         var walk = new Walk(tree, checkedFile);
         foreach (SyntaxNode node in functions)
         {
-            if (!symbols.TryGetValue(node, out (FunctionSymbol Function, DataTypeSymbol? Owner) found))
+            if (!symbols.TryGetValue(node, out (FunctionSymbol Function, string Name, DataTypeSymbol? Record) found))
             {
                 continue;
             }
 
-            string name = found.Owner is { } owner ? owner.Name + "." + found.Function.Name : found.Function.Name;
-            if (found.Owner is { } record)
+            if (found.Record is { } record)
             {
                 walk.Visit(record.Type, null);
             }
 
             foreach (ParameterSymbol parameter in found.Function.Parameters)
             {
-                walk.Visit(parameter.Type, name + ": parameter " + parameter.Name);
+                walk.Visit(parameter.Type, found.Name + ": parameter " + parameter.Name);
             }
 
-            walk.Visit(found.Function.ReturnType, name + ": result");
+            walk.Visit(found.Function.ReturnType, found.Name + ": result");
         }
 
         return walk.Facts;

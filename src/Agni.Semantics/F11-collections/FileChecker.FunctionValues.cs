@@ -163,6 +163,14 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        foreach (AgniType parameter in function.TypeParameters)
+        {
+            if (!CheckLimitArgument(parameter, bindings[parameter], token.Span))
+            {
+                return AgniType.Error;
+            }
+        }
+
         _typeArguments[expression] = [.. function.TypeParameters.Select(t => bindings[t])];
         return Substitute(own, bindings, function.TypeParameters, out _) ?? AgniType.Error;
     }

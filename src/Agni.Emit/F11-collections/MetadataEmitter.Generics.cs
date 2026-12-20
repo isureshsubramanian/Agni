@@ -9,7 +9,7 @@ internal sealed partial class MetadataEmitter
 
     private MethodSpecificationHandle MethodSpecification(MethodDefinitionHandle method, IReadOnlyList<ClrType> typeArguments)
     {
-        string key = MetadataTokens.GetRowNumber(method).ToString(System.Globalization.CultureInfo.InvariantCulture)
+        string key = (_sequenceInstance ? "sequence:" : string.Empty) + MetadataTokens.GetRowNumber(method).ToString(System.Globalization.CultureInfo.InvariantCulture)
             + "<" + string.Join(",", typeArguments.Select(static t => t.Key)) + ">";
         if (_methodSpecifications.TryGetValue(key, out MethodSpecificationHandle existing))
         {

@@ -9,26 +9,8 @@ public static class BaselineChanges
     {
         ArgumentNullException.ThrowIfNull(sheet);
         var lines = new List<string>();
-        var approved = (old?.Functions ?? []).ToDictionary(static f => f.Name, StringComparer.Ordinal);
-        foreach (SheetFunction function in sheet.Functions)
-        {
-            IReadOnlyList<BaselinePromise> before = approved.Remove(function.Name, out BaselineFunction? found) ? found.Promises : [];
-            if (found is not null && before.Count > 0 && function.Promises.Count > 0
-                && !string.Equals(found.Header, function.Header, StringComparison.Ordinal))
-            {
-                lines.Add($"changed header of {function.Name}: was '{found.Header}', now '{function.Header}'");
-            }
-
-            foreach (string kind in (string[])["requires", "ensures"])
-            {
-                Promises(function.Name, [.. function.Promises.Where(p => p.Kind == kind)], [.. before.Where(p => p.Kind == kind)], lines);
-            }
-        }
-
-        foreach (BaselineFunction gone in approved.Values)
-        {
-            lines.AddRange(gone.Promises.Select(p => $"removed promise of {gone.Name} (the function is gone): {p.Text}"));
-        }
+        Entries(sheet.Functions, old?.Functions ?? [], lines, interfaceMembers: false);
+        Entries(sheet.Interfaces.SelectMany(iface => iface.Members), old?.InterfaceMembers ?? [], lines, interfaceMembers: true);
 
         TypeFacts(sheet, old, lines);
         if (old is not null)
@@ -53,6 +35,44 @@ public static class BaselineChanges
         }
 
         return lines;
+    }
+
+    private static void Entries(
+        IEnumerable<SheetFunction> entries, IReadOnlyList<BaselineFunction> priorEntries, List<string> lines, bool interfaceMembers)
+    {
+        string promiseLabel = interfaceMembers ? "interface promise" : "promise";
+        string declaration = interfaceMembers ? "interface member" : "function";
+        var approved = priorEntries.ToDictionary(static f => f.Name, StringComparer.Ordinal);
+        foreach (SheetFunction function in entries)
+        {
+            IReadOnlyList<BaselinePromise> before = approved.Remove(function.Name, out BaselineFunction? found) ? found.Promises : [];
+            if (found is not null && before.Count > 0 && function.Promises.Count > 0
+                && !string.Equals(found.Header, function.Header, StringComparison.Ordinal))
+            {
+                lines.Add($"changed header of {function.Name}: was '{found.Header}', now '{function.Header}'");
+            }
+
+            if (interfaceMembers)
+            {
+                Order(function.Name, function.Promises, before, lines, "interface promises");
+            }
+
+            foreach (string kind in (string[])["requires", "ensures"])
+            {
+                List<SheetPromise> current = [.. function.Promises.Where(p => p.Kind == kind)];
+                List<BaselinePromise> prior = [.. before.Where(p => p.Kind == kind)];
+                Promises(function.Name, current, prior, lines, promiseLabel);
+                if (!interfaceMembers)
+                {
+                    Order(function.Name, current, prior, lines, kind + " promises");
+                }
+            }
+        }
+
+        foreach (BaselineFunction gone in approved.Values)
+        {
+            lines.AddRange(gone.Promises.Select(p => $"removed {promiseLabel} of {gone.Name} (the {declaration} is gone): {p.Text}"));
+        }
     }
 
     private static void TypeFacts(ContractSheet sheet, Baseline? old, List<string> lines)
@@ -121,7 +141,7 @@ public static class BaselineChanges
             .Select(static f => $"removed type rule of {f.Name}: {f.Text}"));
     }
 
-    private static void Promises(string function, List<SheetPromise> now, List<BaselinePromise> before, List<string> lines)
+    private static void Promises(string function, List<SheetPromise> now, List<BaselinePromise> before, List<string> lines, string promiseLabel)
     {
         var unmatched = new List<BaselinePromise>(before);
         var added = new List<SheetPromise>();
@@ -144,23 +164,27 @@ public static class BaselineChanges
             foreach ((string helper, bool isNew) in ApprovalLock.HelperChanges(promise, match))
             {
                 lines.Add(isNew
-                    ? $"added helper {helper} called by promise of {function}: {promise.Text}"
-                    : $"changed helper {helper} called by promise of {function}: {promise.Text}");
+                    ? $"added helper {helper} called by {promiseLabel} of {function}: {promise.Text}"
+                    : $"changed helper {helper} called by {promiseLabel} of {function}: {promise.Text}");
             }
-        }
-
-        if (ApprovalLock.OrderChange(now, before) is { } moved)
-        {
-            lines.Add($"changed order of {moved.Now.Kind} promises of {function}: '{moved.Now.Text}' now comes before '{moved.Before.Text}'");
         }
 
         for (int i = 0; i < added.Count; i++)
         {
             lines.Add(i < unmatched.Count
-                ? $"changed promise of {function}: was '{unmatched[i].Text}', now '{added[i].Text}'"
-                : $"added promise of {function}: {added[i].Text}");
+                ? $"changed {promiseLabel} of {function}: was '{unmatched[i].Text}', now '{added[i].Text}'"
+                : $"added {promiseLabel} of {function}: {added[i].Text}");
         }
 
-        lines.AddRange(unmatched.Skip(added.Count).Select(p => $"removed promise of {function}: {p.Text}"));
+        lines.AddRange(unmatched.Skip(added.Count).Select(p => $"removed {promiseLabel} of {function}: {p.Text}"));
+    }
+
+    private static void Order(
+        string function, IReadOnlyList<SheetPromise> now, IReadOnlyList<BaselinePromise> before, List<string> lines, string description)
+    {
+        if (ApprovalLock.OrderChange(now, before) is { } moved)
+        {
+            lines.Add($"changed order of {description} of {function}: '{moved.Now.Text}' now comes after '{moved.Before.Text}'");
+        }
     }
 }

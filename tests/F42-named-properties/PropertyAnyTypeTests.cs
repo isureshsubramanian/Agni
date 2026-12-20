@@ -165,7 +165,7 @@ internal static class PropertyAnyTypeTests
         (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
         [
             ("unordered types", Is_sorted_refuses_items_without_an_order_and_names_the_allowed_types),
-            ("type parameters", Items_of_a_type_parameter_are_refused),
+            ("type parameters", Items_of_a_type_parameter_require_a_limit),
             ("incompatible types", Same_items_refuses_lists_of_different_item_types_and_non_lists),
             ("list type inferred", A_written_list_takes_its_item_type_from_the_other_list),
             ("ordering diagnostic", PropertyTextTests.Lists_without_an_order_are_still_refused),
@@ -195,13 +195,13 @@ internal static class PropertyAnyTypeTests
         }
     }
 
-    private static async Task Items_of_a_type_parameter_are_refused(CancellationToken cancellationToken)
+    private static async Task Items_of_a_type_parameter_require_a_limit(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        Diagnostic order = RejectedWith("fn f<T>(values: List<T>) -> Bool {\n    return is_sorted(values)\n}\n", DiagnosticCodes.TypeMismatch);
-        Check.Contains("'T' is a type parameter", order.Message);
-        Diagnostic same = RejectedWith("fn f<T>(a: List<T>, b: List<T>) -> Bool {\n    return same_items(a, b)\n}\n", DiagnosticCodes.NotYetSupported);
-        Check.Contains("comparing values of a type parameter is not decided yet", same.Message);
+        Diagnostic order = RejectedWith("fn f<T>(values: List<T>) -> Bool {\n    return is_sorted(values)\n}\n", DiagnosticCodes.TypeParameterNeedsLimit);
+        Check.Contains("'Ordered'", order.Message);
+        Diagnostic same = RejectedWith("fn f<T>(a: List<T>, b: List<T>) -> Bool {\n    return same_items(a, b)\n}\n", DiagnosticCodes.TypeParameterNeedsLimit);
+        Check.Contains("'Equal'", same.Message);
     }
 
     private static async Task Same_items_refuses_lists_of_different_item_types_and_non_lists(CancellationToken cancellationToken)

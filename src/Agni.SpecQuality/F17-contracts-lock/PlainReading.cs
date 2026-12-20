@@ -14,6 +14,8 @@ public static class PlainReading
         return $"Needs: {needs}. Guarantees: {guarantees}.";
     }
 
+    internal static string KeepsPromiseOf(string member) => "keeps the promise of " + member;
+
     private static string Join(IEnumerable<SheetPromise> promises)
     {
         string[] readings = [.. promises.Select(p => p.Reading)];

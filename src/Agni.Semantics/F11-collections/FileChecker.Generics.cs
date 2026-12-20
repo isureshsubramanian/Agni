@@ -25,11 +25,6 @@ internal sealed partial class FileChecker
                 continue;
             }
 
-            if (parameter.ChildNode(SyntaxKind.TypeReference) is { } limit)
-            {
-                ReportNotYetSupported(TextSpan.FromBounds(parameter.ChildToken(TokenKind.Colon)?.Span.Start ?? limit.Span.Start, limit.Span.End), "Limiting a type parameter to an interface, as in 'T: Ordered', is");
-            }
-
             string name = TextOf(nameToken);
             if (nameToken.Kind != TokenKind.TypeName)
             {
@@ -42,7 +37,7 @@ internal sealed partial class FileChecker
                 continue;
             }
 
-            if (AgniType.FromName(name) is not null || LaterFeatureTypes.Contains(name) || _dataTypes.ContainsKey(name)
+            if (AgniType.FromName(name) is not null || LaterFeatureTypes.Contains(name) || _dataTypes.ContainsKey(name) || TypeParameterLimit.IsBuiltInName(name)
                 || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal) || BuiltInTypes.IsCaseName(name))
             {
                 string what = _dataTypes.TryGetValue(name, out DataTypeSymbol? data)
@@ -52,7 +47,9 @@ internal sealed partial class FileChecker
                 continue;
             }
 
-            declared.Add(AgniType.ForTypeParameter(name, declared.Count));
+            AgniType type = AgniType.ForTypeParameter(name, declared.Count, DeclareLimit(parameter, name));
+            declared.Add(type);
+            _limitDeclarations.Add(type, nameToken);
         }
 
         if (declared.Count > 0 && TreeReader.NameToken(function) is { IsMissing: false } functionName
@@ -180,7 +177,9 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        int before = _diagnostics.Count;
         bool broken = false;
+        var origins = new Dictionary<AgniType, TextSpan>(ReferenceEqualityComparer.Instance);
         var pending = new List<(ParameterSymbol Parameter, SyntaxNode Value, AgniType Type)>();
         for (int i = 0; i < arguments.Length; i++)
         {
@@ -197,6 +196,10 @@ internal sealed partial class FileChecker
 
             broken |= type.IsError;
             Unify(parameter.Type, type, bindings, function.TypeParameters);
+            foreach (AgniType bound in bindings.Keys)
+            {
+                origins.TryAdd(bound, value.Span);
+            }
             AgniType wanted = Substitute(parameter.Type, bindings, function.TypeParameters, out complete)!;
             CheckArgumentLabel(argument, parameter, function);
             if (!complete)
@@ -219,7 +222,7 @@ internal sealed partial class FileChecker
         AgniType? missing = function.TypeParameters.FirstOrDefault(t => !bindings.ContainsKey(t));
         if (missing is not null)
         {
-            if (!broken)
+            if (!broken && _diagnostics.Count == before)
             {
                 Report(
                     DiagnosticCodes.TypeParameterNotKnown,
@@ -237,8 +240,21 @@ internal sealed partial class FileChecker
             broken |= !ExpectType(wanted, type, value, $"Parameter '{parameter.Name}' of '{function.Name}' is {wanted}");
         }
 
+        if (broken || _diagnostics.Count != before)
+        {
+            return AgniType.Error;
+        }
+
+        foreach (AgniType parameter in function.TypeParameters)
+        {
+            if (!CheckLimitArgument(parameter, bindings[parameter], origins[parameter]))
+            {
+                return AgniType.Error;
+            }
+        }
+
         _typeArguments[call] = [.. function.TypeParameters.Select(t => bindings[t])];
-        return broken ? AgniType.Error : Substitute(function.ReturnType, bindings, function.TypeParameters, out _)!;
+        return Substitute(function.ReturnType, bindings, function.TypeParameters, out _)!;
     }
 
     private static void Unify(AgniType pattern, AgniType actual, Dictionary<AgniType, AgniType> bindings, IReadOnlyList<AgniType> parameters)

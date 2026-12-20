@@ -71,6 +71,10 @@ public static class CoreForeignTargets
 
                 All(foreign.Arguments, found, seen);
                 break;
+            case CoreInterfaceCall dispatch:
+                Expression(dispatch.Target, found, seen);
+                All(dispatch.Arguments, found, seen);
+                break;
             case CoreCall call:
                 All(call.Arguments, found, seen);
                 break;

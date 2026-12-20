@@ -5,14 +5,15 @@ namespace Agni.Semantics;
 
 internal sealed partial class FileChecker
 {
-    private AgniType CheckPropertyCall(SyntaxNode call, FunctionSymbol function, SyntaxNode[] arguments, SyntaxNode? argumentList)
+    private AgniType CheckPropertyCall(SyntaxNode call, FunctionSymbol function, SyntaxNode[] arguments, SyntaxNode? argumentList, AgniType? expectedResult)
     {
         if (arguments.Length != function.Parameters.Count)
         {
             CheckArguments(call, function, arguments, argumentList);
-            return AgniType.Bool;
+            return AgniType.Error;
         }
 
+        int before = _diagnostics.Count;
         var types = new AgniType?[arguments.Length];
         AgniType? item = null;
         SyntaxNode? itemFrom = null;
@@ -26,6 +27,11 @@ internal sealed partial class FileChecker
             }
 
             AgniType? expected = item is null ? null : CollectionTypes.ListOf(item);
+            if (expected is null && function == BuiltIns.Sort && expectedResult is { Kind: TypeKind.List } && IsEmptyListLiteral(value))
+            {
+                expected = expectedResult;
+            }
+
             if (expected is null && IsEmptyListLiteral(value) && arguments.All(a => TreeReader.FirstExpression(a) is { } v && IsEmptyListLiteral(v)))
             {
                 expected = CollectionTypes.ListOf(AgniType.IntType);
@@ -63,52 +69,54 @@ internal sealed partial class FileChecker
             }
         }
 
-        if (item is not null && itemFrom is not null)
+        if (item is null || itemFrom is null || types.Any(type => type is null || type.IsError)
+            || _diagnostics.Count != before || !CheckPropertyItems(function, item, itemFrom))
         {
-            CheckPropertyItems(function, item, itemFrom);
+            return AgniType.Error;
         }
 
-        return AgniType.Bool;
+        _typeArguments[call] = [item];
+        return function == BuiltIns.Sort ? CollectionTypes.ListOf(item) : AgniType.Bool;
     }
 
-    private void CheckPropertyItems(FunctionSymbol function, AgniType item, SyntaxNode at)
+    private bool CheckPropertyItems(FunctionSymbol function, AgniType item, SyntaxNode at)
     {
-        if (item.IsError)
+        AgniType parameter = function.TypeParameters[0];
+        TypeParameterLimit limit = parameter.Limit!;
+        if (item.Kind == TypeKind.TypeParameter)
         {
-            return;
+            return CheckRequiredLimit(item, limit, at.Span, $"'{function.Name}'");
         }
 
-        if (ReferenceEquals(function, NamedProperties.IsSorted))
+        if (function == BuiltIns.Sort)
         {
-            if (NamedProperties.IsOrdered(item))
-            {
-                return;
-            }
+            return CheckLimitArgument(parameter, item, at.Span);
+        }
 
-            string why = NamedProperties.Unranged(item).Kind switch
-            {
-                TypeKind.TypeParameter => $" '{item}' is a type parameter, and limiting a type parameter to types that can be put in order is not decided yet.",
-                _ => $" Values of type {item} have no '<='.",
-            };
+        if (ProvidesLimit(item, limit))
+        {
+            return true;
+        }
+
+        if (function == NamedProperties.IsSorted)
+        {
             Report(
                 DiagnosticCodes.TypeMismatch,
                 at.Span,
-                $"'is_sorted' needs a list whose items can be put in order: {NamedProperties.OrderedItems}. This is a List<{item}>.{why}");
-            return;
+                $"'is_sorted' needs a list whose items can be put in order: {NamedProperties.OrderedItems}. This is a List<{item}>. Values of type {item} have no '<='.");
         }
-
-        if (item.Kind == TypeKind.Nothing)
+        else if (CollectionTypes.ContainsSequence(item))
         {
-            Report(DiagnosticCodes.OperatorNotForType, at.Span, "'same_items' compares items with '==', which cannot compare Nothing values.");
-            return;
+            return CheckLimitArgument(parameter, item, at.Span);
         }
-
-        if (CollectionTypes.CannotCompare(item))
+        else
         {
             ReportNotYetSupported(
                 at.Span,
                 $"'same_items' on a List<{item}> compares its items with '==', and comparing two values of type {item} ({CollectionTypes.UndecidedPart(item, printing: false)}) is");
         }
+
+        return false;
     }
 
     private static IEnumerable<int> PropertyArgumentOrder(SyntaxNode[] arguments)

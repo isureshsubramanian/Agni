@@ -45,7 +45,20 @@ public static class BuiltIns
 
     public static FunctionSymbol Round { get; } = Method("round", AgniType.FloatType, AgniType.IntType);
 
-    public static IReadOnlyList<FunctionSymbol> Functions { get; } = [Print, CompareText, .. NamedProperties.All];
+    public static FunctionSymbol Sort { get; } = DeclareSort();
+
+    public static IReadOnlyList<FunctionSymbol> Functions { get; } = [Print, CompareText, Sort, .. NamedProperties.All];
+
+    private static FunctionSymbol DeclareSort()
+    {
+        AgniType item = AgniType.ForTypeParameter("T", 0, TypeParameterLimit.Ordered);
+        AgniType list = CollectionTypes.ListOf(item);
+        return new FunctionSymbol("sort", [new ParameterSymbol("xs", list, ParameterMarker.None, null, default)],
+            list, isPublic: true, declaration: null, nameSpan: default, isBuiltIn: true)
+        {
+            TypeParameters = [item],
+        };
+    }
 
     public static FunctionSymbol ToInt { get; } = Method("to_int", AgniType.Byte, AgniType.IntType);
 

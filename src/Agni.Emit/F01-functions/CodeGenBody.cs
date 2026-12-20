@@ -81,6 +81,12 @@ internal sealed partial class CodeGenBody
             case CoreIf branch:
                 WriteIf(branch);
                 break;
+            case CoreYield item:
+                WriteYield(item);
+                break;
+            case CoreSequenceLoop sequence:
+                WriteSequenceLoop(sequence);
+                break;
             case CoreLoop loop:
                 WriteLoop(loop);
                 break;
@@ -159,6 +165,9 @@ internal sealed partial class CodeGenBody
         MarkLine(jump.Span);
         switch (jump.Kind)
         {
+            case CoreJumpKind.Return when _sequenceEnd is { } end:
+                _method.Branch(ILOpCode.Br, end);
+                break;
             case CoreJumpKind.Return:
                 if (jump.Value is not null)
                 {
@@ -225,7 +234,7 @@ internal sealed partial class CodeGenBody
 
     private void Store(CoreLocal local)
     {
-        if (local.Index < _function.Parameters.Count)
+        if (_sequence is null && local.Index < _function.Parameters.Count)
         {
             _method.StoreArgument(local.Index);
         }
@@ -237,7 +246,7 @@ internal sealed partial class CodeGenBody
 
     private void Load(CoreLocal local)
     {
-        if (local.Index < _function.Parameters.Count)
+        if (_sequence is null && local.Index < _function.Parameters.Count)
         {
             _method.LoadArgument(local.Index);
             if (local.Kind == CoreLocalKind.MutParameter)
@@ -338,7 +347,7 @@ internal sealed partial class CodeGenBody
 
     private void WritePrimitive(CorePrimitive primitive)
     {
-        if (WriteCollection(primitive, quietFirst: false))
+        if (WriteSequencePrimitive(primitive) || WriteCollection(primitive, quietFirst: false))
         {
             return;
         }

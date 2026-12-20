@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text;
+using Agni.Core;
 
 namespace Agni.Emit;
 
@@ -27,6 +28,7 @@ public sealed record ProgramFiles(string ProgramPath, string PdbPath, string Run
 public sealed partial class ProgramWriter
 {
     private readonly List<ClassWriter> _classes = [];
+    private readonly List<SequenceWriter> _sequences = [];
     private readonly List<SourceDocument> _documents = [];
 
     public ProgramWriter(ReferenceCatalog libraries, TargetProfile profile, string assemblyName, Version version)
@@ -59,6 +61,15 @@ public sealed partial class ProgramWriter
     public IReadOnlyList<ClassWriter> Classes => _classes;
 
     public IReadOnlyList<SourceDocument> Documents => _documents;
+
+    internal IReadOnlyList<SequenceWriter> Sequences => _sequences;
+
+    internal SequenceWriter DefineSequence(ClassWriter enclosing, CoreFunction function)
+    {
+        var sequence = new SequenceWriter(enclosing, function, _sequences.Count);
+        _sequences.Add(sequence);
+        return sequence;
+    }
 
     public SourceDocument AddDocument(string name, string? sourceText)
     {
@@ -100,7 +111,7 @@ public sealed partial class ProgramWriter
 
     public ProgramImage Build()
     {
-        foreach (MethodWriter method in _classes.SelectMany(static c => c.Methods))
+        foreach (MethodWriter method in _classes.SelectMany(static c => c.Methods).Concat(_sequences.SelectMany(static s => s.Methods)))
         {
             method.CheckComplete();
         }

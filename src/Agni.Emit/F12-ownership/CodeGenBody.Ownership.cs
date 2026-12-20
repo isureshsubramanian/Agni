@@ -11,7 +11,7 @@ internal sealed partial class CodeGenBody
 
     private void WriteSet(CoreSet set)
     {
-        if (set.Local.Kind != CoreLocalKind.MutParameter)
+        if (_sequence is not null || set.Local.Kind != CoreLocalKind.MutParameter)
         {
             WriteSetValue(set);
             Store(set.Local);
@@ -26,11 +26,11 @@ internal sealed partial class CodeGenBody
     private void WriteReference(CoreRef reference)
     {
         CoreLocal local = reference.Local;
-        if (local.Kind == CoreLocalKind.MutParameter)
+        if (_sequence is null && local.Kind == CoreLocalKind.MutParameter)
         {
             _method.LoadArgument(local.Index);
         }
-        else if (local.Index < _function.Parameters.Count)
+        else if (_sequence is null && local.Index < _function.Parameters.Count)
         {
             _method.LoadArgumentAddress(local.Index);
         }

@@ -16,9 +16,12 @@ internal sealed partial class FunctionLowerer
     private CoreType[] _ownTypeArguments = [];
 
     internal static IReadOnlyList<PromiseSyntax> PromisesOf(FunctionSymbol function) =>
-        function.Declaration is { Kind: SyntaxKind.FunctionDeclaration } declaration
-            ? [.. new FunctionSyntax(declaration).Promises.Where(p => p.Condition is not null)]
-            : [];
+        function.Declaration?.Kind switch
+        {
+            SyntaxKind.FunctionDeclaration => [.. new FunctionSyntax(function.Declaration).Promises.Where(p => p.Condition is not null)],
+            SyntaxKind.InterfaceMember => [.. new InterfaceMemberSyntax(function.Declaration).Promises.Where(p => p.Condition is not null)],
+            _ => [],
+        };
 
     internal static string HelperName(string owner, bool ensures, int number) =>
         owner + (ensures ? "$ensures$" : "$requires$") + number.ToString(CultureInfo.InvariantCulture);
@@ -138,17 +141,21 @@ internal sealed partial class FunctionLowerer
             given = new CoreRead(_resultTemporary, at);
         }
 
-        var arguments = new List<CoreExpression>();
-        arguments.AddRange(parameters.Select(p => new CoreRead(p, at)));
-        if (given is not null)
-        {
-            arguments.Add(given);
-        }
-
-        arguments.AddRange(_oldTemporaries.Select(o => new CoreRead(o, at)));
         foreach (EnsuresLine line in _ensuresLines)
         {
-            into.Add(new CoreCheck(CoreCheckKind.Ensures, new CoreCall(line.Helper, [.. arguments], CoreType.Bool, at) { TypeArguments = _ownTypeArguments }, line.Text, at)
+            var arguments = new List<CoreExpression>();
+            arguments.AddRange(parameters.Skip(line.Origin is null ? 0 : 1).Select(p => new CoreRead(p, at)));
+            if (given is not null)
+            {
+                arguments.Add(given);
+            }
+
+            arguments.AddRange((line.OldValues ?? _oldTemporaries).Select(o => new CoreRead(o, at)));
+            var condition = new CoreCall(line.Helper, arguments, CoreType.Bool, at)
+            {
+                TypeArguments = line.Origin is null ? _ownTypeArguments : [],
+            };
+            into.Add(new CoreCheck(CoreCheckKind.Ensures, condition, line.Text, line.Origin ?? at)
             {
                 Promiser = _promiser,
             });
@@ -160,11 +167,13 @@ internal sealed partial class FunctionLowerer
     private List<CoreExpression> CheckRequires(FunctionSymbol function, string owner, List<CoreExpression> arguments, TextSpan span, List<CoreStatement> into, IReadOnlyList<CoreType>? typeArguments = null)
     {
         PromiseSyntax[] requires = [.. PromisesOf(function).Where(p => p.IsRequires)];
-        if (requires.Length == 0)
-        {
-            return arguments;
-        }
+        return requires.Length == 0
+            ? arguments
+            : CheckRequires(arguments, span, into, [new RequiresGroup(owner, requires, SkipReceiver: false, typeArguments ?? [])]);
+    }
 
+    private List<CoreExpression> CheckRequires(List<CoreExpression> arguments, TextSpan span, List<CoreStatement> into, IReadOnlyList<RequiresGroup> groups)
+    {
         var kept = new List<CoreExpression>();
         var values = new List<CoreExpression>();
         foreach (CoreExpression argument in arguments)
@@ -188,16 +197,20 @@ internal sealed partial class FunctionLowerer
             }
         }
 
-        for (int i = 0; i < requires.Length; i++)
+        foreach (RequiresGroup group in groups)
         {
-            into.Add(new CoreCheck(
-                CoreCheckKind.Requires,
-                new CoreCall(HelperName(owner, ensures: false, i + 1), [.. values], CoreType.Bool, span) { TypeArguments = typeArguments ?? [] },
-                PromiseText(_file, requires[i]),
-                span)
+            CoreExpression[] inputs = [.. values.Skip(group.SkipReceiver ? 1 : 0)];
+            for (int i = 0; i < group.Lines.Count; i++)
             {
-                Promiser = owner,
-            });
+                into.Add(new CoreCheck(
+                    CoreCheckKind.Requires,
+                    new CoreCall(HelperName(group.Owner, ensures: false, i + 1), inputs, CoreType.Bool, span) { TypeArguments = group.TypeArguments },
+                    PromiseText(_file, group.Lines[i]),
+                    span)
+                {
+                    Promiser = group.Owner,
+                });
+            }
         }
 
         return kept;
@@ -228,7 +241,7 @@ internal sealed partial class FunctionLowerer
             }
 
             int number = 0;
-            foreach (SyntaxNode old in OldNodes(function))
+            foreach (SyntaxNode old in function.InterfaceOwner is null ? OldNodes(function) : OldNodes(promise))
             {
                 number++;
                 CoreLocal local = HelperParameter("$old" + number.ToString(CultureInfo.InvariantCulture), TypeOf(old), old.Span);
@@ -264,5 +277,7 @@ internal sealed partial class FunctionLowerer
             ? new CoreRead(local, expression.Span)
             : throw Unexpected(expression, "reads 'old(...)' outside an ensures line");
 
-    private sealed record EnsuresLine(string Helper, string Text);
+    private sealed record RequiresGroup(string Owner, IReadOnlyList<PromiseSyntax> Lines, bool SkipReceiver, IReadOnlyList<CoreType> TypeArguments);
+
+    private sealed record EnsuresLine(string Helper, string Text, TextSpan? Origin = null, IReadOnlyList<CoreLocal>? OldValues = null);
 }

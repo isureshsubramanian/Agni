@@ -186,7 +186,20 @@ internal sealed partial class FileChecker
         }
 
         AgniType[] types = [.. arguments.Select(argument => ResolveValueSlotType(argument, $"A type argument of '{data.Name}'"))];
-        return types.Any(t => t.IsError) ? AgniType.Error : data.Apply(types);
+        if (types.Any(t => t.IsError))
+        {
+            return AgniType.Error;
+        }
+
+        for (int i = 0; i < types.Length; i++)
+        {
+            if (!CheckLimitArgument(data.TypeParameters[i], types[i], arguments[i].Span))
+            {
+                return AgniType.Error;
+            }
+        }
+
+        return data.Apply(types);
     }
 
     private void ReportDataArguments(SyntaxNode reference, DataTypeSymbol data, string name)
@@ -267,6 +280,14 @@ internal sealed partial class FileChecker
         {
             ReportDataArguments(callee, made.Owner, made.Name);
             return AgniType.Error;
+        }
+
+        foreach (AgniType parameter in parameters)
+        {
+            if (!CheckLimitArgument(parameter, bindings[parameter], callee.Span))
+            {
+                return AgniType.Error;
+            }
         }
 
         AgniType type = made.Owner.Apply([.. parameters.Select(parameter => bindings[parameter])]);

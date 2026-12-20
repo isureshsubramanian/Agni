@@ -46,7 +46,13 @@ public static partial class CoreLowering
             functions.Add(new FunctionLowerer(file, lifted).LowerRuleHelper(range));
         }
 
-        return WithData(file, functions, tests, lifted) with { RangeTypes = [.. file.RangeTypes.Select(FunctionLowerer.DescribeRange)], Lemmas = lemmas };
+        functions.AddRange(InterfacePromiseHelpers(file, lifted));
+        return WithData(file, functions, tests, lifted) with
+        {
+            RangeTypes = [.. file.RangeTypes.Select(FunctionLowerer.DescribeRange)],
+            Lemmas = lemmas,
+            InterfaceImplementations = InterfaceImplementations(file),
+        };
     }
 
     internal static CoreRangeShape? RangeShapeOf(AgniType type)
@@ -77,6 +83,7 @@ public static partial class CoreLowering
         TypeKind.Bool => CoreType.Bool,
         TypeKind.Text => CoreType.Text,
         TypeKind.Byte => CoreType.Byte,
+        TypeKind.Interface => CoreType.Interface(type.Name),
         TypeKind.Record => DeclaredDataType(type, CoreTypeKind.Record),
         TypeKind.Choice => DeclaredDataType(type, CoreTypeKind.Choice),
         TypeKind.Option => CoreBuiltInData.OptionOf(type.Element!),

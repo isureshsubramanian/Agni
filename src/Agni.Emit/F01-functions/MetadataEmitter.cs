@@ -55,6 +55,7 @@ internal sealed partial class MetadataEmitter
         }
 
         PlanData(_program.Classes.Count + 2, row);
+        PlanSequences();
 
         EntityHandle objectType = TypeReference("System.Object", "System", "Object");
         int nextMethodRow = 1;
@@ -77,6 +78,7 @@ internal sealed partial class MetadataEmitter
         }
 
         EmitData(objectType, ref parameterRow);
+        EmitSequences(rootScope, ref parameterRow, ref localVariableRow);
         EmitOwnDelegates(ref parameterRow);
         EmitGenericParameters();
 
@@ -145,7 +147,7 @@ internal sealed partial class MetadataEmitter
 
         var signature = new BlobBuilder();
         new BlobEncoder(signature)
-            .MethodSignature(SignatureCallingConvention.Default, method.GenericParameterNames.Count, isInstanceMethod: false)
+            .MethodSignature(SignatureCallingConvention.Default, method.GenericParameterNames.Count, isInstanceMethod: method.Sequence is not null)
             .Parameters(method.Parameters.Count, out ReturnTypeEncoder returns, out ParametersEncoder parameters);
         EncodeReturn(returns, method.ReturnType);
         foreach (NamedParameter parameter in method.Parameters)
@@ -160,7 +162,9 @@ internal sealed partial class MetadataEmitter
         }
 
         _metadata.AddMethodDefinition(
-            (method.IsAssemblyOnly ? MethodAttributes.Assembly : MethodAttributes.Public) | MethodAttributes.Static | MethodAttributes.HideBySig,
+            method.Sequence is null
+                ? (method.IsAssemblyOnly ? MethodAttributes.Assembly : MethodAttributes.Public) | MethodAttributes.Static | MethodAttributes.HideBySig
+                : method.SequenceAttributes,
             implementation,
             _metadata.GetOrAddString(method.Name),
             _metadata.GetOrAddBlob(signature),
@@ -262,7 +266,8 @@ internal sealed partial class MetadataEmitter
 
                     break;
                 default:
-                    if (!EncodeDataInstruction(instruction, encoder) && !EncodeReferenceInstruction(instruction, encoder))
+                    if (!EncodeDataInstruction(instruction, encoder) && !EncodeReferenceInstruction(instruction, encoder)
+                        && !EncodeSequenceInstruction(method, instruction, encoder, LabelFor))
                     {
                         throw new InvalidOperationException("Unknown instruction " + instruction + ".");
                     }
@@ -347,7 +352,7 @@ internal sealed partial class MetadataEmitter
 
     private MemberReferenceHandle MemberReference(MethodTarget target)
     {
-        string key = target.DeclaringType.Key + "::" + target.Name + "(" + string.Join(",", target.Parameters.Select(static p => p.Key)) + ")"
+        string key = (_sequenceInstance ? "sequence:" : string.Empty) + target.DeclaringType.Key + "::" + target.Name + "(" + string.Join(",", target.Parameters.Select(static p => p.Key)) + ")"
             + target.ReturnType.Key + (target.IsStatic ? "static" : "instance");
         if (_members.TryGetValue(key, out MemberReferenceHandle existing))
         {
@@ -422,7 +427,16 @@ internal sealed partial class MetadataEmitter
                 encoder.GenericTypeParameter(type.Position);
                 break;
             case ClrTypeKind.GenericMethodParameter:
-                encoder.GenericMethodTypeParameter(type.Position);
+                if (_sequenceInstance)
+                {
+                    encoder.GenericTypeParameter(type.Position);
+                }
+                else
+                {
+                    encoder.GenericMethodTypeParameter(type.Position);
+                }
+
+
                 break;
             case ClrTypeKind.Array:
                 EncodeType(encoder.SZArray(), type.Element!);
@@ -437,6 +451,12 @@ internal sealed partial class MetadataEmitter
 
     private EntityHandle TypeHandle(ClrType type)
     {
+        if (_sequenceInstance)
+        {
+            type = SequenceWriter.InstanceType(type);
+        }
+
+
         if (_types.TryGetValue(type.Key, out EntityHandle existing))
         {
             return existing;

@@ -11,6 +11,11 @@ public static class SheetOutput
         ArgumentNullException.ThrowIfNull(sheet);
         var text = new StringBuilder();
         text.Append(CultureInfo.InvariantCulture, $"Contract sheet for {sheet.Path}: {Count(sheet.Functions.Count, "function")}, ");
+        if (sheet.Interfaces.Count > 0)
+        {
+            text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.Interfaces.Count, "interface")}, ");
+        }
+
         List<SheetTypeFact> unused = [.. sheet.RulesOutsideTypeFacts()];
         text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.TypeFacts.Count, "type rule")}, ");
         text.Append(CultureInfo.InvariantCulture, $"{Count(unused.Count, "unused type rule")}, ");
@@ -20,28 +25,20 @@ public static class SheetOutput
         {
             number++;
             text.Append(CultureInfo.InvariantCulture, $"\n{number}. {function.Name}\n");
-            foreach (string intent in function.Intent)
+            EntryText(text, function, "   ", interfaceMember: false);
+        }
+
+        if (sheet.Interfaces.Count > 0)
+        {
+            text.Append("\nInterfaces:\n");
+            foreach (SheetInterface iface in sheet.Interfaces)
             {
-                text.Append("   ").Append(intent).Append('\n');
-            }
-
-            text.Append("   ").Append(function.Header).Append('\n');
-            foreach (SheetPromise promise in function.Promises)
-            {
-                text.Append("       ").Append(promise.Text).Append('\n');
-                if (promise.Verdict == Verdict.Bounded && promise.Bound is { } bound)
+                text.Append("   ").Append(iface.Header).Append('\n');
+                foreach (SheetFunction member in iface.Members)
                 {
-                    text.Append(CultureInfo.InvariantCulture, $"         Bounded: no input breaks it while loops run at most {bound} times and recursive calls nest at most {bound} deep\n");
+                    EntryText(text, member, "      ", interfaceMember: true);
                 }
-                if (promise.Broken is { } broken)
-                {
-                    text.Append("         Broken: fails when run as ").Append(broken).Append('\n');
-                }
-
-                Calls(text, "         ", promise.Helpers);
             }
-
-            text.Append("   Reading. ").Append(function.Reading).Append('\n');
         }
 
         foreach (SheetForeign binding in sheet.Foreign)
@@ -84,6 +81,46 @@ public static class SheetOutput
         return text.ToString();
     }
 
+    private static void EntryText(StringBuilder text, SheetFunction function, string indent, bool interfaceMember)
+    {
+        foreach (string intent in function.Intent)
+        {
+            text.Append(indent).Append(intent).Append('\n');
+        }
+
+        text.Append(indent).Append(function.Header).Append('\n');
+        foreach (string member in function.KeepsPromisesOf)
+        {
+            text.Append(indent).Append(PlainReading.KeepsPromiseOf(member)).Append('\n');
+        }
+
+        foreach (SheetPromise promise in function.Promises)
+        {
+            text.Append(indent).Append("    ").Append(promise.Text).Append('\n');
+            if (interfaceMember)
+            {
+                text.Append(indent).Append("      Reading. ").Append(promise.Reading).Append('\n');
+            }
+
+            if (promise.Verdict == Verdict.Bounded && promise.Bound is { } bound)
+            {
+                text.Append(CultureInfo.InvariantCulture, $"{indent}      Bounded: no input breaks it while loops run at most {bound} times and recursive calls nest at most {bound} deep\n");
+            }
+
+            if (promise.Broken is { } broken)
+            {
+                text.Append(indent).Append("      Broken: fails when run as ").Append(broken).Append('\n');
+            }
+
+            Calls(text, indent + "      ", promise.Helpers);
+        }
+
+        if (!interfaceMember)
+        {
+            text.Append(indent).Append("Reading. ").Append(function.Reading).Append('\n');
+        }
+    }
+
     private static void Calls(StringBuilder text, string indent, IReadOnlyList<SheetHelper> helpers)
     {
         if (helpers.Count > 0)
@@ -103,49 +140,23 @@ public static class SheetOutput
         writer.WriteStartArray("functions");
         foreach (SheetFunction function in sheet.Functions)
         {
+            WriteEntry(writer, function);
+        }
+
+        writer.WriteEndArray();
+        writer.WriteStartArray("interfaces");
+        foreach (SheetInterface iface in sheet.Interfaces)
+        {
             writer.WriteStartObject();
-            writer.WriteString("name", function.Name);
-            writer.WriteStartArray("intent");
-            foreach (string intent in function.Intent)
+            writer.WriteString("name", iface.Name);
+            writer.WriteString("header", iface.Header);
+            writer.WriteStartArray("members");
+            foreach (SheetFunction member in iface.Members)
             {
-                writer.WriteStringValue(intent);
+                WriteEntry(writer, member);
             }
 
             writer.WriteEndArray();
-            writer.WriteString("header", function.Header);
-            writer.WriteStartArray("promises");
-            foreach (SheetPromise promise in function.Promises)
-            {
-                writer.WriteStartObject();
-                writer.WriteString("kind", promise.Kind);
-                writer.WriteString("text", promise.Text);
-                writer.WriteString("verdict", Verdicts.Name(promise.Verdict));
-                if (promise.Verdict == Verdict.Bounded && promise.Bound is { } bound)
-                {
-                    writer.WriteNumber("bound", bound);
-                }
-                writer.WriteString("reading", promise.Reading);
-                if (promise.AcceptedLower)
-                {
-                    writer.WriteBoolean("acceptedLower", true);
-                }
-
-                if (promise.Broken is { } broken)
-                {
-                    writer.WriteString("broken", broken);
-                }
-
-                if (promise.Key is { } key)
-                {
-                    writer.WriteString("key", key);
-                    Helpers(writer, promise.Helpers);
-                }
-
-                writer.WriteEndObject();
-            }
-
-            writer.WriteEndArray();
-            writer.WriteString("reading", function.Reading);
             writer.WriteEndObject();
         }
 
@@ -174,6 +185,67 @@ public static class SheetOutput
         }
 
         writer.WriteNumber("assumptionCount", sheet.AssumptionCount);
+    }
+
+    private static void WriteEntry(Utf8JsonWriter writer, SheetFunction function)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("name", function.Name);
+        writer.WriteStartArray("intent");
+        foreach (string intent in function.Intent)
+        {
+            writer.WriteStringValue(intent);
+        }
+
+        writer.WriteEndArray();
+        writer.WriteString("header", function.Header);
+        if (function.KeepsPromisesOf.Count > 0)
+        {
+            writer.WriteStartArray("keepsPromisesOf");
+            foreach (string member in function.KeepsPromisesOf)
+            {
+                writer.WriteStringValue(member);
+            }
+
+            writer.WriteEndArray();
+        }
+
+        writer.WriteStartArray("promises");
+        foreach (SheetPromise promise in function.Promises)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("kind", promise.Kind);
+            writer.WriteString("text", promise.Text);
+            writer.WriteString("verdict", Verdicts.Name(promise.Verdict));
+            if (promise.Verdict == Verdict.Bounded && promise.Bound is { } bound)
+            {
+                writer.WriteNumber("bound", bound);
+            }
+            writer.WriteString("reading", promise.Reading);
+            if (promise.AcceptedLower)
+            {
+                writer.WriteBoolean("acceptedLower", true);
+            }
+
+            if (promise.Broken is { } broken)
+            {
+                writer.WriteString("broken", broken);
+            }
+
+            if (promise.Key is { } key)
+            {
+                writer.WriteString("key", key);
+                Helpers(writer, promise.Helpers);
+            }
+
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        string reading = function.KeepsPromisesOf.Count == 0 ? function.Reading
+            : string.Join(". ", function.KeepsPromisesOf.Select(PlainReading.KeepsPromiseOf)) + ". " + function.Reading;
+        writer.WriteString("reading", reading);
+        writer.WriteEndObject();
     }
 
     private static void WriteTypeFacts(Utf8JsonWriter writer, string field, IReadOnlyList<SheetTypeFact> facts, bool withUses)

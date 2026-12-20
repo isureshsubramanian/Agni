@@ -44,6 +44,9 @@ public sealed record CoreFunction(
 
 public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> Functions, IReadOnlyList<CoreFunction> Tests)
 {
+    public IReadOnlyDictionary<(string Record, string Interface, string Member), string> InterfaceImplementations { get; init; } =
+        new Dictionary<(string, string, string), string>();
+
     public IReadOnlyList<CoreDataType> DataTypes { get; init; } = [];
 
     public IReadOnlyList<CoreRangeType> RangeTypes { get; init; } = [];

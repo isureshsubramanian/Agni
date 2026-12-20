@@ -22,5 +22,8 @@ public sealed record CoreCall(string Function, IReadOnlyList<CoreExpression> Arg
     public IReadOnlyList<CoreType> TypeArguments { get; init; } = [];
 }
 
+public sealed record CoreInterfaceCall(CoreExpression Target, string Interface, string Member, IReadOnlyList<CoreExpression> Arguments, CoreType Type, TextSpan Span)
+    : CoreExpression(Type, Span);
+
 public sealed record CoreChoose(CoreExpression Condition, CoreExpression WhenTrue, CoreExpression WhenFalse, TextSpan Span)
     : CoreExpression(WhenTrue.Type, Span);

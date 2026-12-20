@@ -60,7 +60,12 @@ public sealed record SheetFunction(
     IReadOnlyList<string> Intent,
     IReadOnlyList<SheetPromise> Promises,
     string Reading,
-    TextSpan NameSpan);
+    TextSpan NameSpan)
+{
+    public IReadOnlyList<string> KeepsPromisesOf { get; init; } = [];
+}
+
+public sealed record SheetInterface(string Name, string Header, IReadOnlyList<SheetFunction> Members);
 
 public sealed record SheetTypeFact(string Name, string Text, string Reading, TextSpan Span)
 {
@@ -79,6 +84,8 @@ public sealed record ContractSheet(
     IReadOnlyList<SheetForeign> Foreign)
 {
     public const int SheetVersion = 1;
+
+    public IReadOnlyList<SheetInterface> Interfaces { get; init; } = [];
 
     public int ProofHoles { get; init; }
 
