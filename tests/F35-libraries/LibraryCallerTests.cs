@@ -1,5 +1,8 @@
 using System.Collections.Immutable;
 using System.IO.Compression;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Text;
 using System.Text.Json;
 using Agni.SpecQuality;
@@ -142,6 +145,46 @@ internal static class LibraryCallerTests
 
         """;
 
+    private static readonly string RecordLibrary = """
+        pub record Line {
+            amount: Int
+
+            fn raw() -> Int { return amount }
+
+            INTENT Keeps the amount if it is nonnegative.
+            pub fn total() -> Int
+                requires amount >= 0
+                ensures result == amount
+            {
+                return amount
+            }
+
+            INTENT Tells whether the line is free.
+            pub fn is_free() -> Bool { return raw() == 0 }
+        }
+        """.Replace("INTENT", new string('/', 2), StringComparison.Ordinal);
+
+    private const string RecordCaller = """
+        use package "Shop"
+
+        fn answer() -> Int
+            ensures result == 4
+        {
+            let line = shop.Line(amount: 4)
+            return line.total()
+        }
+
+        fn main() {
+            print("{answer()}")
+            let line = shop.Line(amount: 0)
+            print("{line.is_free()}")
+        }
+
+        test "a packaged record function" {
+            assert answer() == 4
+        }
+        """;
+
     [Test]
     private static async Task Callers_are_checked_against_the_packaged_contract(CancellationToken cancellationToken)
     {
@@ -153,6 +196,16 @@ internal static class LibraryCallerTests
             ("range and list signatures run", RangeCaller, true, "run", 0, "4\n1\n1\n1\n"),
             ("range return keeps proved ensures", RangeCaller, true, "verify", 0, "Proved    main.answer  ensures result == 4"),
             ("range argument is checked in caller", RangeCaller.Replace("keep_qty(4)", "keep_qty(0)", StringComparison.Ordinal), true, "check", 1, "does not fit Qty"),
+            ("guarded record ensures are ignored", RecordCaller, true, "verify", 0, "not sure  main.answer  ensures result == 4"),
+            ("record ensures without source", RecordCaller, true, "verify", 0, "Proved    main.answer  ensures result == 4"),
+            ("record receiver breaks requires", RecordCaller.Replace("amount: 4", "amount: -1", StringComparison.Ordinal), true, "verify", 1, "Broken    shop.Line.total  requires amount >= 0"),
+            ("record requires stops at runtime", RecordCaller.Replace("amount: 4", "amount: -1", StringComparison.Ordinal), true, "run", 70, "requires amount >= 0 of shop.Line.total"),
+            ("record functions run with and without requires", RecordCaller, true, "run", 0, "4\ntrue"),
+            ("older dotted DLL entries still run", RecordCaller, true, "run", 0, "4\ntrue"),
+            ("record functions work in compiled tests", RecordCaller, true, "test", 0, "a packaged record function"),
+            ("record functions link in a build", RecordCaller, true, "build", 0, "bin/main.dll"),
+            ("a private record function is not pub", RecordCaller.Replace("line.total()", "line.raw()", StringComparison.Ordinal), true, "check", 1, "'raw' inside 'shop.Line' is not pub"),
+            ("an unknown record function stays unknown", RecordCaller.Replace("line.total()", "line.missing()", StringComparison.Ordinal), true, "check", 1, "has no function named 'missing'"),
             ("unproved ensures are ignored", Caller, false, "verify", 0, "not sure  main.answer  ensures result == 4"),
             ("the checker does not run package code", PackageRun, false, "verify", 0, "main() was run, but it calls package code the checker does not run, so it is not reported as broken"),
             ("generated inputs that reach package code are skipped, others are tried", GeneratedRun, false, "test --generated", 1, "BROKEN      f  (failed on input"),
@@ -167,7 +220,10 @@ internal static class LibraryCallerTests
                 string source = row.Name switch
                 {
                     "unproved ensures are ignored" or "an unproved package promise gives no limit" => Library.Replace("    return n\n", "    var total = 0\n    while total < n {\n        total = total + 1\n    }\n    return total\n", StringComparison.Ordinal),
-                    _ => row.Source.Contains("shop.Qty", StringComparison.Ordinal) ? RangeLibrary : Library,
+                    "guarded record ensures are ignored" => RecordLibrary.Replace("return amount\n", "return raw()\n", StringComparison.Ordinal),
+                    _ when row.Source.Contains("shop.Line(amount:", StringComparison.Ordinal) => RecordLibrary,
+                    _ when row.Source.Contains("shop.Qty", StringComparison.Ordinal) => RangeLibrary,
+                    _ => Library,
                 };
                 await PrepareAsync(kit, "1.0.0", source, ct).ConfigureAwait(false);
                 if (row.ReplaceSource)
@@ -175,11 +231,17 @@ internal static class LibraryCallerTests
                     ChangeSource(kit, "1.0.0", null);
                 }
 
+                if (row.Name == "older dotted DLL entries still run")
+                {
+                    UseDottedEntry(kit, "1.0.0");
+                }
+
                 await kit.WriteAsync("main.agni", row.Source, ct).ConfigureAwait(false);
                 string[] words = row.Command.Split(' ');
                 ProcessResult result = await kit.AgniAsync(ct, [words[0], "main.agni", .. words[1..]]).ConfigureAwait(false);
                 Check.Equal(row.Exit, result.ExitCode, result.Output + result.Error);
                 Check.Contains(row.Expected, result.Output + result.Error);
+                Check.True(!(result.Output + result.Error).Contains("$package$", StringComparison.Ordinal), result.Output + result.Error);
             }, cancellationToken).ConfigureAwait(false);
         }
     }
@@ -297,6 +359,32 @@ internal static class LibraryCallerTests
         File.Move(Path.Combine(kit.Folder, "bin", file), Path.Combine(feed, file));
         File.Delete(path);
         await kit.WriteAsync("agni.toml", $"name = \"buyer\"\n\n[packages]\nShop = \"{version}\"\n", cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void UseDottedEntry(CliKit kit, string version)
+    {
+        string archive = Path.Combine(kit.Folder, "feed", LibraryPackages.FileName("shop", version));
+        using ZipArchive zip = ZipFile.Open(archive, ZipArchiveMode.Update);
+        const string Dll = "lib/net11.0/shop.dll";
+        ZipArchiveEntry entry = zip.GetEntry(Dll)!;
+        using var image = new MemoryStream();
+        using (Stream input = entry.Open())
+        {
+            input.CopyTo(image);
+        }
+
+        image.Position = 0;
+        using var pe = new PEReader(image);
+        MetadataReader metadata = pe.GetMetadataReader();
+        StringHandle name = metadata.MethodDefinitions.Select(metadata.GetMethodDefinition)
+            .Single(method => metadata.StringComparer.Equals(method.Name, "Line_total")).Name;
+        int offset = pe.PEHeaders.MetadataStartOffset + metadata.GetHeapMetadataOffset(HeapIndex.String)
+            + MetadataTokens.GetHeapOffset(name);
+        byte[] bytes = image.ToArray();
+        bytes[offset + "Line".Length] = (byte)'.';
+        entry.Delete();
+        using Stream output = zip.CreateEntry(Dll).Open();
+        output.Write(bytes);
     }
 
     internal static void ChangeSource(CliKit kit, string version, string? source)

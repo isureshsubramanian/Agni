@@ -1120,7 +1120,8 @@ internal sealed partial class FileChecker
                 return CheckCollectionCall(call, receiver, nameToken, arguments, known);
             }
 
-            if (known.Data?.FindMember(name) is not null)
+            if (known.Data is { } data && (data.FindMember(name) is not null
+                || _fileScope.Modules?.FileOf(data)?.PackageContract is not null))
             {
                 return CheckMemberCall(call, nameToken, arguments, known);
             }

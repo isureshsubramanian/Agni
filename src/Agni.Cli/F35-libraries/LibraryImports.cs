@@ -3,6 +3,7 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Text;
 using Agni.Diagnostics;
+using Agni.Emit;
 using Agni.Semantics;
 using Agni.SpecQuality;
 using Agni.Syntax;
@@ -113,23 +114,37 @@ internal static class LibraryImports
                 throw new InvalidDataException($"The type '{data.Name}' cannot be imported at '{part}'. {error?.Message}");
             }
 
-            string[] names = [.. metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
+            TypeDefinition[] definitions = [.. metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
                 .Where(t => (t.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.NestedPublic
-                    && metadata.StringComparer.Equals(t.Name, data.Name))
-                .Select(t =>
-                {
-                    TypeDefinition parent = metadata.GetTypeDefinition(t.GetDeclaringType());
-                    string owner = metadata.GetString(parent.Name) + "+" + data.Name;
-                    return parent.Namespace.IsNil ? owner : metadata.GetString(parent.Namespace) + "." + owner;
-                })];
-            if (names.Length != 1 || !types.TryAdd(data.Name, new PackageContractType(assembly, names[0])))
+                    && metadata.StringComparer.Equals(t.Name, data.Name))];
+            if (definitions is not [var definition])
             {
                 throw new InvalidDataException($"The public type '{data.Name}' has no unique DLL type.");
             }
 
+            TypeDefinition parent = metadata.GetTypeDefinition(definition.GetDeclaringType());
+            string owner = metadata.GetString(parent.Name) + "+" + data.Name;
+            string qualified = parent.Namespace.IsNil ? owner : metadata.GetString(parent.Namespace) + "." + owner;
+            string prefix = data.Name + ".";
+            var privateFunctions = new HashSet<string>(StringComparer.Ordinal);
+            if (data.Kind == "record")
+            {
+                foreach (MethodDefinition method in parent.GetMethods().Select(metadata.GetMethodDefinition))
+                {
+                    if ((method.Attributes & (MethodAttributes.MemberAccessMask | MethodAttributes.Static)) == (MethodAttributes.Assembly | MethodAttributes.Static)
+                        && metadata.GetString(method.Name) is string methodName && methodName.StartsWith(prefix, StringComparison.Ordinal))
+                    {
+                        privateFunctions.Add(methodName[prefix.Length..]);
+                    }
+                }
+            }
+
+            types.Add(data.Name, new PackageContractType(assembly, qualified) { PrivateFunctions = privateFunctions });
             declarations.Add(data.Name, (data.Header, data.Members, []));
         }
 
+        var recordNames = contract.Functions.Where(static function => function.Name.Contains('.', StringComparison.Ordinal))
+            .ToLookup(static function => CodeGenerator.PublicRecordFunctionName(function.Name), StringComparer.Ordinal);
         foreach (LibraryFunction function in contract.Functions)
         {
             SyntaxTree tree = ParseFunction(function, namesInContract);
@@ -148,12 +163,29 @@ internal static class LibraryImports
                 throw new InvalidDataException($"The owner of '{member}' is absent from the contract.");
             }
 
-            string[] owners = [.. metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
-                .Where(t => (t.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.Public
-                    && t.GetMethods().Select(metadata.GetMethodDefinition).Any(m => metadata.StringComparer.Equals(m.Name, member)
-                        && (m.Attributes & (MethodAttributes.MemberAccessMask | MethodAttributes.Static)) == (MethodAttributes.Public | MethodAttributes.Static)))
-                .Select(t => t.Namespace.IsNil ? metadata.GetString(t.Name) : metadata.GetString(t.Namespace) + "." + metadata.GetString(t.Name))];
-            if (owners.Length != 1 || !functions.TryAdd(member, new PackageContractFunction(assembly, owners[0], proved)))
+            string clrName = dataOwner is null ? member : CodeGenerator.PublicRecordFunctionName(member);
+            (string Owner, string Name)[] entries = [.. metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
+                .Where(static t => (t.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.Public)
+                .SelectMany(t => t.GetMethods().Select(metadata.GetMethodDefinition)
+                    .Where(m => (metadata.StringComparer.Equals(m.Name, clrName) || metadata.StringComparer.Equals(m.Name, member))
+                        && (m.Attributes & (MethodAttributes.MemberAccessMask | MethodAttributes.Static)) == (MethodAttributes.Public | MethodAttributes.Static))
+                    .Select(m => (t.Namespace.IsNil ? metadata.GetString(t.Name) : metadata.GetString(t.Namespace) + "." + metadata.GetString(t.Name),
+                        metadata.GetString(m.Name))))
+                .Distinct()];
+            if (dataOwner is not null)
+            {
+                (string Owner, string Name)[] dotted = [.. entries.Where(e => e.Name == member)];
+                if (dotted.Length > 0)
+                {
+                    entries = dotted;
+                }
+                else if (recordNames[clrName].FirstOrDefault(f => f.Name != member) is { } other)
+                {
+                    throw new InvalidDataException(RecordNameClash(other.Name, member, clrName));
+                }
+            }
+
+            if (entries is not [var entry] || !functions.TryAdd(member, new PackageContractFunction(assembly, entry.Owner, proved, entry.Name)))
             {
                 throw new InvalidDataException($"The public function '{member}' has no unique DLL entry.");
             }
@@ -231,7 +263,10 @@ internal static class LibraryImports
         source.Append(data.Header).Append("\n\n");
     }
 
-    private static SyntaxTree ParseFunction(LibraryFunction function, HashSet<string> types)
+    internal static string RecordNameClash(string first, string second, string name) =>
+        $"The record functions '{first}' and '{second}' get the same .NET name '{name}'. Rename one of the functions, then pack again.";
+
+    internal static SyntaxTree ParseFunction(LibraryFunction function, HashSet<string> types)
     {
         string declaration = function.Header + "\n" + string.Concat(function.Promises.Select(static p => "    " + p.Text + "\n"));
         SyntaxTree tree = Parser.Parse(new SourceFile("contract.agni", declaration + "{\n}\n"));

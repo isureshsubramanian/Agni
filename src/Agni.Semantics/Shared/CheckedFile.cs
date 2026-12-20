@@ -44,6 +44,8 @@ public sealed class CheckedFile
 
     public string? ModuleName { get; internal set; }
 
+    internal PackageContractModule? PackageContract { get; set; }
+
     public SyntaxTree Tree { get; internal set; }
 
     public IReadOnlyList<FunctionSymbol> Functions { get; }

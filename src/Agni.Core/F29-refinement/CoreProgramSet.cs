@@ -181,6 +181,7 @@ public static partial class CoreLowering
                 {
                     CoreFunction moved = relocate.Function(function);
                     if (program.Contracts.TryGetValue(module, out PackageContractModule? contract)
+                        && function.Name.StartsWith(module + ".", StringComparison.Ordinal)
                         && contract.Functions.TryGetValue(function.Name[(module.Length + 1)..], out PackageContractFunction? imported))
                     {
                         moved = moved with
@@ -189,7 +190,10 @@ public static partial class CoreLowering
                             Body = [],
                             EntryChecks = [],
                             Library = new CoreLibraryFunction(contract.Package, contract.Version,
-                                imported.Assembly, imported.Owner, function.Name[(module.Length + 1)..], imported.ProvedEnsures),
+                                imported.Assembly, imported.Owner, function.Name[(module.Length + 1)..], imported.ProvedEnsures)
+                            {
+                                ClrMember = imported.ClrMember,
+                            },
                         };
                     }
 

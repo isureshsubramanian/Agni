@@ -101,7 +101,7 @@ internal static class GenericDataTests
     private static async Task CheckClrEntryAsync(CancellationToken cancellationToken)
     {
         const string name = "genericentry";
-        string source = "type Positive = Int where value > 0\nrecord Box<T> { item: T }\n"
+        string source = "pub type Positive = Int where value > 0\npub record Box<T> { item: T }\n"
             + IntentLine + "pub fn read(box: Box<Positive>) -> Int { return box.item }\n"
             + ProgramWithMain("print(\"{read(Box<Positive>(item: 2))}\")");
         await RecordsKit.RunsAsync(name, source, "2\n", cancellationToken).ConfigureAwait(false);

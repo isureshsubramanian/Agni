@@ -75,11 +75,15 @@ internal sealed partial class FunctionLowerer
             }
             else if (EntryChecks.HoldsRange(type))
             {
+                bool isReceiver = ReferenceEquals(local, _receiver);
+                string parameter = isReceiver && type.Data is { Name: var record }
+                    ? char.ToLowerInvariant(record[0]) + record[1..]
+                    : local.Name;
                 CoreLocal held = Temporary(CoreType.Text, span);
                 checks.Add(new CoreSet(held, new CoreCall(_lifted.Entry.HelperFor(type), [new CoreRead(local, span)], CoreType.Text, span) { TypeArguments = CoreLowering.ParametersIn(local.Type) }, span));
                 foreach (RangeTypeSymbol step in EntryChecks.RangesIn(type))
                 {
-                    CoreExpression? path = _lifted.Entry.ListFieldPathHelper(type, step) is { } helper
+                    CoreExpression? path = _lifted.Entry.FieldPathHelper(type, step, isReceiver) is { } helper
                         ? new CoreCall(helper, [new CoreRead(local, span)], CoreType.Text, span) { TypeArguments = CoreLowering.ParametersIn(local.Type) }
                         : null;
                     checks.Add(new CoreCheck(
@@ -89,7 +93,7 @@ internal sealed partial class FunctionLowerer
                         span)
                     {
                         Promiser = step.Name,
-                        RangeParameter = path is null ? string.Empty : local.Name,
+                        RangeParameter = path is null ? string.Empty : parameter,
                         RangePath = path,
                     });
                 }

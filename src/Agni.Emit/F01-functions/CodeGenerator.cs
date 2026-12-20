@@ -12,6 +12,12 @@ public static class CodeGenerator
         return string.IsNullOrWhiteSpace(name) ? "program" : name;
     }
 
+    public static string PublicRecordFunctionName(string qualifiedMember)
+    {
+        ArgumentNullException.ThrowIfNull(qualifiedMember);
+        return qualifiedMember.Replace('.', '_');
+    }
+
     public static string? NamespaceFor(string? projectName) =>
         string.IsNullOrEmpty(projectName) ? null : char.ToUpperInvariant(projectName[0]) + projectName[1..];
 

@@ -12,6 +12,7 @@ using Agni.Fallbacks;
 using Agni.Obligations;
 using Agni.Semantics;
 using Agni.SpecQuality;
+using Agni.Syntax;
 
 namespace Agni.Cli;
 
@@ -97,9 +98,10 @@ internal static class LibraryBuild
                 .Select(file => (file.Tree, ContractsCommand.Sheet(checkedProgram, file, program, report)))
                 .ToArray();
             LibraryContract published = LibraryContracts.Build(name, files);
-            if (input.Options.ContainsKey(PackOption) && AmbiguousRange(checkedProgram, published) is { } ambiguous)
+            if (input.Options.ContainsKey(PackOption)
+                && (AmbiguousRange(checkedProgram, published) ?? RecordPackProblem(checkedProgram, published)) is { } unsupported)
             {
-                return await SingleFileCommands.ReportInputProblemsAsync(source.Path, [ambiguous], msbuild, json, output, error, cancellationToken)
+                return await SingleFileCommands.ReportInputProblemsAsync(source.Path, [unsupported], msbuild, json, output, error, cancellationToken)
                     .ConfigureAwait(false);
             }
 
@@ -186,6 +188,73 @@ internal static class LibraryBuild
             .FirstOrDefault(r => !r.IsPublic && names.Contains(r.Name));
         return hidden is null ? null
             : $"{DiagnosticCodes.LibraryImportInvalid.Code}: The contract of {contract.Library} cannot be imported. The public range type '{hidden.Name}' shares its name with a private range declaration in another file.";
+    }
+
+    private static string? RecordPackProblem(CheckedProgram program, LibraryContract contract)
+    {
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        var functions = contract.Functions.ToLookup(static function => function.Name, StringComparer.Ordinal);
+        var types = new HashSet<string>(contract.Types.Select(static type => type.Name), StringComparer.Ordinal);
+        foreach (CheckedFile file in ProgramCommands.InFileOrder(program))
+        {
+            IEnumerable<MemberFunction> methods = file.DataTypes.Where(static type => type.IsPublic && !type.IsKeeper && !type.IsChoice)
+                .SelectMany(static type => type.Members).Where(static member => member.Function.IsPublic);
+            foreach (MemberFunction member in methods)
+            {
+                string name = member.QualifiedName;
+                string clrName = CodeGenerator.PublicRecordFunctionName(name);
+                if (names.TryGetValue(clrName, out string? other) && other != name)
+                {
+                    return At(file, member.Declaration.Span, LibraryImports.RecordNameClash(other, name, clrName));
+                }
+
+                names.TryAdd(clrName, name);
+                foreach (LibraryFunction function in functions[name])
+                {
+                    try
+                    {
+                        LibraryImports.ParseFunction(function, types);
+                    }
+                    catch (InvalidDataException exception)
+                    {
+                        string message = new FunctionSyntax(member.Declaration) switch
+                        {
+                            { IsMutating: true } => $"Packages cannot expose mutating record functions. Remove 'pub' from '{name}', or make it a non-mutating 'pub fn'.",
+                            { IsAsync: true } => $"Packages cannot expose async record functions. Remove 'pub' from '{name}', or make it synchronous.",
+                            { GenericParameters: not null } => $"Packages cannot expose generic record functions. Remove 'pub' from '{name}', or give it a signature without type parameters.",
+                            _ => $"Cannot pack '{name}'. {exception.Message} Remove 'pub', or use a signature and promises supported by packages.",
+                        };
+                        return At(file, member.Declaration.Span, message);
+                    }
+                }
+
+                foreach (PromiseSyntax promise in new FunctionSyntax(member.Declaration).Promises)
+                {
+                    Symbol? hidden = promise.Node.DescendantNodesAndSelf().Select(file.SymbolOf)
+                        .FirstOrDefault(static symbol => symbol is
+                            FunctionSymbol { IsPublic: false, Declaration: not null } or
+                            CaseSymbol { Owner.IsPublic: false, Declaration: not null } or
+                            DataTypeSymbol { IsPublic: false, Declaration: not null } or
+                            RangeTypeSymbol { IsPublic: false, Declaration: not null });
+                    if (hidden is not null)
+                    {
+                        string kind = hidden is FunctionSymbol ? "function" : "declaration";
+                        string fix = hidden is CaseSymbol choice ? choice.Owner.Name : hidden.Name;
+                        return At(file, promise.Node.Span,
+                            $"A promise of '{name}' uses the private {kind} '{hidden.Name}', which package users cannot see. "
+                            + $"Make '{fix}' pub, or write the promise without it.");
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static string At(CheckedFile file, TextSpan span, string message)
+    {
+        var location = new SourceLocation(file.Tree.File, span);
+        return PackageLock.Problem(DiagnosticCodes.LibraryImportInvalid, ShownPaths.Relative(location.File.Path), location.Start.Line, message);
     }
 
     private static async Task<IReadOnlyList<string>> CheckPackImportAsync(

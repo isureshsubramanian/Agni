@@ -62,7 +62,7 @@ internal static class LibraryLinks
                 return Outcome.Failed<IReadOnlyDictionary<string, MethodTarget>>($"AGNI3627: The DLL owner of {imported.Package}.{imported.Member} could not be resolved.");
             }
 
-            Outcome<MethodTarget> method = catalog.FindMethod(owner.Value, imported.Member, function.Parameters.Select(p => writer.ResolveExternalType(CodeGenerator.ClrTypeOf(p.Type))).ToArray());
+            Outcome<MethodTarget> method = catalog.FindMethod(owner.Value, imported.ClrMember, function.Parameters.Select(p => writer.ResolveExternalType(CodeGenerator.ClrTypeOf(p.Type))).ToArray());
             if (!method.Succeeded || !method.Value.IsStatic || !method.Value.ReturnType.Equals(writer.ResolveExternalType(CodeGenerator.ClrTypeOf(function.ReturnType))))
             {
                 return Outcome.Failed<IReadOnlyDictionary<string, MethodTarget>>($"AGNI3627: The DLL signature of {imported.Package}.{imported.Member} differs from its contract.");

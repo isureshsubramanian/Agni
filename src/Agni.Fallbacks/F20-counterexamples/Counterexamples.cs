@@ -710,9 +710,10 @@ internal sealed partial class Replay
             return true;
         }
 
+        string promiser = program.ShownName(check.Promiser);
         string expected = obligation.Kind == ObligationKind.Requires
-            ? ProgramStop.Format(StopKind.RequiresBroken, program.Locate(check.Span), PromiseChecks.RequiresDetails(check.Promiser, check.Description))
-            : ProgramStop.Format(StopKind.EnsuresBroken, program.Locate(check.Span), PromiseChecks.EnsuresDetails(check.Promiser, check.Description));
+            ? ProgramStop.Format(StopKind.RequiresBroken, program.Locate(check.Span), PromiseChecks.RequiresDetails(promiser, check.Description))
+            : ProgramStop.Format(StopKind.EnsuresBroken, program.Locate(check.Span), PromiseChecks.EnsuresDetails(promiser, check.Description));
         return string.Equals(expected.Trim(), stop, StringComparison.Ordinal);
     }
 

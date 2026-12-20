@@ -10,7 +10,10 @@ public enum CoreFunctionKind
     Test,
 }
 
-public sealed record CoreLibraryFunction(string Package, string Version, string Assembly, string Owner, string Member, IReadOnlyList<string> ProvedEnsures);
+public sealed record CoreLibraryFunction(string Package, string Version, string Assembly, string Owner, string Member, IReadOnlyList<string> ProvedEnsures)
+{
+    public string ClrMember { get; init; } = Member;
+}
 
 public sealed record CoreFunction(
     string Name,
@@ -24,6 +27,8 @@ public sealed record CoreFunction(
     TextSpan NameSpan)
 {
     public CoreLibraryFunction? Library { get; init; }
+
+    public bool IsRecordFunction { get; init; }
 
     public bool IsAsync { get; init; }
 
@@ -141,9 +146,9 @@ public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> 
                 : "a function value";
         }
 
-        if (function.StartsWith("$package$", StringComparison.Ordinal))
+        if (function.StartsWith(Agni.Semantics.PackageContractModule.ModulePrefix, StringComparison.Ordinal))
         {
-            return function["$package$".Length..];
+            return function[Agni.Semantics.PackageContractModule.ModulePrefix.Length..];
         }
 
         if (function.StartsWith("$module$", StringComparison.Ordinal))

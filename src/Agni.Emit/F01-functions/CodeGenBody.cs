@@ -227,7 +227,10 @@ internal sealed partial class CodeGenBody
 
         if (check.Kind is CoreCheckKind.Requires or CoreCheckKind.Ensures or CoreCheckKind.Invariant or CoreCheckKind.RangeRule)
         {
-            _method.LoadText(check.Promiser);
+            string promiser = check.Kind is CoreCheckKind.Requires or CoreCheckKind.Ensures
+                ? _context.Program.ShownName(check.Promiser)
+                : check.Promiser;
+            _method.LoadText(promiser);
             _method.LoadText(check.Description);
             CallChecked(
                 check.Kind switch

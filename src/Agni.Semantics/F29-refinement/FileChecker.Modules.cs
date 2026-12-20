@@ -149,9 +149,9 @@ internal sealed partial class FileChecker
     private bool CheckModuleMember(CheckedFile module, SyntaxToken token, Symbol? symbol, DiagnosticCodeInfo unknown, string kind)
     {
         string? moduleName = module.ModuleName;
-        if (moduleName?.StartsWith("$package$", StringComparison.Ordinal) == true)
+        if (moduleName?.StartsWith(PackageContractModule.ModulePrefix, StringComparison.Ordinal) == true)
         {
-            moduleName = moduleName["$package$".Length..];
+            moduleName = moduleName[PackageContractModule.ModulePrefix.Length..];
         }
 
         if (symbol is null)

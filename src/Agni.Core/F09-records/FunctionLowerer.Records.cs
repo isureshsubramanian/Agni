@@ -49,6 +49,7 @@ internal sealed partial class FunctionLowerer
             node.Span,
             function.NameSpan)
         {
+            IsRecordFunction = !member.Owner.IsKeeper && !member.Owner.IsChoice,
             IsAsync = function.IsAsync,
             IsSequence = returnType.Kind == CoreTypeKind.Seq,
             SequenceEntryChecks = sequenceEntry,
@@ -108,7 +109,7 @@ internal sealed partial class FunctionLowerer
 
     private MemberFunction? MemberOf(Symbol? symbol) =>
         symbol is FunctionSymbol function
-            ? _file.DataTypes.SelectMany(d => d.Members).FirstOrDefault(m => ReferenceEquals(m.Function, function))
+            ? (Names.FileOf(function) ?? _file).DataTypes.SelectMany(d => d.Members).FirstOrDefault(m => ReferenceEquals(m.Function, function))
             : null;
 
     private CoreExpression LowerMemberCall(SyntaxNode call, MemberFunction member, List<CoreStatement> into)

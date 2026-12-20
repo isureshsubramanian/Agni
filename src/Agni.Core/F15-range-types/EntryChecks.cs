@@ -40,9 +40,10 @@ internal sealed class EntryChecks
         return name;
     }
 
-    public string? ListFieldPathHelper(AgniType type, RangeTypeSymbol rule)
+    public string? FieldPathHelper(AgniType type, RangeTypeSymbol rule, bool isReceiver)
     {
-        if (type is not { Kind: TypeKind.List, Element: { Kind: TypeKind.Record, Data: { } record } }
+        AgniType? recordType = type.Kind == TypeKind.List ? type.Element : isReceiver ? type : null;
+        if (recordType is not { Kind: TypeKind.Record, Data: { } record }
             || !IsSimpleBound(rule.Rule)
             || !record.Cases[0].Fields.Any(field => field.Type.Range?.Descends(rule) == true))
         {
@@ -54,7 +55,9 @@ internal sealed class EntryChecks
         {
             name = CoreDataNames.FitsPrefix + key;
             _helpers.Add(key, name);
-            _into.Add(BuildListFieldPath(type, record.Cases[0], rule, name));
+            _into.Add(type.Kind == TypeKind.List
+                ? BuildListFieldPath(type, record.Cases[0], rule, name)
+                : BuildRecordFieldPath(type, record.Cases[0], rule, name));
         }
 
         return name;
@@ -111,22 +114,7 @@ internal sealed class EntryChecks
             new CoreSet(item, new CorePrimitive(CoreOperation.ListGet, [readItems, readIndex], item.Type, at), at),
         };
 
-        foreach (FieldSymbol field in record.Fields)
-        {
-            if (field.Type.Range is not { } range || !range.Descends(rule))
-            {
-                continue;
-            }
-
-            var value = new CoreGetField(new CoreRead(item, at), record.Name, field.Index, _names.TypeOf(field.Type), at);
-            var path = new CorePrimitive(CoreOperation.Concat,
-                [new CoreConstant(CoreType.Text, "[", at), new CorePrimitive(CoreOperation.TextOf, [readIndex], CoreType.Text, at),
-                    new CoreConstant(CoreType.Text, "]." + field.Name, at)],
-                CoreType.Text, at);
-            var fits = new CoreCall(_names.Rule(rule), [value], CoreType.Bool, at);
-            visit.Add(new CoreIf(fits, [], [new CoreJump(CoreJumpKind.Return, null, path, at)], at));
-        }
-
+        visit.AddRange(FieldPaths(item, record, rule, readIndex));
         visit.Add(new CoreSet(index, Plus(index), at));
         return new CoreFunction(name, CoreFunctionKind.Function, IsPublic: false, [items], CoreType.Text, [items, index, item],
             [
@@ -137,6 +125,38 @@ internal sealed class EntryChecks
         {
             TypeParameters = CoreLowering.ParametersIn(list),
         };
+    }
+
+    private CoreFunction BuildRecordFieldPath(AgniType type, CaseSymbol record, RangeTypeSymbol rule, string name)
+    {
+        TextSpan at = default;
+        var item = new CoreLocal(0, "item", _names.TypeOf(type), CoreLocalKind.Parameter, at);
+        return new CoreFunction(name, CoreFunctionKind.Function, IsPublic: false, [item], CoreType.Text, [item],
+            [.. FieldPaths(item, record, rule, null), new CoreJump(CoreJumpKind.Return, null, Fine(at), at)], at, at)
+        {
+            TypeParameters = CoreLowering.ParametersIn(item.Type),
+        };
+    }
+
+    private IEnumerable<CoreStatement> FieldPaths(CoreLocal item, CaseSymbol record, RangeTypeSymbol rule, CoreRead? index)
+    {
+        TextSpan at = default;
+        foreach (FieldSymbol field in record.Fields)
+        {
+            if (field.Type.Range is not { } range || !range.Descends(rule))
+            {
+                continue;
+            }
+
+            var value = new CoreGetField(new CoreRead(item, at), record.Name, field.Index, _names.TypeOf(field.Type), at);
+            CoreExpression path = index is null
+                ? new CoreConstant(CoreType.Text, "." + field.Name, at)
+                : new CorePrimitive(CoreOperation.Concat,
+                    [new CoreConstant(CoreType.Text, "[", at), new CorePrimitive(CoreOperation.TextOf, [index], CoreType.Text, at),
+                        new CoreConstant(CoreType.Text, "]." + field.Name, at)], CoreType.Text, at);
+            var fits = new CoreCall(_names.Rule(rule), [value], CoreType.Bool, at);
+            yield return new CoreIf(fits, [], [new CoreJump(CoreJumpKind.Return, null, path, at)], at);
+        }
     }
 
     private static bool Holds(AgniType type, HashSet<AgniType> seen) => type.Kind switch

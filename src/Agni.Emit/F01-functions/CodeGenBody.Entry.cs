@@ -30,6 +30,11 @@ internal sealed partial class CodeGenBody
             string name = modules is not null && function.Name.StartsWith(prefix, StringComparison.Ordinal)
                 ? function.Name[prefix.Length..]
                 : function.Name;
+            if (function.IsRecordFunction && function.IsPublic)
+            {
+                name = CodeGenerator.PublicRecordFunctionName(name);
+            }
+
             MethodWriter method = AsyncCode.DefineFunction(owner, catalog, function, parameters, name);
             method.GenericParameterNames = [.. function.TypeParameters.Select(static t => t.Name)];
             method.GenericParameterLimits = InterfaceLimits(function.TypeParameters);

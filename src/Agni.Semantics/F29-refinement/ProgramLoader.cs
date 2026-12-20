@@ -46,10 +46,11 @@ public static class ProgramLoader
         var contractModules = new Dictionary<string, PackageContractModule>(StringComparer.Ordinal);
         foreach (PackageContractModule contract in contracts ?? [])
         {
-            string name = "$package$" + contract.Alias;
+            string name = PackageContractModule.ModulePrefix + contract.Alias;
             SyntaxTree tree = Parser.Parse(new SourceFile($"package {contract.Package} {contract.Version}", contract.Source));
             CheckedFile file = Checker.Run(tree, references, new ModuleScope(new(StringComparer.Ordinal), declarations, null));
             file.ModuleName = name;
+            file.PackageContract = contract;
             checkedFiles.Add(name, file);
             contractModules.Add(name, contract);
             foreach (SyntaxNode node in tree.Root.DescendantNodesAndSelf())
@@ -95,7 +96,7 @@ public static class ProgramLoader
                 foreach (PackageUse packageUse in PackageUses.Collect(current.Tree).DistinctBy(static use => use.Name, StringComparer.OrdinalIgnoreCase))
                 {
                     PackageContractModule? contract = contracts?.FirstOrDefault(c => string.Equals(c.Package, packageUse.Name, StringComparison.OrdinalIgnoreCase));
-                    if (contract is not null && !current.Imports.TryAdd(contract.Alias, checkedFiles["$package$" + contract.Alias]))
+                    if (contract is not null && !current.Imports.TryAdd(contract.Alias, checkedFiles[PackageContractModule.ModulePrefix + contract.Alias]))
                     {
                         current.Report(DiagnosticCodes.LibraryImportInvalid, packageUse.Location.Span,
                             $"The library alias '{contract.Alias}' conflicts with another import.", "Remove one of these imports", packageUse.Location.Span);

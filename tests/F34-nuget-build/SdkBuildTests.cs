@@ -67,7 +67,11 @@ internal static class SdkBuildTests
         using var kit = new SdkFixture();
         await kit.ProjectAsync("use prices\n", "kind = \"library\"\n", cancellationToken).ConfigureAwait(false);
         await kit.WriteAsync("shop/agni.toml", "name = \"catalog\"\nkind = \"library\"\n", cancellationToken).ConfigureAwait(false);
-        await kit.WriteAsync("shop/prices.agni", new string('/', 2) + " Prints the current price.\npub fn show() { print(\"42\") }\n", cancellationToken).ConfigureAwait(false);
+        string intent = new('/', 2);
+        await kit.WriteAsync("shop/prices.agni", intent + " Prints the current price.\npub fn show() { print(\"42\") }\n"
+            + "pub type Qty = Int where value > 0\npub record Line {\n    qty: Qty\n    "
+            + intent + " Returns the quantity.\n    pub fn total(limit: Int) -> Int\n"
+            + "        requires qty <= limit\n    { return qty }\n}\n", cancellationToken).ConfigureAwait(false);
         await kit.WriteAsync("consumer/consumer.csproj", """
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
@@ -79,15 +83,28 @@ internal static class SdkBuildTests
               </ItemGroup>
             </Project>
             """, cancellationToken).ConfigureAwait(false);
-        await kit.WriteAsync("consumer/Program.cs", "Catalog.prices.show();\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("consumer/Program.cs", """
+            Catalog.prices.show();
+            long qty = args.Length > 0 && args[0] == "field" ? 0 : 3;
+            long limit = args.Length > 0 && args[0] == "requires" ? 2 : 3;
+            System.Console.WriteLine(Catalog.prices.Line_total(new Catalog.prices.Line(qty), limit));
+            """, cancellationToken).ConfigureAwait(false);
         await kit.SucceedAsync(["build", "consumer/consumer.csproj"], cancellationToken).ConfigureAwait(false);
-        await kit.CheckOutputAsync(Path.Combine("consumer", "bin", "Debug", "net11.0", "consumer.dll"), "42", cancellationToken).ConfigureAwait(false);
+        string consumer = Path.Combine("consumer", "bin", "Debug", "net11.0", "consumer.dll");
+        await kit.CheckOutputAsync(consumer, "42\n3", cancellationToken).ConfigureAwait(false);
+        ProcessResult requires = await kit.DotnetAsync([consumer, "requires"], cancellationToken).ConfigureAwait(false);
+        Check.Equal(70, requires.ExitCode, requires.Output + requires.Error);
+        Check.Contains("requires qty <= limit of prices.Line.total", requires.Error);
+        ProcessResult field = await kit.DotnetAsync([consumer, "field"], cancellationToken).ConfigureAwait(false);
+        Check.Equal(70, field.ExitCode, field.Output + field.Error);
+        Check.Contains("line.qty does not fit Qty", field.Error);
+        Check.True(!field.Error.Contains("$self", StringComparison.Ordinal), field.Error);
 
         string bin = Path.Combine(kit.Folder, "shop", "bin");
         LibraryContractRead read = LibraryAssemblies.ReadContract(Path.Combine(bin, "catalog.dll"));
         Check.True(read.IsValid, string.Join(Environment.NewLine, read.Problems));
         Check.Equal("catalog", read.Contract!.Library);
-        Check.SameItems(["show"], read.Contract.Functions.Select(static function => function.Name), "embedded contract functions");
+        Check.SameItems(["show", "Line.total"], read.Contract.Functions.Select(static function => function.Name), "embedded contract functions");
         Check.True(!File.Exists(Path.Combine(bin, "shop.dll")), "only the TOML-named assembly is emitted");
         await kit.SucceedAsync(["clean", "shop/shop.agniproj"], cancellationToken).ConfigureAwait(false);
         Check.SameItems([], Directory.GetFiles(bin), "cleaned library output");

@@ -819,6 +819,16 @@ internal sealed partial class FileChecker
         MemberFunction? member = receiverType.Data?.FindMember(name);
         if (member is null)
         {
+            if (receiverType.Data is { } data
+                && _fileScope.Modules?.FileOf(data.Definition)?.PackageContract is { } package
+                && package.Types.GetValueOrDefault(data.Name)?.PrivateFunctions.Contains(name) == true)
+            {
+                Report(DiagnosticCodes.UnknownName, nameToken.Span,
+                    $"'{name}' inside '{package.Alias}.{receiverType}' is not pub, so only the package itself can call it.");
+                CheckArgumentsQuietly(arguments);
+                return AgniType.Error;
+            }
+
             string owners = JoinNames(_dataTypes.Values.Where(d => d.FindMember(name) is not null).Select(d => $"'{d.Name}'"));
             string message = receiverType.Kind == TypeKind.Choice
                 ? $"A choice has no functions of its own, so '.{name}()' cannot be called on a {receiverType}. Use 'match' on it, or a function that takes it."

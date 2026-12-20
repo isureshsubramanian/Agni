@@ -37,6 +37,9 @@ internal static class LibraryPackTests
             ("a Broken promise refuses the library build", Broken_promise_refuses_the_library_build),
             ("a private range in a public signature is rejected on the library alone", Private_range_is_rejected),
             ("an unsupported parameter refuses the package", Unsupported_parameter_refuses_the_package),
+            ("a mutating record function refuses the package", Mutating_record_function_refuses_the_package),
+            ("public record function names cannot clash in a package", Record_function_name_clash_refuses_the_package),
+            ("a record promise cannot refer to a private helper", Private_record_promise_refuses_the_package),
         ];
         foreach ((string label, Func<CancellationToken, Task> checkCase) in rows)
         {
@@ -68,6 +71,51 @@ internal static class LibraryPackTests
         Check.True(result.ExitCode != 0, result.Output + result.Error);
         Check.Contains("AGNI3627", result.Error);
         Check.Contains("The parameter 'n: Int?' of 'ignore_count' cannot be imported.", result.Error);
+        Check.True(!File.Exists(Path.Combine(kit.Folder, "bin", "shop.1.2.0.nupkg")), "no package is written");
+    }
+
+    private static async Task Mutating_record_function_refuses_the_package(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await LibraryAsync("mutating-record", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("shop.agni", "pub record Line {\n    qty: Int\n    "
+            + Note + " Resets the quantity.\n    pub mut fn reset() { qty = 0 }\n}\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
+        Check.Equal(2, result.ExitCode, result.Output + result.Error);
+        Check.Contains("AGNI3627", result.Error);
+        Check.Contains("shop.agni:4:1:", result.Error);
+        Check.Contains("Line.reset", result.Error);
+        Check.Contains("make it a non-mutating 'pub fn'", result.Error);
+        Check.True(!File.Exists(Path.Combine(kit.Folder, "bin", "shop.1.2.0.nupkg")), "no package is written");
+    }
+
+    private static async Task Record_function_name_clash_refuses_the_package(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await LibraryAsync("record-name-clash", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("shop.agni", "use other\npub record Line_x {\n    qty: Int\n    "
+            + Note + " Returns the quantity.\n    pub fn total() -> Int { return qty }\n}\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("other.agni", "pub record Line {\n    qty: Int\n    "
+            + Note + " Returns the quantity.\n    pub fn x_total() -> Int { return qty }\n}\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
+        Check.Equal(2, result.ExitCode, result.Output + result.Error);
+        Check.Contains("AGNI3627", result.Error);
+        Check.Contains("Line.x_total", result.Error);
+        Check.Contains("Line_x.total", result.Error);
+        Check.Contains("same .NET name 'Line_x_total'. Rename one", result.Error);
+        Check.True(!File.Exists(Path.Combine(kit.Folder, "bin", "shop.1.2.0.nupkg")), "no package is written");
+    }
+
+    private static async Task Private_record_promise_refuses_the_package(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await LibraryAsync("private-record-promise", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("shop.agni", "fn minimum() -> Int { return 0 }\npub record Line {\n    qty: Int\n    "
+            + Note + " Returns the quantity.\n    pub fn total() -> Int\n        requires qty >= minimum()\n    { return qty }\n}\n",
+            cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
+        Check.Equal(2, result.ExitCode, result.Output + result.Error);
+        Check.Contains("AGNI3627", result.Error);
+        Check.Contains("shop.agni:6:1:", result.Error);
+        Check.Contains("A promise of 'Line.total' uses the private function 'minimum'", result.Error);
+        Check.Contains("Make 'minimum' pub, or write the promise without it.", result.Error);
         Check.True(!File.Exists(Path.Combine(kit.Folder, "bin", "shop.1.2.0.nupkg")), "no package is written");
     }
 

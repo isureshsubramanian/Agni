@@ -196,8 +196,8 @@ internal sealed partial class CoreMachine
                     throw check.Kind switch
                     {
                         CoreCheckKind.Present => Stop(StopKind.AbsentValue, check.Span, string.Empty),
-                        CoreCheckKind.Requires => Stop(StopKind.RequiresBroken, check.Span, PromiseChecks.RequiresDetails(check.Promiser, check.Description)),
-                        CoreCheckKind.Ensures => Stop(StopKind.EnsuresBroken, check.Span, PromiseChecks.EnsuresDetails(check.Promiser, check.Description)),
+                        CoreCheckKind.Requires => Stop(StopKind.RequiresBroken, check.Span, PromiseChecks.RequiresDetails(_program.ShownName(check.Promiser), check.Description)),
+                        CoreCheckKind.Ensures => Stop(StopKind.EnsuresBroken, check.Span, PromiseChecks.EnsuresDetails(_program.ShownName(check.Promiser), check.Description)),
                         CoreCheckKind.Invariant => Stop(StopKind.InvariantBroken, check.Span, PromiseChecks.InvariantDetails(check.Promiser, check.Description)),
                         CoreCheckKind.RangeRule => Stop(StopKind.RangeRuleBroken, check.Span, RangeChecks.RuleDetails(check.Promiser, check.Description)),
                         CoreCheckKind.KeeperMade => Stop(StopKind.InvariantBroken, check.Span, KeeperChecks.MadeDetails(check.Promiser, check.Description)),
