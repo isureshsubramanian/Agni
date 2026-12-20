@@ -152,6 +152,14 @@ internal sealed class NameMaker
 
     public Dictionary<string, string> Limited { get; } = new(StringComparer.Ordinal);
 
+    public HashSet<string> Looped { get; } = new(StringComparer.Ordinal);
+
+    public Dictionary<string, (string Name, bool Package)> Producers { get; } = new(StringComparer.Ordinal);
+
+    public bool InLoop { get; set; }
+
+    public HashSet<string> LoopTests { get; } = new(StringComparer.Ordinal);
+
     public string Fresh(string hint)
     {
         counter++;
@@ -174,7 +182,13 @@ internal sealed class NameMaker
             builder.Insert(0, 'v');
         }
 
-        return builder.Append('_').Append(counter.ToString(CultureInfo.InvariantCulture)).ToString();
+        string made = builder.Append('_').Append(counter.ToString(CultureInfo.InvariantCulture)).ToString();
+        if (InLoop)
+        {
+            Looped.Add(made);
+        }
+
+        return made;
     }
 }
 

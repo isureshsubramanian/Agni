@@ -243,14 +243,17 @@ internal sealed partial class Walker
                 case LoopTestFrame test:
                 {
                     Formula condition = Truth(test.Loop.Condition, null, path, promise: false);
+                    LoopTest(condition);
                     PathState inside = path.Copy();
                     inside.Assume(condition);
                     var body = new Continuation(
                         new SequenceFrame(test.Loop.Body, 0),
                         new Continuation(new BodyEndFrame(test.Loop, test.Measure), new Continuation(new LoopExitFrame(test.Loop), next.Tail)));
                     Run(inside, body);
+                    int exitFrom = path.Facts.Count;
                     path.Assume(Formula.Negate(condition));
                     FinishParallelLoop(test.Loop, path);
+                    LoopFacts(path, exitFrom);
                     next = next.Tail;
                     break;
                 }
@@ -358,14 +361,24 @@ internal sealed partial class Walker
             changedByLoop.Add(loop, changed);
         }
 
-        foreach (int index in changed.Order())
+        bool unexplained = changed.Count > 0 && !loop.Promises.Any(static p => p.IsInvariant);
+        bool outer = names.InLoop;
+        names.InLoop = outer || unexplained;
+        try
         {
-            CoreLocal local = function.Locals[index];
-            path.Locals = path.Locals.SetItem(index, Fresh(local.Type, local.Name, path, 0));
+            foreach (int index in changed.Order())
+            {
+                CoreLocal local = function.Locals[index];
+                path.Locals = path.Locals.SetItem(index, Fresh(local.Type, local.Name, path, 0));
+            }
+        }
+        finally
+        {
+            names.InLoop = outer;
         }
 
         KeepersInLoop(loop, path);
-        if (changed.Count > 0 && !loop.Promises.Any(static p => p.IsInvariant))
+        if (unexplained)
         {
             path.Note(Limits.Loop);
         }
@@ -455,7 +468,7 @@ internal sealed partial class Walker
             string? helper = (check.Condition as CoreCall)?.Function;
             string? limit = path.NestedNotes > nested
                 ? Limits.NestedPromise
-                : Limits.Sharpen(path.Limits.Count > known ? path.Limits[known] : path.Limits.FirstOrDefault(), condition);
+                : Limits.Sharpen(PathLimit(path, known, Logic.NamesOf(condition)), condition);
             Found.Add(Leaning(
                 new Obligation(
                     function.Name,
@@ -469,6 +482,7 @@ internal sealed partial class Walker
                 {
                     Check = check,
                     ScreenInputs = check.Kind == CoreCheckKind.Ensures ? screenInputs : [],
+                    Gap = limit is null ? Unbounded(condition, path) : null,
                 },
                 path));
         }
@@ -489,8 +503,8 @@ internal sealed partial class Walker
                 && ProofCalls.Of(program).Contains(function.Name)))
         {
             Formula goal = check.Kind == CoreCheckKind.Failed ? Formula.False : condition;
-            string? limit = Limits.Sharpen(path.Limits.Count > known ? path.Limits[known] : path.Limits.FirstOrDefault(), goal);
-            Found.Add(new Obligation(function.Name, ObligationKind.InnerCheck, null, null, check.Span, goal, path.Facts, limit) { Check = check });
+            string? limit = Limits.Sharpen(PathLimit(path, known, Logic.NamesOf(goal)), goal);
+            Found.Add(new Obligation(function.Name, ObligationKind.InnerCheck, null, null, check.Span, goal, path.Facts, limit) { Check = check, Gap = limit is null ? Unbounded(goal, path) : null });
         }
 
         int count = path.Facts.Count;

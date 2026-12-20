@@ -25,6 +25,7 @@ internal sealed partial class Walker
 
         CheckHintsAtEntry(loop, path);
         Havoc(loop, path);
+        int loopFrom = path.Facts.Count;
         AssumeHints(loop, path);
         if (loop.Counter is { } counted && start is not null && end is not null)
         {
@@ -36,6 +37,8 @@ internal sealed partial class Walker
                 path.Assume(Formula.Equal(prefix.Length, now));
             }
         }
+
+        LoopFacts(path, loopFrom);
 
         foreach (CoreLoopPromise invariant in invariants)
         {
@@ -105,7 +108,7 @@ internal sealed partial class Walker
             checking = outer;
         }
 
-        string? limit = Limits.Sharpen(probe.Limits.Count > known ? probe.Limits[known] : probe.Limits.FirstOrDefault(), condition);
+        string? limit = Limits.Sharpen(PathLimit(probe, known, Logic.NamesOf(condition)), condition);
         Found.Add(new Obligation(function.Name, kind, helper, null, span, condition, probe.Facts, limit));
     }
 }

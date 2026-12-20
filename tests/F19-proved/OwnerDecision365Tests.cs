@@ -20,14 +20,15 @@ internal static class OwnerDecision365Tests
         (string Source, string Function, string Line, string Expected)[] rows =
         [
             ("fn f(a: Int) -> Int\n    ensures result > 5\n    ensures result > 0\n{\n    return a\n}\n", "f", "ensures result > 5", Broken),
-            ("fn f(a: Int) -> Int\n    ensures result > 5\n    ensures result > 0\n{\n    return a\n}\n", "f", "ensures result > 0", Relies("ensures result > 5")),
+            ("fn f(a: Int) -> Int\n    ensures result > 5\n    ensures result > 0\n{\n    return a\n}\n", "f", "ensures result > 0", Broken),
             ("fn f(a: Int) -> Int\n    ensures result > 5\n    ensures result > 5\n{\n    return a\n}\n", "f", "ensures result > 5", Broken),
             ("fn f(a: Int) -> Int\n    requires a > 0\n    ensures result > 5\n    ensures result > 0\n{\n    return a\n}\n", "f", "ensures result > 0", Proved),
             ("fn f(a: Int) -> Int\n    requires a > 10\n    ensures result > 5\n    ensures result > 0\n{\n    return a\n}\n", "f", "ensures result > 0", Proved),
-            ("fn f(a: Int) -> Int\n    ensures result > 5\n    ensures result > 3\n    ensures result > 0\n{\n    return a\n}\n", "f", "ensures result > 0", Relies("ensures result > 5")),
+            ("fn f(a: Int) -> Int\n    ensures result > 5\n    ensures result > 3\n    ensures result > 0\n{\n    return a\n}\n", "f", "ensures result > 0", Broken),
             ("fn f(a: Int) -> Int\n    requires a >= 0 and a <= 100\n    ensures result > 5\n    ensures result > 9\n{\n    return a\n}\n", "f", "ensures result > 9", Broken),
+            ("fn f(xs: List<Int>) -> Int\n    requires xs.length <= 1000\n    ensures result == xs.length\n    ensures result <= 1000\n{\n    var n = 0\n    for x in xs {\n        n = n + 1\n    }\n    return n\n}\n", "f", "ensures result <= 1000", Relies("ensures result == xs.length")),
             (Callee + "fn g(x: Int) -> Int {\n    return take(x)\n}\n", "take", "requires a > 5", Broken),
-            (Callee + "fn g(x: Int) -> Int {\n    return take(x)\n}\n", "take", "requires a > 0", Relies("requires a > 5")),
+            (Callee + "fn g(x: Int) -> Int {\n    return take(x)\n}\n", "take", "requires a > 0", Broken),
             (Callee + "fn g(x: Int) -> Int\n    requires x > 0\n{\n    return take(x)\n}\n", "take", "requires a > 0", Proved),
             (Callee + "fn g(x: Int) -> Int\n    requires x > 7\n{\n    return take(x)\n}\n", "take", "requires a > 0", Proved),
         ];

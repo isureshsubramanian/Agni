@@ -9,6 +9,8 @@ public enum CoreRunOutcome
     OutOfSteps,
 
     TooDeep,
+
+    PackageCall,
 }
 
 public sealed record CoreRunResult(CoreRunOutcome Outcome, int? ExitCode, string? StopMessage, object? Value, long Steps)
@@ -25,6 +27,8 @@ public sealed record CoreRunLimits
     public long StepBudget { get; init; } = 10_000_000;
 
     public int MaxCallDepth { get; init; } = 10_000;
+
+    public IReadOnlySet<string>? PassOverLines { get; init; }
 }
 
 public static partial class CoreInterpreter

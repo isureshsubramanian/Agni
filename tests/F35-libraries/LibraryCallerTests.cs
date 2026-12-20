@@ -94,6 +94,54 @@ internal static class LibraryCallerTests
 
         """;
 
+    private const string GeneratedRun = """
+        use package "Shop"
+
+        fn f(x: Int) -> Int
+            ensures result >= 0
+        {
+            if x < 0 {
+                return x
+            }
+            return shop.keep(x)
+        }
+
+        fn main() {
+            print("{f(1)}")
+        }
+
+        """;
+
+    private const string UnprovedLimit = """
+        use package "Shop"
+
+        fn need_small(n: Int) -> Int
+            requires n >= 0 and n <= 100
+        {
+            return n
+        }
+
+        fn main() {
+            print("{need_small(shop.keep(4))}")
+        }
+
+        """;
+
+    private const string PackageRun = """
+        use package "Shop"
+
+        fn pick(xs: List<Int>) -> Int
+            ensures result >= -5
+        {
+            return 5
+        }
+
+        fn main() {
+            print("{shop.keep(pick([1]))}")
+        }
+
+        """;
+
     [Test]
     private static async Task Callers_are_checked_against_the_packaged_contract(CancellationToken cancellationToken)
     {
@@ -106,6 +154,10 @@ internal static class LibraryCallerTests
             ("range return keeps proved ensures", RangeCaller, true, "verify", 0, "Proved    main.answer  ensures result == 4"),
             ("range argument is checked in caller", RangeCaller.Replace("keep_qty(4)", "keep_qty(0)", StringComparison.Ordinal), true, "check", 1, "does not fit Qty"),
             ("unproved ensures are ignored", Caller, false, "verify", 0, "not sure  main.answer  ensures result == 4"),
+            ("the checker does not run package code", PackageRun, false, "verify", 0, "main() was run, but it calls package code the checker does not run, so it is not reported as broken"),
+            ("generated inputs that reach package code are skipped, others are tried", GeneratedRun, false, "test --generated", 1, "BROKEN      f  (failed on input"),
+            ("generated inputs that reach package code are counted apart", GeneratedRun.Replace("return x\n", "return 0\n", StringComparison.Ordinal), false, "test --generated", 0, "more reached package code, which the checker does not run)"),
+            ("an unproved package promise gives no limit", UnprovedLimit, false, "verify", 0, "it depends on what shop.keep returns, which has no known lower limit: no Proved promise of the package gives one"),
         ];
         foreach (var row in rows)
         {
@@ -114,7 +166,7 @@ internal static class LibraryCallerTests
                 using CliKit kit = CliKit.Open("library-caller");
                 string source = row.Name switch
                 {
-                    "unproved ensures are ignored" => Library.Replace("    return n\n", "    var total = 0\n    while total < n {\n        total = total + 1\n    }\n    return total\n", StringComparison.Ordinal),
+                    "unproved ensures are ignored" or "an unproved package promise gives no limit" => Library.Replace("    return n\n", "    var total = 0\n    while total < n {\n        total = total + 1\n    }\n    return total\n", StringComparison.Ordinal),
                     _ => row.Source.Contains("shop.Qty", StringComparison.Ordinal) ? RangeLibrary : Library,
                 };
                 await PrepareAsync(kit, "1.0.0", source, ct).ConfigureAwait(false);
@@ -124,7 +176,8 @@ internal static class LibraryCallerTests
                 }
 
                 await kit.WriteAsync("main.agni", row.Source, ct).ConfigureAwait(false);
-                ProcessResult result = await kit.AgniAsync(ct, row.Command, "main.agni").ConfigureAwait(false);
+                string[] words = row.Command.Split(' ');
+                ProcessResult result = await kit.AgniAsync(ct, [words[0], "main.agni", .. words[1..]]).ConfigureAwait(false);
                 Check.Equal(row.Exit, result.ExitCode, result.Output + result.Error);
                 Check.Contains(row.Expected, result.Output + result.Error);
             }, cancellationToken).ConfigureAwait(false);

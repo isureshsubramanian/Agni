@@ -260,6 +260,11 @@ internal static class GeneratedTestCommand
                     text.Append(CultureInfo.InvariantCulture, $"; {function.InputsSkipped} more did not meet {function.InputRules}");
                 }
 
+                if (function.PackageSkipped > 0)
+                {
+                    text.Append(CultureInfo.InvariantCulture, $"; {function.PackageSkipped} more reached package code, which the checker does not run");
+                }
+
                 text.Append(')');
                 if (function.TwinSource is not null)
                 {
@@ -444,6 +449,10 @@ internal static class GeneratedTestCommand
         w.WriteEndArray();
         w.WriteNumber("inputsTried", function.InputsTried);
         w.WriteNumber("inputsSkipped", function.InputsSkipped);
+        if (function.PackageSkipped > 0)
+        {
+            w.WriteNumber("inputsReachingPackageCode", function.PackageSkipped);
+        }
         if (function.Outcome == GeneratedOutcome.NotTested)
         {
             w.WriteString("reason", function.Reason);

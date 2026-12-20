@@ -46,6 +46,8 @@ public sealed record Obligation(
 
     public bool Beyond { get; init; }
 
+    public string? Gap { get; init; }
+
     internal bool TwinComparison { get; init; }
 
     internal int? TwinListBound { get; init; }

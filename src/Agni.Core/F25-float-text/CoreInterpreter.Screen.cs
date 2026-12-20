@@ -4,7 +4,10 @@ public delegate CoreRunResult CoreScreenCall(string functionName, IReadOnlyList<
 
 public static partial class CoreInterpreter
 {
-    public static async Task<TResult> ScreenAsync<TResult>(CoreProgram program, Func<CoreScreenCall, TResult> work, CancellationToken cancellationToken)
+    public static Task<TResult> ScreenAsync<TResult>(CoreProgram program, Func<CoreScreenCall, TResult> work, CancellationToken cancellationToken) =>
+        ScreenAsync(program, null, work, cancellationToken);
+
+    public static async Task<TResult> ScreenAsync<TResult>(CoreProgram program, IReadOnlySet<string>? passOverLines, Func<CoreScreenCall, TResult> work, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(work);
@@ -45,7 +48,7 @@ public static partial class CoreInterpreter
                     nameof(arguments));
             }
 
-            var limits = new CoreRunLimits { StepBudget = Math.Max(1, stepBudget) };
+            var limits = new CoreRunLimits { StepBudget = Math.Max(1, stepBudget), PassOverLines = passOverLines };
             return new CoreMachine(program, TextWriter.Null, limits, cancellationToken).Run(function, [.. arguments], isMain: false);
         }
     }

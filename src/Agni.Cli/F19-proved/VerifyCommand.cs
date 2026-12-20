@@ -189,6 +189,9 @@ internal static class VerifyCommand
     public const string KeeperNotConfirmedNote =
         "this could not be confirmed in compiled code or saved as a test yet, because its inputs hold a keeper; the run on the reference interpreter stopped as shown";
 
+    public const string OnItsOwnNote =
+        "this could not be confirmed in compiled code or saved as a test, because when the program runs it stops first at an earlier line this one leans on; the run on the reference interpreter, passing over that earlier line, stopped as shown";
+
     public static string NotConfirmedNote(string shown) =>
         "this could not be confirmed in compiled code or saved as a test, because a test cannot call " + shown + " by name; the run on the reference interpreter stopped as shown";
 
@@ -231,6 +234,12 @@ internal static class VerifyCommand
         var results = new List<ObligationResult>();
         foreach (ObligationResult result in found)
         {
+            if (result.Counterexample is { OnItsOwn: true } leaning)
+            {
+                results.Add(result with { Counterexample = leaning with { Note = (leaning.Note is { } own ? own + "; " : string.Empty) + OnItsOwnNote } });
+                continue;
+            }
+
             if (result.Counterexample is { Test: { } test } failing && program.FindTest(test) is { } writtenTest)
             {
                 Saving saved = await SavingForAsync(writtenTest, cancellationToken).ConfigureAwait(false);
@@ -409,10 +418,9 @@ internal static class VerifyCommand
         int overflowBroken = report.Overflows.Count(static o => o.IsBroken);
         int bounded = report.Promises.Count(static p => p.IsBounded);
         int overflowBounded = report.Overflows.Count(static o => o.IsBounded);
-        int loopBroken = report.Loops.Count(static l => l.IsBroken);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{proved} of {report.Promises.Count} {(report.Promises.Count == 1 ? "promise" : "promises")} proved{BoundedCount(bounded)}{BrokenCount(broken)}; {overflowProved} of {report.Overflows.Count} arithmetic {(report.Overflows.Count == 1 ? "check" : "checks")} proved{BoundedCount(overflowBounded)}{BrokenCount(overflowBroken)}{LoopBrokenCount(loopBroken)}{AssertCount(report)}{KeeperCount(report)}{ProofOutput.Count(report)}.");
+            $"{proved} of {report.Promises.Count} {(report.Promises.Count == 1 ? "promise" : "promises")} proved{BoundedCount(bounded)}{BrokenCount(broken)}; {overflowProved} of {report.Overflows.Count} arithmetic {(report.Overflows.Count == 1 ? "check" : "checks")} proved{BoundedCount(overflowBounded)}{BrokenCount(overflowBroken)}{LoopCount(report)}{AssertCount(report)}{KeeperCount(report)}{ProofOutput.Count(report)}.");
     }
 
     public static bool AnyBroken(VerificationReport report)
@@ -452,8 +460,19 @@ internal static class VerifyCommand
             $"; {proved} of {report.Asserts.Count} {(report.Asserts.Count == 1 ? "assert" : "asserts")} proved{BoundedCount(bounded)}{BrokenCount(broken)}");
     }
 
-    private static string LoopBrokenCount(int broken) =>
-        broken == 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"; {broken} loop {(broken == 1 ? "invariant" : "invariants")} broken");
+    private static string LoopCount(VerificationReport report)
+    {
+        if (report.Loops.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        int proved = report.Loops.Count(static l => l.Proved);
+        int broken = report.Loops.Count(static l => l.IsBroken);
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"; {proved} of {report.Loops.Count} loop {(report.Loops.Count == 1 ? "promise" : "promises")} proved{BrokenCount(broken)}");
+    }
 
     private static string BoundedCount(int bounded) =>
         bounded == 0 ? string.Empty : ", " + bounded.ToString(CultureInfo.InvariantCulture) + " bounded";

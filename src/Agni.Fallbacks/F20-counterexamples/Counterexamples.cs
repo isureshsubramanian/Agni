@@ -157,9 +157,9 @@ internal sealed partial class Replay
 
         if (!result.Proved && result.Obligation is { Test: { } test, Kind: ObligationKind.Requires })
         {
-            (Counterexample? stopped, string why) = await TestAsync(result.Obligation, test, cancellationToken).ConfigureAwait(false);
+            (Counterexample? stopped, string why) = await TestAsync(result.Obligation, test, result.ReliesOnUnproved, cancellationToken).ConfigureAwait(false);
             return stopped is not null
-                ? result with { Counterexample = stopped }
+                ? Broke(result, stopped)
                 : result with { Reason = result.Reason + "; " + why };
         }
 
@@ -169,9 +169,9 @@ internal sealed partial class Replay
                 || result.Obligation.Kind is ObligationKind.Ensures or ObligationKind.InvariantStart or ObligationKind.InvariantKept)
             && program.FindFunction(result.Obligation.Function) is { Parameters.Count: 0 } caller)
         {
-            (Counterexample? stopped, string why) = await FixedAsync(result.Obligation, caller, cancellationToken).ConfigureAwait(false);
+            (Counterexample? stopped, string why) = await FixedAsync(result.Obligation, caller, result.ReliesOnUnproved, cancellationToken).ConfigureAwait(false);
             return stopped is not null
-                ? result with { Counterexample = stopped }
+                ? Broke(result, stopped)
                 : result with { Reason = result.Reason + "; " + why };
         }
 
@@ -179,9 +179,9 @@ internal sealed partial class Replay
             && result.Obligation is { Test: null, Kind: ObligationKind.Overflow or ObligationKind.DivisorNotZero or ObligationKind.ShiftCount or ObligationKind.RoundFits or ObligationKind.TextInRange or ObligationKind.ListInRange or ObligationKind.InnerCheck or ObligationKind.KeeperInvariant }
             && program.FindFunction(result.Obligation.Function) is { Parameters.Count: 0 } alone)
         {
-            (Counterexample? stopped, string why) = await FixedAsync(result.Obligation, alone, cancellationToken).ConfigureAwait(false);
+            (Counterexample? stopped, string why) = await FixedAsync(result.Obligation, alone, false, cancellationToken).ConfigureAwait(false);
             return stopped is not null
-                ? result with { Counterexample = stopped }
+                ? Broke(result, stopped)
                 : result with { Reason = result.Reason + "; " + why };
         }
 
@@ -206,9 +206,9 @@ internal sealed partial class Replay
         {
             if (result.CandidateProblem is { } problem && Searchable(result.Obligation))
             {
-                SearchOutcome near = await SearchAsync(result.Obligation, Candidate.None, special: false, cancellationToken).ConfigureAwait(false);
+                SearchOutcome near = await SearchAsync(result.Obligation, Candidate.None, special: false, result.ReliesOnUnproved, cancellationToken).ConfigureAwait(false);
                 SearchOutcome far = near.Broken is null
-                    ? await SearchAsync(result.Obligation, Candidate.None, special: true, cancellationToken).ConfigureAwait(false)
+                    ? await SearchAsync(result.Obligation, Candidate.None, special: true, result.ReliesOnUnproved, cancellationToken).ConfigureAwait(false)
                     : new SearchOutcome(null, 0);
                 if ((near.Broken ?? far.Broken) is { } found)
                 {
@@ -237,12 +237,12 @@ internal sealed partial class Replay
         int searched = 0;
         if (broken is null && searchable)
         {
-            SearchOutcome near = await SearchAsync(result.Obligation, candidate, special: false, cancellationToken).ConfigureAwait(false);
+            SearchOutcome near = await SearchAsync(result.Obligation, candidate, special: false, result.ReliesOnUnproved, cancellationToken).ConfigureAwait(false);
             broken = near.Broken;
             searched += near.Tried;
             if (broken is null)
             {
-                SearchOutcome far = await SearchAsync(result.Obligation, candidate, special: true, cancellationToken).ConfigureAwait(false);
+                SearchOutcome far = await SearchAsync(result.Obligation, candidate, special: true, result.ReliesOnUnproved, cancellationToken).ConfigureAwait(false);
                 broken = far.Broken;
                 searched += far.Tried;
             }
@@ -353,7 +353,10 @@ internal sealed partial class Replay
             if (await BreaksRangeAsync(made[i].Value!, RangeShapeOf(parameter), name, 0, limits, cancellationToken).ConfigureAwait(false) is { } broken)
             {
                 string place = string.Equals(broken.Where, name, StringComparison.Ordinal) ? string.Empty : " in " + broken.Where;
-                return "the candidate input " + name + " = " + made[i].Text + " breaks the rule of " + broken.Rule + place + ", so no caller can pass it and it is not reported as broken";
+                return broken.Rule.StartsWith(Unchecked, StringComparison.Ordinal)
+                    ? "the candidate input " + name + " = " + made[i].Text + " could not be checked against the rule of " + broken.Rule[Unchecked.Length..] + place
+                        + ", because checking it calls package code the checker does not run, so it is not reported as broken"
+                    : "the candidate input " + name + " = " + made[i].Text + " breaks the rule of " + broken.Rule + place + ", so no caller can pass it and it is not reported as broken";
             }
         }
 
@@ -407,6 +410,11 @@ internal sealed partial class Replay
         foreach (CorePromise promise in function.Promises.Concat(function.InheritedPromises).Where(static p => p.Kind == CorePromiseKind.Requires))
         {
             CoreRunResult check = await CoreInterpreter.CallAsync(program, promise.Helper, function.InheritedPromises.Contains(promise) ? values[1..] : values, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+            if (check.Outcome == CoreRunOutcome.PackageCall)
+            {
+                return (null, "the candidate inputs " + shown + " were not run, because checking '" + promise.Text + "' calls package code the checker does not run");
+            }
+
             if (check.Outcome != CoreRunOutcome.Finished || check.Value is not true)
             {
                 return (null, "the candidate inputs " + shown + " do not meet '" + promise.Text + "', so they are not reported as broken");
@@ -454,22 +462,25 @@ internal sealed partial class Replay
             return (new Counterexample(function.Name, inputs, stop), string.Empty);
         }
 
+        if (run.Outcome == CoreRunOutcome.Stopped && PassOver(obligation, choice.Relying) is { } passOver && !function.IsSequence && ++runs <= Counterexamples.MostReplays)
+        {
+            CoreRunResult alone = await RunCandidateAsync(program, function, KeeperInputs.CopyAll(values), limits with { PassOverLines = passOver }, cancellationToken).ConfigureAwait(false);
+            string own = (alone.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
+            if (alone.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, own, alone.TextIndexPromise))
+            {
+                return (new Counterexample(function.Name, inputs, own) { OnItsOwn = true, Note = OwnNote(obligation, stop) }, string.Empty);
+            }
+        }
+
         if (run.Outcome == CoreRunOutcome.Stopped)
         {
             invariantStops.Add(new InvariantStop(function, values, inputs, stop) { TextIndexPromise = run.TextIndexPromise });
         }
 
-        string what = run.Outcome switch
-        {
-            CoreRunOutcome.Finished => "it finished without breaking it",
-            CoreRunOutcome.Stopped => "it stopped for another reason: " + stop,
-            CoreRunOutcome.OutOfSteps => "it did not finish within " + Counterexamples.StepBudget.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " steps",
-            _ => "its calls nested too deep",
-        };
-        return (null, "the candidate inputs " + shown + " were run and " + what + ", so it is not reported as broken");
+        return (null, Ran("the candidate inputs " + shown + " were run", run.Outcome, stop));
     }
 
-    private async Task<(Counterexample? Broken, string Note)> TestAsync(Obligation obligation, string name, CancellationToken cancellationToken)
+    private async Task<(Counterexample? Broken, string Note)> TestAsync(Obligation obligation, string name, bool relying, CancellationToken cancellationToken)
     {
         if (program.FindTest(name) is not { } test)
         {
@@ -487,14 +498,18 @@ internal sealed partial class Replay
             return (new Counterexample(obligation.Function, [], done.Stop) { Test = name }, string.Empty);
         }
 
-        string what = done.Outcome switch
+        if (done.Outcome == CoreRunOutcome.Stopped && PassOver(obligation, relying) is { } passOver && !test.IsAsync && ++runs <= Counterexamples.MostReplays)
         {
-            CoreRunOutcome.Finished => "it finished without breaking it",
-            CoreRunOutcome.Stopped => "it stopped for another reason: " + done.Stop,
-            CoreRunOutcome.OutOfSteps => "it did not finish within " + Counterexamples.StepBudget.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " steps",
-            _ => "its calls nested too deep",
-        };
-        return (null, "the test was run and " + what + ", so it is not reported as broken");
+            var limits = new CoreRunLimits { StepBudget = Counterexamples.StepBudget, PassOverLines = passOver };
+            CoreRunResult alone = await CoreInterpreter.RunTestAsync(program, test.Name, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+            string own = (alone.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
+            if (alone.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, own, alone.TextIndexPromise))
+            {
+                return (new Counterexample(obligation.Function, [], own) { Test = name, OnItsOwn = true, Note = OwnNote(obligation, done.Stop) }, string.Empty);
+            }
+        }
+
+        return (null, Ran("the test was run", done.Outcome, done.Stop));
     }
 
     private async Task<((CoreRunOutcome Outcome, string Stop, string? TextIndexPromise) Done, string? NotRun)> RunTestAsync(CoreFunction test, CancellationToken cancellationToken)
@@ -543,7 +558,7 @@ internal sealed partial class Replay
         }
     }
 
-    private async Task<(Counterexample? Broken, string Note)> FixedAsync(Obligation obligation, CoreFunction function, CancellationToken cancellationToken)
+    private async Task<(Counterexample? Broken, string Note)> FixedAsync(Obligation obligation, CoreFunction function, bool relying, CancellationToken cancellationToken)
     {
         string called = function.Name.StartsWith(LiftedFunctions.Prefix, StringComparison.Ordinal) ? program.ShownName(function.Name) : function.Name + "()";
         if (!ValueMaker.HasExamples(function))
@@ -582,15 +597,39 @@ internal sealed partial class Replay
             return (new Counterexample(function.Name, [], done.Stop) { FixedCall = true, Called = called }, string.Empty);
         }
 
-        string what = done.Outcome switch
+        if (done.Outcome == CoreRunOutcome.Stopped && PassOver(obligation, relying) is { } passOver && ++runs <= Counterexamples.MostReplays)
         {
-            CoreRunOutcome.Finished => "it finished without breaking it",
-            CoreRunOutcome.Stopped => "it stopped for another reason: " + done.Stop,
-            CoreRunOutcome.OutOfSteps => "it did not finish within " + Counterexamples.StepBudget.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " steps",
-            _ => "its calls nested too deep",
-        };
-        return (null, called + " was run and " + what + ", so it is not reported as broken");
+            var limits = new CoreRunLimits { StepBudget = Counterexamples.StepBudget, PassOverLines = passOver };
+            CoreRunResult alone = await RunCandidateAsync(program, function, [], limits, cancellationToken).ConfigureAwait(false);
+            string own = (alone.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
+            if (alone.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, own, alone.TextIndexPromise))
+            {
+                return (new Counterexample(function.Name, [], own) { FixedCall = true, Called = called, OnItsOwn = true, Note = OwnNote(obligation, done.Stop) }, string.Empty);
+            }
+        }
+
+        return (null, Ran(called + " was run", done.Outcome, done.Stop));
     }
+
+    private static string OwnNote(Obligation obligation, string stop)
+    {
+        PromiseLean first = obligation.Leans.FirstOrDefault(l => stop.Contains(l.Text, StringComparison.Ordinal)) ?? obligation.Leans[0];
+        return "when the program runs it stops first at '" + first.Text + "', which this line leans on; this line is false on its own for these inputs";
+    }
+
+    private static HashSet<string>? PassOver(Obligation obligation, bool relying) =>
+        relying && obligation.Kind is ObligationKind.Ensures or ObligationKind.Requires && obligation.Leans.Count > 0
+            ? new HashSet<string>(obligation.Leans.Select(static l => l.Helper), StringComparer.Ordinal)
+            : null;
+
+    private static string Ran(string run, CoreRunOutcome outcome, string stop) => outcome switch
+    {
+        CoreRunOutcome.Finished => run + " and it finished without breaking it, so it is not reported as broken",
+        CoreRunOutcome.Stopped => run + " and it stopped for another reason: " + stop + ", so it is not reported as broken",
+        CoreRunOutcome.OutOfSteps => run + " and it did not finish within " + Counterexamples.StepBudget.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " steps, so it is not reported as broken",
+        CoreRunOutcome.PackageCall => run + ", but it calls package code the checker does not run, so it is not reported as broken",
+        _ => run + " and its calls nested too deep, so it is not reported as broken",
+    };
 
     private const string SequenceReplayName = "$replay_sequence";
 
@@ -744,6 +783,8 @@ internal sealed partial class Replay
         return null;
     }
 
+    private const string Unchecked = "\u0001";
+
     private async Task<string?> BreaksRuleAsync(string name, object? value, CoreRunLimits limits, CancellationToken cancellationToken)
     {
         int steps = 0;
@@ -752,6 +793,11 @@ internal sealed partial class Replay
             range = range.Parent is { } parent ? program.RangeTypes.FirstOrDefault(r => string.Equals(r.Name, parent, StringComparison.Ordinal)) : null, steps++)
         {
             CoreRunResult check = await CoreInterpreter.CallAsync(program, range.Helper, [value!], TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+            if (check.Outcome == CoreRunOutcome.PackageCall)
+            {
+                return Unchecked + range.Name + " (" + range.Rule + ")";
+            }
+
             if (check.Outcome != CoreRunOutcome.Finished || check.Value is not true)
             {
                 return range.Name + " (" + range.Rule + ")";

@@ -107,7 +107,7 @@ fn largest(values: List<Int>) -> Int
   arithmetic checks) are proved again without it; what still holds is Proved, and what needs it
   stays not sure with "it relies on 'invariant ...' in f, which is not proved". A case the prover
   finds without the invariant is run like any other case: if the run breaks the promise it is
-  Broken with the inputs (a run that stops at the false invariant first is not). So one weak
+  Broken with the inputs (a run that stops at the false invariant first is not; unlike promise lines, below, a stop at an invariant is never passed over). So one weak
   invariant never sinks a promise that does not need it, and `--all-proved` still fails until the
   weak invariant is proved or removed. A loop that changes a value and has no
   invariant leaves the promises that depend on it not sure; a `while` loop or a function that calls
@@ -250,11 +250,11 @@ fn insertion_sort(values: List<Int>) -> List<Int>
 - A function that loses, adds or misorders an item is `Broken` with real inputs, lists included
   (`fails when run with values = [""]`), for any item type Agni can build.
 - When the program runs, `same_items` compares counts (time grows with the square of the length).
-- Promise lines are checked one by one. A later `ensures` (or `requires`) line may use an earlier line only when that earlier line is Proved. If it needed an earlier line that is not Proved, Agni first tries it without that line. If it holds on its own, it is Proved; otherwise it reads "not sure: it relies on 'ensures …', which is not proved". Fix the earlier line first.
+- Promise lines are checked one by one. A later `ensures` (or `requires`) line may use an earlier line only when that earlier line is Proved. If it needed an earlier line that is not Proved, Agni first tries it without that line. If it holds on its own, it is Proved. If an input breaks it on its own (its value makes the line false, even though the earlier line fails first when the program runs), it is Broken with that input and a note naming the earlier line. To show this, Agni passes over the failed earlier line, but only in the outermost function it runs (an `ensures` of that function, a `requires` at each call made directly from it; not inside recursive or deeper calls), in its runs with candidate inputs, `main()` and functions with no parameters, and test blocks; `agni build` of a library gives one `AGNI3630` for each such line. Such a Broken cannot be confirmed in compiled code or saved as a test (the compiled run stops at the earlier line), so `--compiled` and `--save` keep it Broken with a note saying so and save no test for it. So a leaned-on `requires` is passed over at every direct call from that outermost function, not only the first. Otherwise it reads "not sure: it relies on 'ensures …', which is not proved". Fix the earlier line first.
 - Loops inside `test` blocks get verdicts like loops in functions, listed as `test "name"`.
 - Inside a lemma, a record or choice input already keeps the range rules of its fields (to 4 levels), as a normal function input does; each lemma call must show them.
 - Proof code uses a function's promise only when its own inner checks and those of every function it calls, directly or through others, are Proved. A Result `.unwrap()` blocks this unless its error path is Proved unreachable.
-- Any run Agni makes (a prover case, `main()`, a test) that stops at an unproved loop invariant marks the invariant Broken with the inputs, also in test loops. Broken invariants appear in the summary ("1 loop invariant broken"), trigger the `agni check` hint, fail verify, and `--save` adds a failing test for them.
+- Any run Agni makes (a prover case, `main()`, a test) that stops at an unproved loop invariant marks the invariant Broken with the inputs, also in test loops. Loop lines appear in the summary like asserts ("2 of 3 loop promises proved, 1 broken", counting each `invariant` and loop `decreases` line), trigger the `agni check` hint, fail verify, and `--save` adds a failing test for them.
 
 To promise sorting by one field of a record, project that field to a list of Ints and apply the properties to the projection. The promise then says the quantities are in order and each occurs as often as in the input; it says nothing about which record is which. Verify reports such a promise as not sure (the proof depends on the projection); it is still checked at run time.
 
@@ -467,8 +467,7 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
   in compiled tests and saves confirmed failures as tests (a broken test block is already a test,
   and a broken call in `main` is already in the file, so nothing is added for them). A `Broken`
   inside a function value stays `Broken` with `--compiled` or `--save`, with a note that it could not
-  be confirmed in compiled code or saved as a test (a test cannot call a function value by name). The summary line reads `N of M promises proved; N of M arithmetic
-  checks proved.`, and `--json` lists each arithmetic check under `"arithmetic"`. In the built .NET program only `pub fn`s are public methods; every other function (including `main`) is an `internal` method that C# code cannot call, so a .NET caller can reach Agni code only through a `pub fn`'s checked entry.
+  be confirmed in compiled code or saved as a test (a test cannot call a function value by name). The summary line reads `N of M promises proved; N of M arithmetic checks proved.`, followed by `; N of M loop promises proved` (each `invariant` and loop `decreases` line) and `; N of M asserts proved` when the file has any, and `--json` lists each arithmetic check under `"arithmetic"`. In the built .NET program only `pub fn`s are public methods; every other function (including `main`) is an `internal` method that C# code cannot call, so a .NET caller can reach Agni code only through a `pub fn`'s checked entry.
   Proved arithmetic checks are left out wherever the code can only be entered through a checked entry or from Agni code; a check that is not `Proved` always stays. They are kept in each way in that the entry cannot fully guard, and in every function it can reach (through calls, or a call of a function value): a `pub fn` with a `mut` parameter or a parameter holding a list, set, map, `Seq`, interface, keeper or a record that provides an interface (C# can change these after the check); every `pub fn` when the program has a `pub interface` (C# can implement it); interface members; public range rules; and function values made in code a `pub fn` can reach (C# may call them with any value).
   When .NET code calls a `pub fn`, it first checks every `requires` line (a break stops with `the caller broke the promise requires ...` at the `pub fn`) and every value it
   receives that has a range type: plain range parameters and range-typed fields inside records,
@@ -579,6 +578,7 @@ arithmetic check is still checked every time the program runs.
   checked when the program runs. A function with a `requires` cannot be used as a value yet
   (`apply(double, 5)` is refused with `AGNI1108`). So give a helper that promises call no
   `requires`, and put the condition in an `ensures` instead (see "Design for provability" in `SKILL.md`).
+- **A promise that calls a helper with a range-typed parameter** (`ensures result.tax == tax(t, rate)` for `fn tax(taxable: Amount, rate: TaxRate)`) is `not sure` with "it depends on a promise that calls a function with its own promises; that is not followed yet", even when the helper has no `requires`: the parameter's range rule counts as a promise of the helper. Give such a helper plain `Int` parameters and put the range in an `ensures` condition, as for a `requires` above.
 - **Maps** are not followed by the prover. Write the promise on a whole number you compute
   from the map.
 - **Maps, lists and loops, the exact words:** "it depends on maps, which the prover does not follow
@@ -586,8 +586,9 @@ arithmetic check is still checked every time the program runs.
   follow yet" (such as `items[i].quantity` for a `List<Item>`: the prover knows nothing about what
   such an item holds, not even its range-typed fields, so an invariant or `+` that uses them stays
   `not sure`); "it depends on items of a list or set that are not whole numbers, which the prover
-  does not follow yet" (such as `same_items` on distinct Float lists); "it depends on a value changed inside a loop that
-  has no invariant line; say what stays true with 'invariant'".
+  does not follow yet" (such as `same_items` on distinct Float lists); "it depends on a value changed inside a loop that has no invariant line; say what stays true with 'invariant'" (only when a value the line uses, directly or through any fact linking it to other values, except the loop's own test and plain number limits, is assigned inside such a loop).
+- **"it depends on what pick returns, which has no known upper limit"** (or lower limit): the line needs a bound on a value that a call returned, and no promise of that function gives one. Add an `ensures` with that bound to the function (`ensures result >= 0 and result <= 100`). For a package function the reason says no Proved promise of the package gives one (a package promise that is not Proved is not used); check the value before the call, for example with an `if`.
+- **"... was run, but it calls package code the checker does not run"**: to look for a breaking input Agni runs `main()` (or the candidate inputs) in its own checker, which does not run code from a package DLL. The run stops at the first package call, so the line stays `not sure`; it is still checked when the program runs. `agni test --generated` likewise skips each generated input that reaches package code, counts it apart ("m more reached package code"), and keeps trying the others; a range rule whose check calls package code is reported as not checked.
 - **"Agni could not try that case by running f, because it cannot yet build a value of type Map for
   word from what the prover found"**: the prover found a case it could not rule out, and Agni tries
   to turn such a case into real inputs and run the function to see if it really fails. Whole

@@ -43,6 +43,8 @@ public sealed record GeneratedFunctionReport(
 {
     public string InputRules { get; init; } = "its type rules";
 
+    public int PackageSkipped { get; init; }
+
     public IReadOnlyList<GeneratedInput> FailingInput { get; init; } = [];
 
     public string Message { get; init; } = string.Empty;
@@ -174,6 +176,7 @@ public static class GeneratedTests
         int skipped = 0;
         int attempts = 0;
         bool incomplete = false;
+        int packageSkips = 0;
         int most = options.Inputs * GeneratedTestOptions.DiscardFactor;
         while (tried < options.Inputs && attempts < most)
         {
@@ -192,14 +195,32 @@ public static class GeneratedTests
 
             object[] values = [.. inputs.Select(static i => i.Value!)];
             if (!await RangeInputs.MeetsAsync(program, function, values, limits, cancellationToken).ConfigureAwait(false)
-                || !await KeeperInputs.MeetAsync(program, values, limits, cancellationToken).ConfigureAwait(false)
-                || !await MeetsAsync(program, function, requires, values, limits, cancellationToken).ConfigureAwait(false))
+                || !await KeeperInputs.MeetAsync(program, values, limits, cancellationToken).ConfigureAwait(false))
+            {
+                skipped++;
+                continue;
+            }
+
+            bool? meets = await MeetsAsync(program, function, requires, values, limits, cancellationToken).ConfigureAwait(false);
+            if (meets is null)
+            {
+                packageSkips++;
+                continue;
+            }
+
+            if (meets is false)
             {
                 skipped++;
                 continue;
             }
 
             CoreRunResult run = await RunInputAsync(program, function, simple, KeeperInputs.CopyAll(values), limits, cancellationToken).ConfigureAwait(false);
+            if (run.Outcome == CoreRunOutcome.PackageCall)
+            {
+                packageSkips++;
+                continue;
+            }
+
             if (simple is not null && run.Outcome is CoreRunOutcome.OutOfSteps or CoreRunOutcome.TooDeep)
             {
                 incomplete = true;
@@ -219,6 +240,7 @@ public static class GeneratedTests
                     StopKey = InputStopKey(message, simple),
                     TwinSource = twinSource,
                     TwinBody = simple is null ? null : SavedTest.TwinBody(program, function, simple, smallest, difference),
+                    PackageSkipped = packageSkips,
                 };
             }
         }
@@ -227,10 +249,12 @@ public static class GeneratedTests
         {
             return new GeneratedFunctionReport(name, GeneratedOutcome.NotTested, promises, 0, skipped,
                 incomplete ? "neither version could be compared to completion on a generated input"
-                    : $"none of the {skipped} generated inputs met {inputRules}") { TwinSource = twinSource };
+                    : packageSkips > 0 && skipped == 0 ? $"all {packageSkips} generated inputs reached package code, which the checker does not run"
+                    : packageSkips > 0 ? $"no generated input could be run: {skipped} did not meet {inputRules} and {packageSkips} reached package code, which the checker does not run"
+                    : $"none of the {skipped} generated inputs met {inputRules}") { TwinSource = twinSource, PackageSkipped = packageSkips };
         }
 
-        return new GeneratedFunctionReport(name, GeneratedOutcome.Tested, promises, tried, skipped, string.Empty) { TwinSource = twinSource, InputRules = inputRules };
+        return new GeneratedFunctionReport(name, GeneratedOutcome.Tested, promises, tried, skipped, string.Empty) { TwinSource = twinSource, InputRules = inputRules, PackageSkipped = packageSkips };
     }
 
     private static async Task<CoreRunResult> RunInputAsync(CoreProgram program, CoreFunction function, CoreFunction? simple,
@@ -275,7 +299,7 @@ public static class GeneratedTests
                     if (!ValueMaker.ConsistentTypes(function, attempt)
                         || !await RangeInputs.MeetsAsync(program, function, values, limits, cancellationToken).ConfigureAwait(false)
                         || !await KeeperInputs.MeetAsync(program, values, limits, cancellationToken).ConfigureAwait(false)
-                || !await MeetsAsync(program, function, requires, values, limits, cancellationToken).ConfigureAwait(false))
+                        || await MeetsAsync(program, function, requires, values, limits, cancellationToken).ConfigureAwait(false) is not true)
                     {
                         steps += 1;
                         continue;
@@ -300,13 +324,18 @@ public static class GeneratedTests
     private static string InputStopKey(string? message, CoreFunction? simple) =>
         simple is null ? StopReason.Key(message) : message?.Split('\n', 2)[0] ?? string.Empty;
 
-    private static async Task<bool> MeetsAsync(CoreProgram program, CoreFunction function, CorePromise[] requires, object[] values, CoreRunLimits limits, CancellationToken cancellationToken)
+    private static async Task<bool?> MeetsAsync(CoreProgram program, CoreFunction function, CorePromise[] requires, object[] values, CoreRunLimits limits, CancellationToken cancellationToken)
     {
         foreach (CorePromise promise in requires)
         {
             CoreRunResult check = await CoreInterpreter
                 .CallAsync(program, promise.Helper, function.InheritedPromises.Contains(promise) ? values[1..] : values, TextWriter.Null, limits, cancellationToken)
                 .ConfigureAwait(false);
+            if (check.Outcome == CoreRunOutcome.PackageCall)
+            {
+                return null;
+            }
+
             if (check.Outcome != CoreRunOutcome.Finished || check.Value is not true)
             {
                 return false;

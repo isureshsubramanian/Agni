@@ -31,7 +31,7 @@ internal sealed partial class Replay
 
     private static bool Special(Generated value) => (value.Value is double number && !double.IsFinite(number)) || value.Parts.Any(Special);
 
-    private async Task<SearchOutcome> SearchAsync(Obligation obligation, Candidate candidate, bool special, CancellationToken cancellationToken)
+    private async Task<SearchOutcome> SearchAsync(Obligation obligation, Candidate candidate, bool special, bool relying, CancellationToken cancellationToken)
     {
         if (program.FindFunction(obligation.Function) is not { } function || !ValueMaker.HasExamples(function)
             || reach.Reaches(function.Name) || function.Parameters.Any(static p => p.Type.Kind == CoreTypeKind.Captures)
@@ -56,7 +56,7 @@ internal sealed partial class Replay
         for (int confirm = 0; confirm < MostSearchConfirms && from < tuples.Count && budget > 0; confirm++)
         {
             (int found, int screened, long steps) = await CoreInterpreter.ScreenAsync(
-                screenProgram, call => Screen(call, obligation, function, screenFunction, requires, slots, tuples, from, budget, cancellationToken), cancellationToken).ConfigureAwait(false);
+                screenProgram, PassOver(obligation, relying), call => Screen(call, obligation, function, screenFunction, requires, slots, tuples, from, budget, cancellationToken), cancellationToken).ConfigureAwait(false);
             tried += screened;
             budget -= steps;
             searchSteps += steps;
@@ -67,7 +67,7 @@ internal sealed partial class Replay
 
             List<Generated> made = Made(slots, tuples[found]);
             string shown = string.Join(", ", obligation.Inputs.Select((input, i) => Shown(function, input.Parameter) + " = " + made[i].Text));
-            (Counterexample? broken, _) = await RunAsync(obligation, function, made, shown, new FillChoice(0), cancellationToken).ConfigureAwait(false);
+            (Counterexample? broken, _) = await RunAsync(obligation, function, made, shown, new FillChoice(0) { Relying = relying }, cancellationToken).ConfigureAwait(false);
             if (broken is not null)
             {
                 return new SearchOutcome(broken, tried);

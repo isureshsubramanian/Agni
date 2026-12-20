@@ -22,7 +22,7 @@ internal static class LoopVerifyCliTests
                 Check.Contains("Broken    count  invariant i <= 5\n          is not kept when run with n = 6\n", result.Output);
                 Check.Contains("Proved    count  decreases n - i", result.Output);
                 Check.Contains("Proved    count  ensures result == n\n", result.Output);
-                Check.Contains("count.agni: 2 of 2 promises proved; 1 of 1 arithmetic check proved; 1 loop invariant broken.", result.Output);
+                Check.Contains("count.agni: 2 of 2 promises proved; 1 of 1 arithmetic check proved; 2 of 3 loop promises proved, 1 broken.", result.Output);
             }),
             ("JSON", "f21-verify-json", ["--json"], static result =>
             {
@@ -76,7 +76,7 @@ internal static class LoopVerifyCliTests
             ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", file, "--save").ConfigureAwait(false);
             Check.Equal(1, result.ExitCode, "a Broken invariant fails verify. " + result.Error);
             Check.Contains(line, result.Output);
-            Check.Contains("1 loop invariant broken", result.Output);
+            Check.Contains("2 of 3 loop promises proved, 1 broken", result.Output);
             string after = await File.ReadAllTextAsync(Path.Combine(kit.Folder, file), cancellationToken).ConfigureAwait(false);
             Check.Equal(source + (saved is null ? string.Empty : "\n" + saved), after, saved is null ? "the test is already in the file, so nothing is added" : "the failing case is saved as a test");
         }

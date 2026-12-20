@@ -326,7 +326,7 @@ internal sealed partial class Walker
         Formula condition = Truth(check.Condition, null, path, promise: false);
         if (!Proving(path))
         {
-            string? limit = Limits.Sharpen(path.Limits.Count > known ? path.Limits[known] : path.Limits.FirstOrDefault(), condition);
+            string? limit = Limits.Sharpen(PathLimit(path, known, Logic.NamesOf(condition)), condition);
             Found.Add(new Obligation(function.Name, ObligationKind.KeeperInvariant, null, null, check.Span, condition, path.Facts, limit) { Check = check });
         }
 

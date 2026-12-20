@@ -323,7 +323,7 @@ internal sealed partial class Walker
             return Limits.NonLinear;
         }
 
-        return path.Limits.FirstOrDefault(static l => !Limits.IsValueLimit(l));
+        return path.Limits.FirstOrDefault(l => !Limits.IsValueLimit(l) && (l is not Limits.Loop || FromLoop(parts.Where(static t => t.Kind == TermKind.Name).Select(static t => t.Text), path)));
     }
 
     private Term Arithmetic(CoreOperation operation, List<Sym> values, PathState path)
@@ -598,6 +598,11 @@ internal sealed partial class Walker
         Sym result = promise || proving
             ? Fresh(call.Type, callee.Name.Replace('.', '_') + "_result", path, 0)
             : FreshReal(call.Type, callee.ReturnRange, callee.Name.Replace('.', '_') + "_result", path);
+        if (!promise && !proving)
+        {
+            Produced(result, (program.ShownName(callee.Name), callee.Library is not null));
+        }
+
         if (proving && !promise && callee.ReturnRange is { } returned && !callee.IsLemma)
         {
             AssumeRange(returned, result, Formula.True, path);

@@ -59,8 +59,8 @@ internal sealed partial class CoreMachine
     {
         if (function.Library is { } imported)
         {
-            throw new LimitSignal(CoreRunOutcome.OutOfSteps,
-                $"The reference interpreter cannot replay a call into {imported.Package} {imported.Version}.{imported.Member}.");
+            throw new LimitSignal(CoreRunOutcome.PackageCall,
+                $"The reference interpreter does not run package code: a call into {imported.Package} {imported.Version}.{imported.Member}.");
         }
 
         EnterCall(function);
@@ -184,6 +184,12 @@ internal sealed partial class CoreMachine
                     if (check.Kind == CoreCheckKind.Ensures && string.Equals(check.Promiser, _observedEnsures, StringComparison.Ordinal))
                     {
                         _ensuresFailed = true;
+                        return Flow.Normal;
+                    }
+
+                    if (check.Kind is CoreCheckKind.Ensures or CoreCheckKind.Requires && _depth == 1 && _limits.PassOverLines is { } passOver
+                        && check.Condition is CoreCall { Function: var helper } && passOver.Contains(helper))
+                    {
                         return Flow.Normal;
                     }
 

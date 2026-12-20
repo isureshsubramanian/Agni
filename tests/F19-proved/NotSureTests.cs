@@ -93,6 +93,26 @@ internal static class NotSureTests
                     [
                         new("count", "ensures result == n", "a loop that has no invariant line")
                     ]),
+                new("loop that changes nothing the call uses",
+                    "fn pick(xs: List<Int>) -> Int\n    ensures result >= 0\n{\n    return 5\n}\n\nfn need_small(n: Int) -> Int\n    requires n >= 0 and n <= 100\n{\n    return n\n}\n\nfn main() {\n    let xs = [1, 2, 3]\n    for x in xs {\n        print(\"{x}\")\n    }\n    let total = pick(xs)\n    print(\"{need_small(total)}\")\n}\n",
+                    [
+                        new("need_small", "requires n >= 0 and n <= 100", "it depends on what pick returns, which has no known upper limit: no promise of pick gives one")
+                    ]),
+                new("loop that shares only a length with the line",
+                    "fn pick(xs: List<Int>) -> Int\n    ensures result >= 0 and result <= xs.length\n{\n    return 0\n}\n\nfn need_small(n: Int) -> Int\n    requires n >= 0 and n <= 100\n{\n    return n\n}\n\nfn g(xs: List<Int>) -> Int {\n    for x in xs {\n        print(\"{x}\")\n    }\n    return need_small(pick(xs))\n}\n",
+                    [
+                        new("need_small", "requires n >= 0 and n <= 100", "the prover found a case it could not rule out")
+                    ]),
+                new("loop total limited through a promise that is not an equality",
+                    "fn cap(x: Int) -> Int\n    ensures result <= x\n{\n    return x\n}\n\nfn need_small(n: Int) -> Int\n    requires n <= 100\n{\n    return n\n}\n\nfn g(xs: List<Int>) -> Int {\n    var total = 0\n    for x in xs {\n        total = total + 1\n    }\n    return need_small(cap(total))\n}\n",
+                    [
+                        new("need_small", "requires n <= 100", "it depends on a value changed inside a loop that has no invariant line")
+                    ]),
+                new("helper with a range-typed parameter in a promise",
+                    "type Amount = Int where value >= 0 and value <= 1000\n\nfn half(x: Amount) -> Int\n{\n    return x / 2\n}\n\nfn work(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result == half(n)\n{\n    return n / 2\n}\n",
+                    [
+                        new("work", "ensures result == half(n)", "it depends on a promise that calls a function with its own promises")
+                    ]),
                 new("loop without decreases",
                     "fn wait(n: Int) -> Int\n    ensures result == 0\n{\n    var i = n\n    while i > 0 {\n        i -= 1\n    }\n    return 0\n}\n",
                     [

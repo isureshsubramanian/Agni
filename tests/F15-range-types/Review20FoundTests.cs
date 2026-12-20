@@ -15,8 +15,8 @@ internal static class Review20FoundTests
     private const string Name = "r20entry";
 
     private static readonly string Source =
-        "type Qty = Int where value > 0\n\n"
-        + "record Line {\n    sku: Text\n    qty: Qty\n}\n\n"
+        "pub type Qty = Int where value > 0\n\n"
+        + "pub record Line {\n    sku: Text\n    qty: Qty\n}\n\n"
         + "fn inner(line: Line) -> Int {\n    return 100 / line.qty\n}\n\n"
         + Intent("Counts the line a maker gives.") + "pub fn relay(make: fn() -> Line) -> Int {\n    return inner(make())\n}\n\n"
         + Intent("Divides a hundred by a quantity.") + "pub fn hundred(q: Qty) -> Int {\n    return 100 / q\n}\n\n"
@@ -109,8 +109,8 @@ internal static class Review20FoundTests
             cancellationToken);
 
     private static readonly string CycleSource =
-        "type Qty = Int where value > 0\n\n"
-        + "record Node {\n    q: Qty\n    kids: List<Node>\n}\n\n"
+        "pub type Qty = Int where value > 0\n\n"
+        + "pub record Node {\n    q: Qty\n    kids: List<Node>\n}\n\n"
         + Intent("Gives the quantity of a node.")
         + "pub fn top(n: Node) -> Int {\n    return n.q\n}\n\n"
         + "fn main() {\n    print(\"{top(Node(q: 1, kids: []))}\")\n}\n";

@@ -86,7 +86,7 @@ internal static class LibraryBuild
         if (!checkedProgram.HasErrors)
         {
             CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
-            VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: false, cancellationToken).ConfigureAwait(false);
+            VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: true, cancellationToken).ConfigureAwait(false);
             Diagnostic[] broken = BrokenVerdicts(program, report);
             if (broken.Length > 0)
             {

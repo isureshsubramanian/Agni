@@ -215,6 +215,17 @@ internal static class LibraryPackTests
         Check.Contains("shop.agni:3:14: error AGNI3630: The library is not built: in twice, the arithmetic check '*' at line 3, column 14 cannot overflow is Broken, for example by twice with n = ", overflow.Error);
         Check.True(!Directory.Exists(bin) || !Directory.EnumerateFileSystemEntries(bin).Any(), "a Broken overflow check writes nothing into bin/");
 
+        await kit.WriteAsync("shop.agni", Note + " Keeps a number.\npub fn keep(n: Int) -> Int\n    ensures result > 5\n    ensures result > 0\n{\n    return n\n}\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult lines = await kit.AgniAsync(cancellationToken, "build", "shop.agni").ConfigureAwait(false);
+        Check.Equal(1, lines.ExitCode, "two Broken promise lines refuse the library: " + lines.Output + lines.Error);
+        Check.Equal(2, lines.Error.Split("error AGNI3630").Length - 1, "one AGNI3630 for each Broken line, also the line that leans on the first: " + lines.Error);
+        Check.Contains("in keep, the promise 'ensures result > 0' is Broken, for example by keep with n = ", lines.Error);
+
+        await kit.WriteAsync("shop.agni", Note + " Gives a start value.\npub fn start() -> Int\n    ensures result > 0\n{\n    var n = 0\n    for i in 0..3 {\n        n = n + i\n    }\n    return n - 3\n}\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult start = await kit.AgniAsync(cancellationToken, "build", "shop.agni").ConfigureAwait(false);
+        Check.Equal(1, start.ExitCode, "a Broken function with no parameters refuses the library: " + start.Output + start.Error);
+        Check.Contains("error AGNI3630: The library is not built: in start, the promise 'ensures result > 0' is Broken", start.Error);
+
         await kit.WriteAsync("shop.agni", Source, cancellationToken).ConfigureAwait(false);
         ProcessResult built = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
         Check.Equal(0, built.ExitCode, "a library whose requires is not proved still builds: " + built.Error);

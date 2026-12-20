@@ -94,9 +94,9 @@ internal static class Trial8CliTests
                 "0 of 1 promise proved, 1 broken; 0 of 1 arithmetic check proved, 1 broken"),
             ("after.agni", "fn after(n: Int) -> Int\n    requires n >= 0 and n <= 100\n{\n    var i = 0\n    var t = 0\n    while i < n\n"
                 + "        invariant 0 <= i and i <= n\n        invariant t <= 2\n        decreases n - i\n    {\n        i += 1\n        t += 1\n    }\n    return 100 / (n - 50)\n}\n",
-                "0 of 1 promise proved; 2 of 4 arithmetic checks proved; 1 loop invariant broken"),
+                "0 of 1 promise proved; 2 of 4 arithmetic checks proved; 2 of 3 loop promises proved, 1 broken"),
             ("loop.agni", "fn count(n: Int) -> Int {\n    var i = 0\n    while i < 3\n        invariant i <= 2\n        decreases 3 - i\n    {\n        i += 1\n    }\n    return i + n\n}\n\nfn main() {\n    print(\"{count(1)}\")\n}\n",
-                "1 of 2 arithmetic checks proved; 1 loop invariant broken"),
+                "1 of 2 arithmetic checks proved; 1 of 2 loop promises proved, 1 broken"),
         ];
         using CliKit kit = CliKit.Open("check-broken-hint");
         foreach ((string file, string source, string counts) in rows)

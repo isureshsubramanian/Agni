@@ -318,8 +318,11 @@ promise that needs them stays `not sure` (the full list is under
   unless small limits let every value be tried.
 - **A promise that calls a function with a `requires`.** When an `ensures` (or a lemma's `ensures`)
   calls a helper that has its own `requires`, that `requires` stays `not sure`, so
-  `--all-proved` fails. Give helpers used in promises no `requires`; put the condition in an
-  `ensures` instead: `ensures not (raw >= 0 and cap >= 0) or result >= 0`.
+  `--all-proved` fails. A parameter with a range type (`fn tax(taxable: Amount)`) counts as a
+  promise of the helper too: an `ensures` that calls such a helper stays `not sure` ("it depends on
+  a promise that calls a function with its own promises; that is not followed yet"). Give helpers
+  used in promises no `requires` and plain `Int` parameters; put the condition in an `ensures`
+  instead: `ensures not (raw >= 0 and cap >= 0) or result >= 0`.
 
 A `not sure` here is never a bug report: the promise is still checked every time the program runs.
 

@@ -520,7 +520,7 @@ public static partial class Verifier
                 return (judgedQuick, quick.Work);
             }
 
-            if (quick.Open.Count > 0 && Candidates.Pick(new ObligationResult(obligation, false, obligation.Limitation ?? quick.Reason, null), quick.Open) is { Candidate: not null } failing)
+            if (quick.Open.Count > 0 && Candidates.Pick(new ObligationResult(obligation, false, obligation.Limitation ?? (obligation.Gap is { } quickGap && string.Equals(quick.Reason, CannotHold, StringComparison.Ordinal) ? quickGap : quick.Reason), null), quick.Open) is { Candidate: not null } failing)
             {
                 return (failing, quick.Work);
             }
@@ -539,7 +539,7 @@ public static partial class Verifier
         {
             string reason = attempt.SolverReason is { } solverReason && obligation.Limitation is null or Limits.NonLinear or Limits.TwoProducts
                 ? solverReason
-                : obligation.Limitation ?? attempt.Reason;
+                : obligation.Limitation ?? (obligation.Gap is { } gap && string.Equals(attempt.Reason, CannotHold, StringComparison.Ordinal) ? gap : attempt.Reason);
             var open = new ObligationResult(obligation, false, reason, null);
             if (attempt.Open.Count > 0 && obligation.Inputs.Count > 0)
             {
@@ -831,7 +831,7 @@ public static partial class Verifier
 
         if (mine.FirstOrDefault(static r => r.Counterexample is not null) is { } broken)
         {
-            return new PromiseVerdict(function.Name, promise, false, "at the return on " + Where(program, broken.Obligation.Check?.Condition.Span ?? broken.Obligation.Span) + " it fails when run with " + broken.Counterexample!.Shown)
+            return new PromiseVerdict(function.Name, promise, false, "at the return on " + Where(program, broken.Obligation.Check?.Condition.Span ?? broken.Obligation.Span) + " it fails " + (broken.Counterexample!.FixedCall ? "when " + broken.Counterexample.CalledText + " is run" : "when run with " + broken.Counterexample.Shown))
             {
                 Counterexample = broken.Counterexample,
             };
