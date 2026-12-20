@@ -227,7 +227,7 @@ internal static class CliCheckBuildTests
                 Check.Contains("AGNI3680", failed.Error);
                 Check.Contains("bin.lock", failed.Error);
                 Check.Equal("old", await File.ReadAllTextAsync(program, cancellationToken).ConfigureAwait(false));
-                Check.SameItems([program], Directory.GetFileSystemEntries(bin), "the build leaves bin alone");
+                Check.SameItems([Path.GetFullPath(program)], Directory.GetFileSystemEntries(bin), "the build leaves bin alone");
             }),
             ("an alias uses the resolved output lock before touching staging", static async cancellationToken =>
             {
