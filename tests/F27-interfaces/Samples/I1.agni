@@ -1,0 +1,12 @@
+interface Shape {
+    fn area() -> Float
+        ensures result >= 0.0
+}
+
+record Circle: Shape {
+    radius: Float
+
+    fn area() -> Float {
+        return 3.14159 * radius * radius
+    }
+}

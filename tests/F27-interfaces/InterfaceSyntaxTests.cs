@@ -77,16 +77,13 @@ internal static class InterfaceSyntaxTests
                     Clean(reparsed);
                     Check.Equal(formatted.Text, Formatter.FormatText(formatted.Text).Text);
                 }),
-            ("structured edit anchors after the interface", "interface Shape {\n    fn area()\n}\n",
-                static tree =>
+            ("I1 through I5 round trip", ReadSamples(), static tree =>
                 {
-                    EditResult edit = StructuredEdit.Apply(tree,
-                        new EditInstruction(EditKind.InsertFunction, Text: "fn area() {}", After: "Shape"), static _ => null);
-                    Check.True(edit.Succeeded, edit.Problem?.Message ?? string.Empty);
-                    Check.Contains("after interface Shape", edit.Summary);
-                    SyntaxTree edited = Parse(edit.Text!);
-                    Clean(edited);
-                    Check.Equal("area", edited.TextOf(new FileSyntax(edited.Root).Functions.Single().Name));
+                    Clean(tree);
+                    FormatResult formatted = Formatter.FormatText(tree.File.Text);
+                    Check.True(formatted.IsFormatted, "the samples format successfully");
+                    Clean(Parse(formatted.Text));
+                    Check.Equal(formatted.Text, Formatter.FormatText(formatted.Text).Text);
                 }),
         ];
 
@@ -123,6 +120,24 @@ internal static class InterfaceSyntaxTests
                     + "fn main() {\nlet circle = Circle\nprint(\"{circle.label()} {circle.area()}\")\n}\n",
                     "circle 2.0\n", 0, null, token)),
             ], cancellationToken);
+
+    [Test]
+    private static Task Structured_edit_anchors_after_an_interface(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        SyntaxTree tree = Parse("interface Shape {\n    fn area()\n}\n");
+        EditResult edit = StructuredEdit.Apply(tree,
+            new EditInstruction(EditKind.InsertFunction, Text: "fn area() {}", After: "Shape"), static _ => null);
+        Check.True(edit.Succeeded, edit.Problem?.Message ?? string.Empty);
+        Check.Contains("after interface Shape", edit.Summary);
+        SyntaxTree edited = Parse(edit.Text!);
+        Clean(edited);
+        Check.Equal("area", edited.TextOf(new FileSyntax(edited.Root).Functions.Single().Name));
+        return Task.CompletedTask;
+    }
+
+    private static string ReadSamples() =>
+        string.Join("\n", Enumerable.Range(1, 5).Select(number => InterfaceSamples.Read($"I{number}")));
 
     private static SyntaxTree Parse(string source) => Parser.Parse(new SourceFile("interface.agni", source));
 

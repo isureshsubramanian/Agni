@@ -39,7 +39,7 @@ internal static class AgentKitTests
 
     [Test]
     private static Task Collection_examples_match_their_recordings(CancellationToken cancellationToken) =>
-        ExamplesMatchRecordingsAsync(["grades", "lookup", "shopping"], cancellationToken);
+        ExamplesMatchRecordingsAsync(["grades", "lookup", "shapes", "shopping"], cancellationToken);
 
     [Test]
     private static Task Effects_examples_match_their_recordings(CancellationToken cancellationToken) =>
@@ -92,7 +92,7 @@ internal static class AgentKitTests
         string[] covered =
         [
             "bits", "collatz", "doubling", "exit_code", "factorial", "fizz_buzz", "gcd", "grades", "greeting", "hello",
-            "ignore_result", "largest", "lookup", "maths", "ownership", "primes", "promises", "quantities", "shopping", "stopped", "sum_list", "sum_to", "temperature", "waiting",
+            "ignore_result", "largest", "lookup", "maths", "ownership", "primes", "promises", "quantities", "shapes", "shopping", "stopped", "sum_list", "sum_to", "temperature", "waiting",
         ];
         Check.SameItems(covered, KitFiles.Examples().Select(e => e.Name), "examples with a run test");
         foreach (Example example in KitFiles.Examples())

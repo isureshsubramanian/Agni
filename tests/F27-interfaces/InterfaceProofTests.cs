@@ -44,8 +44,8 @@ internal static class InterfaceProofTests
                 ensures result >= n
             { return m.read(n) }
             """, "read_it", "ensures result >= n", token)),
-        ("generic total", token => Proves(Total("total_area<T: Shape>", "T"), "total_area", "ensures result >= 0.0", token)),
-        ("mixed total", token => Proves(Total("total_mixed", "Shape"), "total_mixed", "ensures result >= 0.0", token)),
+        ("generic total", token => Proves(InterfaceSamples.Read("I1") + InterfaceSamples.Read("I3"), "total_area", "ensures result >= 0.0", token)),
+        ("mixed total", token => Proves(InterfaceSamples.Read("I1") + InterfaceSamples.Read("I4"), "total_mixed", "ensures result >= 0.0", token)),
         ("entry values in an interface promise", token => Proves("""
             interface Stepper {
                 fn step(mut n: Int)
@@ -89,16 +89,21 @@ internal static class InterfaceProofTests
         ("broken inherited guarantee", token => Broken(Meter + """
             record Gauge: Meter { fn read(n: Int) -> Int { return -1 } }
             """, "Gauge.read", "ensures result >= n (from Meter)", "n = 0", token)),
-        ("NaN in a record field", token => Broken("""
-            interface Shape {
-                fn area() -> Float
-                    ensures result >= 0.0
-            }
-            record Circle: Shape {
-                radius: Float
-                fn area() -> Float { return 3.14159 * radius * radius }
-            }
-            """, "Circle.area", "ensures result >= 0.0 (from Shape)", "NaN", token)),
+        ("NaN in a record field", token => Broken(InterfaceSamples.Read("I1"), "Circle.area", "ensures result >= 0.0 (from Shape)", "NaN", token)),
+        ("I2 proves inherited and added guarantees", token =>
+        {
+            VerificationReport report = Verify(InterfaceSamples.Read("I1") + InterfaceSamples.Read("I2"), token);
+            IsProved(report, "Square.area", "ensures result >= 0.0 (from Shape)");
+            IsProved(report, "Square.area", "ensures result == 0.0 or result == side * side");
+            return Task.CompletedTask;
+        }),
+        ("I5 cannot prove an unconditional maximum", token =>
+        {
+            PromiseVerdict verdict = Promise(Verify(InterfaceSamples.Read("I5"), token),
+                "largest", "ensures forall x in xs: x <= result");
+            Check.True(!verdict.Proved, verdict.Reason);
+            return Task.CompletedTask;
+        }),
         ("an interface caller cannot use a record's stronger result", token => Unsure(Meter + """
             record Gauge: Meter {
                 fn read(n: Int) -> Int
@@ -191,22 +196,6 @@ internal static class InterfaceProofTests
             { return a <= a }
             """, "check", GeneratedOutcome.Tested, null, token)),
     ], cancellationToken);
-
-    private static string Total(string name, string element) => $$"""
-        interface Shape {
-            fn area() -> Float
-                ensures result >= 0.0
-        }
-        fn {{name}}(shapes: List<{{element}}>) -> Float
-            ensures result >= 0.0
-        {
-            var sum = 0.0
-            for i in 0..shapes.length
-                invariant sum >= 0.0
-            { sum += shapes[i].area() }
-            return sum
-        }
-        """;
 
     private static Task Proves(string source, string function, string promise, CancellationToken cancellationToken)
     {

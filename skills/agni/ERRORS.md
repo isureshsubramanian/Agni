@@ -216,16 +216,26 @@ same program gives the same bytes on Windows, macOS and Linux.
 
 Codes `AGNI3442` through `AGNI3449` appear in the SARIF report from `agni spec --report`.
 
+## Interfaces and limits
+
+| Code | Fix |
+|---|---|
+| `AGNI3500` | Add the missing method with the interface's header and implement its promise. |
+| `AGNI3501` | Match the interface header, including parameter names, types and markers, the result type and `mut`. Update the method body to fit. |
+| `AGNI3502` | Remove the implementation's `requires` line. The implementation inherits the interface's requirements and may add guarantees with `ensures`. |
+| `AGNI3503` | List an interface declared in this file. Use `Ordered` and `Equal` as limits on type parameters. |
+| `AGNI3504` | Remove the repeated interface name from the record's list. |
+| `AGNI3505` | Give the type parameter the limit the operation needs, such as `<T: Ordered>` for `<`, or change the operation. |
+| `AGNI3506` | Pass an argument whose type provides the required interface or supports the required built-in limit. When forwarding a type parameter, give it a compatible limit. |
+
 ## Not available yet
 
 These are designed and will come, but the compiler refuses them today. Do not write them:
 
 - `T?` parameters in a `foreign` line; a `mut fn` that gives back a value
 - set items or map keys other than Int, Text, Byte and Bool; `m[key]` on a map
-- limits on a type parameter (`<T: Ordered>`), generic functions inside a record, generic records
-  and choices, writing the types at a call (`first<Int>(xs)`), `==`, `<` and printing on a value of
-  a type parameter
-- `owned` in front of a field or of a `mut` parameter, `interface`, a `type` line without `where`
+- generic functions inside a record, writing the types at a call (`first<Int>(xs)`), more than one limit on a type parameter
+- `owned` in front of a field or of a `mut` parameter, a `type` line without `where`
 - .NET objects (methods on them, properties, creating them)
 - async limits listed under [Waiting: `async` and `await`](LANGUAGE.md#waiting-async-and-await) in `LANGUAGE.md`
 - `requires` on `main`, `decreases` on a `for` loop, `forall` / `exists` over a map, `value` outside a type's rule, promises on
@@ -247,7 +257,7 @@ Agni does not have these at all. Use the right column.
 | silent number conversion | `.to_float()`, `.round()` |
 | `null`, `nil` | `T?` with `Some` and `None` |
 | exceptions, `try`, `catch`, `throw` | `Result`, `Ok`, `Err`, `?` |
-| classes, inheritance, `this`, `self` | records and choices (later: interfaces) |
+| classes, inheritance, `this`, `self` | records, choices and interfaces |
 | two functions with one name | a different name for each |
 | your own operators, macros, reflection | ordinary functions |
 | global variables, threads, locks, pointers | not in Agni; to run work at once, `await parallel { ... }`; for changeable data shared between tasks, a `keeper` visited with `with` |

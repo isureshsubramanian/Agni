@@ -46,6 +46,11 @@ internal static class ModuleRunTests
                     "use orders\npub fn reference() -> Int { return 1 }",
                     [("orders", "fn main() { print(\"in orders\") }")],
                     "in orders\n", token, assembly: "orders")),
+                ("a disagreeing twin is never called at runtime", token => RunAsync(
+                    "use fast\nfn main() { print(\"{fast.answer()}\") }",
+                    [("fast", "refines simple\npub fn answer() -> Int { return 3 }"),
+                     ("simple", "pub fn answer() -> Int { return 9 }")],
+                    "3\n", token)),
                 ("library assembly follows the starting file", BuildLibraryAsync),
             ],
             cancellationToken);

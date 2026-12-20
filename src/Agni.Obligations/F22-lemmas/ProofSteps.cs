@@ -457,7 +457,8 @@ public static class ProofSteps
                 }
             }
 
-            foreach (ObligationResult result in results.Where(r => string.Equals(r.Obligation.Function, name, StringComparison.Ordinal)))
+            foreach (ObligationResult result in results.Where(r => string.Equals(r.Obligation.Function, name, StringComparison.Ordinal)
+                && r.Obligation.Kind is not (ObligationKind.Twin or ObligationKind.TwinLemma)))
             {
                 if (!result.Proved)
                 {

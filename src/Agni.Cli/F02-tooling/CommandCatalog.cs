@@ -35,6 +35,7 @@ public static class CommandCatalog
                 new("--feature", "<id>", "run only the tests of one feature"),
                 new("--changed", null, "run only the tests the uncommitted changes can affect"),
                 new("--generated", null, "run the generated tests"),
+                new("--save", null, "save generated twin failures that repeat"),
                 new("--time-limit", "<30s, 5m or 1h>", "stop the whole run after this long (default 10m)"),
                 new("--seed", "<n>", "with --generated, start the random inputs from this whole number (default 1)"),
             ],

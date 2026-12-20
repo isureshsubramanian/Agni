@@ -72,7 +72,6 @@ internal static class InterfaceRunTests
                 print("{sorted([3, 1, 2])} {sorted([0.0 / 0.0, 2.0])}")
             }
             """, "true true false\ntrue false\ntrue false\n", token)),
-        ("CLR interface, generic constraints, and range boundary", CheckClrInterfacesAsync),
         ("direct and widened return", token => AgreesAsync(Shapes + """
             fn make() -> Shape { return Square }
             fn main() {
@@ -144,15 +143,6 @@ internal static class InterfaceRunTests
                 print("{n}")
             }
             """, "5\n", token)),
-        ("record calls stay direct in core form", token => Verify(() =>
-        {
-            CoreProgram program = CoreKit.Lower(Shapes + """
-                fn direct(circle: Circle) -> Float { return circle.area(3.0) }
-                fn through(shape: Shape) -> Float { return shape.area(3.0) }
-                """);
-            Check.Contains("(call Circle.area", CoreKit.Printed(program, "direct"));
-            Check.Contains("(interface-call Shape.area", CoreKit.Printed(program, "through"));
-        }, token)),
         ("interface-typed return from a record member", token => AgreesAsync(Shapes + """
             record Factory {
                 fn make() -> Shape { return Square }
@@ -196,14 +186,43 @@ internal static class InterfaceRunTests
                 print("{positive.read(1)} {negative.read(-1)}")
             }
             """, "1 -1\n", token)),
-        ("discarded result still checks and invokes", token => AgreesAsync(Shapes + """
+        ("I1 through I5 with finite inputs", token => AgreesAsync(InterfaceSamples.Read("I1")
+            + InterfaceSamples.Read("I2") + InterfaceSamples.Read("I3") + InterfaceSamples.Read("I4")
+            + InterfaceSamples.Read("I5") + """
+            fn main() {
+                let disk = Circle(radius: 0.0)
+                let tile = Square(side: 3.0)
+                let mixed: List<Shape> = [disk, tile]
+                print("{total_area([tile])} {total_mixed(mixed)} {largest([1, 5, 2])}")
+            }
+            """, "9.0 9.0 5\n", token)),
+    ], cancellationToken);
+
+    [Test]
+    private static Task Record_calls_stay_direct_in_core_form(CancellationToken cancellationToken) =>
+        Verify(() =>
+        {
+            CoreProgram program = CoreKit.Lower(Shapes + """
+                fn direct(circle: Circle) -> Float { return circle.area(3.0) }
+                fn through(shape: Shape) -> Float { return shape.area(3.0) }
+                """);
+            Check.Contains("(call Circle.area", CoreKit.Printed(program, "direct"));
+            Check.Contains("(interface-call Shape.area", CoreKit.Printed(program, "through"));
+        }, cancellationToken);
+
+    [Test]
+    private static Task Discarded_interface_result_still_invokes_the_method(CancellationToken cancellationToken) =>
+        AgreesAsync(Shapes + """
             fn main() {
                 let shape: Shape = Square
                 let _ = shape.area(2.0)
                 print("done")
             }
-            """, "done\n", token)),
-        ("interface member with an implicit return", token => AgreesAsync("""
+            """, "done\n", cancellationToken);
+
+    [Test]
+    private static Task Interface_methods_can_return_implicitly(CancellationToken cancellationToken) =>
+        AgreesAsync("""
             interface Receiver {
                 fn receive(n: Int)
                     requires n > 0
@@ -216,8 +235,7 @@ internal static class InterfaceRunTests
                 let r: Receiver = Printer
                 r.receive(7)
             }
-            """, "7\n", token)),
-    ], cancellationToken);
+            """, "7\n", cancellationToken);
 
     [Test]
     private static Task Interface_promise_stops(CancellationToken cancellationToken) => CaseRows.RunAsync(
@@ -293,6 +311,9 @@ internal static class InterfaceRunTests
                 mut updater.update(mut n)
             }
             """, "Wrong.update broke its promise ensures n == old(n) + 1 (from Updater)", token)),
+        ("I5 guarantee rejects NaN", token => StopsAsync(InterfaceSamples.Read("I5") + """
+            fn main() { let _ = largest([0.0 / 0.0]) }
+            """, "largest broke its promise ensures forall x in xs: x <= result", token)),
     ], cancellationToken);
 
     [Test]
@@ -338,7 +359,8 @@ internal static class InterfaceRunTests
         await CodeGenKit.PrintsAsync("interface-run", source, run.Output, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task CheckClrInterfacesAsync(CancellationToken cancellationToken)
+    [Test]
+    private static async Task Clr_interface_constraints_and_range_boundary(CancellationToken cancellationToken)
     {
         const string name = "interfacereflection";
         string source = """

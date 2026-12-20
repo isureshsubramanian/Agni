@@ -132,6 +132,8 @@ internal sealed class ProgramFacts
 
     private readonly HashSet<string> unsteady = new(StringComparer.Ordinal);
 
+    private readonly HashSet<string> twinSafety = new(StringComparer.Ordinal);
+
 
     public ProgramFacts(CoreProgram program)
     {
@@ -168,6 +170,30 @@ internal sealed class ProgramFacts
             }
         }
 
+        if (program.Modules is { Refinements.Count: > 0 })
+        {
+            var pending = new Stack<string>();
+            foreach (CoreFunction function in program.Functions)
+            {
+                if (TwinPromises.SimpleOf(program, function) is { } simple)
+                {
+                    pending.Push(function.Name);
+                    pending.Push(simple.Name);
+                }
+            }
+
+            while (pending.TryPop(out string? next))
+            {
+                if (twinSafety.Add(next) && calls.TryGetValue(next, out HashSet<string>? callees))
+                {
+                    foreach (string callee in callees)
+                    {
+                        pending.Push(callee);
+                    }
+                }
+            }
+        }
+
         bool grew = true;
         while (grew)
         {
@@ -182,6 +208,8 @@ internal sealed class ProgramFacts
             }
         }
     }
+
+    public bool ChecksTwinSafety(string function) => twinSafety.Contains(function);
 
     public bool IsSteady(string function) => !unsteady.Contains(function);
 

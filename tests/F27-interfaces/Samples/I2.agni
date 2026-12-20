@@ -1,0 +1,12 @@
+record Square: Shape {
+    side: Float
+
+    fn area() -> Float
+        ensures result == 0.0 or result == side * side
+    {
+        if not (side * side >= 0.0) {
+            return 0.0
+        }
+        return side * side
+    }
+}

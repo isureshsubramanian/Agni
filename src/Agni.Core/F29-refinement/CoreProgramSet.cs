@@ -7,12 +7,13 @@ namespace Agni.Core;
 public sealed class CoreProgramSet
 {
     internal CoreProgramSet(
-        IReadOnlyDictionary<string, SourceFile> sources, IReadOnlyDictionary<string, string> functionModules, string? main, IReadOnlyList<CoreModuleSource> positions)
+        IReadOnlyDictionary<string, SourceFile> sources, IReadOnlyDictionary<string, string> functionModules, string? main, IReadOnlyList<CoreModuleSource> positions, IReadOnlyDictionary<string, string> refinements)
     {
         Sources = sources;
         FunctionModules = functionModules;
         Main = main;
         Positions = positions;
+        Refinements = refinements;
     }
 
     public IReadOnlyDictionary<string, SourceFile> Sources { get; }
@@ -20,6 +21,8 @@ public sealed class CoreProgramSet
     public IReadOnlyDictionary<string, string> FunctionModules { get; }
 
     public string? Main { get; }
+
+    public IReadOnlyDictionary<string, string> Refinements { get; }
 
     public IReadOnlyList<CoreModuleSource> Positions { get; }
 }
@@ -156,12 +159,17 @@ public static partial class CoreLowering
         var ranges = new List<CoreRangeType>();
         var sources = new Dictionary<string, SourceFile>(StringComparer.Ordinal);
         var owners = new Dictionary<string, string>(StringComparer.Ordinal);
+        var refinements = new Dictionary<string, string>(StringComparer.Ordinal);
         string? main = null;
         var positions = new List<CoreModuleSource>();
         int offset = 0;
         foreach ((string module, CheckedFile file) in program.Files.OrderBy(pair => Path.GetFileName(pair.Value.Tree.File.Path), StringComparer.Ordinal))
         {
             sources.Add(module, file.Tree.File);
+            if (file.Tree.Root.ChildNode(SyntaxKind.RefinesLine) is { } line && line.ChildTokens().FirstOrDefault(static t => t.Kind is TokenKind.Name or TokenKind.TypeName) is { } target)
+            {
+                refinements.Add(module, file.Tree.TextOf(target));
+            }
             positions.Add(new CoreModuleSource(module, file.Tree.File, offset));
             var relocate = new ModulePositions(offset);
             offset = checked(offset + file.Tree.File.Text.Length + 1);
@@ -220,7 +228,7 @@ public static partial class CoreLowering
             ProvidedInterfaces = program.Files.Values.SelectMany(file => ProvidedInterfaces(file, names))
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
             Lemmas = lemmas,
-            Modules = new CoreProgramSet(sources, owners, main, positions),
+            Modules = new CoreProgramSet(sources, owners, main, positions, refinements),
         };
     }
 }

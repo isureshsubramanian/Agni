@@ -49,10 +49,12 @@ internal static class LimitTests
                     """, DiagnosticCodes.TypeArgumentLacksLimit, "x"),
                 Reject("ordered type argument", Less + "fn f(x: Bool) -> Bool { return less(x, x) }", DiagnosticCodes.TypeArgumentLacksLimit, "x"),
                 Reject("cannot forward an unrestricted parameter", Less + "fn f<U>(x: U) -> Bool { return less(x, x) }", DiagnosticCodes.TypeArgumentLacksLimit, "x"),
+                Reject("function argument to largest", InterfaceSamples.Read("I5") + InterfaceSamples.Read("R5"),
+                    DiagnosticCodes.TypeArgumentLacksLimit, "[fn(x: Int) -> Int { x }]"),
                 Reject("function value instantiation", Less + "fn f() -> fn(Bool, Bool) -> Bool { return less }", DiagnosticCodes.TypeArgumentLacksLimit, "less"),
                 Reject("reserved limit name", "record Ordered { }", DiagnosticCodes.TypeDeclaredTwice, "Ordered"),
                 Reject("record limit at construction", "record Box<T: Ordered> { item: T }\nfn f() { let _ = Box(item: true) }", DiagnosticCodes.TypeArgumentLacksLimit, "Box"),
-                ("missing order has an applicable fix", token => CheckFix("fn f<T>(a: T, b: T) -> Bool { return a < b }", "<", "Ordered", token)),
+                ("missing order has an applicable fix", token => CheckFix(InterfaceSamples.Read("R6"), "<", "Ordered", token)),
             ], cancellationToken);
 
     [Test]
@@ -100,8 +102,12 @@ internal static class LimitTests
                 Reject("sort needs Ordered items", "fn f(xs: List<Bool>) -> List<Bool> { return sort(xs) }", DiagnosticCodes.TypeArgumentLacksLimit, "xs"),
                 Reject("Text order is only available through the limit", "fn f(a: Text, b: Text) -> Bool { return a < b }", DiagnosticCodes.OperatorNotForType, "<"),
                 Reject("sort name is reserved", "fn sort() { }", DiagnosticCodes.FunctionDeclaredTwice, "sort"),
-                ("missing equality has an applicable fix", token => CheckFix("fn f<T>(a: List<T>) -> Bool { return same_items(a, a) }", "a", "Equal", token)),
+                Accept("sort keeps the range type", "type Positive = Int where value > 0\nfn f(xs: List<Positive>) -> List<Positive> { return sort(xs) }"),
             ], cancellationToken);
+
+    [Test]
+    private static Task Missing_equality_limit_has_an_applicable_fix(CancellationToken cancellationToken) =>
+        CheckFix("fn f<T>(a: List<T>) -> Bool { return same_items(a, a) }", "a", "Equal", cancellationToken);
 
     private static (string, Func<CancellationToken, Task>) Accept(string label, string source) =>
         (label, token =>

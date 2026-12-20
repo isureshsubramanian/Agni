@@ -43,9 +43,6 @@ internal static class InterfaceSheetTests
                 LockRow("added to a file with an older baseline", Intro + End, Intro + Low + End,
                     "3:9", "AGNI3041", "added interface promise", oldFormat: true),
                 LockRow("removed", Approved, Intro + Low + End, "2:8", "AGNI3042", "removed interface promise"),
-                ("reordered", ReorderedAsync),
-                ("public member with intent and private member without intent", AcceptedIntentAsync),
-                ("public member needs adjacent, nonempty intent", MissingIntentAsync),
             ], cancellationToken);
 
     private static async Task TextAndRunAsync(CancellationToken cancellationToken)
@@ -136,7 +133,8 @@ internal static class InterfaceSheetTests
             Check.Equal(0, rechecked.ExitCode, rechecked.Error);
         });
 
-    private static async Task ReorderedAsync(CancellationToken cancellationToken)
+    [Test]
+    private static async Task Reordered_interface_promises_require_approval(CancellationToken cancellationToken)
     {
         var (_, guarantees) = LockRow("guarantees", Approved, Intro + High + Low + End,
             "4:9", "AGNI3040", "'ensures result >= 0' now comes after 'ensures result <= 10'");
@@ -150,7 +148,8 @@ internal static class InterfaceSheetTests
         await requirements(cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task AcceptedIntentAsync(CancellationToken cancellationToken)
+    [Test]
+    private static async Task Public_interface_member_intent_appears_on_the_sheet(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f27-interface-intent");
         string note = new string('/', 2) + " Gives the area.";
@@ -160,7 +159,8 @@ internal static class InterfaceSheetTests
         Check.Equal(note, document.RootElement.GetProperty("interfaces")[0].GetProperty("members")[0].GetProperty("intent")[0].GetString());
     }
 
-    private static async Task MissingIntentAsync(CancellationToken cancellationToken)
+    [Test]
+    private static async Task Public_interface_members_require_adjacent_intent(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f27-interface-missing-intent");
         string comment = new('/', 2);

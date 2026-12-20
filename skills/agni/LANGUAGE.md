@@ -248,7 +248,7 @@ fn main() {
 - A **generic function** names its type parameters in `< >` after its name: `fn first<T>(values: List<T>) -> T?`.
   A call never writes the types: `first(prices)` learns `T` from its arguments, so every type
   parameter must appear in a parameter's type. A value of type `T` can be stored, passed on, put in
-  lists and given back, but not compared, printed or used with operators yet.
+  lists, printed and given back. Comparisons and method calls need the appropriate limit.
 - Reading past the end stops the program: `list index out of range in a list of 3 items with
   index 10`; a slice outside the list stops the same way, `with range 1..5`.
 - `xs.get(i)` gives an `Item?`: `Some(item)`, or `None` when `i` is outside the list; it never
@@ -326,6 +326,49 @@ This program prints `0`, `2`, and `4` on separate lines, then `again: 0, 2, 4`.
 
 See [The mistakes you will meet most](ERRORS.md#the-mistakes-you-will-meet-most)
 for the sequence diagnostics and fixes.
+
+## Interfaces and limits
+
+An interface declares function headers and their promises. A record provides an interface by
+listing its name after a colon. Use commas to list several interfaces.
+
+```agni
+interface Shape {
+    fn area() -> Float
+        ensures result >= 0.0
+}
+
+record Tile: Shape {
+    fn area() -> Float { return 4.0 }
+}
+
+fn area_of<T: Shape>(shape: T) -> Float
+    ensures result >= 0.0
+{
+    return shape.area()
+}
+```
+
+- Match the interface header, including the result type, parameter names, types and markers, and
+  whether the member is `mut fn`. Interface members have no bodies. Only records provide
+  interfaces. Interfaces cannot be generic or extend another interface. There is no `Self` type.
+- The record's implementation inherits the member's `requires` and `ensures`. It may add
+  `ensures` lines. Any `requires` line on the implementation is an error. A caller through
+  `Shape` or `T: Shape` relies on the interface's promises. See [interface proofs](PROOFS.md#proving-interface-promises).
+- An interface can be the type of a value. A `List<Shape>` can hold several kinds of records
+  that provide `Shape`. The interface exposes its own methods. Interface values can be printed.
+  They do not support `==` or `!=`.
+- `T: Shape` lets generic code call Shape members on `T`. A type parameter can have one limit.
+  Records and choices can also have type parameters, as in `record Box<T> { item: T }`.
+- `T: Ordered` allows ordering and equality on Int, Byte, Float, Text and their range types.
+  Float comparisons follow IEEE rules, so a comparison with NaN is false except for `!=`.
+  Text order follows Unicode code points, as in `compare_text`.
+- `T: Equal` allows `==` and `!=` and accepts types that already support equality. Neither
+  built-in limit can appear in a record's provided list.
+- `sort(xs)` takes a `List<T>` with `T: Ordered` and returns a new list in ascending order,
+  preserving the input order of ties. Float NaNs move to the end. `is_sorted(xs)` uses
+  comparisons between adjacent items, so an adjacent comparison involving NaN makes it false.
+  `same_items(a, b)` needs `T: Equal` and compares item counts using equality.
 
 ## Function values
 
@@ -597,7 +640,7 @@ Items run at the same time, so they share only values that cannot change:
 | `t[a..b]`, `t[i]` | gives the Text from `a` up to but excluding `b`, or one character at `i`. Positions count code points from zero. The program stops outside `0 <= a <= b <= t.length` or `0 <= i < t.length` |
 | `t.contains(part)`, `t.starts_with(prefix)`, `t.ends_with(suffix)` | gives a Bool using exact matching, with no case or accent rules. Every Text contains, starts with, and ends with `""` |
 | `compare_text(a, b)` | -1 when `a` comes first, 0 when equal, 1 when `b` comes first; by Unicode code point on every machine, so `"Zebra"` comes before `"apple"` |
-| `is_sorted(xs)` | true when a list of Int, Byte, Float or Text is in order, smallest first (see "Named properties" in `PROOFS.md`) |
+| `is_sorted(xs)` | true when adjacent items in a list with an `Ordered` item type are in ascending order (see "Named properties" in `PROOFS.md`) |
 | `same_items(a, b)` | compares list lengths and item counts using `==` (see "Named properties" in `PROOFS.md`) |
 
 `.round()` rounds to the nearest Int, with halves away from zero. The program stops if the rounded value falls outside the Int range or the input is NaN or infinite. When Agni proves the result fits, the compiled program leaves out that check, as it does for proved whole-number overflow checks; the interpreter checks every round.
@@ -646,5 +689,6 @@ tests pass `agni test`, and all are in the standard layout.
 | `sum_to.agni` | a function that calls itself with `decreases`; an upper-bound `ensures` makes every promise and arithmetic check Proved |
 | `sum_list.agni` | adding up a list: item bounds in `requires forall`, `invariant sum <= 100000 * i`, every `+` Proved; a record `mut fn` with `old(...)` called through a `mut` parameter |
 | `quantities.agni` | a range type, its rule checked inside the program, `Quantity.from` turning outside text into a `Result`, and `quantity * unit_cents` proved to fit because both sides have known limits |
+| `shapes.agni` | an interface promise, a providing record, a generic function limited to `Shape`, and `sort` |
 | `shopping.agni` | lists, maps, sets, `[i]`, `[a..b]`, `.push`, `.set`, `.get`, `.contains`, `for` over a list, `==` and printing a list, a generic function that takes a function value |
 

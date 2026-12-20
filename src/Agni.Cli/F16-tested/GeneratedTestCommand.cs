@@ -14,11 +14,13 @@ internal static class GeneratedTestCommand
 {
     public const string Option = "--generated";
 
+    public const string SaveOption = "--save";
+
     public const string SeedOption = "--seed";
 
     public const string Detail =
         " With --generated it runs no written tests: for every function with an ensures line it makes up to 100 inputs that meet the function's requires lines, from a fixed seed (1, or --seed <n>), calls the function on the reference interpreter, and reports each function as TESTED, BROKEN or NOT TESTED. "
-        + "The first failing input of a broken function, made as small as possible, is shown and saved as an ordinary test at the end of the file, so 'agni test' repeats it. It gives 1 when a function is broken.";
+        + "The first failing input of a broken function, made as small as possible, is shown and saved as an ordinary test at the end of the file, so 'agni test' repeats it. Twin comparisons are saved when you include --save. It gives 1 when a function is broken.";
 
     private const string Indent = "      ";
 
@@ -71,7 +73,15 @@ internal static class GeneratedTestCommand
             return await ReportTimedOutAsync(source.Path, diagnostics, current, message, limit, SeedOf(input), input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        Dictionary<string, Saving> saved = await SaveAsync(source, program, report, timer.Token, cancellationToken).ConfigureAwait(false);
+        var saved = new Dictionary<string, Saving>(StringComparer.Ordinal);
+        bool saveTwins = input.Options.ContainsKey(SaveOption);
+        foreach (var group in report.Functions.Where(f => f.Outcome == GeneratedOutcome.Broken && (f.TwinSource is null || saveTwins))
+            .GroupBy(f => f.TwinSource ?? source.Path, StringComparer.Ordinal))
+        {
+            SingleFileCommands.SourceInput owner = group.Key == source.Path ? source
+                : new SingleFileCommands.SourceInput(group.Key, await File.ReadAllBytesAsync(group.Key, cancellationToken).ConfigureAwait(false));
+            await SaveAsync(owner, program, group, saved, timer.Token, cancellationToken).ConfigureAwait(false);
+        }
         watch.Stop();
         int code = report.Broken == 0 ? ExitCodes.Success : ExitCodes.Failures;
         if (input.Json)
@@ -82,7 +92,7 @@ internal static class GeneratedTestCommand
         {
             foreach (GeneratedFunctionReport function in report.Functions)
             {
-                string line = Line(function, saved.GetValueOrDefault(function.Name), source.Path);
+                string line = Line(function, saved.GetValueOrDefault(function.Name), function.TwinSource ?? source.Path);
                 await output.WriteLineAsync(line.AsMemory(), cancellationToken).ConfigureAwait(false);
             }
 
@@ -107,15 +117,15 @@ internal static class GeneratedTestCommand
 
     private sealed record Saving(SaveKind Kind, string TestName, string Reason);
 
-    private static async Task<Dictionary<string, Saving>> SaveAsync(
-        SingleFileCommands.SourceInput source, CoreProgram program, GeneratedReport report, CancellationToken timeLimit, CancellationToken cancellationToken)
+    private static async Task SaveAsync(SingleFileCommands.SourceInput source, CoreProgram program,
+        IEnumerable<GeneratedFunctionReport> failures, Dictionary<string, Saving> saved, CancellationToken timeLimit, CancellationToken cancellationToken)
     {
-        var saved = new Dictionary<string, Saving>(StringComparer.Ordinal);
-        var taken = new HashSet<string>(program.Tests.Select(static t => t.Name), StringComparer.Ordinal);
+        var taken = new HashSet<string>(program.Tests.Where(t => program.SourceAt(t.Span).Path == source.Path)
+            .Select(t => program.ShownName(t.Name)), StringComparer.Ordinal);
         string text = source.Text.ReplaceLineEndings("\n");
         string original = text;
         HashSet<string> existing = await SavedTestBodies.OfAsync(source.Path, text, cancellationToken).ConfigureAwait(false);
-        foreach (GeneratedFunctionReport function in report.Functions.Where(static f => f.Outcome == GeneratedOutcome.Broken))
+        foreach (GeneratedFunctionReport function in failures)
         {
             string body = SavedTest.Body(function);
             if (existing.Contains(SavedTestBodies.Block(body)))
@@ -162,7 +172,6 @@ internal static class GeneratedTestCommand
             await File.WriteAllBytesAsync(source.Path, bytes, cancellationToken).ConfigureAwait(false);
         }
 
-        return saved;
     }
 
     internal static bool UsesWindowsLineEndings(string text)
@@ -252,6 +261,11 @@ internal static class GeneratedTestCommand
                 }
 
                 text.Append(')');
+                if (function.TwinSource is not null)
+                {
+                    text.Append("  ").Append(function.Promises[0]);
+                }
+
                 break;
             case GeneratedOutcome.Broken:
                 text.Append(CultureInfo.InvariantCulture, $"BROKEN      {function.Name}  (failed on input {function.InputsTried})");
@@ -414,7 +428,7 @@ internal static class GeneratedTestCommand
     {
         w.WriteStartObject();
         w.WriteString("name", function.Name);
-        w.WriteString("file", path);
+        w.WriteString("file", function.TwinSource ?? path);
         w.WriteString("outcome", function.Outcome switch
         {
             GeneratedOutcome.Tested => "tested",

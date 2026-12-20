@@ -150,7 +150,7 @@ internal sealed partial class Replay
 
     public async Task<ObligationResult> JudgeAsync(ObligationResult result, int position, CancellationToken cancellationToken)
     {
-        if (result.Counterexample is not null || (result.Obligation.Kind == ObligationKind.InnerCheck && result.Obligation.Check?.Kind != CoreCheckKind.Assert))
+        if (result.Counterexample is not null || result.Obligation.Kind is ObligationKind.TwinLemma or ObligationKind.TwinSafety || (result.Obligation.Kind == ObligationKind.InnerCheck && result.Obligation.Check?.Kind != CoreCheckKind.Assert))
         {
             return result;
         }
@@ -183,6 +183,13 @@ internal sealed partial class Replay
             return stopped is not null
                 ? result with { Counterexample = stopped }
                 : result with { Reason = result.Reason + "; " + why };
+        }
+
+        if (!result.Proved && result.Obligation.Kind == ObligationKind.Twin && result.Obligation.Inputs.Count == 0
+            && program.FindFunction(result.Obligation.Function) is { Parameters.Count: 0 } twin)
+        {
+            (Counterexample? twinBroken, string twinNote) = await RunAsync(result.Obligation, twin, [], "no inputs", new FillChoice(0), cancellationToken).ConfigureAwait(false);
+            return twinBroken is null ? result with { Reason = result.Reason + "; " + twinNote } : Broke(result, twinBroken);
         }
 
         if (result.Proved || result.Obligation.Inputs.Count == 0)
@@ -414,6 +421,31 @@ internal sealed partial class Replay
         }
 
         choice.Ran = true;
+        if (obligation.Kind == ObligationKind.Twin && TwinPromises.SimpleOf(program, function) is { } simple)
+        {
+            if (TwinReplay.Unsupported(simple, reach) is not null || function.IsAsync || function.IsSequence || reach.Reaches(function.Name))
+            {
+                return (null, "the two functions could not be compared safely");
+            }
+
+            if (!TwinReplay.SupportsEquality(program, function.ReturnType)
+                || function.Parameters.Any(p => p.Kind == CoreLocalKind.MutParameter && !TwinReplay.SupportsEquality(program, p.Type)))
+            {
+                return (null, "the comparison does not support the type of an answer yet");
+            }
+
+            TwinRun pair = await TwinReplay.CompareAsync(program, function, simple, values, limits, cancellationToken).ConfigureAwait(false);
+            shared.Made += 2;
+            CounterexampleInput[] twinInputs = [.. function.Parameters.Select((p, i) => new CounterexampleInput(Shown(function, p), made[i].Text))];
+            return pair.Difference is { } difference
+                ? (new Counterexample(function.Name, twinInputs, difference)
+                {
+                    TwinBody = SavedTest.TwinBody(program, function, simple, [.. made], difference),
+                    TwinStopKey = pair.StopKey,
+                }, string.Empty)
+                : (null, "both versions were run with " + shown + (pair.Compared ? " and agreed" : " but could not both finish"));
+        }
+
         CoreRunResult run = await RunCandidateAsync(program, function, KeeperInputs.CopyAll(values), limits, cancellationToken).ConfigureAwait(false);
         string stop = (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
         CounterexampleInput[] inputs = [.. obligation.Inputs.SelectMany((input, i) => Listed(function, input, made[i]))];

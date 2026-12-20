@@ -33,6 +33,10 @@ internal sealed record WalkMode
 
     public int Depth { get; init; }
 
+    public bool SkipTwins { get; init; }
+
+    public int? TwinListLength { get; init; }
+
     public bool Nested { get; init; }
 
     public IReadOnlyList<RangeHint> Hints { get; init; } = [];
@@ -44,7 +48,7 @@ internal sealed record WalkMode
     public IReadOnlySet<string> Dropped { get; init; } = new HashSet<string>(StringComparer.Ordinal);
 }
 
-internal sealed record ReturnedPath(ImmutableList<Formula> Facts, Sym? Value, ImmutableList<string> Limits);
+internal sealed record ReturnedPath(ImmutableList<Formula> Facts, Sym? Value, ImmutableList<string> Limits, IReadOnlyList<Sym> Mutations);
 
 internal sealed partial class Walker
 {
@@ -137,7 +141,15 @@ internal sealed partial class Walker
         }
     }
 
-    private void Returned(Sym? value, PathState path) => returns?.Add(new ReturnedPath(path.Facts, value, path.Limits));
+    private void Returned(Sym? value, PathState path)
+    {
+        if (returns is not null)
+        {
+            returns.Add(new ReturnedPath(path.Facts, value, path.Limits, Mutations(path)));
+        }
+
+        CompareTwin(value, path);
+    }
 
     private void FollowRecursion(CoreFunction callee, List<Sym> arguments, Sym result, bool changes, PathState path)
     {

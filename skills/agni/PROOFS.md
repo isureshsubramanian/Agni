@@ -51,6 +51,11 @@ Agni stopped the program: percent_of broke its promise ensures result >= 0 and r
   set or a range `a..b`; `exists v in values: v == best` when it holds for at least one. They are
   written only in a promise (`AGNI3140`), and go through a list, a set or a range (`AGNI3141`).
 
+### Proving interface promises
+
+Generic code limited by an interface, and calls through an interface value, are proved once, using the interface's promises: the caller meets the member's `requires` and may use its `ensures`, never a record's added guarantees.
+Every implementation carries the interface's promise. It is checked against it, shown as `Square.area  ensures result >= 0.0 (from Shape)`. An `Ordered` limit allows comparisons, but Float inputs can still be NaN, and a nonempty list alone cannot guarantee a maximum that is at least every element.
+
 ### Loop promises: `invariant` and `decreases`
 
 ```agni

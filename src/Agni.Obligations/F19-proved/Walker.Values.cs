@@ -171,7 +171,8 @@ internal sealed partial class Walker
                     PromiseArithmetic(primitive, values, value, path);
                 }
 
-                return new IntSym(value);
+                return new IntSym(Mode.TwinListLength is not null && Logic.Value(value) is { } fixedValue
+                    ? Term.Number(fixedValue) : value);
             }
 
             case CoreOperation.RemainderInt:
@@ -587,7 +588,7 @@ internal sealed partial class Walker
         }
 
         bool changes = call.Arguments.Any(static a => a is CoreRef);
-        string key = call.Function + "(" + string.Join(",", values.Select(static v => v.Key)) + ")";
+        string key = CallKey(call.Function, values);
         bool remember = !changes && facts.IsSteady(call.Function);
         if (remember && path.Memo.TryGetValue(key, out Sym? earlier))
         {

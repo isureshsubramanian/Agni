@@ -167,6 +167,12 @@ internal sealed partial class Walker
             foreach (CoreLocal parameter in function.Parameters)
             {
                 Sym value = FreshReal(parameter.Type, parameter.RangeType, parameter.Name, path);
+                if (Mode.TwinListLength is { } count && value is ListSym list)
+                {
+                    Term length = Term.Number(count);
+                    path.Assume(Formula.Equal(list.Length, length));
+                    value = new ListSym(list.List, list.Start, length, list.Element) { Written = count };
+                }
                 path.Locals = path.Locals.SetItem(parameter.Index, value);
                 arguments.Add(value);
             }
@@ -180,6 +186,7 @@ internal sealed partial class Walker
             }
 
             AssumeInheritedRequirements(arguments, path);
+            StartTwin(arguments, path);
 
             if (function.Decreases is { } shrinking)
             {
@@ -192,7 +199,7 @@ internal sealed partial class Walker
                 Inputs = [];
             }
 
-            Run(path, new Continuation(new SequenceFrame(function.Body, 0), null));
+            Run(path, new Continuation(new SequenceFrame(function.Body, 0), new Continuation(new BodyDoneFrame(), null)));
             SettleMarkers();
             return true;
         }
@@ -282,6 +289,10 @@ internal sealed partial class Walker
             case CoreIf choice:
             {
                 Formula condition = Truth(choice.Condition, null, path, promise: false);
+                if ((readingTwin || twin is not null) && Logic.Value(condition) is { } known)
+                {
+                    return new Continuation(new SequenceFrame(known ? choice.Then : choice.Else, 0), next);
+                }
                 PathState other = path.Copy();
                 other.Assume(Formula.Negate(condition));
                 Run(other, new Continuation(new SequenceFrame(choice.Else, 0), next));
@@ -312,6 +323,8 @@ internal sealed partial class Walker
                 return next;
             case CoreCheck check:
                 Check(check, path);
+                return next;
+            case CoreProof when readingTwin:
                 return next;
             case CoreProof proof:
                 return StartProof(proof, path, next);
@@ -454,6 +467,12 @@ internal sealed partial class Walker
         if (Proving(path) && check.Kind != CoreCheckKind.Ensures)
         {
             return;
+        }
+
+        if (ChecksTwinSafety && check.Kind is CoreCheckKind.Present or CoreCheckKind.RangeRule or CoreCheckKind.Failed)
+        {
+            var goal = check.Kind == CoreCheckKind.Failed ? Formula.False : condition;
+            CheckTwinSafety(goal, path, check.Span);
         }
 
         if ((check.Kind is CoreCheckKind.Assert && function.Kind == CoreFunctionKind.Function && !function.IsLemma)

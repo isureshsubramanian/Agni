@@ -19,6 +19,8 @@ public sealed record ObligationResult(Obligation Obligation, bool Proved, string
 
 public sealed record PromiseVerdict(string Function, CorePromise Promise, bool Proved, string Reason)
 {
+    public bool IsTwin { get; init; }
+
     public Counterexample? Counterexample { get; init; }
 
     public int? Bound { get; init; }
@@ -123,7 +125,7 @@ internal sealed record ProofEffort(int StepBudget, long WorkBudget, long FileWor
     public static ProofEffort Build { get; } = new(Verifier.BuildStepBudget, Verifier.BuildWorkBudget, Verifier.BuildFileWorkBudget, ForBuild: true);
 }
 
-public static class Verifier
+public static partial class Verifier
 {
     public const string ProvedReason = "proved";
 
@@ -589,6 +591,11 @@ public static class Verifier
                 continue;
             }
 
+            if (TwinPromises.SimpleOf(program, function) is { } simple)
+            {
+                verdicts.Add(TwinVerdict(program, facts, function, simple, summaries, results, loops));
+            }
+
             bool notVisited = UncheckedCaller(program, summaries, walkedTests, function.Name);
             foreach (CorePromise promise in function.Promises.Concat(function.InheritedPromises))
             {
@@ -680,14 +687,14 @@ public static class Verifier
         return false;
     }
 
-    private static PromiseVerdict Ensures(CoreProgram program, CoreFunction function, CorePromise promise, FunctionSummary summary, List<ObligationResult> results)
+    private static PromiseVerdict Ensures(CoreProgram program, CoreFunction function, CorePromise promise, FunctionSummary summary, List<ObligationResult> results, ObligationKind kind = ObligationKind.Ensures)
     {
         if (summary.TooComplex is { } crowded)
         {
             return new PromiseVerdict(function.Name, promise, false, crowded);
         }
 
-        var mine = results.Where(r => r.Obligation.Kind == ObligationKind.Ensures
+        var mine = results.Where(r => r.Obligation.Kind == kind
             && string.Equals(r.Obligation.Function, function.Name, StringComparison.Ordinal)
             && string.Equals(r.Obligation.Helper, promise.Helper, StringComparison.Ordinal)).ToList();
         if (mine.Count == 0)

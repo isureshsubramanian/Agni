@@ -62,7 +62,7 @@
      be read by for or .to_list(), with no arguments to .to_list(). Equality, printing, interpolation,
      forall and exists do not work on sequences;
      every type name is Int, Float, Bool, Text, Byte, ForeignError, a record, choice or range type of the file,
-     or a type parameter of the function; List and Seq take one type in < > and Map takes two; a map key is
+     an interface, or a declared type parameter; List and Seq take one type in < > and Map two; generic records and choices take their declared type arguments; a map key is
      Int, Text, Byte or Bool; all items of a list, and all keys and all values of a map, have one type, and an
      empty [] or [:] stands where its type is written; a generic function learns each type parameter from its
      arguments; a list index is an Int; a list or map changes only through mut xs.push(item) and mut m.set(k, v);
@@ -186,7 +186,7 @@ GOES_ON_BEFORE = "else" | "{" | "." | "requires" | "ensures" | "invariant" | "de
 
 file          = { use_line NL } { item NL } ;
 use_line      = "use" ( NAME | "package" TEXT ) ;
-item          = function | lemma | test | foreign | record | choice | range_type | keeper ;
+item          = function | lemma | test | foreign | record | choice | range_type | keeper | interface_decl ;
 
 (* type Quantity = Int where value >= 1 and value <= 1000 gives a kind of value its rule once.
    Quantity.from(n) gives Ok(n) when n keeps the rule and Err(message) when it does not. *)
@@ -194,7 +194,8 @@ range_type    = [ "pub" ] "type" TYPENAME "=" ( "Int" | "Float" | "Text" | "Byte
 
 function      = [ "pub" ] [ "async" ] "fn" NAME [ type_params ] "(" [ parameters ] ")" [ "->" type ] { promise } [ decreases ] block ;
 type_params   = "<" type_param { "," type_param } [ "," ] ">" ;
-type_param    = TYPENAME [ ":" TYPENAME ] ;
+type_param    = TYPENAME [ ":" limit ] ;
+limit         = TYPENAME ;
 
 (* A lemma is a proof that never runs: agni verify proves its ensures from its requires once, and a
    call on a line of its own, such as same_double(n), adds its ensures as a fact after its requires
@@ -219,7 +220,7 @@ decreases     = "decreases" expr ;
 parameters    = parameter { "," parameter } [ "," ] ;
 parameter     = [ "mut" | "owned" ] NAME ":" type ;
 type          = ( "Result" "<" type "," type ">" | "List" "<" type ">" | "Map" "<" type "," type ">"
-                | "Set" "<" type ">" | "Seq" "<" type ">" | fn_type | TYPENAME ) [ "?" ] ;
+                | "Set" "<" type ">" | "Seq" "<" type ">" | fn_type | TYPENAME [ "<" type { "," type } [ "," ] ">" ] ) [ "?" ] ;
 
 (* fn(Int, Text) -> Bool is the type of a function value; fn(Text) gives back nothing. Its
    parameters have types but no names, and no mut or owned (not decided yet). *)
@@ -237,8 +238,14 @@ binding       = [ "async" ] "fn" TYPENAME "(" [ parameters ] ")" [ "->" type ] ;
    by their bare names. choice Shape { Circle(radius: Float), Square(side: Float) } is exactly one of
    its cases; a case is made and matched by its bare name. Members are separated by a line break or
    by one comma. *)
-record        = [ "pub" ] "record" TYPENAME "{" [ member { separator member } [ separator ] ] "}" ;
+record        = [ "pub" ] "record" TYPENAME [ type_params ] [ provided_list ] "{" [ member { separator member } [ separator ] ] "}" ;
 member        = field | function | mut_function ;
+provided_list = ":" TYPENAME { "," TYPENAME } [ "," ] ;
+
+(* The checker requires local interface names in a provided list. A limit names an interface,
+   Ordered or Equal. Records inherit each provided member's promises and can add ensures. *)
+interface_decl = [ "pub" ] "interface" TYPENAME "{" [ interface_member { NL interface_member } [ NL ] ] "}" ;
+interface_member = [ "mut" ] "fn" NAME "(" [ parameters ] ")" [ "->" type ] { promise } ;
 
 (* A record's mut fn changes the record's fields; it gives back nothing. It is called as
    mut order.add_tip(50). *)
@@ -253,7 +260,7 @@ keeper        = [ "pub" ] "keeper" TYPENAME "{" [ keeper_member { keeper_next } 
 keeper_next   = NL keeper_member | keeper_rule ;
 keeper_member = "var" NAME ":" type | keeper_rule | function | mut_function ;
 keeper_rule   = "invariant" expr ;
-choice        = [ "pub" ] "choice" TYPENAME "{" [ case { separator case } [ separator ] ] "}" ;
+choice        = [ "pub" ] "choice" TYPENAME [ type_params ] "{" [ case { separator case } [ separator ] ] "}" ;
 case          = TYPENAME [ "(" field { "," field } [ "," ] ")" ] ;
 separator     = "," | NL ;
 
@@ -358,13 +365,13 @@ pattern       = "_" | NAME | [ "-" ] INT | TEXT | "true" | "false"
 (* ---------- Not available yet ----------
    The words below are reserved and designed, but the compiler refuses them today with
    an error (often AGNI1108, "not yet supported"). They are deliberately not part of the rules above.
-     ? on a parameter of a foreign line, a mut fn that gives back a value, generic records or choices,
+     ? on a parameter of a foreign line, a mut fn that gives back a value,
      set methods other than .contains, .length, mut .add and mut .remove, reading a map with m[k],
      mut or owned in a function value or function type, a var captured by an inline function, calling a function value
      that is not a plain name (make()(3), r.f(3)), passing a function with requires, a built-in, foreign or async function as a value,
      == and printing on function values, calling a function value inside a promise,
-     generic functions inside a record, more than one limit on a type parameter, == and printing on a value of a type parameter,
-     owned in front of a field or a mut parameter, interface, a type line without where, a range type over another
+     generic functions inside a record, more than one limit on a type parameter,
+     owned in front of a field or a mut parameter, a type line without where, a range type over another
      type than Int, Float, Text or Byte,
      methods and properties of .NET objects, creating .NET objects,
      decreases on a for loop, forall / exists over a map, refines. *)

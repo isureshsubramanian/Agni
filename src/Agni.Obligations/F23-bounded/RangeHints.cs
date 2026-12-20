@@ -232,7 +232,7 @@ public static class RangeHints
             Walker? walker = null;
             for (int round = 0; live.Count > 0 && walker is null; round++)
             {
-                var trial = new Walker(program, facts, function) { Mode = new WalkMode { Hints = live, CheckHints = true, Dropped = dropped } };
+                var trial = new Walker(program, facts, function) { Mode = new WalkMode { Hints = live, CheckHints = true, Dropped = dropped, SkipTwins = effort.ForBuild } };
                 if (!trial.Walk() || round >= MostRounds || goals + trial.HintGoals.Count > MostHintGoals)
                 {
                     live = [];
@@ -283,7 +283,7 @@ public static class RangeHints
 
             if (walker is null)
             {
-                walker = new Walker(program, facts, function) { Mode = new WalkMode { Dropped = dropped } };
+                walker = new Walker(program, facts, function) { Mode = new WalkMode { Dropped = dropped, SkipTwins = effort.ForBuild } };
                 if (!walker.Walk())
                 {
                     functions.Add(new FunctionSummary(function.Name, mayNotFinish, walker.WalkLimit));

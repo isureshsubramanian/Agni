@@ -38,6 +38,11 @@ internal sealed partial class Walker
                 condition, path.Facts, path.Limits.FirstOrDefault() ?? Limits.ListInRange));
         }
 
+        if (ChecksTwinSafety && !function.IsSequence && !promise && !Proving(path))
+        {
+            CheckTwinSafety(condition, path, primitive.Span);
+        }
+
         Guard(condition, path, promise);
     }
 }

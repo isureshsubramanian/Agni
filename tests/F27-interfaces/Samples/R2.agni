@@ -1,0 +1,3 @@
+record Blob: Shape {
+    fn area() -> Int { return 1 }
+}

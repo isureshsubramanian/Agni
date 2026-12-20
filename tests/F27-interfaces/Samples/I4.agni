@@ -1,0 +1,11 @@
+fn total_mixed(shapes: List<Shape>) -> Float
+    ensures result >= 0.0
+{
+    var sum = 0.0
+    for i in 0..shapes.length
+        invariant sum >= 0.0
+    {
+        sum += shapes[i].area()
+    }
+    return sum
+}

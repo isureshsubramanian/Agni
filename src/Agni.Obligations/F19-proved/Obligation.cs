@@ -21,6 +21,9 @@ public enum ObligationKind
     TextInRange,
     ListInRange,
     KeeperInvariant,
+    Twin,
+    TwinLemma,
+    TwinSafety,
 }
 
 public sealed record Obligation(
@@ -42,6 +45,10 @@ public sealed record Obligation(
     public string? Test { get; init; }
 
     public bool Beyond { get; init; }
+
+    internal bool TwinComparison { get; init; }
+
+    internal int? TwinListBound { get; init; }
 
     public CoreProof? Proof { get; init; }
 

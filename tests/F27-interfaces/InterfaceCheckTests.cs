@@ -16,8 +16,8 @@ internal static class InterfaceCheckTests
     private static Task Conformance_errors(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
             [
-                Reject("missing member", Shape + "record Blob: Shape {}", DiagnosticCodes.InterfaceMemberMissing, "Blob", "fn area() -> Float"),
-                Reject("result type", Shape + "record Blob: Shape { fn area() -> Int { return 1 } }",
+                Reject("missing member", Shape + InterfaceSamples.Read("R1"), DiagnosticCodes.InterfaceMemberMissing, "Blob", "fn area() -> Float"),
+                Reject("result type", Shape + InterfaceSamples.Read("R2"),
                     DiagnosticCodes.InterfaceSignatureMismatch, "area", "Float instead of Int"),
                 Reject("parameter name", "interface Shape { fn grow(amount: Int) }\nrecord Blob: Shape { fn grow(size: Int) {} }",
                     DiagnosticCodes.InterfaceSignatureMismatch, "grow", "amount: Int"),
@@ -34,8 +34,8 @@ internal static class InterfaceCheckTests
                 Reject("unexpected mut on a value-returning member", Shape + "record Blob: Shape { mut fn area() -> Float { return 1.0 } }",
                     DiagnosticCodes.InterfaceSignatureMismatch, "area", "without 'mut'"),
                 ("implementation requirement and safe fix", CheckRequiresFix),
-                Reject("built-in limit", "record Blob: Ordered {}", DiagnosticCodes.ProvidedTypeIsNotInterface, "Ordered", "only interfaces"),
-                Reject("built-in type", "record Blob: Int {}", DiagnosticCodes.ProvidedTypeIsNotInterface, "Int", "only interfaces"),
+                Reject("built-in limit", InterfaceSamples.Read("R4"), DiagnosticCodes.ProvidedTypeIsNotInterface, "Ordered", "only interfaces"),
+                Reject("built-in type", InterfaceSamples.Read("R7"), DiagnosticCodes.ProvidedTypeIsNotInterface, "Int", "only interfaces"),
                 Reject("repeat", "interface Shape {}\nrecord Blob: Shape, Shape {}", DiagnosticCodes.InterfaceProvidedTwice, "Shape", "already lists"),
             ], cancellationToken);
 
@@ -64,13 +64,12 @@ internal static class InterfaceCheckTests
                 Reject("generic mut argument requires an interface slot", Shape + Circle
                     + "fn change<T>(mut item: Shape, tag: T) {}\nfn main() {\nvar circle = Circle\nchange(mut circle, 1)\n}",
                     DiagnosticCodes.TypeMismatch, "circle", "must already be Shape"),
-                Reject("unrelated value", Shape + "fn main() { let a: Shape = 3 }",
+                Reject("unrelated value", Shape + InterfaceSamples.Read("R8"),
                     DiagnosticCodes.TypeMismatch, "3", "this is Int"),
                 Reject("equality", Shape + "fn same(a: Shape, b: Shape) -> Bool { return a == b }",
                     DiagnosticCodes.OperatorNotForType, "==", "T: Equal"),
                 Reject("missing method", Shape + "fn read(x: Shape) -> Float { return x.volume() }",
                     DiagnosticCodes.UnknownName, "volume", "interface 'Shape'"),
-                ("inherited requirements and guarantees", CheckInheritedPromises),
             ], cancellationToken);
 
     [Test]
@@ -94,7 +93,12 @@ internal static class InterfaceCheckTests
     private static Task CheckRequiresFix(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        CheckedFile file = CheckText(Shape + """
+        CheckedFile file = CheckText(Shape + InterfaceSamples.Read("R3"));
+        Diagnostic diagnostic = Only(file, DiagnosticCodes.InterfaceImplementationRequires);
+        Check.Equal("requires", Underlined(diagnostic), "requires location");
+        Check.Equal("        requires side >= 1.0\n", Slice(diagnostic.Fixes.Single().Edits.Single().Location), "whole line removed");
+        Accepted(CheckText(ApplySafeFixes(file)));
+        CheckedFile invalidRequirement = CheckText(Shape + """
             record Circle: Shape {
                 fn area() -> Float
                     ensures result >= 0.0
@@ -104,17 +108,16 @@ internal static class InterfaceCheckTests
                 }
             }
             """);
-        Diagnostic diagnostic = Only(file, DiagnosticCodes.InterfaceImplementationRequires);
-        Check.Equal("requires", Underlined(diagnostic), "requires location");
-        Check.Equal("        requires undefined\n", Slice(diagnostic.Fixes.Single().Edits.Single().Location), "whole line removed");
-        Accepted(CheckText(ApplySafeFixes(file)));
+        Only(invalidRequirement, DiagnosticCodes.InterfaceImplementationRequires);
+        Accepted(CheckText(ApplySafeFixes(invalidRequirement)));
         return Task.CompletedTask;
     }
 
     private static string Slice(SourceLocation location) =>
         location.File.Text.Substring(location.Span.Start, location.Span.Length);
 
-    private static Task CheckInheritedPromises(CancellationToken cancellationToken)
+    [Test]
+    private static Task Requirements_and_guarantees_carry_interface_provenance(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         CheckedFile file = CheckText("""

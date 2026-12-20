@@ -1,3 +1,4 @@
+using Agni.Obligations;
 using Agni.Core;
 
 namespace Agni.Fallbacks;
@@ -53,6 +54,10 @@ public sealed record GeneratedFunctionReport(
     public CoreRunOutcome StoppedBy { get; init; } = CoreRunOutcome.Stopped;
 
     public string StopKey { get; init; } = string.Empty;
+
+    public string? TwinBody { get; init; }
+
+    public string? TwinSource { get; init; }
 }
 
 public sealed record GeneratedReport(ulong Seed, int InputsPerFunction, IReadOnlyList<GeneratedFunctionReport> Functions)
@@ -71,10 +76,13 @@ public static class GeneratedTests
         ArgumentNullException.ThrowIfNull(program);
         return [.. program.Functions.Where(f =>
             f.Kind == CoreFunctionKind.Function
-            && program.SourceAt(f.Span) == program.Source
-            && !f.Name.Contains('$', StringComparison.Ordinal)
-            && f.Promises.Concat(f.InheritedPromises).Any(static p => p.Kind == CorePromiseKind.Ensures))];
+            && (TwinPromises.SimpleOf(program, f) is not null || HasEntryPromises(program, f)))];
     }
+
+    private static bool HasEntryPromises(CoreProgram program, CoreFunction function) =>
+        program.SourceAt(function.Span) == program.Source
+        && !function.Name.Contains('$', StringComparison.Ordinal)
+        && function.Promises.Concat(function.InheritedPromises).Any(static p => p.Kind == CorePromiseKind.Ensures);
 
     public static async Task<GeneratedReport> RunAsync(
         CoreProgram program,
@@ -88,9 +96,18 @@ public static class GeneratedTests
         var reach = new ForeignReach(program);
         foreach (CoreFunction function in Candidates(program))
         {
-            starting?.Invoke(program.NameInFile(function));
-            ulong seed = unchecked(options.Seed ^ NameSeed(program.NameInFile(function)));
-            reports.Add(await TestAsync(program, function, options, seed, reach, cancellationToken).ConfigureAwait(false));
+            if (HasEntryPromises(program, function))
+            {
+                string name = program.NameInFile(function);
+                starting?.Invoke(name);
+                reports.Add(await TestAsync(program, function, null, options, unchecked(options.Seed ^ NameSeed(name)), reach, cancellationToken).ConfigureAwait(false));
+            }
+
+            if (TwinPromises.SimpleOf(program, function) is { } simple)
+            {
+                starting?.Invoke(function.Name);
+                reports.Add(await TestAsync(program, function, simple, options, unchecked(options.Seed ^ NameSeed(function.Name)), reach, cancellationToken).ConfigureAwait(false));
+            }
         }
 
         return new GeneratedReport(options.Seed, options.Inputs, reports);
@@ -108,11 +125,20 @@ public static class GeneratedTests
     }
 
     private static async Task<GeneratedFunctionReport> TestAsync(
-        CoreProgram program, CoreFunction function, GeneratedTestOptions options, ulong seed, ForeignReach reach, CancellationToken cancellationToken)
+        CoreProgram program, CoreFunction function, CoreFunction? simple, GeneratedTestOptions options, ulong seed, ForeignReach reach, CancellationToken cancellationToken)
     {
-        string[] promises = [.. function.Promises.Concat(function.InheritedPromises).Select(static p => p.Text)];
-        string name = program.NameInFile(function);
-        GeneratedFunctionReport Skip(string reason) => new(name, GeneratedOutcome.NotTested, promises, 0, 0, reason);
+        string[] promises = simple is null ? [.. function.Promises.Concat(function.InheritedPromises).Select(static p => p.Text)]
+            : ["same answers as " + simple.Name];
+        string name = simple is null ? program.NameInFile(function) : function.Name;
+        string? twinSource = simple is null ? null : program.SourceAt(function.Span).Path;
+        GeneratedFunctionReport Skip(string reason) => new(name, GeneratedOutcome.NotTested, promises, 0, 0, reason) { TwinSource = twinSource };
+
+        if (simple is not null && (TwinReplay.Unsupported(simple, reach) is { } ||
+            !TwinReplay.SupportsEquality(program, function.ReturnType)
+            || function.Parameters.Any(p => p.Kind == CoreLocalKind.MutParameter && !TwinReplay.SupportsEquality(program, p.Type))))
+        {
+            return Skip(TwinReplay.Unsupported(simple, reach) ?? "the comparison does not support the type of an answer yet");
+        }
 
         if (function.Parameters.Any(static p => p.Type.Kind == CoreTypeKind.Seq))
         {
@@ -144,6 +170,7 @@ public static class GeneratedTests
         int tried = 0;
         int skipped = 0;
         int attempts = 0;
+        bool incomplete = false;
         int most = options.Inputs * GeneratedTestOptions.DiscardFactor;
         while (tried < options.Inputs && attempts < most)
         {
@@ -169,18 +196,26 @@ public static class GeneratedTests
                 continue;
             }
 
+            CoreRunResult run = await RunInputAsync(program, function, simple, KeeperInputs.CopyAll(values), limits, cancellationToken).ConfigureAwait(false);
+            if (simple is not null && run.Outcome is CoreRunOutcome.OutOfSteps or CoreRunOutcome.TooDeep)
+            {
+                incomplete = true;
+                skipped++;
+                continue;
+            }
+
             tried++;
-            CoreRunResult run = await CoreInterpreter
-                .CallAsync(program, function.Name, KeeperInputs.CopyAll(values), TextWriter.Null, limits, cancellationToken)
-                .ConfigureAwait(false);
             if (run.Outcome != CoreRunOutcome.Finished)
             {
                 (Generated[] smallest, string message) = await ShrinkAsync(
-                    program, function, requires, inputs, run, limits, cancellationToken).ConfigureAwait(false);
-                return Broken(program, function with { Name = name }, promises, tried, skipped, smallest, message) with
+                    program, function, simple, requires, inputs, run, limits, cancellationToken).ConfigureAwait(false);
+                string difference = simple is null ? message : message.Split('\n', 2)[1];
+                return Broken(program, function with { Name = name }, promises, tried, skipped, smallest, difference) with
                 {
                     StoppedBy = run.Outcome,
-                    StopKey = StopReason.Key(run.StopMessage),
+                    StopKey = InputStopKey(message, simple),
+                    TwinSource = twinSource,
+                    TwinBody = simple is null ? null : SavedTest.TwinBody(program, function, simple, smallest, difference),
                 };
             }
         }
@@ -188,19 +223,34 @@ public static class GeneratedTests
         if (tried == 0)
         {
             return new GeneratedFunctionReport(name, GeneratedOutcome.NotTested, promises, 0, skipped,
-                $"none of the {skipped} generated inputs met its requires lines");
+                incomplete ? "neither version could be compared to completion on a generated input"
+                    : $"none of the {skipped} generated inputs met its requires lines") { TwinSource = twinSource };
         }
 
-        return new GeneratedFunctionReport(name, GeneratedOutcome.Tested, promises, tried, skipped, string.Empty);
+        return new GeneratedFunctionReport(name, GeneratedOutcome.Tested, promises, tried, skipped, string.Empty) { TwinSource = twinSource };
+    }
+
+    private static async Task<CoreRunResult> RunInputAsync(CoreProgram program, CoreFunction function, CoreFunction? simple,
+        object[] values, CoreRunLimits limits, CancellationToken cancellationToken)
+    {
+        if (simple is null)
+        {
+            return await CoreInterpreter.CallAsync(program, function.Name, values, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+        }
+
+        TwinRun run = await TwinReplay.CompareAsync(program, function, simple, values, limits, cancellationToken).ConfigureAwait(false);
+        return run.Difference is { } difference
+            ? new CoreRunResult(CoreRunOutcome.Stopped, null, (run.Compared ? "assert failed" : run.StopKey) + "\n" + difference, null, run.Steps)
+            : new CoreRunResult(run.Compared ? CoreRunOutcome.Finished : CoreRunOutcome.OutOfSteps, null, null, null, run.Steps);
     }
 
     private static async Task<(Generated[] Inputs, string Message)> ShrinkAsync(
-        CoreProgram program, CoreFunction function, CorePromise[] requires, Generated[] failing, CoreRunResult first, CoreRunLimits limits, CancellationToken cancellationToken)
+        CoreProgram program, CoreFunction function, CoreFunction? simple, CorePromise[] requires, Generated[] failing, CoreRunResult first, CoreRunLimits limits, CancellationToken cancellationToken)
     {
         var shrinker = new Shrinker(program);
         Generated[] current = failing;
         string currentMessage = first.StopMessage ?? "The function did not finish.";
-        string key = StopReason.Key(first.StopMessage);
+        string key = InputStopKey(first.StopMessage, simple);
         long steps = 0;
         int tries = 0;
         bool improved = true;
@@ -228,11 +278,9 @@ public static class GeneratedTests
                         continue;
                     }
 
-                    CoreRunResult run = await CoreInterpreter
-                        .CallAsync(program, function.Name, KeeperInputs.CopyAll(values), TextWriter.Null, limits, cancellationToken)
-                        .ConfigureAwait(false);
+                    CoreRunResult run = await RunInputAsync(program, function, simple, KeeperInputs.CopyAll(values), limits, cancellationToken).ConfigureAwait(false);
                     steps += run.Steps + 1;
-                    if (run.Outcome == first.Outcome && string.Equals(StopReason.Key(run.StopMessage), key, StringComparison.Ordinal))
+                    if (run.Outcome == first.Outcome && string.Equals(InputStopKey(run.StopMessage, simple), key, StringComparison.Ordinal))
                     {
                         current = attempt;
                         currentMessage = run.StopMessage ?? currentMessage;
@@ -245,6 +293,9 @@ public static class GeneratedTests
 
         return (current, currentMessage);
     }
+
+    private static string InputStopKey(string? message, CoreFunction? simple) =>
+        simple is null ? StopReason.Key(message) : message?.Split('\n', 2)[0] ?? string.Empty;
 
     private static async Task<bool> MeetsAsync(CoreProgram program, CoreFunction function, CorePromise[] requires, object[] values, CoreRunLimits limits, CancellationToken cancellationToken)
     {

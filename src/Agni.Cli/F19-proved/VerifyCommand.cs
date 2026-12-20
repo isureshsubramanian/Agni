@@ -307,7 +307,7 @@ internal static class VerifyCommand
     private static async Task<string?> ConfirmCaseAsync(
         CoreFunction function, Counterexample broken, bool save, Saving saving, CancellationToken cancellationToken)
     {
-        string body = SavedTest.Body(function, [.. broken.Inputs.Select(static value => value.Text)]);
+        string body = broken.TwinBody ?? SavedTest.Body(function, [.. broken.Inputs.Select(static value => value.Text)]);
         string first = function.Name + " verify failing input";
         string name = first;
         for (int n = 2; saving.Taken.Contains(name); n++)
@@ -332,7 +332,7 @@ internal static class VerifyCommand
         timer.CancelAfter(TestCommand.DefaultTimeLimit);
         try
         {
-            string key = StopReason.Key(broken.Stop);
+            string key = broken.TwinStopKey ?? StopReason.Key(broken.Stop);
             if (saving.StandaloneModule is { } module)
             {
                 string prefix = module + ".";
@@ -375,15 +375,15 @@ internal static class VerifyCommand
     public static Func<SyntaxNode, Verdict> VerdictOf(VerificationReport report)
     {
         ArgumentNullException.ThrowIfNull(report);
-        var proved = new HashSet<TextSpan>(report.Promises.Where(static p => p.Proved).Select(static p => p.Promise.Span));
-        var bounded = new HashSet<TextSpan>(report.Promises.Where(static p => p.IsBounded).Select(static p => p.Promise.Span));
+        var proved = new HashSet<TextSpan>(report.Promises.Where(static p => p.Proved && !p.IsTwin).Select(static p => p.Promise.Span));
+        var bounded = new HashSet<TextSpan>(report.Promises.Where(static p => p.IsBounded && !p.IsTwin).Select(static p => p.Promise.Span));
         return node => proved.Contains(node.Span) ? Verdict.Proved : bounded.Contains(node.Span) ? Verdict.Bounded : Verdict.Guarded;
     }
 
     public static Func<SyntaxNode, int?> BoundsOf(VerificationReport report)
     {
         ArgumentNullException.ThrowIfNull(report);
-        var bounds = report.Promises.Where(static p => p.IsBounded).ToDictionary(static p => p.Promise.Span, static p => p.Bound);
+        var bounds = report.Promises.Where(static p => p.IsBounded && !p.IsTwin).ToDictionary(static p => p.Promise.Span, static p => p.Bound);
         return node => bounds.GetValueOrDefault(node.Span);
     }
 
@@ -623,7 +623,7 @@ internal static class VerifyCommand
             writer.WriteStartObject();
             writer.WriteString("function", program.ShownName(promise.Function));
             writer.WriteString("id", StableId(program, promise.Function));
-            writer.WriteString("kind", promise.Promise.Kind == CorePromiseKind.Requires ? "requires" : "ensures");
+            writer.WriteString("kind", promise.IsTwin ? "twin" : promise.Promise.Kind == CorePromiseKind.Requires ? "requires" : "ensures");
             writer.WriteString("text", promise.Promise.Text);
             WritePlace(writer, program, promise.Promise.Span);
             writer.WriteString("verdict", promise.NoCaller ? NoCallerWord : Word(promise.Proved, promise.Counterexample, promise.IsBounded ? promise.Bound : null));

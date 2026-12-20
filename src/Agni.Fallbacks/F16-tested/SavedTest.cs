@@ -96,6 +96,11 @@ public static class SavedTest
     public static string Body(GeneratedFunctionReport report)
     {
         ArgumentNullException.ThrowIfNull(report);
+        if (report.TwinBody is { } twin)
+        {
+            return twin;
+        }
+
         var body = new StringBuilder();
         foreach (string line in report.Setup)
         {
@@ -104,6 +109,45 @@ public static class SavedTest
 
         body.Append("    ").Append(report.GivesValue ? "let _ = " : string.Empty).Append(report.Call).Append('\n');
         return body.ToString();
+    }
+
+    internal static string TwinBody(CoreProgram program, CoreFunction fast, CoreFunction simple, Generated[] inputs, string message)
+    {
+        CoreFunction LocalsFor(CoreFunction function, string prefix) => function with
+        {
+            Name = program.NameInFile(function),
+            Parameters = [.. function.Parameters.Select(p => p with { Name = prefix + p.Name })],
+        };
+
+        CoreFunction fastCall = LocalsFor(fast, "fast_input_");
+        CoreFunction simpleCall = LocalsFor(simple, "simple_input_");
+        var (fastSetup, runFast) = CallOf(fastCall, inputs);
+        var (simpleSetup, runSimple) = CallOf(simpleCall, inputs);
+        runSimple = simple.Name[..(simple.Name.IndexOf('.', StringComparison.Ordinal) + 1)] + runSimple;
+        var lines = new List<string>(fastSetup.Concat(simpleSetup));
+        bool givesValue = fast.ReturnType != CoreType.Nothing;
+        string fastLine = givesValue ? "let fast_answer = " + runFast : runFast;
+        string simpleLine = givesValue ? "let simple_answer = " + runSimple : runSimple;
+        if (message.StartsWith(simple.Name + " stopped:", StringComparison.Ordinal))
+        {
+            lines.Add(simpleLine);
+            lines.Add(fastLine);
+        }
+        else
+        {
+            lines.Add(fastLine);
+            lines.Add(simpleLine);
+        }
+
+        if (givesValue)
+        {
+            lines.Add("assert fast_answer == simple_answer");
+        }
+
+        lines.AddRange(fastCall.Parameters.Zip(simpleCall.Parameters)
+            .Where(static pair => pair.First.Kind == CoreLocalKind.MutParameter)
+            .Select(static pair => "assert " + pair.First.Name + " == " + pair.Second.Name));
+        return string.Concat(lines.Select(static line => "    " + line + "\n"));
     }
 
     public static string Name(GeneratedFunctionReport report, IReadOnlyCollection<string> taken)

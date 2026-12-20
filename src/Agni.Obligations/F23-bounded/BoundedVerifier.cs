@@ -88,8 +88,14 @@ public static class BoundedVerifier
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            bool split = BoundedTwins.SplitsLists(program, facts, function, bound);
+            if (split)
+            {
+                obligations.AddRange(BoundedTwins.Walk(program, facts, function, bound, cancellationToken));
+            }
+
             var tally = new BoundedTally();
-            var walker = new Walker(program, facts, function) { Mode = new WalkMode { Bound = bound, Tally = tally } };
+            var walker = new Walker(program, facts, function) { Mode = new WalkMode { Bound = bound, Tally = tally, SkipTwins = split } };
             if (!walker.Walk())
             {
                 summaries.Add(new FunctionSummary(function.Name, null, walker.WalkLimit));
@@ -196,7 +202,7 @@ public static class BoundedVerifier
         foreach (PromiseVerdict before in plain.Promises)
         {
             PromiseVerdict? found = bounded.Report.Promises.FirstOrDefault(p => string.Equals(p.Function, before.Function, StringComparison.Ordinal)
-                && p.Promise.Span == before.Promise.Span);
+                && p.IsTwin == before.IsTwin && p.Promise.Helper == before.Promise.Helper && p.Promise.Span == before.Promise.Span);
             if (before.Proved || before.IsBroken || found is null)
             {
                 promises.Add(before);
@@ -211,18 +217,30 @@ public static class BoundedVerifier
 
             List<ObligationResult> mine = [.. bounded.Report.Results.Where(r => string.Equals(r.Obligation.Helper, found.Promise.Helper, StringComparison.Ordinal)
                 && (found.Promise.Kind == CorePromiseKind.Ensures
-                    ? r.Obligation.Kind == ObligationKind.Ensures && string.Equals(r.Obligation.Function, found.Function, StringComparison.Ordinal)
+                    ? r.Obligation.Kind == (found.IsTwin ? ObligationKind.Twin : ObligationKind.Ensures) && string.Equals(r.Obligation.Function, found.Function, StringComparison.Ordinal)
                     : r.Obligation.Kind == ObligationKind.Requires))];
             bool allProved = mine.Count > 0 && mine.All(static r => r.Proved);
             if (!found.Proved && (!allProved || Untried(found.Reason) || string.Equals(found.Reason, Limits.UncheckedCaller, StringComparison.Ordinal)
                 || string.Equals(found.Reason, Limits.NoCaller, StringComparison.Ordinal)))
             {
-                promises.Add(Untried(found.Reason) ? before with { Reason = before.Reason + WithBound(bounded.Bound, found.Reason) } : before);
+                string? why = found.IsTwin && mine.Any(static r => r.Obligation.TwinListBound is not null)
+                    ? mine.FirstOrDefault(static r => !r.Proved)?.Reason : null;
+                promises.Add(why is not null || Untried(found.Reason)
+                    ? before with { Reason = before.Reason + WithBound(bounded.Bound, why ?? found.Reason) } : before);
+                continue;
+            }
+
+            if (found.IsTwin && allProved && mine[0].Obligation.TwinListBound is { } listBound)
+            {
+                List<ObligationResult> comparisons = [.. mine.Where(static r => r.Obligation.TwinComparison)];
+                promises.Add(Reachable(comparisons, bounded.Effort)
+                    ? before with { Bound = bounded.Bound, Reason = BoundedTwins.Describe(listBound) }
+                    : before with { Reason = before.Reason + Unreached(bounded.Bound) });
                 continue;
             }
 
             string? cut = Judged(mine.Select(static r => r.Obligation.Function), bounded);
-            if (found.Proved && cut is null)
+            if (found.Proved && cut is null && !found.IsTwin)
             {
                 promises.Add(found with { Reason = Verifier.ProvedReason });
                 continue;
