@@ -105,13 +105,18 @@ internal static class CliCheckBuildTests
                 await kit.WriteAsync(Path.Combine("sub", "shop.agni"), new string('/', 2) + " Gives the price.\npub fn price() -> Int {\n    return true\n}\n", cancellationToken).ConfigureAwait(false);
                 ProcessResult broken = await kit.AgniAsync(cancellationToken, "check", typed).ConfigureAwait(false);
                 Check.Equal(1, broken.ExitCode, "exit code of a broken imported module");
-                Check.Contains("/sub/shop.agni:3:", broken.Error + broken.Output);
+                string[] lines = (broken.Error + "\n" + broken.Output).Split('\n');
+                Check.True(lines.Any(static line => line.StartsWith("shop.agni:3:12: error AGNI2005", StringComparison.Ordinal)), broken.Error);
+                Check.True(lines.Contains("app.agni: 1 error.", StringComparer.Ordinal), broken.Error + broken.Output);
+                Check.DoesNotContain(kit.Folder, broken.Error + broken.Output);
                 Check.DoesNotContain("\\", broken.Error + broken.Output);
                 ProcessResult json = await kit.AgniAsync(cancellationToken, "check", typed, "--json").ConfigureAwait(false);
-                Check.Contains("/sub/shop.agni\"", json.Output);
+                Check.Contains("\"shop.agni\"", json.Output);
+                Check.DoesNotContain(kit.Folder, json.Output);
                 Check.DoesNotContain("\\\\shop.agni", json.Output);
                 ProcessResult msbuild = await kit.AgniAsync(cancellationToken, "build", typed, "--msbuild").ConfigureAwait(false);
-                Check.Contains(ShownPaths.Slashes(Path.Combine(kit.Folder, "sub", "shop.agni")) + "(3,", msbuild.Error.Replace("/private" + kit.Folder, kit.Folder, StringComparison.Ordinal));
+                Check.Contains("sub/shop.agni(3,", msbuild.Error);
+                Check.DoesNotContain(kit.Folder, msbuild.Error);
             }),
             ("build writes the program its debug file its settings and the runtime", static async cancellationToken =>
             {

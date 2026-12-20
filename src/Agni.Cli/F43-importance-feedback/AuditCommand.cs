@@ -151,7 +151,7 @@ internal static class AuditCommand
             return (null, null);
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
+        CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
         StabilityReport report = await StabilityVerifier.CheckAsync(program, cancellationToken).ConfigureAwait(false);
         return (program, report);
     }

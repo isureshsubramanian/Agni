@@ -348,7 +348,7 @@ the run, Agni leaves it as it is and says so; run the command again.
 ## Libraries
 
 `agni build` of a library project (see [Libraries](LANGUAGE.md#libraries)) stops with exit code
-`2` and one line per problem for `AGNI3620` to `AGNI3622`, and with exit code `1` for `AGNI3630`. `AGNI3623` to `AGNI3626` come from
+`2` and one line per problem for `AGNI3620` to `AGNI3622` and `AGNI3631`, and with exit code `1` for `AGNI3630`. `AGNI3623` to `AGNI3626` come from
 reading a built library or package.
 
 | Code | Fix |
@@ -361,9 +361,10 @@ reading a built library or package.
 | `AGNI3625` | The library was built by a newer Agni: update Agni. |
 | `AGNI3626` | The `.nupkg` is not one `agni build --pack` wrote, or it is damaged: pack it again. |
 | `AGNI3627` | Check the library alias, contract declaration or DLL signature named in the message. |
-| `AGNI3628` | Rebuild and review the package if a re-verified promise differs from the recorded verdict. |
+| `AGNI3628` | Rebuild and review the package if a re-verified promise verdict or external interface coverage differs from what the package records. |
 | `AGNI3629` | Review the changed library assumptions and approve the caller again. |
 | `AGNI3630` | The library has a Broken verdict outside a `test` block (a promise, loop promise, assert, keeper rule, range fit check or arithmetic check). `agni build` refused it and wrote nothing into `bin/`, with or without `--pack`. Fix what the message names, then build again. |
+| `AGNI3631` | Add `authors` and `description` lines to `agni.toml`, as in `authors = "Asha Rao"` and `description = "Prices for a small shop."`, before `agni build --pack`. |
 
 Broken verdicts originating in a `test` block never block a library build or `--pack`. Verify can still report those verdicts.
 

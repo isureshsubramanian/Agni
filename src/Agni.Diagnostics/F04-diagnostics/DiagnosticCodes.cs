@@ -1584,6 +1584,12 @@ public static class DiagnosticCodes
         "agni verify found an input that breaks a promise of the library, so agni build refuses to build it and writes nothing into bin/. "
         + "The message names the promise and the input that breaks it; fix the function or its promise, then build again.");
 
+    public static readonly DiagnosticCodeInfo LibraryPackNeedsAuthors = new(
+        "AGNI3631",
+        "Library package has no authors or description",
+        "agni build --pack writes a NuGet package, and a package names who made it and what it is for. Add lines such as "
+        + "authors = \"Asha Rao\" and description = \"Prices for a small shop.\" to agni.toml and build again.");
+
     public static readonly DiagnosticCodeInfo AssistNeedsModel = new(
         "AGNI3650",
         "Assist needs a model connection",
@@ -1998,6 +2004,7 @@ public static class DiagnosticCodes
         LibraryVerdictChanged,
         LibraryAssumptionChanged,
         LibraryPromiseBroken,
+        LibraryPackNeedsAuthors,
         NoCacheNotApplicable,
         AssistNeedsModel,
         AssistReplyMalformed,

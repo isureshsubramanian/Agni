@@ -1,7 +1,6 @@
 using System.IO.Compression;
 using System.Reflection;
 using System.Xml.Linq;
-using Agni.Diagnostics;
 using Agni.SpecQuality;
 using Agni.TestRunner;
 using Agni.Tests.Foundation;
@@ -48,19 +47,19 @@ internal static class SdkBuildTests
         string project = await kit.ProjectAsync("fn main() {\n    print(missing)\n}\n", "", cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.DotnetAsync(["build", project], cancellationToken).ConfigureAwait(false);
         Check.True(result.ExitCode != 0, "the Agni error fails the MSBuild project");
-        Check.Contains(ShownPaths.Slashes(Path.Combine(kit.Folder, "shop", "main.agni")) + "(2,11): error AGNI", result.Output);
+        CheckRelativeDiagnostic("main.agni(2,11): error AGNI", result.Output);
         Check.True(!File.Exists(Path.Combine(kit.Folder, "shop", "bin", "shop.dll")), "no assembly was emitted");
 
         await kit.WriteAsync("shop/agni.toml", "kind = \"program\"\nnmae = \"shop\"\n", cancellationToken).ConfigureAwait(false);
         result = await kit.DotnetAsync(["build", project], cancellationToken).ConfigureAwait(false);
         Check.True(result.ExitCode != 0, "the project file error fails the MSBuild project");
-        Check.Contains(ShownPaths.Slashes(Path.Combine(kit.Folder, "shop", "agni.toml")) + "(2,1): error AGNI3601:", result.Output);
+        CheckRelativeDiagnostic("agni.toml(2,1): error AGNI3601:", result.Output);
 
         await kit.WriteAsync("shop/agni.toml", "name = \"shop\"\n", cancellationToken).ConfigureAwait(false);
         File.Delete(Path.Combine(kit.Folder, "shop", "main.agni"));
         result = await kit.DotnetAsync(["build", project], cancellationToken).ConfigureAwait(false);
         Check.True(result.ExitCode != 0, "a missing entry file fails the MSBuild project");
-        Check.Contains(ShownPaths.Slashes(Path.Combine(kit.Folder, "shop", "main.agni")) + "(1,1): error AGNI3619:", result.Output);
+        CheckRelativeDiagnostic("main.agni(1,1): error AGNI3619:", result.Output);
     }
 
     private static async Task ReportProjectMistakesAsync(CancellationToken cancellationToken)
@@ -112,6 +111,9 @@ internal static class SdkBuildTests
             """, cancellationToken).ConfigureAwait(false);
         await kit.SucceedAsync(["build", project], cancellationToken).ConfigureAwait(false);
     }
+
+    private static void CheckRelativeDiagnostic(string expected, string output) =>
+        Check.True(output.Split('\n').Any(line => line.TrimStart().StartsWith(expected, StringComparison.Ordinal)), output);
 
     private static async Task BuildReferenceAsync(CancellationToken cancellationToken)
     {
@@ -227,7 +229,7 @@ internal static class SdkBuildTests
         await kit.WriteAsync("invoice/notes.agni", comment + " Not used.\nfn spare() -> Int { return 1 }\n", cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.DotnetAsync(["build", "invoice/invoice.agniproj"], cancellationToken).ConfigureAwait(false);
         Check.True(result.ExitCode != 0, "two possible entry files fail the MSBuild project");
-        Check.Contains(ShownPaths.Slashes(Path.Combine(kit.Folder, "invoice", "agni.toml")) + "(1,1): error AGNI3619:", result.Output);
+        CheckRelativeDiagnostic("agni.toml(1,1): error AGNI3619:", result.Output);
         Check.Contains("but there are 2: invoice.agni, notes.agni.", result.Output);
     }
 
@@ -276,7 +278,8 @@ internal static class SdkBuildTests
         ProcessResult stopped = await kit.RunAsync(assembly, cancellationToken).ConfigureAwait(false);
         Check.Equal(Agni.Runtime.ProgramStop.ExitCode, stopped.ExitCode, stopped.Error);
         Check.Contains("items[1].quantity does not fit Quantity where value >= 1 and value <= 1000 at ", stopped.Error);
-        Check.Contains(Path.Combine("shop", "prices.agni") + ":7:5", stopped.Error);
+        Check.Contains(" at prices.agni:7:5", stopped.Error);
+        Check.True(!stopped.Error.Contains(kit.Folder, StringComparison.Ordinal), "the stop names no folder of the build machine: " + stopped.Error);
     }
 
     private static async Task PackReleaseAsync(CancellationToken cancellationToken)

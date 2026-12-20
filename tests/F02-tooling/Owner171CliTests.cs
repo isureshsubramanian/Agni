@@ -235,6 +235,15 @@ internal static class Owner171CliTests
 
         ProcessResult run = await kit.AgniAsync(cancellationToken, "run", "shop/cli-stop.agni").ConfigureAwait(false);
         Check.Equal(70, run.ExitCode, "run exit code");
-        Check.Equal("Agni stopped the program: division by zero in 7 / 0 at shop/cli-stop.agni:7:15\n", run.Error, "stop message keeps the path as typed");
+        Check.Equal("Agni stopped the program: division by zero in 7 / 0 at cli-stop.agni:7:15\n", run.Error, "with no agni.toml the stop names the file from its own folder");
+
+        await kit.WriteAsync("agni.toml", "# the project folder\n", cancellationToken).ConfigureAwait(false);
+        foreach (string typed in new[] { "shop/cli-stop.agni", "./shop/cli-stop.agni", source })
+        {
+            ProcessResult inProject = await kit.AgniAsync(cancellationToken, "run", typed).ConfigureAwait(false);
+            Check.Equal(70, inProject.ExitCode, "run exit code for " + typed);
+            Check.Equal("Agni stopped the program: division by zero in 7 / 0 at shop/cli-stop.agni:7:15\n", inProject.Error,
+                "the stop names the file from the project folder with / however it was typed: " + typed);
+        }
     }
 }

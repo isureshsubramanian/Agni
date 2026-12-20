@@ -8,13 +8,13 @@ public static class LibraryCalls
     public static IReadOnlyList<CoreLibraryFunction> From(CoreProgram program, SourceFile? file = null)
     {
         ArgumentNullException.ThrowIfNull(program);
-        if (!program.Functions.Any(static f => f.Library is not null))
+        if (!program.Functions.Any(static f => f.Library is not null) && program.LibraryInterfaceMembers.Count == 0)
         {
             return [];
         }
 
         var pending = new Stack<CoreFunction>(program.Functions.Concat(program.Tests).Concat(program.Lemmas)
-            .Where(f => program.ModuleAt(f.Span)?.Name.StartsWith("$package$", StringComparison.Ordinal) != true
+            .Where(f => program.ModuleAt(f.Span)?.Name.StartsWith(Agni.Semantics.PackageContractModule.ModuleMark, StringComparison.Ordinal) != true
                 && (file is null || program.SourceOf(f) == file)));
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var imports = new List<CoreLibraryFunction>();
@@ -28,6 +28,14 @@ public static class LibraryCalls
             if (function.Library is { } library)
             {
                 imports.Add(library);
+            }
+
+            foreach (CoreInterfaceCall through in CoreWalk.Expressions(function.Body.Concat(function.EntryChecks).Concat(function.SequenceEntryChecks)).OfType<CoreInterfaceCall>())
+            {
+                if (program.LibraryInterfaceMembers.TryGetValue((through.Interface, through.Member), out CoreLibraryFunction? member))
+                {
+                    imports.Add(member);
+                }
             }
 
             IEnumerable<string> calls = CoreWalk.Expressions(function.Body.Concat(function.EntryChecks).Concat(function.SequenceEntryChecks))

@@ -88,6 +88,7 @@ internal sealed partial class FileChecker
 
             if (data.TypeParameters.Count > 0)
             {
+                _symbols[typeReference] = data;
                 return ResolveGenericData(data, typeReference, argumentList);
             }
         }

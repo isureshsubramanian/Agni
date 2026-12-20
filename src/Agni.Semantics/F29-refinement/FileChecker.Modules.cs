@@ -54,7 +54,42 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        _symbols[type] = symbol!;
         return symbol!.Type;
+    }
+
+    private InterfaceSymbol? ModuleInterface(SyntaxNode entry, SyntaxToken moduleToken, bool report = true)
+    {
+        SyntaxToken? nameToken = entry.ChildTokens().Skip(2).FirstOrDefault();
+        if (nameToken is null || nameToken.IsMissing || _fileScope.Modules is not { } modules
+            || !modules.TryGet(TextOf(moduleToken), out CheckedFile? module) || module is null || module.HasErrors)
+        {
+            if (report && nameToken is { IsMissing: false } && _fileScope.Modules?.TryGet(TextOf(moduleToken), out _) != true)
+            {
+                Report(DiagnosticCodes.UnknownType, moduleToken.Span, $"There is no module named '{TextOf(moduleToken)}' in use here.");
+            }
+
+            return null;
+        }
+
+        Symbol? symbol = FindModuleType(module, TextOf(nameToken));
+        if (report ? !CheckModuleMember(module, nameToken, symbol, DiagnosticCodes.UnknownType, "type") : symbol is null || !ModuleScope.IsPublic(symbol))
+        {
+            return null;
+        }
+
+        if (symbol is not InterfaceSymbol iface)
+        {
+            if (report)
+            {
+                Report(DiagnosticCodes.ProvidedTypeIsNotInterface, nameToken.Span,
+                    $"'{_tree.TextOf(entry).Trim()}' is not an interface, so a record cannot provide it.");
+            }
+
+            return null;
+        }
+
+        return iface;
     }
 
     private static Symbol? FindModuleType(CheckedFile module, string name) =>
@@ -149,9 +184,9 @@ internal sealed partial class FileChecker
     private bool CheckModuleMember(CheckedFile module, SyntaxToken token, Symbol? symbol, DiagnosticCodeInfo unknown, string kind, string? owner = null)
     {
         string? moduleName = module.ModuleName;
-        if (moduleName?.StartsWith(PackageContractModule.ModulePrefix, StringComparison.Ordinal) == true)
+        if (moduleName?.StartsWith(PackageContractModule.ModuleMark, StringComparison.Ordinal) == true)
         {
-            moduleName = moduleName[PackageContractModule.ModulePrefix.Length..];
+            moduleName = PackageContractModule.WithoutMark(moduleName);
         }
 
         if (symbol is null)

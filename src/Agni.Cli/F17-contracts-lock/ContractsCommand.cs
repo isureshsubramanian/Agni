@@ -51,7 +51,7 @@ internal static class ContractsCommand
             return ExitCodes.Failures;
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
+        CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
         VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: false, cancellationToken).ConfigureAwait(false);
         ContractSheet sheet = Sheet(checkedProgram, checkedProgram.EntryFile, program, report);
         if (clear is not null)
@@ -468,7 +468,7 @@ internal static class ContractsCommand
             writer.WriteString("command", "contracts");
             writer.WriteBoolean("ok", true);
             writer.WriteString("status", "listed");
-            writer.WriteString("file", path);
+            writer.WriteString("file", ShownPaths.Source(path));
             writer.WriteNumber("exitCode", ExitCodes.Success);
             SheetOutput.Write(writer, sheet);
             Importance.WriteImportant(writer, important ?? []);

@@ -211,7 +211,9 @@ internal static class TypeFacts
                 : null;
 
         private string NameInSheet(Symbol symbol, string name) =>
-            ExternalFile(symbol)?.ModuleName is { } module ? module + "." + name : name;
+            ExternalFile(symbol)?.ModuleName is { } module
+                ? Agni.Semantics.PackageContractModule.WithoutMark(module) + "." + name
+                : name;
 
         private Agni.Diagnostics.TextSpan SpanInSheet(Symbol symbol) =>
             ExternalFile(symbol) is null ? symbol.NameSpan : _signature;

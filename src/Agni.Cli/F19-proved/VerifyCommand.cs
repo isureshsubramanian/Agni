@@ -51,6 +51,25 @@ internal static class VerifyCommand
     {
         ArgumentNullException.ThrowIfNull(source);
         bool json = input.Json;
+        if (input.Options.ContainsKey(LibraryVerification.Option))
+        {
+            IReadOnlyList<string> problems = await LibraryVerification.CheckAsync(ProjectTarget.Project, cancellationToken).ConfigureAwait(false);
+            if (problems.Count > 0)
+            {
+                if (json)
+                {
+                    await SingleFileCommands.WriteJsonAsync(output, "verify", source.Path, "errors", ExitCodes.Failures,
+                        [.. checkedProgram.AllDiagnostics], problems, w => w.WriteBoolean("allProved", false), cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await SingleFileCommands.WriteDiagnosticsAsync(error, [.. checkedProgram.AllDiagnostics], problems, cancellationToken).ConfigureAwait(false);
+                }
+
+                return ExitCodes.Failures;
+            }
+        }
+
         VerifyProgress? progress = VerifyProgress.ForTerminal(error, json);
         var runs = new ReplayRuns();
         CoreProgram? program;
@@ -129,10 +148,7 @@ internal static class VerifyCommand
             report = BoundedVerifier.Merge(program, report, run);
         }
 
-        IReadOnlyList<string> libraryProblems = input.Options.ContainsKey(LibraryVerification.Option)
-            ? await LibraryVerification.CheckAsync(ProjectTarget.Project, cancellationToken).ConfigureAwait(false)
-            : [];
-        bool allProved = AllProved(report) && libraryProblems.Count == 0;
+        bool allProved = AllProved(report);
         bool wantsAllProved = input.Options.ContainsKey(AllProvedOption);
         if (reportPath is not null
             && await SingleFileCommands.TryWriteReportAsync(reportPath, ToSarifEntries(program, report, diagnostics), json, output, error, cancellationToken).ConfigureAwait(false) is int failedVerifyReport)
@@ -140,10 +156,10 @@ internal static class VerifyCommand
             return failedVerifyReport;
         }
 
-        int code = libraryProblems.Count > 0 || report.Results.Any(static result => result.Counterexample is not null) || report.Loops.Any(static loop => loop.IsBroken) || (wantsAllProved && !allProved) ? ExitCodes.Failures : ExitCodes.Success;
+        int code = report.Results.Any(static result => result.Counterexample is not null) || report.Loops.Any(static loop => loop.IsBroken) || (wantsAllProved && !allProved) ? ExitCodes.Failures : ExitCodes.Success;
         if (json)
         {
-            await SingleFileCommands.WriteJsonAsync(output, "verify", source.Path, "verified", code, diagnostics, libraryProblems, w =>
+            await SingleFileCommands.WriteJsonAsync(output, "verify", source.Path, "verified", code, diagnostics, [], w =>
             {
                 w.WriteBoolean("allProved", allProved);
                 WriteJson(w, program, report, bound);
@@ -157,12 +173,12 @@ internal static class VerifyCommand
             return code;
         }
 
-        await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, libraryProblems, cancellationToken).ConfigureAwait(false);
+        await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
         foreach (CheckedFile file in ProgramCommands.InFileOrder(checkedProgram))
         {
             SourceFile current = file.Tree.File;
             VerificationReport local = ProgramCommands.ForFile(program, report, current, includeLibraryRequires: true);
-            await output.WriteAsync((Text(current.Path, program, local, bound) + ProofOutput.Text(local, holes)).AsMemory(), cancellationToken).ConfigureAwait(false);
+            await output.WriteAsync((Text(CoreProgram.ShownPath(current), program, local, bound) + ProofOutput.Text(local, holes)).AsMemory(), cancellationToken).ConfigureAwait(false);
         }
         if (wantsAllProved && !allProved)
         {
@@ -442,7 +458,7 @@ internal static class VerifyCommand
             return (null, null);
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
+        CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
         VerificationReport report = await Counterexamples.VerifyAsync(
             program, new VerifyOptions { CertificateStore = store }, runMain: true, runs, progress, SolverBudget.Default, cancellationToken).ConfigureAwait(false);
         return (program, report);
@@ -642,7 +658,7 @@ internal static class VerifyCommand
         writer.WriteString("function", program.ShownName(broken.Function));
         writer.WriteString("id", StableId(program, broken.Function));
         CoreFunction? function = broken.Test is { } test ? program.FindTest(test) : program.FindFunction(broken.Function);
-        writer.WriteString("file", function is null ? program.Source.Path : program.SourceAt(function.Span).Path);
+        writer.WriteString("file", ShownPaths.Source(function is null ? program.Source.Path : program.SourceAt(function.Span).Path));
         writer.WriteStartArray("inputs");
         foreach (CounterexampleInput input in broken.Inputs)
         {
@@ -842,7 +858,7 @@ internal static class VerifyCommand
     internal static void WritePlace(Utf8JsonWriter writer, CoreProgram program, TextSpan span)
     {
         LinePosition position = program.PositionAt(span.Start, span);
-        writer.WriteString("file", program.SourceAt(span).Path);
+        writer.WriteString("file", ShownPaths.Source(program.SourceAt(span).Path));
         writer.WriteNumber("line", position.Line);
         writer.WriteNumber("column", position.Column);
     }

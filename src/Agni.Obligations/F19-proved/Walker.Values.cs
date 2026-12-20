@@ -634,9 +634,12 @@ internal sealed partial class Walker
             Trust(callee, path);
         }
         List<Sym> after = AfterCall(call.Arguments, values, scope, path, callee);
-        if (callee.InheritedPromises.Count > 0)
+        IReadOnlyList<CorePromise> inherited = callee.Library is { } provider
+            ? [.. callee.InheritedPromises.Where(p => p.Kind != CorePromiseKind.Ensures || provider.ProvedEnsures.Contains(p.Text, StringComparer.Ordinal))]
+            : callee.InheritedPromises;
+        if (inherited.Count > 0)
         {
-            AssumeInterfaceEnsures(callee.InheritedPromises, values, after, result, path, promise);
+            AssumeInterfaceEnsures(inherited, values, after, result, path, promise);
         }
 
         bool hasRequires = callee.Promises.Any(static p => p.Kind == CorePromiseKind.Requires);

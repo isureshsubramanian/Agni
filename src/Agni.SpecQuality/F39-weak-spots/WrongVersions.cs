@@ -214,7 +214,8 @@ public static class WrongVersions
                     OnlyFunctions = new HashSet<string>([copyName], StringComparer.Ordinal),
                     FileWorkBudget = Math.Min(Verifier.FileWorkBudget, budget.Remaining),
                 };
-                VerificationReport proof = await Counterexamples.VerifyAsync(copy, options, runMain: false, new ReplayRuns(), null, SolverBudget.Default, cancellationToken)
+                CoreProgram verification = source.PrepareVerification?.Invoke(copy) ?? copy;
+                VerificationReport proof = await Counterexamples.VerifyAsync(verification, options, runMain: false, new ReplayRuns(), null, SolverBudget.Default, cancellationToken)
                     .ConfigureAwait(false);
                 budget.Spend(proof.TotalWork);
                 PromiseVerdict[] ensures = [.. proof.Promises.Where(p => p.Function == copyName && p.Promise.Kind == CorePromiseKind.Ensures)];

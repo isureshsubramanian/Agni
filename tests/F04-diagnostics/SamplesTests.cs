@@ -67,10 +67,7 @@ internal static class SamplesTests
             string written = msbuild.Error.ReplaceLineEndings("\n");
             Check.Equal(1, msbuild.ExitCode, name + " exit code");
             Check.Equal(string.Empty, msbuild.Output, name + " standard output");
-            Check.True(written.EndsWith(diagnostic, StringComparison.Ordinal), name + " MSBuild diagnostic: " + written);
-            string shownPath = written[..^(diagnostic.Length - name.Length)];
-            Check.True(Path.IsPathRooted(shownPath) && File.Exists(shownPath)
-                && string.Equals(File.ReadAllText(shownPath), text, StringComparison.Ordinal), name + " MSBuild path: " + shownPath);
+            Check.Equal(diagnostic, written, name + " MSBuild diagnostic");
             return;
         }
 

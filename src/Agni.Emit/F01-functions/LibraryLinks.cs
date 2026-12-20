@@ -30,6 +30,18 @@ internal static class LibraryLinks
             }
         }
 
+        foreach (CoreInterface iface in program.Interfaces.Where(i => program.LibraryTypes.ContainsKey(i.Name)))
+        {
+            Agni.Semantics.PackageContractType imported = program.LibraryTypes[iface.Name];
+            Outcome<ClrType> resolved = catalog.FindType(imported.Name);
+            if (!resolved.Succeeded || resolved.Value.Library?.Name != imported.Assembly)
+            {
+                return Outcome.Failed<IReadOnlyDictionary<string, MethodTarget>>($"AGNI3627: The DLL interface '{imported.Name}' could not be resolved.");
+            }
+
+            writer.ExternalTypes.Add(DataTypes.ClrTypeOf(iface.Name, 0).Key, resolved.Value);
+        }
+
         foreach (CoreDataType type in importedTypes)
         {
             string key = DataTypes.ClrTypeOf(type.Name, 0).Key;
@@ -56,6 +68,22 @@ internal static class LibraryLinks
         foreach (CoreFunction function in program.Functions.Where(static f => f.Library is not null))
         {
             CoreLibraryFunction imported = function.Library!;
+            if (imported.ThroughInterface)
+            {
+                string memberName = imported.Member[(imported.Member.LastIndexOf('.') + 1)..];
+                Outcome<ClrType> contract = catalog.FindType(imported.Owner);
+                Outcome<MethodTarget> slot = contract.Succeeded
+                    ? catalog.FindMethod(contract.Value, memberName, function.Parameters.Skip(1).Select(p => writer.ResolveExternalType(CodeGenerator.ClrTypeOf(p.Type))).ToArray())
+                    : Outcome.Failed<MethodTarget>(string.Join(" ", contract.Problems));
+                if (!contract.Succeeded || contract.Value.Library?.Name != imported.Assembly || !slot.Succeeded || slot.Value.IsStatic)
+                {
+                    return Outcome.Failed<IReadOnlyDictionary<string, MethodTarget>>($"AGNI3627: The DLL interface member {imported.Owner}.{memberName} of {imported.Package} could not be resolved.");
+                }
+
+                imports.Add(function.Name, slot.Value);
+                continue;
+            }
+
             Outcome<ClrType> owner = catalog.FindType(imported.Owner);
             if (!owner.Succeeded || owner.Value.Library?.Name != imported.Assembly)
             {

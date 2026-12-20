@@ -68,7 +68,7 @@ internal static class LibraryVerification
             }
 
             (IReadOnlyList<UsedLibrary> imports, IReadOnlyList<string> invalid) = LibraryImports.Read(
-                project.Reached.Where(p => uses.Any(use => string.Equals(use.Name, p.Name, StringComparison.OrdinalIgnoreCase))), used.Archive);
+                project.Reached.Where(p => uses.Any(use => string.Equals(use.Name, p.Name, StringComparison.OrdinalIgnoreCase))), used.Archive, project.Reached);
             if (invalid.Count > 0)
             {
                 problems.AddRange(invalid);
@@ -97,10 +97,10 @@ internal static class LibraryVerification
                 continue;
             }
 
-            CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedLibrary), cancellationToken).ConfigureAwait(false);
+            CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForVerification(CoreLowering.Lower(checkedLibrary)), cancellationToken).ConfigureAwait(false);
             VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: true, cancellationToken).ConfigureAwait(false);
-            LibraryContract actual = LibraryContracts.Build(packed.Contract.Library, ProgramCommands.InFileOrder(checkedLibrary)
-                .Select(file => (file.Tree, ContractsCommand.Sheet(checkedLibrary, file, program, report))));
+            LibraryContract actual = LibraryProvided.WithImplementations(LibraryContracts.Build(packed.Contract.Library, ProgramCommands.InFileOrder(checkedLibrary)
+                .Select(file => (file.Tree, ContractsCommand.Sheet(checkedLibrary, file, program, report)))), program, report);
             Compare(label, packed.Contract, actual, problems);
         }
 
@@ -109,6 +109,15 @@ internal static class LibraryVerification
 
     private static void Compare(string label, LibraryContract recorded, LibraryContract actual, List<string> problems)
     {
+        if (recorded.ExternalInterfaces is not { } recordedInterfaces
+            || actual.ExternalInterfaces is not { } actualInterfaces
+            || !recordedInterfaces.Order(StringComparer.Ordinal).SequenceEqual(actualInterfaces.Order(StringComparer.Ordinal), StringComparer.Ordinal))
+        {
+            string earlier = recorded.ExternalInterfaces is { } beforeInterfaces ? "[" + string.Join(", ", beforeInterfaces) + "]" : "missing";
+            string now = actual.ExternalInterfaces is { } afterInterfaces ? "[" + string.Join(", ", afterInterfaces) + "]" : "missing";
+            problems.Add($"{DiagnosticCodes.LibraryVerdictChanged.Code}: {label}, externalInterfaces: recorded {earlier}, re-verified {now}.");
+        }
+
         var before = Promises(recorded);
         var after = Promises(actual);
         foreach (var key in before.Keys.Union(after.Keys))
@@ -127,6 +136,7 @@ internal static class LibraryVerification
     private static Dictionary<(string Function, string Promise), string[]> Promises(LibraryContract contract) =>
         contract.Functions.SelectMany(f => f.Promises.Select(p => (f.Name, Promise: p)))
             .Concat(contract.Interfaces.SelectMany(i => i.Members.SelectMany(f => f.Promises.Select(p => (i.Name + "." + f.Name, Promise: p)))))
+            .Concat(contract.Types.SelectMany(t => t.Provides.SelectMany(f => f.Promises.Select(p => (t.Name + " provides " + f.Name, Promise: p)))))
             .GroupBy(static item => (item.Item1, item.Promise.Text))
             .ToDictionary(static group => group.Key, static group => group
                 .Select(static p => p.Promise.Broken is not null ? "Broken" : BoundedVerdicts.Name(p.Promise.Verdict, p.Promise.Bound))

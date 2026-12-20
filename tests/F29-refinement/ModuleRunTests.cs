@@ -36,6 +36,10 @@ internal static class ModuleRunTests
                     "use price\nfn main() {\n let found: price.Answer = price.Found(cents: 10)\n let spare: price.Answer = price.SoldOut\n print(\"{found} {spare}\")\n}",
                     [("price", "pub choice Answer {\n Found(cents: Int)\n SoldOut\n}")],
                     "Found(cents: 10) SoldOut\n", token)),
+                ("a record provides an interface of another file", token => RunAsync(
+                    "use price\nrecord Mug: price.Priced {\n size: Int\n fn cents() -> Int\n  ensures result >= 0\n {\n  return 250\n }\n}\nfn main() { print(\"{price.total(Mug(size: 1))}\") }",
+                    [("price", "pub interface Priced {\n " + new string('/', 2) + " Gives the price in cents.\n fn cents() -> Int\n  ensures result >= 0\n}\npub fn total(p: Priced) -> Int\n ensures result >= 0\n{\n return p.cents()\n}")],
+                    "250\n", token)),
                 ("qualified range checks", token => RunAsync(
                     "use price\nfn main() {\n let a = price.Positive.from(5)\n let b = price.Positive.from(0)\n print(\"{a}\")\n print(\"{b}\")\n}",
                     [("price", "pub type Positive = Int where value > 0")],

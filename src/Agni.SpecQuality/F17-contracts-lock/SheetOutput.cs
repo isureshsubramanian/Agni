@@ -16,7 +16,7 @@ public static class SheetOutput
             text.Append("refines ").Append(refinement.Target).Append('\n');
         }
 
-        text.Append(CultureInfo.InvariantCulture, $"Contract sheet for {ShownPaths.Slashes(sheet.Path)}: {Count(sheet.Functions.Count, "function")}, ");
+        text.Append(CultureInfo.InvariantCulture, $"Contract sheet for {ShownPaths.Source(sheet.Path)}: {Count(sheet.Functions.Count, "function")}, ");
         if (sheet.Interfaces.Count > 0)
         {
             text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.Interfaces.Count, "interface")}, ");
@@ -26,7 +26,13 @@ public static class SheetOutput
         text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.TypeFacts.Count, "type rule")}, ");
         text.Append(CultureInfo.InvariantCulture, $"{Count(unused.Count, "unused type rule")}, ");
         text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.KeeperRules.Count, "keeper rule")}, ");
-        text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.Foreign.Count, ".NET binding")}.\n");
+        text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.Foreign.Count, ".NET binding")}");
+        if (sheet.LibraryAssumptions.Count > 0)
+        {
+            text.Append(CultureInfo.InvariantCulture, $", {Count(sheet.LibraryAssumptions.Count, "library promise")} taken on trust");
+        }
+
+        text.Append(".\n");
         int number = 0;
         foreach (SheetFunction function in sheet.Functions)
         {
@@ -93,7 +99,29 @@ public static class SheetOutput
             }
         }
 
+        if (sheet.LibraryAssumptions.Count > 0)
+        {
+            text.Append("\nLibrary promises taken on trust:\n");
+            foreach (LibraryAssumption assumption in sheet.LibraryAssumptions)
+            {
+                text.Append("   ").Append(assumption.Reading).Append('\n');
+            }
+        }
+
         text.Append(CultureInfo.InvariantCulture, $"\nTaken on trust: {sheet.AssumptionCount} ");
+        if (sheet.LibraryAssumptions.Count > 0)
+        {
+            string[] parts =
+            [
+                .. sheet.Foreign.Count > 0 ? [Count(sheet.Foreign.Count, ".NET binding")] : Array.Empty<string>(),
+                .. sheet.ProofHoles > 0 ? [Count(sheet.ProofHoles, "proof hole")] : Array.Empty<string>(),
+                .. sheet.AcceptedLowerCount > 0 ? [Count(sheet.AcceptedLowerCount, "accepted lower verdict")] : Array.Empty<string>(),
+                Count(sheet.LibraryAssumptions.Count, "library promise"),
+            ];
+            text.Append('(').Append(parts.Length == 1 ? parts[0] : string.Join(", ", parts[..^1]) + " and " + parts[^1]).Append(").");
+            return text.ToString();
+        }
+
         text.Append(sheet.ProofHoles == 0 && sheet.AcceptedLowerCount == 0
             ? "(one for each .NET binding)."
             : "(one for each .NET binding, proof hole and accepted lower verdict).");
@@ -215,7 +243,7 @@ public static class SheetOutput
         {
             writer.WriteStartObject();
             writer.WriteString("name", binding.Name);
-            writer.WriteString("file", sheet.Path);
+            writer.WriteString("file", ShownPaths.Source(sheet.Path));
             writer.WriteString("type", binding.TypeName);
             writer.WriteString("header", binding.Header);
             writer.WriteString("reading", binding.Reading);
@@ -247,7 +275,7 @@ public static class SheetOutput
     {
         writer.WriteStartObject();
         writer.WriteString("name", function.Name);
-        writer.WriteString("file", path);
+        writer.WriteString("file", ShownPaths.Source(path));
         writer.WriteStartArray("intent");
         foreach (string intent in function.Intent)
         {
@@ -272,7 +300,7 @@ public static class SheetOutput
         {
             writer.WriteStartObject();
             writer.WriteString("kind", promise.Kind);
-            writer.WriteString("file", path);
+            writer.WriteString("file", ShownPaths.Source(path));
             writer.WriteString("text", promise.Text);
             writer.WriteString("verdict", Verdicts.Name(promise.Verdict));
             if (promise.Verdict == Verdict.Bounded && promise.Bound is { } bound)
@@ -347,7 +375,7 @@ public static class SheetOutput
         {
             writer.WriteStartObject();
             writer.WriteString("name", fact.Name);
-            writer.WriteString("file", path);
+            writer.WriteString("file", ShownPaths.Source(path));
             writer.WriteString("text", fact.Text);
             writer.WriteString("reading", fact.Reading);
             if (fact.Key is { } key)

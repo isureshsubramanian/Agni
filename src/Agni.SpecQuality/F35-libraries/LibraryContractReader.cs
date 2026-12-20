@@ -5,13 +5,13 @@ namespace Agni.SpecQuality;
 
 internal sealed class LibraryContractReader
 {
-    private static readonly string[] TopFields = ["formatVersion", "library", "functions", "types", "interfaces", "typeRules", "keeperRules"];
+    private static readonly string[] TopFields = ["formatVersion", "library", "functions", "types", "interfaces", "typeRules", "keeperRules", "externalInterfaces"];
 
     private static readonly string[] FunctionFields = ["name", "header", "intent", "verdict", "promises"];
 
     private static readonly string[] PromiseFields = ["kind", "text", "verdict", "bound", "broken"];
 
-    private static readonly string[] TypeFields = ["kind", "name", "header", "members"];
+    private static readonly string[] TypeFields = ["kind", "name", "header", "members", "provides"];
 
     private static readonly string[] InterfaceFields = ["name", "header", "members"];
 
@@ -84,7 +84,10 @@ internal sealed class LibraryContractReader
         IReadOnlyList<LibraryInterface> interfaces = List(root, "interfaces", "the library contract", Interface);
         IReadOnlyList<LibraryRule> typeRules = List(root, "typeRules", "the library contract", Rule);
         IReadOnlyList<LibraryRule> keeperRules = List(root, "keeperRules", "the library contract", Rule);
-        return library is null ? null : new LibraryContract(library, functions, types, interfaces, typeRules, keeperRules);
+        return library is null ? null : new LibraryContract(library, functions, types, interfaces, typeRules, keeperRules)
+        {
+            ExternalInterfaces = root.TryGetProperty("externalInterfaces", out _) ? Texts(root, "externalInterfaces", "the library contract") : null,
+        };
     }
 
     private LibraryFunction? Function(JsonElement element, string place)
@@ -173,7 +176,13 @@ internal sealed class LibraryContractReader
         string? name = Text(element, "name", place);
         string? header = Text(element, "header", place);
         IReadOnlyList<string> members = Texts(element, "members", place);
-        return kind is null || name is null || header is null ? null : new LibraryType(kind, name, header, members);
+        List<LibraryFunction> provides = element.TryGetProperty("provides", out _) ? List(element, "provides", place, Function) : [];
+        if (provides.Count > 0 && kind != "record")
+        {
+            _problems.Add(place + ": only a record can list provided interface members.");
+        }
+
+        return kind is null || name is null || header is null ? null : new LibraryType(kind, name, header, members) { Provides = provides };
     }
 
     private LibraryInterface? Interface(JsonElement element, string place)

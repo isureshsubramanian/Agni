@@ -306,7 +306,7 @@ async fn main() {
 ```
 
 An executable program has exactly one `main`. Use `agni check` and `agni test` on source without
-a `main`. Set `kind = "library"` in `agni.toml` to produce a library DLL. A program file cannot
+a `main`. Set `kind = "library"` in `agni.toml` to produce a library DLL; `--pack` also needs `authors` and `description` lines there. A program file cannot
 be named like a .NET library, such as `System.agni`.
 
 ## Design for provability
@@ -368,7 +368,7 @@ test "squares a negative number" {
 | `agni fmt` | Rewrite a file in the standard layout. Use `--check` to report the first difference without writing. |
 | `agni check` | Check a file and summarize its promise verdicts. Use `--report <file>` for SARIF 2.1.0 and `--no-cache` to bypass the proof cache. |
 | `agni verify` | Prove a file's promises and arithmetic checks, using the algebra solver for non-linear promises. Use `--libraries` to re-verify packaged Agni source, `--bounded <n>` to follow loops and recursive calls up to that bound (1 to 1,000), `--compiled` to confirm Broken inputs in the compiled program, and `--save` to save them as tests (implies compiled confirmation). Use `--all-proved` to exit 1 unless every verdict is Proved, `--report <file>` for SARIF 2.1.0, and `--no-cache` to bypass the proof cache. |
-| `agni contracts` | Read a file's contract sheet, including bindings and type facts. Use `--examples` to show cases to confirm and `--answer <answers>` to answer them (separate `id=yes` or `id=no` answers with commas). Use `--approve` to record the baseline, `--by <name>` to name the approver, `--seen <ids or all>` with approval to acknowledge findings, and `--clear <function>` to clear a re-review flag after reading the promises. |
+| `agni contracts` | Read a file's contract sheet, including bindings and type facts. Give a `.nupkg` or a library `.dll` instead to read a package's contract with the verdicts stored when it was built. Use `--examples` to show cases to confirm and `--answer <answers>` to answer them (separate `id=yes` or `id=no` answers with commas). Use `--approve` to record the baseline, `--by <name>` to name the approver, `--seen <ids or all>` with approval to acknowledge findings, and `--clear <function>` to clear a re-review flag after reading the promises. |
 | `agni spec` | Review a file's specification for findings, suggestions, scores and examples. Use `--second-opinion` to ask for an independent review and `--report <file>` for SARIF 2.1.0. |
 | `agni audit` | List approvals, promises added by assist and waiting for review, flags and trusted facts, including bindings, proof holes and calls that rely on unproved promises. Use `--stability` to compare verdicts across three extra fixed proof orders, `--stops <file>` to import a report recorded with `AGNI_STOP_REPORT`, and `--report <file>` for SARIF 2.1.0. |
 | `agni explain` | Give `file.agni:12` for goals at a line or `file.agni:<id>` for a goal from verification output. Shows known facts, verdicts, reasons and breaking inputs when available. An ID alone works in a folder with one Agni entry file. Goals in a dependency are judged in the program that uses it. |

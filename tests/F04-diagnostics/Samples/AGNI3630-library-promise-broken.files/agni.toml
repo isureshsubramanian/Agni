@@ -1,3 +1,5 @@
 name = "shop"
 version = "1.0.0"
 kind = "library"
+authors = "Asha Rao"
+description = "Prices for a small shop."

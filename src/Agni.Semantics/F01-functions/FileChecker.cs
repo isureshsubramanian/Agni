@@ -441,11 +441,13 @@ internal sealed partial class FileChecker
 
         if (_dataTypes.TryGetValue(name, out DataTypeSymbol? data))
         {
+            _symbols[typeReference] = data;
             return data.Type;
         }
 
         if (_rangeTypes.TryGetValue(name, out RangeTypeSymbol? range))
         {
+            _symbols[typeReference] = range;
             return range.Type;
         }
 

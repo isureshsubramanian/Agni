@@ -372,7 +372,7 @@ internal sealed partial class Replay
             MadeInput built = await MakeAsync(input.Shape, RangeShapeOf(input.Parameter), candidate, choice, cancellationToken).ConfigureAwait(false);
             if (built.Value is not { } value)
             {
-                string because = built.Problem ?? "it cannot yet build a value of type " + input.Parameter.Type.Name + " for "
+                string because = built.Problem ?? "it cannot yet build a value of type " + program.ShownName(input.Parameter.Type.Name) + " for "
                     + Shown(function, input.Parameter) + " from what the prover found";
                 return (null, "Agni could not try that case by running " + program.ShownName(function.Name) + ", because " + because
                     + ", so it is not known whether the case is a real mistake; write a test with values near the limits, or add a 'requires' line that rules the case out");

@@ -1,1 +1,1 @@
-{"ok":false,"status":"usage-error","exitCode":2,"problems":["AGNI3601: agni.toml:2:1: \u0027edition\u0027 is not a setting of agni.toml. The settings are name, version, target and kind; packages go under [packages]."]}
+{"ok":false,"status":"usage-error","exitCode":2,"problems":["AGNI3601: agni.toml:2:1: \u0027edition\u0027 is not a setting of agni.toml. The settings are name, version, target, kind, authors, description, license and repository; packages go under [packages]."]}

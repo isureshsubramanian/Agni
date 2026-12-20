@@ -140,7 +140,19 @@ internal sealed partial class FileChecker
                 }
 
                 string name = TextOf(token);
-                if (name is "Ordered" or "Equal" || !_interfaces.TryGetValue(name, out InterfaceSymbol? iface))
+                InterfaceSymbol? iface = null;
+                if (entry.ChildToken(TokenKind.Dot) is not null)
+                {
+                    iface = ModuleInterface(entry, token);
+                    if (iface is null)
+                    {
+                        continue;
+                    }
+
+                    name = _tree.TextOf(entry).Trim();
+                }
+
+                if (iface is null && (name is "Ordered" or "Equal" || !_interfaces.TryGetValue(name, out iface)))
                 {
                     if (!_unsupportedTypeNames.Contains(name) && !_lostDeclarationNames.Contains(name))
                     {
@@ -177,8 +189,11 @@ internal sealed partial class FileChecker
         && record.Declaration?.ChildNode(SyntaxKind.ProvidedInterfaces) is { } list
         && new ProvidedInterfacesSyntax(list).Types.Any(entry =>
             !_broken.Contains(entry) && TreeReader.NameToken(entry) is { IsMissing: false } token
-            && TextOf(token) is var provided && provided is not ("Ordered" or "Equal")
-            && _interfaces.TryGetValue(provided, out InterfaceSymbol? iface) && !_brokenInterfaces.Contains(iface)
+            && (entry.ChildToken(TokenKind.Dot) is not null
+                ? ModuleInterface(entry, token, report: false)
+                : TextOf(token) is var provided && provided is not ("Ordered" or "Equal") && _interfaces.TryGetValue(provided, out InterfaceSymbol? local) ? local : null)
+                is { } iface
+            && !_brokenInterfaces.Contains(iface)
             && iface.FindMember(name) is { ChangesOwner: false });
 
     private InterfaceConformance? CheckConformance(DataTypeSymbol record, InterfaceSymbol iface)

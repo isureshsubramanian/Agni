@@ -22,4 +22,79 @@ public static class ShownPaths
         ArgumentNullException.ThrowIfNull(path);
         return Slashes(Path.GetFullPath(path));
     }
+
+    public const string ProjectFileName = "agni.toml";
+
+    public static string ProjectFolder(string filePath)
+    {
+        ArgumentNullException.ThrowIfNull(filePath);
+        string folder = Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? Path.GetFullPath(".");
+        for (string? current = folder; current is not null; current = Path.GetDirectoryName(current))
+        {
+            if (File.Exists(Path.Combine(current, ProjectFileName)))
+            {
+                return current;
+            }
+        }
+
+        return folder;
+    }
+
+    public static string Diagnostic(string path)
+    {
+        string relative = Relative(Environment.CurrentDirectory, ExistingPath(path));
+        return Path.IsPathRooted(relative) ? Source(path) : relative;
+    }
+
+    public static string ExistingPath(string path)
+    {
+        string full = Path.GetFullPath(path);
+        if (!OperatingSystem.IsWindows() || !File.Exists(full))
+        {
+            return full;
+        }
+
+        string root = Path.GetPathRoot(full)!;
+        string current = root;
+        try
+        {
+            foreach (string part in full[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var entries = Directory.EnumerateFileSystemEntries(current, part,
+                    new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive, AttributesToSkip = 0 });
+                string[] matches = [.. entries.Where(entry => string.Equals(Path.GetFileName(entry), part, StringComparison.OrdinalIgnoreCase))];
+                current = matches.FirstOrDefault(entry => string.Equals(Path.GetFileName(entry), part, StringComparison.Ordinal))
+                    ?? (matches is [var match] ? match : Path.Combine(current, part));
+            }
+
+            return current;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return full;
+        }
+    }
+
+    public static string Source(string filePath)
+    {
+        ArgumentNullException.ThrowIfNull(filePath);
+        if (!filePath.EndsWith(".agni", StringComparison.OrdinalIgnoreCase))
+        {
+            return Slashes(filePath);
+        }
+
+        if (!File.Exists(filePath))
+        {
+            return Path.IsPathRooted(filePath) ? Path.GetFileName(filePath) : filePath.Replace('\\', '/');
+        }
+
+        string full = ExistingPath(filePath);
+        string relative = Path.GetRelativePath(ProjectFolder(full), full);
+        if (Path.IsPathRooted(relative))
+        {
+            relative = Path.GetFileName(full);
+        }
+
+        return relative.Replace('\\', '/');
+    }
 }
