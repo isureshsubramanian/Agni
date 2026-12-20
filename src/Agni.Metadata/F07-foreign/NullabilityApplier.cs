@@ -10,19 +10,21 @@ internal sealed class NullabilityApplier
 
     private readonly ImmutableArray<byte> _flags;
     private readonly bool _sameFlagEverywhere;
+    private readonly bool _detailed;
     private int _next;
 
-    private NullabilityApplier(ImmutableArray<byte> flags)
+    private NullabilityApplier(ImmutableArray<byte> flags, bool detailed)
     {
         _flags = flags;
+        _detailed = detailed;
         _sameFlagEverywhere = flags.Length == 1;
     }
 
-    public static ForeignType Apply(ForeignType type, ImmutableArray<byte>? ownFlags, byte? contextFlag)
+    public static ForeignType Apply(ForeignType type, ImmutableArray<byte>? ownFlags, byte? contextFlag, bool detailed)
     {
         ImmutableArray<byte>? flags = ownFlags ?? (contextFlag is byte context ? [context] : null);
         return flags is ImmutableArray<byte> known && known.Length > 0
-            ? new NullabilityApplier(known).Visit(type)
+            ? new NullabilityApplier(known, detailed).Visit(type)
             : MarkValueTypesOnly(type);
     }
 
@@ -33,7 +35,7 @@ internal sealed class NullabilityApplier
         PrimitiveType => type with { Nullability = Take() },
         NamedType { IsValueType: true } => type with { Nullability = Nullability.NotApplicable },
         NamedType => type with { Nullability = Take() },
-        GenericInstanceType generic when generic.IsValueType => VisitArguments(generic, Nullability.NotApplicable),
+        GenericInstanceType generic when generic.IsValueType => VisitValueType(generic),
         GenericInstanceType generic => VisitArguments(generic, Take()),
         ArrayType array => VisitArray(array),
         GenericParameterType => type with { Nullability = TypeParameterNullability(Take()) },
@@ -48,6 +50,16 @@ internal sealed class NullabilityApplier
     {
         Nullability own = Take();
         return array with { Nullability = own, Element = Visit(array.Element) };
+    }
+
+    private GenericInstanceType VisitValueType(GenericInstanceType generic)
+    {
+        if (_detailed && !generic.IsNullableValueType)
+        {
+            Take();
+        }
+
+        return VisitArguments(generic, Nullability.NotApplicable);
     }
 
     private GenericInstanceType VisitArguments(GenericInstanceType generic, Nullability own)

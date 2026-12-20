@@ -15,6 +15,15 @@ internal sealed class SignatureTypeDecoder(ReferenceSet references, LibraryFile 
     private const byte SignatureKindValueType = 0x11;
     private const byte SignatureKindClass = 0x12;
 
+    internal ForeignType DecodeHandle(MetadataReader reader, EntityHandle handle, GenericParameterNames context) =>
+        handle.Kind switch
+        {
+            HandleKind.TypeDefinition => GetTypeFromDefinition(reader, (TypeDefinitionHandle)handle, 0),
+            HandleKind.TypeReference => GetTypeFromReference(reader, (TypeReferenceHandle)handle, 0),
+            HandleKind.TypeSpecification => GetTypeFromSpecification(reader, context, (TypeSpecificationHandle)handle, 0),
+            _ => throw new BadImageFormatException("Expected a .NET type handle."),
+        };
+
     public ForeignType GetPrimitiveType(PrimitiveTypeCode typeCode) => new PrimitiveType(typeCode);
 
     public ForeignType GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind)
@@ -85,16 +94,22 @@ internal sealed class SignatureTypeDecoder(ReferenceSet references, LibraryFile 
             return NamedTypeKind.Class;
         }
 
-        EntityHandle baseType = type.BaseType;
-        string? baseName = baseType.Kind switch
+        string? baseName = BaseTypeName(library, handle);
+        bool isValueType = baseName is "System.ValueType" or "System.Enum"
+            && library.KeyOf(handle).FullName != "System.Enum";
+        return isValueType ? NamedTypeKind.ValueType : NamedTypeKind.Class;
+    }
+
+    internal static string? BaseTypeName(LibraryFile library, TypeDefinitionHandle handle)
+    {
+        MetadataReader reader = library.Reader;
+        EntityHandle baseType = reader.GetTypeDefinition(handle).BaseType;
+        return baseType.Kind switch
         {
             HandleKind.TypeReference => QualifiedName(reader, reader.GetTypeReference((TypeReferenceHandle)baseType)),
             HandleKind.TypeDefinition => library.KeyOf((TypeDefinitionHandle)baseType).FullName,
             _ => null,
         };
-        bool isValueType = baseName is "System.ValueType" or "System.Enum"
-            && library.KeyOf(handle).FullName != "System.Enum";
-        return isValueType ? NamedTypeKind.ValueType : NamedTypeKind.Class;
     }
 
     private static string QualifiedName(MetadataReader reader, TypeReference type)

@@ -15,7 +15,7 @@ public sealed class ReferenceSet : IDisposable
     private readonly Dictionary<string, LibraryFile> _byAssemblyName;
     private readonly Dictionary<TypeKey, List<TypeLocation>> _types = [];
 
-    private ReferenceSet(string folder, List<LibraryFile> libraries, List<string> skipped)
+    internal ReferenceSet(string folder, List<LibraryFile> libraries, List<string> skipped)
     {
         Folder = folder;
         _libraries = libraries;

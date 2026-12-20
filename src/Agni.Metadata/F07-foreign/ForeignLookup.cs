@@ -81,6 +81,13 @@ public static class ForeignLookup
     public static MemberLookupResult FindConstructors(ReferenceSet references, string typeName) =>
         FindMembers(references, typeName, ConstructorName);
 
+    public static ForeignTypeDefinition DescribeType(ReferenceSet references, TypeLocation location)
+    {
+        ArgumentNullException.ThrowIfNull(references);
+        ArgumentNullException.ThrowIfNull(location);
+        return new TypeReader(references, location, detailed: true).Describe();
+    }
+
     private static string? CheckName(string? name, string what)
     {
         if (string.IsNullOrWhiteSpace(name))
@@ -93,7 +100,7 @@ public static class ForeignLookup
 
     private sealed class TypeReader
     {
-        private readonly ReferenceSet _references;
+        private readonly bool _detailed;
         private readonly TypeLocation _location;
         private readonly LibraryFile _library;
         private readonly MetadataReader _reader;
@@ -103,14 +110,14 @@ public static class ForeignLookup
         private readonly ImmutableArray<string> _typeGenericNames;
         private readonly HashSet<MethodDefinitionHandle> _accessors = [];
 
-        public TypeReader(ReferenceSet references, TypeLocation location)
+        public TypeReader(ReferenceSet references, TypeLocation location, bool detailed = false)
         {
-            _references = references;
+            _detailed = detailed;
             _location = location;
             _library = location.Library;
             _reader = _library.Reader;
             _type = _reader.GetTypeDefinition(location.Handle);
-            _decoder = new SignatureTypeDecoder(_references, _library);
+            _decoder = new SignatureTypeDecoder(references, _library);
             _declaringType = new NamedType(
                 location.Key.Namespace,
                 location.Key.Name,
@@ -122,6 +129,10 @@ public static class ForeignLookup
                 PropertyAccessors accessors = _reader.GetPropertyDefinition(handle).GetAccessors();
                 AddAccessor(accessors.Getter);
                 AddAccessor(accessors.Setter);
+                foreach (MethodDefinitionHandle other in accessors.Others)
+                {
+                    AddAccessor(other);
+                }
             }
 
             foreach (EventDefinitionHandle handle in _type.GetEvents())
@@ -130,7 +141,65 @@ public static class ForeignLookup
                 AddAccessor(accessors.Adder);
                 AddAccessor(accessors.Remover);
                 AddAccessor(accessors.Raiser);
+                foreach (MethodDefinitionHandle other in accessors.Others)
+                {
+                    AddAccessor(other);
+                }
             }
+        }
+
+        public ForeignTypeDefinition Describe()
+        {
+            var context = new GenericParameterNames(_typeGenericNames, []);
+            var members = ImmutableArray.CreateBuilder<ForeignMember>();
+            ForeignMember? invoke = null;
+            bool isDelegate = SignatureTypeDecoder.BaseTypeName(_library, _location.Handle) == "System.MulticastDelegate";
+            foreach (MethodDefinitionHandle handle in _type.GetMethods())
+            {
+                MethodDefinition method = _reader.GetMethodDefinition(handle);
+                if (IsPublic(method) && !_accessors.Contains(handle))
+                {
+                    ForeignMember member = MethodMember(method);
+                    members.Add(member);
+                    if (isDelegate && !member.IsStatic && member.Name == "Invoke")
+                    {
+                        invoke = member;
+                    }
+                }
+            }
+
+            foreach (PropertyDefinitionHandle handle in _type.GetProperties())
+            {
+                if (PropertyMember(_reader.GetPropertyDefinition(handle)) is ForeignMember property)
+                {
+                    members.Add(property);
+                }
+            }
+
+            foreach (FieldDefinitionHandle handle in _type.GetFields())
+            {
+                FieldDefinition field = _reader.GetFieldDefinition(handle);
+                if ((field.Attributes & FieldAttributes.FieldAccessMask) == FieldAttributes.Public)
+                {
+                    CustomAttributeHandleCollection attributes = field.GetCustomAttributes();
+                    members.Add(new ForeignMember(ForeignMemberKind.Field, _declaringType, _reader.GetString(field.Name),
+                        (field.Attributes & FieldAttributes.Static) != 0, [], [],
+                        ApplyNullability(field.DecodeSignature(_decoder, context), attributes, NullableContext(attributes)),
+                        AttributeReader.Obsolete(_reader, attributes), CanRead: true,
+                        CanWrite: (field.Attributes & (FieldAttributes.Literal | FieldAttributes.InitOnly)) == 0));
+                }
+            }
+
+            foreach (EventDefinitionHandle handle in _type.GetEvents())
+            {
+                if (EventMember(_reader.GetEventDefinition(handle), context) is ForeignMember @event)
+                {
+                    members.Add(@event);
+                }
+            }
+
+            return new ForeignTypeDefinition(_declaringType, GenericParameters(_type.GetGenericParameters(), context, NullableContext(null)),
+                members.ToImmutable(), [.. _type.GetNestedTypes().Where(_library.IsVisible).Select(_library.KeyOf)], isDelegate, invoke);
         }
 
         public ImmutableArray<ForeignMember> Members(string name)
@@ -181,9 +250,13 @@ public static class ForeignLookup
             MethodSignature<ForeignType> signature = method.DecodeSignature(_decoder, context);
             byte? contextFlag = NullableContext(method.GetCustomAttributes());
             Parameter?[] rows = ParameterRows(method, signature.ParameterTypes.Length);
-            ForeignType returnType = rows[0] is Parameter returnRow
-                ? NullabilityApplier.Apply(signature.ReturnType, OwnFlags(returnRow.GetCustomAttributes()), contextFlag)
-                : NullabilityApplier.Apply(signature.ReturnType, null, contextFlag);
+            CustomAttributeHandleCollection? returnAttributes = rows[0]?.GetCustomAttributes();
+            ForeignType returnType = ApplyNullability(signature.ReturnType, returnAttributes, contextFlag);
+            if (_detailed && returnAttributes is CustomAttributeHandleCollection known)
+            {
+                returnType = ApplyFlow(returnType, known, "MaybeNullAttribute", "NotNullAttribute");
+            }
+
             bool isConstructor = _reader.StringComparer.Equals(method.Name, ConstructorName);
             return new ForeignMember(
                 isConstructor ? ForeignMemberKind.Constructor : ForeignMemberKind.Method,
@@ -195,7 +268,10 @@ public static class ForeignLookup
                 returnType,
                 AttributeReader.Obsolete(_reader, method.GetCustomAttributes()),
                 CanRead: false,
-                CanWrite: false);
+                CanWrite: false)
+            {
+                TypeParameters = _detailed ? GenericParameters(method.GetGenericParameters(), context, contextFlag) : [],
+            };
         }
 
         private ForeignMember? PropertyMember(PropertyDefinition property)
@@ -214,7 +290,25 @@ public static class ForeignLookup
             MethodDefinition accessor = _reader.GetMethodDefinition(anyAccessor);
             byte? accessorContext = NullableContext(accessor.GetCustomAttributes());
             byte? typeContext = NullableContext(null);
-            ForeignType type = NullabilityApplier.Apply(signature.ReturnType, OwnFlags(property.GetCustomAttributes()), typeContext);
+            CustomAttributeHandleCollection attributes = property.GetCustomAttributes();
+            ForeignType type = ApplyNullability(signature.ReturnType, attributes, typeContext);
+            ForeignMember? getter = _detailed ? PublicAccessor(accessors.Getter) : null;
+            ForeignMember? setter = _detailed ? PublicAccessor(accessors.Setter) : null;
+            if (_detailed)
+            {
+                type = ApplyNullability(signature.ReturnType, attributes, accessorContext);
+                if (getter is not null)
+                {
+                    getter = getter with { ReturnType = ApplyFlow(getter.ReturnType, attributes, "MaybeNullAttribute", "NotNullAttribute") };
+                }
+
+                if (setter is not null && !setter.Parameters.IsEmpty)
+                {
+                    ForeignParameter value = setter.Parameters[^1];
+                    value = value with { Type = ApplyFlow(value.Type, attributes, "AllowNullAttribute", "DisallowNullAttribute") };
+                    setter = setter with { Parameters = setter.Parameters.SetItem(setter.Parameters.Length - 1, value) };
+                }
+            }
             Parameter?[] rows = ParameterRows(accessor, signature.ParameterTypes.Length);
             ObsoleteInfo? obsolete = AttributeReader.Obsolete(_reader, property.GetCustomAttributes())
                 ?? AttributeReader.Obsolete(_reader, accessor.GetCustomAttributes());
@@ -228,7 +322,61 @@ public static class ForeignLookup
                 type,
                 obsolete,
                 canRead,
-                canWrite);
+                canWrite)
+            {
+                Getter = getter,
+                Setter = setter,
+            };
+        }
+
+        private ForeignMember? EventMember(EventDefinition @event, GenericParameterNames context)
+        {
+            EventAccessors accessors = @event.GetAccessors();
+            ForeignMember? adder = PublicAccessor(accessors.Adder);
+            ForeignMember? remover = PublicAccessor(accessors.Remover);
+            ForeignMember? raiser = PublicAccessor(accessors.Raiser);
+            if ((adder ?? remover ?? raiser) is not ForeignMember accessor)
+            {
+                return null;
+            }
+
+            CustomAttributeHandleCollection attributes = @event.GetCustomAttributes();
+            return new ForeignMember(ForeignMemberKind.Event, _declaringType, _reader.GetString(@event.Name), accessor.IsStatic,
+                [], [], ApplyNullability(_decoder.DecodeHandle(_reader, @event.Type, context), attributes, NullableContext(attributes)),
+                AttributeReader.Obsolete(_reader, attributes), CanRead: false, CanWrite: false)
+            {
+                Adder = adder,
+                Remover = remover,
+                Raiser = raiser,
+            };
+        }
+
+        private ForeignMember? PublicAccessor(MethodDefinitionHandle handle) =>
+            IsPublicAccessor(handle) ? MethodMember(_reader.GetMethodDefinition(handle)) : null;
+
+        private ImmutableArray<ForeignGenericParameter> GenericParameters(
+            GenericParameterHandleCollection handles, GenericParameterNames context, byte? contextFlag)
+        {
+            var parameters = ImmutableArray.CreateBuilder<ForeignGenericParameter>(handles.Count);
+            foreach (GenericParameterHandle handle in handles)
+            {
+                GenericParameter parameter = _reader.GetGenericParameter(handle);
+                var constraints = ImmutableArray.CreateBuilder<ForeignType>();
+                foreach (GenericParameterConstraintHandle constraintHandle in parameter.GetConstraints())
+                {
+                    GenericParameterConstraint constraint = _reader.GetGenericParameterConstraint(constraintHandle);
+                    constraints.Add(ApplyNullability(_decoder.DecodeHandle(_reader, constraint.Type, context),
+                        constraint.GetCustomAttributes(), contextFlag));
+                }
+
+                Nullability nullability = (parameter.Attributes & GenericParameterAttributes.NotNullableValueTypeConstraint) != 0
+                    ? Nullability.NotApplicable
+                    : ApplyNullability(new PrimitiveType(PrimitiveTypeCode.Object), parameter.GetCustomAttributes(), contextFlag).Nullability;
+                parameters.Add(new ForeignGenericParameter(_reader.GetString(parameter.Name), parameter.Index,
+                    parameter.Attributes, nullability, constraints.ToImmutable()));
+            }
+
+            return parameters.MoveToImmutable();
         }
 
         private ImmutableArray<ForeignParameter> Parameters(ImmutableArray<ForeignType> types, Parameter?[] rows, byte? contextFlag)
@@ -238,13 +386,18 @@ public static class ForeignLookup
             {
                 Parameter? row = rows[i + 1];
                 CustomAttributeHandleCollection? attributes = row?.GetCustomAttributes();
-                ForeignType type = NullabilityApplier.Apply(types[i], attributes is CustomAttributeHandleCollection own ? OwnFlags(own) : null, contextFlag);
+                ForeignType type = ApplyNullability(types[i], attributes, contextFlag);
                 ParameterAttributes flags = row?.Attributes ?? ParameterAttributes.None;
                 ParameterPassing passing = ParameterPassing.Value;
                 if (type is ByRefType byRef)
                 {
                     passing = PassingOf(byRef, flags, attributes);
                     type = byRef.Element;
+                }
+
+                if (_detailed && passing != ParameterPassing.Out && attributes is CustomAttributeHandleCollection inputAttributes)
+                {
+                    type = ApplyFlow(type, inputAttributes, "AllowNullAttribute", "DisallowNullAttribute");
                 }
 
                 bool isParams = attributes is CustomAttributeHandleCollection paramAttributes
@@ -299,8 +452,22 @@ public static class ForeignLookup
             return rows;
         }
 
-        private ImmutableArray<byte>? OwnFlags(CustomAttributeHandleCollection attributes) =>
-            AttributeReader.NullableFlags(_reader, attributes, "NullableAttribute");
+        private ForeignType ApplyNullability(ForeignType type, CustomAttributeHandleCollection? attributes, byte? contextFlag) =>
+            NullabilityApplier.Apply(type, attributes is CustomAttributeHandleCollection own
+                ? AttributeReader.NullableFlags(_reader, own, "NullableAttribute")
+                : null, contextFlag, _detailed);
+
+        private ForeignType ApplyFlow(ForeignType type, CustomAttributeHandleCollection attributes, string nullable, string nonNullable)
+        {
+            if (!type.IsValueType && AttributeReader.Has(_reader, attributes, "System.Diagnostics.CodeAnalysis", nullable))
+            {
+                return type with { Nullability = Nullability.MayBeNull };
+            }
+
+            return !type.IsValueType && AttributeReader.Has(_reader, attributes, "System.Diagnostics.CodeAnalysis", nonNullable)
+                ? type with { Nullability = Nullability.NotNull }
+                : type;
+        }
 
         private byte? NullableContext(CustomAttributeHandleCollection? memberAttributes)
         {
@@ -321,7 +488,10 @@ public static class ForeignLookup
                 current = type.GetDeclaringType();
             }
 
-            return null;
+            return _detailed
+                && AttributeReader.NullableFlags(_reader, _reader.GetModuleDefinition().GetCustomAttributes(), "NullableContextAttribute") is [byte moduleFlag]
+                ? moduleFlag
+                : null;
         }
 
         private bool IsPublicAccessor(MethodDefinitionHandle handle) =>

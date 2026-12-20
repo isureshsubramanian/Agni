@@ -7,6 +7,8 @@ public enum ForeignMemberKind
     Method,
     Property,
     Constructor,
+    Field,
+    Event,
 }
 
 public enum ParameterPassing
@@ -53,6 +55,18 @@ public sealed record ForeignMember(
     bool CanRead,
     bool CanWrite)
 {
+    public ImmutableArray<ForeignGenericParameter> TypeParameters { get; init; } = [];
+
+    public ForeignMember? Getter { get; init; }
+
+    public ForeignMember? Setter { get; init; }
+
+    public ForeignMember? Adder { get; init; }
+
+    public ForeignMember? Remover { get; init; }
+
+    public ForeignMember? Raiser { get; init; }
+
     public bool IsUsable => ReturnType.IsUsable && Parameters.All(static parameter => parameter.Type.IsUsable);
 
     public string Describe()
@@ -67,6 +81,8 @@ public sealed record ForeignMember(
             ForeignMemberKind.Property => Parameters.IsEmpty
                 ? $"{staticWord}{ReturnType.Describe()} {owner}.{Name} {{{Accessors()}}}"
                 : $"{staticWord}{ReturnType.Describe()} {owner}.{Name}[{parameters}] {{{Accessors()}}}",
+            ForeignMemberKind.Field => $"{staticWord}{ReturnType.Describe()} {owner}.{Name}",
+            ForeignMemberKind.Event => $"{staticWord}event {ReturnType.Describe()} {owner}.{Name}",
             _ => $"{staticWord}{ReturnType.Describe()} {owner}.{Name}{generics}({parameters})",
         };
     }
