@@ -25,7 +25,7 @@ internal static class SingleFileCommands
     public static string? Detail(string name) => name switch
     {
         "check" => "Checks one file for errors and writes nothing. When the file has promises, it also says how many were proved; agni verify gives the reasons.",
-        "build" => "Writes name.dll, name.pdb, name.runtimeconfig.json and Agni.Runtime.dll into a bin folder next to the file. Nothing is written when the file has errors.",
+        "build" => "Writes name.dll, name.pdb, name.runtimeconfig.json and Agni.Runtime.dll into a bin folder next to the file. Nothing is written when the file has errors." + LibraryBuild.Detail,
         "run" => "Builds into a temporary folder and runs the program. Nothing may follow the file name, because Agni programs cannot read extra words yet. The exit code is the program's own: 0, the number main gives back, or 70 when Agni stopped the program. Ctrl+C gives 130. "
             + "When a broken promise stops the program and name.baseline.json exists, that promise is flagged for re-review in it until a person clears it with --clear <function>.",
         "fmt" => "Rewrites the file in the one standard layout. A file with syntax errors is left as it is. With --check nothing is changed: it gives 0 when the file is already in the standard layout and 1 when it is not.",
@@ -165,9 +165,15 @@ internal static class SingleFileCommands
             ProjectTarget.UseProject(project.File, project.FullPath, project.ShownPath, project.Text);
         }
 
+        if (command.Name == "build" && LibraryBuild.UsageProblem(input, project is null ? null : ProjectTarget.Project) is { } libraryProblem)
+        {
+            return await AgniCommandLine.ReportUsageAsync([libraryProblem], input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
         try
         {
-            return await RunFileCommandAsync(command, input, path, subject, output, error, cancellationToken).ConfigureAwait(false);
+            bool library = project is not null && LibraryBuild.IsLibrary(ProjectTarget.Project);
+            return await RunFileCommandAsync(command, input, path, subject, library, output, error, cancellationToken).ConfigureAwait(false);
         }
         catch (PackageProblemsException refused)
         {
@@ -176,7 +182,7 @@ internal static class SingleFileCommands
     }
 
     private static async Task<int> RunFileCommandAsync(
-        CommandInfo command, CommandLineInput input, string path, ExplainSubject? subject, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        CommandInfo command, CommandLineInput input, string path, ExplainSubject? subject, bool library, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         byte[] bytes;
         try
@@ -209,6 +215,11 @@ internal static class SingleFileCommands
             {
                 return await AgniCommandLine.ReportUsageAsync([exception.Message], input.Json, output, error, cancellationToken).ConfigureAwait(false);
             }
+        }
+
+        if (command.Name == "build" && library && program is not null)
+        {
+            return await LibraryBuild.RunAsync(source, program, input, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         bool usesModules = program is not null && AgniCompiler.UsesModules(program.EntryFile.Tree);
@@ -445,7 +456,7 @@ internal static class SingleFileCommands
         }
     }
 
-    private static async Task<int?> RefuseLockedAsync(
+    internal static async Task<int?> RefuseLockedAsync(
         string command, SourceInput source, CheckedProgram? modules, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         IReadOnlyList<Diagnostic> refused = modules is null
@@ -594,7 +605,7 @@ internal static class SingleFileCommands
                 ProjectTarget.Namespace, cancellationToken)
             : AgniCompiler.CompileAsync(modules, folder, ProjectTarget.Current, CompileRoot(), allowLibrary, ProjectTarget.Namespace, cancellationToken);
 
-    private static async Task<int> ReportRefusedAsync(
+    internal static async Task<int> ReportRefusedAsync(
         string command,
         string path,
         CompileResult result,

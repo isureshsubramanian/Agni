@@ -87,10 +87,31 @@ internal sealed partial class MetadataEmitter
         EmitGenericParameters();
 
         MethodDefinitionHandle entry = _program.EntryPoint is null ? default : _ownMethods[_program.EntryPoint];
-        return Serialize(name, mvid, entry);
+        BlobBuilder? resources = EmitResources();
+        return Serialize(name, mvid, entry, resources);
     }
 
-    private ProgramImage Serialize(string name, ReservedBlob<GuidHandle> mvid, MethodDefinitionHandle entry)
+    private BlobBuilder? EmitResources()
+    {
+        if (_program.Resources.Count == 0)
+        {
+            return null;
+        }
+
+        var resources = new BlobBuilder();
+        foreach (EmbeddedResource resource in _program.Resources)
+        {
+            int offset = resources.Count;
+            resources.WriteInt32(resource.Content.Length);
+            resources.WriteBytes(resource.Content);
+            resources.Align(8);
+            _metadata.AddManifestResource(ManifestResourceAttributes.Public, _metadata.GetOrAddString(resource.Name), default, (uint)offset);
+        }
+
+        return resources;
+    }
+
+    private ProgramImage Serialize(string name, ReservedBlob<GuidHandle> mvid, MethodDefinitionHandle entry, BlobBuilder? resources)
     {
         byte[] pdbChecksum = [];
         var pdbBuilder = new PortablePdbBuilder(_pdb, _metadata.GetRowCounts(), entry, blobs =>
@@ -110,6 +131,7 @@ internal sealed partial class MetadataEmitter
             entry.IsNil ? PEHeaderBuilder.CreateLibraryHeader() : PEHeaderBuilder.CreateExecutableHeader(),
             new MetadataRootBuilder(_metadata),
             _il,
+            managedResources: resources,
             debugDirectoryBuilder: debug,
             entryPoint: entry,
             flags: CorFlags.ILOnly,

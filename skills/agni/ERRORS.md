@@ -279,6 +279,22 @@ problem: the code, then `agni.toml:line:column`, then the message.
 | `AGNI3617` | Declare one fresh name for a supported .NET reference type per foreign block. |
 | `AGNI3618` | Pass the object explicitly to a named function. |
 
+## Libraries
+
+`agni build` of a library project (see [Libraries](LANGUAGE.md#libraries)) stops with exit code
+`2` and one line per problem for `AGNI3620` to `AGNI3622`. `AGNI3623` to `AGNI3626` come from
+reading a built library or package.
+
+| Code | Fix |
+|---|---|
+| `AGNI3620` | Add a `name` line to `agni.toml`; a library is named after it. |
+| `AGNI3621` | Add a `version` line, as in `version = "1.0.0"`, before `agni build --pack`. |
+| `AGNI3622` | Write `kind = "library"` in `agni.toml`, or build without `--pack`. |
+| `AGNI3623` | The DLL has no `Agni.Contract.json`: use a library built by `agni build`. |
+| `AGNI3624` | The DLL or its contract is damaged: build the library again. |
+| `AGNI3625` | The library was built by a newer Agni: update Agni. |
+| `AGNI3626` | The `.nupkg` is not one `agni build --pack` wrote, or it is damaged: pack it again. |
+
 ## The assist loop
 
 | Code | Meaning and next step |

@@ -49,7 +49,7 @@ public static class CodeGenerator
     }
 
     public static Outcome<ProgramWriter> Generate(CoreProgram program, ReferenceCatalog catalog, TargetProfile profile, string programName, bool allowLibrary = false,
-        string? namespaceName = null)
+        string? namespaceName = null, string? assemblyName = null)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(catalog);
@@ -65,7 +65,7 @@ public static class CodeGenerator
             return Outcome.Failed<ProgramWriter>(string.Join(" ", library.Problems));
         }
 
-        var writer = new ProgramWriter(catalog, profile, programName, new Version(1, 0, 0, 0)) { RootNamespace = namespaceName ?? string.Empty };
+        var writer = new ProgramWriter(catalog, profile, assemblyName ?? programName, new Version(1, 0, 0, 0)) { RootNamespace = namespaceName ?? string.Empty };
         var classes = new Dictionary<string, ClassWriter>(StringComparer.Ordinal);
         IReadOnlyDictionary<string, SourceFile> sources = program.Modules?.Sources
             ?? new Dictionary<string, SourceFile>(StringComparer.Ordinal) { [programName] = program.Source };

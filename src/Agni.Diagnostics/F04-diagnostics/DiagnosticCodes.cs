@@ -1518,6 +1518,46 @@ public static class DiagnosticCodes
         "Each line under [packages] names one exact version, as in Humanizer = \"2.14.1\": three or four whole numbers "
         + "separated by dots, optionally followed by a label such as -beta.2. Ranges and wildcards are not allowed.");
 
+    public static readonly DiagnosticCodeInfo LibraryNeedsName = new(
+        "AGNI3620",
+        "Library has no name",
+        "agni.toml says kind = \"library\" but has no name line. The name is the library's file name, its package id and, "
+        + "capitalised, its .NET namespace. Add a line such as name = \"shop\".");
+
+    public static readonly DiagnosticCodeInfo LibraryPackNeedsVersion = new(
+        "AGNI3621",
+        "Library package has no version",
+        "agni build --pack writes name.version.nupkg, so agni.toml needs a version line such as version = \"1.0.0\". Add it and build again.");
+
+    public static readonly DiagnosticCodeInfo PackNeedsLibrary = new(
+        "AGNI3622",
+        "Only a library can be packed",
+        "agni build --pack writes a NuGet package of a library. Write kind = \"library\" in agni.toml (with a name and a version), "
+        + "or build without --pack.");
+
+    public static readonly DiagnosticCodeInfo LibraryContractMissing = new(
+        "AGNI3623",
+        "Library has no Agni contract",
+        "The .NET library holds no Agni.Contract.json, so it was not built by agni build from a library project, "
+        + "and nothing is known about its promises. Use a library built by agni build, or bind its methods with foreign.");
+
+    public static readonly DiagnosticCodeInfo LibraryContractUnreadable = new(
+        "AGNI3624",
+        "Library contract cannot be read",
+        "The file is not a .NET library that can be read, or the Agni contract inside it is damaged. "
+        + "The message names the problem; build the library again with agni build.");
+
+    public static readonly DiagnosticCodeInfo LibraryContractNewer = new(
+        "AGNI3625",
+        "Library contract is newer than this Agni",
+        "The library was built by a newer Agni whose contract format this Agni does not read. Update Agni to use this library.");
+
+    public static readonly DiagnosticCodeInfo LibraryPackageUnreadable = new(
+        "AGNI3626",
+        "Library package cannot be read",
+        "The file is not a NuGet package written by agni build --pack: it is not a zip file, or its .nuspec, its library "
+        + "or its Agni sources are missing or damaged. The message names the problem; pack the library again.");
+
     public static readonly DiagnosticCodeInfo AssistNeedsModel = new(
         "AGNI3650",
         "Assist needs a model connection",
@@ -1903,6 +1943,13 @@ public static class DiagnosticCodes
         ForeignObjectInTypeRule,
         ForeignObjectDeclarationWrong,
         ForeignObjectInClosure,
+        LibraryNeedsName,
+        LibraryPackNeedsVersion,
+        PackNeedsLibrary,
+        LibraryContractMissing,
+        LibraryContractUnreadable,
+        LibraryContractNewer,
+        LibraryPackageUnreadable,
         AssistNeedsModel,
         AssistReplyMalformed,
         AssistReplyTooLong,

@@ -41,8 +41,7 @@ foreign "Humanizer.NumberToWordsExtension" {
 ```
 
 - The installed .NET SDK downloads the packages, from the package sources the machine is set up with (`nuget.config`). Agni downloads nothing itself. Each command that loads a file with a `use package` line does this first; the work folder is `.agni/` beside `agni.toml`.
-- `agni.lock` beside `agni.toml` records every package and the packages it needs, each with its exact version and content hash. Keep it with the program's files. A package whose content hash differs from `agni.lock` stops the command (`AGNI3674`); a package not yet in `agni.lock` is added.
-- `agni build` and `agni run` copy the package libraries next to the program.
+- `agni.lock` beside `agni.toml` records every package and the packages it needs, each with its exact version and content hash. Keep it with the program's files. A package whose content hash differs from `agni.lock` stops the command (`AGNI3674`); a package not yet in `agni.lock` is added. `agni build` and `agni run` copy the package libraries next to the program.
 - A `use package` without `agni.toml` (`AGNI3670`) or not listed in it (`AGNI3671`) is an error; download problems stop the command with exit code `2` (`AGNI3672` to `AGNI3677`).
 
 ## Calling Agni from C#
@@ -77,6 +76,10 @@ switch (outcome)
 ```
 
 A call from C# that breaks a `requires` line or a range rule stops the whole program with exit code `70` and names the caller ([PROOFS.md](PROOFS.md#checking-promises-agni-verify-and-agni-test---generated)).
+
+## Libraries
+
+With `kind = "library"` in `agni.toml`, `agni build file.agni` builds a library: no `main` is needed, and the output is `bin/<name>.dll` beside `agni.toml`, named after the project. It runs `agni verify` first, and the DLL carries the library contract (the `pub` functions, records, choices and interfaces, each promise with its verdict, the type and keeper rules) as the resource `Agni.Contract.json`. `agni build file.agni --pack` also writes the NuGet package `bin/<name>.<version>.nupkg`: the DLL under `lib/<target>/`, a `.nuspec` depending on `Agni.Runtime` and on each `[packages]` entry, the `.agni` files under `agni/source/`, and under `agni/certificates/` one file per goal of each Proved promise with its kernel certificate. The same files give the same package bytes. A library needs a `name` (`AGNI3620`), `--pack` a `version` (`AGNI3621`) and `kind = "library"` (`AGNI3622`).
 
 ## Refinement and twins
 

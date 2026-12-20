@@ -298,7 +298,7 @@ async fn main() {
 ```
 
 A program has exactly one `main`. A file with no `main` is a library: `agni check` checks it and
-`agni test` runs its tests, but `agni run` and `agni build` refuse it with a plain message. A
+`agni test` runs its tests; `agni run` refuses it, and so does `agni build` unless `agni.toml` says `kind = "library"`. A
 program file cannot be named like a .NET library, such as `System.agni`.
 
 ## Design for provability
@@ -357,6 +357,7 @@ test "squares a negative number" {
 | `agni fmt file.agni` | rewrites the file in the standard layout |
 | `agni fmt --check file.agni` | changes nothing; fails when the file is not in the standard layout and prints the first line that differs (`file.agni:2:`, what the file has, what the layout wants) |
 | `agni build file.agni` | writes the program into a `bin` folder next to the file |
+| `agni build file.agni [--pack]` | with `kind = "library"` in `agni.toml`: builds `bin/<name>.dll` with its contract inside, no `main` needed; `--pack` also writes `bin/<name>.<version>.nupkg` with the sources and proof certificates (see [Libraries](LANGUAGE.md#libraries)) |
 | `agni contracts file.agni` | the contract sheet: every function's first line and promises, each with a plain reading, every `foreign` binding, and the type facts (see `PROOFS.md`); no code inside the functions |
 | `agni contracts file.agni --examples` | up to 3 example cases per function with an `ensures` line, each with an id such as `total-1-a3f9`, for a person to confirm (see "The approval lock" in `PROOFS.md`) |
 | `agni doc file.agni [--out <path>] [--json]` | writes a Markdown reference of the file and the files it uses to `doc/<name>.md` beside it (`--out` writes elsewhere): every `pub` function's first line, intent line and promises, each with the plain reading `agni contracts` shows and its verdict from `agni verify`, then the `pub` records, choices and interfaces, the type rules and keeper rules; `--json` prints it as JSON and writes no file; nothing is written when the code has errors |

@@ -25,11 +25,14 @@ public sealed class ProgramImage
 
 public sealed record ProgramFiles(string ProgramPath, string PdbPath, string RuntimeConfigPath);
 
+public sealed record EmbeddedResource(string Name, ImmutableArray<byte> Content);
+
 public sealed partial class ProgramWriter
 {
     private readonly List<ClassWriter> _classes = [];
     private readonly List<SequenceWriter> _sequences = [];
     private readonly List<SourceDocument> _documents = [];
+    private readonly List<EmbeddedResource> _resources = [];
 
     public ProgramWriter(ReferenceCatalog libraries, TargetProfile profile, string assemblyName, Version version)
     {
@@ -63,6 +66,19 @@ public sealed partial class ProgramWriter
     public IReadOnlyList<ClassWriter> Classes => _classes;
 
     public IReadOnlyList<SourceDocument> Documents => _documents;
+
+    public IReadOnlyList<EmbeddedResource> Resources => _resources;
+
+    public void AddResource(string name, ImmutableArray<byte> content)
+    {
+        CheckName(name, nameof(name));
+        if (_resources.Any(r => string.Equals(r.Name, name, StringComparison.Ordinal)))
+        {
+            throw new ArgumentException("The resource " + name + " is already added.", nameof(name));
+        }
+
+        _resources.Add(new EmbeddedResource(name, content));
+    }
 
     internal IReadOnlyList<SequenceWriter> Sequences => _sequences;
 

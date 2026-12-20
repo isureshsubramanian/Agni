@@ -1,0 +1,233 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using Agni.Core;
+using Agni.Diagnostics;
+using Agni.Emit;
+using Agni.Fallbacks;
+using Agni.Obligations;
+using Agni.Semantics;
+using Agni.SpecQuality;
+
+namespace Agni.Cli;
+
+internal static class LibraryBuild
+{
+    public const string PackOption = "--pack";
+
+    public static readonly OptionInfo Pack = new(PackOption, null, "with kind = \"library\" in agni.toml, also write the NuGet package bin/<name>.<version>.nupkg");
+
+    public const string Detail =
+        " In a project whose agni.toml says kind = \"library\", agni build builds a library instead: no main is needed, the output is bin/<name>.dll beside agni.toml, "
+        + "named after the project, and agni build first runs agni verify so that the library contract (every pub function's promises with their verdicts) "
+        + "is stored inside the DLL as the resource Agni.Contract.json. With --pack it also writes bin/<name>.<version>.nupkg, a NuGet package holding the DLL, "
+        + "a .nuspec that depends on Agni.Runtime and on each package of [packages], the library's .agni files under agni/source/ and, under agni/certificates/, "
+        + "one file for each goal of a Proved promise with its kernel certificate. The same input gives the same package bytes.";
+
+    private static readonly UTF8Encoding Utf8NoMark = new(false, true);
+
+    private static readonly JsonWriterOptions Layout = new()
+    {
+        Indented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        NewLine = "\n",
+    };
+
+    public static bool IsLibrary(ProjectPackages? project) =>
+        project is not null && string.Equals(project.Project.Kind, ProjectFileReader.LibraryKind, StringComparison.Ordinal);
+
+    public static string? UsageProblem(CommandLineInput input, ProjectPackages? project)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        bool pack = input.Options.ContainsKey(PackOption);
+        if (!IsLibrary(project))
+        {
+            return pack
+                ? $"{DiagnosticCodes.PackNeedsLibrary.Code}: --pack writes a NuGet package of a library, and {(project is null ? "there is no agni.toml beside this file or in a folder above it" : project.ShownPath + " does not say kind = \"library\"")}. Write kind = \"library\" in agni.toml, or build without --pack."
+                : null;
+        }
+
+        if (project!.Project.Name is null)
+        {
+            return $"{DiagnosticCodes.LibraryNeedsName.Code}: {project.ShownPath}: kind is \"library\" but there is no name line. Add a line such as name = \"shop\".";
+        }
+
+        if (pack && project.Project.Version is null)
+        {
+            return $"{DiagnosticCodes.LibraryPackNeedsVersion.Code}: {project.ShownPath}: --pack needs the library's version. Add a line such as version = \"1.0.0\".";
+        }
+
+        return null;
+    }
+
+    public static async Task<int> RunAsync(
+        SingleFileCommands.SourceInput source, CheckedProgram checkedProgram, CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(checkedProgram);
+        ArgumentNullException.ThrowIfNull(input);
+        ProjectPackages project = ProjectTarget.Project!;
+        string name = project.Project.Name!;
+        bool json = input.Json;
+        string folder = Path.Combine(Path.GetDirectoryName(project.FullPath) ?? ".", "bin");
+        if (await SingleFileCommands.RefuseLockedAsync("build", source, checkedProgram, json, output, error, cancellationToken).ConfigureAwait(false) is int locked)
+        {
+            return locked;
+        }
+
+        byte[] contract = [];
+        LibraryPackageFile[] certificates = [];
+        if (!checkedProgram.HasErrors)
+        {
+            CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
+            VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: false, cancellationToken).ConfigureAwait(false);
+            var files = ProgramCommands.InFileOrder(checkedProgram)
+                .Select(file => (file.Tree, ContractsCommand.Sheet(checkedProgram, file, program, report)))
+                .ToArray();
+            contract = LibraryContracts.Write(LibraryContracts.Build(name, files));
+            certificates = Certificates(report);
+        }
+
+        var library = new LibraryOutput(name, [new EmbeddedResource(LibraryAssemblies.ContractResourceName, [.. contract])]);
+        CompileResult result = await AgniCompiler.CompileLibraryAsync(
+            checkedProgram, folder, ProjectTarget.Current, SingleFileCommands.CompileRoot(), ProjectTarget.Namespace, library, cancellationToken).ConfigureAwait(false);
+        if (!result.Succeeded)
+        {
+            return await SingleFileCommands.ReportRefusedAsync("build", source.Path, result, json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        ProgramFiles built = result.Files!;
+        string? packagePath = null;
+        if (input.Options.ContainsKey(PackOption))
+        {
+            try
+            {
+                packagePath = await WritePackageAsync(project, name, checkedProgram, built.ProgramPath, folder, certificates, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return await AgniCommandLine.ReportUsageAsync([$"The package could not be written into '{folder}': {exception.Message}"], json, output, error, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+
+        if (json)
+        {
+            await SingleFileCommands.WriteJsonAsync(output, "build", source.Path, "built", ExitCodes.Success, result.Diagnostics, result.Problems, w =>
+            {
+                w.WriteString("kind", ProjectFileReader.LibraryKind);
+                w.WriteString("outputFolder", folder);
+                w.WriteStartObject("files");
+                w.WriteString("library", built.ProgramPath);
+                w.WriteString("debug", built.PdbPath);
+                w.WriteString("runtimeLibrary", result.RuntimeLibraryPath);
+                if (packagePath is not null)
+                {
+                    w.WriteString("package", packagePath);
+                }
+
+                w.WriteEndObject();
+            }, cancellationToken).ConfigureAwait(false);
+            return ExitCodes.Success;
+        }
+
+        await SingleFileCommands.WriteDiagnosticsAsync(error, result.Diagnostics, result.Problems, cancellationToken).ConfigureAwait(false);
+        string shown = Path.GetRelativePath(Environment.CurrentDirectory, built.ProgramPath);
+        await output.WriteLineAsync($"Built the library {name} into {shown}.".AsMemory(), cancellationToken).ConfigureAwait(false);
+        if (packagePath is not null)
+        {
+            string shownPackage = Path.GetRelativePath(Environment.CurrentDirectory, packagePath);
+            await output.WriteLineAsync($"Packed {name} {project.Project.Version} into {shownPackage}.".AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        return ExitCodes.Success;
+    }
+
+    private static async Task<string> WritePackageAsync(
+        ProjectPackages project, string name, CheckedProgram checkedProgram, string libraryPath, string folder, LibraryPackageFile[] certificates, CancellationToken cancellationToken)
+    {
+        string version = project.Project.Version!;
+        byte[] library = await File.ReadAllBytesAsync(libraryPath, cancellationToken).ConfigureAwait(false);
+        LibraryPackageDependency[] dependencies =
+        [
+            new("Agni.Runtime", RuntimeVersion()),
+            .. project.Project.Packages.Select(static p => new LibraryPackageDependency(p.Name, p.Version)).OrderBy(static d => d.Id, StringComparer.OrdinalIgnoreCase),
+        ];
+        LibraryPackageFile[] sources = [.. ProgramCommands.InFileOrder(checkedProgram)
+            .Select(static file => new LibraryPackageFile(Path.GetFileName(file.Tree.File.Path), file.Tree.File.Text))];
+        byte[] package = LibraryPackages.Write(new LibraryPackageContent(
+            name, version, ProjectTarget.Current.Moniker, dependencies, [.. library], sources, certificates));
+        string path = Path.Combine(folder, LibraryPackages.FileName(name, version));
+        await File.WriteAllBytesAsync(path, package, cancellationToken).ConfigureAwait(false);
+        return path;
+    }
+
+    public static string RuntimeVersion()
+    {
+        Version version = typeof(Agni.Runtime.SourceLocation).Assembly.GetName().Version ?? new Version(1, 0, 0);
+        return string.Create(CultureInfo.InvariantCulture, $"{version.Major}.{version.Minor}.{Math.Max(version.Build, 0)}");
+    }
+
+    internal static LibraryPackageFile[] Certificates(VerificationReport report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        var files = new SortedDictionary<string, LibraryPackageFile>(StringComparer.Ordinal);
+        foreach (PromiseVerdict verdict in report.Promises.Where(static p => p.Proved && !p.IsTwin))
+        {
+            CorePromise promise = verdict.Promise;
+            IEnumerable<ObligationResult> goals = report.Results.Where(r => r.Proved && r.Certificate is not null
+                && string.Equals(r.Obligation.Helper, promise.Helper, StringComparison.Ordinal)
+                && (promise.Kind == CorePromiseKind.Ensures
+                    ? r.Obligation.Kind == ObligationKind.Ensures && string.Equals(r.Obligation.Function, verdict.Function, StringComparison.Ordinal)
+                    : r.Obligation.Kind == ObligationKind.Requires));
+            foreach (ObligationResult goal in goals)
+            {
+                string[] assumptions = [.. goal.Obligation.Assumptions.Select(static a => a.Text)];
+                string hash = Convert.ToHexStringLower(SHA256.HashData(Utf8NoMark.GetBytes(goal.Obligation.Goal.Text + "\n" + string.Join("\n", assumptions))))[..16];
+                string fileName = Safe(verdict.Function) + "-" + (promise.Kind == CorePromiseKind.Ensures ? "ensures" : "requires") + "-" + hash + ".json";
+                files.TryAdd(fileName, new LibraryPackageFile(fileName, CertificateText(verdict, goal, assumptions)));
+            }
+        }
+
+        return [.. files.Values];
+    }
+
+    private static string CertificateText(PromiseVerdict verdict, ObligationResult goal, string[] assumptions)
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer, Layout))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("formatVersion", 1);
+            writer.WriteString("function", verdict.Function);
+            writer.WriteString("promise", verdict.Promise.Text);
+            writer.WriteString("goal", goal.Obligation.Goal.Text);
+            writer.WriteStartArray("assumptions");
+            foreach (string assumption in assumptions)
+            {
+                writer.WriteStringValue(assumption);
+            }
+
+            writer.WriteEndArray();
+            writer.WriteString("certificate", goal.Certificate);
+            writer.WriteEndObject();
+        }
+
+        buffer.WriteByte((byte)'\n');
+        return Utf8NoMark.GetString(buffer.ToArray());
+    }
+
+    private static string Safe(string name)
+    {
+        var text = new StringBuilder(name.Length);
+        foreach (char c in name)
+        {
+            text.Append(char.IsAsciiLetterOrDigit(c) || c is '_' or '.' ? c : '_');
+        }
+
+        return text.ToString();
+    }
+}
