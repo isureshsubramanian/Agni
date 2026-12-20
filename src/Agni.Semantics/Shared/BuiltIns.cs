@@ -33,7 +33,11 @@ public static class BuiltIns
 
     public static FunctionSymbol ToInt { get; } = Method("to_int", AgniType.Byte, AgniType.IntType);
 
-    public static IReadOnlyList<FunctionSymbol> Methods { get; } = [ToFloat, Round, ToInt];
+    public static FunctionSymbol IsNaN { get; } = Method("is_nan", AgniType.FloatType, AgniType.Bool);
+
+    public static FunctionSymbol IsFinite { get; } = Method("is_finite", AgniType.FloatType, AgniType.Bool);
+
+    public static IReadOnlyList<FunctionSymbol> Methods { get; } = [ToFloat, Round, ToInt, IsNaN, IsFinite];
 
     public static FunctionSymbol Unwrap { get; } = Method("unwrap", AgniType.Error, AgniType.Error);
 

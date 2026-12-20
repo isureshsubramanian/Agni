@@ -459,6 +459,12 @@ internal sealed partial class CodeGenBody
             case CoreOperation.ByteToInt:
                 _method.Emit(ILOpCode.Conv_i8);
                 break;
+            case CoreOperation.FloatIsNaN:
+                _method.Call(library.FloatIsNaN);
+                break;
+            case CoreOperation.FloatIsFinite:
+                _method.Call(library.FloatIsFinite);
+                break;
             case CoreOperation.RoundToInt:
                 CallChecked(library.Round, primitive.Span);
                 break;

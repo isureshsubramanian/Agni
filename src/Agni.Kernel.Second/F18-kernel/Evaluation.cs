@@ -80,7 +80,7 @@ internal static class Evaluation
                 "name" => node.Term && values.ContainsKey(node.Name),
                 "integer" or "+" or "-" or "*" or "/" or "%" or "band" or "bor" or "bxor" or "shl" or "shr" => true,
                 "true" or "false" or "not" or "and" or "or" or "implies" or "=" or "<=" or "<" => true,
-                _ => false,
+                _ => Reader.Version5Arity(node.Kind) != 0,
             };
             Reader.Require(evaluable, "Expression is not evaluable.");
             count++;
@@ -92,23 +92,28 @@ internal static class Evaluation
         return count;
     }
 
-    private static bool FormulaValue(Node formula, Dictionary<string, BigInteger> values) =>
-        formula.Kind switch
+    private static bool FormulaValue(Node formula, Dictionary<string, BigInteger> values, int depth = 0)
+    {
+        Reader.Require(depth <= Reader.MaxDepth, "Evaluation exceeds nesting limit.");
+        return formula.Kind switch
         {
             "true" => true,
             "false" => false,
-            "not" => !FormulaValue(formula.Children[0], values),
-            "and" => FormulaValue(formula.Children[0], values) && FormulaValue(formula.Children[1], values),
-            "or" => FormulaValue(formula.Children[0], values) || FormulaValue(formula.Children[1], values),
-            "implies" => !FormulaValue(formula.Children[0], values) || FormulaValue(formula.Children[1], values),
-            "=" => TermValue(formula.Children[0], values) == TermValue(formula.Children[1], values),
-            "<=" => TermValue(formula.Children[0], values) <= TermValue(formula.Children[1], values),
-            "<" => TermValue(formula.Children[0], values) < TermValue(formula.Children[1], values),
+            "not" => !FormulaValue(formula.Children[0], values, depth + 1),
+            "and" => FormulaValue(formula.Children[0], values, depth + 1) && FormulaValue(formula.Children[1], values, depth + 1),
+            "or" => FormulaValue(formula.Children[0], values, depth + 1) || FormulaValue(formula.Children[1], values, depth + 1),
+            "implies" => !FormulaValue(formula.Children[0], values, depth + 1) || FormulaValue(formula.Children[1], values, depth + 1),
+            "=" => TermValue(formula.Children[0], values, depth + 1) == TermValue(formula.Children[1], values, depth + 1),
+            "<=" => TermValue(formula.Children[0], values, depth + 1) <= TermValue(formula.Children[1], values, depth + 1),
+            "<" => TermValue(formula.Children[0], values, depth + 1) < TermValue(formula.Children[1], values, depth + 1),
             _ => throw new InvalidProofException("Formula is not evaluable."),
         };
 
-    private static BigInteger TermValue(Node term, Dictionary<string, BigInteger> values)
+    }
+
+    private static BigInteger TermValue(Node term, Dictionary<string, BigInteger> values, int depth = 0)
     {
+        Reader.Require(depth <= Reader.MaxDepth, "Evaluation exceeds nesting limit.");
         if (term.Kind == "integer")
         {
             return term.Value;
@@ -117,8 +122,8 @@ internal static class Evaluation
         {
             return values[term.Name];
         }
-        BigInteger left = TermValue(term.Children[0], values);
-        BigInteger right = TermValue(term.Children[1], values);
+        BigInteger left = TermValue(term.Children[0], values, depth + 1);
+        BigInteger right = term.Children.Length >= 2 ? TermValue(term.Children[1], values, depth + 1) : BigInteger.Zero;
         BigInteger value = term.Kind switch
         {
             "+" => left + right,
@@ -131,6 +136,10 @@ internal static class Evaluation
             "bxor" => left ^ right,
             "shr" when right >= 0 && right <= 63 => left >> (int)right,
             "shl" when right >= 0 && right <= 63 => (((left << (int)right) + SignedLimit) & (Wrap - 1)) - SignedLimit,
+            "fadd" or "fsub" or "fmul" or "fdiv" or "frem" or "ffrom" or "fto" or "fval" =>
+                DecimalValues.Evaluate(term.Kind, left, right),
+            "tlen" or "tat" or "tcat" or "tone" or "tcmp" => TextValues.Evaluate(term.Kind, left, right, BigInteger.Zero),
+            "tsub" => TextValues.Evaluate(term.Kind, left, right, TermValue(term.Children[2], values, depth + 1)),
             _ => throw new InvalidProofException("Undefined arithmetic operation."),
         };
         Reader.Require(BigInteger.Abs(value).GetBitLength() <= MaxBits, "Evaluation exceeds size limit.");

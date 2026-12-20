@@ -101,7 +101,9 @@ internal sealed partial class Walker
             checking = outer;
         }
 
-        string? limit = Limits.Sharpen(probe.Limits.Count > known ? probe.Limits[known] : probe.Limits.FirstOrDefault(), condition);
+        string? limit = facts.UsesFloatClassification(helper)
+            ? Limits.FloatClassification
+            : Limits.Sharpen(probe.Limits.Count > known ? probe.Limits[known] : probe.Limits.FirstOrDefault(), condition);
         Found.Add(new Obligation(function.Name, kind, helper, null, span, condition, probe.Facts, limit));
     }
 }

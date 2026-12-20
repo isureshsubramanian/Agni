@@ -40,6 +40,8 @@ internal sealed class CodeGenLibrary
         Divide = Method(checkedInt, "Divide", whole, whole, SourceLocation);
         Remainder = Method(checkedInt, "Remainder", whole, whole, SourceLocation);
         Negate = Method(checkedInt, "Negate", whole, SourceLocation);
+        FloatIsNaN = Method(real, nameof(double.IsNaN), real);
+        FloatIsFinite = Method(real, nameof(double.IsFinite), real);
         Round = Method(checkedProgram, "Round", real, SourceLocation);
         ShiftLeft = Method(checkedProgram, "ShiftLeft", whole, whole, SourceLocation);
         ShiftRight = Method(checkedProgram, "ShiftRight", whole, whole, SourceLocation);
@@ -114,6 +116,10 @@ internal sealed class CodeGenLibrary
     public MethodTarget Remainder { get; }
 
     public MethodTarget Negate { get; }
+
+    public MethodTarget FloatIsNaN { get; }
+
+    public MethodTarget FloatIsFinite { get; }
 
     public MethodTarget Round { get; }
 

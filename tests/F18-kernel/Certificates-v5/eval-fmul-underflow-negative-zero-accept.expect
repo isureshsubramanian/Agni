@@ -1,0 +1,4 @@
+verdict: accepted
+step: 3
+goal: (= (fmul -9223372036854775807 4602678819172646912) -9223372036854775808)
+pending: fmul

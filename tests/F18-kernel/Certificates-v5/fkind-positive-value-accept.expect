@@ -1,0 +1,6 @@
+verdict: accepted
+step: 17
+goal: (< 0 (fval x))
+assumption: (< 0 x)
+assumption: (< x 9218868437227405312)
+pending: fkind

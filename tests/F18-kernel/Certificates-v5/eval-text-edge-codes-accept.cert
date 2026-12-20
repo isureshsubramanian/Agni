@@ -1,0 +1,14 @@
+agni-certificate 1
+1 goal : (not (and (= (tone 1114112) 0) (and (= (tone -1) 0) (and (= (tone 1114111) 1114112) (and (= (tlen -5) 0) (and (= (tlen 1114113) 2) (= (tat 1114113 0) 0)))))))
+2 eval (tone 1114112) : (= (tone 1114112) 0)
+3 eval (tone -1) : (= (tone -1) 0)
+4 eval (tone 1114111) : (= (tone 1114111) 1114112)
+5 eval (tlen -5) : (= (tlen -5) 0)
+6 eval (tlen 1114113) : (= (tlen 1114113) 2)
+7 eval (tat 1114113 0) : (= (tat 1114113 0) 0)
+8 and-intro #6 #7 : (and (= (tlen 1114113) 2) (= (tat 1114113 0) 0))
+9 and-intro #5 #8 : (and (= (tlen -5) 0) (and (= (tlen 1114113) 2) (= (tat 1114113 0) 0)))
+10 and-intro #4 #9 : (and (= (tone 1114111) 1114112) (and (= (tlen -5) 0) (and (= (tlen 1114113) 2) (= (tat 1114113 0) 0))))
+11 and-intro #3 #10 : (and (= (tone -1) 0) (and (= (tone 1114111) 1114112) (and (= (tlen -5) 0) (and (= (tlen 1114113) 2) (= (tat 1114113 0) 0)))))
+12 and-intro #2 #11 : (and (= (tone 1114112) 0) (and (= (tone -1) 0) (and (= (tone 1114111) 1114112) (and (= (tlen -5) 0) (and (= (tlen 1114113) 2) (= (tat 1114113 0) 0))))))
+13 contra #12 #1 : false

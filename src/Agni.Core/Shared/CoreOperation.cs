@@ -84,6 +84,8 @@ public enum CoreOperation
     TextContains,
     TextStartsWith,
     TextEndsWith,
+    FloatIsNaN,
+    FloatIsFinite,
 }
 
 public static class CoreOperations
@@ -99,6 +101,7 @@ public static class CoreOperations
     public static int ArgumentCount(CoreOperation operation) => operation switch
     {
         CoreOperation.NegateInt or CoreOperation.BitNot or CoreOperation.NegateFloat or CoreOperation.Not
+            or CoreOperation.FloatIsNaN or CoreOperation.FloatIsFinite
             or CoreOperation.IntToFloat or CoreOperation.RoundToInt or CoreOperation.ByteToInt or CoreOperation.TextOf or CoreOperation.Print
             or CoreOperation.QuoteText or CoreOperation.ListLength or CoreOperation.MapLength or CoreOperation.MapKeys
             or CoreOperation.SetMake or CoreOperation.SetLength or CoreOperation.SetItems or CoreOperation.HashItem or CoreOperation.TextLength => 1,

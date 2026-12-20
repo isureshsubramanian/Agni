@@ -90,6 +90,8 @@ public static class Limits
 
     public const string NoSumOfSquares = SolverReason.NoProof;
 
+    public const string FloatClassification = "it uses Float classification, which Agni checks at run time until it can prove facts about decimals";
+
     public const string DecimalsAndText = "it depends on decimals or text, which Agni cannot prove yet";
 
     public const string FunctionValue = "it depends on what a call through a function value returns, and the prover cannot see which function will be passed, so it knows nothing about the result (such a call may also not finish)";

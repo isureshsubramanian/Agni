@@ -1,0 +1,4 @@
+agni-certificate 1
+1 goal : (not (implies (and (<= (tcmp a b) 0) (<= (tcmp c b) 0)) (<= (tcmp a c) 0)))
+2 ttrans a b c : (implies (and (<= (tcmp a b) 0) (<= (tcmp c b) 0)) (<= (tcmp a c) 0))
+3 contra #2 #1 : false

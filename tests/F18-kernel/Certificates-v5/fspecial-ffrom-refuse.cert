@@ -1,0 +1,4 @@
+agni-certificate 1
+1 goal : (not (and (<= -9223372036854775808 (ffrom n)) (<= (ffrom n) 9223372036854775807)))
+2 fspecial (ffrom n) : (and (<= -9223372036854775808 (ffrom n)) (<= (ffrom n) 9223372036854775807))
+3 contra #2 #1 : false

@@ -1,0 +1,4 @@
+verdict: accepted
+step: 3
+goal: (= (fsub (fmul 4607182418800017409 4607182418800017409) 4607182418800017410) 0)
+pending: fmul fsub

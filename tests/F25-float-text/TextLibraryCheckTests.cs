@@ -1,4 +1,7 @@
 using Agni.Diagnostics;
+using Agni.Fallbacks;
+using Agni.Obligations;
+using Agni.Tests.Functions;
 using Agni.Semantics;
 using Agni.TestRunner;
 using static Agni.Tests.Functions.CheckerKit;
@@ -9,7 +12,7 @@ namespace Agni.Tests.FloatText;
 internal static class TextLibraryCheckTests
 {
     [Test]
-    private static Task Text_functions_have_their_types_and_misuse_is_refused(CancellationToken cancellationToken)
+    private static Task Text_and_Float_methods_have_their_types_and_misuse_is_refused(CancellationToken cancellationToken)
     {
         Accepted(CheckText(
             "type Name = Text where value.length > 0 and not value.contains(\" \")\n\n"
@@ -20,6 +23,8 @@ internal static class TextLibraryCheckTests
         cancellationToken.ThrowIfCancellationRequested();
         foreach ((string label, string body, DiagnosticCodeInfo code, string message) in (ValueTuple<string, string, DiagnosticCodeInfo, string>[])
         [
+            ("Float method with an argument", "let x: Float = 1.0\n    let n = x.is_nan(1)", DiagnosticCodes.WrongArgumentCount, "'.is_nan()' takes no arguments, but this call gives 1."),
+            ("Float method on an Int", "let x: Int = 1\n    let n = x.is_finite()", DiagnosticCodes.TypeMismatch, "'.is_finite()' works on Float; this value is Int."),
             ("length with brackets", "let n = t.length()", DiagnosticCodes.NotAFunction, "'length' is the number of characters, read without brackets: 't.length'."),
             ("a misspelt name", "let n = t.lenght", DiagnosticCodes.UnknownField, "A Text has nothing named 'lenght'. It has 'length', 'contains(part)', 'starts_with(prefix)' and 'ends_with(suffix)', and a part is read with 't[a..b]' or 't[i]'."),
             ("a function read without brackets", "let n = t.contains", DiagnosticCodes.UnknownField, "'contains' is a function of a Text; call it with brackets: '.contains(...)'."),
@@ -40,11 +45,27 @@ internal static class TextLibraryCheckTests
         return Task.CompletedTask;
     }
 
+    private const string FloatPromises =
+        "fn finite(x: Float) -> Float\n    requires x.is_finite()\n    ensures not result.is_nan()\n{\n    return x\n}\n\n"
+        + "fn tautology(x: Float) -> Bool\n    ensures true or x.is_nan()\n{\n    return true\n}\n\n"
+        + "fn wrong(x: Float) -> Float\n    ensures result.is_nan()\n{\n    return x\n}\n\n"
+        + "fn check_loop(x: Float) {\n    var again = true\n    while again\n        invariant x.is_finite()\n    {\n        again = false\n    }\n}\n\n"
+        + "fn main() {\n    check_loop(1.0)\n    let x = finite(1.0 / 0.0)\n    print(\"{x} {tautology(x)} {wrong(x)}\")\n}\n";
+
     [Test]
-    private static Task Promises_with_text_functions_are_never_proved_wrongly(CancellationToken cancellationToken)
+    private static async Task Promises_with_text_and_Float_methods_report_supported_proofs(CancellationToken cancellationToken)
     {
         CheckProofCases(
         [
+            new(
+                "Float classification promises stay open even when the expression simplifies",
+                FloatPromises,
+                [
+                    new("finite", "requires x.is_finite()", Limits.FloatClassification),
+                    new("finite", "ensures not result.is_nan()", Limits.FloatClassification),
+                    new("tautology", "ensures true or x.is_nan()", Limits.FloatClassification),
+                    new("wrong", "ensures result.is_nan()", Limits.FloatClassification),
+                ]),
             new(
                 "a part out of range in a promise is not Proved even when the rest is always true",
                 "fn f(t: Text) -> Bool\n    ensures (t[0..5] == \"a\") or true\n{\n    return true\n}\n\n"
@@ -68,6 +89,10 @@ internal static class TextLibraryCheckTests
                 [new("k", "ensures result or not result")]),
         ],
         cancellationToken);
-        return Task.CompletedTask;
+
+        VerificationReport replayed = await Counterexamples.VerifyAsync(CoreKit.Lower(FloatPromises, "f25floatproofs.agni"), runMain: true, cancellationToken).ConfigureAwait(false);
+        Check.True(replayed.Promises.All(p => !p.Proved && !p.IsBroken && p.Reason == Limits.FloatClassification), "Float classification promises stay open after replay");
+        LoopVerdict invariant = replayed.Loops.Single();
+        Check.True(!invariant.Proved && !invariant.IsBroken && invariant.Reason == Limits.FloatClassification, "the Float invariant stays open after replay");
     }
 }

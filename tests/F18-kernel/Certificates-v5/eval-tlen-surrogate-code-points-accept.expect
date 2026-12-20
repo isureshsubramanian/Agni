@@ -1,0 +1,4 @@
+verdict: accepted
+step: 5
+goal: (and (= (tlen (tcat (tone 55357) (tone 56832))) 2) (= (tlen (tone 55357)) 1))
+pending: tcat tlen tone

@@ -1,0 +1,4 @@
+verdict: accepted
+step: 3
+goal: (implies (and (<= 0 1114111) (< 1114111 1114112)) (and (< 0 (tone 1114111)) (and (= (tlen (tone 1114111)) 1) (= (tat (tone 1114111) 0) 1114111))))
+pending: tchar

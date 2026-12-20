@@ -359,6 +359,8 @@ fn main() {
 | `print(text)` | writes one line, ending in `\n` on every system; gives nothing back |
 | `n.to_float()` | Int to Float |
 | `x.round()` | Float to the nearest Int, halves away from zero |
+| `x.is_nan()` | True only when the Float is NaN |
+| `x.is_finite()` | True for finite Floats, including both signed zeros |
 | `b.to_int()` | Byte to Int |
 | `compare_text(a, b)` | -1 when `a` comes first, 0 when equal, 1 when `b` comes first; by character code on every machine, so `"Zebra"` comes before `"apple"` |
 | `is_sorted(xs)` | true when a list of Int, Byte, Float or Text is in order, smallest first (see "Named properties" in `PROOFS.md`) |

@@ -1,0 +1,9 @@
+agni-certificate 1
+1 hyp 1 : (<= 0 a)
+2 hyp 2 : (<= 0 b)
+3 hyp 3 : (= (tlen a) (tlen b))
+4 hyp 4 : (forall i (implies (and (<= 0 i) (< i (tlen a))) (= (tat a i) (tat b i))))
+5 goal : (not (= a b))
+6 text a b i : (implies (and (<= 0 a) (and (<= 0 b) (and (= (tlen a) (tlen b)) (forall i (implies (and (<= 0 i) (< i (tlen a))) (= (tat a i) (tat b i))))))) (= a b))
+7 imp-elim #6 #4 : (= a b)
+8 contra #7 #5 : false

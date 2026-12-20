@@ -1,0 +1,4 @@
+agni-certificate 1
+1 goal : (not (= (tcmp (tone 65535) (tone 128512)) 1))
+2 eval (tcmp (tone 65535) (tone 128512)) : (= (tcmp (tone 65535) (tone 128512)) 1)
+3 contra #2 #1 : false

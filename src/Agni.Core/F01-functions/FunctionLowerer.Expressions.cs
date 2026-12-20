@@ -282,6 +282,8 @@ internal sealed partial class FunctionLowerer
             CoreOperation operation = function == BuiltIns.Round ? CoreOperation.RoundToInt
                 : function == BuiltIns.ToFloat ? CoreOperation.IntToFloat
                 : function == BuiltIns.ToInt ? CoreOperation.ByteToInt
+                : function == BuiltIns.IsNaN ? CoreOperation.FloatIsNaN
+                : function == BuiltIns.IsFinite ? CoreOperation.FloatIsFinite
                 : throw Unexpected(call, $"calls the method '{function.Name}', which has no core form");
             return new CorePrimitive(operation, [receiver], type, access.Name.Span);
         }

@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (= (fval 9223372036854775808) 0)
+pending: fval

@@ -281,6 +281,10 @@ internal sealed partial class CoreMachine
                 return (double)a[0]! % (double)a[1]!;
             case CoreOperation.NegateFloat:
                 return -(double)a[0]!;
+            case CoreOperation.FloatIsNaN:
+                return double.IsNaN((double)a[0]!);
+            case CoreOperation.FloatIsFinite:
+                return double.IsFinite((double)a[0]!);
             case CoreOperation.Equal:
                 return AreEqual(a[0]!, a[1]!);
             case CoreOperation.NotEqual:

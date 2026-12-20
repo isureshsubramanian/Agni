@@ -1,0 +1,4 @@
+verdict: accepted
+step: 3
+goal: (= (fadd 4591870180066957722 4596373779694328218) 4599075939470750516)
+pending: fadd

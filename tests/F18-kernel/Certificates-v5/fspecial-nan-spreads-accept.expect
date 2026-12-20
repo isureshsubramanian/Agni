@@ -1,0 +1,7 @@
+verdict: accepted
+step: 19
+goal: (or (and (<= 9218868437227405313 (fadd x y)) (<= (fadd x y) 9223372036854775807)) (and (<= -4503599627370495 (fadd x y)) (<= (fadd x y) -1)))
+assumption: (= x 9221120237041090560)
+assumption: (<= -9223372036854775808 y)
+assumption: (<= y 9223372036854775807)
+pending: fspecial

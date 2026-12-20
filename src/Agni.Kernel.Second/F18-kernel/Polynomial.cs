@@ -172,19 +172,20 @@ internal sealed class Polynomial(PolynomialWork work)
         return (value, comparison.Kind == "=");
     }
 
-    private Form Normalize(Node term)
+    private Form Normalize(Node term, int depth = 0)
     {
+        Reader.Require(depth <= Reader.MaxDepth, "Polynomial exceeds nesting limit.");
         Form result = new();
         switch (term.Kind)
         {
             case "+":
             case "-":
-                result = Normalize(term.Children[0]);
-                result.Add(Normalize(term.Children[1]), term.Kind == "-");
+                result = Normalize(term.Children[0], depth + 1);
+                result.Add(Normalize(term.Children[1], depth + 1), term.Kind == "-");
                 break;
             case "*":
-                Form left = Normalize(term.Children[0]);
-                Form right = Normalize(term.Children[1]);
+                Form left = Normalize(term.Children[0], depth + 1);
+                Form right = Normalize(term.Children[1], depth + 1);
                 work.Charge((long)left.Size * right.Size);
                 return Multiply(left, right);
             case "integer":

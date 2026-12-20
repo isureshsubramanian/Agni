@@ -1,5 +1,6 @@
 using System.Reflection;
 using Agni.Kernel;
+using Agni.Tests.Foundation;
 using Agni.TestRunner;
 
 namespace Agni.Tests.Kernel;
@@ -10,7 +11,7 @@ internal static class SecondCheckerTests
 
     public const string TypeName = "Agni.Kernel.Second.SecondChecker";
 
-    private static readonly string[] Folders = [CertificateCases.Folder, CertificateCases.Version3Folder, CertificateCases.Version4Folder];
+    private static readonly string[] Folders = [CertificateCases.Folder, CertificateCases.Version3Folder, CertificateCases.Version4Folder, Path.Combine(Repo.Root, "tests", "F18-kernel", "Certificates-v5")];
 
     [Test(Smoke = true)]
     private static async Task Kernel_gives_the_expected_verdict_on_every_shared_certificate(CancellationToken cancellationToken)

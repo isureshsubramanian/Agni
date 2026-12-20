@@ -1,0 +1,6 @@
+verdict: accepted
+step: 14
+goal: (< 0 (fval (bxor x -9223372036854775808)))
+assumption: (< (fval x) 0)
+assumption: (and (<= -9223372036854775808 x) (<= x 9223372036854775807))
+pending: fkind

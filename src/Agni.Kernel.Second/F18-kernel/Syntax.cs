@@ -13,7 +13,7 @@ internal sealed class Node(string kind, string name, BigInteger value, bool term
     internal bool Term { get; } = term;
     internal Node[] Children { get; } = children;
     internal static Node Make(string kind, params Node[] children) => new(kind, "", BigInteger.Zero, false, children);
-    internal static Node Operation(string kind, Node left, Node right) => new(kind, "", BigInteger.Zero, true, left, right);
+    internal static Node Operation(string kind, params Node[] children) => new(kind, "", BigInteger.Zero, true, children);
     internal static Node Integer(BigInteger value) => new("integer", "", value, true);
     internal static Node Variable(string name) => new("name", name, BigInteger.Zero, true);
 
@@ -60,6 +60,7 @@ internal sealed class Node(string kind, string name, BigInteger value, bool term
 
 internal sealed class Reader
 {
+    internal const int MaxDepth = 1000;
     private readonly List<string> words = [];
     private readonly Dictionary<string, string> roles;
     private int position;
@@ -120,12 +121,22 @@ internal sealed class Reader
                 return false;
             }
         }
-        return word is not ("true" or "false" or "not" or "and" or "or" or "implies" or
+        return Version5Arity(word) == 0 && word is not ("true" or "false" or "not" or "and" or "or" or "implies" or
             "forall" or "exists" or "hyp" or "goal" or "assume" or "close" or "contra" or
             "notnot" or "inst" or "witness" or "alpha" or "refl" or "subst" or "neq" or "lin" or "agni" or "div" or
             "mulbound" or "plin" or "mul" or "sq" or "divt" or "bits" or "mask" or "field" or
-            "shift" or "eval" or "cases" or "band" or "bor" or "bxor" or "shl" or "shr");
+            "shift" or "eval" or "cases" or "band" or "bor" or "bxor" or "shl" or "shr" or
+            "fkind" or "fspecial" or "fround" or "fnear" or "fmono" or "fconv" or
+            "tbasic" or "tjoin" or "tpart" or "tchar" or "text" or "tord" or "ttrans");
     }
+    internal static int Version5Arity(string head) => head switch
+    {
+        "ffrom" or "fto" or "fval" or "tlen" or "tone" => 1,
+        "fadd" or "fsub" or "fmul" or "fdiv" or "frem" or "tat" or "tcat" or "tcmp" => 2,
+        "tsub" => 3,
+        _ => 0,
+    };
+
     internal static BigInteger Integer(string word)
     {
         int offset = word.StartsWith('-') ? 1 : 0;
@@ -147,7 +158,7 @@ internal sealed class Reader
     internal string Fresh()
     {
         string name = Take();
-        Require(!roles.ContainsKey(name), "Witness name is not fresh.");
+        Require(!roles.ContainsKey(name), "Name is not fresh.");
         Register(name, "variable");
         return name;
     }
@@ -168,7 +179,7 @@ internal sealed class Reader
         bool expectedTerm = term;
         while (true)
         {
-            Require(frames.Count <= 1000, "Nesting exceeds limit.");
+            Require(frames.Count <= MaxDepth, "Nesting exceeds limit.");
             string word = Take();
             Node node;
             if (word == "(")
@@ -181,6 +192,11 @@ internal sealed class Reader
                 if (expectedTerm && head is "+" or "-" or "*" or "/" or "%" or "band" or "bor" or "bxor" or "shl" or "shr")
                 {
                     count = 2;
+                    childTerm = true;
+                }
+                else if (expectedTerm && Version5Arity(head) is > 0 and var arity)
+                {
+                    count = arity;
                     childTerm = true;
                 }
                 else if (!expectedTerm && head is "not" or "and" or "or" or "implies" or "forall" or "exists")

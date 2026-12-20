@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (= (tlen (tone 128512)) 2)
+pending: tlen tone

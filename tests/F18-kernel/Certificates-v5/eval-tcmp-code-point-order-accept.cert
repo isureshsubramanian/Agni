@@ -1,0 +1,10 @@
+agni-certificate 1
+1 goal : (not (and (= (tcmp (tone 65535) (tone 128512)) -1) (and (= (tcmp (tone 97) (tcat (tone 97) (tone 98))) -1) (and (= (tcmp (tcat (tone 97) (tone 98)) (tone 98)) -1) (= (tcmp 0 -7) 0)))))
+2 eval (tcmp (tone 65535) (tone 128512)) : (= (tcmp (tone 65535) (tone 128512)) -1)
+3 eval (tcmp (tone 97) (tcat (tone 97) (tone 98))) : (= (tcmp (tone 97) (tcat (tone 97) (tone 98))) -1)
+4 eval (tcmp (tcat (tone 97) (tone 98)) (tone 98)) : (= (tcmp (tcat (tone 97) (tone 98)) (tone 98)) -1)
+5 eval (tcmp 0 -7) : (= (tcmp 0 -7) 0)
+6 and-intro #4 #5 : (and (= (tcmp (tcat (tone 97) (tone 98)) (tone 98)) -1) (= (tcmp 0 -7) 0))
+7 and-intro #3 #6 : (and (= (tcmp (tone 97) (tcat (tone 97) (tone 98))) -1) (and (= (tcmp (tcat (tone 97) (tone 98)) (tone 98)) -1) (= (tcmp 0 -7) 0)))
+8 and-intro #2 #7 : (and (= (tcmp (tone 65535) (tone 128512)) -1) (and (= (tcmp (tone 97) (tcat (tone 97) (tone 98))) -1) (and (= (tcmp (tcat (tone 97) (tone 98)) (tone 98)) -1) (= (tcmp 0 -7) 0))))
+9 contra #8 #1 : false

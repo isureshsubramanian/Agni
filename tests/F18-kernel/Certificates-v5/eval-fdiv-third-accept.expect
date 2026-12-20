@@ -1,0 +1,4 @@
+verdict: accepted
+step: 3
+goal: (= (fdiv 4607182418800017408 4613937818241073152) 4599676419421066581)
+pending: fdiv

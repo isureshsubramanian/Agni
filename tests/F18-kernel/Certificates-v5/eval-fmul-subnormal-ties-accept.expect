@@ -1,0 +1,4 @@
+verdict: accepted
+step: 5
+goal: (and (= (fmul 1 4609434218613702656) 2) (= (fmul 1 4612811918334230528) 2))
+pending: fmul

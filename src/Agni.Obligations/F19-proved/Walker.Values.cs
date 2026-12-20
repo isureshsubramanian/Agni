@@ -238,6 +238,7 @@ internal sealed partial class Walker
                 return Limited(Limits.FunctionValue, primitive.Type, "value", path);
             case CoreOperation.AddFloat or CoreOperation.SubtractFloat or CoreOperation.MultiplyFloat or CoreOperation.DivideFloat
                 or CoreOperation.RemainderFloat or CoreOperation.NegateFloat or CoreOperation.IntToFloat or CoreOperation.RoundToInt
+                or CoreOperation.FloatIsNaN or CoreOperation.FloatIsFinite
                 or CoreOperation.TextOf or CoreOperation.Concat or CoreOperation.QuoteText:
                 return Limited(Limits.DecimalsAndText, primitive.Type, "value", path);
             case CoreOperation.Less or CoreOperation.LessEqual or CoreOperation.Greater or CoreOperation.GreaterEqual

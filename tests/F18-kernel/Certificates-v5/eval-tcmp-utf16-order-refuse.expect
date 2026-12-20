@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (= (tcmp (tone 65535) (tone 128512)) 1)
+pending: tcmp tone

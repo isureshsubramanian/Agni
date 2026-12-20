@@ -1,0 +1,5 @@
+verdict: refused
+step: 3
+goal: (and (<= 0 (tlen t)) (and (implies (<= t 0) (= (tlen t) 0)) (and (implies (< 0 t) (<= 1 (tlen t))) (and (forall j (implies (and (<= 0 j) (< j (tlen t))) (and (<= 0 (tat t j)) (< (tat t j) 1114112)))) (forall j (implies (or (< j 0) (<= (tlen t) j)) (= (tat t j) -1)))))))
+assumption: (<= 0 i)
+pending: tbasic

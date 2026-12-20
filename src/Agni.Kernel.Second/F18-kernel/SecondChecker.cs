@@ -107,8 +107,44 @@ public static class SecondChecker
             BigInteger index = BigInteger.Zero;
             Node? term = null;
             Node? otherTerm = null;
+            Node? thirdTerm = null;
+            string binder = "";
+            int direction = 0;
             switch (rule)
             {
+                case "fkind":
+                case "fspecial":
+                case "fround":
+                case "fnear":
+                case "fmono":
+                case "fconv":
+                case "tbasic":
+                case "tjoin":
+                case "tpart":
+                case "tchar":
+                case "text":
+                case "tord":
+                case "ttrans":
+                    term = reader.ReadNode(true);
+                    if (rule is "fnear" or "fmono" or "tjoin" or "tpart" or "text" or "tord" or "ttrans")
+                    {
+                        otherTerm = reader.ReadNode(true);
+                    }
+                    if (rule is "tpart" or "ttrans")
+                    {
+                        thirdTerm = reader.ReadNode(true);
+                    }
+                    if (rule is "tbasic" or "tjoin" or "tpart" or "text")
+                    {
+                        binder = reader.Fresh();
+                    }
+                    if (rule == "fnear")
+                    {
+                        width = Factor(reader, -1100, 1100);
+                        direction = Factor(reader, -1, 1);
+                        Reader.Require(direction != 0, "Invalid rounding direction.");
+                    }
+                    break;
                 case "div":
                     term = reader.ReadNode(true);
                     index = Reader.Integer(reader.Take());
@@ -219,6 +255,23 @@ public static class SecondChecker
             bool valid;
             switch (rule)
             {
+                case "fkind":
+                case "fspecial":
+                case "fround":
+                case "fnear":
+                case "fmono":
+                case "fconv":
+                    valid = Node.Identical(result, DecimalFacts.Build(rule, term!, otherTerm, width, direction));
+                    break;
+                case "tbasic":
+                case "tjoin":
+                case "tpart":
+                case "tchar":
+                case "text":
+                case "tord":
+                case "ttrans":
+                    valid = Node.Identical(result, TextFacts.Build(rule, term!, otherTerm, thirdTerm, binder));
+                    break;
                 case "div":
                     valid = term is not null && !index.IsZero && Node.Identical(result, DivisionFact(term, index));
                     break;

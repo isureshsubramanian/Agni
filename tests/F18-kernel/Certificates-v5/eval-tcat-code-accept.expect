@@ -1,0 +1,4 @@
+verdict: accepted
+step: 7
+goal: (and (= (tcat (tone 104) (tone 105)) 118095977) (and (= (tlen (tcat (tone 104) (tone 105))) 2) (= (tat (tcat (tone 104) (tone 105)) 1) 105)))
+pending: tat tcat tlen tone

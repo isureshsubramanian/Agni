@@ -1,0 +1,6 @@
+verdict: accepted
+step: 5
+goal: (= (fval (fadd x 0)) (fval x))
+assumption: (<= 0 x)
+assumption: (<= x 3)
+pending: fadd fval

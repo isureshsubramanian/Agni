@@ -1,0 +1,5 @@
+verdict: accepted
+step: 4
+goal: (<= (fval x) 5)
+assumption: (<= (fval x) (tlen t))
+assumption: (<= (tlen t) 5)

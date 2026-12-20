@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (= (fdiv 0 0) -2251799813685248)
+pending: fdiv

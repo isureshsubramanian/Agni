@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (= (frem -4603241769126068224 4611686018427387904) 4602678819172646912)
+pending: frem

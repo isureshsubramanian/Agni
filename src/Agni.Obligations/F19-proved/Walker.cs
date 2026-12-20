@@ -410,7 +410,9 @@ internal sealed partial class Walker
         if (check.Kind is CoreCheckKind.Requires or CoreCheckKind.Ensures)
         {
             string? helper = (check.Condition as CoreCall)?.Function;
-            string? limit = Limits.Sharpen(path.Limits.Count > known ? path.Limits[known] : path.Limits.FirstOrDefault(), condition);
+            string? limit = facts.UsesFloatClassification(helper)
+                ? Limits.FloatClassification
+                : Limits.Sharpen(path.Limits.Count > known ? path.Limits[known] : path.Limits.FirstOrDefault(), condition);
             Found.Add(Leaning(
                 new Obligation(
                     function.Name,

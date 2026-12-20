@@ -76,9 +76,16 @@ public static class LoopVerdicts
     internal static List<LoopVerdict> Judge(CoreProgram program, ObligationSet set, IReadOnlyList<ObligationResult> results)
     {
         Dictionary<string, string> crowded = Crowded(set);
+        var facts = new ProgramFacts(program);
         var verdicts = new List<LoopVerdict>();
         foreach ((string function, CoreLoopPromise promise) in All(program))
         {
+            if (facts.UsesFloatClassification(promise.Helper))
+            {
+                verdicts.Add(new LoopVerdict(function, promise, false, LoopFailure.None, Limits.FloatClassification));
+                continue;
+            }
+
             if (crowded.TryGetValue(function, out string? reason))
             {
                 verdicts.Add(new LoopVerdict(function, promise, false, LoopFailure.None, reason));

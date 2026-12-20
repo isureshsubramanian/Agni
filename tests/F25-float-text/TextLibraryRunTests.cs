@@ -10,6 +10,11 @@ namespace Agni.Tests.FloatText;
 
 internal static class TextLibraryRunTests
 {
+    private const string FloatProgram =
+        "type Real = Float where value.is_finite()\n\n"
+        + "fn real(x: Float) -> Real\n    requires x.is_finite()\n    ensures result.is_finite()\n{\n    let checked: Real = x\n    return checked\n}\n\n"
+        + "fn finite_loop(x: Float) -> Bool {\n    var again = true\n    while again\n        invariant x.is_finite()\n    {\n        again = false\n    }\n    return x.is_finite()\n}\n\n";
+
     private const string Values =
         "    let plain = \"hello\"\n"
         + "    let accent = \"h\\u{E9}llo\"\n"
@@ -20,6 +25,8 @@ internal static class TextLibraryRunTests
 
     private static readonly (string Label, string Expression, string Expected)[] Runs =
     [
+        ("finite values in requires, ensures, type rule and invariant", "{finite_loop(real(-0.0))}", "true"),
+        ("NaN in an ordinary expression", "{(0.0 / 0.0).is_nan()} {(0.0 / 0.0).is_finite()}", "true false"),
         ("length of plain text", "{plain.length}", "5"),
         ("an accented letter written as one character counts 1", "{accent.length}", "5"),
         ("e plus a combining accent counts 2", "{combining.length}", "2"),
@@ -55,9 +62,9 @@ internal static class TextLibraryRunTests
     ];
 
     [Test]
-    private static async Task Text_functions_give_the_same_output_in_the_interpreter_and_compiled_code(CancellationToken cancellationToken)
+    private static async Task Text_and_Float_methods_match_in_the_interpreter_and_compiled_code(CancellationToken cancellationToken)
     {
-        string source = "fn main() {\n" + Values + string.Concat(Runs.Select(r => "    print(\"" + r.Expression + "\")\n")) + "}\n";
+        string source = FloatProgram + "fn main() {\n" + Values + string.Concat(Runs.Select(r => "    print(\"" + r.Expression + "\")\n")) + "}\n";
         string expected = string.Concat(Runs.Select(r => r.Expected + "\n"));
         CoreKit.Run interpreted = await CoreKit.RunAsync(source, cancellationToken, path: "f25textruns.agni").ConfigureAwait(false);
         CoreKit.Finished(interpreted);
@@ -71,10 +78,38 @@ internal static class TextLibraryRunTests
     }
 
     [Test]
-    private static async Task A_text_index_or_part_out_of_range_stops_with_the_same_message(CancellationToken cancellationToken)
+    private static async Task Text_indexing_and_Float_checks_stop_with_the_same_message(CancellationToken cancellationToken)
     {
         foreach ((string label, string name, string source, string output, string stop) in (ValueTuple<string, string, string, string, string>[])
         [
+            (
+                "an infinite argument fails the finite precondition",
+                "f25floatrequires",
+                FloatProgram + "fn main() {\n    print(\"{real(1.0 / 0.0)}\")\n}\n",
+                string.Empty,
+                "Agni stopped the program: the caller broke the promise requires x.is_finite() of real at f25floatrequires.agni:22:13"
+            ),
+            (
+                "a finite result fails the NaN postcondition",
+                "f25floatensures",
+                "fn nan() -> Float\n    ensures result.is_nan()\n{\n    return 1.0\n}\n\nfn main() {\n    print(\"{nan()}\")\n}\n",
+                string.Empty,
+                "Agni stopped the program: nan broke its promise ensures result.is_nan() at f25floatensures.agni:4:5"
+            ),
+            (
+                "NaN fails the finite type rule",
+                "f25floatrule",
+                "type Real = Float where value.is_finite()\n\nfn main() {\n    let x = 0.0 / 0.0\n    let r: Real = x\n    print(\"{r}\")\n}\n",
+                string.Empty,
+                "Agni stopped the program: a value does not fit Real where value.is_finite() at f25floatrule.agni:5:19"
+            ),
+            (
+                "infinity fails the finite invariant",
+                "f25floatinvariant",
+                FloatProgram + "fn main() {\n    print(\"{finite_loop(-1.0 / 0.0)}\")\n}\n",
+                string.Empty,
+                "Agni stopped the program: a loop in finite_loop broke its promise invariant x.is_finite() at f25floatinvariant.agni:14:9"
+            ),
             (
                 "a part of empty text",
                 "f25head",
@@ -138,7 +173,9 @@ internal static class TextLibraryRunTests
     }
 
     private const string CallSource =
-        "fn size(t: Text) -> Int {\n    return t.length\n}\n\n"
+        "fn is_nan(x: Float) -> Bool {\n    return x.is_nan()\n}\n\n"
+        + "fn is_finite(x: Float) -> Bool {\n    return x.is_finite()\n}\n\n"
+        + "fn size(t: Text) -> Int {\n    return t.length\n}\n\n"
         + "fn part(t: Text, a: Int, b: Int) -> Text {\n    return t[a..b]\n}\n\n"
         + "fn one(t: Text, i: Int) -> Text {\n    return t[i]\n}\n\n"
         + "fn has(t: Text, p: Text) -> Bool {\n    return t.contains(p)\n}\n\n"
@@ -148,6 +185,24 @@ internal static class TextLibraryRunTests
 
     private static readonly (string Label, string Function, object[] Arguments, object Expected)[] Calls =
     [
+        ("NaN is_nan", "is_nan", [double.NaN], true),
+        ("NaN is_finite", "is_finite", [double.NaN], false),
+        ("positive infinity is_nan", "is_nan", [double.PositiveInfinity], false),
+        ("positive infinity is_finite", "is_finite", [double.PositiveInfinity], false),
+        ("negative infinity is_nan", "is_nan", [double.NegativeInfinity], false),
+        ("negative infinity is_finite", "is_finite", [double.NegativeInfinity], false),
+        ("positive zero is_nan", "is_nan", [0.0], false),
+        ("positive zero is_finite", "is_finite", [0.0], true),
+        ("negative zero is_nan", "is_nan", [-0.0], false),
+        ("negative zero is_finite", "is_finite", [-0.0], true),
+        ("largest double is_nan", "is_nan", [double.MaxValue], false),
+        ("largest double is_finite", "is_finite", [double.MaxValue], true),
+        ("most negative double is_nan", "is_nan", [double.MinValue], false),
+        ("most negative double is_finite", "is_finite", [double.MinValue], true),
+        ("smallest positive double is_nan", "is_nan", [double.Epsilon], false),
+        ("smallest positive double is_finite", "is_finite", [double.Epsilon], true),
+        ("negative subnormal is_nan", "is_nan", [-double.Epsilon], false),
+        ("negative subnormal is_finite", "is_finite", [-double.Epsilon], true),
         ("a lone high surrogate counts 1", "size", ["\uD800"], 1L),
         ("a lone low surrogate between letters counts 1", "size", ["a\uDC00b"], 3L),
         ("a low then a high surrogate are two characters", "size", ["\uDC00\uD800"], 2L),
@@ -166,7 +221,7 @@ internal static class TextLibraryRunTests
     ];
 
     [Test]
-    private static async Task Lone_surrogates_from_dotnet_count_as_one_character_in_both_runs(CancellationToken cancellationToken)
+    private static async Task Text_and_Float_methods_handle_dotnet_edge_values_in_both_runs(CancellationToken cancellationToken)
     {
         foreach ((string label, string function, object[] arguments, object expected) in Calls)
         {

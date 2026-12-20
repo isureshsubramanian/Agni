@@ -1,0 +1,4 @@
+agni-certificate 1
+1 goal : (not (= (fto 9218868437227405312) 0))
+2 eval (fto 9218868437227405312) : (= (fto 9218868437227405312) 0)
+3 contra #2 #1 : false

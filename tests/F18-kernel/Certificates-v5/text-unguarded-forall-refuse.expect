@@ -1,0 +1,4 @@
+verdict: refused
+step: 2
+goal: (implies (and (<= 0 a) (and (<= 0 b) (and (= (tlen a) (tlen b)) (forall j (= (tat a j) (tat b j)))))) (= a b))
+pending: text

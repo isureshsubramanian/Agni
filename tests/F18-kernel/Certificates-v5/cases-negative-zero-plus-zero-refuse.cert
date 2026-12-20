@@ -1,0 +1,6 @@
+agni-certificate 1
+1 hyp 1 : (<= -9223372036854775808 x)
+2 hyp 2 : (<= x -9223372036854775806)
+3 cases #1 #2 : (= (fadd x 0) x)
+4 goal : (not (= (fadd x 0) x))
+5 contra #3 #4 : false
