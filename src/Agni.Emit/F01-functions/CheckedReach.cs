@@ -8,7 +8,7 @@ internal static class CheckedReach
     {
         var uses = new Dictionary<string, Uses>(StringComparer.Ordinal);
         var allValues = new HashSet<string>(StringComparer.Ordinal);
-        foreach (CoreFunction function in program.Functions)
+        foreach (CoreFunction function in program.Functions.Concat(program.Tests))
         {
             Uses found = Collect(function);
             uses[function.Name] = found;
@@ -32,7 +32,15 @@ internal static class CheckedReach
             waiting.Push(implementation);
         }
 
-        bool valuesAdded = false;
+        bool valuesAdded = CoreForeignTargets.Of(program).Any(static target => target.ParameterTypes.Any(static p => p.Kind == CoreTypeKind.Function));
+        if (valuesAdded)
+        {
+            foreach (string value in allValues)
+            {
+                waiting.Push(value);
+            }
+        }
+
         while (waiting.Count > 0)
         {
             string name = waiting.Pop();

@@ -1,3 +1,4 @@
+using Agni.Metadata.Foreign;
 using Agni.Diagnostics;
 
 namespace Agni.Core;
@@ -29,6 +30,8 @@ public sealed record CoreForeignTarget(
 
     public IReadOnlyList<string>? ClrParameters { get; init; }
 
+    public IReadOnlyList<ForeignType?>? DelegateParameters { get; init; }
+
     public string? ClrReturn { get; init; }
 
     public bool PassesNoCancel { get; init; }
@@ -47,10 +50,12 @@ public sealed record CoreForeignTarget(
 
     public bool IsNarrowed(int parameter) => NarrowedParameters is not null && NarrowedParameters[parameter];
 
+    public ForeignType? DelegateParameter(int parameter) => DelegateParameters?[parameter];
+
     public string FullMemberName => TypeName + "." + MemberName;
 
     public string Key =>
-        FullMemberName + "(" + string.Join(", ", ParameterTypes.Select((p, i) => IsNarrowed(i) ? ClrParameters?[i].Split('.')[^1] ?? "Int32" : p.Name)) + ") -> " + (NarrowedReturn ? ClrReturn?.Split('.')[^1] ?? "Int32" : ReturnType.Name)
+        FullMemberName + "(" + string.Join(", ", ParameterTypes.Select((p, i) => IsNarrowed(i) ? ClrParameters?[i].Split('.')[^1] ?? "Int32" : DelegateParameter(i)?.Describe() ?? p.Name)) + ") -> " + (NarrowedReturn ? ClrReturn?.Split('.')[^1] ?? "Int32" : ReturnType.Name)
         + (Shape == CoreForeignShape.Plain ? string.Empty : " as " + Shape)
         + (Wait == CoreWait.None ? string.Empty : " after " + Wait)
         + (PassesNoCancel ? " without cancelling" : string.Empty);

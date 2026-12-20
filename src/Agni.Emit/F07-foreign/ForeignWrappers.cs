@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Reflection.Metadata;
 using Agni.Core;
+using Agni.Metadata.Foreign;
 using Agni.Semantics;
 using RuntimeLocation = Agni.Runtime.SourceLocation;
 
@@ -81,7 +82,24 @@ internal static class ForeignWrappers
             return Outcome.Failed<MethodTarget>(string.Join(" ", owner.Problems));
         }
 
-        List<ClrType> parameters = [.. target.ParameterTypes.Select((p, i) => target.IsNarrowed(i) ? IntegerType(target.ClrParameters?[i]) : CodeGenerator.ClrTypeOf(p))];
+        var parameters = new List<ClrType>();
+        for (int i = 0; i < target.ParameterTypes.Count; i++)
+        {
+            if (target.DelegateParameter(i) is { } callback)
+            {
+                Outcome<ClrType> parameter = DelegateTypeOf(catalog, callback);
+                if (!parameter.Succeeded)
+                {
+                    return Outcome.Failed<MethodTarget>(string.Join(" ", parameter.Problems));
+                }
+
+                parameters.Add(parameter.Value);
+            }
+            else
+            {
+                parameters.Add(target.IsNarrowed(i) ? IntegerType(target.ClrParameters?[i]) : CodeGenerator.ClrTypeOf(target.ParameterTypes[i]));
+            }
+        }
         if (target.PassesNoCancel)
         {
             Outcome<ClrType> cancel = catalog.FindType(CancelName);
@@ -110,6 +128,42 @@ internal static class ForeignWrappers
         return method;
     }
 
+    private static Outcome<ClrType> DelegateTypeOf(ReferenceCatalog catalog, ForeignType type)
+    {
+        switch (type)
+        {
+            case PrimitiveType primitive:
+                return Outcome.Ok(ClrType.FromPrimitive(primitive.Code));
+            case NamedType named:
+                return catalog.FindType(named.FullName);
+            case GenericInstanceType generic:
+                Outcome<ClrType> definition = catalog.FindType(generic.Definition.FullName);
+                if (!definition.Succeeded)
+                {
+                    return definition;
+                }
+
+                var arguments = new List<ClrType>();
+                foreach (ForeignType item in generic.Arguments)
+                {
+                    Outcome<ClrType> argument = DelegateTypeOf(catalog, item);
+                    if (!argument.Succeeded)
+                    {
+                        return argument;
+                    }
+
+                    arguments.Add(argument.Value);
+                }
+
+                return Outcome.Ok(ClrType.GenericInstance(definition.Value, arguments));
+            case ArrayType { IsSingleDimensionZeroBased: true } array:
+                Outcome<ClrType> element = DelegateTypeOf(catalog, array.Element);
+                return element.Succeeded ? Outcome.Ok(ClrType.ArrayOf(element.Value)) : element;
+            default:
+                return Outcome.Failed<ClrType>("Unsupported .NET delegate type: " + type.Describe());
+        }
+    }
+
     private static MethodWriter Write(ClassWriter type, string name, CoreForeignTarget target, MethodTarget method, Helpers helpers)
     {
         CodeGenLibrary library = helpers.Library;
@@ -133,6 +187,22 @@ internal static class ForeignWrappers
         var converted = new LocalSlot?[at];
         for (int i = 0; i < at; i++)
         {
+            if (target.DelegateParameter(i) is not null)
+            {
+                ClrType delegateType = method.Parameters[i];
+                LocalSlot adapted = writer.DeclareLocal(delegateType, null);
+                writer.LoadArgument(i);
+                writer.Call(new MethodTarget(
+                    ClrType.Runtime("Agni.Runtime", "ForeignCallbacks"), "ConvertTo", isStatic: true,
+                    ClrType.MethodParameter(0), [helpers.Catalog!.FindType("System.Delegate").Value])
+                {
+                    TypeArguments = [delegateType],
+                });
+                writer.StoreLocal(adapted);
+                converted[i] = adapted;
+                continue;
+            }
+
             if (!target.IsNarrowed(i))
             {
                 continue;

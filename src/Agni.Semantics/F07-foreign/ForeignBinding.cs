@@ -1,3 +1,4 @@
+using Agni.Metadata.Foreign;
 using Agni.Diagnostics;
 
 namespace Agni.Semantics;
@@ -28,6 +29,8 @@ public sealed record ForeignBinding(
     public ForeignWait Wait { get; init; }
 
     public IReadOnlyList<string>? ClrParameters { get; init; }
+
+    public IReadOnlyList<ForeignType?>? DelegateParameters { get; init; }
 
     public string? ClrReturn { get; init; }
 

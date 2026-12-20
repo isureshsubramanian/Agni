@@ -192,6 +192,40 @@ public sealed partial class ReferenceCatalog : IDisposable
         return valueType == entry.Type.IsValueType ? entry.Type : ClrType.Named(namespaceName, name, entry.File.Identity, valueType);
     }
 
+    private static bool IsPublic(MetadataReader reader, TypeDefinition type) =>
+        (type.Attributes & TypeAttributes.VisibilityMask) switch
+        {
+            TypeAttributes.Public => true,
+            TypeAttributes.NestedPublic => IsPublic(reader, reader.GetTypeDefinition(type.GetDeclaringType())),
+            _ => false,
+        };
+
+    private static (string Namespace, string Name) DefinitionName(MetadataReader reader, TypeDefinitionHandle handle)
+    {
+        TypeDefinition type = reader.GetTypeDefinition(handle);
+        string name = reader.GetString(type.Name);
+        if (!type.IsNested)
+        {
+            return (reader.GetString(type.Namespace), name);
+        }
+
+        (string namespaceName, string parent) = DefinitionName(reader, type.GetDeclaringType());
+        return (namespaceName, parent + "+" + name);
+    }
+
+    private static (string Namespace, string Name) ReferenceName(MetadataReader reader, TypeReferenceHandle handle)
+    {
+        TypeReference type = reader.GetTypeReference(handle);
+        string name = reader.GetString(type.Name);
+        if (type.ResolutionScope.Kind != HandleKind.TypeReference)
+        {
+            return (reader.GetString(type.Namespace), name);
+        }
+
+        (string namespaceName, string parent) = ReferenceName(reader, (TypeReferenceHandle)type.ResolutionScope);
+        return (namespaceName, parent + "+" + name);
+    }
+
     private sealed record TypeEntry(LibraryFile File, TypeDefinitionHandle Handle, ClrType Type);
 
     private sealed class LibraryFile : IDisposable
@@ -244,13 +278,12 @@ public sealed partial class ReferenceCatalog : IDisposable
             foreach (TypeDefinitionHandle handle in Reader.TypeDefinitions)
             {
                 TypeDefinition type = Reader.GetTypeDefinition(handle);
-                if ((type.Attributes & TypeAttributes.VisibilityMask) != TypeAttributes.Public)
+                if (!IsPublic(Reader, type))
                 {
                     continue;
                 }
 
-                string namespaceName = Reader.GetString(type.Namespace);
-                string name = Reader.GetString(type.Name);
+                (string namespaceName, string name) = DefinitionName(Reader, handle);
                 string fullName = namespaceName.Length == 0 ? name : namespaceName + "." + name;
                 if (types.ContainsKey(fullName))
                 {
@@ -290,24 +323,14 @@ public sealed partial class ReferenceCatalog : IDisposable
 
         public ClrType GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind)
         {
-            TypeDefinition definition = reader.GetTypeDefinition(handle);
-            if (definition.IsNested)
-            {
-                return ClrType.Unsupported("nested " + reader.GetString(definition.Name));
-            }
-
-            return catalog.Resolve(reader.GetString(definition.Namespace), reader.GetString(definition.Name), rawTypeKind);
+            (string namespaceName, string name) = DefinitionName(reader, handle);
+            return catalog.Resolve(namespaceName, name, rawTypeKind);
         }
 
         public ClrType GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
         {
-            TypeReference reference = reader.GetTypeReference(handle);
-            if (reference.ResolutionScope.Kind == HandleKind.TypeReference)
-            {
-                return ClrType.Unsupported("nested " + reader.GetString(reference.Name));
-            }
-
-            return catalog.Resolve(reader.GetString(reference.Namespace), reader.GetString(reference.Name), rawTypeKind);
+            (string namespaceName, string name) = ReferenceName(reader, handle);
+            return catalog.Resolve(namespaceName, name, rawTypeKind);
         }
 
         public ClrType GetTypeFromSpecification(MetadataReader reader, object? genericContext, TypeSpecificationHandle handle, byte rawTypeKind) =>

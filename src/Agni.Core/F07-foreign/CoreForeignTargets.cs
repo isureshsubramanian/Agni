@@ -9,6 +9,7 @@ public static class CoreForeignTargets
         var seen = new HashSet<CoreForeignTarget>();
         foreach (CoreFunction function in program.Functions.Concat(program.Tests))
         {
+            Statements(function.EntryChecks, found, seen);
             Statements(function.Body, found, seen);
             Statements(function.SequenceEntryChecks, found, seen);
         }
@@ -46,6 +47,17 @@ public static class CoreForeignTargets
                     Expression(loop.Condition, found, seen);
                     Statements(loop.Body, found, seen);
                     Statements(loop.Next, found, seen);
+                    foreach (CoreLoopPromise promise in loop.Promises)
+                    {
+                        All(promise.Arguments, found, seen);
+                    }
+
+                    if (loop.Quantifier is { } quantifier)
+                    {
+                        Statements(quantifier.BodyPrelude, found, seen);
+                        Expression(quantifier.Body, found, seen);
+                    }
+
                     break;
                 case CoreJump { Value: { } value }:
                     Expression(value, found, seen);
@@ -83,6 +95,23 @@ public static class CoreForeignTargets
                 break;
             case CorePrimitive primitive:
                 All(primitive.Arguments, found, seen);
+                if (primitive.ResultCheck is { } given)
+                {
+                    Statements(given.Checks, found, seen);
+                }
+
+                break;
+            case CoreFunctionValue { Captures: { } captures }:
+                Expression(captures, found, seen);
+                break;
+            case CoreConstruct made:
+                All(made.Fields, found, seen);
+                break;
+            case CoreIsCase test:
+                Expression(test.Value, found, seen);
+                break;
+            case CoreGetField field:
+                Expression(field.Value, found, seen);
                 break;
             case CoreChoose choose:
                 Expression(choose.Condition, found, seen);

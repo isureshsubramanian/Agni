@@ -17,6 +17,14 @@ internal static class LeavingFunctions
             }
         }
 
+        foreach (CoreForeignTarget target in CoreForeignTargets.Of(program))
+        {
+            foreach (CoreType parameter in target.ParameterTypes.Where(static p => p.Kind == CoreTypeKind.Function))
+            {
+                waiting.Push(parameter);
+            }
+        }
+
         var functions = new HashSet<CoreType>();
         while (waiting.Count > 0)
         {

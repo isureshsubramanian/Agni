@@ -283,7 +283,7 @@ internal sealed partial class CoreMachine
             case CoreAwait awaited:
                 return Waited(Evaluate(awaited.Call, frame));
             case CoreForeignCall foreign:
-                ForeignOutcome outcome = ForeignInvoker.Invoke(foreign, EvaluateAll(foreign.Arguments, frame), _program.Locate(foreign.Span), _output, _cancellationToken);
+                ForeignOutcome outcome = ForeignInvoker.Invoke(foreign, EvaluateAll(foreign.Arguments, frame), _program.Locate(foreign.Span), _output, AdaptForeignCallback, _cancellationToken);
                 return outcome.StopMessage is null ? outcome.Value : throw new StopSignal(outcome.StopMessage);
             case CoreConstruct or CoreIsCase or CoreGetField:
                 return EvaluateData(expression, frame);
@@ -294,6 +294,25 @@ internal sealed partial class CoreMachine
             default:
                 throw new NotSupportedException($"Unknown core expression {expression.GetType().Name}.");
         }
+    }
+
+    internal static bool IsControlSignal(Exception error) => error is StopSignal or LimitSignal;
+
+    private Delegate AdaptForeignCallback(object? value, Type delegateType)
+    {
+        if (value is Delegate callback)
+        {
+            return ForeignCallbacks.FromInterpreter(delegateType,
+                arguments => callback.GetType().GetMethod("Invoke")!.Invoke(callback, System.Reflection.BindingFlags.DoNotWrapExceptions, null,
+                    [.. arguments.Select(TextBoundary.Repair)], null));
+        }
+
+        var closure = (CoreClosure)value!;
+        return ForeignCallbacks.FromInterpreter(delegateType, arguments =>
+        {
+            object?[] repaired = [.. arguments.Select(TextBoundary.Repair)];
+            return Invoke(closure.Function, closure.Captures is null ? repaired : [closure.Captures, .. repaired], fromOutside: true);
+        });
     }
 
     private object?[] EvaluateAll(IReadOnlyList<CoreExpression> expressions, Frame frame)

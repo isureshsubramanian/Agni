@@ -1,4 +1,5 @@
 using System.Reflection.Metadata;
+using Agni.Metadata;
 using Agni.Metadata.Foreign;
 
 namespace Agni.Semantics;
@@ -70,6 +71,49 @@ public static class ForeignTypes
         }
 
         return primitive.Code is PrimitiveTypeCode.Int32 or PrimitiveTypeCode.Int16 or PrimitiveTypeCode.SByte or PrimitiveTypeCode.UInt16 or PrimitiveTypeCode.UInt32 ? ParameterFit.Narrowed : ParameterFit.Exact;
+    }
+
+    internal static ParameterFit Fit(AgniType parameter, ForeignParameter dotnet, ReferenceSet references)
+    {
+        if (parameter.Kind != TypeKind.Function)
+        {
+            return Fit(parameter, dotnet);
+        }
+
+        NamedType? definition = dotnet.Type switch
+        {
+            NamedType named => named,
+            GenericInstanceType generic => generic.Definition,
+            _ => null,
+        };
+        if (dotnet.Passing != ParameterPassing.Value || definition is null
+            || references.Resolve(definition.Assembly, TypeKey.Parse(definition.FullName)) is not { } location)
+        {
+            return ParameterFit.None;
+        }
+
+        ForeignTypeDefinition description = ForeignLookup.DescribeType(references, location);
+        IReadOnlyList<ForeignType> arguments = dotnet.Type is GenericInstanceType instance ? instance.Arguments : [];
+        if (description.DelegateInvoke is not { } invoke || description.GenericParameters.Length != arguments.Count
+            || invoke.Parameters.Length != parameter.Parameters.Count)
+        {
+            return ParameterFit.None;
+        }
+
+        bool Matches(AgniType agni, ForeignType clr)
+        {
+            if (clr is GenericParameterType { BelongsToMethod: false } slot && (uint)slot.Index < (uint)arguments.Count)
+            {
+                clr = arguments[slot.Index];
+            }
+
+            return clr is PrimitiveType primitive && FromPrimitive(primitive.Code) == agni;
+        }
+
+        return invoke.Parameters.Select((p, i) => p.Passing == ParameterPassing.Value && Matches(parameter.Parameters[i], p.Type)).All(static fits => fits)
+            && Matches(parameter.Element!, invoke.ReturnType)
+            ? ParameterFit.Exact
+            : ParameterFit.None;
     }
 
     public static bool EndsWithOptionalCancel(ForeignMember member)

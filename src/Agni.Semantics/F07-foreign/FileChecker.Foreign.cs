@@ -161,6 +161,7 @@ internal sealed partial class FileChecker
             Wait = isAsync ? wait : ForeignWait.None,
             PassesNoCancel = leavesOutCancel,
             ClrParameters = selected?.ClrParameters,
+            DelegateParameters = selected?.DelegateParameters,
             ClrReturn = selected?.ClrReturn,
         };
         var function = new FunctionSymbol(
@@ -359,10 +360,17 @@ internal sealed partial class FileChecker
             return null;
         }
 
-        (ForeignMember? exact, ParameterFit[] exactFits) = ChooseOverload(statics, parameters, declared, matchResult: true, isAsync);
-        if (exact is null)
+        (ForeignMember? exact, ParameterFit[] exactFits, bool ambiguous) = ChooseOverload(statics, parameters, declared, matchResult: true, isAsync);
+        if (exact is null && !ambiguous)
         {
-            (exact, exactFits) = ChooseOverload(statics, parameters, declared, matchResult: false, isAsync);
+            (exact, exactFits, ambiguous) = ChooseOverload(statics, parameters, declared, matchResult: false, isAsync);
+        }
+
+        if (ambiguous)
+        {
+            Report(DiagnosticCodes.ForeignNoMatchingOverload, parameterList?.Span ?? header.Span,
+                $"More than one static overload of '{typeName}.{name}' matches this binding's delegate signature.");
+            return null;
         }
 
         if (exact is null)
@@ -390,10 +398,11 @@ internal sealed partial class FileChecker
             wait,
             ForeignTypes.Bound(exact).Count < exact.Parameters.Length,
             [.. ForeignTypes.Bound(exact).Select(p => ForeignTypes.Of(p.Type).DotnetName)],
-            ForeignTypes.Of(ForeignWaits.Result(exact.ReturnType)).DotnetName);
+            ForeignTypes.Of(ForeignWaits.Result(exact.ReturnType)).DotnetName,
+            [.. ForeignTypes.Bound(exact).Select((p, i) => parameters[i].Type.Kind == TypeKind.Function ? p.Type : null)]);
     }
 
-    private static (ForeignMember? Member, ParameterFit[] Fits) ChooseOverload(
+    private (ForeignMember? Member, ParameterFit[] Fits, bool Ambiguous) ChooseOverload(
         ForeignMember[] statics,
         List<ParameterSymbol> parameters,
         BindingReturn declared,
@@ -404,6 +413,7 @@ internal sealed partial class FileChecker
         ParameterFit[] chosenFits = [];
         int fewestNarrowed = int.MaxValue;
         bool chosenLeavesOut = false;
+        bool tied = false;
         foreach (ForeignMember candidate in statics.Where(m => ForeignTypes.Bound(m).Count == parameters.Count))
         {
             if (matchResult && ((ForeignWaits.Of(candidate.ReturnType) != ForeignWait.None) != isAsync
@@ -412,7 +422,7 @@ internal sealed partial class FileChecker
                 continue;
             }
 
-            ParameterFit[] fits = [.. ForeignTypes.Bound(candidate).Select((p, i) => ForeignTypes.Fit(parameters[i].Type, p))];
+            ParameterFit[] fits = [.. ForeignTypes.Bound(candidate).Select((p, i) => ForeignTypes.Fit(parameters[i].Type, p, References!))];
             if (fits.Any(f => f == ParameterFit.None))
             {
                 continue;
@@ -426,10 +436,15 @@ internal sealed partial class FileChecker
                 chosenFits = fits;
                 fewestNarrowed = narrowed;
                 chosenLeavesOut = leavesOut;
+                tied = false;
+            }
+            else if (narrowed == fewestNarrowed && chosenLeavesOut == leavesOut)
+            {
+                tied = true;
             }
         }
 
-        return (chosen, chosenFits);
+        return (chosen, chosenFits, tied && parameters.Any(p => p.Type.Kind == TypeKind.Function));
     }
 
     private void ReportMemberNotFound(string typeName, SyntaxToken nameToken, string? problem)
@@ -500,6 +515,13 @@ internal sealed partial class FileChecker
     {
         string name = TextOf(nameToken);
         string written = $"{name}({string.Join(", ", parameters.Select(p => p.Type.Name))})";
+        if (parameters.Any(p => p.Type.Kind == TypeKind.Function))
+        {
+            Report(DiagnosticCodes.ForeignNoMatchingOverload, parameterList?.Span ?? header.Span,
+                $"'{typeName}' has no static method {written} with matching parameter types and delegate signatures.");
+            return;
+        }
+
         ForeignMember[] bindable = [.. statics.Where(ForeignTypes.CanBind)];
         ForeignMember[] others = [.. statics.Where(m => !ForeignTypes.CanBind(m))];
         string message = $"'{typeName}' has no static method {written}: no '{name}' takes parameters of these types in this order.";
@@ -637,7 +659,7 @@ internal sealed partial class FileChecker
         _ => BuiltInTypes.ResultOf(BuiltInTypes.OptionOf(declared.Type), BuiltInTypes.ForeignError),
     };
 
-    private sealed record ComparedMethod(string Library, IReadOnlyList<bool> NarrowedParameters, bool NarrowedReturn, ForeignWait Wait, bool LeavesOutCancel, IReadOnlyList<string> ClrParameters, string ClrReturn);
+    private sealed record ComparedMethod(string Library, IReadOnlyList<bool> NarrowedParameters, bool NarrowedReturn, ForeignWait Wait, bool LeavesOutCancel, IReadOnlyList<string> ClrParameters, string ClrReturn, IReadOnlyList<ForeignType?> DelegateParameters);
 
     private sealed record BindingReturn(AgniType Type, ForeignReturnForm Form, SyntaxNode? TypeNode);
 }

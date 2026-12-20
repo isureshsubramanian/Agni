@@ -523,11 +523,18 @@ internal sealed partial class MetadataEmitter
         return handle;
     }
 
-    private TypeReferenceHandle TypeReference(LibraryIdentity library, string namespaceName, string name) =>
-        _metadata.AddTypeReference(
-            AssemblyReference(library),
-            namespaceName.Length == 0 ? default : _metadata.GetOrAddString(namespaceName),
-            _metadata.GetOrAddString(name));
+    private TypeReferenceHandle TypeReference(LibraryIdentity library, string namespaceName, string name)
+    {
+        int nested = name.LastIndexOf('+');
+        if (nested >= 0)
+        {
+            return _metadata.AddTypeReference(TypeReference(library, namespaceName, name[..nested]), default,
+                _metadata.GetOrAddString(name[(nested + 1)..]));
+        }
+
+        return _metadata.AddTypeReference(AssemblyReference(library),
+            namespaceName.Length == 0 ? default : _metadata.GetOrAddString(namespaceName), _metadata.GetOrAddString(name));
+    }
 
     private AssemblyReferenceHandle AssemblyReference(LibraryIdentity library)
     {
