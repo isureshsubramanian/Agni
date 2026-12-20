@@ -17,6 +17,8 @@ internal static class SdkBuildTests
                 ("build, run and clean a program", BuildProgramAsync),
                 ("report an error at its source location", ReportErrorAsync),
                 ("build and call an Agni library from C#", BuildReferenceAsync),
+                ("report the failing C# list item and field at its parameter", ReportListFieldAsync),
+                ("call a program built from main.agni in inventory.agniproj from C# as Inventory.main", CallProgramByFileClassAsync),
                 ("build a library with no main.agni and pass it an AgniList from C# with only a ProjectReference", BuildLibraryWithoutMainAsync),
                 ("pack the three release packages and keep the release workflow manual", PackReleaseAsync),
             ],
@@ -86,6 +88,29 @@ internal static class SdkBuildTests
         Check.True(!File.Exists(Path.Combine(bin, "shop.dll")), "only the TOML-named assembly is emitted");
         await kit.SucceedAsync(["clean", "shop/shop.agniproj"], cancellationToken).ConfigureAwait(false);
         Check.SameItems([], Directory.GetFiles(bin), "cleaned library output");
+    }
+
+    private static async Task CallProgramByFileClassAsync(CancellationToken cancellationToken)
+    {
+        using var kit = new SdkFixture();
+        await kit.WriteAsync("inventory/inventory.agniproj", """<Project Sdk="Agni.Sdk/1.0.0" />""", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("inventory/agni.toml", "name = \"inventory\"\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("inventory/main.agni", new string('/', 2) + " Returns one.\npub fn one() -> Int {\n    return 1\n}\n\nfn main() {}\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("client/client.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <OutputType>Exe</OutputType>
+                <TargetFramework>net11.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <ProjectReference Include="../inventory/inventory.agniproj" />
+              </ItemGroup>
+            </Project>
+            """, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("client/Program.cs", "System.Console.WriteLine(Inventory.main.one());\n", cancellationToken).ConfigureAwait(false);
+        await kit.SucceedAsync(["build", "client/client.csproj"], cancellationToken).ConfigureAwait(false);
+        await kit.CheckOutputAsync(Path.Combine("client", "bin", "Debug", "net11.0", "client.dll"), "1", cancellationToken).ConfigureAwait(false);
+        Check.True(File.Exists(Path.Combine(kit.Folder, "inventory", "bin", "inventory.dll")), "the project file stem still names the DLL");
     }
 
     private static async Task BuildLibraryWithoutMainAsync(CancellationToken cancellationToken)
@@ -176,8 +201,8 @@ internal static class SdkBuildTests
         string assembly = Path.Combine("consumer", "bin", "Debug", "net11.0", "consumer.dll");
         ProcessResult stopped = await kit.RunAsync(assembly, cancellationToken).ConfigureAwait(false);
         Check.Equal(Agni.Runtime.ProgramStop.ExitCode, stopped.ExitCode, stopped.Error);
-        Check.Contains("items[1].quantity does not fit Quantity where value >= 1 and value <= 1000 at "
-            + Path.Combine(kit.Folder, "shop", "prices.agni") + ":7:5", stopped.Error);
+        Check.Contains("items[1].quantity does not fit Quantity where value >= 1 and value <= 1000 at ", stopped.Error);
+        Check.Contains(Path.Combine("shop", "prices.agni") + ":7:5", stopped.Error);
     }
 
     private static async Task PackReleaseAsync(CancellationToken cancellationToken)

@@ -243,10 +243,13 @@ public static class AgniCompiler
         }
 
         using ReferenceCatalog references = catalog.Value;
-        string programName = options.AssemblyName ?? CodeGenerator.ProgramNameFor(program.Main is { } main ? program.SourceOf(main).Path : program.Source.Path);
-        if (CodeGenerator.LibraryNameClash(programName, references) is { } clash)
+        string programName = CodeGenerator.ProgramNameFor(program.Main is { } main ? program.SourceOf(main).Path : program.Source.Path);
+        string assemblyName = options.AssemblyName ?? programName;
+        if (CodeGenerator.LibraryNameClash(assemblyName, references) is { } clash)
         {
-            return Refused(diagnostics, [clash]);
+            return Refused(diagnostics, [options.AssemblyName is null
+                ? clash
+                : "A program cannot be named like the .NET library '" + assemblyName + "'. Rename the project file."]);
         }
 
         LibraryOutput? library = options.Library;
@@ -255,7 +258,7 @@ public static class AgniCompiler
             return Refused(diagnostics, ["A library cannot be named like the .NET library '" + library.AssemblyName + "'. Change the name in agni.toml."]);
         }
 
-        Outcome<ProgramWriter> writer = await DeepWork.RunAsync(() => CodeGenerator.Generate(program, references, profile, programName, allowLibrary, namespaceName, library?.AssemblyName), cancellationToken).ConfigureAwait(false);
+        Outcome<ProgramWriter> writer = await DeepWork.RunAsync(() => CodeGenerator.Generate(program, references, profile, programName, allowLibrary, namespaceName, library?.AssemblyName ?? assemblyName), cancellationToken).ConfigureAwait(false);
         if (!writer.Succeeded)
         {
             return Refused(diagnostics, writer.Problems);
