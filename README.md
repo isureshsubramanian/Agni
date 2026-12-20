@@ -12,7 +12,7 @@ to prove every promise for **every possible input**. When it cannot, it shows yo
 input that breaks it. The result is a normal .NET assembly that C#, F# and the rest of .NET
 can use.
 
-> **Preview.** This is `1.0.0-preview.1`, an early release so you can try Agni now. Known gaps,
+> **Pre-release.** This is `1.0.0-preview.1`, a pre-release of Agni 1.0 so you can try it now. Known gaps,
 > all being fixed for 1.0: a library whose public interfaces are used from another Agni package
 > can report some promises as proved that are not yet checked across the package; values passed
 > in from C# that are extremely deeply nested, or `null`, can crash instead of stopping with a
