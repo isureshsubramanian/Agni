@@ -1,119 +1,316 @@
 # Agni
 
-**Agni is a programming language for .NET that proves what your code promises.**
+**A programming language for .NET that proves your code does what it promises.**
 
-You write ordinary code and, next to it, the promises it keeps: what a function needs, what it
-gives back, and which values a type may hold. Agni checks those promises before the program runs
-and tells you, in plain words, which are proved, which are only tested, and which are broken,
-with a concrete input that breaks them. The result compiles to a normal .NET assembly that C# and
-other .NET languages can call.
+Most bugs are not typos. They are broken assumptions: a discount that can make a price
+negative, a count that can be zero, a sum that can overflow. Tests catch the cases someone
+thought of. Agni checks all of them.
 
-Agni is built to be written by people and AI coding agents alike. It ships with a compact guide
-for agents, every diagnostic has a code and a suggested fix, and `agni assist` lets a model write
-code that Agni then checks and sends back for repair until it holds.
+In Agni you write ordinary code and, next to each function, the promises it keeps: what it
+needs from its caller and what it guarantees in return. Before your program runs, Agni tries
+to prove every promise for **every possible input**. When it cannot, it shows you the exact
+input that breaks it. The result is a normal .NET assembly that C#, F# and the rest of .NET
+can use.
 
-## A first look
+## Try it in two minutes
+
+```sh
+dotnet tool install -g Agni
+agni new shop && cd shop
+agni run main.agni
+```
+
+Then follow [Your first project](#your-first-project): write a three-line promise, watch Agni
+prove it, and then watch it catch a bug your test missed. That moment, a failing input you
+never thought of, handed to you before the code ever ran, is the best way to see what Agni is
+for.
+
+## Why Agni
+
+### The problem
+
+Software is now written faster than people can check it. AI assistants produce whole
+functions in seconds, and the slow, error-prone step has become the review: does this code
+really do what it should, for every input, including the ones nobody thought to test?
+
+Tests answer that question for a handful of examples. Code review answers it for whatever the
+reviewer happened to notice. Tools that can give a real guarantee, formal verification, have
+existed for decades, but they ask for specialist knowledge and rarely fit into ordinary
+projects. So most code ships on trust.
+
+### What Agni sets out to achieve
+
+**Make proven-correct code the normal way to write everyday .NET software.** Concretely:
+
+- **Every claim about the code is checked by a machine.** A function states what it needs
+  and what it guarantees, and Agni either proves it for all inputs or shows an input that
+  breaks it. There is no third state hidden behind a green build.
+- **People review intent, not implementation.** A reviewer reads a few lines of promises in
+  plain words (`agni contracts`) instead of every line of the body. If the promises are right
+  and proved, the body is right.
+- **AI can write code that you can trust.** An AI agent's output is held to the same proofs,
+  so a confident but wrong answer is caught before it lands, with the failing input to fix it.
+- **Proofs you do not have to take on faith.** Every proof is re-checked by a small,
+  separate proof kernel, and a second, independently written checker keeps that kernel honest
+  in Agni's own test suite.
+- **No new world to move to.** Agni compiles to ordinary .NET, uses NuGet packages and .NET
+  libraries, builds with `dotnet build` and is callable from C#. You can start with one
+  library inside an existing system.
+
+### How it helps
+
+| You are | Agni gives you |
+|---|---|
+| **A developer** | Bugs found while you write the code, each with the exact input that triggers it, and no overflow or divide-by-zero left to chance. |
+| **A reviewer or lead** | A short list of promises to approve instead of a long diff to read, and an approval lock that flags any later change to an approved promise. |
+| **A team using AI assistants** | Code from a model that has been checked and repaired against its promises before anyone reads it. Mistakes go back to the model, not to your reviewers. |
+| **A business** | Fewer production incidents from edge cases, promises that serve as always-current documentation, and an audit trail of what was proved, what was only tested and who approved it. |
+
+### What it looks like in practice
+
+- A pricing function promises never to return a negative amount. A one-character slip breaks
+  that for a 20% discount. Agni reports it with the exact input, before any customer sees it.
+- A team lets an AI assistant add features. A change is written only when the code checks
+  cleanly, nothing new is broken and no approved promise was changed behind the team's back.
+- A library publishes its promises inside its package. Every program that uses it is checked
+  against those promises, without needing the library's source.
+
+## Install
+
+1. Install the [.NET 11 SDK](https://dotnet.microsoft.com/download).
+2. Install the `agni` command:
+
+   ```sh
+   dotnet tool install -g Agni
+   ```
+
+3. Check that it works:
+
+   ```sh
+   agni --help
+   ```
+
+To update later, run `dotnet tool update -g Agni`.
+
+## Your first project
+
+### 1. Create a project
+
+```sh
+agni new shop
+cd shop
+```
+
+This creates `agni.toml` (the project file), `main.agni` and a `.gitignore`.
+
+### 2. Write a function with promises
+
+Replace `main.agni` with:
 
 ```agni
 type Quantity = Int where value >= 1 and value <= 1000
 
-// Total price in cents for a number of items.
-fn total_cents(price_cents: Int, count: Quantity) -> Int
+// Price of an order line after a percentage discount, in cents.
+fn line_total(price_cents: Int, count: Quantity, discount_percent: Int) -> Int
     requires price_cents >= 0 and price_cents <= 1_000_000
-    ensures result >= price_cents
+    requires discount_percent >= 0 and discount_percent <= 100
+    ensures result >= 0
+    ensures result <= price_cents * count
 {
-    return price_cents * count
+    let gross = price_cents * count
+    return gross - gross * discount_percent / 100
 }
 
 fn main() {
-    print("total: {total_cents(250, 4)} cents")
+    print("total: {line_total(250, 4, 10)} cents")
+}
+
+test "ten percent off four items" {
+    assert line_total(250, 4, 10) == 900
 }
 ```
 
-```text
-$ agni verify shop.agni
-shop.agni: 2 of 2 promises proved; 1 of 1 arithmetic check proved.
-Proved    total_cents  requires price_cents >= 0 and price_cents <= 1_000_000
-Proved    total_cents  ensures result >= price_cents
-Proved    total_cents  '*' at line 8, column 24 cannot overflow
+- `type Quantity = Int where ...` is a whole number that can only hold 1 to 1,000.
+- `requires` says what a caller must provide. Every call is checked against it.
+- `ensures` says what the function guarantees. Agni proves it for every allowed input.
+- `test` blocks sit next to the code they test.
 
-$ agni run shop.agni
-total: 1000 cents
+### 3. Prove it
+
+```text
+$ agni verify main.agni
+main.agni: 4 of 4 promises proved; 4 of 4 arithmetic checks proved.
+Proved    line_total  requires price_cents >= 0 and price_cents <= 1_000_000
+Proved    line_total  requires discount_percent >= 0 and discount_percent <= 100
+Proved    line_total  ensures result >= 0
+Proved    line_total  ensures result <= price_cents * count
+Proved    line_total  '*' at line 10, column 29 cannot overflow
+Proved    line_total  '*' at line 11, column 26 cannot overflow
+Proved    line_total  '/' at line 11, column 45 cannot overflow or divide by zero
+Proved    line_total  '-' at line 11, column 18 cannot overflow
 ```
 
-Every call to `total_cents` is checked against its `requires` line, the `ensures` line is proved
-for every allowed input, and the multiplication is proved never to overflow. Change the promise
-to something false and `agni verify` reports it as **Broken**, with the input that breaks it.
+### 4. Run it and test it
 
-## Highlights
+```text
+$ agni run main.agni
+total: 900 cents
 
-- **Promises, proved.** `requires`, `ensures`, loop invariants, range types (`type ... where`)
-  and lemmas. Each promise gets a clear verdict: Proved, Bounded, Tested, Unproved or Broken.
-- **A small, independent proof checker.** Every proof is checked by a small kernel, and a second,
-  separately written checker confirms it.
-- **Safe by default.** Whole-number overflow, list indexes and absent values are checked;
-  `T?` and `Result` make failure explicit.
-- **Modern language core.** Records, choices with `match`, generics, interfaces, sequences with
-  `yield`, function values, `async`/`await`, and `await parallel` with keepers for shared data.
-- **Part of .NET.** Call any .NET library through `foreign` blocks and NuGet packages, build with
-  `dotnet build`, and call Agni libraries from C#. A library carries its promises inside its
-  assembly, so callers are checked against them.
-- **Made for review.** `agni contracts`, `agni spec` and `agni audit` show what the code promises
-  and what changed; an approval lock records what a person has signed off.
-- **Fast feedback.** Proof certificates are cached, so unchanged code is not proved twice.
-- **Cross-platform.** Built and tested on macOS, Linux and Windows.
+$ agni test main.agni
+PASS  ten percent off four items  (44 ms)
+Result: 1 passed, 0 failed, 1 total in 0.0 s
+```
 
-## Install
+### 5. See Agni catch a bug
 
-Agni needs the [.NET 11 SDK](https://dotnet.microsoft.com/download). Install the `agni` command
-as a .NET tool:
+Change `/ 100` to `/ 10`, a slip that compiles fine in any language, and verify again:
+
+```text
+$ agni verify main.agni
+main.agni: 3 of 4 promises proved, 1 broken; 4 of 4 arithmetic checks proved.
+...
+Broken    line_total  ensures result >= 0
+          at the return on line 11, column 5 it fails when run with price_cents = 1, count = 1, discount_percent = 20
+          Agni stopped the program: line_total broke its promise ensures result >= 0 at main.agni:11:5
+```
+
+Agni did not just guess. It found an input that breaks the promise, ran the code with it and
+saw the failure. Your test still passes, because it only tried one discount. For the full
+picture of any line, ask:
 
 ```sh
-dotnet tool install -g Agni
+agni explain main.agni:7
 ```
 
-## Commands
+## Everyday commands
 
-| Command | What it does |
+| Task | Command |
 |---|---|
-| `agni new <name>` | Create a new project with an `agni.toml` project file |
-| `agni check [path]` | Check the code and its promises |
-| `agni verify [path]` | Prove the promises and list a verdict for each |
-| `agni run <file.agni>` | Build and run a program |
-| `agni test [path]` | Run the tests of a project |
-| `agni build [path]` | Compile a program or library (`--pack` writes a NuGet package) |
-| `agni add <name>` | Add or update a NuGet package |
-| `agni fmt [path]` | Format source files in the standard layout |
-| `agni contracts` / `agni spec` / `agni audit` | Review promises and what changed |
-| `agni explain` | Explain a result in plain words |
-| `agni doc` | Produce the reference of a library |
-| `agni edit` | Change code by structured instruction |
-| `agni assist` | Let an AI model write code, checked and repaired by Agni |
+| Find mistakes quickly | `agni check main.agni` |
+| Prove every promise | `agni verify main.agni` |
+| Require everything proved (for CI) | `agni verify main.agni --all-proved` |
+| Run the program | `agni run main.agni` |
+| Run the tests | `agni test main.agni` |
+| Try generated inputs against promises | `agni test main.agni --generated` |
+| Format the code | `agni fmt main.agni` |
+| Understand a result | `agni explain main.agni:12` |
+| List promises in plain words | `agni contracts main.agni` |
+| Build a .NET assembly | `agni build main.agni` |
+| Add a NuGet package | `agni add Humanizer` |
 
-Run `agni --help` or `agni <command> --help` for every option.
+Run `agni <command> --help` for every option. Commands exit with `0` on success, `1` when
+something is wrong with the code (a mistake, a failed test, a broken promise) and `2` when the
+command itself was used wrongly, so they fit straight into scripts and build pipelines.
 
-## Projects and packages
+### What the verdicts mean
 
-A project is a folder with an `agni.toml` file:
+| Verdict | Meaning |
+|---|---|
+| `Proved` | Holds for every input that meets the `requires` lines. This is the goal. |
+| `Broken` | Agni found an input that breaks it, ran it and saw the failure. The input is shown. |
+| `Bounded 8` | With `--bounded 8`: holds while loops run at most 8 times. Not a full proof. |
+| `Tested` | `agni test --generated` tried many inputs and none broke it. Not a proof. |
+| `not sure` | The prover could not decide. The reason says what to add, such as a loop `invariant`. |
 
-```toml
-name = "shop"
-version = "1.0.0"
-target = "net11.0"
+## Using .NET libraries
 
-[packages]
-Humanizer = "2.14.1"
+Call any .NET method with a `foreign` block. Agni checks each line against the real method:
+
+```agni
+foreign "System.Math" {
+    fn Max(a: Int, b: Int) -> Int
+    fn Sqrt(x: Float) -> Float
+}
+
+fn main() {
+    print("{Max(3, 9)} {Sqrt(16.0)}")
+}
 ```
 
-Packages are restored through the .NET SDK and pinned in `agni.lock` with exact versions and
-content hashes. Set `kind = "library"` to build a library; `agni build --pack` produces a NuGet
-package that carries the library's promises, sources and proof certificates.
+To use a NuGet package, add it to the project and declare it in your file:
 
-## For AI coding agents
+```sh
+agni add Humanizer
+```
 
-The folder [`skills/agni/`](skills/agni/) is a complete guide for coding agents: the rules of
-the language, how to write promises, every diagnostic with its fix, the grammar and runnable
-examples. Point your agent at [`skills/agni/SKILL.md`](skills/agni/SKILL.md) to get started.
+```agni
+use package "Humanizer"
+
+foreign "Humanizer.NumberToWordsExtension" {
+    fn ToWords(number: Int) -> Text
+}
+```
+
+Packages are downloaded by the .NET SDK and pinned in `agni.lock` with exact versions and
+content hashes, so every machine builds the same thing. .NET objects such as `HttpClient` and
+generic types such as `Queue<T>` can be used too. See the network example in
+[`skills/agni/examples/network`](skills/agni/examples/network).
+
+## Using Agni from C# and `dotnet build`
+
+An Agni project is a .NET assembly like any other. Its public (`pub`) functions become static
+methods in a namespace named after the project, so a project named `pricing` is called from
+C# as `Pricing.orders.total_cents(...)`. Calls from C# are checked against the function's
+`requires` lines at run time, so a promise cannot be bypassed from outside.
+
+To build with the .NET tools you already use, add an `.agniproj` project file that uses the
+`Agni.Sdk` project SDK, and reference it from your C# projects as usual. Details are in
+[`skills/agni/LANGUAGE.md`](skills/agni/LANGUAGE.md#building-with-dotnet-build).
+
+## Sharing a library
+
+Set `kind = "library"` in `agni.toml`, then:
+
+```sh
+agni build lib.agni --pack
+```
+
+This writes a NuGet package that carries the library's promises inside its assembly, with its
+sources and proof certificates. Programs that use the library are checked against those
+promises, and `agni verify --libraries` re-checks the library from its packaged source.
+
+## Working with AI coding agents
+
+The [`skills/agni/`](skills/agni/) folder is a complete guide written for coding agents: the
+language rules, how to write promises, every diagnostic with its fix, the grammar and runnable
+examples. Point your agent at [`skills/agni/SKILL.md`](skills/agni/SKILL.md) before it writes
+Agni.
+
+To let a model write the code and have Agni check it, set `AGNI_MODEL_A` to a program that
+takes a JSON request on standard input and answers on standard output, then run:
+
+```sh
+agni assist main.agni "add a function that applies a coupon"
+```
+
+Agni checks and verifies each reply and sends any problems back, for up to 8 rounds. It writes
+the file only when the code is clean and nothing new is broken.
+
+## Things to try next
+
+Small challenges that show what Agni can do. Each takes a few minutes.
+
+- **Break it on purpose.** In `line_total`, remove the `requires discount_percent <= 100`
+  line and run `agni verify`. Which promise falls, and with what input?
+- **Make it overflow.** Raise the `price_cents` limit to `9_000_000_000_000_000` and see which
+  arithmetic check Agni can no longer prove.
+- **Prove a loop.** Write a function that adds up a list, promise `ensures result >= 0` for a
+  list of non-negative numbers, and add the loop `invariant` Agni asks for until it says
+  `Proved`.
+- **Let Agni invent the tests.** Run `agni test main.agni --generated` and see it try inputs
+  against your `ensures` lines.
+- **Read your code as a contract.** Run `agni contracts main.agni` and see every promise in
+  plain words, the way a reviewer would.
+- **Call .NET.** Bind `System.Math.Max` with a `foreign` block and use it from Agni.
+- **Hand it to an AI.** Point your coding agent at [`skills/agni/SKILL.md`](skills/agni/SKILL.md)
+  and ask it to write a small Agni program with promises. See how many come back `Proved`.
+
+## When something goes wrong
+
+Every message has a code such as `AGNI2005`, the place in the file, and a suggested fix.
+[`skills/agni/ERRORS.md`](skills/agni/ERRORS.md) lists every code with what to do about it,
+and `agni explain` shows what Agni knew when it judged a line. Add `--json` to most commands
+for output a tool can read.
 
 ## Building from source
 
@@ -123,14 +320,15 @@ cd Agni
 dotnet build Agni.slnx -c Release
 ```
 
-Agni has no third-party dependencies. Tests run on Agni's own test runner, one feature group at
-a time:
+Agni has no third-party dependencies. Its tests run on Agni's own test runner, one feature
+group at a time:
 
 ```sh
 dotnet run --project tests/Agni.Tests.csproj -c Release -- --feature F01-functions
 ```
 
-Release steps are described in [RELEASING.md](RELEASING.md).
+Agni is built and tested on macOS, Linux and Windows. Release steps are in
+[RELEASING.md](RELEASING.md).
 
 ## License
 
