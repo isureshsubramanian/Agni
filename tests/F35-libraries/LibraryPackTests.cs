@@ -69,7 +69,7 @@ internal static class LibraryPackTests
             Check.Contains("<id>shop</id>", nuspec);
             Check.Contains("<version>1.2.0</version>", nuspec);
             Check.Contains("<group targetFramework=\"net11.0\">", nuspec);
-            Check.Contains("<dependency id=\"Agni.Runtime\" version=\"" + typeof(Agni.Runtime.SourceLocation).Assembly.GetName().Version!.ToString(3) + "\" />", nuspec);
+            Check.Contains("<dependency id=\"Agni.Runtime\" version=\"" + typeof(Agni.Runtime.SourceLocation).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0] + "\" />", nuspec);
             Check.Contains("<dependency id=\"Humanizer\" version=\"2.14.1\" />", nuspec);
         }
 

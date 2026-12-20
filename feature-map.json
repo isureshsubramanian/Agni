@@ -38,6 +38,8 @@
     "src/Agni.Metadata/Shared": ["F07-foreign", "F34-nuget-build"],
     "src/Agni.Metadata/F07-foreign": ["F07-foreign", "F34-nuget-build"],
     "src/Agni.Sdk": ["F34-nuget-build"],
+    "src/Agni.Cli/README.md": ["F34-nuget-build"],
+    "src/Agni.Runtime/README.md": ["F34-nuget-build"],
     "tests/F34-nuget-build": ["F34-nuget-build"],
     "tests/_fixtures/LibraryReader": ["F34-nuget-build"],
     "tests/_fixtures/Package": ["F34-nuget-build"],

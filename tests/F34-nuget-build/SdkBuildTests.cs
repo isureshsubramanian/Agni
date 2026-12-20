@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using System.Reflection;
+using System.Xml.Linq;
 using Agni.SpecQuality;
 using Agni.TestRunner;
 using Agni.Tests.Foundation;
@@ -15,6 +17,7 @@ internal static class SdkBuildTests
                 ("build, run and clean a program", BuildProgramAsync),
                 ("report an error at its source location", ReportErrorAsync),
                 ("build and call an Agni library from C#", BuildReferenceAsync),
+                ("pack the three release packages and keep the release workflow manual", PackReleaseAsync),
             ],
             cancellationToken);
 
@@ -82,6 +85,86 @@ internal static class SdkBuildTests
         Check.True(!File.Exists(Path.Combine(bin, "shop.dll")), "only the TOML-named assembly is emitted");
         await kit.SucceedAsync(["clean", "shop/shop.agniproj"], cancellationToken).ConfigureAwait(false);
         Check.SameItems([], Directory.GetFiles(bin), "cleaned library output");
+    }
+
+    private static async Task PackReleaseAsync(CancellationToken cancellationToken)
+    {
+        string folder = Directory.CreateTempSubdirectory("agni-release-").FullName;
+        try
+        {
+            string configuration = string.Equals(Path.GetFileName(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)), "release", StringComparison.OrdinalIgnoreCase)
+                ? "Release"
+                : "Debug";
+            foreach (string project in new[] { "Agni.Cli", "Agni.Runtime", "Agni.Sdk" })
+            {
+                ProcessResult packed = await ProcessRun.RunAsync(ProcessRun.DotnetPath(),
+                    ["pack", Path.Combine("src", project, project + ".csproj"), "--no-build", "-c", configuration, "-o", folder,
+                        "-nologo", "-v:q", "-m:1", "-p:UseSharedCompilation=false", "-nr:false"],
+                    Repo.Root, environment: null, cancellationToken).ConfigureAwait(false);
+                Check.Equal(0, packed.ExitCode, packed.Output + packed.Error);
+            }
+
+            string version = typeof(Agni.Runtime.SourceLocation).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+            string[] ids = ["Agni", "Agni.Runtime", "Agni.Sdk"];
+            Check.SameItems(ids.Select(id => id + "." + version + ".nupkg"),
+                Directory.GetFiles(folder, "*.nupkg").Select(Path.GetFileName).Order(StringComparer.Ordinal), "packages at the one version");
+            foreach (string id in ids)
+            {
+                using ZipArchive package = ZipFile.OpenRead(Path.Combine(folder, id + "." + version + ".nupkg"));
+                string[] entries = [.. package.Entries.Select(static e => e.FullName)];
+                XDocument nuspec;
+                using (Stream stream = package.GetEntry(id + ".nuspec")!.Open())
+                {
+                    nuspec = XDocument.Load(stream);
+                }
+
+                XElement[] all = [.. nuspec.Descendants()];
+                Check.Equal(id, all.Single(static e => e.Name.LocalName == "id").Value, "package id");
+                Check.Equal(version, all.Single(static e => e.Name.LocalName == "version").Value, id + " version");
+                Check.Equal("Apache-2.0", all.Single(static e => e.Name.LocalName == "license").Value, id + " licence");
+                Check.True(entries.Contains("README.md"), id + " carries its README");
+                string[] outside = [.. all.Where(static e => e.Name.LocalName == "dependency")
+                    .Select(static e => (string?)e.Attribute("id") ?? "")
+                    .Where(d => !ids.Contains(d, StringComparer.OrdinalIgnoreCase))];
+                Check.SameItems([], outside, id + " dependencies outside the three");
+                string[] types = [.. all.Where(static e => e.Name.LocalName == "packageType").Select(static e => (string?)e.Attribute("name") ?? "")];
+                if (id == "Agni")
+                {
+                    Check.SameItems(["DotnetTool"], types, "Agni is a .NET tool");
+                    string settings = entries.Single(static e => e.EndsWith("/DotnetToolSettings.xml", StringComparison.Ordinal));
+                    using Stream stream = package.GetEntry(settings)!.Open();
+                    XElement command = XDocument.Load(stream).Descendants().Single(static e => e.Name.LocalName == "Command");
+                    Check.Equal("agni", (string?)command.Attribute("Name"), "tool command name");
+                    Check.True(entries.Contains(settings[..(settings.LastIndexOf('/') + 1)] + "Agni.Runtime.dll"), "the tool carries the runtime library");
+                }
+                else if (id == "Agni.Sdk")
+                {
+                    Check.SameItems(["MSBuildSdk"], types, "Agni.Sdk is an MSBuild SDK");
+                    foreach (string file in new[] { "Sdk/Sdk.props", "Sdk/Sdk.targets", "tools/agni.dll", "tools/agni.runtimeconfig.json", "tools/Agni.Runtime.dll" })
+                    {
+                        Check.True(entries.Contains(file), "Agni.Sdk holds " + file);
+                    }
+                }
+                else
+                {
+                    Check.True(entries.Contains("lib/net11.0/Agni.Runtime.dll"), "Agni.Runtime holds its library");
+                }
+            }
+
+            Check.SameItems(["release.yml"], Directory.GetFiles(Path.Combine(Repo.Root, ".github", "workflows")).Select(Path.GetFileName), "workflow files");
+            string[] lines = File.ReadAllLines(Path.Combine(Repo.Root, ".github", "workflows", "release.yml"));
+            int on = Array.IndexOf(lines, "on:");
+            Check.True(on >= 0, "the workflow has an on: block");
+            string[] triggers = [.. lines.Skip(on + 1).TakeWhile(static l => l.Length == 0 || l.StartsWith(' ')).Where(static l => l.Trim().Length > 0)];
+            Check.SameItems(["  push:", "    tags: ['v*']", "  workflow_dispatch:"], triggers, "only the tag and manual triggers");
+            string workflow = string.Join("\n", lines);
+            Check.Contains("      id-token: write\n", workflow);
+            Check.DoesNotContain("secrets.", workflow);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     private sealed class SdkFixture : IDisposable

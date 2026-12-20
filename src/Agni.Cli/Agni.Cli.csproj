@@ -3,7 +3,16 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>agni</AssemblyName>
     <RootNamespace>Agni.Cli</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <PackageId>Agni</PackageId>
+    <Description>The agni command: checks, proves, runs, tests and builds Agni programs and libraries for .NET.</Description>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>agni</ToolCommandName>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+    <None Include="../../skills/agni/**/*" LinkBase="skills/agni" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Agni.Diagnostics/Agni.Diagnostics.csproj" />
     <ProjectReference Include="../Agni.Syntax/Agni.Syntax.csproj" />

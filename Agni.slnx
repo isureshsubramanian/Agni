@@ -14,6 +14,7 @@
     <Project Path="src/Agni.Obligations/Agni.Obligations.csproj" />
     <Project Path="src/Agni.Prover/Agni.Prover.csproj" />
     <Project Path="src/Agni.Runtime/Agni.Runtime.csproj" />
+    <Project Path="src/Agni.Sdk/Agni.Sdk.csproj" />
     <Project Path="src/Agni.Semantics/Agni.Semantics.csproj" />
     <Project Path="src/Agni.SpecQuality/Agni.SpecQuality.csproj" />
     <Project Path="src/Agni.Syntax/Agni.Syntax.csproj" />

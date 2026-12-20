@@ -2,5 +2,11 @@
   <PropertyGroup>
     <RootNamespace>Agni.Runtime</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>true</IsPackable>
+    <PackageId>Agni.Runtime</PackageId>
+    <Description>The runtime library that compiled Agni programs and libraries reference.</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
 </Project>

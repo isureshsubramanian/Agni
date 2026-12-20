@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -181,7 +182,15 @@ internal static class LibraryBuild
 
     public static string RuntimeVersion()
     {
-        Version version = typeof(Agni.Runtime.SourceLocation).Assembly.GetName().Version ?? new Version(1, 0, 0);
+        Assembly runtime = typeof(Agni.Runtime.SourceLocation).Assembly;
+        string? informational = runtime.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrEmpty(informational))
+        {
+            int metadata = informational.IndexOf('+', StringComparison.Ordinal);
+            return metadata < 0 ? informational : informational[..metadata];
+        }
+
+        Version version = runtime.GetName().Version ?? new Version(1, 0, 0);
         return string.Create(CultureInfo.InvariantCulture, $"{version.Major}.{version.Minor}.{Math.Max(version.Build, 0)}");
     }
 
