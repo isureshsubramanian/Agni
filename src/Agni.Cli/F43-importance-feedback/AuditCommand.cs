@@ -10,9 +10,11 @@ namespace Agni.Cli;
 internal static class AuditCommand
 {
     public const string Detail =
-        "Lists the promises waiting for re-review: when a broken promise stopped a program run with 'agni run', the promise is flagged in "
+        "Lists the promises waiting for re-review, the important approvals, every .NET binding and the nullability facts trusted for it, "
+        + "every ?? proof hole, every promise accepted below Proved, every call that relies on an unproved promise, and what Agni itself trusts. "
+        + "When a broken promise stopped a program run with 'agni run', the promise is flagged in "
         + "name.baseline.json, and the flag stays until a person clears it with 'agni contracts name.agni --clear <function>'. It gives 0 when "
-        + "nothing waits and 1 when a promise waits or the baseline cannot be used. Never clear a flag yourself: only a person does, with --clear. "
+        + "nothing waits and 1 when a promise waits, the baseline cannot be used or the file has errors. Never clear a flag yourself: only a person does, with --clear. "
         + "With --stops <file> it first reads the stop report a compiled program wrote while the environment variable AGNI_STOP_REPORT named that file, "
         + "and flags each promise whose stop came from this program, exactly as 'agni run' does; the stop report itself is never changed.";
 
@@ -51,48 +53,61 @@ internal static class AuditCommand
 
         string path = Baseline.PathFor(sourcePath);
         string name = Path.GetFileName(path);
-        if (!File.Exists(path))
+        Baseline? baseline = null;
+        if (File.Exists(path))
         {
-            if (reportPath is not null
-                && await SingleFileCommands.TryWriteReportAsync(reportPath, [], json, output, error, cancellationToken).ConfigureAwait(false) is int failedNoBaseline)
+            (baseline, IReadOnlyList<string> problems) = Baseline.Read(await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false));
+            if (baseline is null)
             {
-                return failedNoBaseline;
-            }
-
-            string message = $"{sourcePath} has no baseline ({name}), so nothing is approved yet and no promise waits for re-review.";
-            return await WriteAsync(sourcePath, path, "no-baseline", ExitCodes.Success, [], [], message, json, output, error, cancellationToken, stops: stops).ConfigureAwait(false);
-        }
-
-        (Baseline? baseline, IReadOnlyList<string> problems) = Baseline.Read(await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false));
-        if (baseline is null)
-        {
-            string problem = $"The baseline {name} cannot be used: {string.Join("; ", problems)}. Ask a person to restore it from the last reviewed commit.";
-            if (reportPath is not null)
-            {
-                SarifEntry brokenEntry = new(DiagnosticCodes.BaselineUnreadable.Code, Severity.Error, problem, sourcePath, 1, 1);
-                if (await SingleFileCommands.TryWriteReportAsync(reportPath, [brokenEntry], json, output, error, cancellationToken).ConfigureAwait(false) is int failedBroken)
+                string problem = $"The baseline {name} cannot be used: {string.Join("; ", problems)}. Ask a person to restore it from the last reviewed commit.";
+                if (reportPath is not null)
                 {
-                    return failedBroken;
+                    SarifEntry brokenEntry = new(DiagnosticCodes.BaselineUnreadable.Code, Severity.Error, problem, sourcePath, 1, 1);
+                    if (await SingleFileCommands.TryWriteReportAsync(reportPath, [brokenEntry], json, output, error, cancellationToken).ConfigureAwait(false) is int failedBroken)
+                    {
+                        return failedBroken;
+                    }
                 }
-            }
 
-            return await WriteAsync(sourcePath, path, "errors", ExitCodes.Failures, [], [problem], problem, json, output, error, cancellationToken, stops: stops).ConfigureAwait(false);
+                return await WriteAsync(sourcePath, path, "errors", ExitCodes.Failures, [], [], [problem], problem, null, json, output, error, cancellationToken, stops: stops)
+                    .ConfigureAwait(false);
+            }
         }
 
         if (reportPath is not null)
         {
-            IReadOnlyList<SarifEntry> entries = await DeepWork.RunAsync(() => ToSarifEntries(source, baseline), cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<SarifEntry> entries = baseline is null ? [] : await DeepWork.RunAsync(() => ToSarifEntries(source, baseline), cancellationToken).ConfigureAwait(false);
             if (await SingleFileCommands.TryWriteReportAsync(reportPath, entries, json, output, error, cancellationToken).ConfigureAwait(false) is int failedReport)
             {
                 return failedReport;
             }
         }
 
+        (string status, int code, IReadOnlyList<ReReviewFlag> flags, string header) = FlagsPart(sourcePath, name, baseline);
+        (AuditLists? lists, IReadOnlyList<Diagnostic> errors) = await AuditReport
+            .CollectAsync(sourcePath, baseline, cancellationToken).ConfigureAwait(false);
+        if (lists is null)
+        {
+            return await WriteSourceErrorsAsync(sourcePath, path, flags, header, errors, json, output, error, baseline, stops, cancellationToken).ConfigureAwait(false);
+        }
+
+        return await WriteAsync(sourcePath, path, status, code, flags, [], [], AuditReport.AppendLists(header, lists), lists, json, output, error, cancellationToken, baseline, stops)
+            .ConfigureAwait(false);
+    }
+
+    private static (string Status, int Code, IReadOnlyList<ReReviewFlag> Flags, string Header) FlagsPart(string sourcePath, string name, Baseline? baseline)
+    {
+        if (baseline is null)
+        {
+            return ("no-baseline", ExitCodes.Success, [],
+                $"{sourcePath} has no baseline ({name}), so nothing is approved yet and no promise waits for re-review.");
+        }
+
         string namesText = string.Join("\n", baseline.Important.Select(f => f + ": " + (baseline.Approvals.TryGetValue(f, out var names) ? string.Join(", ", names) : "no names")));
         if (baseline.Flags.Count == 0)
         {
-            string message = $"No promise of {sourcePath} waits for re-review." + (namesText.Length == 0 ? string.Empty : "\n" + namesText);
-            return await WriteAsync(sourcePath, path, "clear", ExitCodes.Success, [], [], message, json, output, error, cancellationToken, baseline, stops).ConfigureAwait(false);
+            return ("clear", ExitCodes.Success, [],
+                $"No promise of {sourcePath} waits for re-review." + (namesText.Length == 0 ? string.Empty : "\n" + namesText));
         }
 
         var text = new StringBuilder(namesText.Length == 0 ? string.Empty : namesText + "\n");
@@ -105,8 +120,7 @@ internal static class AuditCommand
         }
 
         text.Append(CultureInfo.InvariantCulture, $"A person reviews each promise, then clears the flags with 'agni contracts {sourcePath} --clear <function>'.");
-        return await WriteAsync(sourcePath, path, "waiting", ExitCodes.Failures, baseline.Flags, [], text.ToString(), json, output, error, cancellationToken, baseline, stops)
-            .ConfigureAwait(false);
+        return ("waiting", ExitCodes.Failures, baseline.Flags, text.ToString());
     }
 
     internal static IReadOnlyList<SarifEntry> ToSarifEntries(SingleFileCommands.SourceInput source, Baseline baseline)
@@ -135,14 +149,43 @@ internal static class AuditCommand
     private static string Count(int count) =>
         count == 1 ? "1 promise" : count.ToString(CultureInfo.InvariantCulture) + " promises";
 
+    private static async Task<int> WriteSourceErrorsAsync(
+        string sourcePath,
+        string baselinePath,
+        IReadOnlyList<ReReviewFlag> flags,
+        string header,
+        IReadOnlyList<Diagnostic> diagnostics,
+        bool json,
+        TextWriter output,
+        TextWriter error,
+        Baseline? baseline,
+        StopImport? stops,
+        CancellationToken cancellationToken)
+    {
+        if (json)
+        {
+            return await WriteAsync(sourcePath, baselinePath, "errors", ExitCodes.Failures, flags, diagnostics, [], string.Empty, null, json: true, output, error, cancellationToken, baseline, stops)
+                .ConfigureAwait(false);
+        }
+
+        await output.WriteLineAsync(header.AsMemory(), cancellationToken).ConfigureAwait(false);
+        await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
+        await error.WriteLineAsync(SingleFileCommands.Summary(sourcePath, diagnostics, []).AsMemory(), cancellationToken).ConfigureAwait(false);
+        await error.WriteLineAsync($"The lists of .NET bindings, proof holes and trusted promises need {sourcePath} to check without errors.".AsMemory(), cancellationToken)
+            .ConfigureAwait(false);
+        return ExitCodes.Failures;
+    }
+
     private static async Task<int> WriteAsync(
         string sourcePath,
         string baselinePath,
         string status,
         int code,
         IReadOnlyList<ReReviewFlag> flags,
+        IReadOnlyList<Diagnostic> diagnostics,
         IReadOnlyList<string> problems,
         string text,
+        AuditLists? lists,
         bool json,
         TextWriter output,
         TextWriter error,
@@ -152,7 +195,7 @@ internal static class AuditCommand
     {
         if (json)
         {
-            await SingleFileCommands.WriteJsonAsync(output, "audit", sourcePath, status, code, [], problems, w =>
+            await SingleFileCommands.WriteJsonAsync(output, "audit", sourcePath, status, code, diagnostics, problems, w =>
             {
                 w.WriteString("baseline", baselinePath);
                 w.WriteStartObject("approvals");
@@ -177,6 +220,11 @@ internal static class AuditCommand
                 }
 
                 w.WriteEndArray();
+                if (lists is not null)
+                {
+                    AuditReport.WriteJson(w, lists);
+                }
+
                 stops?.Write(w);
             }, cancellationToken).ConfigureAwait(false);
             return code;

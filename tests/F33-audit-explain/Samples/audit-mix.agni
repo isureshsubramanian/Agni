@@ -1,0 +1,26 @@
+foreign "System.String" {
+    fn Concat(first: Text, second: Text) -> Text
+}
+
+fn shout(text: Text) -> Text
+    ensures result.length >= text.length
+{
+    return Concat(text, "!")
+}
+
+fn loud(text: Text) -> Text
+    ensures result.length >= text.length
+{
+    return shout(text)
+}
+
+lemma double_is_sum(n: Int)
+    requires n >= 0
+    ensures n * 2 == n + n
+{
+    ??
+}
+
+fn main() {
+    print(loud("tea"))
+}

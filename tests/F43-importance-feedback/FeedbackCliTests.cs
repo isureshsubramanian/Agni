@@ -223,14 +223,15 @@ internal static class FeedbackCliTests
         await kit.AgniAsync(cancellationToken, "run", Bank).ConfigureAwait(false);
         ProcessResult audit = await kit.AgniAsync(cancellationToken, "audit", Bank).ConfigureAwait(false);
         Check.Equal(1, audit.ExitCode, "a promise waits");
-        Check.Equal(
-            "Waiting for re-review in feedback-bank.baseline.json: 1 promise\n"
-            + "  withdraw: ensures result >= 0\n"
-            + "      after: " + EnsuresStop + "\n"
-            + "      clear: agni contracts feedback-bank.agni --clear withdraw\n"
-            + "A person reviews each promise, then clears the flags with 'agni contracts feedback-bank.agni --clear <function>'.\n",
-            audit.Output,
-            "the audit list");
+        Check.True(
+            audit.Output.StartsWith(
+                "Waiting for re-review in feedback-bank.baseline.json: 1 promise\n"
+                + "  withdraw: ensures result >= 0\n"
+                + "      after: " + EnsuresStop + "\n"
+                + "      clear: agni contracts feedback-bank.agni --clear withdraw\n"
+                + "A person reviews each promise, then clears the flags with 'agni contracts feedback-bank.agni --clear <function>'.\n",
+                StringComparison.Ordinal),
+            "the audit list: " + audit.Output);
         ProcessResult json = await kit.AgniAsync(cancellationToken, "audit", Bank, "--json").ConfigureAwait(false);
         Check.Equal(1, json.ExitCode, "json exit code");
         using JsonDocument doc = JsonDocument.Parse(json.Output);
@@ -246,7 +247,11 @@ internal static class FeedbackCliTests
         await CopyBankAsync(kit, cancellationToken).ConfigureAwait(false);
         ProcessResult none = await kit.AgniAsync(cancellationToken, "audit", Bank).ConfigureAwait(false);
         Check.Equal(0, none.ExitCode, "no baseline");
-        Check.Equal("feedback-bank.agni has no baseline (feedback-bank.baseline.json), so nothing is approved yet and no promise waits for re-review.\n", none.Output, "no baseline");
+        Check.True(
+            none.Output.StartsWith(
+                "feedback-bank.agni has no baseline (feedback-bank.baseline.json), so nothing is approved yet and no promise waits for re-review.\n",
+                StringComparison.Ordinal),
+            "no baseline: " + none.Output);
         await ApproveAsync(kit, cancellationToken).ConfigureAwait(false);
         ProcessResult clear = await kit.AgniAsync(cancellationToken, "audit", Bank, "--json").ConfigureAwait(false);
         Check.Equal(0, clear.ExitCode, "nothing waits");
@@ -274,7 +279,7 @@ internal static class FeedbackCliTests
         Check.Equal(0, (await FlagsAsync(kit, cancellationToken).ConfigureAwait(false)).Length, "the approval cleared it");
         ProcessResult audit = await kit.AgniAsync(cancellationToken, "audit", Bank).ConfigureAwait(false);
         Check.Equal(0, audit.ExitCode, "nothing waits");
-        Check.Equal("No promise of feedback-bank.agni waits for re-review.\n", audit.Output, "clear");
+        Check.True(audit.Output.StartsWith("No promise of feedback-bank.agni waits for re-review.\n", StringComparison.Ordinal), "clear: " + audit.Output);
     }
 
     [Test]

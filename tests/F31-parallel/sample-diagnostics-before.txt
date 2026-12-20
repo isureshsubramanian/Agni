@@ -216,6 +216,7 @@ F29-refinement/Samples/range/app.agni => AGNI2002:Error@3:14,AGNI2002:Error@9:24
 F29-refinement/Samples/record/app.agni => AGNI2002:Error@3:14,AGNI2001:Error@4:12
 F29-refinement/Samples/transitive/app.agni => AGNI2001:Error@5:12,AGNI2001:Error@5:28
 F29-refinement/Samples/transitive/price.agni => AGNI2001:Error@5:12
+F33-audit-explain/Samples/audit-mix.agni => AGNI3184:Warning@21:5
 F42-named-properties/Samples/properties-any-type-broken.agni => AGNI2903:Note@28:9
 F42-named-properties/Samples/properties-building-blocks.agni => AGNI2903:Note@29:9,AGNI2903:Note@40:9
 F42-named-properties/Samples/properties-byte-sort.agni => AGNI2903:Note@24:17
