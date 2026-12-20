@@ -44,6 +44,39 @@ internal static class BoundedKit
         : verdict.IsBounded ? "Bounded " + verdict.Bound
         : "not sure: " + verdict.Reason;
 
+    public static AssertVerdict AssertOf(VerificationReport report, string function, string text) =>
+        report.Asserts.Single(a => string.Equals(a.Function, function, StringComparison.Ordinal)
+            && string.Equals(a.Check.Description, text, StringComparison.Ordinal));
+
+    public static AssertVerdict AssertIsBounded(VerificationReport report, string function, string text, int bound)
+    {
+        AssertVerdict verdict = AssertOf(report, function, text);
+        Check.True(verdict.IsBounded, $"assert '{text}' of {function} is Bounded, but it is {Describe(verdict)}");
+        Check.Equal(bound, verdict.Bound ?? 0, "the stated bound");
+        Check.True(!verdict.Proved && !verdict.IsBroken, "Bounded is neither Proved nor Broken");
+        return verdict;
+    }
+
+    public static void AssertIsProved(VerificationReport report, string function, string text)
+    {
+        AssertVerdict verdict = AssertOf(report, function, text);
+        Check.True(
+            verdict.Proved && !verdict.IsBounded && !verdict.IsBroken && verdict.Bound is null,
+            $"assert '{text}' of {function} is Proved, but it is {Describe(verdict)}");
+    }
+
+    public static void AssertNotBounded(VerificationReport report, string function, string text)
+    {
+        AssertVerdict verdict = AssertOf(report, function, text);
+        Check.True(!verdict.IsBounded && !verdict.Proved && !verdict.IsBroken, $"assert '{text}' of {function} stays not sure, but it is {Describe(verdict)}");
+    }
+
+    public static string Describe(AssertVerdict verdict) =>
+        verdict.IsBroken ? "Broken with " + verdict.Counterexample!.Shown
+        : verdict.Proved ? "Proved"
+        : verdict.IsBounded ? "Bounded " + verdict.Bound
+        : "not sure: " + verdict.Reason;
+
     public static void EveryBoundedProofPassesTheKernel(BoundedRun run)
     {
         int proved = 0;

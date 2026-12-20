@@ -45,6 +45,10 @@ public sealed record AssertVerdict(string Function, CoreCheck Check, bool Proved
 {
     public Counterexample? Counterexample { get; init; }
 
+    public int? Bound { get; init; }
+
+    public bool IsBounded => Bound is not null && !Proved && Counterexample is null;
+
     public bool IsBroken => Counterexample is not null;
 }
 
@@ -54,6 +58,8 @@ public sealed record VerificationReport(
     IReadOnlyList<ObligationResult> Results)
 {
     public long SolverWork { get; init; }
+
+    internal long ProofWork { get; init; }
 
     public IReadOnlyList<FunctionSummary> Functions { get; init; } = [];
     public IReadOnlyList<LoopVerdict> Loops { get; init; } = [];
@@ -173,49 +179,59 @@ public static class Verifier
 
         (results, List<ProofStepVerdict> steps) = Obligations.ProofSteps.Settle(program, set, results);
         List<LoopVerdict> loops = [.. LoopVerdicts.Judge(program, set, results).Select(l => retried.Contains(l.Function) ? l with { OthersRetried = true } : l)];
-        return new VerificationReport(Promises(program, set.Functions, set.Tests, results, loops), Overflows(results), results) { Functions = set.Functions, Loops = loops, Tests = set.Tests, ProofSteps = steps, Asserts = Asserts(program, set.Functions, results, loops), SolverWork = effort.Account?.Used ?? 0 };
+        return new VerificationReport(Promises(program, set.Functions, set.Tests, results, loops), Overflows(results), results) { Functions = set.Functions, Loops = loops, Tests = set.Tests, ProofSteps = steps, Asserts = Asserts(program, set.Functions, results, loops), SolverWork = effort.Account?.Used ?? 0, ProofWork = work };
 
         List<ObligationResult> Run(IReadOnlyList<Obligation> obligations, Action<ProofProgress>? report)
         {
             var found = new List<ObligationResult>();
-            foreach (Obligation obligation in obligations)
+            try
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                string key = ProofKey(obligation);
-                if (broken?[Site(obligation)].FirstOrDefault(result => string.Equals(ProofKey(result.Obligation), key, StringComparison.Ordinal)) is { } replayedBreak)
+                foreach (Obligation obligation in obligations)
                 {
-                    found.Add(replayedBreak with { Obligation = obligation });
-                    report?.Invoke(new ProofProgress(found.Count, obligations.Count));
-                    continue;
-                }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string key = ProofKey(obligation);
+                    if (broken?[Site(obligation)].FirstOrDefault(result => string.Equals(ProofKey(result.Obligation), key, StringComparison.Ordinal)) is { } replayedBreak)
+                    {
+                        found.Add(replayedBreak with { Obligation = obligation });
+                        report?.Invoke(new ProofProgress(found.Count, obligations.Count));
+                        continue;
+                    }
 
-                if (!cache.TryGetValue(key, out ObligationResult? known))
-                {
-                    if (Skipped(obligation, effort) is { } reason)
+                    if (!cache.TryGetValue(key, out ObligationResult? known))
                     {
-                        known = new ObligationResult(obligation, false, reason, null);
-                    }
-                    else if (work > effort.FileWorkBudget)
-                    {
-                        known = new ObligationResult(obligation, false, FileBudgetUsed, null);
-                    }
-                    else
-                    {
-                        if (effort.Account is { } account)
+                        if (Skipped(obligation, effort) is { } reason)
                         {
-                            int done = found.Count;
-                            account.Starting = report is null ? null : () => report(new ProofProgress(done, obligations.Count) { Solving = true });
+                            known = new ObligationResult(obligation, false, reason, null);
+                        }
+                        else if (work > effort.FileWorkBudget)
+                        {
+                            known = new ObligationResult(obligation, false, FileBudgetUsed, null);
+                        }
+                        else
+                        {
+                            if (effort.Account is { } account)
+                            {
+                                int done = found.Count;
+                                account.Starting = report is null ? null : () => report(new ProofProgress(done, obligations.Count) { Solving = true });
+                            }
+
+                            (known, long spent) = Attempt(obligation, effort, cancellationToken, program);
+                            work += spent;
                         }
 
-                        (known, long spent) = Attempt(obligation, effort, cancellationToken, program);
-                        work += spent;
+                        cache.Add(key, known);
                     }
 
-                    cache.Add(key, known);
+                    found.Add(known with { Obligation = obligation });
+                    report?.Invoke(new ProofProgress(found.Count, obligations.Count));
                 }
-
-                found.Add(known with { Obligation = obligation });
-                report?.Invoke(new ProofProgress(found.Count, obligations.Count));
+            }
+            finally
+            {
+                if (effort.Account is { } doneAccount)
+                {
+                    doneAccount.Starting = null;
+                }
             }
 
             return found;
@@ -236,16 +252,19 @@ public static class Verifier
         ArgumentNullException.ThrowIfNull(results);
         program = Obligations.ProofSteps.View(program);
         List<ObligationResult> all = [.. results];
-        return new VerificationReport(Promises(program, report.Functions, report.Tests, all, [.. report.Loops]), Overflows(all), all) { Functions = report.Functions, Loops = report.Loops, Tests = report.Tests, ProofSteps = report.ProofSteps, Asserts = Asserts(program, report.Functions, all, report.Loops), SolverWork = report.SolverWork };
+        return new VerificationReport(Promises(program, report.Functions, report.Tests, all, [.. report.Loops]), Overflows(all), all) { Functions = report.Functions, Loops = report.Loops, Tests = report.Tests, ProofSteps = report.ProofSteps, Asserts = Asserts(program, report.Functions, all, report.Loops), SolverWork = report.SolverWork, ProofWork = report.ProofWork };
     }
 
     public static ObligationResult Prove(Obligation obligation, int stepBudget) =>
         Attempt(obligation, ProofEffort.Full with { StepBudget = stepBudget }, CancellationToken.None).Result;
 
     internal static ObligationResult Prove(Obligation obligation, ProofEffort effort, CancellationToken cancellationToken) =>
+        ProveWithWork(obligation, effort, cancellationToken).Result;
+
+    internal static (ObligationResult Result, long Work) ProveWithWork(Obligation obligation, ProofEffort effort, CancellationToken cancellationToken) =>
         Skipped(obligation, effort) is { } reason
-            ? new ObligationResult(obligation, false, reason, null)
-            : Attempt(obligation, effort, cancellationToken).Result;
+            ? (new ObligationResult(obligation, false, reason, null), 0)
+            : Attempt(obligation, effort, cancellationToken);
 
     private static string? Skipped(Obligation obligation, ProofEffort effort)
     {

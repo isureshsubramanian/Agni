@@ -24,8 +24,8 @@ internal static class VerifyCommand
         + "An unproved promise is still checked every time the program runs (Guarded), so it never blocks a build. "
         + "Exits 1 if anything is Broken, otherwise 0; existing error codes still apply. With --all-proved it also exits 1 when anything is not Proved. --compiled confirms Broken inputs in compiled tests; --save implies --compiled and appends confirmed failing tests. Arithmetic checks that were proved are left out when the program is built, except in pub functions, which keep them until C# callers are checked on entry. Range hints (simple facts such as 0 <= i for a loop counter) are suggested to the prover; "
         + "a hint is used only after the kernel has checked that it holds when the loop starts and stays true each time round. "
-        + "--bounded n (1 to " + BoundedLimit + ") also follows every loop up to n times and recursive calls up to n deep: a promise true on all those paths is Bounded, with the bound stated, "
-        + "and a promise that fails on one of them is Broken with the real inputs; if every loop is shown to end within n rounds, the promise is Proved.";
+        + "--bounded n (1 to " + BoundedLimit + ") also follows every loop up to n times and recursive calls up to n deep: a promise or assert true on all those paths is Bounded, with the bound stated, "
+        + "and one that fails on one of them is Broken with the real inputs; if every loop is shown to end within n rounds, it is Proved.";
 
     public const string BoundedLimit = "1,000";
 
@@ -169,7 +169,7 @@ internal static class VerifyCommand
         return report.Promises.All(static p => p.Proved && !p.IsBroken && !p.IsBounded && !p.NoCaller)
             && report.Loops.All(static l => l.Proved)
             && report.Overflows.All(static o => o.Proved && !o.IsBroken && !o.IsBounded)
-            && report.Asserts.All(static a => a.Proved);
+            && report.Asserts.All(static a => a.Proved && !a.IsBroken && !a.IsBounded);
     }
 
     public static string NotConfirmedNote(string shown) =>
@@ -371,10 +371,11 @@ internal static class VerifyCommand
         }
 
         int proved = report.Asserts.Count(static a => a.Proved);
+        int bounded = report.Asserts.Count(static a => a.IsBounded);
         int broken = report.Asserts.Count(static a => a.IsBroken);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"; {proved} of {report.Asserts.Count} {(report.Asserts.Count == 1 ? "assert" : "asserts")} proved{BrokenCount(broken)}");
+            $"; {proved} of {report.Asserts.Count} {(report.Asserts.Count == 1 ? "assert" : "asserts")} proved{BoundedCount(bounded)}{BrokenCount(broken)}");
     }
 
     private static string LoopBrokenCount(int broken) =>
@@ -424,7 +425,7 @@ internal static class VerifyCommand
 
         foreach (AssertVerdict assert in report.Asserts)
         {
-            Line(text, assert.Proved, assert.Counterexample, program.ShownName(assert.Function) + "  " + AssertText(program, assert), assert.Reason, null);
+            Line(text, assert.Proved, assert.Counterexample, program.ShownName(assert.Function) + "  " + AssertText(program, assert), assert.Reason, assert.IsBounded ? assert.Bound : null);
         }
 
         foreach (OverflowVerdict overflow in report.Overflows)
@@ -609,7 +610,8 @@ internal static class VerifyCommand
             writer.WriteString("id", StableId(program, assert.Function));
             writer.WriteString("text", assert.Check.Description);
             WritePlace(writer, program, assert.Check.Span);
-            writer.WriteString("verdict", Word(assert.Proved, assert.Counterexample, null));
+            writer.WriteString("verdict", Word(assert.Proved, assert.Counterexample, assert.IsBounded ? assert.Bound : null));
+            WriteBound(writer, assert.IsBounded ? assert.Bound : null);
             writer.WriteString("reason", assert.Reason);
             WriteReasonCode(writer, assert.Reason);
             WriteCounterexample(writer, program, assert.Counterexample);

@@ -25,14 +25,23 @@ internal static partial class BoundedDifferentialTests
         "ensures result > a - 100",
     ];
 
+    private static readonly string[] Asserts =
+    [
+        "t >= a - 10",
+        "t != 5",
+        "k * k >= 0",
+        "t <= b + 10",
+    ];
+
     [Test(FullGate = true)]
     private static async Task No_run_within_the_bound_stops_where_Proved_or_Bounded_was_claimed(CancellationToken cancellationToken)
     {
         var random = new Random(23);
         int claimed = 0;
-        for (int n = 0; n < 30; n++)
+        for (int n = 0; n < 36; n++)
         {
-            string source = Program(random);
+            bool boundedLoop = n >= 30;
+            string source = Program(random, boundedLoop);
             CoreProgram program = CoreKit.Lower(source, "diff.agni");
             VerificationReport report = await Fallbacks.BoundedChecks.VerifyAsync(program, Bound, runMain: true, cancellationToken).ConfigureAwait(false);
             var sites = new HashSet<string>(
@@ -41,8 +50,12 @@ internal static partial class BoundedDifferentialTests
             var promises = new HashSet<string>(
                 report.Promises.Where(static p => p.Proved || p.IsBounded).Select(static p => p.Promise.Text),
                 StringComparer.Ordinal);
-            claimed += sites.Count + promises.Count;
-            foreach (long a in Edges)
+            var asserts = new HashSet<string>(
+                report.Asserts.Where(static a => a.Proved || a.IsBounded).Select(a => Verifier.Where(program, a.Check.Span)),
+                StringComparer.Ordinal);
+            claimed += sites.Count + promises.Count + asserts.Count;
+            long[] firstValues = boundedLoop ? [.. Edges.Where(static e => e <= Bound), 2, 3, 4] : Edges;
+            foreach (long a in firstValues)
             {
                 foreach (long b in Edges)
                 {
@@ -58,6 +71,9 @@ internal static partial class BoundedDifferentialTests
                     Check.True(!sites.Contains(where), $"f({a}, {b}) stops at an operation claimed safe within the bound: {message}\n{source}");
                     Match broke = BrokePromise().Match(message);
                     Check.True(!broke.Success || !promises.Contains(broke.Groups[1].Value), $"f({a}, {b}) breaks a promise claimed within the bound: {message}\n{source}");
+                    Match failedAssert = FailedAssert().Match(message);
+                    string assertWhere = failedAssert.Success ? "line " + failedAssert.Groups[1].Value + ", column " + failedAssert.Groups[2].Value : string.Empty;
+                    Check.True(!asserts.Contains(assertWhere), $"f({a}, {b}) fails an assert claimed within the bound: {message}\n{source}");
                 }
             }
         }
@@ -65,7 +81,7 @@ internal static partial class BoundedDifferentialTests
         Check.True(claimed >= 30, $"the programs have Proved or Bounded claims to test ({claimed})");
     }
 
-    private static string Program(Random random)
+    private static string Program(Random random, bool boundedLoop)
     {
         string[] picks = ["a", "b", "k", "1", "2", "-3"];
         string Pick() => picks[random.Next(picks.Length)];
@@ -73,7 +89,8 @@ internal static partial class BoundedDifferentialTests
         text.Append("fn f(a: Int, b: Int) -> Int\n    ").Append(Promises[random.Next(Promises.Length)]).Append("\n{\n");
         text.Append("    var t = ").Append(random.Next(2) == 0 ? "a" : "b").Append('\n');
         text.Append("    var k = 0\n");
-        text.Append("    while k < ").Append(random.Next(0, Bound).ToString(CultureInfo.InvariantCulture)).Append(" {\n");
+        string limit = boundedLoop ? "a" : random.Next(0, Bound).ToString(CultureInfo.InvariantCulture);
+        text.Append("    while k < ").Append(limit).Append(" {\n");
         for (int i = random.Next(1, 3); i > 0; i--)
         {
             text.Append(random.Next(3) switch
@@ -84,7 +101,18 @@ internal static partial class BoundedDifferentialTests
             });
         }
 
-        text.Append("        k = k + 1\n    }\n    return t\n}\n");
+        if (boundedLoop)
+        {
+            text.Append("        assert ").Append(Asserts[random.Next(Asserts.Length)]).Append('\n');
+        }
+
+        text.Append("        k = k + 1\n    }\n");
+        if (boundedLoop)
+        {
+            text.Append("    assert ").Append(Asserts[random.Next(Asserts.Length)]).Append('\n');
+        }
+
+        text.Append("    return t\n}\n");
         return text.ToString();
     }
 
@@ -93,4 +121,7 @@ internal static partial class BoundedDifferentialTests
 
     [GeneratedRegex(@"stopped the program: \S+ broke its promise (.*) at diff\.agni")]
     private static partial Regex BrokePromise();
+
+    [GeneratedRegex(@"assert failed in .* at diff\.agni:(\d+):(\d+)")]
+    private static partial Regex FailedAssert();
 }

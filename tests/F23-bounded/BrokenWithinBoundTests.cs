@@ -16,6 +16,9 @@ internal static class BrokenWithinBoundTests
     private static async Task Bounded_verification_reports_failures_reachable_within_the_bound(CancellationToken cancellationToken)
     {
         const string NotSix = "fn not_six(n: Int) -> Int\n    requires n >= 0\n    ensures result != 6\n{\n    if n == 0 {\n        return 0\n    }\n    return n + not_six(n - 1)\n}\n";
+        const string GrowAssert = "fn grow_assert(n: Int) -> Int\n    requires n >= 0 and n <= 100\n{\n    var t = 0\n    var left = n\n    while left > 0 {\n        left -= 1\n        t += 1\n        assert t != 6\n    }\n    return t\n}\n";
+        const string WrongProduct = "fn wrong_product(a: Int, b: Int, n: Int) -> Int\n    requires a * b == 2 and a > 0 and n >= 0 and n <= 10\n    ensures result == n\n{\n    var t = 0\n    var i = 0\n    while i < n {\n        t = t + a\n        i += 1\n    }\n    return t\n}\n\n"
+            + "fn wrong_product_assert(a: Int, b: Int, n: Int) -> Int\n    requires a * b == 2 and a > 0 and n >= 0 and n <= 10\n{\n    var t = 0\n    var i = 0\n    while i < n {\n        t = t + a\n        i += 1\n        assert t == i\n    }\n    return t\n}\n";
         (string Label, string Source, int? Bound, Action<VerificationReport> CheckReport)[] rows =
         [
             ("loop without a bound", PlusThree, null, static report =>
@@ -29,6 +32,21 @@ internal static class BrokenWithinBoundTests
             ("recursive failure", NotSix, 5, static report => IsBroken(report, "not_six", "ensures result != 6", "n = 3")),
             ("failure beyond the smaller bound", Grow, 3, static report => IsBounded(report, "grow", "ensures result != 6", 3)),
             ("failure within the larger bound", Grow, 8, static report => IsBroken(report, "grow", "ensures result != 6", "n = 6")),
+            ("assert failure beyond the smaller bound", GrowAssert, 3, static report => AssertIsBounded(report, "grow_assert", "t != 6", 3)),
+            ("assert failure within the larger bound", GrowAssert, 8, static report =>
+            {
+                AssertVerdict broken = AssertOf(report, "grow_assert", "t != 6");
+                Check.True(broken.IsBroken && !broken.IsBounded, "the assert is Broken within bound 8: " + Describe(broken));
+                Check.Equal("n = 6", broken.Counterexample!.Shown, "failing input");
+                Check.Contains("found while following loops and recursive calls up to 8 times", broken.Reason);
+            }),
+            ("false product claim within bound is Broken and never Bounded", WrongProduct, 3, static report =>
+            {
+                AssertVerdict assertVerdict = AssertOf(report, "wrong_product_assert", "t == i");
+                PromiseVerdict promiseVerdict = ProvedKit.Promise(report, "wrong_product", "ensures result == n");
+                Check.True(assertVerdict.IsBroken && !assertVerdict.IsBounded && !assertVerdict.Proved, "t == i fails when a = 2: " + Describe(assertVerdict));
+                Check.True(promiseVerdict.IsBroken && !promiseVerdict.IsBounded && !promiseVerdict.Proved, "ensures result == n is Broken, never Bounded or Proved, when a = 2, b = 1 breaks the run: " + Describe(promiseVerdict));
+            }),
         ];
         foreach (var row in rows)
         {

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Agni.Core;
 using Agni.Kernel;
+using Agni.Prover;
 
 namespace Agni.Obligations;
 
@@ -9,7 +10,21 @@ public sealed record BoundedFunction(string Name, bool LoopsCut, bool RecursionC
     public bool Complete => !LoopsCut && !RecursionCut;
 }
 
-public sealed record BoundedRun(VerificationReport Report, IReadOnlyDictionary<string, BoundedFunction> Functions, int Bound);
+public sealed record BoundedRun(VerificationReport Report, IReadOnlyDictionary<string, BoundedFunction> Functions, int Bound)
+{
+    internal ObligationSet? Set { get; init; }
+
+    internal IReadOnlyList<(string Function, Obligation Cutoff)> Cutoffs { get; init; } = [];
+
+    internal IReadOnlyDictionary<string, BoundedTally> Tallies { get; init; } = new Dictionary<string, BoundedTally>(StringComparer.Ordinal);
+
+    internal ProofEffort Effort { get; init; } = ProofEffort.Full;
+
+    internal bool HasOpenCutoffs { get; init; }
+
+    public bool NeedsSolver =>
+        HasOpenCutoffs || Report.Results.Any(static result => !result.Proved && result.Counterexample is null);
+}
 
 public static class BoundedVerifier
 {
@@ -24,13 +39,39 @@ public static class BoundedVerifier
     public const string TooMuchToProve = "following its loops and recursive calls that many times gives the prover more to check than its budget for one function; a smaller bound may work";
 
     public static BoundedRun Verify(CoreProgram program, int bound, CancellationToken cancellationToken) =>
-        Verify(program, bound, null, cancellationToken);
+        Verify(program, bound, null, null, cancellationToken);
 
-    public static BoundedRun Verify(CoreProgram program, int bound, Action<ProofProgress>? progress, CancellationToken cancellationToken)
+    public static BoundedRun Verify(CoreProgram program, int bound, Action<ProofProgress>? progress, CancellationToken cancellationToken) =>
+        Verify(program, bound, null, progress, cancellationToken);
+
+    public static BoundedRun Verify(
+        CoreProgram program, int bound, SolverBudget? solver, Action<ProofProgress>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentOutOfRangeException.ThrowIfLessThan(bound, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(bound, LargestBound);
+        ProofEffort effort = solver is null ? ProofEffort.Full : ProofEffort.Full with { Account = new SolverAccount(solver) };
+        return WalkAndProve(program, bound, effort, progress, replayed: null, cancellationToken);
+    }
+
+    public static BoundedRun VerifyAfterReplay(
+        CoreProgram program, BoundedRun replayed, SolverBudget solver,
+        Action<ProofProgress>? progress, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(replayed);
+        ArgumentNullException.ThrowIfNull(solver);
+        program = ProofSteps.View(program);
+        ProofEffort effort = ProofEffort.Full with { Account = new SolverAccount(solver) };
+        return replayed.Set is { } set
+            ? Prove(program, replayed.Bound, set, replayed.Cutoffs, replayed.Tallies, effort, progress, replayed.Report, cancellationToken)
+            : WalkAndProve(program, replayed.Bound, effort, progress, replayed.Report, cancellationToken);
+    }
+
+    private static BoundedRun WalkAndProve(
+        CoreProgram program, int bound, ProofEffort effort, Action<ProofProgress>? progress,
+        VerificationReport? replayed, CancellationToken cancellationToken)
+    {
         program = ProofSteps.View(program);
         var facts = new ProgramFacts(program);
         var obligations = new List<Obligation>();
@@ -70,7 +111,23 @@ public static class BoundedVerifier
         }
 
         List<FunctionSummary> tests = ObligationGenerator.TestCallers(program, facts, obligations, trusts);
-        VerificationReport report = Verifier.ProveAll(program, new ObligationSet(obligations, summaries) { Tests = tests, Trusts = trusts }, ProofEffort.Full, cancellationToken, progress);
+        var set = new ObligationSet(obligations, summaries) { Tests = tests, Trusts = trusts };
+        return Prove(program, bound, set, cutoffs, tallies, effort, progress, replayed, cancellationToken);
+    }
+
+    private static BoundedRun Prove(
+        CoreProgram program,
+        int bound,
+        ObligationSet set,
+        IReadOnlyList<(string Function, Obligation Cutoff)> cutoffs,
+        IReadOnlyDictionary<string, BoundedTally> tallies,
+        ProofEffort effort,
+        Action<ProofProgress>? progress,
+        VerificationReport? replayed,
+        CancellationToken cancellationToken)
+    {
+        VerificationReport report = Verifier.ProveAll(program, set, effort, cancellationToken, progress, replayed: replayed);
+        long work = report.ProofWork;
         var loopsLeft = new HashSet<string>(StringComparer.Ordinal);
         var tried = new Dictionary<string, bool>(StringComparer.Ordinal);
         foreach ((string name, Obligation cutoff) in cutoffs)
@@ -84,7 +141,17 @@ public static class BoundedVerifier
             string key = cutoff.Goal.Text + "\n" + string.Join("\n", cutoff.Assumptions.Select(static a => a.Text));
             if (!tried.TryGetValue(key, out bool ends))
             {
-                ends = Verifier.Prove(cutoff, ProofKernel.DefaultStepBudget).Proved;
+                if (work > effort.FileWorkBudget)
+                {
+                    ends = false;
+                }
+                else
+                {
+                    (ObligationResult proved, long spent) = Verifier.ProveWithWork(cutoff, effort, cancellationToken);
+                    work += spent;
+                    ends = proved.Proved;
+                }
+
                 tried.Add(key, ends);
             }
 
@@ -94,13 +161,29 @@ public static class BoundedVerifier
             }
         }
 
+        if (effort.Account is { } account)
+        {
+            report = report with { SolverWork = account.Used, ProofWork = work };
+        }
+        else
+        {
+            report = report with { ProofWork = work };
+        }
+
         var functions = new Dictionary<string, BoundedFunction>(StringComparer.Ordinal);
         foreach ((string name, BoundedTally tally) in tallies)
         {
             functions[name] = new BoundedFunction(name, loopsLeft.Contains(name) || tally.LoopCut, tally.RecursionCut);
         }
 
-        return new BoundedRun(report, functions, bound);
+        return new BoundedRun(report, functions, bound)
+        {
+            Set = set,
+            Cutoffs = cutoffs,
+            Tallies = tallies,
+            Effort = effort,
+            HasOpenCutoffs = loopsLeft.Any(name => tallies.TryGetValue(name, out BoundedTally? tally) && !tally.LoopCut),
+        };
     }
 
     public static VerificationReport Merge(CoreProgram program, VerificationReport plain, BoundedRun bounded)
@@ -145,7 +228,7 @@ public static class BoundedVerifier
             }
 
             string reason = (cut ?? Reason(bounded.Bound, loops: true, recursion: false)) + (found.Proved ? string.Empty : "; " + found.Reason);
-            promises.Add(Reachable(mine) ? before with { Bound = bounded.Bound, Reason = reason } : before with { Reason = before.Reason + Unreached(bounded.Bound) });
+            promises.Add(Reachable(mine, bounded.Effort) ? before with { Bound = bounded.Bound, Reason = reason } : before with { Reason = before.Reason + Unreached(bounded.Bound) });
         }
 
         var overflows = new List<OverflowVerdict>();
@@ -169,7 +252,7 @@ public static class BoundedVerifier
                 List<ObligationResult> mine = [.. bounded.Report.Results.Where(r => ReferenceEquals(r.Obligation.Operation, found.Operation))];
                 overflows.Add(Judged([found.Function], bounded) is not { } reason
                     ? found with { Reason = Verifier.ProvedReason }
-                    : Reachable(mine) ? before with { Bound = bounded.Bound, Reason = reason }
+                    : Reachable(mine, bounded.Effort) ? before with { Bound = bounded.Bound, Reason = reason }
                     : before with { Reason = before.Reason + Unreached(bounded.Bound) });
             }
         }
@@ -179,11 +262,50 @@ public static class BoundedVerifier
         {
             AssertVerdict? found = bounded.Report.Asserts.FirstOrDefault(a => ReferenceEquals(a.Check, before.Check)
                 && string.Equals(a.Function, before.Function, StringComparison.Ordinal));
-            asserts.Add(!before.Proved && !before.IsBroken && found is { IsBroken: true } ? found with { Reason = found.Reason + Within(bounded.Bound) } : before);
+            if (before.Proved || before.IsBroken || found is null)
+            {
+                asserts.Add(before);
+                continue;
+            }
+
+            if (found.IsBroken)
+            {
+                asserts.Add(found with { Reason = found.Reason + Within(bounded.Bound) });
+                continue;
+            }
+
+            List<ObligationResult> mine = [.. bounded.Report.Results.Where(r => r.Obligation.Kind == ObligationKind.InnerCheck && r.Obligation.Test is null
+                && ReferenceEquals(r.Obligation.Check, found.Check)
+                && string.Equals(r.Obligation.Function, found.Function, StringComparison.Ordinal))];
+            bool allProved = mine.Count > 0 && mine.All(static r => r.Proved);
+            if (!found.Proved && (!allProved || Untried(found.Reason)))
+            {
+                asserts.Add(Untried(found.Reason) ? before with { Reason = before.Reason + WithBound(bounded.Bound, found.Reason) } : before);
+                continue;
+            }
+
+            string? cut = Judged([found.Function], bounded);
+            if (found.Proved && cut is null)
+            {
+                asserts.Add(found with { Reason = Verifier.ProvedReason });
+                continue;
+            }
+
+            string reason = (cut ?? Reason(bounded.Bound, loops: true, recursion: false)) + (found.Proved ? string.Empty : "; " + found.Reason);
+            asserts.Add(Reachable(mine, bounded.Effort)
+                ? before with { Bound = bounded.Bound, Reason = reason }
+                : before with { Reason = before.Reason + Unreached(bounded.Bound) });
         }
 
         List<ObligationResult> results = [.. plain.Results, .. bounded.Report.Results.Where(static r => r.Counterexample is not null)];
-        return new VerificationReport(promises, overflows, results) { Functions = plain.Functions, Loops = plain.Loops, ProofSteps = plain.ProofSteps, Asserts = asserts };
+        return new VerificationReport(promises, overflows, results)
+        {
+            Functions = plain.Functions,
+            Loops = plain.Loops,
+            ProofSteps = plain.ProofSteps,
+            Asserts = asserts,
+            SolverWork = plain.SolverWork + (bounded.Effort.Account?.Used ?? bounded.Report.SolverWork),
+        };
     }
 
     private static bool Untried(string reason) =>
@@ -193,11 +315,11 @@ public static class BoundedVerifier
     private static string WithBound(int bound, string reason) =>
         "; with --bounded " + bound.ToString(CultureInfo.InvariantCulture) + ": " + reason;
 
-    private static bool Reachable(List<ObligationResult> results)
+    private static bool Reachable(List<ObligationResult> results, ProofEffort effort)
     {
         foreach (ObligationResult result in results.Take(MostReachChecks))
         {
-            if (!Verifier.Prove(result.Obligation with { Goal = Prover.Formula.False }, ProofKernel.DefaultStepBudget).Proved)
+            if (!Verifier.Prove(result.Obligation with { Goal = Formula.False }, effort, CancellationToken.None).Proved)
             {
                 return true;
             }
