@@ -3,6 +3,8 @@ namespace Agni.Runtime;
 internal interface ISharedValue
 {
     void MarkShared();
+
+    void EnqueueChildren(Stack<object> pending);
 }
 
 public static class CollectionSharing

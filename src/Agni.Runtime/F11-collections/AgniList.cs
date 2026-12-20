@@ -6,7 +6,7 @@ public sealed class AgniList<T> : ISharedValue, TextBoundary.ICollection
 {
     private T[] _items;
     private int _count;
-    private bool _shared;
+    private volatile bool _shared;
 
     public AgniList(long capacity)
     {
@@ -84,6 +84,18 @@ public sealed class AgniList<T> : ISharedValue, TextBoundary.ICollection
     }
 
     void ISharedValue.MarkShared() => _shared = true;
+
+    void ISharedValue.EnqueueChildren(Stack<object> pending)
+    {
+        for (int i = 0; i < _count; i++)
+        {
+            T item = _items[i];
+            if (DeepShare.CanHoldCollections(item))
+            {
+                pending.Push(item!);
+            }
+        }
+    }
 
     public AgniList<T> Set(long index, T item, SourceLocation location)
     {

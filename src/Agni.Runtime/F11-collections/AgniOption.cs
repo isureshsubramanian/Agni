@@ -7,7 +7,7 @@ public abstract class AgniOption<T> : IAgniData
     }
 }
 
-public sealed class AgniSome<T> : AgniOption<T>
+public sealed class AgniSome<T> : AgniOption<T>, ISharedParts
 {
     public AgniSome(T value)
     {
@@ -15,6 +15,8 @@ public sealed class AgniSome<T> : AgniOption<T>
     }
 
     public T Value { get; }
+
+    object?[] ISharedParts.SharedParts() => [Value];
 }
 
 public sealed class AgniNone<T> : AgniOption<T>
@@ -28,7 +30,7 @@ public abstract class AgniResult<T, TError> : IAgniData
     }
 }
 
-public sealed class AgniOk<T, TError> : AgniResult<T, TError>
+public sealed class AgniOk<T, TError> : AgniResult<T, TError>, ISharedParts
 {
     public AgniOk(T value)
     {
@@ -36,9 +38,11 @@ public sealed class AgniOk<T, TError> : AgniResult<T, TError>
     }
 
     public T Value { get; }
+
+    object?[] ISharedParts.SharedParts() => [Value];
 }
 
-public sealed class AgniErr<T, TError> : AgniResult<T, TError>
+public sealed class AgniErr<T, TError> : AgniResult<T, TError>, ISharedParts
 {
     public AgniErr(TError error)
     {
@@ -46,6 +50,8 @@ public sealed class AgniErr<T, TError> : AgniResult<T, TError>
     }
 
     public TError Error { get; }
+
+    object?[] ISharedParts.SharedParts() => [Error];
 }
 
 public abstract class AgniResult<TError> : IAgniData
@@ -59,7 +65,7 @@ public sealed class AgniOk<TError> : AgniResult<TError>
 {
 }
 
-public sealed class AgniErr<TError> : AgniResult<TError>
+public sealed class AgniErr<TError> : AgniResult<TError>, ISharedParts
 {
     public AgniErr(TError error)
     {
@@ -67,4 +73,6 @@ public sealed class AgniErr<TError> : AgniResult<TError>
     }
 
     public TError Error { get; }
+
+    object?[] ISharedParts.SharedParts() => [Error];
 }

@@ -9,6 +9,7 @@ public static class ProgramStop
     public const string Prefix = "Agni stopped the program: ";
 
     private static readonly AsyncLocal<Redirect?> s_redirect = new();
+    private static int s_stopping;
 
     public static string Format(StopKind kind, SourceLocation location, string details)
     {
@@ -41,21 +42,27 @@ public static class ProgramStop
     [DoesNotReturn]
     public static void Stop(StopKind kind, SourceLocation location, string details)
     {
-        string message = Format(kind, location, details);
         Redirect? redirect = s_redirect.Value;
-        if (redirect is null)
+        if (redirect is not null)
         {
-            Console.Error.Write(message);
-            Console.Error.Flush();
-            Environment.Exit(ExitCode);
-        }
-        else
-        {
-            redirect.Write(message);
+            string redirectedMessage = Format(kind, location, details);
+            redirect.Write(redirectedMessage);
             redirect.Exit(ExitCode);
+            throw new InvalidOperationException("The exit action returned; a program stop must end the process.");
         }
 
-        throw new InvalidOperationException("The exit action returned; a program stop must end the process.");
+        if (Interlocked.CompareExchange(ref s_stopping, 1, 0) != 0)
+        {
+            while (true)
+            {
+                Thread.Sleep(Timeout.Infinite);
+            }
+        }
+
+        string message = Format(kind, location, details);
+        Console.Error.Write(message);
+        Console.Error.Flush();
+        Environment.Exit(ExitCode);
     }
 
     public static IDisposable Redirected(Action<string> write, Action<int> exit)

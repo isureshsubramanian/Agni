@@ -5,7 +5,7 @@ public sealed class AgniMap<TKey, TValue> : ISharedValue, TextBoundary.ICollecti
 {
     private readonly Dictionary<TKey, TValue> _entries;
     private readonly List<TKey> _order;
-    private bool _shared;
+    private volatile bool _shared;
 
     public AgniMap(long capacity)
     {
@@ -79,6 +79,24 @@ public sealed class AgniMap<TKey, TValue> : ISharedValue, TextBoundary.ICollecti
     }
 
     void ISharedValue.MarkShared() => _shared = true;
+
+    void ISharedValue.EnqueueChildren(Stack<object> pending)
+    {
+        for (int i = 0; i < _order.Count; i++)
+        {
+            TKey key = _order[i];
+            if (DeepShare.CanHoldCollections(key))
+            {
+                pending.Push(key);
+            }
+
+            TValue value = _entries[key];
+            if (DeepShare.CanHoldCollections(value))
+            {
+                pending.Push(value!);
+            }
+        }
+    }
 
     public AgniMap<TKey, TValue> Share()
     {

@@ -1,10 +1,11 @@
 namespace Agni.Runtime;
 
-public sealed class AgniSet<T> : TextBoundary.ICollection
+public sealed class AgniSet<T> : ISharedValue, TextBoundary.ICollection
     where T : notnull
 {
     private readonly HashSet<T> _members;
     private readonly List<T> _order;
+    private volatile bool _shared;
 
     public AgniSet(AgniList<T> items)
     {
@@ -59,7 +60,29 @@ public sealed class AgniSet<T> : TextBoundary.ICollection
 
     public long Length => _order.Count;
 
+    public bool IsShared => _shared;
+
     public bool Contains(T item) => _members.Contains(item);
+
+    void ISharedValue.MarkShared() => _shared = true;
+
+    void ISharedValue.EnqueueChildren(Stack<object> pending)
+    {
+        for (int i = 0; i < _order.Count; i++)
+        {
+            T item = _order[i];
+            if (DeepShare.CanHoldCollections(item))
+            {
+                pending.Push(item);
+            }
+        }
+    }
+
+    public AgniSet<T> Share()
+    {
+        _shared = true;
+        return this;
+    }
 
     public AgniList<T> Items()
     {
