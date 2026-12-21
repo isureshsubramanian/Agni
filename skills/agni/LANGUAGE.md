@@ -357,6 +357,8 @@ fn main() {
   lists, printed and given back. Comparisons and method calls need the appropriate limit.
 - Reading past the end stops the program: `list index out of range in a list of 3 items with
   index 10`; a slice outside the list stops the same way, `with range 1..5`.
+- A list, map or set holds at most 2,147,483,587 items (a text at most 1,073,741,791 UTF-16 code
+  units); growing past that stops the program with `a list would grow past ...` (see `ERRORS.md`).
 - `xs.get(i)` gives an `Item?`: `Some(item)`, or `None` when `i` is outside the list; it never
   stops. `mut xs.set(i, item)` replaces one item and stops like `xs[i]` when `i` is outside.
 - `for item in xs { ... }` goes through a list in order. The loop works on the list as it was when
