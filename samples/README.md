@@ -1,6 +1,6 @@
 # Agni samples
 
-Three small projects written with the `1.0.0-preview.2` pre-release. Every promise in them is
+Three small projects written with the Agni 1.0 pre-release. Every promise in them is
 Proved by `agni verify --all-proved`, and their tests pass. Each folder has its own README that
 explains what it shows and how to run it.
 
