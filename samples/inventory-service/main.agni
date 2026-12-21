@@ -1,0 +1,240 @@
+// An inventory: a map from product code to stock, with receiving, reserving,
+// releasing and shipping, and a low-stock report.
+
+// A product holds at most one million units.
+type Count = Int where value >= 0 and value <= 1_000_000
+
+// A movement always moves at least one unit.
+type Quantity = Count where value > 0
+
+// Stock is kept as two counts that can never go below zero:
+// units free to sell, and units set aside for orders.
+record Stock {
+    free: Count
+    reserved: Count
+}
+
+choice Movement {
+    Receive(units: Quantity)
+    Reserve(units: Quantity)
+    Release(units: Quantity)
+    Ship(units: Quantity)
+    ShipReserved(units: Quantity)
+}
+
+choice Outcome {
+    Applied(stock: Stock)
+    UnknownProduct
+    NotEnoughFree(free: Int)
+    NotEnoughReserved(reserved: Int)
+    OverCapacity(room: Int)
+}
+
+fn on_hand(stock: Stock) -> Int
+    ensures result == stock.free + stock.reserved
+    ensures result >= 0 and result <= 2_000_000
+{
+    return stock.free + stock.reserved
+}
+
+// How many more units the product can take before it reaches capacity.
+fn room(stock: Stock) -> Int
+    ensures result == 1_000_000 - stock.free - stock.reserved
+{
+    return 1_000_000 - stock.free - stock.reserved
+}
+
+fn receive(stock: Stock, units: Quantity) -> Stock
+    requires units <= 1_000_000 - stock.free - stock.reserved
+    ensures result.free == stock.free + units
+    ensures result.reserved == stock.reserved
+{
+    return Stock(free: stock.free + units, reserved: stock.reserved)
+}
+
+fn reserve(stock: Stock, units: Quantity) -> Stock
+    requires stock.free + stock.reserved <= 1_000_000
+    requires units <= stock.free
+    ensures result.free == stock.free - units
+    ensures result.reserved == stock.reserved + units
+{
+    return Stock(free: stock.free - units, reserved: stock.reserved + units)
+}
+
+fn release(stock: Stock, units: Quantity) -> Stock
+    requires stock.free + stock.reserved <= 1_000_000
+    requires units <= stock.reserved
+    ensures result.free == stock.free + units
+    ensures result.reserved == stock.reserved - units
+{
+    return Stock(free: stock.free + units, reserved: stock.reserved - units)
+}
+
+fn ship(stock: Stock, units: Quantity) -> Stock
+    requires units <= stock.free
+    ensures result.free == stock.free - units
+    ensures result.reserved == stock.reserved
+{
+    return Stock(free: stock.free - units, reserved: stock.reserved)
+}
+
+fn ship_reserved(stock: Stock, units: Quantity) -> Stock
+    requires units <= stock.reserved
+    ensures result.free == stock.free
+    ensures result.reserved == stock.reserved - units
+{
+    return Stock(free: stock.free, reserved: stock.reserved - units)
+}
+
+// Applies one movement to one product's stock, or says why it cannot.
+fn apply_to(stock: Stock, movement: Movement) -> Outcome
+    requires stock.free + stock.reserved <= 1_000_000
+{
+    match movement {
+        Receive(units) => return if units <= room(stock) {
+            Applied(stock: receive(stock, units))
+        } else {
+            OverCapacity(room: room(stock))
+        }
+        Reserve(units) => return if units <= stock.free {
+            Applied(stock: reserve(stock, units))
+        } else {
+            NotEnoughFree(free: stock.free)
+        }
+        Release(units) => return if units <= stock.reserved {
+            Applied(stock: release(stock, units))
+        } else {
+            NotEnoughReserved(reserved: stock.reserved)
+        }
+        Ship(units) => return if units <= stock.free {
+            Applied(stock: ship(stock, units))
+        } else {
+            NotEnoughFree(free: stock.free)
+        }
+        ShipReserved(units) => return if units <= stock.reserved {
+            Applied(stock: ship_reserved(stock, units))
+        } else {
+            NotEnoughReserved(reserved: stock.reserved)
+        }
+    }
+}
+
+// Applies a movement to the product with this code; the map changes only when it is Applied.
+fn apply(mut inventory: Map<Text, Stock>, code: Text, movement: Movement) -> Outcome {
+    let stock = match inventory.get(code) {
+        Some(found) => found
+        None => return UnknownProduct
+    }
+    // A map can hold any stock, so check the capacity rule before relying on it.
+    if on_hand(stock) > 1_000_000 {
+        return OverCapacity(room: room(stock))
+    }
+    let outcome = apply_to(stock, movement)
+    match outcome {
+        Applied(updated) => mut inventory.set(code, updated)
+        else => {}
+    }
+    return outcome
+}
+
+// The codes of products with at most `threshold` free units, in the map's order.
+fn low_stock(inventory: Map<Text, Stock>, threshold: Count) -> List<Text> {
+    var codes: List<Text> = []
+    for (code, stock) in inventory {
+        if stock.free <= threshold {
+            mut codes.push(code)
+        }
+    }
+    return codes
+}
+
+fn describe(outcome: Outcome) -> Text {
+    return match outcome {
+        Applied(stock) => "done, now {stock.free} free and {stock.reserved} reserved"
+        UnknownProduct => "refused: unknown product"
+        NotEnoughFree(free) => "refused: only {free} free"
+        NotEnoughReserved(reserved) => "refused: only {reserved} reserved"
+        OverCapacity(space) => "refused: room for only {space} more"
+    }
+}
+
+fn starting_inventory() -> Map<Text, Stock> {
+    return [
+        "BOLT": Stock(free: 10, reserved: 0),
+        "NUT": Stock(free: 3, reserved: 0),
+        "WASHER": Stock(free: 999_990, reserved: 0),
+    ]
+}
+
+fn run_step(mut inventory: Map<Text, Stock>, code: Text, label: Text, movement: Movement) {
+    let outcome = apply(mut inventory, code, movement)
+    print("{code} {label}: {describe(outcome)}")
+}
+
+fn main() {
+    var inventory = starting_inventory()
+    run_step(mut inventory, "BOLT", "receive 5", Receive(units: 5))
+    run_step(mut inventory, "BOLT", "reserve 4 for an order", Reserve(units: 4))
+    run_step(mut inventory, "BOLT", "ship 9", Ship(units: 9))
+    run_step(mut inventory, "BOLT", "ship 3", Ship(units: 3))
+    run_step(mut inventory, "BOLT", "ship the 4 reserved", ShipReserved(units: 4))
+    run_step(mut inventory, "NUT", "reserve 2 for an order", Reserve(units: 2))
+    run_step(mut inventory, "NUT", "cancel that order", Release(units: 2))
+    run_step(mut inventory, "WASHER", "receive 20", Receive(units: 20))
+    run_step(mut inventory, "GEAR", "receive 1", Receive(units: 1))
+    print("")
+    print("Inventory")
+    for (code, stock) in inventory {
+        print("{code}: {on_hand(stock)} on hand, {stock.reserved} reserved, {stock.free} free")
+    }
+    print("Low stock (3 free or fewer): {low_stock(inventory, 3)}")
+}
+
+test "receiving fills a product up to capacity and no further" {
+    var inventory: Map<Text, Stock> = ["BOLT": Stock(free: 999_997, reserved: 2)]
+    assert apply(mut inventory, "BOLT", Receive(units: 1)) == Applied(stock: Stock(free: 999_998, reserved: 2))
+    assert apply(mut inventory, "BOLT", Receive(units: 1)) == OverCapacity(room: 0)
+    assert inventory.get("BOLT") == Some(Stock(free: 999_998, reserved: 2))
+}
+
+test "a product already over capacity is refused every movement" {
+    var inventory: Map<Text, Stock> = ["BOLT": Stock(free: 1_000_000, reserved: 5)]
+    assert apply(mut inventory, "BOLT", Release(units: 5)) == OverCapacity(room: -5)
+    assert apply(mut inventory, "BOLT", Ship(units: 1)) == OverCapacity(room: -5)
+    assert inventory.get("BOLT") == Some(Stock(free: 1_000_000, reserved: 5))
+}
+
+test "reserving and shipping take only free units" {
+    var inventory = starting_inventory()
+    assert apply(mut inventory, "BOLT", Reserve(units: 4)) == Applied(stock: Stock(free: 6, reserved: 4))
+    assert apply(mut inventory, "BOLT", Reserve(units: 7)) == NotEnoughFree(free: 6)
+    assert apply(mut inventory, "BOLT", Ship(units: 6)) == Applied(stock: Stock(free: 0, reserved: 4))
+    assert apply(mut inventory, "BOLT", Ship(units: 1)) == NotEnoughFree(free: 0)
+    assert inventory.get("BOLT") == Some(Stock(free: 0, reserved: 4))
+    assert inventory.get("NUT") == Some(Stock(free: 3, reserved: 0))
+}
+
+test "reserved units are shipped or released, never more than were reserved" {
+    var inventory = starting_inventory()
+    assert apply(mut inventory, "NUT", Reserve(units: 3)) == Applied(stock: Stock(free: 0, reserved: 3))
+    assert apply(mut inventory, "NUT", ShipReserved(units: 2)) == Applied(stock: Stock(free: 0, reserved: 1))
+    assert apply(mut inventory, "NUT", ShipReserved(units: 2)) == NotEnoughReserved(reserved: 1)
+    assert apply(mut inventory, "NUT", Release(units: 1)) == Applied(stock: Stock(free: 1, reserved: 0))
+    assert apply(mut inventory, "NUT", Release(units: 1)) == NotEnoughReserved(reserved: 0)
+    assert inventory.get("NUT") == Some(Stock(free: 1, reserved: 0))
+}
+
+test "unknown products are refused and not added" {
+    var inventory = starting_inventory()
+    assert apply(mut inventory, "GEAR", Receive(units: 2)) == UnknownProduct
+    assert not inventory.contains("GEAR")
+    assert inventory.length == 3
+}
+
+test "low stock counts free units and includes the threshold" {
+    var inventory = starting_inventory()
+    assert low_stock(inventory, 2).length == 0
+    assert low_stock(inventory, 3) == ["NUT"]
+    let _ = apply(mut inventory, "BOLT", Reserve(units: 8))
+    assert low_stock(inventory, 3) == ["BOLT", "NUT"]
+}

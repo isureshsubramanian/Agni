@@ -1,0 +1,137 @@
+// Small text helpers that work by position. Every position a helper gives back is promised to
+// stay inside the text, so the callers' t[i] and t[a..b] reads can be proved safe.
+
+// True for a space or a tab.
+fn is_space(c: Text) -> Bool {
+    return c == " " or c == "\t"
+}
+
+// True for any character that separates words.
+fn is_blank(c: Text) -> Bool {
+    return c == " " or c == "\t" or c == "\n" or c == "\u{D}"
+}
+
+// Gives the first position at or after start that is not a space or a tab.
+pub fn skip_spaces(line: Text, start: Int) -> Int
+    requires start >= 0 and start <= line.length
+    ensures result >= start and result <= line.length
+{
+    var i = start
+    while i < line.length and is_space(line[i])
+        invariant i >= start and i <= line.length
+        decreases line.length - i
+    {
+        i += 1
+    }
+    return i
+}
+
+// Gives the end of line[start..stop] once spaces and tabs at its end are left out.
+pub fn trim_end(line: Text, start: Int, stop: Int) -> Int
+    requires start >= 0 and start <= stop and stop <= line.length
+    ensures result >= start and result <= stop
+{
+    var j = stop
+    while j > start and is_space(line[j - 1])
+        invariant j >= start and j <= stop
+        decreases j - start
+    {
+        j -= 1
+    }
+    return j
+}
+
+// Gives the first position at or after start that holds mark, or the length when there is none.
+pub fn find_char(line: Text, mark: Text, start: Int) -> Int
+    requires start >= 0 and start <= line.length
+    ensures result >= start and result <= line.length
+{
+    var i = start
+    while i < line.length and line[i] != mark
+        invariant i >= start and i <= line.length
+        decreases line.length - i
+    {
+        i += 1
+    }
+    return i
+}
+
+// Leaves out one carriage return at the end, so Windows line endings read like Unix ones.
+fn strip_cr(line: Text) -> Text
+    ensures result.length <= line.length
+{
+    if line.length > 0 and line[line.length - 1] == "\u{D}" {
+        return line[0..line.length - 1]
+    }
+    return line
+}
+
+// Splits a text at each new line. A text with n new lines gives n + 1 lines.
+pub fn split_lines(text: Text) -> List<Text>
+    ensures result.length >= 1 and result.length <= text.length + 1
+{
+    var lines: List<Text> = []
+    var start = 0
+    var i = 0
+    while i < text.length
+        invariant 0 <= start and start <= i and i <= text.length
+        invariant lines.length <= i
+        decreases text.length - i
+    {
+        if text[i] == "\n" {
+            mut lines.push(strip_cr(text[start..i]))
+            start = i + 1
+        }
+        i += 1
+    }
+    mut lines.push(strip_cr(text[start..text.length]))
+    return lines
+}
+
+// Counts the words in a text: runs of characters between spaces, tabs and line ends.
+// Two words need a blank between them, so a text of n characters holds at most (n + 1) / 2 words.
+pub fn word_count(text: Text) -> Int
+    ensures result >= 0 and result <= (text.length + 1) / 2
+{
+    var count = 0
+    var in_word = false
+    var i = 0
+    while i < text.length
+        invariant 0 <= i and i <= text.length
+        invariant count >= 0
+        invariant (in_word and count <= (i + 1) / 2) or (not in_word and count <= i / 2)
+        decreases text.length - i
+    {
+        if is_blank(text[i]) {
+            in_word = false
+        } else if not in_word {
+            count += 1
+            in_word = true
+        }
+        i += 1
+    }
+    return count
+}
+
+test "skip_spaces and trim_end find the words" {
+    assert skip_spaces("  key", 0) == 2
+    assert skip_spaces("no", 2) == 2
+    assert trim_end("ab  ", 0, 4) == 2
+    assert trim_end("   ", 1, 3) == 1
+    assert find_char("a=b", "=", 0) == 1
+    assert find_char("xy", "=", 0) == 2
+}
+
+test "split_lines keeps empty lines and drops carriage returns" {
+    assert split_lines("") == [""]
+    assert split_lines("a\nb") == ["a", "b"]
+    assert split_lines("a\u{D}\n\nb\n") == ["a", "", "b", ""]
+}
+
+test "word_count counts runs of letters" {
+    assert word_count("") == 0
+    assert word_count("   ") == 0
+    assert word_count("one") == 1
+    assert word_count("  one two\tthree\nfour  ") == 4
+    assert word_count("a b c") == 3
+}

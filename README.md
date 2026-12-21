@@ -275,6 +275,11 @@ This writes a NuGet package that carries the library's promises inside its assem
 sources and proof certificates. Programs that use the library are checked against those
 promises, and `agni verify --libraries` re-checks the library from its packaged source.
 
+## Samples
+
+The [`samples/`](samples/) folder has three complete projects, an invoice library with a C#
+caller, an inventory service and a config-file parser, with every promise Proved.
+
 ## Working with AI coding agents
 
 The [`skills/agni/`](skills/agni/) folder is a complete guide written for coding agents: the

@@ -1,0 +1,205 @@
+pub type Quantity = Int where value >= 1 and value <= 10_000
+
+pub type UnitCents = Int where value >= 0 and value <= 100_000_000
+
+pub type Money = Int where value >= 0 and value <= 100_000_000_000_000
+
+pub type Percent = Int where value >= 0 and value <= 100
+
+pub type TaxRate = Int where value >= 0 and value <= 10_000
+
+pub record LineItem {
+    description: Text
+    quantity: Quantity
+    unit_cents: UnitCents
+}
+
+pub choice Discount {
+    NoDiscount
+    PercentOff(percent: Percent)
+    FixedOff(cents: Money)
+}
+
+pub record Invoice {
+    lines: List<LineItem>
+    discount: Discount
+    tax_rate: TaxRate
+}
+
+pub record Totals {
+    subtotal: Money
+    discount: Money
+    tax: Money
+    total: Int
+}
+
+// Works out the price of one line: its quantity times its unit price, in cents.
+pub fn line_total(item: LineItem) -> Int
+    ensures result == item.quantity * item.unit_cents
+    ensures result >= 0 and result <= 1_000_000_000_000
+{
+    return item.quantity * item.unit_cents
+}
+
+// Adds up the prices of all lines of an invoice, in cents.
+pub fn subtotal(lines: List<LineItem>) -> Int
+    requires lines.length <= 100
+    ensures result >= 0 and result <= 100_000_000_000_000
+{
+    var sum = 0
+    var i = 0
+    while i < lines.length
+        invariant 0 <= i and i <= lines.length
+        invariant sum >= 0 and sum <= i * 1_000_000_000_000
+        decreases lines.length - i
+    {
+        sum += line_total(lines[i])
+        i += 1
+    }
+    return sum
+}
+
+// Works out how many cents a discount takes off an amount; it never takes off more than the amount.
+pub fn discount_amount(amount: Money, discount: Discount) -> Int
+    ensures result >= 0 and result <= amount
+    ensures match discount {
+        NoDiscount => result == 0
+        PercentOff(percent) => result * 100 <= amount * percent and amount * percent < result * 100 + 100
+        FixedOff(cents) => result == cents or (cents > amount and result == amount)
+    }
+{
+    match discount {
+        NoDiscount => return 0
+        PercentOff(percent) => return amount * percent / 100
+        FixedOff(cents) => return if cents > amount { amount } else { cents }
+    }
+}
+
+// Works out the tax on an amount at a rate in hundredths of a percent, rounding half a cent up.
+pub fn tax_on(amount: Money, rate: TaxRate) -> Int
+    ensures result >= 0 and result <= amount
+    ensures result * 10_000 <= amount * rate + 5000
+    ensures amount * rate + 5000 < result * 10_000 + 10_000
+{
+    return (amount * rate + 5000) / 10_000
+}
+
+// Works out the subtotal, discount, tax and amount to pay for an invoice.
+pub fn totals(invoice: Invoice) -> Totals
+    requires invoice.lines.length <= 100
+    ensures result.total == result.subtotal - result.discount + result.tax
+    ensures result.total >= 0
+{
+    let before = subtotal(invoice.lines)
+    let off = discount_amount(before, invoice.discount)
+    let taxable = before - off
+    let tax = tax_on(taxable, invoice.tax_rate)
+    return Totals(subtotal: before, discount: off, tax: tax, total: taxable + tax)
+}
+
+// Adds up a list of amounts in cents.
+pub fn sum_of(parts: List<Int>) -> Int
+    requires parts.length <= 1000
+    requires forall p in parts: p >= 0 and p <= 1_000_000_000_000_000
+    ensures result >= 0 and result <= 1_000_000_000_000_000 * parts.length
+{
+    var sum = 0
+    var i = 0
+    while i < parts.length
+        invariant 0 <= i and i <= parts.length
+        invariant sum >= 0 and sum <= 1_000_000_000_000_000 * i
+        decreases parts.length - i
+    {
+        sum += parts[i]
+        i += 1
+    }
+    return sum
+}
+
+// Splits an amount into instalments: the first ones are one cent larger, so together they add up exactly.
+pub fn instalments(amount: Money, count: Int) -> List<Int>
+    requires count >= 1 and count <= 120
+    ensures result.length == count
+    ensures forall j in 0..amount % count: result[j] == amount / count + 1
+    ensures forall j in amount % count..count: result[j] == amount / count
+    ensures (amount / count + 1) * (amount % count) + amount / count * (count - amount % count) == amount
+{
+    let base = amount / count
+    let larger = base + 1
+    let extra = amount % count
+    var parts: List<Int> = []
+    var i = 0
+    while i < count
+        invariant 0 <= i and i <= count
+        invariant parts.length == i
+        invariant forall j in 0..i: (j < extra and parts[j] == larger) or (j >= extra and parts[j] == base)
+        decreases count - i
+    {
+        if i < extra {
+            mut parts.push(larger)
+        } else {
+            mut parts.push(base)
+        }
+        i += 1
+    }
+    return parts
+}
+
+fn sample_invoice(discount: Discount) -> Invoice
+    ensures result.lines.length == 3
+{
+    return Invoice(
+        lines: [
+            LineItem(description: "notebook", quantity: 3, unit_cents: 450),
+            LineItem(description: "pen", quantity: 10, unit_cents: 125),
+            LineItem(description: "stapler", quantity: 1, unit_cents: 1899),
+        ],
+        discount: discount,
+        tax_rate: 825,
+    )
+}
+
+test "a line costs its quantity times its unit price" {
+    assert line_total(LineItem(description: "pen", quantity: 3, unit_cents: 125)) == 375
+}
+
+test "the subtotal adds every line" {
+    assert subtotal(sample_invoice(NoDiscount).lines) == 4499
+    assert subtotal([]) == 0
+}
+
+test "a percent discount rounds down to whole cents" {
+    assert discount_amount(4499, PercentOff(percent: 10)) == 449
+    assert discount_amount(4499, PercentOff(percent: 100)) == 4499
+    assert discount_amount(4499, NoDiscount) == 0
+}
+
+test "a fixed discount never takes off more than the amount" {
+    assert discount_amount(4499, FixedOff(cents: 500)) == 500
+    assert discount_amount(4499, FixedOff(cents: 9000)) == 4499
+}
+
+test "tax rounds half a cent up" {
+    assert tax_on(1000, 825) == 83
+    assert tax_on(200, 25) == 1
+    assert tax_on(199, 25) == 0
+    assert tax_on(0, 10_000) == 0
+}
+
+test "an invoice total is subtotal minus discount plus tax" {
+    let plain = totals(sample_invoice(NoDiscount))
+    assert plain == Totals(subtotal: 4499, discount: 0, tax: 371, total: 4870)
+    let ten_off = totals(sample_invoice(PercentOff(percent: 10)))
+    assert ten_off == Totals(subtotal: 4499, discount: 449, tax: 334, total: 4384)
+    let all_off = totals(sample_invoice(FixedOff(cents: 100_000)))
+    assert all_off.total == 0
+}
+
+test "instalments add up exactly" {
+    let parts = instalments(10_000, 3)
+    assert parts == [3334, 3333, 3333]
+    assert sum_of(parts) == 10_000
+    assert instalments(5, 7) == [1, 1, 1, 1, 1, 0, 0]
+    assert sum_of(instalments(4870, 12)) == 4870
+    assert instalments(0, 1) == [0]
+}
