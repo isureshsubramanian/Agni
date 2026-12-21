@@ -30,9 +30,25 @@ internal static class OptionsAndGroupTests
         (RunnerOptions? generous, _) = RunnerOptions.Parse(["--timeout-seconds", "900"]);
         Check.Equal(TimeSpan.FromSeconds(900), TestHost.TimeLimit(longer, generous!), "a longer runner limit is never cut by the test's own limit");
         TestCase[] ownLimits = [.. TestDiscovery.Discover(typeof(OptionsAndGroupTests).Assembly).Where(static t => t.Timeout is not null)];
-        Check.SameItems(["FloatAgreementTests.Binary64_agrees_on_one_million_seeded_samples_per_operation"], ownLimits.Select(static t => t.Name),
+        const string FloatTest = "FloatAgreementTests.Binary64_agrees_on_one_million_seeded_samples_per_operation";
+        Check.SameItems(
+            [
+                "BoundedSampleTests.A_path_within_the_bound_that_cannot_be_proved_is_never_Bounded",
+                FloatTest,
+                "TwinTests.Verify_twins",
+                "PackageTests.Packages_are_restored_locked_and_used",
+                "SdkBuildTests.Dotnet_build_uses_the_Agni_SDK",
+                "LibraryCallerTests.Audit_and_approval_track_library_promises",
+                "LibraryCallerTests.Callers_are_checked_against_the_packaged_contract",
+                "LibraryPackTests.Pack_writes_what_the_package_holds",
+            ],
+            ownLimits.Select(static t => t.Name),
             "only the tests the owner granted a longer limit set their own limit");
-        Check.Equal(TimeSpan.FromMinutes(10), ownLimits[0].Timeout, "the one-million float test has its own 10-minute limit");
+        Check.Equal(TimeSpan.FromMinutes(10), ownLimits.Single(static t => t.Name == FloatTest).Timeout, "the one-million float test has its own 10-minute limit");
+        foreach (TestCase slow in ownLimits.Where(static t => t.Name != FloatTest))
+        {
+            Check.True(slow.Timeout <= TimeSpan.FromSeconds(240), slow.Name + " sets at most 240 seconds");
+        }
     }
 
     [Test]

@@ -117,7 +117,6 @@ layout from the start, so `agni fmt --check` passes:
 
 - `agni fmt` preserves CRLF or LF; mixed endings use the majority, with LF on a tie.
 - `agni fmt` removes trailing spaces and tabs from comments and preserves all other comment text.
-
 - Indent by 4 spaces. A `{` stays on the line that opens the block; `}` gets its own line.
 - **Declarations** are the items at the top of a file: `type`, `record`, `choice`, `fn` (with or
   without `pub` or `async` in front), `lemma`, `test` and `foreign`. Exactly one blank line goes
@@ -145,10 +144,12 @@ type Day = Int where value >= 0 and value <= 100000
 - Long lines are never wrapped for you. If you break a line after an operator, indent the next
   line 4 more.
 - Items written one per line get a comma after the last item; items on one line do not. This
-  covers lists and call arguments only. Record fields and choice cases have no commas: one per
-  line. `agni fmt` always spreads a record's fields one per line; a short choice may stay on one
-  line (`choice Tiny { A(n: Int), B }`), and one per line is the standard layout for longer ones.
-- Comments are kept as written.
+  covers lists and call arguments only. Record fields have no commas: one per line. Choice cases
+  stand one per line, or on one line separated by one comma. `agni fmt` always spreads a record's
+  fields one per line; a short choice may stay on one line (`choice Tiny { A(n: Int), B }`), and
+  one per line is the standard layout for longer ones.
+- A comment's text is kept as written, but a comment at the end of a line stands one space after
+  the code: `let a = 1 // one`, never lined up with the comments above it.
 
 ## Values and types
 
@@ -184,7 +185,8 @@ type Day = Int where value >= 0 and value <= 100000
   small or very large Floats use the `e` form: `1.0e-5`, `1.5e20`. Special Floats print as `NaN`,
   `Infinity` and `-Infinity`. Bools print as `true` and `false`. Numbers look the same on every
   computer, whatever its country settings, also when they come from a .NET call.
-- Texts can be compared with `==` and `!=` only, not with `<` or `>`.
+- Texts can be compared with `==` and `!=`, not with `<` or `>` (`AGNI2007`); order them with
+  `compare_text(a, b)`. Generic code limited by `Ordered` does order Text, by code point.
 - **Byte** can be the type of a parameter or a result, can be compared and inserted into text
   (it prints as its number, `65`),
   and `b.to_int()` turns it into an Int. A Byte has no arithmetic and no bit operators: convert
@@ -193,7 +195,7 @@ type Day = Int where value >= 0 and value <= 100000
   `b == 65` or `b >= 65 and b <= 90`. Whole-number patterns also use the
   matched value's Byte type, as in `65 => ...`. Outside 0 to 255 it is
   an error (`AGNI2300`). Only a written number converts, never a computed Int (`n`, `60 + 5`);
-  `n.to_byte()` arrives with failure values.
+  `n.to_byte()` is not available yet (`AGNI1108`).
 
 ### Operators, tightest first
 
@@ -215,12 +217,12 @@ Write `a < b and b < c`, never `a < b < c`.
 ## Statements
 
 ```agni
-let price = 250                  // a value that never changes
-let label: Text = "tea"          // a type may be written; usually it is not needed
-var count = 0                    // a variable that may change
+let price = 250 // a value that never changes
+let label: Text = "tea" // a type may be written; usually it is not needed
+var count = 0 // a variable that may change
 count = count + 1
-count += 1                       // also -=  *=  /=  %=
-let _ = save_total(count)        // throw a result away on purpose
+count += 1 // also -=  *=  /=  %=
+let _ = save_total(count) // throw a result away on purpose
 ```
 
 - A computed result must be used. A call whose result is not used is an error; when you really
@@ -239,17 +241,17 @@ if n > 0 and n < 10 {
     print("other")
 }
 
-let sign = if n >= 0 { "plus" } else { "minus" }   // an if that gives a value needs an else
+let sign = if n >= 0 { "plus" } else { "minus" } // an if that gives a value needs an else
 
 while count < 10 {
     count += 1
 }
 
-for i in 0..10 {        // 0, 1, ... 9: the end is not included
+for i in 0..10 { // 0, 1, ... 9: the end is not included
     print("{i}")
 }
 
-for _ in 0..3 {         // _ when the loop value is not needed
+for _ in 0..3 { // _ when the loop value is not needed
     print("hi")
 }
 ```
@@ -281,8 +283,10 @@ fn greet(name: Text) {
 - In a function that gives nothing back, `return` alone leaves early. Do not write
   `return say_hello()` there; call `say_hello()` on its own line, then `return`.
 - Arguments may be named, but in the declared order: `area(width: 3, height: 4)`.
-- A function calls itself the ordinary way. Very deep self-calls crash the program, so prefer a
-  loop when the depth can be large.
+- A function calls itself the ordinary way. Very deep self-calls crash the program with a .NET
+  `Stack overflow.` (exit code 134 on macOS and Linux), not an Agni stop, so prefer a loop when the depth can be
+  large. `agni verify` does not count call depth: a recursion it proves, even with
+  `--all-proved`, can still crash this way.
 - No two functions share a name, and no function may be called `print`.
 
 ### main
@@ -297,13 +301,13 @@ fn main() {
 
 ```agni
 fn main() -> Int {
-    return 3                     // the program's exit code, 0 to 255
+    return 3 // the program's exit code, 0 to 255
 }
 ```
 
 ```agni
 async fn main() {
-    let text = await load()      // see "Waiting: async and await" in LANGUAGE.md
+    let text = await load() // see "Waiting: async and await" in LANGUAGE.md
     print(text)
 }
 ```
@@ -331,8 +335,8 @@ promise that needs them stays `not sure` (the full list is under
   when `rate >= 0` is known too; without it, a function's promise is Broken (`rate = -1`). Give
   every value a sign and limits (range types or `requires`). Harder non-linear promises need the
   algebra solver, which only `agni verify` runs ("Bits, products and the algebra solver" in
-  `PROOFS.md`); facts true only for whole numbers (`(x * x * x - x) % 3 == 0`) stay `not sure`
-  unless small limits let every value be tried.
+  `PROOFS.md`). It splits fixed remainders, so `(x * x * x - x) % 3 == 0` is Proved; other facts
+  true only for whole numbers may stay `not sure` unless small limits let every value be tried.
 - **A promise that calls a function with a `requires`.** When an `ensures` (or a lemma's `ensures`)
   calls a helper that has its own `requires`, that `requires` stays `not sure`, so
   `--all-proved` fails. A parameter with a range type (`fn tax(taxable: Amount)`) counts as a
@@ -340,10 +344,12 @@ promise that needs them stays `not sure` (the full list is under
   a promise that calls a function with its own promises; that is not followed yet"). Give helpers
   used in promises no `requires` and plain `Int` parameters; put the condition in an `ensures`
   instead: `ensures not (raw >= 0 and cap >= 0) or result >= 0`.
-- **Range fit checks.** Implicit range conversions have verdicts and count toward `--all-proved`.
-  Broken fits outside test blocks block library builds with AGNI3630. A generated input that stops on a fit check is BROKEN.
 
 A `not sure` here is never a bug report: the promise is still checked every time the program runs.
+
+Range fit checks (a plain value given where a range type is wanted) have verdicts and count
+toward `--all-proved`. Broken fits outside test blocks block library builds with AGNI3630. A
+generated input that stops on a fit check is BROKEN.
 
 ## Tests
 
@@ -367,7 +373,7 @@ test "squares a negative number" {
 | `agni new` | Give a project name. Creates its folder with `agni.toml`, a greeting in `main.agni` and `.gitignore`. An existing folder must be empty. |
 | `agni build` | Compile a file into `bin/`. Use `--pack` to write a NuGet package for a library. Use `--no-cache` to bypass the proof cache. For MSBuild, `--msbuild` selects its diagnostic format, `--assembly-name <name>` sets the program DLL name in MSBuild mode (class names still come from the file names), and `--get-target-name` prints the DLL stem without building and requires both preceding options. MSBuild mode and JSON output are mutually exclusive. |
 | `agni run` | Give one `.agni` file to compile and run. The program takes no extra command-line arguments. |
-| `agni test` | Give one file and optionally a case-sensitive substring of a test name. Use `--generated` to generate inputs for promises and twins (one call per eligible parameterless function, including `main`), `--seed <n>` to change their starting seed (default 1), and `--save` with generated tests to save repeatable twin failures. Use `--time-limit <duration>` for the whole run (1 second to 24 hours, such as `30s`, `5m` or `1h`, default 10 minutes). The catalog lists `--feature <id>` for selecting a feature and `--changed` for selecting affected tests. Both currently report that they are unavailable in this CLI. |
+| `agni test` | Give one file and optionally a case-sensitive substring of a test name. Use `--generated` to generate inputs for promises and twins (a function with no parameters is called once, but only when it has an `ensures` line or a fit check like the others; `main` without one is never called, so a stop inside it is not seen), `--seed <n>` to change their starting seed (default 1), and `--save` with generated tests to also save twin failures. **`--generated` changes the file even without `--save`:** each broken function's smallest failing input is appended to the end of the file as a test named `<function> generated failing input`; only twin failures wait for `--save` (without it their line ends `not saved`). Use `--time-limit <duration>` for the whole run (1 second to 24 hours, such as `30s`, `5m` or `1h`, default 10 minutes). The catalog lists `--feature <id>` for selecting a feature and `--changed` for selecting affected tests. Both currently report that they are unavailable in this CLI. |
 | `agni fmt` | Rewrite a file in the standard layout. Use `--check` to report the first difference without writing. |
 | `agni check` | Check a file and summarize its promise verdicts. Use `--report <file>` for SARIF 2.1.0 and `--no-cache` to bypass the proof cache. |
 | `agni verify` | Prove a file's promises and arithmetic checks, using the algebra solver for non-linear promises. Use `--libraries` to re-verify packaged Agni source, `--bounded <n>` to follow loops and recursive calls up to that bound (1 to 1,000), `--compiled` to confirm Broken inputs in the compiled program, and `--save` to save them as tests (implies compiled confirmation). Use `--all-proved` to exit 1 unless every verdict is Proved, `--report <file>` for SARIF 2.1.0, and `--no-cache` to bypass the proof cache. |

@@ -30,14 +30,19 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
     function it is written in, then `.fn@line:column` where it is made (`main.fn@12:9`).
     A Broken that could not be confirmed in compiled code has a `"note"` in its counterexample.
     A `not sure` from the algebra solver also has a `"reasonCode"`, such as `solver-no-proof` or
-    `solver-out-of-steps`; the codes and what to do are in "Bits, products and the algebra
-    solver" in `PROOFS.md`.
+    `solver-out-of-steps`; the codes and what to do are in
+    [Solver reason codes](PROOF-MESSAGES.md#solver-reason-codes) and
+    [Decimal and text reason codes](PROOF-MESSAGES.md#decimal-and-text-reason-codes) in
+    `PROOF-MESSAGES.md`.
   - `edit`: `edited`, `unchanged`, `dry-run` (the change is in `"diff"`), or `refused` (the
     reason is in `"reason"`; the file was not changed)
   - a command that is not built yet: `not-available`
   - any command, when `agni` itself has a bug: `internal-error` (exit code `70`)
-  - a command that could not write its output or baseline (a read-only folder, or a file another
-    program is using): `not-written` with `"code": "AGNI3680"` (exit code `2`)
+  - a command that could not write its output (a read-only folder, or a file another program is
+    using): `not-written` with `"code": "AGNI3680"` (exit code `2`). Two commands differ:
+    `contracts --approve` that cannot write the baseline gives `errors` with `AGNI3046` (exit
+    code `1`), and `fmt` that cannot write the file gives `usage-error` with the problem `The
+    formatted file could not be written.` (exit code `2`)
 
 ## The mistakes you will meet most
 
@@ -221,8 +226,8 @@ These codes appear in the SARIF report from `agni verify --report`.
 
 | Code | Meaning and next step |
 |---|---|
-| `AGNI3440` | Approval needs a current quality record for the important function, including checks and a usable second opinion. Review the current promise with `agni spec file.agni --second-opinion` and check the baseline record. |
-| `AGNI3441` | A finding needs acknowledgement, or `--seen` was used with an unknown finding or without `--approve --by <name>`. Both approvers must acknowledge every open finding for an important function. |
+| `AGNI3440` | Approval needs a current quality record for the important function, including checks and a usable second opinion. In Agni 1.0 no command writes that record (`agni spec --second-opinion` changes no file), so a file with an important function cannot be approved: tell the person ([The approval lock](PROOFS.md#the-approval-lock)). |
+| `AGNI3441` | A finding needs acknowledgement, or `--seen` was used with an unknown finding or without `--approve --by <name>`. Both approvers must acknowledge every open finding for an important function. A single unknown `--seen` id is this error (exit 1); unknown ids in a list of two or more are a usage error (exit 2). |
 | `AGNI3442` | The `requires` lines cannot all hold. Review the reported conflict. |
 | `AGNI3443` | The promise holds for any result. Specify what the function gives back. |
 | `AGNI3444` | The promise accepts a wrong version. Review the reported input and result. |
@@ -276,7 +281,7 @@ problem: the code, then `agni.toml:line:column`, then the message.
 | Code | Fix |
 |---|---|
 | `AGNI3600` | Write each line as `key = "text"`, a `[packages]` header, a blank line or a `#` comment line. |
-| `AGNI3601` | Use only the settings `name`, `version`, `target` and `kind`; put packages under `[packages]`. |
+| `AGNI3601` | Use only the settings `name`, `version`, `target`, `kind`, `authors`, `description`, `license` and `repository`; put packages under `[packages]`. |
 | `AGNI3602` | Keep one line for each setting and package, and one `[packages]` section. |
 | `AGNI3603` | Put the value in double quotes with nothing after it; move a comment to its own line. |
 | `AGNI3604` | Use `[packages]`, the only section. |
@@ -308,8 +313,10 @@ problem: the code, then `agni.toml:line:column`, then the message.
 
 ## Writing files
 
-A command that cannot write its output or a baseline written by `--approve` stops with
-`AGNI3680` and exit code `2`. An unreadable runtime dependency is a build failure that names
+A command that cannot write its output stops with `AGNI3680` and exit code `2`. Two differ:
+`agni contracts --approve` that cannot write the baseline stops with `AGNI3046` and exit code
+`1`, and `agni fmt` that cannot write the file prints `The formatted file could not be written.`
+with exit code `2` (`--json` status `usage-error`); the file is left unchanged. An unreadable runtime dependency is a build failure that names
 the asset. A build stages its outputs before replacing individual files. If publication fails,
 Agni attempts to restore the previous files. If restoration fails, Agni reports the recovery
 folder and keeps the backups. The next build attempts to recover an interrupted publication
@@ -472,12 +479,12 @@ Restore errors can include the message from the .NET SDK.
 | `AGNI3043` | A verdict is weaker than the approved baseline. Restore the proof or have the change reviewed for approval. |
 | `AGNI3044` | The baseline does not approve the foreign binding. Review its signature and obtain approval. |
 | `AGNI3045` | The program takes more on trust than the baseline permits. Remove the new assumptions or have them reviewed for approval. |
-| `AGNI3046` | The approved baseline cannot be read. Restore a valid baseline file and retry. |
+| `AGNI3046` | The approved baseline cannot be read or written. Restore a valid baseline file, or make it and its folder writable, and retry. |
 | `AGNI3080` | A public function lacks an intent line. Describe what it does in the comment above its declaration. |
 | `AGNI3100` | An important function requires a second approval. Ask another reviewer to approve it. |
 | `AGNI3101` | A configured important function cannot be found. Correct the configured name or restore the declaration. |
-| `AGNI3102` | An approval or flag-clearing command lacks a valid reviewer name. Supply a valid name with `--by`. |
-| `AGNI3103` | A re-review flag is still open. Review the flagged function and clear its flag with `--clear <function> --by <name>`. |
+| `AGNI3102` | A `--by` name is not valid, or an approval or flag-clearing command for an important function has no `--by`. Supply a valid name with `--by`. |
+| `AGNI3103` | A re-review flag is still open, or `--clear` cannot run: the function is unknown, has no flag, there is no usable baseline, or `--approve` was given too. A person clears a flag with `--clear <function>` (adding `--by <name>` for an important function, which needs two different names). |
 | `AGNI3180` | A lemma call is used as part of another expression. Invoke it as a standalone proof step. |
 | `AGNI3181` | A lemma body contains ordinary executable code. Use proof steps only. |
 | `AGNI3182` | A lemma header is malformed. Use a function-style lemma signature. |
@@ -504,7 +511,7 @@ Restore errors can include the message from the .NET SDK.
 
 These are designed and will come, but the compiler refuses them today. Do not write them:
 
-- `T?` parameters in a `foreign` line; a `mut fn` that gives back a value
+- `T?` parameters in a `foreign` line; a `mut fn` that gives back a value; `n.to_byte()`
 - set items or map keys other than Int, Text, Byte and Bool; `m[key]` on a map
 - generic functions inside a record, writing the types at a call (`first<Int>(xs)`), more than one limit on a type parameter
 - `owned` in front of a field or of a `mut` parameter, a `type` line without `where`

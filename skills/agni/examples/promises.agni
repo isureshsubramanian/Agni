@@ -13,7 +13,7 @@ record Account {
 
 fn percent_of(part: Int, whole: Int) -> Int
     requires whole > 0
-    requires part >= 0 and part <= whole
+    requires part >= 0 and part <= whole and whole <= 1000000
     ensures result >= 0 and result <= 100
 {
     return part * 100 / whole
