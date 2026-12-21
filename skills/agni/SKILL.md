@@ -6,7 +6,7 @@ description: Write, check, run, test and format programs in Agni, a new programm
 # Writing Agni
 
 Agni is a new language for .NET. You have not seen it before, so do not guess: write only what
-this file, `LANGUAGE.md`, `PROOFS.md`, `ERRORS.md`, `grammar.ebnf` and the programs in `examples/` show. If something is not here, it is
+this file, `LANGUAGE.md`, `PROOFS.md`, `PROOF-MESSAGES.md`, `ERRORS.md`, `grammar.ebnf` and the programs in `examples/` show. If something is not here, it is
 not available today, even if another language has it. Agni is kept small on purpose: there is
 one way to write each thing.
 
@@ -15,11 +15,13 @@ yet; they are listed under "Not available yet" in `ERRORS.md`. The compiler refu
 
 ## Where to read more
 
-This file holds the rules for ordinary code, the commands and the verdict words. Three more files
+This file holds the rules for ordinary code, the commands and the verdict words. Four more files
 in this folder hold the rest. Before you use `foreign`, `async`, `T?` or `Result`, records,
 choices, lists, maps, sequences, function values or `mut`, read `LANGUAGE.md`. Before you write a promise
 (`requires`, `ensures`, `invariant`), a lemma or a `type ... where` line, read `PROOFS.md`. When
-`agni` reports a mistake or a program stops, read `ERRORS.md`.
+`agni verify`, `agni test --generated`, `agni contracts` or a library build prints a reason or a
+message about a proof (a `not sure` reason, a Broken line, `NOT TESTED`), find its words in
+`PROOF-MESSAGES.md`. When `agni` reports a mistake or a program stops, read `ERRORS.md`.
 
 | Section | Read it when |
 |---|---|
@@ -44,6 +46,7 @@ choices, lists, maps, sequences, function values or `mut`, read `LANGUAGE.md`. B
 | [The approval lock](PROOFS.md#the-approval-lock) in `PROOFS.md` | a file has a `.baseline.json`, you write a `pub fn` (it needs an intent line), or you use `--examples` |
 | [Promise quality](PROOFS.md#promise-quality) in `PROOFS.md` | you review gaps, wrong versions or model findings |
 | [Editing with `agni edit`](PROOFS.md#editing-with-agni-edit) in `PROOFS.md` | you change a file by naming the place |
+| [Find a message](PROOF-MESSAGES.md#find-a-message) in `PROOF-MESSAGES.md` | `agni verify` or `agni test --generated` printed a reason, a Broken line, a `NOT TESTED` reason or a library verification message |
 | [Exit codes and `--json`](ERRORS.md#reading-agnis-answers-exit-codes-and---json) in `ERRORS.md` | you read an exit code or a `--json` answer |
 | [The mistakes you will meet most](ERRORS.md#the-mistakes-you-will-meet-most) in `ERRORS.md` | `agni check` reports a code such as `AGNI2005` |
 | [When a program stops](ERRORS.md#when-a-program-stops) in `ERRORS.md` | a program stopped with `Agni stopped the program: ...` |
@@ -401,7 +404,7 @@ From lowest to highest: Guarded, Tested, Bounded, Proved. Broken and the reasons
 | `Proved` | `agni verify` showed it holds for every input that meets the `requires` lines | nothing: this is the target |
 | `Broken` | Agni found inputs that break it, ran them and saw the stop; the inputs are shown under it | fix the code or tighten a `requires`; never weaken the promise to pass |
 | `Bounded 8` | only with `--bounded 8`: nothing breaks it while each loop runs at most 8 times and calls go at most 8 deep; beyond that it is not proved | add `invariant` and `decreases` lines until it is `Proved` |
-| `not sure` | the prover could not decide; the line below gives the reason | do what the reason says (an `invariant`, a `decreases`, a bound in a `requires`); if it names a limit listed under "What `agni verify` cannot prove yet" in `PROOFS.md`, leave it |
+| `not sure` | the prover could not decide; the line below gives the reason | do what the reason says (an `invariant`, a `decreases`, a bound in a `requires`); if it names a limit listed under "What `agni verify` cannot prove yet" in `PROOFS.md`, leave it; every reason is quoted in [PROOF-MESSAGES.md](PROOF-MESSAGES.md#why-a-line-is-not-sure) |
 | `no caller yet` | a `requires` that nothing in the file calls, so no call was checked against it | nothing; calls are checked once they exist |
 | `Tested` | `agni test --generated` made up inputs and none broke it; not a proof | aim for `Proved` |
 | `Guarded` | not proved, only checked each time the program runs (a broken one stops it); the lowest level, named in `AGNI3043` | aim for `Proved`; the run-time check stays |

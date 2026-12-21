@@ -11,23 +11,30 @@ internal static class KitAndJsonTests
     [Test]
     private static async Task Kit_covers_the_library_proof_limits_and_diagnostics(CancellationToken cancellationToken)
     {
-        (string File, string[] Entries)[] rows =
+        (string[] Files, string[] Entries)[] rows =
         [
-            ("LANGUAGE.md", ["Unicode code points", "t[a..b]", "t[i]", "contains(part)", "starts_with(prefix)",
+            (["LANGUAGE.md"], ["Unicode code points", "t[a..b]", "t[i]", "contains(part)", "starts_with(prefix)",
                 "ends_with(suffix)", "compare_text(a, b)", "x.is_nan()", "x.is_finite()", "U+FFFD", "{a}{b}"]),
-            ("PROOFS.md", [.. Limits.Coded.Select(entry => entry.Code), "2,147,483,647", "signed zero", "Broken"]),
-            ("ERRORS.md", ["AGNI1005", "AGNI1108", "AGNI2005", "AGNI2009", "AGNI2010", "AGNI2015", "AGNI2100",
+            (["PROOFS.md", "PROOF-MESSAGES.md"], [.. Limits.Coded.Select(entry => entry.Code), "2,147,483,647", "signed zero", "Broken"]),
+            (["ERRORS.md"], ["AGNI1005", "AGNI1108", "AGNI2005", "AGNI2009", "AGNI2010", "AGNI2015", "AGNI2100",
                 "AGNI3008", "text index out of range", "decimal does not fit in a whole number"]),
         ];
-        foreach (var (file, entries) in rows)
+        foreach (var (files, entries) in rows)
         {
-            string[] lines = await File.ReadAllLinesAsync(
-                Path.Combine(Repo.Root, "skills", "agni", file), cancellationToken).ConfigureAwait(false);
-            Check.True(lines.Length < 800, file + " line limit");
-            string text = string.Join('\n', lines);
+            var parts = new List<string>();
+            foreach (string file in files)
+            {
+                string[] lines = await File.ReadAllLinesAsync(
+                    Path.Combine(Repo.Root, "skills", "agni", file), cancellationToken).ConfigureAwait(false);
+                Check.True(lines.Length < 800, file + " line limit");
+                parts.Add(string.Join('\n', lines));
+            }
+
+            string text = string.Join('\n', parts);
+            string named = string.Join(" and ", files);
             foreach (string entry in entries)
             {
-                Check.True(text.Contains(entry, StringComparison.Ordinal), file + " should cover " + entry);
+                Check.True(text.Contains(entry, StringComparison.Ordinal), named + " should cover " + entry);
             }
         }
     }
