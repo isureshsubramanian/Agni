@@ -30,7 +30,7 @@ internal static class SingleFileCommands
             + "When a broken promise stops the program and name.baseline.json exists, that promise is flagged for re-review in it until a person clears it with --clear <function>.",
         "fmt" => "Rewrites the file in the one standard layout. A file with syntax errors is left as it is. With --check nothing is changed: it gives 0 when the file is already in the standard layout and 1 when it is not.",
         "test" => TestCommand.Detail,
-        "contracts" => ContractsCommand.Detail + ExampleCommand.Detail,
+        "contracts" => ContractsCommand.Detail + ExampleCommand.Detail + PackageContractsCommand.Detail,
         "spec" => SpecCommand.Detail,
         "audit" => AuditCommand.Detail,
         "verify" => VerifyCommand.Detail,
@@ -108,6 +108,11 @@ internal static class SingleFileCommands
             || (Directory.Exists(fileOperands[0]) && !fileOperands[0].EndsWith(".agni", StringComparison.Ordinal)))
         {
             return null;
+        }
+
+        if (command.Name == "contracts" && PackageContractsCommand.Handles(fileOperands[0]))
+        {
+            return await PackageContractsCommand.RunAsync(input, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         if (command.Name == "edit")
@@ -367,7 +372,7 @@ internal static class SingleFileCommands
         string? reportPath = input.Options.GetValueOrDefault(CommandCatalog.Report.Name);
         Diagnostic[] diagnostics = [.. checkedProgram.AllDiagnostics];
         CoreProgram? program = checkedProgram.HasErrors ? null
-            : await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
+            : await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
         IReadOnlyList<string> problems = program is null
             ? []
             : await DeepWork.RunAsync(() => CodeGenerator.CheckProgram(program, allowLibrary: true), cancellationToken).ConfigureAwait(false);
@@ -784,7 +789,7 @@ internal static class SingleFileCommands
         {
             LinePosition start = diagnostic.Location.Start;
             string line = string.Create(CultureInfo.InvariantCulture,
-                $"{ShownPaths.Full(diagnostic.Location.File.Path)}({start.Line},{start.Column}): {DiagnosticText.SeverityWord(diagnostic.Severity)} {diagnostic.Code}: {diagnostic.Message}");
+                $"{ShownPaths.Diagnostic(diagnostic.Location.File.Path)}({start.Line},{start.Column}): {DiagnosticText.SeverityWord(diagnostic.Severity)} {diagnostic.Code}: {diagnostic.Message}");
             await writer.WriteLineAsync(line.ReplaceLineEndings(" ").AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
@@ -795,7 +800,7 @@ internal static class SingleFileCommands
                 ? problem[..separator]
                 : DiagnosticCodes.BuildFailed.Code;
             string message = code == DiagnosticCodes.BuildFailed.Code ? problem : problem[(separator + 2)..];
-            string line = $"{ShownPaths.Full(path)}(1,1): error {code}: {message}";
+            string line = $"{ShownPaths.Diagnostic(path)}(1,1): error {code}: {message}";
             await writer.WriteLineAsync(line.ReplaceLineEndings(" ").AsMemory(), cancellationToken).ConfigureAwait(false);
         }
     }
@@ -819,7 +824,7 @@ internal static class SingleFileCommands
             1 => ", 1 warning",
             _ => string.Create(CultureInfo.InvariantCulture, $", {warnings} warnings"),
         };
-        return $"{ShownPaths.Slashes(path)}: {errorText}{warningText}.";
+        return $"{ShownPaths.Source(path)}: {errorText}{warningText}.";
     }
 
     internal static async Task WriteDiagnosticsAsync(
@@ -854,7 +859,7 @@ internal static class SingleFileCommands
         {
             w.WriteBoolean("ok", exitCode == ExitCodes.Success);
             w.WriteString("status", status);
-            w.WriteString("file", path);
+            w.WriteString("file", ShownPaths.Source(path));
             w.WriteNumber("exitCode", exitCode);
             extra(w);
             w.WriteNumber("formatVersion", DiagnosticJson.FormatVersion);
@@ -891,7 +896,7 @@ internal static class SingleFileCommands
         {
             w.WriteBoolean("ok", exitCode == ExitCodes.Success);
             w.WriteString("status", status);
-            w.WriteString("file", path);
+            w.WriteString("file", ShownPaths.Source(path));
             w.WriteBoolean("changed", changed);
             w.WriteNumber("exitCode", exitCode);
             w.WriteNumber("formatVersion", DiagnosticJson.FormatVersion);
@@ -905,7 +910,7 @@ internal static class SingleFileCommands
             if (difference is not null)
             {
                 w.WriteStartObject("firstDifference");
-                w.WriteString("file", difference.File);
+                w.WriteString("file", ShownPaths.Source(difference.File));
                 if (difference.Line is int line)
                 {
                     w.WriteNumber("line", line);

@@ -458,7 +458,7 @@ internal static class GeneratedTestCommand
     {
         w.WriteStartObject();
         w.WriteString("name", function.Name);
-        w.WriteString("file", function.TwinSource ?? path);
+        w.WriteString("file", ShownPaths.Source(function.TwinSource ?? path));
         w.WriteString("outcome", function.Outcome switch
         {
             GeneratedOutcome.Tested => "tested",

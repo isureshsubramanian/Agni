@@ -157,9 +157,7 @@ public static class BoundedVerifier
                 {
                     (ObligationResult proved, long spent) = Verifier.ProveWithWork(cutoff, effort, cancellationToken);
                     work += spent;
-                    ends = proved is { Proved: true, Certificate: { } certificate }
-                        && SecondChecker.Check(cutoff.Goal.Text, [.. cutoff.Assumptions.Select(static a => a.Text)],
-                            certificate, effort.StepBudget).Accepted;
+                    ends = SecondCheckFailure(proved, effort) is null;
                 }
 
                 tried.Add(key, ends);
@@ -262,15 +260,21 @@ public static class BoundedVerifier
                 continue;
             }
 
-            IEnumerable<string> owners = mine.Select(static r => r.Obligation.Function);
+            HashSet<string>? twinOwners = null;
             if (found.IsTwin && program.FindFunction(found.Function) is { } fast && TwinPromises.SimpleOf(program, fast) is { } simple)
             {
-                owners = Verifier.TwinSafetyFunctions(program, facts, fast, simple).Select(static f => f.Name);
+                twinOwners = Verifier.TwinSafetyFunctions(program, facts, fast, simple).Select(static f => f.Name).ToHashSet(StringComparer.Ordinal);
             }
 
-            string? cut = Judged(owners, bounded);
+            string? cut = Judged(twinOwners ?? mine.Select(static r => r.Obligation.Function), bounded);
             if (found.Proved && cut is null)
             {
+                if (found.IsTwin && TwinPromotionFailure(program, mine, twinOwners, bounded) is { } failure)
+                {
+                    promises.Add(before with { Bound = bounded.Bound, Reason = failure + TwinNotRun });
+                    continue;
+                }
+
                 promises.Add(found with { Reason = Verifier.ProvedReason });
                 continue;
             }
@@ -362,6 +366,77 @@ public static class BoundedVerifier
             Keepers = KeeperVerdicts.Merge(plain.Keepers, bounded, owners => Judged(owners, bounded), mine => Reachable(mine, bounded.Effort), Untried, bounded.Bound),
             SolverWork = plain.SolverWork + (bounded.Effort.Account?.Used ?? bounded.Report.SolverWork),
         };
+    }
+
+    private static string? TwinPromotionFailure(CoreProgram program, List<ObligationResult> comparisons, HashSet<string>? owners, BoundedRun bounded)
+    {
+        if (comparisons.Count == 0 || owners is null)
+        {
+            return "the second checker has no complete twin evidence to check";
+        }
+
+        Func<CoreProof, string?>? dependencies = null;
+        foreach (ObligationResult comparison in comparisons)
+        {
+            if (CheckEvidence(comparison) is { } failure)
+            {
+                return "the second checker could not accept a twin comparison certificate: " + failure;
+            }
+        }
+
+        foreach (ObligationResult safety in bounded.Report.Results)
+        {
+            if (owners.Contains(safety.Obligation.Function) && Verifier.IsTwinSafety(safety.Obligation)
+                && CheckEvidence(safety) is { } failure)
+            {
+                return "the second checker could not accept a twin safety certificate: " + failure;
+            }
+        }
+
+        return null;
+
+        string? CheckEvidence(ObligationResult result)
+        {
+            if (SecondCheckFailure(result, bounded.Effort) is { } failure)
+            {
+                return failure;
+            }
+
+            if (result.Obligation.ReliesOn.Count == 0)
+            {
+                return null;
+            }
+
+            if (bounded.Set is not { } set)
+            {
+                return "its supporting proof steps are unavailable";
+            }
+
+            dependencies ??= ProofSteps.CheckDependencies(program, set, bounded.Report.Results,
+                supporting => SecondCheckFailure(supporting, bounded.Effort));
+            foreach (CoreProof step in result.Obligation.ReliesOn)
+            {
+                if (dependencies(step) is { } weak)
+                {
+                    return "a supporting proof step failed: " + weak;
+                }
+            }
+
+            return null;
+        }
+    }
+
+    private static string? SecondCheckFailure(ObligationResult result, ProofEffort effort)
+    {
+        if (result is not { Proved: true, Certificate: { } certificate })
+        {
+            return "no proved certificate is available";
+        }
+
+        Obligation obligation = result.Obligation;
+        SecondResult checkedProof = SecondChecker.Check(obligation.Goal.Text, [.. obligation.Assumptions.Select(static a => a.Text)],
+            certificate, effort.StepBudget);
+        return checkedProof.Accepted ? null : checkedProof.Reason;
     }
 
     private static bool CalleesFinish(CoreProgram program, string function, BoundedRun bounded, List<ObligationResult> results)

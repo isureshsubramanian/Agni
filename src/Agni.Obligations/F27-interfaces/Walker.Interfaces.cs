@@ -49,7 +49,7 @@ internal sealed partial class Walker
     private void AssumeInterfaceEnsures(IReadOnlyList<CorePromise> contract, List<Sym> before, List<Sym> after,
         Sym result, PathState path, bool promise)
     {
-        if (Proving(path) || (promise && contract.Any(static line => line.Kind == CorePromiseKind.Requires)))
+        if (!program.AllowInterfaceEnsures || Proving(path) || (promise && contract.Any(static line => line.Kind == CorePromiseKind.Requires)))
         {
             return;
         }

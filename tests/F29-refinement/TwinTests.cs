@@ -1,4 +1,9 @@
 using System.Text.Json;
+using Agni.Core;
+using Agni.Kernel;
+using Agni.Kernel.Second;
+using Agni.Obligations;
+using Agni.Semantics;
 using Agni.Tests.Foundation;
 using Agni.Tests.Tooling;
 using Agni.TestRunner;
@@ -49,6 +54,14 @@ internal static class TwinTests
                     "pub fn answer() -> Int { return 0 }", "not sure", token, "--all-proved")),
                 ("R1 loop and formula", SumAsync),
                 ("a bound past every loop of both twins is Proved", token => VerifyAsync(LoopSum, FormulaSum, "Proved", token, "--bounded", "6")),
+                ("a refused comparison certificate blocks promotion", token => CheckPromotionEvidenceAsync(ObligationKind.Twin, missing: false, token)),
+                ("a refused safety certificate in a private callee blocks promotion", token => CheckPromotionEvidenceAsync(ObligationKind.InnerCheck, missing: false, token)),
+                ("a missing comparison certificate blocks promotion", token => CheckPromotionEvidenceAsync(ObligationKind.Twin, missing: true, token)),
+                ("a refused proof step supporting comparison blocks promotion", token => CheckPromotionEvidenceAsync(ObligationKind.ProofStep, missing: false, token)),
+                ("a comparison can rely on repeated instances of a proof step", token => VerifyAsync(
+                    "pub fn answer() -> Int { for i in 0..2 {}\n return 0 }",
+                    "pub fn answer() -> Int { for i in 0..2 { calc { i == i } }\n return 0 }",
+                    "Proved", token, "--bounded", "2")),
                 ("a bound inside the simple twin's loop stays Bounded", async token =>
                 {
                     JsonElement twin = await VerifyAsync(LoopSum, FormulaSum, "Bounded", token, "--bounded", "3").ConfigureAwait(false);
@@ -67,6 +80,65 @@ internal static class TwinTests
                 ("nested sequence twins stay open", token => VerifyAsync(NestedSequence, NestedSequence, "not sure", token)),
                 ("sequence twins are compared by their items", token => VerifyAsync(CountUp, CountOneMore, "Broken", token)),
             ], cancellationToken);
+
+    private static async Task CheckPromotionEvidenceAsync(ObligationKind kind, bool missing, CancellationToken cancellationToken)
+    {
+        const string Simple = "pub fn answer() -> Int { for i in 0..1 {}\n return 0 }";
+        string supportingStep = kind == ObligationKind.ProofStep ? "calc { 0 == 0 }\n " : string.Empty;
+        string fast = "pub fn answer() -> Int { check_value(0)\n " + supportingStep
+            + "return 0 }\nfn check_value(i: Int)\n    requires i >= 0\n{ assert i >= 0 }";
+        using CliKit kit = await OpenAsync(Simple, fast, cancellationToken).ConfigureAwait(false);
+        CheckedProgram checkedProgram = await ProgramLoader.LoadAsync(Path.Combine(kit.Folder, "fast.agni"), cancellationToken).ConfigureAwait(false);
+        Check.True(!checkedProgram.HasErrors, string.Join("\n", checkedProgram.AllDiagnostics.Select(static diagnostic => diagnostic.Message)));
+        CoreProgram program = CoreLowering.Lower(checkedProgram);
+        VerificationReport plain = Verifier.Verify(program, cancellationToken);
+        Check.True(!plain.Promises.Single(static p => p.IsTwin).Proved, "the twin needs bounded verification");
+        BoundedRun run = BoundedVerifier.Verify(program, 1, cancellationToken);
+        PromiseVerdict promoted = BoundedVerifier.Merge(program, plain, run).Promises.Single(static p => p.IsTwin);
+        Check.True(promoted.Proved, promoted.Reason);
+
+        List<ObligationResult> results = [.. run.Report.Results];
+        int index = results.FindIndex(result => result.Obligation.Kind == kind && result.Proved);
+        Check.True(index >= 0, "the bounded run has a proved " + kind + " obligation");
+        ObligationResult original = results[index];
+        string? certificate = null;
+        if (!missing)
+        {
+            string proof = original.Certificate!.TrimEnd('\n');
+            int last = proof.Count(static c => c == '\n');
+            certificate = FormattableString.Invariant($"""
+                {proof}
+                {last + 1} assume : (and (<= 0 sc1_x) (<= sc1_x 0))
+                {last + 2} and-elim #{last + 1} : (<= 0 sc1_x)
+                {last + 3} and-elim #{last + 1} : (<= sc1_x 0)
+                {last + 4} cases #{last + 2} #{last + 3} : (or true sc1_opaque)
+                {last + 5} close #{last + 1} #{last} : (not (and (<= 0 sc1_x) (<= sc1_x 0)))
+                {last + 6} and-intro #{last} #{last} : (and false false)
+                {last + 7} and-elim #{last + 6} : false
+                """);
+            string goal = original.Obligation.Goal.Text;
+            string[] assumptions = [.. original.Obligation.Assumptions.Select(static a => a.Text)];
+            KernelResult first = ProofKernel.Check(goal, assumptions, certificate);
+            Check.True(first.IsAccepted, first.Reason);
+            SecondResult second = SecondChecker.Check(goal, assumptions, certificate, ProofKernel.DefaultStepBudget);
+            Check.True(!second.Accepted, second.Reason);
+            Check.Equal(last + 4, second.Step);
+            Check.Equal("Expression is not evaluable.", second.Reason);
+        }
+
+        results[index] = original with { Certificate = certificate };
+        BoundedRun changed = run with { Report = run.Report with { Results = results } };
+        PromiseVerdict twin = BoundedVerifier.Merge(program, plain, changed).Promises.Single(static p => p.IsTwin);
+        Check.True(twin.IsBounded, twin.Reason);
+        Check.Equal(1, twin.Bound);
+        string expected = kind switch
+        {
+            ObligationKind.Twin => "twin comparison certificate",
+            ObligationKind.InnerCheck => "twin safety certificate",
+            _ => "a supporting proof step failed",
+        };
+        Check.Contains(expected, twin.Reason);
+    }
 
     [Test]
     private static Task Generate_twins(CancellationToken cancellationToken) =>

@@ -46,17 +46,7 @@ public static class ProofSteps
     internal static (List<ObligationResult> Results, List<ProofStepVerdict> Verdicts) Settle(CoreProgram program, ObligationSet set, IReadOnlyList<ObligationResult> found,
         Func<Obligation, ObligationResult>? unaided = null)
     {
-        var owners = new List<(string Function, CoreProof Step)>();
-        foreach (CoreFunction function in program.Functions)
-        {
-            owners.AddRange(CoreWalk.Statements(function.Body).OfType<CoreProof>().Select(p => (function.Name, p)));
-        }
-
-        foreach (CoreFunction test in program.Tests)
-        {
-            owners.AddRange(CoreWalk.Statements(test.Body).OfType<CoreProof>().Select(p => ("test \"" + test.Name + "\"", p)));
-        }
-
+        List<(string Function, CoreProof Step)> owners = Owners(program);
         var results = new List<ObligationResult>(found);
         if (owners.Count == 0 && !program.Functions.Any(static f => f.IsLemma))
         {
@@ -124,6 +114,31 @@ public static class ProofSteps
         return (results, judge.Verdicts());
     }
 
+    internal static Func<CoreProof, string?> CheckDependencies(CoreProgram program, ObligationSet set,
+        IReadOnlyList<ObligationResult> results, Func<ObligationResult, string?> check)
+    {
+        program = View(program);
+        var judge = new StepJudge(program, set, Owners(program), check);
+        judge.Reset(results);
+        return judge.CheckStepCertificates;
+    }
+
+    private static List<(string Function, CoreProof Step)> Owners(CoreProgram program)
+    {
+        var owners = new List<(string Function, CoreProof Step)>();
+        foreach (CoreFunction function in program.Functions)
+        {
+            owners.AddRange(CoreWalk.Statements(function.Body).OfType<CoreProof>().Select(p => (function.Name, p)));
+        }
+
+        foreach (CoreFunction test in program.Tests)
+        {
+            owners.AddRange(CoreWalk.Statements(test.Body).OfType<CoreProof>().Select(p => ("test \"" + test.Name + "\"", p)));
+        }
+
+        return owners;
+    }
+
     private static ObligationResult? Unaided(ObligationResult result, List<CoreProof> weak, Func<Obligation, ObligationResult> prove)
     {
         if (result.Obligation.StepFacts.Count == 0 || weak.Any(static s => s.Kind != CoreProofKind.LemmaCall)
@@ -147,9 +162,13 @@ public static class ProofSteps
 
         private readonly ProgramFacts facts;
 
+        private readonly Func<ObligationResult, string?>? check;
+
         private readonly Dictionary<CoreProof, string> ownerOf = new(ReferenceEqualityComparer.Instance);
 
         private readonly Dictionary<CoreProof, string?> status = new(ReferenceEqualityComparer.Instance);
+
+        private readonly HashSet<CoreProof> checkingStepCertificates = new(ReferenceEqualityComparer.Instance);
 
         private readonly Dictionary<string, string?> lemmas = new(StringComparer.Ordinal);
 
@@ -159,11 +178,13 @@ public static class ProofSteps
 
         private IReadOnlyList<ObligationResult> results = [];
 
-        public StepJudge(CoreProgram program, ObligationSet set, List<(string Function, CoreProof Step)> owners)
+        public StepJudge(CoreProgram program, ObligationSet set, List<(string Function, CoreProof Step)> owners,
+            Func<ObligationResult, string?>? check = null)
         {
             this.program = program;
             this.set = set;
             this.owners = owners;
+            this.check = check;
             facts = new ProgramFacts(program);
             foreach ((string function, CoreProof step) in owners)
             {
@@ -222,6 +243,23 @@ public static class ProofSteps
             return why;
         }
 
+        public string? CheckStepCertificates(CoreProof step)
+        {
+            if (!checkingStepCertificates.Add(step))
+            {
+                return null;
+            }
+
+            try
+            {
+                return Status(step);
+            }
+            finally
+            {
+                checkingStepCertificates.Remove(step);
+            }
+        }
+
         private string? Compute(CoreProof step)
         {
             if (step.Kind == CoreProofKind.Hole)
@@ -237,11 +275,11 @@ public static class ProofSteps
 
             foreach (ObligationResult result in Own(step))
             {
-                if (!result.Proved)
+                if (Failure(result) is { } failure)
                 {
                     return result.Obligation.Kind == ObligationKind.Requires
-                        ? "its 'requires' is not shown at this call: " + result.Reason
-                        : result.Reason;
+                        ? "its 'requires' is not shown at this call: " + failure
+                        : failure;
                 }
             }
 
@@ -279,6 +317,34 @@ public static class ProofSteps
 
         private IEnumerable<ObligationResult> Own(CoreProof step) =>
             results.Where(r => ReferenceEquals(r.Obligation.Proof, step));
+
+        private string? Failure(ObligationResult result)
+        {
+            if (!result.Proved)
+            {
+                return result.Reason;
+            }
+
+            if (check is null)
+            {
+                return null;
+            }
+
+            if (check(result) is { } failure)
+            {
+                return failure;
+            }
+
+            foreach (CoreProof step in result.Obligation.ReliesOn)
+            {
+                if (CheckStepCertificates(step) is { } weak)
+                {
+                    return weak;
+                }
+            }
+
+            return null;
+        }
 
         private static IEnumerable<CoreCall> Calls(CoreProof step) =>
             CoreWalk.Expressions(step.Steps).Concat(Parts(step).SelectMany(CoreWalk.Within)).OfType<CoreCall>();
@@ -325,9 +391,9 @@ public static class ProofSteps
 
             foreach (ObligationResult result in results.Where(r => r.Obligation.Kind == ObligationKind.Ensures && string.Equals(r.Obligation.Function, name, StringComparison.Ordinal)))
             {
-                if (!result.Proved)
+                if (Failure(result) is { } failure)
                 {
-                    return result.Reason;
+                    return failure;
                 }
             }
 
@@ -357,9 +423,9 @@ public static class ProofSteps
             foreach (ObligationResult result in results.Where(r => r.Obligation.Kind == ObligationKind.Requires && r.Obligation.Proof is null
                 && string.Equals(r.Obligation.Function, name, StringComparison.Ordinal)))
             {
-                if (!result.Proved)
+                if (Failure(result) is { } failure)
                 {
-                    return "its 'requires' is not shown at a call in the lemma: " + result.Reason;
+                    return "its 'requires' is not shown at a call in the lemma: " + failure;
                 }
             }
 
@@ -479,12 +545,12 @@ public static class ProofSteps
             foreach (ObligationResult result in results.Where(r => string.Equals(r.Obligation.Function, name, StringComparison.Ordinal)
                 && r.Obligation.Kind is not (ObligationKind.Twin or ObligationKind.TwinLemma)))
             {
-                if (!result.Proved)
+                if (Failure(result) is { } failure)
                 {
                     string where = Verifier.Where(program, result.Obligation.Span);
                     return result.Obligation.Kind == ObligationKind.Ensures
-                        ? (result.Counterexample is not null ? "its 'ensures' is broken (at the return on " + where + ")" : "its 'ensures' is not proved at the return on " + where + ": " + result.Reason)
-                        : "a check inside it on " + where + " is not proved: " + result.Reason;
+                        ? (result.Counterexample is not null ? "its 'ensures' is broken (at the return on " + where + ")" : "its 'ensures' is not proved at the return on " + where + ": " + failure)
+                        : "a check inside it on " + where + " is not proved: " + failure;
                 }
 
                 foreach (CoreProof step in result.Obligation.ReliesOn)

@@ -13,6 +13,10 @@ public enum CoreFunctionKind
 public sealed record CoreLibraryFunction(string Package, string Version, string Assembly, string Owner, string Member, IReadOnlyList<string> ProvedEnsures)
 {
     public string ClrMember { get; init; } = Member;
+
+    public bool ThroughInterface { get; init; }
+
+    public IReadOnlyList<string> UnprovedInterfaceEnsures { get; init; } = [];
 }
 
 public sealed record CoreFunction(
@@ -60,6 +64,8 @@ public sealed record CoreModuleSource(string Name, SourceFile File, int Offset)
 
 public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> Functions, IReadOnlyList<CoreFunction> Tests)
 {
+    public bool AllowInterfaceEnsures { get; init; } = true;
+
     public IReadOnlyDictionary<string, string[]> ProvidedInterfaces { get; init; } = new Dictionary<string, string[]>();
 
     public IReadOnlyList<CoreInterface> Interfaces { get; init; } = [];
@@ -72,6 +78,9 @@ public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> 
 
     public IReadOnlyDictionary<string, IReadOnlySet<string>> InterfaceProviders { get; init; } =
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
+
+    public IReadOnlyDictionary<(string Interface, string Member), CoreLibraryFunction> LibraryInterfaceMembers { get; init; } =
+        new Dictionary<(string Interface, string Member), CoreLibraryFunction>();
 
     public IReadOnlyDictionary<string, Agni.Semantics.PackageContractType> LibraryTypes { get; init; } =
         new Dictionary<string, Agni.Semantics.PackageContractType>(StringComparer.Ordinal);
@@ -149,9 +158,9 @@ public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> 
                 : "a function value";
         }
 
-        if (function.StartsWith(Agni.Semantics.PackageContractModule.ModulePrefix, StringComparison.Ordinal))
+        if (function.StartsWith(Agni.Semantics.PackageContractModule.ModuleMark, StringComparison.Ordinal))
         {
-            return function[Agni.Semantics.PackageContractModule.ModulePrefix.Length..];
+            return Agni.Semantics.PackageContractModule.WithoutMark(function);
         }
 
         if (function.StartsWith("$module$", StringComparison.Ordinal))
@@ -166,6 +175,12 @@ public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> 
     public RuntimeLocation Locate(TextSpan span)
     {
         LinePosition position = PositionAt(span.Start, span);
-        return new RuntimeLocation(SourceAt(span).Path, position.Line, position.Column);
+        return new RuntimeLocation(ShownPath(SourceAt(span)), position.Line, position.Column);
+    }
+
+    public static string ShownPath(SourceFile file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        return Agni.Diagnostics.ShownPaths.Source(file.Path);
     }
 }

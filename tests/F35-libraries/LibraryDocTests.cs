@@ -14,6 +14,8 @@ internal static class LibraryDocTests
         [
             ("Markdown reference of a sample library", Markdown_reference),
             ("JSON reference on standard output", Json_reference),
+            ("library reference and verify use package verdicts", Library_verdicts),
+            ("library approval records an unproved interface-dependent promise as Guarded", Library_approval),
         ];
         foreach ((string label, Func<string, CancellationToken, Task> checkCase) in rows)
         {
@@ -72,7 +74,7 @@ internal static class LibraryDocTests
             "- `Large(extra: Int)`",
             "## Interfaces\n\n### Shape",
             "#### Shape.area",
-            "- `ensures result >= 0.0`\n  Reading: ",
+            "- `ensures result >= 0.0` (Guarded)\n  Reading: ",
             "## Type rules",
             "Quantity is from 1 to 1,000",
             "## Keeper rules\n\n### keeper Stock\n\n- `invariant on_hand >= 0`\n  Reading: on\\_hand is at least 0\n",
@@ -107,6 +109,63 @@ internal static class LibraryDocTests
         Check.Equal(ExitCodes.Failures, brokenCode, "a file with errors");
         Check.Contains("error AGNI", brokenError);
         Check.True(!File.Exists(Path.Combine(folder, "doc", "broken.md")), "no reference is written for a file with errors");
+    }
+
+    private static async Task<string> WriteUnsureLibraryAsync(string folder, CancellationToken cancellationToken)
+    {
+        string path = Path.Combine(folder, "shop.agni");
+        await File.WriteAllTextAsync(path, LibraryCallerTests.UnsureInterfaceLibrary, cancellationToken).ConfigureAwait(false);
+        await File.WriteAllTextAsync(Path.Combine(folder, "agni.toml"),
+            "name = \"shop\"\nversion = \"1.0.0\"\nkind = \"library\"\nauthors = \"Agni tests\"\ndescription = \"A shop.\"\n", cancellationToken).ConfigureAwait(false);
+        return path;
+    }
+
+    private static async Task Library_verdicts(string folder, CancellationToken cancellationToken)
+    {
+        string path = await WriteUnsureLibraryAsync(folder, cancellationToken).ConfigureAwait(false);
+        (int packed, _, string packError) = await AgniAsync(cancellationToken, "build", path, "--pack").ConfigureAwait(false);
+        Check.Equal(0, packed, packError);
+        (int viewed, string package, string viewError) = await AgniAsync(cancellationToken, "contracts", Path.Combine(folder, "bin", "shop.1.0.0.nupkg"), "--json").ConfigureAwait(false);
+        Check.Equal(0, viewed, viewError);
+        (int documented, string docs, string docError) = await AgniAsync(cancellationToken, "doc", path, "--json").ConfigureAwait(false);
+        Check.Equal(0, documented, docError);
+        using JsonDocument recorded = JsonDocument.Parse(package);
+        using JsonDocument reference = JsonDocument.Parse(docs);
+        foreach (JsonElement view in new[] { recorded.RootElement.GetProperty("contract"), reference.RootElement })
+        {
+            CheckCostGuarded(view);
+            Check.Equal("Guarded", view.GetProperty("interfaces")[0].GetProperty("members")[0].GetProperty("promises")[0].GetProperty("verdict").GetString());
+        }
+
+        (int verified, string verdicts, string verifyError) = await AgniAsync(cancellationToken, "verify", path).ConfigureAwait(false);
+        Check.Equal(0, verified, verifyError);
+        Check.Contains("not sure  cost  ensures result >= 0", verdicts);
+    }
+
+    private static async Task Library_approval(string folder, CancellationToken cancellationToken)
+    {
+        string path = await WriteUnsureLibraryAsync(folder, cancellationToken).ConfigureAwait(false);
+        (int listed, string sheet, string listError) = await AgniAsync(cancellationToken, "contracts", path, "--json").ConfigureAwait(false);
+        Check.Equal(ExitCodes.Success, listed, listError);
+        using JsonDocument contracts = JsonDocument.Parse(sheet);
+        CheckCostGuarded(contracts.RootElement);
+
+        (int approved, _, string approveError) = await AgniAsync(cancellationToken, "contracts", path, "--approve").ConfigureAwait(false);
+        Check.Equal(ExitCodes.Success, approved, approveError);
+        string baseline = await File.ReadAllTextAsync(Path.Combine(folder, "shop.baseline.json"), cancellationToken).ConfigureAwait(false);
+        using JsonDocument approval = JsonDocument.Parse(baseline);
+        CheckCostGuarded(approval.RootElement);
+
+        (int checkedCode, string output, string checkError) = await AgniAsync(cancellationToken, "check", path).ConfigureAwait(false);
+        Check.Equal(ExitCodes.Success, checkedCode, checkError);
+        Check.Contains("Promises: 2 of 5 promises proved;", output);
+    }
+
+    private static void CheckCostGuarded(JsonElement view)
+    {
+        JsonElement cost = view.GetProperty("functions").EnumerateArray().Single(static f => f.GetProperty("name").GetString() == "cost");
+        JsonElement promise = cost.GetProperty("promises").EnumerateArray().Single(static p => p.GetProperty("text").GetString() == "ensures result >= 0");
+        Check.Equal("Guarded", promise.GetProperty("verdict").GetString());
     }
 
     private static async Task Json_reference(string folder, CancellationToken cancellationToken)

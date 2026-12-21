@@ -278,7 +278,7 @@ internal static class TestCommand
             {
                 w.WriteStartObject();
                 w.WriteString("name", result.Name);
-                w.WriteString("file", path);
+                w.WriteString("file", ShownPaths.Source(path));
                 w.WriteString("outcome", result.Kind switch
                 {
                     OutcomeKind.Passed => "passed",

@@ -323,7 +323,7 @@ public static class SpecProbes
         }
 
         CoreProgram program = await DeepWork.RunAsync(() => checkedProgram is null ? CoreLowering.Lower(checkedFile) : CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
-        return (program, null);
+        return (source.PrepareVerification?.Invoke(program) ?? program, null);
     }
 
     private static ProbeResult Read(VerificationReport report, HashSet<string> names, IReadOnlyList<(string Generated, string Shown)> inputNames)

@@ -185,11 +185,293 @@ internal static class LibraryCallerTests
         }
         """;
 
-    [Test]
+    private static readonly string InterfaceLibrary = """
+        pub interface Priced {
+            INTENT Gives the price in cents.
+            fn price() -> Int
+                ensures result >= 0
+        }
+
+        pub record Tea: Priced {
+            cups: Int
+
+            INTENT Gives the price in cents.
+            fn price() -> Int
+                ensures result >= 0
+            {
+                if cups < 0 or cups > 1000 {
+                    return 0
+                }
+                return cups * 100
+            }
+        }
+
+        INTENT Makes a tea order.
+        pub fn tea(cups: Int) -> Tea {
+            return Tea(cups: cups)
+        }
+
+        INTENT Gives the price of anything priced.
+        pub fn cost(p: Priced) -> Int
+            ensures result >= 0
+        {
+            return p.price()
+        }
+
+        """.Replace("INTENT", new string('/', 2), StringComparison.Ordinal);
+
+    private const string InterfaceCaller = """
+        use package "Shop"
+
+        fn main() {
+            print("{shop.tea(3).cups}")
+            print("{shop.Tea(cups: 4).cups}")
+        }
+
+        """;
+
+    private static readonly string TwoFileUnits = """
+        pub type Qty = Int where value >= 1 and value <= 10
+
+        pub record Line {
+            name: Text
+            qty: Qty
+        }
+
+        INTENT Tells whether a quantity is small.
+        pub fn small(q: Qty) -> Bool {
+            return q < 5
+        }
+
+        """.Replace("INTENT", new string('/', 2), StringComparison.Ordinal);
+
+    private static readonly string TwoFileLibrary = """
+        use units
+
+        INTENT Makes a line.
+        pub fn line(name: Text, q: units.Qty) -> units.Line {
+            return units.Line(name: name, qty: q)
+        }
+
+        INTENT Counts the lines.
+        pub fn count(lines: List<units.Line>) -> Int {
+            return lines.length
+        }
+
+        INTENT Counts the rows.
+        pub fn rows(xs: List<List<Int>>) -> Int {
+            return xs.length
+        }
+
+        INTENT Keeps a small quantity.
+        pub fn keep_small(q: units.Qty) -> Int
+            requires q < 5
+            ensures result == q
+        {
+            return q
+        }
+
+        INTENT Gives the rows back.
+        pub fn same_rows(xs: List<List<units.Qty>>) -> List<List<units.Qty>> {
+            return xs
+        }
+
+        """.Replace("INTENT", new string('/', 2), StringComparison.Ordinal);
+
+    private const string TwoFileCaller = """
+        use package "Shop"
+
+        fn main() {
+            let q: shop.Qty = 3
+            let l = shop.line("tea", q)
+            print("{l.name} {l.qty}")
+            print("{shop.count([l])}")
+            print("{shop.rows([[1], [2, 3]])}")
+            print("{shop.same_rows([[q], [q, q]])[1].length}")
+        }
+
+        """;
+
+    private const string InterfaceUser = """
+        use package "Shop"
+
+        record Mug: shop.Priced {
+            size: Int
+
+            fn price() -> Int
+                ensures result >= 0
+            {
+                return 250
+            }
+        }
+
+        fn through(p: shop.Priced) -> Int
+            ensures result >= 0
+        {
+            return p.price()
+        }
+
+        fn main() {
+            let t = shop.tea(3)
+            print("{shop.cost(t)} {through(t)}")
+            let m = Mug(size: 1)
+            print("{shop.cost(m)} {through(m)}")
+        }
+
+        """;
+
+    internal static readonly string UnsureInterfaceLibrary = InterfaceLibrary + """
+        pub record Cup: Priced {
+            cents: Int
+
+            fn price() -> Int
+                ensures result >= 0
+            {
+                var total = 0
+                while total < cents and total < 1000 {
+                    total = total + 1
+                }
+                return total
+            }
+        }
+
+        """;
+
+    private static readonly string PrivateInterfaceLibrary = UnsureInterfaceLibrary.Replace("pub record Cup", "record Cup", StringComparison.Ordinal) + """
+        INTENT Makes a priced cup.
+        pub fn cup(cents: Int) -> Priced {
+            return Cup(cents: cents)
+        }
+
+        """.Replace("INTENT", new string('/', 2), StringComparison.Ordinal);
+
+    private static readonly string PublicUnsureInterfaceLibrary = UnsureInterfaceLibrary.Replace(
+        "    fn price() -> Int\n        ensures result >= 0\n    {\n        var total",
+        "    " + new string('/', 2) + " Gives the price in cents.\n    pub fn price() -> Int\n    {\n        var total",
+        StringComparison.Ordinal);
+
+    private static readonly string DependencyInterfaceLibrary = InterfaceLibrary.Replace("price()", "price(q: Qty)", StringComparison.Ordinal)
+        .Replace("p.price(q: Qty)", "p.price(1)", StringComparison.Ordinal)
+        + "pub type Qty = Int where value >= 1 and value <= 10\n";
+
+    private const string DependencyInterfaceMiddle = """
+        use package "Shop"
+
+        pub type Qty = Int where value >= 100 and value <= 200
+        pub record Cup: shop.Priced {
+            cents: Int
+
+            fn price(q: shop.Qty) -> Int {
+                return q
+            }
+        }
+
+        """;
+
+    private const string DependencyCollisionMiddle = """
+        use package "Shop"
+        use cart
+
+        INTENT Keeps a quantity.
+        pub fn keep(q: shop.Qty) -> Int { return q }
+
+        """;
+
+    private const string DependencyCollisionCart = """
+        pub record Cart { qty: Int }
+
+        INTENT Reads the cart.
+        pub fn count(shop: Cart) -> Int
+            requires shop.qty > 0
+        {
+            return shop.qty
+        }
+
+        """;
+
+    private const string ThroughInterface = """
+        use package "Shop"
+
+        fn f(p: shop.Priced) -> Int
+            ensures result >= 0
+        {
+            return p.price()
+        }
+
+        fn main() {
+            print("{f(shop.tea(2))}")
+        }
+
+        """;
+
+    private const string BrokenMug = """
+        use package "Shop"
+
+        record Mug: shop.Priced {
+            size: Int
+
+            fn price() -> Int {
+                if size < 0 {
+                    return 0
+                }
+                return size - 1
+            }
+        }
+
+        fn main() {
+            print("{shop.cost(Mug(size: 0))}")
+        }
+
+        """;
+
+    private const string OtherPackageMiddle = """
+        use package "Shop"
+
+        INTENT Doubles a quantity.
+        pub fn twice(q: shop.Qty) -> Int
+            ensures result == q * 2
+        {
+            return q * 2
+        }
+
+        INTENT Gives two copies of a line.
+        pub fn pair(l: shop.Line) -> List<shop.Line> {
+            return [l, l]
+        }
+
+        pub record Order {
+            lines: List<shop.Line>
+        }
+
+        """;
+
+    private const string OtherPackageCaller = """
+        use package "middle"
+        use package "Shop"
+
+        fn main() {
+            let lines = middle.pair(shop.Line(qty: 3))
+            let order = middle.Order(lines: lines)
+            print("{middle.twice(4)} {order.lines.length} {order.lines[1].qty}")
+        }
+
+        """;
+
+    [Test(TimeoutSeconds = 240)]
     private static async Task Callers_are_checked_against_the_packaged_contract(CancellationToken cancellationToken)
     {
         (string Name, string Source, bool ReplaceSource, string Command, int Exit, string Expected)[] rows =
         [
+            ("an interface promise proved by every package record is assumed and listed", ThroughInterface, true, "contracts", 0, "shop 1.0.0, Priced.price, ensures result >= 0 (Proved)"),
+            ("an interface promise proved by every package record proves the caller", ThroughInterface, true, "verify", 0, "Proved    main.f  ensures result >= 0"),
+            ("an interface promise a package record leaves not sure is not assumed", ThroughInterface, true, "verify", 0, "not sure  main.f  ensures result >= 0"),
+            ("a private provider returned by a public factory blocks interface proof", ThroughInterface.Replace("shop.tea(2)", "shop.cup(2)", StringComparison.Ordinal), false, "verify", 0, "not sure  main.f  ensures result >= 0"),
+            ("an unproved interface promise is listed", ThroughInterface, true, "contracts", 0, "shop 1.0.0, Priced.price, ensures result >= 0 (Guarded)"),
+            ("a wrapper cannot publish an unproved dispatch assumption", ThroughInterface.Replace("return p.price()", "return shop.cost(p)", StringComparison.Ordinal), true, "verify", 0, "not sure  main.f  ensures result >= 0"),
+            ("a direct record call cannot assume an unproved inherited promise", ThroughInterface.Replace("p: shop.Priced", "p: shop.Cup", StringComparison.Ordinal).Replace("shop.tea(2)", "shop.Cup(cents: 2)", StringComparison.Ordinal), true, "verify", 0, "not sure  main.f  ensures result >= 0"),
+            ("a direct record call lists an unproved inherited promise", ThroughInterface.Replace("p: shop.Priced", "p: shop.Cup", StringComparison.Ordinal).Replace("shop.tea(2)", "shop.Cup(cents: 2)", StringComparison.Ordinal), true, "contracts", 0, "shop 1.0.0, Cup.price, ensures result >= 0 (from Priced) (Guarded)"),
+            ("a dependency interface uses its own Qty", "use package \"middle\"\nuse package \"Shop\"\nfn amount(p: shop.Priced) -> Int { return p.price(2) }\nfn main() { print(\"{amount(middle.Cup(cents: 3))}\") }\n", false, "run", 0, "2\n"),
+            ("a dependency qualifier does not capture a parameter in another file", "use package \"middle\"\nfn main() { print(\"{middle.count(middle.Cart(qty: 3))} {middle.keep(2)}\") }\n", false, "run", 0, "3 2\n"),
             ("proved without source", Caller, true, "verify", 0, "Proved    main.answer  ensures result == 4"),
             ("caller breaks requires", Caller.Replace("keep(4)", "keep(-1)", StringComparison.Ordinal), false, "verify", 1, "Broken    shop.keep  requires n >= 0"),
             ("plain runtime call and public data", Caller.Replace("print(\"{answer()}\")", "print(\"{shop.ticket(answer()).amount}\")\n    print(\"{shop.Ticket(amount: 7).amount}\")\n    print(\"{shop.Large(amount: 9)}\")", StringComparison.Ordinal), false, "run", 0, "4\n7\n"),
@@ -212,6 +494,18 @@ internal static class LibraryCallerTests
             ("generated inputs that reach package code are skipped, others are tried", GeneratedRun, false, "test --generated", 1, "BROKEN      f  (failed on input"),
             ("generated inputs that reach package code are counted apart", GeneratedRun.Replace("return x\n", "return 0\n", StringComparison.Ordinal), false, "test --generated", 0, "more reached package code, which the checker does not run)"),
             ("an unproved package promise gives no limit", UnprovedLimit, false, "verify", 0, "it depends on what shop.keep returns, which has no known lower limit: no Proved promise of the package gives one"),
+            ("types from a second library file run", TwoFileCaller, true, "run", 0, "tea 3\n1\n2\n2\n"),
+            ("a second-file range type refuses an out-of-range value", TwoFileCaller.Replace("shop.line(\"tea\", q)", "shop.line(\"tea\", 11)", StringComparison.Ordinal), true, "check", 1, "The value 11 does not fit Qty"),
+            ("a same-file promise on a second-file type is kept", TwoFileCaller.Replace("print(\"{l.name} {l.qty}\")", "print(\"{shop.keep_small(7)}\")", StringComparison.Ordinal), true, "run", 70, "the caller broke the promise requires q < 5 of shop.keep_small at main.agni:"),
+            ("a package interface is used and provided by the caller", InterfaceUser, true, "run", 0, "300 300\n250 250\n"),
+            ("a library uses another package's types", OtherPackageCaller, true, "run", 0, "8 2 3\n"),
+            ("another package's range rule holds through a library", OtherPackageCaller.Replace("middle.twice(4)", "middle.twice(0)", StringComparison.Ordinal), true, "check", 1, "The value 0 does not fit Qty"),
+            ("a user record breaking a package interface promise is Broken", BrokenMug, true, "verify", 1, "Broken    main.Mug.price  ensures result >= 0 (from Priced)"),
+            ("a user record breaking a package interface promise stops", BrokenMug, true, "run", 70, "main.Mug.price broke its promise ensures result >= 0 (from Priced)"),
+            ("a user record may not add a requires to a package interface member", BrokenMug.Replace("fn price() -> Int {", "fn price() -> Int\n        requires size > 0\n    {", StringComparison.Ordinal), true, "check", 1, "AGNI3502"),
+            ("a broken requires names the package function", Caller.Replace("keep(4)", "keep(-1)", StringComparison.Ordinal), true, "run", 70, "the caller broke the promise requires n >= 0 of shop.keep at main.agni:"),
+            ("contracts name package types and count library promises", RangeCaller + "fn take(q: shop.Qty) -> Int {\n    return q\n}\n", true, "contracts", 0, "shop.Qty is from 1 to 10\n"),
+            ("a record that provides an interface is imported", InterfaceCaller, true, "run", 0, "3\n4\n"),
         ];
         foreach (var row in rows)
         {
@@ -224,11 +518,26 @@ internal static class LibraryCallerTests
                         + new string('/', 2) + " Returns the supplied count.\npub fn guarded(n: Int) -> Int\n    requires n >= 1 and n <= 10\n    ensures result == keep_qty(n)\n{ return n }\n",
                     "unproved ensures are ignored" or "an unproved package promise gives no limit" => Library.Replace("    return n\n", "    var total = 0\n    while total < n {\n        total = total + 1\n    }\n    return total\n", StringComparison.Ordinal),
                     "guarded record ensures are ignored" => RecordLibrary.Replace("return amount\n", "return raw()\n", StringComparison.Ordinal),
+                    "an interface promise a package record leaves not sure is not assumed" or "an unproved interface promise is listed" => UnsureInterfaceLibrary,
+                    "a direct record call cannot assume an unproved inherited promise" or "a direct record call lists an unproved inherited promise" => PublicUnsureInterfaceLibrary,
+                    "a private provider returned by a public factory blocks interface proof"
+                        or "a wrapper cannot publish an unproved dispatch assumption" => PrivateInterfaceLibrary,
+                    "a dependency interface uses its own Qty" => DependencyInterfaceLibrary,
+                    "a dependency qualifier does not capture a parameter in another file" => RangeLibrary,
                     _ when row.Source.Contains("shop.Line(amount:", StringComparison.Ordinal) => RecordLibrary,
-                    _ when row.Source.Contains("shop.Qty", StringComparison.Ordinal) => RangeLibrary,
-                    _ => Library,
+                    _ when row.Source is ThroughInterface or BrokenMug || row.Name.StartsWith("a user record", StringComparison.Ordinal) => InterfaceLibrary,
+                    "a record that provides an interface is imported" or "a package interface is used and provided by the caller" => InterfaceLibrary,
+                    "a library uses another package's types" or "another package's range rule holds through a library" => RangeLibrary,
+                    _ => row.Source.Contains("shop.Qty", StringComparison.Ordinal) ? RangeLibrary : Library,
                 };
-                await PrepareAsync(kit, "1.0.0", source, ct).ConfigureAwait(false);
+                bool twoFile = row.Source.Contains("shop.line(", StringComparison.Ordinal);
+                string? units = twoFile ? await kit.WriteAsync("units.agni", TwoFileUnits, ct).ConfigureAwait(false) : null;
+                await PrepareAsync(kit, "1.0.0", twoFile ? TwoFileLibrary : source, ct).ConfigureAwait(false);
+                if (units is not null)
+                {
+                    File.Delete(units);
+                }
+
                 if (row.ReplaceSource)
                 {
                     ChangeSource(kit, "1.0.0", null);
@@ -237,6 +546,46 @@ internal static class LibraryCallerTests
                 if (row.Name == "older dotted DLL entries still run")
                 {
                     UseDottedEntry(kit, "1.0.0");
+                }
+
+                if (row.Source.Contains("use package \"middle\"", StringComparison.Ordinal))
+                {
+                    if (row.Name == "a dependency qualifier does not capture a parameter in another file")
+                    {
+                        await kit.WriteAsync("cart.agni", DependencyCollisionCart.Replace("INTENT", new string('/', 2), StringComparison.Ordinal), ct).ConfigureAwait(false);
+                    }
+
+                    string middle = row.Name switch
+                    {
+                        "a dependency interface uses its own Qty" => DependencyInterfaceMiddle,
+                        "a dependency qualifier does not capture a parameter in another file" => DependencyCollisionMiddle,
+                        _ => OtherPackageMiddle,
+                    };
+                    await PackMiddleAsync(kit, middle, ct).ConfigureAwait(false);
+                    await kit.WriteAsync("agni.toml", "name = \"buyer\"\n\n[packages]\nmiddle = \"1.0.0\"\nShop = \"1.0.0\"\n", ct).ConfigureAwait(false);
+                }
+
+                if (row.Name == "a library uses another package's types")
+                {
+                    await kit.WriteAsync("agni.toml", "name = \"outer\"\nversion = \"1.0.0\"\nkind = \"library\"\nauthors = \"Agni tests\"\ndescription = \"An outer library.\"\n\n[packages]\nmiddle = \"1.0.0\"\n", ct).ConfigureAwait(false);
+                    await kit.WriteAsync("outer.agni", "use package \"middle\"\n" + new string('/', 2)
+                        + " Reads the order.\npub fn count(order: middle.Order) -> Int { return order.lines.length }\n", ct).ConfigureAwait(false);
+                    await TestRows.RunAsync("pack imports a direct dependency with transitive field types", async token =>
+                    {
+                        ProcessResult outer = await kit.AgniAsync(token, "build", "outer.agni", "--pack").ConfigureAwait(false);
+                        Check.Equal(0, outer.ExitCode, outer.Output + outer.Error);
+                        string archive = Path.Combine(kit.Folder, "bin", "outer.1.0.0.nupkg");
+                        LibraryPackageRead parsed = LibraryPackages.Read(archive);
+                        Check.True(parsed.IsValid, string.Join("\n", parsed.Problems));
+                        Check.SameItems(["Agni.Runtime", "middle"], parsed.Package!.Dependencies.Select(static d => d.Id));
+                        File.Move(archive, Path.Combine(kit.Folder, "feed", Path.GetFileName(archive)));
+                        await kit.WriteAsync("agni.toml", "name = \"buyer\"\n\n[packages]\nouter = \"1.0.0\"\nmiddle = \"1.0.0\"\nShop = \"1.0.0\"\n", token).ConfigureAwait(false);
+                        string consumer = "use package \"outer\"\n" + row.Source.Replace("{order.lines.length}", "{outer.count(order)}", StringComparison.Ordinal);
+                        await kit.WriteAsync("outer_buyer.agni", consumer, token).ConfigureAwait(false);
+                        ProcessResult imported = await kit.AgniAsync(token, "run", "outer_buyer.agni").ConfigureAwait(false);
+                        Check.Equal(0, imported.ExitCode, imported.Output + imported.Error);
+                        Check.Equal("8 2 3\n", imported.Output);
+                    }, ct).ConfigureAwait(false);
                 }
 
                 await kit.WriteAsync("main.agni", row.Source, ct).ConfigureAwait(false);
@@ -253,19 +602,44 @@ internal static class LibraryCallerTests
                     Check.Contains(row.Expected, result.Output + result.Error);
                 }
 
-                Check.True(!(result.Output + result.Error).Contains("$package$", StringComparison.Ordinal), result.Output + result.Error);
+                Check.True(!(result.Output + result.Error).Contains("$package$", StringComparison.Ordinal), "no internal package names: " + result.Output + result.Error);
+                if (row.Name == "a private provider returned by a public factory blocks interface proof")
+                {
+                    ProcessResult package = await kit.AgniAsync(ct, "contracts", Path.Combine("feed", "shop.1.0.0.nupkg"), "--json").ConfigureAwait(false);
+                    Check.Equal(0, package.ExitCode, package.Error);
+                    using JsonDocument view = JsonDocument.Parse(package.Output);
+                    JsonElement promise = view.RootElement.GetProperty("contract").GetProperty("interfaces")[0]
+                        .GetProperty("members")[0].GetProperty("promises")[0];
+                    Check.Equal("Guarded", promise.GetProperty("verdict").GetString());
+                }
+
+                if (row.Name is "an unproved interface promise is listed" or "a direct record call lists an unproved inherited promise")
+                {
+                    Check.Contains("Library promises taken on trust:\n", result.Output);
+                }
+
+                if (words[0] == "contracts" && row.Source != ThroughInterface)
+                {
+                    Check.Contains("Taken on trust: 1 (1 library promise).", result.Output);
+                }
             }, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    [Test]
+    [Test(TimeoutSeconds = 120)]
     private static async Task Audit_and_approval_track_library_promises(CancellationToken cancellationToken)
     {
-        foreach (string row in new[] { "audit and approval", "same count with changed package", "re-verify changed source" })
+        foreach (string row in new[] { "audit and approval", "same count with changed package", "re-verify changed source", "re-verify missing external interface coverage" })
         {
             await TestRows.RunAsync(row, async ct =>
             {
                 using CliKit kit = CliKit.Open("library-assumptions");
+                if (row == "re-verify missing external interface coverage")
+                {
+                    await CheckExternalCoverageAsync(kit, ct).ConfigureAwait(false);
+                    return;
+                }
+
                 await PrepareAsync(kit, "1.0.0", Library, ct).ConfigureAwait(false);
                 await kit.WriteAsync("main.agni", Caller, ct).ConfigureAwait(false);
                 if (row == "re-verify changed source")
@@ -315,6 +689,64 @@ internal static class LibraryCallerTests
         }
     }
 
+    private static async Task CheckExternalCoverageAsync(CliKit kit, CancellationToken cancellationToken)
+    {
+        const string Middle = """
+            use package "Shop"
+
+            record Cup: shop.Priced {
+                cents: Int
+
+                fn price() -> Int {
+                    var total = 0
+                    while total < cents and total < 1000 {
+                        total = total + 1
+                    }
+                    return total
+                }
+            }
+
+            INTENT Returns a cup.
+            pub fn cup(cents: Int) -> shop.Priced { return Cup(cents: cents) }
+
+            """;
+        await PrepareAsync(kit, "1.0.0", InterfaceLibrary, cancellationToken).ConfigureAwait(false);
+        string archive = await PackMiddleAsync(kit, Middle, cancellationToken).ConfigureAwait(false);
+        LibraryPackageRead package = LibraryPackages.Read(archive);
+        Check.True(package.IsValid, string.Join("\n", package.Problems));
+        Check.Equal("shop.Priced", package.Package!.Contract.ExternalInterfaces!.Single());
+        using (ZipArchive zip = ZipFile.Open(archive, ZipArchiveMode.Update))
+        {
+            string path = $"lib/{package.Package.Target}/middle.dll";
+            ZipArchiveEntry entry = zip.GetEntry(path)!;
+            using var buffer = new MemoryStream();
+            using (Stream original = entry.Open())
+            {
+                await original.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
+            }
+
+            byte[] dll = buffer.ToArray();
+            int resource = dll.AsSpan().IndexOf(package.StoredContract.Span);
+            int coverage = package.StoredContract.Span.IndexOf("\"shop.Priced\""u8);
+            Check.True(resource >= 0 && coverage >= 0, "the DLL embeds the original coverage");
+            dll.AsSpan(resource + coverage, "\"shop.Priced\""u8.Length).Fill((byte)' ');
+            entry.Delete();
+            using Stream replaced = zip.CreateEntry(path).Open();
+            await replaced.WriteAsync(dll, cancellationToken).ConfigureAwait(false);
+        }
+
+        LibraryPackageRead changed = LibraryPackages.Read(archive);
+        Check.True(changed.IsValid, string.Join("\n", changed.Problems));
+        Check.Equal(0, changed.Package!.Contract.ExternalInterfaces!.Count);
+        await kit.WriteAsync("agni.toml", "name = \"buyer\"\n\n[packages]\nmiddle = \"1.0.0\"\nShop = \"1.0.0\"\n", cancellationToken).ConfigureAwait(false);
+        string caller = "use package \"middle\"\n" + ThroughInterface.Replace("shop.tea(2)", "middle.cup(2)", StringComparison.Ordinal);
+        await kit.WriteAsync("main.agni", caller, cancellationToken).ConfigureAwait(false);
+        ProcessResult refused = await kit.AgniAsync(cancellationToken, "verify", "main.agni", "--libraries").ConfigureAwait(false);
+        Check.Equal(1, refused.ExitCode, refused.Output + refused.Error);
+        Check.Contains("AGNI3628: middle 1.0.0, externalInterfaces: recorded [], re-verified [shop.Priced].", refused.Error);
+        Check.DoesNotContain("Proved    main.f", refused.Output);
+    }
+
     private static async Task VerifyDependencyAsync(CliKit kit, CancellationToken cancellationToken)
     {
         const string Middle = """
@@ -329,12 +761,7 @@ internal static class LibraryCallerTests
             }
 
             """;
-        await kit.WriteAsync("agni.toml", "name = \"middle\"\nversion = \"1.0.0\"\nkind = \"library\"\n\n[packages]\nShop = \"1.0.0\"\n", cancellationToken).ConfigureAwait(false);
-        await kit.WriteAsync("middle.agni", Middle.Replace("INTENT", new string('/', 2), StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
-        ProcessResult packed = await kit.AgniAsync(cancellationToken, "build", "middle.agni", "--pack").ConfigureAwait(false);
-        Check.Equal(0, packed.ExitCode, packed.Output + packed.Error);
-        string archive = Path.Combine(kit.Folder, "feed", "middle.1.0.0.nupkg");
-        File.Move(Path.Combine(kit.Folder, "bin", "middle.1.0.0.nupkg"), archive);
+        string archive = await PackMiddleAsync(kit, Middle, cancellationToken).ConfigureAwait(false);
         LibraryPackageRead package = LibraryPackages.Read(archive);
         Check.True(package.IsValid, string.Join("\n", package.Problems));
         Check.Equal("[1.0.0]", package.Package!.Dependencies.Single(d => d.Id == "Shop").Version);
@@ -344,6 +771,17 @@ internal static class LibraryCallerTests
         ProcessResult agreement = await kit.AgniAsync(cancellationToken, "verify", "through_middle.agni", "--libraries").ConfigureAwait(false);
         Check.Equal(0, agreement.ExitCode, agreement.Output + agreement.Error);
         Check.Contains("Proved    through_middle.answer  ensures result == 4", agreement.Output);
+    }
+
+    private static async Task<string> PackMiddleAsync(CliKit kit, string source, CancellationToken cancellationToken)
+    {
+        await kit.WriteAsync("agni.toml", "name = \"middle\"\nversion = \"1.0.0\"\nkind = \"library\"\nauthors = \"Agni tests\"\ndescription = \"A library for the Agni tests.\"\n\n[packages]\nShop = \"1.0.0\"\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("middle.agni", source.Replace("INTENT", new string('/', 2), StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+        ProcessResult packed = await kit.AgniAsync(cancellationToken, "build", "middle.agni", "--pack").ConfigureAwait(false);
+        Check.Equal(0, packed.ExitCode, packed.Output + packed.Error);
+        string archive = Path.Combine(kit.Folder, "feed", "middle.1.0.0.nupkg");
+        File.Move(Path.Combine(kit.Folder, "bin", "middle.1.0.0.nupkg"), archive);
+        return archive;
     }
 
     internal static async Task PrepareAsync(CliKit kit, string version, string source, CancellationToken cancellationToken)
@@ -363,7 +801,7 @@ internal static class LibraryCallerTests
         byte[] package = LibraryPackages.Write(new LibraryPackageContent("Agni.Runtime", runtimeVersion, "net11.0", [], runtimeBytes, [], []));
         await File.WriteAllBytesAsync(Path.Combine(feed, LibraryPackages.FileName("Agni.Runtime", runtimeVersion)), package, cancellationToken).ConfigureAwait(false);
 
-        await kit.WriteAsync("agni.toml", $"name = \"shop\"\nversion = \"{version}\"\nkind = \"library\"\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("agni.toml", $"name = \"shop\"\nversion = \"{version}\"\nkind = \"library\"\nauthors = \"Agni tests\"\ndescription = \"A library for the Agni tests.\"\n", cancellationToken).ConfigureAwait(false);
         string path = await kit.WriteAsync("shop.agni", source, cancellationToken).ConfigureAwait(false);
         ProcessResult built = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
         Check.Equal(0, built.ExitCode, built.Output + built.Error);

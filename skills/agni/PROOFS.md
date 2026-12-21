@@ -423,7 +423,7 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
 - An Agni library call must satisfy its published `requires`. Only recorded Proved library
   `ensures` supply assumptions. `agni audit` lists them, and the approval lock counts and
   tracks them by package and version. `agni verify --libraries` re-verifies the packaged sources
-  and fails if a recorded promise verdict differs.
+  and stops before reporting caller verdicts if a recorded promise verdict or external interface coverage differs.
 - Check, verify and program builds put kernel-accepted proofs in `.agni/cache` beside the project file
   or beside the source file. The kernel re-checks a cached certificate before use, so
   caching never changes an answer. `--no-cache` and a set `CI` variable disable reads and writes.
@@ -488,7 +488,7 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
 
 `agni verify fast_sum.agni` lists one twin verdict per public refining function, and `--all-proved` requires each twin to be `Proved`. A proof file can import both modules and prove a lemma equating the two calls for every input allowed by the simple function.
 Calling a function value can leave termination unproved, whether the function calls the value directly or through a callee. A loop bound does not establish termination for that call. When that call is the remaining termination gap, the verdict stays `not sure`.
-`Bounded` covers only the stated limits, which can include list length as well as loop and recursion bounds. Full promotion to `Proved` requires equivalent results and final `mut` values, safety and termination for both twins and the functions they call, and no reachable cutoff. Both checkers must accept the certificates that rule out cutoffs.
+`Bounded` covers only the stated limits, which can include list length as well as loop and recursion bounds. Full promotion to `Proved` requires equivalent results and final `mut` values, safety and termination for both twins and the functions they call, and no reachable cutoff. Both checkers must accept all cutoff, comparison, and safety certificates behind the promotion. A refusal or an unavailable certificate leaves the twin `Bounded`.
 Twin comparisons happen only in verification and generated tests. `not sure` leaves the verdict open. `Broken` shows replayed inputs that gave different results or final `mut` values, or stopped in one twin.
 `agni test fast_sum.agni --generated` uses the inherited requirements, reports `Tested` when the generated inputs agree, and shrinks any difference it finds. Add `--save` when asked to save a failing twin as a repeatable test.
 `agni contracts fast_sum.agni` starts with `refines simple_sum` and marks inherited lines `(from simple_sum)`. It shows the twin’s verdict and says “not checked while the program runs” for an open or broken twin. Ordinary inherited promises keep their usual checks. Changing, adding or removing the `refines` line requires approval under `AGNI3040`, `AGNI3041` or `AGNI3042`, respectively.

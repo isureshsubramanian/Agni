@@ -9,7 +9,10 @@ public sealed record LibraryPromise(string Kind, string Text, Verdict Verdict)
 
 public sealed record LibraryFunction(string Name, string Header, IReadOnlyList<string> Intent, IReadOnlyList<LibraryPromise> Promises, Verdict Verdict);
 
-public sealed record LibraryType(string Kind, string Name, string Header, IReadOnlyList<string> Members);
+public sealed record LibraryType(string Kind, string Name, string Header, IReadOnlyList<string> Members)
+{
+    public IReadOnlyList<LibraryFunction> Provides { get; init; } = [];
+}
 
 public sealed record LibraryInterface(string Name, string Header, IReadOnlyList<LibraryFunction> Members);
 
@@ -24,9 +27,13 @@ public sealed record LibraryContract(
     IReadOnlyList<LibraryRule> KeeperRules)
 {
     public const int CurrentFormatVersion = 1;
+
+    public IReadOnlyList<string>? ExternalInterfaces { get; init; }
 }
 
 public sealed record LibraryContractRead(LibraryContract? Contract, IReadOnlyList<string> Problems)
 {
+    public ReadOnlyMemory<byte> StoredContract { get; init; }
+
     public bool IsValid => Contract is not null && Problems.Count == 0;
 }

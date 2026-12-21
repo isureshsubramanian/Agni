@@ -15,17 +15,28 @@ internal static class InterfaceWriter
 
     public static void Define(ProgramWriter writer, CodeGenContext context)
     {
-        writer.Interfaces = context.Program.Interfaces;
-        foreach (var (record, interfaces) in context.Program.ProvidedInterfaces)
+        CoreProgram program = context.Program;
+        writer.Interfaces = [.. program.Interfaces.Where(i => !program.LibraryTypes.ContainsKey(i.Name))];
+        foreach (var (record, interfaces) in program.ProvidedInterfaces)
         {
+            if (program.LibraryTypes.ContainsKey(record))
+            {
+                continue;
+            }
+
             DataTypeWriter data = context.Data[record];
             data.Interfaces = interfaces;
             data.RangeValidator = context.Methods.GetValueOrDefault(CoreDataNames.InterfaceRangeValidator(record));
         }
 
-        foreach (var (key, implementation) in context.Program.InterfaceImplementations)
+        foreach (var (key, implementation) in program.InterfaceImplementations)
         {
-            CoreInterface iface = writer.Interfaces.Single(i => i.Name == key.Interface);
+            if (program.LibraryTypes.ContainsKey(key.Record))
+            {
+                continue;
+            }
+
+            CoreInterface iface = program.Interfaces.Single(i => i.Name == key.Interface);
             CoreInterfaceMember member = iface.Members.Single(m => m.Name == key.Member);
             bool changesReceiver = context.Program.FindFunction(implementation)!.Parameters[0].Kind == CoreLocalKind.MutParameter;
             context.Data[key.Record].InterfaceBridges.Add(new InterfaceBridge(iface.Name, member, context.Methods[implementation], changesReceiver));

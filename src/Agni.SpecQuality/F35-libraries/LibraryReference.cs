@@ -13,12 +13,15 @@ public sealed record LibraryReference(LibraryContract Contract, IReadOnlyList<Re
 {
     private static readonly string CommentStart = new('/', 2);
 
-    public static LibraryReference Build(string library, IEnumerable<(SyntaxTree Tree, ContractSheet Sheet)> files)
+    public static LibraryReference Build(string library, IEnumerable<(SyntaxTree Tree, ContractSheet Sheet)> files,
+        Func<LibraryContract, LibraryContract>? withImplementations = null)
     {
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(files);
         (SyntaxTree Tree, ContractSheet Sheet)[] ordered = [.. files.OrderBy(static f => f.Sheet.Path, StringComparer.Ordinal)];
         LibraryContract contract = LibraryContracts.Build(library, ordered);
+        contract = withImplementations?.Invoke(contract) ?? contract;
+        var interfaceVerdicts = contract.Interfaces.ToLookup(static i => i.Name, StringComparer.Ordinal);
         var functions = new List<ReferenceFunction>();
         var interfaces = new List<ReferenceInterface>();
         foreach ((SyntaxTree tree, ContractSheet sheet) in ordered)
@@ -44,7 +47,14 @@ public sealed record LibraryReference(LibraryContract Contract, IReadOnlyList<Re
             foreach (LibraryInterface iface in single.Interfaces)
             {
                 SheetInterface source = sheet.Interfaces.First(i => string.Equals(i.Name, iface.Name, StringComparison.Ordinal));
-                interfaces.Add(new ReferenceInterface(iface, [.. iface.Members.Select((member, index) => Paired(member, source.Members[index]))]));
+                IReadOnlyList<LibraryFunction> members = interfaceVerdicts[iface.Name].ToArray() is [var covered]
+                    ? covered.Members
+                    : [.. iface.Members.Select(static member => member with
+                    {
+                        Verdict = Verdict.Guarded,
+                        Promises = [.. member.Promises.Select(static p => p with { Verdict = Verdict.Guarded, Bound = null, Broken = null })],
+                    })];
+                interfaces.Add(new ReferenceInterface(iface, [.. members.Select((member, index) => Paired(member, source.Members[index]))]));
             }
         }
 
@@ -139,7 +149,7 @@ public sealed record LibraryReference(LibraryContract Contract, IReadOnlyList<Re
                 foreach (ReferenceFunction member in iface.Members)
                 {
                     text.Append("\n#### ").Append(Escape(member.Function.Name)).Append('\n');
-                    Entry(text, member, withVerdicts: false);
+                    Entry(text, member, withVerdicts: true);
                 }
             }
         }
@@ -308,7 +318,7 @@ public sealed record LibraryReference(LibraryContract Contract, IReadOnlyList<Re
             writer.WriteStartArray("members");
             foreach (ReferenceFunction member in iface.Members)
             {
-                WriteEntry(writer, member, withVerdicts: false);
+                WriteEntry(writer, member, withVerdicts: true);
             }
 
             writer.WriteEndArray();

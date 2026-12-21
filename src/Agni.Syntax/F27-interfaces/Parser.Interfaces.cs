@@ -214,7 +214,9 @@ public sealed partial class Parser
     private SyntaxNode ParseProvidedInterface()
     {
         SyntaxNode type = ParseType();
-        if (type.Children.Count > 1 && !SyntaxFacts.HasErrors(type))
+        bool qualified = type.Children.Count == 3 && type.Children[0] is SyntaxToken { Kind: TokenKind.Name }
+            && type.Children[1] is SyntaxToken { Kind: TokenKind.Dot } && type.Children[2] is SyntaxToken { Kind: TokenKind.TypeName or TokenKind.Name };
+        if (type.Children.Count > 1 && !qualified && !SyntaxFacts.HasErrors(type))
         {
             bool hasName = type.FirstToken.Kind is TokenKind.Name or TokenKind.TypeName;
             TextSpan span = hasName ? TextSpan.FromBounds(type.Children[1].Span.Start, type.Span.End) : type.Span;

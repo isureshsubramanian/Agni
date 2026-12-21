@@ -113,6 +113,12 @@ public static class AssistLoop
 
         byte[] startBytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
         string original = new SingleFileCommands.SourceInput(path, startBytes).Text;
+        (SingleFileCommands.ProjectFound? project, _) = await SingleFileCommands.ProjectForAsync(path, cancellationToken).ConfigureAwait(false);
+        if (project is { File.Kind: ProjectFileReader.LibraryKind })
+        {
+            ProjectTarget.UseProject(project.File, project.FullPath, project.ShownPath, project.Text);
+        }
+
         CheckedProgram start = await ProgramCommands.LoadAsync(path, original, cancellationToken).ConfigureAwait(false);
         string entryFull = Path.GetFullPath(path);
         string folder = Path.GetDirectoryName(entryFull) ?? ".";
@@ -167,7 +173,7 @@ public static class AssistLoop
             CheckedProgram checkedProgram = await ProgramCommands.LoadAsync(path, current, cancellationToken).ConfigureAwait(false);
             Diagnostic[] diagnostics = [.. checkedProgram.AllDiagnostics];
             CoreProgram? program = checkedProgram.HasErrors ? null
-                : await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
+                : await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
             IReadOnlyList<string> problems = program is null
                 ? []
                 : await DeepWork.RunAsync(() => CodeGenerator.CheckProgram(program, allowLibrary: true), cancellationToken).ConfigureAwait(false);
@@ -329,7 +335,7 @@ public static class AssistLoop
             return (sheets, []);
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(start), cancellationToken).ConfigureAwait(false);
+        CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(start), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
         VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: true, new ReplayRuns(), null, cancellationToken).ConfigureAwait(false);
         foreach (CheckedFile file in start.Files.Values)
         {

@@ -159,6 +159,7 @@ public static partial class CoreLowering
         var tests = new List<CoreFunction>();
         var lemmas = new List<CoreFunction>();
         var contracts = new Dictionary<(string Interface, string Member), IReadOnlyList<CorePromise>>();
+        var libraryInterfaces = new Dictionary<(string Interface, string Member), CoreLibraryFunction>();
         var implementations = new Dictionary<(string Record, string Interface, string Member), string>();
         var ranges = new List<CoreRangeType>();
         var sources = new Dictionary<string, SourceFile>(StringComparer.Ordinal);
@@ -196,6 +197,10 @@ public static partial class CoreLowering
                                 imported.Assembly, imported.Owner, function.Name[(module.Length + 1)..], imported.ProvedEnsures)
                             {
                                 ClrMember = imported.ClrMember,
+                                ThroughInterface = imported.ThroughInterface,
+                                UnprovedInterfaceEnsures = [.. function.InheritedPromises
+                                    .Where(p => p.Kind == CorePromiseKind.Ensures && !imported.ProvedEnsures.Contains(p.Text, StringComparer.Ordinal))
+                                    .Select(static p => p.Text)],
                             },
                         };
                     }
@@ -224,7 +229,28 @@ public static partial class CoreLowering
 
             foreach (var (member, contract) in lowered.InterfaceContracts)
             {
-                contracts.Add(member, [.. contract.Select(promise => promise with { Span = relocate.At(promise.Span) })]);
+                IEnumerable<CorePromise> kept = contract;
+                if (program.Contracts.TryGetValue(module, out PackageContractModule? package)
+                    && member.Interface.StartsWith(module + ".", StringComparison.Ordinal))
+                {
+                    string key = member.Interface[(module.Length + 1)..] + "." + member.Member;
+                    IReadOnlySet<string> assumable = package.AssumableInterfaceEnsures.GetValueOrDefault(key) ?? new HashSet<string>();
+                    if (program.Files.Any(pair => !program.Contracts.ContainsKey(pair.Key)
+                        && pair.Value.DataTypes.Any(data => data.Conformances.Any(c => names.Interface(c.Interface) == member.Interface))))
+                    {
+                        assumable = new HashSet<string>();
+                    }
+
+                    kept = contract.Where(promise => promise.Kind != CorePromiseKind.Ensures || assumable.Contains(promise.Text));
+                    string owner = package.Types.GetValueOrDefault(member.Interface[(module.Length + 1)..])?.Name ?? string.Empty;
+                    libraryInterfaces[member] = new CoreLibraryFunction(package.Package, package.Version, string.Empty, owner, key,
+                        [.. kept.Where(static p => p.Kind == CorePromiseKind.Ensures).Select(static p => p.Text)])
+                    {
+                        UnprovedInterfaceEnsures = [.. contract.Where(p => p.Kind == CorePromiseKind.Ensures && !assumable.Contains(p.Text)).Select(static p => p.Text)],
+                    };
+                }
+
+                contracts.Add(member, [.. kept.Select(promise => promise with { Span = relocate.At(promise.Span) })]);
             }
 
             foreach (var implementation in lowered.InterfaceImplementations)
@@ -247,6 +273,7 @@ public static partial class CoreLowering
             RangeTypes = ranges,
             InterfaceImplementations = implementations,
             InterfaceContracts = contracts,
+            LibraryInterfaceMembers = libraryInterfaces,
             InterfaceProviders = InterfaceProviders(program.Files.Values, names),
             Interfaces = [.. program.Files.Values.SelectMany(file => DescribeInterfaces(file, names))],
             ProvidedInterfaces = program.Files.Values.SelectMany(file => ProvidedInterfaces(file, names))

@@ -43,8 +43,7 @@ public static partial class Verifier
         foreach (CoreFunction current in TwinSafetyFunctions(program, facts, function, simple))
         {
             string? reason = !Finishes(program, facts, summaries, current, results) ? "always finishes"
-                : results.Exists(r => r.Obligation.Function == current.Name && r.Obligation.Kind is not (ObligationKind.Twin or ObligationKind.TwinLemma or ObligationKind.ProofStep)
-                    && r.Obligation.Proof is null && !r.Proved) ? "runs without stopping" : null;
+                : results.Exists(r => r.Obligation.Function == current.Name && IsTwinSafety(r.Obligation) && !r.Proved) ? "runs without stopping" : null;
             if (reason is not null)
             {
                 return verdict with { Proved = false, Reason = "it is not proved that " + current.Name + " " + reason };
@@ -53,6 +52,10 @@ public static partial class Verifier
 
         return LoopVerdicts.Relying(program, verdict, true, results, loops);
     }
+
+    internal static bool IsTwinSafety(Obligation obligation) =>
+        obligation.Kind is not (ObligationKind.Twin or ObligationKind.TwinLemma or ObligationKind.ProofStep)
+        && obligation.Proof is null;
 
     internal static IEnumerable<CoreFunction> TwinSafetyFunctions(
         CoreProgram program, ProgramFacts facts, CoreFunction function, CoreFunction simple)

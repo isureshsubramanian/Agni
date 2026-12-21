@@ -194,7 +194,7 @@ internal static class BoundedSampleTests
         }
     }
 
-    [Test]
+    [Test(TimeoutSeconds = 180)]
     private static async Task A_path_within_the_bound_that_cannot_be_proved_is_never_Bounded(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
