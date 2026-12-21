@@ -36,6 +36,8 @@ public enum StopKind
 
     CallsTooDeep = 16,
 
+    TooLarge = 17,
+
     RequiresBroken = 20,
 
     EnsuresBroken = 21,

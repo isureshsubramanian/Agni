@@ -76,6 +76,11 @@ public sealed class AgniList<T> : ISharedValue, TextBoundary.ICollection
 
     public AgniList<T> Push(T item)
     {
+        if (_count >= SizeLimit.LargestCollection)
+        {
+            SizeLimit.TooLarge("list", "items", SizeLimit.LargestCollection);
+        }
+
         AgniList<T> target = _shared ? Copy(_count + 1) : this;
         target.Append(item);
         return target;
@@ -158,7 +163,12 @@ public sealed class AgniList<T> : ISharedValue, TextBoundary.ICollection
     {
         if (_count == _items.Length)
         {
-            Array.Resize(ref _items, Math.Max(4, _items.Length * 2));
+            if (_count >= SizeLimit.LargestCollection)
+            {
+                SizeLimit.TooLarge("list", "items", SizeLimit.LargestCollection);
+            }
+
+            Array.Resize(ref _items, SizeLimit.Grown(_items.Length));
         }
 
         _items[_count++] = item;

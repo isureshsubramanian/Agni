@@ -25,6 +25,11 @@ public sealed class AgniSet<T> : ISharedValue, TextBoundary.ICollection, TextBou
 
     public AgniSet<T> Add(T item)
     {
+        if (_order.Count >= SizeLimit.LargestCollection && !_members.Contains(item))
+        {
+            SizeLimit.TooLarge("set", "items", SizeLimit.LargestCollection);
+        }
+
         var result = new AgniSet<T>(Items());
         if (result._members.Add(item))
         {

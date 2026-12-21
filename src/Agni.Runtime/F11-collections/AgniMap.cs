@@ -143,6 +143,11 @@ public sealed class AgniMap<TKey, TValue> : ISharedValue, TextBoundary.ICollecti
 
     private void Put(TKey key, TValue value)
     {
+        if (_entries.Count >= SizeLimit.LargestCollection && !_entries.ContainsKey(key))
+        {
+            SizeLimit.TooLarge("map", "keys", SizeLimit.LargestCollection);
+        }
+
         if (_entries.TryAdd(key, value))
         {
             _order.Add(key);
