@@ -93,7 +93,7 @@ Put `pub fn` and its intent line inside a `pub record` to expose a record functi
 Put `shop.agniproj` beside `agni.toml` and the `.agni` files:
 
 ```xml
-<Project Sdk="Agni.Sdk/1.0.0-preview.2" />
+<Project Sdk="Agni.Sdk/1.0.0-preview.3" />
 ```
 
 Use the same version as `agni --version`; once it is available from a configured NuGet source, run `dotnet build shop.agniproj`. For a program, the project file stem names the DLL, so run `dotnet bin/shop.dll`. It names only the DLL: the classes inside are named after their files, as with `agni build`, so `main.agni` in `inventory.agniproj` with `name = "inventory"` is called from C# as `Inventory.main.<function>`. A program's entry file is `main.agni`. For a library, set `kind = "library"` in `agni.toml`, leave out `main` and expose functions with `pub`; no `main.agni` is needed. Without `main.agni` the library is built from its entry file: the one `.agni` file in that folder (leaving out `.proof.agni` files) that no other file there names in a `use` or `refines` line, as `agni build pricing.agni` does when `pricing.agni` uses the other files. With no such file, or several, the build fails with `AGNI3619` naming them. The TOML `name` names the DLL, which carries the same embedded contract as `agni build`. A C# project can add `<ProjectReference Include="../shop/shop.agniproj" />`; it then also references `Agni.Runtime.dll` from the library's `bin/`, so C# can use `AgniList` and the other runtime types with no `PackageReference` to `Agni.Runtime`. The build writes the DLL, PDB, Agni runtime library and runtime configuration in `bin/`. Use `dotnet clean shop.agniproj` to remove these outputs.
