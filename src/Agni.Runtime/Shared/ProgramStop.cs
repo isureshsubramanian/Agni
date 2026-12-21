@@ -36,6 +36,7 @@ public static class ProgramStop
             StopKind.ValueContainsItself => "a value contains itself",
             StopKind.ValueTooDeep => "a value is nested too deeply",
             StopKind.NotText => "a .NET object cannot be turned into text",
+            StopKind.CallsTooDeep => "out of stack: calls nested too deep",
             _ => "unknown failure",
         };
         string middle = string.IsNullOrEmpty(details) ? string.Empty : (kind == StopKind.UnwrappedFailure ? ": " + DataText.OneLine(details) : " in " + details);

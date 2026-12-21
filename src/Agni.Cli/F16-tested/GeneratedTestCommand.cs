@@ -213,7 +213,7 @@ internal static class GeneratedTestCommand
         CoreRunOutcome.OutOfSteps =>
             string.Create(CultureInfo.InvariantCulture, $"it failed only because the reference interpreter's budget of {GeneratedTestOptions.DefaultStepBudget:N0} steps ran out. A compiled 'agni test' run has no step budget, so a saved test would not repeat the failure. Look for a loop that runs too long or never ends"),
         CoreRunOutcome.TooDeep =>
-            string.Create(CultureInfo.InvariantCulture, $"it failed only because the reference interpreter stops calls nested more than {CoreRunLimits.Default.MaxCallDepth:N0} deep. A compiled 'agni test' run has no such limit, so a saved test would not repeat the failure. Look for recursion that goes very deep or never ends"),
+            string.Create(CultureInfo.InvariantCulture, $"it failed only because the reference interpreter stops calls nested more than {CoreRunLimits.Default.MaxCallDepth:N0} deep. A compiled 'agni test' run goes on until the stack runs out and then stops with 'out of stack: calls nested too deep', which may be much deeper or not happen at all, so a saved test would not repeat the failure. Look for recursion that goes very deep or never ends"),
         _ => null,
     };
 

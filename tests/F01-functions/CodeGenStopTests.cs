@@ -51,6 +51,12 @@ internal static class CodeGenStopTests
                 "fn main() {\n    let nan = 0.0 / 0.0\n    let n = nan.round()\n    print(\"{n}\")\n}\n",
                 string.Empty,
                 "Agni stopped the program: decimal does not fit in a whole number in (NaN).round() at roundnan.agni:3:17"),
+            (
+                "Self-calls nested too deep stop with the agni message, not a stack overflow",
+                "deepself",
+                "fn count(n: Int) -> Int {\n    if n <= 0 {\n        return 0\n    }\n    return count(n - 1) + 1\n}\n\nfn main() {\n    print(\"{count(1000)}\")\n    print(\"{count(100000000)}\")\n}\n",
+                "1000\n",
+                "Agni stopped the program: out of stack: calls nested too deep in count at deepself.agni:1:4"),
         ];
         await FunctionRows.RunAsync(
             stops,

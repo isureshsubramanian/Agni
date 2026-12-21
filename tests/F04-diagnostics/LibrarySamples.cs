@@ -9,7 +9,7 @@ namespace Agni.Tests.Diagnostics;
 
 internal static class LibrarySamples
 {
-    public static IReadOnlyList<string> Codes { get; } = ["AGNI3624", "AGNI3625", "AGNI3626", "AGNI3627", "AGNI3628", "AGNI3629"];
+    public static IReadOnlyList<string> Codes { get; } = ["AGNI3624", "AGNI3625", "AGNI3626", "AGNI3627", "AGNI3628", "AGNI3629", "AGNI3632"];
 
     public static async Task CheckAsync(CancellationToken cancellationToken)
     {
@@ -41,6 +41,10 @@ internal static class LibrarySamples
                 case "AGNI3628":
                     LibraryCallerTests.ChangeSource(kit, "1.0.0", LibraryCallerTests.Library.Replace("return n", "return 0", StringComparison.Ordinal));
                     (command, expected) = (["verify", "main.agni", "--libraries", "--json"], 1);
+                    break;
+                case "AGNI3632":
+                    ChangeDll(kit, "IgnoresAccessChecksToAttribute", "IgnoresAccessChecksToAttributX");
+                    (command, expected) = (["check", "main.agni", "--json"], 2);
                     break;
                 default:
                     ProcessResult approved = await kit.AgniAsync(cancellationToken, "contracts", "main.agni", "--approve").ConfigureAwait(false);

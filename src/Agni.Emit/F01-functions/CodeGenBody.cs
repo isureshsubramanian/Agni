@@ -51,6 +51,11 @@ internal sealed partial class CodeGenBody
             WriteStackHop();
         }
 
+        if (_context.CallsItself(_function.Name))
+        {
+            WriteDepthCheck();
+        }
+
         WriteStatements(_function.Body);
         if (_reachable)
         {
@@ -681,6 +686,14 @@ internal sealed partial class CodeGenBody
         _method.LoadInt32(location.Column);
         _method.NewObject(_context.Library.NewSourceLocation);
         _method.Call(operation);
+    }
+
+    private void WriteDepthCheck()
+    {
+        _method.LoadText(_context.Program.ShownName(_function.Name));
+        CallChecked(
+            _context.Runtime.Method(ClrType.Runtime("Agni.Runtime", "CallDepth"), "Enter", ClrType.AgniText, _context.Library.SourceLocation),
+            _function.NameSpan);
     }
 
     private RuntimeLocation Locate(TextSpan span) => _context.Program.Locate(span);

@@ -1596,6 +1596,12 @@ public static class DiagnosticCodes
         "agni build --pack writes a NuGet package, and a package names who made it and what it is for. Add lines such as "
         + "authors = \"Asha Rao\" and description = \"Prices for a small shop.\" to agni.toml and build again.");
 
+    public static readonly DiagnosticCodeInfo LibraryBuiltByOlderAgni = new(
+        "AGNI3632",
+        "Library built by an older Agni",
+        "The library was built by an Agni from before 1.0 and has records or choices whose runtime marker Agni 1.0 no longer lets other "
+        + "libraries use, so a program using it would crash when it loads them. Rebuild the library with Agni 1.0 (agni build --pack) and use the new package.");
+
     public static readonly DiagnosticCodeInfo AssistNeedsModel = new(
         "AGNI3650",
         "Assist needs a model connection",
@@ -2012,6 +2018,7 @@ public static class DiagnosticCodes
         LibraryAssumptionChanged,
         LibraryPromiseBroken,
         LibraryPackNeedsAuthors,
+        LibraryBuiltByOlderAgni,
         NoCacheNotApplicable,
         AssistNeedsModel,
         AssistReplyMalformed,

@@ -172,7 +172,7 @@ promise ...` or `... broke its promise ...`, see Promises in `PROOFS.md`), and f
 failed`, `a .NET method gave back no value` and `number too big for .NET`, and `a value does not
 fit ...` (a range type's rule, see Range types in `PROOFS.md`), a keeper's broken rule (`a new stock
 broke its promise invariant ...` when it is made, `a visit to stock broke its promise invariant ...`
-at the end of a `with`), `the caller gave null for the keeper ...` and `the caller gave null for <parameter><path> of <function>` (a `pub fn` given null by C#), `the caller gave a value that contains itself for ...`, `the caller gave a map with two keys that are the same Text after repairing lone surrogates for ...` (likewise a set), `a .NET class ... was given as <Interface>; in Agni 1.0 only Agni records can implement an Agni interface`, `... a function value cannot cross between Agni and .NET ...` (likewise a sequence, reaching Agni through a type parameter), `a .NET object cannot be turned into text` (printing an interface value that holds a C# object), `a value contains itself` (printing a value C# made circular), and `a value is nested too deeply` (a value nested so deeply that walking it by a named property would overflow the stack; the depth depends on the machine's stack size; comparing, hashing and printing work at any depth).
+at the end of a `with`), `the caller gave null for the keeper ...` and `the caller gave null for <parameter><path> of <function>` (a `pub fn` given null by C#), `the caller gave a value that contains itself for ...`, `the caller gave a map with two keys that are the same Text after repairing lone surrogates for ...` (likewise a set), `a .NET class ... was given as <Interface>; in Agni 1.0 only Agni records can implement an Agni interface`, `... a function value cannot cross between Agni and .NET ...` (likewise a sequence, reaching Agni through a type parameter), `a .NET object cannot be turned into text` (printing an interface value that holds a C# object), `a value contains itself` (printing a value C# made circular), and `a value is nested too deeply` (a value nested so deeply that walking it by a named property would overflow the stack; the depth depends on the machine's stack size; comparing, hashing and printing work at any depth), and `out of stack: calls nested too deep in <function>` (a function that calls itself, directly or through others, went so deep that the program ran out of stack; the place is the function's name; the depth depends on the machine's stack size, so a `--all-proved` program can still stop this way: use a loop when the depth can be large).
 When an item of a `parallel` block stops, the program stops once, with that item's message. A Float divided by zero does not stop:
 `1.0 / 0.0` is `Infinity`.
 
@@ -350,7 +350,7 @@ the run, Agni leaves it as it is and says so; run the command again.
 ## Libraries
 
 `agni build` of a library project (see [Libraries](LANGUAGE.md#libraries)) stops with exit code
-`2` and one line per problem for `AGNI3620` to `AGNI3622` and `AGNI3631`, and with exit code `1` for `AGNI3630`. `AGNI3623` to `AGNI3626` come from
+`2` and one line per problem for `AGNI3620` to `AGNI3622` and `AGNI3631`, and with exit code `1` for `AGNI3630`. `AGNI3623` to `AGNI3626` and `AGNI3632` come from
 reading a built library or package.
 
 | Code | Fix |
@@ -367,6 +367,7 @@ reading a built library or package.
 | `AGNI3629` | Review the changed library assumptions and approve the caller again. |
 | `AGNI3630` | The library has a Broken verdict outside a `test` block (a promise, loop promise, assert, keeper rule, range fit check or arithmetic check). `agni build` refused it and wrote nothing into `bin/`, with or without `--pack`. Fix what the message names, then build again. |
 | `AGNI3631` | Add `authors` and `description` lines to `agni.toml`, as in `authors = "Asha Rao"` and `description = "Prices for a small shop."`, before `agni build --pack`. |
+| `AGNI3632` | The package was built by an Agni from before 1.0 (a preview) and has records or choices, which Agni 1.0 cannot load from it. `agni add`, `check`, `verify`, `build`, `run` and `dotnet build` refuse it before anything runs. Rebuild the library with Agni 1.0 (`agni build --pack`) and use the new package. A preview package without records or choices still works. |
 
 Broken verdicts originating in a `test` block never block a library build or `--pack`. Verify can still report those verdicts.
 

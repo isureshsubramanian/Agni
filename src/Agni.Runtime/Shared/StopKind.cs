@@ -34,6 +34,8 @@ public enum StopKind
 
     NotText = 15,
 
+    CallsTooDeep = 16,
+
     RequiresBroken = 20,
 
     EnsuresBroken = 21,

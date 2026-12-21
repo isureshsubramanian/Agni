@@ -349,7 +349,8 @@ Result: 1 tested, 1 broken, 1 not tested, 3 total in 0.4 s (seed 1, up to 100 in
   reference interpreter's budget of 1,000,000 steps ran out. A compiled 'agni test' run has no
   step budget, so a saved test would not repeat the failure. Look for a loop that runs too long or
   never ends`; `it failed only because the reference interpreter stops calls nested more than
-  10,000 deep. ...`; `the time limit for the whole run ran out while the test Agni wrote for it
+  10,000 deep. A compiled 'agni test' run goes on until the stack runs out and then stops with
+  'out of stack: calls nested too deep', which may be much deeper or not happen at all, ...`; `the time limit for the whole run ran out while the test Agni wrote for it
   was being run again, so it was not saved`; or `the test Agni wrote for it does not compile
   (...)`, `... was not found after compiling` or `... did not fail the same way when compiled and
   run as 'agni test' runs it (...)`, each ending `so it was not saved; this is a bug in agni,

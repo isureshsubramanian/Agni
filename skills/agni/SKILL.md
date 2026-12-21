@@ -281,8 +281,9 @@ fn greet(name: Text) {
 - In a function that gives nothing back, `return` alone leaves early. Do not write
   `return say_hello()` there; call `say_hello()` on its own line, then `return`.
 - Arguments may be named, but in the declared order: `area(width: 3, height: 4)`.
-- A function calls itself the ordinary way. Very deep self-calls crash the program, so prefer a
-  loop when the depth can be large.
+- A function calls itself the ordinary way. Very deep self-calls stop the program with
+  `out of stack: calls nested too deep in <function>` (exit code 70), even when every promise is
+  Proved, because proofs do not count call depth. Prefer a loop when the depth can be large.
 - No two functions share a name, and no function may be called `print`.
 
 ### main

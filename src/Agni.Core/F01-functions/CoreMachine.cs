@@ -101,7 +101,7 @@ internal sealed partial class CoreMachine
         {
             throw new LimitSignal(
                 CoreRunOutcome.TooDeep,
-                $"The reference interpreter stopped: calls nested more than {_limits.MaxCallDepth} deep, in '{function.Name}'.");
+                $"The reference interpreter stopped: calls nested more than {_limits.MaxCallDepth} deep, in '{_program.ShownName(function.Name)}'.");
         }
 
         _depth++;
