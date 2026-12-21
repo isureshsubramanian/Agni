@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
@@ -57,15 +56,15 @@ internal static class PackageRestore
     }
 
     public static Task<RestoreOutcome> RestoreAsync(ProjectFile project, string projectFolder, string shownProject, string projectText, CancellationToken cancellationToken) =>
-        RestoreInAsync(project, Path.Combine(projectFolder, RestoreFolder), shownProject, projectText, null, cancellationToken);
+        RestoreInAsync(project, Path.Combine(projectFolder, RestoreFolder), shownProject, projectText, null, null, cancellationToken);
 
     public static async Task<RestoreOutcome> RestoreInAsync(ProjectFile project, string folder, string shownProject, string projectText,
-        string? floatingPackage, CancellationToken cancellationToken)
+        string? floatingPackage, string? fileText, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(project);
         string restoreProject = Path.Combine(folder, RestoreProjectName);
         string assetsPath = Path.Combine(folder, "obj", "project.assets.json");
-        var lines = new PackageLines(shownProject, projectText) { Target = project.Target.Moniker };
+        var lines = new PackageLines(shownProject, projectText, fileText) { Target = project.Target.Moniker };
         try
         {
             Directory.CreateDirectory(folder);
@@ -219,7 +218,7 @@ internal static class PackageRestore
             string nupkg = Path.Combine(packageFolder, (name + "." + version).ToLowerInvariant() + ".nupkg");
             if (File.Exists(nupkg))
             {
-                string actual = await HashAsync(nupkg, cancellationToken).ConfigureAwait(false);
+                string actual = await PackageContentHash.ComputeAsync(nupkg, cancellationToken).ConfigureAwait(false);
                 if (!string.Equals(actual, hash, StringComparison.Ordinal))
                 {
                     problems.Add(lines.Package(DiagnosticCodes.PackageHashChanged, name,
@@ -247,16 +246,6 @@ internal static class PackageRestore
                 .Select(item => Path.GetFullPath(Path.Combine(packageFolder, item.Replace('/', Path.DirectorySeparatorChar))))
                 .Order(StringComparer.Ordinal)]
             : [];
-
-    internal static async Task<string> HashAsync(string path, CancellationToken cancellationToken)
-    {
-        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
-        await using (stream.ConfigureAwait(false))
-        {
-            byte[] hash = await SHA512.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
-            return Convert.ToBase64String(hash);
-        }
-    }
 
     private static async Task<(int ExitCode, string Output)> RunRestoreAsync(string restoreProject, string folder, bool refresh, CancellationToken cancellationToken)
     {
@@ -347,9 +336,11 @@ internal static class PackageRestore
         return text.Length == 0 ? "nothing." : text;
     }
 
-    internal sealed class PackageLines(string shownProject, string projectText)
+    internal sealed class PackageLines(string shownProject, string projectText, string? fileText = null)
     {
         private readonly string[] _lines = projectText.ReplaceLineEndings("\n").Split('\n');
+
+        private readonly string[] _fileLines = (fileText ?? projectText).ReplaceLineEndings("\n").Split('\n');
 
         public string Target { get; init; } = string.Empty;
 
@@ -358,13 +349,13 @@ internal static class PackageRestore
 
         public string Package(DiagnosticCodeInfo code, string? name, string message)
         {
-            (int line, int column) = name is null ? (SectionLine(), 1) : Find(name) ?? (SectionLine(), 1);
+            (int line, int column) = name is null ? (SectionLine(), 1) : Find(_fileLines, name) ?? (SectionLine(), 1);
             return Problem(code, line, column, message);
         }
 
         public string VersionOf(string? name)
         {
-            if (name is null || Find(name) is not { } place)
+            if (name is null || Find(_lines, name) is not { } place)
             {
                 return string.Empty;
             }
@@ -380,9 +371,9 @@ internal static class PackageRestore
 
         private int SectionLine()
         {
-            for (int i = 0; i < _lines.Length; i++)
+            for (int i = 0; i < _fileLines.Length; i++)
             {
-                if (_lines[i].Trim(' ', '\t').StartsWith('['))
+                if (_fileLines[i].Trim(' ', '\t').StartsWith('['))
                 {
                     return i + 1;
                 }
@@ -391,12 +382,12 @@ internal static class PackageRestore
             return 1;
         }
 
-        private (int Line, int Column)? Find(string name)
+        private static (int Line, int Column)? Find(string[] lines, string name)
         {
             bool inPackages = false;
-            for (int i = 0; i < _lines.Length; i++)
+            for (int i = 0; i < lines.Length; i++)
             {
-                string trimmed = _lines[i].Trim(' ', '\t', '\r');
+                string trimmed = lines[i].Trim(' ', '\t', '\r');
                 if (trimmed.StartsWith('['))
                 {
                     inPackages = true;
@@ -406,7 +397,7 @@ internal static class PackageRestore
                 int equals = trimmed.IndexOf('=', StringComparison.Ordinal);
                 if (inPackages && equals > 0 && string.Equals(trimmed[..equals].TrimEnd(' ', '\t'), name, StringComparison.OrdinalIgnoreCase))
                 {
-                    int column = _lines[i].Length - _lines[i].TrimStart(' ', '\t').Length + 1;
+                    int column = lines[i].Length - lines[i].TrimStart(' ', '\t').Length + 1;
                     return (i + 1, column);
                 }
             }

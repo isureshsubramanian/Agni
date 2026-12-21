@@ -46,9 +46,22 @@ public static class ShownPaths
         return Path.IsPathRooted(relative) ? Source(path) : relative;
     }
 
+    public static string AsGiven(string given, string existing)
+    {
+        ArgumentNullException.ThrowIfNull(given);
+        ArgumentNullException.ThrowIfNull(existing);
+        if (Path.IsPathRooted(given))
+        {
+            return existing;
+        }
+
+        string relative = Path.GetRelativePath(Environment.CurrentDirectory, existing);
+        return Path.IsPathRooted(relative) ? existing : relative;
+    }
+
     public static string ExistingPath(string path)
     {
-        string full = Path.GetFullPath(path);
+        string full = WithoutDevicePrefix(Path.GetFullPath(path));
         if (!OperatingSystem.IsWindows() || !File.Exists(full))
         {
             return full;
@@ -73,6 +86,25 @@ public static class ShownPaths
         {
             return full;
         }
+    }
+
+    private static string WithoutDevicePrefix(string full)
+    {
+        const string Device = @"\\?\";
+        const string DeviceShare = @"\\?\UNC\";
+        if (!OperatingSystem.IsWindows() || !full.StartsWith(Device, StringComparison.Ordinal))
+        {
+            return full;
+        }
+
+        if (full.StartsWith(DeviceShare, StringComparison.OrdinalIgnoreCase))
+        {
+            return @"\\" + full[DeviceShare.Length..];
+        }
+
+        return full.Length > Device.Length + 2 && char.IsAsciiLetter(full[Device.Length]) && full[Device.Length + 1] == ':' && full[Device.Length + 2] == '\\'
+            ? full[Device.Length..]
+            : full;
     }
 
     public static string Source(string filePath)

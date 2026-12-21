@@ -59,7 +59,7 @@ internal static class AddCommand
                 if (version is null)
                 {
                     ProjectFile probe = project with { Packages = [new ProjectPackage(name, "*")] };
-                    RestoreOutcome discovery = await PackageRestore.RestoreInAsync(probe, workspace, shown, text, name, cancellationToken).ConfigureAwait(false);
+                    RestoreOutcome discovery = await PackageRestore.RestoreInAsync(probe, workspace, shown, text, name, null, cancellationToken).ConfigureAwait(false);
                     if (discovery.Problems.Count > 0)
                     {
                         return await RefuseAsync(discovery.Problems).ConfigureAwait(false);
@@ -91,7 +91,7 @@ internal static class AddCommand
                     return await RefuseAsync(locked.Problems).ConfigureAwait(false);
                 }
 
-                RestoreOutcome restored = await PackageRestore.RestoreInAsync(candidate, workspace, shown, updated.TrimStart('\uFEFF'), null, cancellationToken).ConfigureAwait(false);
+                RestoreOutcome restored = await PackageRestore.RestoreInAsync(candidate, workspace, shown, updated.TrimStart('\uFEFF'), null, text.TrimStart('\uFEFF'), cancellationToken).ConfigureAwait(false);
                 if (restored.Problems.Count > 0)
                 {
                     return await RefuseAsync(restored.Problems).ConfigureAwait(false);

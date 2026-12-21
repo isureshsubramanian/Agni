@@ -19,7 +19,7 @@ The workflow uses nuget.org **Trusted Publishing**: instead of a stored password
    - Environment: leave empty.
    The policy lets this one workflow in this one repository publish under your account, nothing else.
 2. **The `NUGET_USER` variable.** In the GitHub repository, open **Settings → Secrets and variables → Actions → Variables** and add a repository *variable* (not a secret) named `NUGET_USER` whose value is your nuget.org user name (your profile name, not your e-mail address). The workflow tells nuget.org which account it is publishing for with it.
-3. **Repository address (optional).** `Directory.Build.props` has an empty `RepositoryUrl`. Put the repository's web address there if you want the packages on nuget.org to link to it; empty means no link.
+3. **Repository address.** `Directory.Build.props` sets `RepositoryUrl` and `PackageProjectUrl` to https://github.com/isureshsubramanian/Agni, so the packages on nuget.org link to the repository as their source and project website. Change both there if the repository moves.
 
 ## Choosing the version
 
