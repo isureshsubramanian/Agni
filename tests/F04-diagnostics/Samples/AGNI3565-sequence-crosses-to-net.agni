@@ -1,0 +1,6 @@
+// Gives the numbers below n.
+pub fn numbers(n: Int) -> Seq<Int> {
+    for i in 0..n {
+        yield i
+    }
+}

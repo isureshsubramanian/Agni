@@ -30,7 +30,7 @@ Run `agni add <name> [--version <v>]` from the project or a subfolder to add or 
 
 Put `use package "Humanizer"` at the top of a file to use the Humanizer dependency from the project above. A .NET package's methods are bound with `foreign` and checked against its restored DLL. Agni packages expose a module as described in [Libraries](#libraries).
 
-- The installed .NET SDK restores packages from the configured NuGet sources. The restore work folder is `.agni/restore/` beside `agni.toml`.
+- The installed .NET SDK restores packages from the configured NuGet sources. The restore work folder is `.agni/restore/` beside `agni.toml`. So `agni add`, and every command on a file that uses a package (`check`, `verify`, `test`, `run`, `build` and the others), needs a working .NET SDK, even when `agni.lock` is complete; `dotnet build` of an `.agniproj` does too. A file with no package use needs only the .NET runtime.
 - Keep `agni.lock` with the project. It records exact versions and content hashes, including dependencies. A content hash mismatch stops the command (`AGNI3674`), and new package entries are added as needed. Build and run copy the package libraries next to the program.
 - A package use without a project file (`AGNI3670`), a matching declaration (`AGNI3671`) or a library for the target (`AGNI3675`) is a source error. Restore and lock problems stop the command with exit code `2`.
 
@@ -98,7 +98,7 @@ Put `shop.agniproj` beside `agni.toml` and the `.agni` files:
 <Project Sdk="Agni.Sdk/1.0.0" />
 ```
 
-Use the same version as `agni --version`; once it is available from a configured NuGet source, run `dotnet build shop.agniproj`. For a program, the project file stem names the DLL, so run `dotnet bin/shop.dll`. It names only the DLL: the classes inside are named after their files, as with `agni build`, so `main.agni` in `inventory.agniproj` with `name = "inventory"` is called from C# as `Inventory.main.<function>`. A program's entry file is `main.agni`. For a library, set `kind = "library"` in `agni.toml`, leave out `main` and expose functions with `pub`; no `main.agni` is needed. Without `main.agni` the library is built from its entry file: the one `.agni` file in that folder (leaving out `.proof.agni` files) that no other file there names in a `use` or `refines` line, as `agni build pricing.agni` does when `pricing.agni` uses the other files. With no such file, or several, the build fails with `AGNI3619` naming them. The TOML `name` names the DLL, which carries the same embedded contract as `agni build`. A C# project can add `<ProjectReference Include="../shop/shop.agniproj" />`; it then also references `Agni.Runtime.dll` from the library's `bin/`, so C# can use `AgniList` and the other runtime types with no `PackageReference` to `Agni.Runtime`. The build writes the DLL, PDB, Agni runtime library and runtime configuration in `bin/`. Use `dotnet clean shop.agniproj` to remove these outputs.
+The version in `Sdk="Agni.Sdk/..."` alone picks the compiler: the SDK package carries its own `agni` and uses it, not the `agni` you installed. Write the same version as `agni --version`, and never let `bin/` mix outputs of two Agni versions (each build replaces `bin/Agni.Runtime.dll`, and a DLL built by another version then fails to load); after changing versions rebuild every DLL in `bin/`. Once the package is available from a configured NuGet source, run `dotnet build shop.agniproj`. For a program, the project file stem names the DLL, so run `dotnet bin/shop.dll`. It names only the DLL: the classes inside are named after their files, as with `agni build`, so `main.agni` in `inventory.agniproj` with `name = "inventory"` is called from C# as `Inventory.main.<function>`. A program's entry file is `main.agni`. For a library, set `kind = "library"` in `agni.toml`, leave out `main` and expose functions with `pub`; no `main.agni` is needed. Without `main.agni` the library is built from its entry file: the one `.agni` file in that folder (leaving out `.proof.agni` files) that no other file there names in a `use` or `refines` line, as `agni build pricing.agni` does when `pricing.agni` uses the other files. With no such file, or several, the build fails with `AGNI3619` naming them. The TOML `name` names the DLL, which carries the same embedded contract as `agni build`. A C# project can add `<ProjectReference Include="../shop/shop.agniproj" />`; it then also references `Agni.Runtime.dll` from the library's `bin/`, so C# can use `AgniList` and the other runtime types with no `PackageReference` to `Agni.Runtime`. The build writes the DLL, PDB, Agni runtime library and runtime configuration in `bin/`. Use `dotnet clean shop.agniproj` to remove these outputs.
 
 The SDK uses its executable in `tools/` when present and otherwise finds `agni` on PATH. Set `AgniCommand` to override it. The SDK invokes `agni build` in MSBuild mode with the project file stem as the program assembly name, on `main.agni`, or for a library without `main.agni` on its entry file. The CLI emits errors as `path(line,column): error AGNIxxxx: message`, and the SDK ends a failed build with one line on the `.agniproj`: `error AGNI3619: Agni found the errors above, so shop.agniproj was not built.` The SDK queries the CLI for the assembly name so MSBuild can locate the DLL. Without `agni.toml` beside the `.agniproj` the build stops with `AGNI3619` on the `.agniproj`. The target comes from `agni.toml` (`target`, `net11.0` when left out), not from MSBuild: the build stops with `AGNI3607` if the evaluated `TargetFramework` differs from the SDK target (`net11.0`) or the evaluated `TargetFrameworks` is nonempty. An empty `<TargetFrameworks />` is allowed.
 
@@ -123,7 +123,7 @@ foreign "System.Math" {
 }
 
 fn main() {
-    print("{Max(3, 9)} {Sqrt(16.0)}")      // 9 4.0
+    print("{Max(3, 9)} {Sqrt(16.0)}") // 9 4.0
 }
 ```
 
@@ -188,12 +188,12 @@ foreign "System.Threading.Tasks.Task" {
 }
 
 async fn slow_double(n: Int) -> Result<Int, ForeignError> {
-    await Delay(10)?                     // wait 10 ms; a .NET failure is passed on
+    await Delay(10)? // wait 10 ms; a .NET failure is passed on
     return Ok(n * 2)
 }
 
 async fn main() {
-    let answer = await slow_double(21)   // Ok(42)
+    let answer = await slow_double(21) // Ok(42)
     print("{answer}")
 }
 ```
@@ -237,7 +237,7 @@ fn save(ok: Bool) -> Result<Nothing, Text> {
 }
 
 fn main() {
-    print("{twice("tea")} {twice("milk")}")      // Some(500) None
+    print("{twice("tea")} {twice("milk")}") // Some(500) None
     match save(false) {
         Ok() => print("saved")
         Err(reason) => print("not saved: {reason}")
@@ -255,7 +255,7 @@ fn main() {
 
 ## Records, choices and `match`
 
-A `record` bundles named fields. Make one by giving every field by name, in the declared order; read a field with `.`. A record is a value: `var b = a` makes a copy, `==` compares every field, and only a field of a `var` can change. Functions written inside the record read its fields by their bare names and are called with `.`. Inside the record, another of its functions is called by its bare name, as in `tax()`, so no function outside the record may have the same name.
+A `record` bundles named fields. Make one by giving every field by name, in the declared order (a record with no fields is written without brackets: `Tile`, not `Tile()`, `AGNI2104`); read a field with `.`. A record is a value: `var b = a` makes a copy, `==` compares every field, and only a field of a `var` can change. Functions written inside the record read its fields by their bare names and are called with `.`. Inside the record, another of its functions is called by its bare name, as in `tax()`, so no function outside the record may have the same name.
 
 ```agni
 record Line {
@@ -270,7 +270,7 @@ record Line {
 fn main() {
     var line = Line(name: "tea", cents: 250)
     line.cents += 10
-    print("{line} {line.total(2)}")      // Line(name: "tea", cents: 260) 520
+    print("{line} {line.total(2)}") // Line(name: "tea", cents: 260) 520
 }
 ```
 
@@ -310,7 +310,7 @@ fn value_of(t: Token) -> Int {
 }
 
 fn main() {
-    print("{value_of(Number(number: 4))} {value_of(Plus)}")      // 4 -1
+    print("{value_of(Number(number: 4))} {value_of(Plus)}") // 4 -1
 }
 ```
 - A record cannot hold itself in a field, directly or through other records: no value of it could ever be made.
@@ -319,7 +319,7 @@ fn main() {
 ## Lists, maps and generic functions
 
 ```agni
-fn first<T>(values: List<T>) -> T? {      // T is any type; each call fills it in
+fn first<T>(values: List<T>) -> T? { // T is any type; each call fills it in
     if values.length == 0 {
         return None
     }
@@ -327,10 +327,10 @@ fn first<T>(values: List<T>) -> T? {      // T is any type; each call fills it i
 }
 
 fn main() {
-    var prices = [250, 120]                 // a List<Int>
-    mut prices.push(90)                     // changing a list says 'mut', like a mut fn
-    let cheap = prices[1..3]                // items 1 and 2: a new list
-    var stock: Map<Text, Int> = [:]         // an empty map needs its type written
+    var prices = [250, 120] // a List<Int>
+    mut prices.push(90) // changing a list says 'mut', like a mut fn
+    let cheap = prices[1..3] // items 1 and 2: a new list
+    var stock: Map<Text, Int> = [:] // an empty map needs its type written
     mut stock.set("tea", 3)
     print("{prices[0]} {cheap.length} {stock.contains("tea")} {stock.get("tea")} {first(prices)}")
 }
@@ -432,7 +432,9 @@ interface Shape {
 }
 
 record Tile: Shape {
-    fn area() -> Float { return 4.0 }
+    fn area() -> Float {
+        return 4.0
+    }
 }
 
 fn area_of<T: Shape>(shape: T) -> Float
@@ -483,8 +485,8 @@ fn double(x: Int) -> Int {
 
 fn main() {
     let step = 10
-    print("{apply([1, 2], double)}")                           // a named function, by its name
-    print("{apply([1, 2], fn(x: Int) -> Int { x + step })}")   // an inline function
+    print("{apply([1, 2], double)}") // a named function, by its name
+    print("{apply([1, 2], fn(x: Int) -> Int { x + step })}") // an inline function
 }
 ```
 
@@ -512,25 +514,25 @@ call says so too.
 record Order {
     total: Int
 
-    mut fn add_tip(cents: Int) {      // a record's own function that changes its fields
+    mut fn add_tip(cents: Int) { // a record's own function that changes its fields
         total += cents
     }
 }
 
-fn add_line(mut order: Order, cents: Int) {   // changes the caller's order in place
+fn add_line(mut order: Order, cents: Int) { // changes the caller's order in place
     order.total += cents
 }
 
-fn archive(owned order: Order) {              // takes the order over; it may change it
+fn archive(owned order: Order) { // takes the order over; it may change it
     print("{order.total}")
 }
 
 fn main() {
     var order = Order(total: 0)
-    add_line(mut order, 250)                  // 'mut' at the call too
-    mut order.add_tip(50)                     // a mut fn is called with 'mut' in front
-    let shared = frozen order                 // no more changes to 'order' after this line
-    archive(owned order)                      // 'order' cannot be used after this line
+    add_line(mut order, 250) // 'mut' at the call too
+    mut order.add_tip(50) // a mut fn is called with 'mut' in front
+    let shared = frozen order // no more changes to 'order' after this line
+    archive(owned order) // 'order' cannot be used after this line
 }
 ```
 
@@ -591,11 +593,11 @@ fn sell(stock: Stock, n: Int) -> Bool
 
 async fn main() {
     let stock = Stock(on_hand: 10)
-    let (a, b) = await parallel { sell(stock, 4), sell(stock, 9) }   // never both true
+    let (a, b) = await parallel { sell(stock, 4), sell(stock, 9) } // never both true
     let left = with stock {
         stock.left()
     }
-    print("{a} {b} {left}")                 // "true false 6" or "false true 1"
+    print("{a} {b} {left}") // "true false 6" or "false true 1"
 }
 ```
 
@@ -672,11 +674,11 @@ fn note(n: Int) {
 
 async fn main() {
     let xs = [4, 5, 6]
-    let (a, b, _) = await parallel { total(xs), load(2), xs.length }   // 15 20
+    let (a, b, _) = await parallel { total(xs), load(2), xs.length } // 15 20
     print("{a} {b}")
-    let doubled = await parallel for x in xs { x * 2 }                  // [8, 10, 12]
+    let doubled = await parallel for x in xs { x * 2 } // [8, 10, 12]
     print("{doubled}")
-    await parallel { note(1), note(2) }       // items that give nothing: a line of its own
+    await parallel { note(1), note(2) } // items that give nothing: a line of its own
 }
 ```
 
@@ -732,7 +734,7 @@ Items run at the same time, so they share only values that cannot change:
 | `x.is_nan()` | True only when the Float is NaN |
 | `x.is_finite()` | True for finite Floats, including both signed zeros |
 | `b.to_int()` | Byte to Int |
-| `t.length` | counts Unicode code points in a Text. An emoji or `"é"` counts as 1. An `e` followed by a separate accent counts as 2. Counting takes longer for long text |
+| `t.length` | counts Unicode code points in a Text. A one-code-point emoji or `"é"` counts as 1; a flag or a joined emoji counts each of its code points. An `e` followed by a separate accent counts as 2. Counting takes longer for long text |
 | `t[a..b]`, `t[i]` | gives the Text from `a` up to but excluding `b`, or one character at `i`. Positions count code points from zero. The program stops outside `0 <= a <= b <= t.length` or `0 <= i < t.length` |
 | `t.contains(part)`, `t.starts_with(prefix)`, `t.ends_with(suffix)` | gives a Bool using exact matching, with no case or accent rules. Every Text contains, starts with, and ends with `""` |
 | `compare_text(a, b)` | -1 when `a` comes first, 0 when equal, 1 when `b` comes first; by Unicode code point on every machine, so `"Zebra"` comes before `"apple"` |

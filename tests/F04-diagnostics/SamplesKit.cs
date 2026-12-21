@@ -233,6 +233,7 @@ internal static class SamplesKit
         ["AGNI3562"] = (2, 17, "price"),
         ["AGNI3563"] = (2, 19, "helper"),
         ["AGNI3564"] = (4, 18, "Item"),
+        ["AGNI3565"] = (2, 27, "Seq<Int>"),
         ["AGNI3610"] = (8, 22, null),
         ["AGNI3611"] = (8, 11, null),
         ["AGNI3612"] = (8, 21, null),

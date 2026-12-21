@@ -10,7 +10,7 @@ namespace Agni.Tests.NugetBuild;
 
 internal static class SdkBuildTests
 {
-    [Test(TimeoutSeconds = 300)]
+    [Test(TimeoutSeconds = 240)]
     private static Task Dotnet_build_uses_the_Agni_SDK(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
             [
