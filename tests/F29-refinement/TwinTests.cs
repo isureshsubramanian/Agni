@@ -44,6 +44,7 @@ internal static class TwinTests
                 ("R2 bounded binary search", token => VerifyAsync(ContainsSimple, ContainsFast, "Bounded", token, "--bounded", "6")),
                 ("R3 power", token => VerifyAsync(PowerSimple, PowerFast, null, token)),
                 ("R4 nearest counterexample", AbsAsync),
+                ("a broken inherited promise stays Broken when compiled and is saved", InheritedSaveAsync),
                 ("mut parameter without a result", token => VerifyAsync(SameMut, DifferentMut, "Broken", token)),
                 ("mut parameter as well as a result", token => VerifyAsync(
                     "pub fn update(mut n: Int) -> Int { n = 2\n return 0 }",
@@ -173,6 +174,20 @@ internal static class TwinTests
         Check.Equal("1", inputs[1].GetProperty("value").GetString());
     }
 
+    private static async Task InheritedSaveAsync(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await OpenAsync(
+            "pub fn cap(n: Int, limit: Int) -> Int\n    requires limit >= 0 and limit <= 1000\n    requires n >= -1000 and n <= 1000\n    ensures result <= limit\n{\n    if n > limit {\n        return limit\n    }\n    return n\n}",
+            "pub fn cap(n: Int, limit: Int) -> Int {\n    if n > limit + 1 {\n        return limit\n    }\n    return n\n}",
+            cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "fast.agni", "--save", "--json").ConfigureAwait(false);
+        using JsonDocument json = JsonDocument.Parse(result.Output);
+        JsonElement inherited = json.RootElement.GetProperty("promises").EnumerateArray()
+            .Single(p => p.GetProperty("text").GetString() == "ensures result <= limit (from simple)");
+        Check.Equal("Broken", inherited.GetProperty("verdict").GetString(), result.Output + result.Error);
+        Check.Contains("test \"cap verify failing input\"", await File.ReadAllTextAsync(Path.Combine(kit.Folder, "fast.agni"), cancellationToken).ConfigureAwait(false));
+    }
+
     private static async Task<JsonElement> VerifyAsync(string simple, string fast, string? expected, CancellationToken cancellationToken, params string[] options)
     {
         using CliKit kit = await OpenAsync(simple, fast, cancellationToken).ConfigureAwait(false);
@@ -217,6 +232,7 @@ internal static class TwinTests
         ProcessResult shown = await kit.AgniAsync(cancellationToken, "test", "fast.agni", "--generated").ConfigureAwait(false);
         Check.Equal(1, shown.ExitCode, shown.Output + shown.Error);
         Check.Contains("a = 0, b = 1", shown.Output);
+        Check.Contains("not saved: it was found by checking fast.agni against the file it refines, and such failures are saved only when you ask: run 'agni test fast.agni --generated --save' to save it as a test", shown.Output);
         Check.Equal(before, await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false));
         ProcessResult saved = await kit.AgniAsync(cancellationToken, "test", "fast.agni", "--generated", "--save").ConfigureAwait(false);
         Check.Contains("saved as the test", saved.Output);

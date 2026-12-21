@@ -451,12 +451,6 @@ internal static class AuditReport
                 continue;
             }
 
-            List<ProvedItem> provedItems = ProvedItemsOf(report, caller.Name);
-            if (provedItems.Count == 0)
-            {
-                continue;
-            }
-
             List<CoreCall> calls = ReachableCalls(program, caller)
                 .Where(c => unprovedByFunction.ContainsKey(c.Function))
                 .ToList();
@@ -465,11 +459,26 @@ internal static class AuditReport
                 continue;
             }
 
+            List<ProvedItem> provedItems = ProvedItemsOf(report, caller.Name);
             foreach (IGrouping<string, CoreCall> group in calls.GroupBy(static c => c.Function, StringComparer.Ordinal))
             {
                 string calleeName = group.Key;
                 List<PromiseVerdict> candidates = CandidateUnprovedPromises(report, caller.Name, calleeName, unprovedByFunction[calleeName]);
                 if (candidates.Count == 0)
+                {
+                    continue;
+                }
+
+                List<TextSpan> callSpans = [.. group.Select(static c => c.Span).Distinct().OrderBy(static s => s.Start)];
+                foreach (PromiseVerdict candidate in candidates.Where(static c => c.Promise.Kind == CorePromiseKind.Requires))
+                {
+                    foreach (TextSpan span in UnprovedCallSites(report, caller.Name, candidate, callSpans))
+                    {
+                        AddReliedOn(found, program, baseline, caller, calleeName, candidate, span);
+                    }
+                }
+
+                if (provedItems.Count == 0)
                 {
                     continue;
                 }
@@ -482,32 +491,56 @@ internal static class AuditReport
                 }
 
                 List<PromiseVerdict> reliedPromises = SelectReliedPromises(program, caller.Name, calleeName, candidates, provedItems, useSolver, cancellationToken);
-                List<TextSpan> callSpans = [.. group.Select(static c => c.Span).Distinct().OrderBy(static s => s.Start)];
                 List<TextSpan> reliedSpans = callSpans.Count <= 1 || string.Equals(caller.Name, calleeName, StringComparison.Ordinal)
                     ? callSpans
                     : SelectReliedSpans(program, caller.Name, calleeName, allCandidateHelpers, callSpans, provedItems, useSolver, cancellationToken);
 
                 foreach (TextSpan span in reliedSpans)
                 {
-                    LinePosition position = program.PositionAt(span.Start, span);
                     foreach (PromiseVerdict relied in reliedPromises)
                     {
-                        found.Add(new AuditedReliedOn(
-                            program.NameInFile(caller),
-                            program.FindFunction(calleeName) is { } callee && program.SourceOf(callee) == program.Source
-                                ? program.NameInFile(callee) : program.ShownName(calleeName),
-                            relied.Promise.Text,
-                            program.FindFunction(calleeName) is { } local && program.SourceOf(local) == program.Source
-                                ? PromiseVerdictWord(relied, baseline, program.NameInFile(local))
-                                : PromiseVerdictWord(relied, null, program.ShownName(calleeName)),
-                            position.Line,
-                            position.Column));
+                        AddReliedOn(found, program, baseline, caller, calleeName, relied, span);
                     }
                 }
             }
         }
 
-        return found;
+        return [.. found.OrderBy(static r => r.Line).ThenBy(static r => r.Column)];
+    }
+
+    private static IEnumerable<TextSpan> UnprovedCallSites(VerificationReport report, string callerName, PromiseVerdict promise, List<TextSpan> callSpans) =>
+        callSpans.Where(span => report.Results.Any(r => r.Obligation.Kind == ObligationKind.Requires
+            && !r.Proved
+            && r.Obligation.Test is null
+            && string.Equals(r.Obligation.Function, callerName, StringComparison.Ordinal)
+            && string.Equals(r.Obligation.Helper, promise.Promise.Helper, StringComparison.Ordinal)
+            && r.Obligation.Span.Start >= span.Start
+            && r.Obligation.Span.Start < span.End));
+
+    private static void AddReliedOn(
+        List<AuditedReliedOn> found,
+        CoreProgram program,
+        Baseline? baseline,
+        CoreFunction caller,
+        string calleeName,
+        PromiseVerdict relied,
+        TextSpan span)
+    {
+        LinePosition position = program.PositionAt(span.Start, span);
+        var item = new AuditedReliedOn(
+            program.NameInFile(caller),
+            program.FindFunction(calleeName) is { } callee && program.SourceOf(callee) == program.Source
+                ? program.NameInFile(callee) : program.ShownName(calleeName),
+            relied.Promise.Text,
+            program.FindFunction(calleeName) is { } local && program.SourceOf(local) == program.Source
+                ? PromiseVerdictWord(relied, baseline, program.NameInFile(local))
+                : PromiseVerdictWord(relied, null, program.ShownName(calleeName)),
+            position.Line,
+            position.Column);
+        if (!found.Contains(item))
+        {
+            found.Add(item);
+        }
     }
 
     private static List<PromiseVerdict> CandidateUnprovedPromises(

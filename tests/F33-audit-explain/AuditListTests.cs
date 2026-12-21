@@ -47,6 +47,7 @@ internal static class AuditListTests
             ("agni's own trust list", Shows(audit.Output, "Trusted by Agni:\n" + string.Concat(TrustList.Select(static t => "  " + t + "\n")).TrimEnd('\n'))),
             ("accepted below proved", Accepted_lower_promises_are_listed_with_their_verdict),
             ("nothing to list", Empty_lists_say_none),
+            ("a promise that calls a helper", Relied_on_promises_behind_a_helper_are_listed),
         ];
         await RunRowsAsync(rows, cancellationToken).ConfigureAwait(false);
     }
@@ -85,6 +86,19 @@ internal static class AuditListTests
         ProcessResult audit = await kit.AgniAsync(cancellationToken, "audit", Mix).ConfigureAwait(false);
         Check.Equal(0, audit.ExitCode, "nothing waits: " + audit.Error);
         Has(audit.Output, "Promises accepted below Proved: 1\n  shout: " + ShoutPromise + " (Guarded)\n");
+    }
+
+    private static async Task Relied_on_promises_behind_a_helper_are_listed(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f33-helper");
+        await kit.WriteAsync("shop.agni",
+            "fn positive(n: Int) -> Bool {\n    return n > 0\n}\n\n"
+            + "fn withdraw(balance: Int, amount: Int) -> Int\n    requires positive(amount)\n    requires amount <= balance\n    ensures result >= 0\n{\n    return balance - amount\n}\n\n"
+            + "fn main() {\n    print(\"{withdraw(5, 0)}\")\n}\n",
+            cancellationToken).ConfigureAwait(false);
+        ProcessResult audit = await kit.AgniAsync(cancellationToken, "audit", "shop.agni").ConfigureAwait(false);
+        Check.Equal(0, audit.ExitCode, "nothing waits: " + audit.Error);
+        Has(audit.Output, "Relied-on unproved promises: 1\n  main calls withdraw (line 14, column 13): requires positive(amount) (Guarded)\n");
     }
 
     private static async Task Empty_lists_say_none(CancellationToken cancellationToken)

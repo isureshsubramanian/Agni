@@ -90,7 +90,9 @@ internal static class ExampleCommand
         }
 
         CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
-        IReadOnlyList<ExampleFunction> functions = await ExampleCases.MakeAsync(program, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<ExampleFunction> functions = WithoutApprovedInputs(
+            await ExampleCases.MakeAsync(program, cancellationToken).ConfigureAwait(false),
+            await SavedTestBodies.ApprovedAsync(source.Path, source.Text.ReplaceLineEndings("\n"), cancellationToken).ConfigureAwait(false));
         var known = functions.SelectMany(static f => f.Cases).ToDictionary(static c => c.Id, StringComparer.Ordinal);
         string[] unknown = [.. answers.Keys.Where(id => !known.ContainsKey(id)).Order(StringComparer.Ordinal)];
         if (unknown.Length > 0)
@@ -299,6 +301,39 @@ internal static class ExampleCommand
         }
 
         return failing;
+    }
+
+    internal const string AllInputsApproved = "each input it was given already has an approved example; an approved example that no longer holds is listed under FAILING";
+
+    private static List<ExampleFunction> WithoutApprovedInputs(
+        IReadOnlyList<ExampleFunction> functions, HashSet<(string Function, string Body, string Fingerprint)> approved)
+    {
+        var kept = new List<ExampleFunction>(functions.Count);
+        foreach (ExampleFunction function in functions)
+        {
+            ExampleCase[] cases = [.. function.Cases.Where(example => !HasOtherApprovedResult(example, approved))];
+            kept.Add(cases.Length == function.Cases.Count ? function
+                : function with { Cases = cases, Reason = cases.Length == 0 ? AllInputsApproved : function.Reason });
+        }
+
+        return kept;
+    }
+
+    private static bool HasOtherApprovedResult(ExampleCase example, HashSet<(string Function, string Body, string Fingerprint)> approved)
+    {
+        string block = SavedTestBodies.Block(example.TestBody);
+        string ending = example.Result + "\n}";
+        if (!block.EndsWith(ending, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        string prefix = block[..^ending.Length];
+        return approved.Any(a => string.Equals(a.Function, example.Function, StringComparison.Ordinal)
+            && !string.Equals(a.Body, block, StringComparison.Ordinal)
+            && a.Body.StartsWith(prefix, StringComparison.Ordinal)
+            && a.Body.EndsWith("\n}", StringComparison.Ordinal)
+            && a.Body.IndexOf('\n', prefix.Length) == a.Body.Length - 2);
     }
 
     private static bool IsRejectedCase(JsonNode? entry, ExampleCase example) =>

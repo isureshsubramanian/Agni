@@ -345,7 +345,9 @@ Result: 1 tested, 1 broken, 1 not tested, 3 total in 0.4 s (seed 1, up to 100 in
   which the checker does not run`. Tested is not a proof.
 - `BROKEN` shows the smallest failing input (`input: none (it takes no parameters)` for none) and
   the stop. The last line is `saved as the test "..." at the end of ...; 'agni test' repeats it`,
-  `already saved as a test in ...`, or `not saved: ...` with why: `it failed only because the
+  `already saved as a test in ...`, or `not saved: ...` with why: `it was found by checking ... against
+  the file it refines, and such failures are saved only when you ask: run '... --generated --save'
+  to save it as a test`; `it failed only because the
   reference interpreter's budget of 1,000,000 steps ran out. A compiled 'agni test' run has no
   step budget, so a saved test would not repeat the failure. Look for a loop that runs too long or
   never ends`; `it failed only because the reference interpreter stops calls nested more than
