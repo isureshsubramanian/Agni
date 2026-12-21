@@ -2,7 +2,7 @@ using System.Collections;
 
 namespace Agni.Runtime;
 
-public abstract class AgniSequence<T> : IEnumerable<T>
+public abstract class AgniSequence<T> : IEnumerable<T>, ISequence
 {
     public IEnumerator<T> GetEnumerator() => Restart().CreateEnumerator();
 

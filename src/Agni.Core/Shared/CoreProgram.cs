@@ -40,6 +40,8 @@ public sealed record CoreFunction(
 
     public IReadOnlyList<CoreStatement> SequenceEntryChecks { get; init; } = [];
 
+    public IReadOnlyList<CoreStatement> CallbackChecks { get; init; } = [];
+
     public IReadOnlyList<CorePromise> Promises { get; init; } = [];
 
     public IReadOnlyList<CorePromise> InheritedPromises { get; init; } = [];

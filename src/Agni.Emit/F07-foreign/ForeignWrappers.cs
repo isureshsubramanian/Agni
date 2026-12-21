@@ -278,6 +278,20 @@ internal static class ForeignWrappers
             converted[i] = slot;
         }
 
+        for (int i = 0; i < at; i++)
+        {
+            CoreType lent = target.ParameterTypes[i];
+            if (converted[i] is not null || !(lent.IsCollection || lent.IsData || lent.IsComposite || lent.Kind is CoreTypeKind.Interface or CoreTypeKind.Seq or CoreTypeKind.Function))
+            {
+                continue;
+            }
+
+            writer.LoadArgument(i);
+            writer.Call(helpers.Data.Method(ClrType.Runtime("Agni.Runtime", "Handoff"), "Copy", ClrType.AnyObject));
+            writer.UnboxAny(parameters[i].Type);
+            writer.StoreArgument(i);
+        }
+
         LocalSlot? noCancel = target.PassesNoCancel ? writer.DeclareLocal(helpers.Catalog!.FindType(CancelName).Value, null) : null;
         CodeLabel tryStart = writer.DefineLabel();
         CodeLabel handler = writer.DefineLabel();

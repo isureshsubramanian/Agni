@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Agni.Runtime;
 
@@ -42,16 +43,54 @@ public static class TextBoundary
         return repaired is null ? text : new string(repaired);
     }
 
-    public static object? Repair(object? value)
+    public static object? Repair(object? value) => Repair(value, null);
+
+    public static object? RepairGiven(object? value, string function, string parameter, SourceLocation location) =>
+        value is string text ? RepairText(text) : Repair(value, new GivenValue("the caller gave", parameter, function, location));
+
+    public static object? TakeGiven(object? value, string function, string parameter, SourceLocation location) =>
+        value is string text ? RepairText(text) : TakeBack(value, new GivenValue("the caller gave", parameter, function, location));
+
+    public static object? RepairGivenBack(object? value, string giver, string what, SourceLocation location) =>
+        value is string text ? RepairText(text) : TakeBack(value, new GivenValue(giver + " gave back", what, null, location));
+
+    internal static string CrossingDetails(object value) =>
+        (value is Delegate ? "a function value" : "a sequence (Seq)")
+        + " cannot cross between Agni and .NET; in Agni 1.0 only plain data crosses: records, choices, lists, maps, sets, text, numbers, Byte, optional values and Result";
+
+    internal static void RefuseCrossing(object value) => RefuseCrossing(value, null);
+
+    private static void RefuseCrossing(object value, GivenValue? given) =>
+        ProgramStop.Stop(StopKind.RequiresBroken, given?.Location ?? new SourceLocation("the .NET boundary", 0, 0),
+            (given is null ? string.Empty : given.Giver + " " + given.Name + given.Tail + ": ") + CrossingDetails(value));
+
+    private static object? TakeBack(object? value, GivenValue given)
     {
+        object? copy = Handoff.CopyIn(value, () =>
+        {
+            Repair(value, given);
+            given.StopCycle(string.Empty);
+        });
+        return Repair(copy, given);
+    }
+
+    private static object? Repair(object? value, GivenValue? given)
+    {
+        if (value is null)
+        {
+            given?.StopNull(string.Empty);
+            return null;
+        }
+
         if (value is string text)
         {
             return RepairText(text);
         }
 
-        if (value is Delegate callback)
+        if (value is Delegate or ISequence)
         {
-            return Wrap(callback);
+            RefuseCrossing(value, given);
+            return null;
         }
 
         if (value is not (IAgniData or ITextBoundaryFields or ICollection or ImmutableList<object?>))
@@ -61,36 +100,7 @@ public static class TextBoundary
 
         var nodes = new Dictionary<object, Node>(ReferenceEqualityComparer.Instance);
         var replacements = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
-        var waiting = new Stack<object>();
-        waiting.Push(value);
-        while (waiting.TryPop(out object? current))
-        {
-            if (nodes.ContainsKey(current) || replacements.ContainsKey(current))
-            {
-                continue;
-            }
-
-            Node? node = Describe(current);
-            if (node is null)
-            {
-                replacements.Add(current, current switch
-                {
-                    string leaf => RepairText(leaf),
-                    Delegate function => Wrap(function),
-                    _ => current,
-                });
-                continue;
-            }
-
-            nodes.Add(current, node);
-            foreach (object? item in node.Items)
-            {
-                if (item is not null)
-                {
-                    waiting.Push(item);
-                }
-            }
-        }
+        Walk(value, given, nodes, replacements);
 
         if (replacements.All(static entry => ReferenceEquals(entry.Key, entry.Value)))
         {
@@ -167,13 +177,228 @@ public static class TextBoundary
         foreach ((Node node, ICollection copy) in collections)
         {
             copy.Fill([.. node.Items.Select(Replacement)]);
+            if (copy is IKeyedItems or IMemberItems && copy.BoundaryItems().Length != node.Items.Count)
+            {
+                string kind = copy is IKeyedItems ? "a map with two keys" : "a set with two items";
+                if (given is not null)
+                {
+                    given.StopSame(kind);
+                }
+
+                ProgramStop.Stop(StopKind.RequiresBroken, default, kind + " that are the same Text after repairing lone surrogates");
+            }
         }
 
         return replacements[value];
     }
 
+    private static void Walk(object value, GivenValue? given, Dictionary<object, Node> nodes, Dictionary<object, object> replacements)
+    {
+        var steps = new List<(int Parent, object Owner, int Index)>();
+        var open = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var waiting = new Stack<(object? Value, int Step, bool Close)>();
+        waiting.Push((value, -1, false));
+        while (waiting.TryPop(out (object? Value, int Step, bool Close) entry))
+        {
+            if (entry.Close)
+            {
+                open.Remove(entry.Value!);
+                continue;
+            }
+
+            if (entry.Value is not { } current)
+            {
+                given!.StopNull(PathOf(steps, entry.Step));
+                continue;
+            }
+
+            if (nodes.ContainsKey(current) || replacements.ContainsKey(current))
+            {
+                if (given is not null && open.Contains(current))
+                {
+                    given.StopCycle(PathOf(steps, entry.Step));
+                }
+
+                continue;
+            }
+
+            Node? node = given is not null && !MayHoldReferences(current) ? null : Describe(current);
+            if (node is null)
+            {
+                if (current is Delegate or ISequence)
+                {
+                    RefuseCrossing(current, given?.ForPath(PathOf(steps, entry.Step)));
+                }
+
+                replacements.Add(current, current is string leaf ? RepairText(leaf) : current);
+                continue;
+            }
+
+            nodes.Add(current, node);
+            if (given is not null)
+            {
+                open.Add(current);
+                waiting.Push((current, entry.Step, true));
+            }
+
+            for (int i = node.Items.Count - 1; i >= 0; i--)
+            {
+                object? item = node.Items[i];
+                if (given is null)
+                {
+                    if (item is not null)
+                    {
+                        waiting.Push((item, -1, false));
+                    }
+
+                    continue;
+                }
+
+                switch (item)
+                {
+                    case string leaf:
+                        replacements.TryAdd(leaf, RepairText(leaf));
+                        continue;
+                    case ValueType:
+                        replacements.TryAdd(item, item);
+                        continue;
+                    case Delegate or ISequence:
+                        RefuseCrossing(item, given.ForPath(PathOf(steps, entry.Step) + Segment(current, i)));
+                        continue;
+                    default:
+                        break;
+                }
+
+                steps.Add((entry.Step, current, i));
+                waiting.Push((item, steps.Count - 1, false));
+            }
+        }
+    }
+
+    private static bool MayHoldReferences(object value) => value switch
+    {
+        IAgniData data => ValueText.ShapeOf(data.GetType()).HoldsReferences,
+        ICollection collection => collection.MayHoldReferences,
+        _ => true,
+    };
+
+    private static string PathOf(List<(int Parent, object Owner, int Index)> steps, int last)
+    {
+        var parts = new List<string>();
+        for (int at = last; at >= 0; at = steps[at].Parent)
+        {
+            parts.Add(Segment(steps[at].Owner, steps[at].Index));
+        }
+
+        parts.Reverse();
+        return string.Concat(parts);
+    }
+
+    private static string Segment(object owner, int index)
+    {
+        string number(int n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        switch (owner)
+        {
+            case IAgniData data:
+            {
+                ValueText.Shape shape = ValueText.ShapeOf(data.GetType());
+                return "." + shape.Names[index];
+            }
+
+            case ICollection collection:
+            {
+                Type definition = collection.GetType().GetGenericTypeDefinition();
+                if (definition == typeof(AgniSet<>))
+                {
+                    return ".items[" + number(index) + "]";
+                }
+
+                if (definition != typeof(AgniMap<,>))
+                {
+                    return "[" + number(index) + "]";
+                }
+
+                if (index % 2 == 0)
+                {
+                    return ".keys[" + number(index / 2) + "]";
+                }
+
+                object? key = collection.BoundaryItems()[index - 1];
+                return key is string or long ? "[" + ValueText.Write(key, quoteText: true) + "]" : ".values[" + number(index / 2) + "]";
+            }
+
+            default:
+                return "[" + number(index) + "]";
+        }
+    }
+
+    private sealed class GivenValue(string giver, string name, string? function, SourceLocation location)
+    {
+        public const int LongestPath = 160;
+
+        public SourceLocation Location => location;
+
+        public string Giver => giver;
+
+        public string Name => name;
+
+        public GivenValue ForPath(string path) => new(giver, name + Cut(path), function, location);
+
+        public void StopSame(string kind) =>
+            ProgramStop.Stop(StopKind.RequiresBroken, location, giver + " " + kind + " that are the same Text after repairing lone surrogates for " + name + Tail);
+
+        public GivenValue ForItem(long index) =>
+            new(giver, name + "[" + index.ToString(System.Globalization.CultureInfo.InvariantCulture) + "]", function, location);
+
+        public string Tail => function is null ? string.Empty : " of " + function;
+
+        public void StopNull(string path) =>
+            ProgramStop.Stop(StopKind.RequiresBroken, location, giver + " null for " + name + Cut(path) + Tail);
+
+        public void StopCycle(string path) =>
+            ProgramStop.Stop(StopKind.RequiresBroken, location, giver + " a value that contains itself for " + name + Cut(path) + Tail);
+
+        private static string Cut(string path)
+        {
+            if (path.Length <= LongestPath)
+            {
+                return path;
+            }
+
+            int head = LongestPath / 2;
+            int tail = path.Length - LongestPath / 2;
+            if (char.IsHighSurrogate(path[head - 1]))
+            {
+                head--;
+            }
+
+            if (char.IsLowSurrogate(path[tail]))
+            {
+                tail++;
+            }
+
+            return path[..head] + "..." + path[tail..];
+        }
+    }
+
+    internal interface IKeyedItems
+    {
+        bool TryValue(object key, out object? value);
+    }
+
+    internal interface IMemberItems
+    {
+        bool Has(object? item);
+    }
+
     internal interface ICollection
     {
+        bool MayHoldReferences { get; }
+
+        bool MayHoldParts { get; }
+
+        ICollection CloneFlat();
+
         object?[] BoundaryItems();
 
         ICollection EmptyCopy();
@@ -205,30 +430,8 @@ public static class TextBoundary
             return null;
         }
 
-        Type type = value.GetType();
-        ConstructorInfo constructor = type.GetConstructors().Single();
-        return new Node([.. constructor.GetParameters().Select(parameter => ReadField(value, type, parameter.Name!))],
-            fields => constructor.Invoke(fields));
-    }
-
-    private static object? ReadField(object value, Type type, string name) =>
-        type.GetField(name) is { } field
-            ? field.GetValue(value)
-            : type.GetProperty(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase)!.GetValue(value);
-
-    private static Delegate Wrap(Delegate callback)
-    {
-        Type type = callback.GetType();
-        MethodInfo invoke = type.GetMethod("Invoke")!;
-        Type result = invoke.ReturnType;
-        if (result == typeof(void) || result.IsValueType)
-        {
-            return callback;
-        }
-
-        ParameterExpression[] parameters = [.. invoke.GetParameters().Select(p => Expression.Parameter(p.ParameterType, p.Name))];
-        InvocationExpression call = Expression.Invoke(Expression.Constant(callback), parameters);
-        MethodCallExpression repair = Expression.Call(typeof(TextBoundary), nameof(Repair), null, Expression.Convert(call, typeof(object)));
-        return Expression.Lambda(type, Expression.Convert(repair, result), parameters).Compile();
+        ValueText.Shape shape = ValueText.ShapeOf(value.GetType());
+        ConstructorInfo constructor = shape.Constructor!;
+        return new Node([.. shape.Fields.Select(field => field(value))], fields => constructor.Invoke(fields));
     }
 }

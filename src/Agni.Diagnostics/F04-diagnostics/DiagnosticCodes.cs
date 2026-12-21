@@ -1464,6 +1464,12 @@ public static class DiagnosticCodes
         "Public signature uses a private type",
         "Every type in a public function signature must be visible to callers. Use a public type or make the function private.");
 
+    public static readonly DiagnosticCodeInfo CrossingFunctionOrSequence = new(
+        "AGNI3565",
+        "Function value or sequence crosses to .NET",
+        "In Agni 1.0 only plain data crosses between Agni and .NET: records, choices, lists, maps, sets, text, numbers, Byte, optional values and Result. "
+        + "Keep function values and Seq inside Agni: make the declaration private, or pass a List instead of a Seq.");
+
     public static readonly DiagnosticCodeInfo ProjectFileLineNotUnderstood = new(
         "AGNI3600",
         "Project file line not understood",
@@ -1973,6 +1979,7 @@ public static class DiagnosticCodes
         ModuleNameConflict,
         ModuleMemberPrivate,
         PublicSignaturePrivateType,
+        CrossingFunctionOrSequence,
         ProjectFileLineNotUnderstood,
         ProjectFileUnknownKey,
         ProjectFileWrittenTwice,

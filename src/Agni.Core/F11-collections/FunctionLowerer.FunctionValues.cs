@@ -95,16 +95,7 @@ internal sealed partial class FunctionLowerer
         parts.AddRange(syntax.Arguments.Select(a => LowerPart(a.Value)));
         List<CoreExpression> values = Combine(parts, into);
         CoreType result = Names.TypeOf(function.ReturnType);
-        if (!EntryChecks.HoldsRange(function.ReturnType))
-        {
-            return new CorePrimitive(CoreOperation.CallValue, values, result, call.Span);
-        }
-
-        CoreLocal given = Temporary(result, call.Span);
-        return new CorePrimitive(CoreOperation.CallValue, values, result, call.Span)
-        {
-            ResultCheck = new CoreResultCheck(given, EntryFor([(function.ReturnType, given, call.Span)])),
-        };
+        return new CorePrimitive(CoreOperation.CallValue, values, result, call.Span);
     }
 
     private CoreFunctionValue LowerInline(SyntaxNode node, List<CoreStatement> into)

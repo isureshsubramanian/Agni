@@ -11,6 +11,8 @@ internal sealed partial class CodeGenBody
     private readonly CoreFunction _function;
     private readonly MethodWriter _method;
     private readonly Dictionary<int, LocalSlot> _slots = [];
+
+    private Dictionary<int, LocalSlot>? _entryLocals;
     private readonly Dictionary<int, (CodeLabel Break, CodeLabel Continue)> _loops = [];
     private bool _reachable = true;
     private bool _promiseRead;
@@ -30,6 +32,23 @@ internal sealed partial class CodeGenBody
         {
             string? name = local.Kind == CoreLocalKind.Temporary ? null : local.Name;
             _slots[local.Index] = _method.DeclareLocal(CodeGenerator.ClrTypeOf(local.Type), name);
+        }
+
+        if (PrintsByRuntime())
+        {
+            WriteRuntimeText();
+            return;
+        }
+
+        if (ComparesByRuntime())
+        {
+            WriteRuntimeCompare();
+            return;
+        }
+
+        if (WalksDeepValues())
+        {
+            WriteStackHop();
         }
 
         WriteStatements(_function.Body);
@@ -212,6 +231,38 @@ internal sealed partial class CodeGenBody
             return;
         }
 
+        if (check.GivenBy.Length > 0)
+        {
+            CodeLabel fits = _method.DefineLabel();
+            _method.Branch(ILOpCode.Brtrue, fits);
+            _method.LoadText(check.GivenBy);
+            _method.LoadText(check.Promiser);
+            _method.LoadText(check.Description);
+            _method.LoadText(check.RangeParameter);
+            if (check.RangePath is { } givenPath)
+            {
+                WriteExpression(givenPath);
+            }
+            else
+            {
+                _method.LoadText(string.Empty);
+            }
+
+            CallChecked(
+                _context.Runtime.Method(
+                    ClrType.Runtime("Agni.Runtime", "RangeChecks"),
+                    "GivenBackAt",
+                    ClrType.AgniText,
+                    ClrType.AgniText,
+                    ClrType.AgniText,
+                    ClrType.AgniText,
+                    ClrType.AgniText,
+                    _context.Library.SourceLocation),
+                check.Span);
+            _method.MarkLabel(fits);
+            return;
+        }
+
         if (check.RangePath is { } path)
         {
             CodeLabel kept = _method.DefineLabel();
@@ -256,7 +307,11 @@ internal sealed partial class CodeGenBody
 
     private void Store(CoreLocal local)
     {
-        if (_sequence is null && local.Index < _function.Parameters.Count)
+        if (_entryLocals is not null && _entryLocals.TryGetValue(local.Index, out LocalSlot? own) && local.Index < _function.Parameters.Count)
+        {
+            _method.StoreLocal(own);
+        }
+        else if (_sequence is null && local.Index < _function.Parameters.Count)
         {
             _method.StoreArgument(local.Index);
         }
@@ -268,7 +323,11 @@ internal sealed partial class CodeGenBody
 
     private void Load(CoreLocal local)
     {
-        if (_sequence is null && local.Index < _function.Parameters.Count)
+        if (_entryLocals is not null && _entryLocals.TryGetValue(local.Index, out LocalSlot? own) && local.Index < _function.Parameters.Count)
+        {
+            _method.LoadLocal(own);
+        }
+        else if (_sequence is null && local.Index < _function.Parameters.Count)
         {
             _method.LoadArgument(local.Index);
             if (local.Kind == CoreLocalKind.MutParameter)
@@ -568,7 +627,7 @@ internal sealed partial class CodeGenBody
                 break;
             case CoreTypeKind.Interface or CoreTypeKind.TypeParameter:
                 BoxIfValue(operand);
-                _method.Call(_context.Runtime.Method(ClrType.Runtime("Agni.Runtime", "InterfaceText"), "Format", ClrType.AnyObject));
+                CallValueText(primitive.Span);
                 break;
             default:
                 break;

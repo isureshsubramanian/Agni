@@ -52,7 +52,7 @@ Agni stopped the program: percent_of broke its promise ensures result >= 0 and r
 
 ### Proving interface promises
 
-Generic code limited by an interface, and calls through an interface value, are proved once, using the interface's promises: the caller meets the member's `requires` and may use its `ensures`, never a record's added guarantees.
+Generic code limited by an interface, and calls through an interface value, are proved once, using the interface's promises: the caller meets the member's `requires` and may use its `ensures`, never a record's added guarantees. Only Agni records implement an interface in Agni 1.0; a C# class given as one stops the program at the call, so these proofs hold for every implementation. C# gets its own deep copy of every list, map and record Agni hands it, and Agni keeps a deep copy of what comes back, so the prover may treat Agni's values as unchanged.
 Every implementation carries the interface's promise. It is checked against it, shown as `Square.area  ensures result >= 0.0 (from Shape)`. An `Ordered` limit allows comparisons, but Float inputs can still be NaN, and a nonempty list alone cannot guarantee a maximum that is at least every element.
 
 ### Loop promises: `invariant` and `decreases`

@@ -171,7 +171,7 @@ promise ...` or `... broke its promise ...`, see Promises in `PROOFS.md`), and f
 failed`, `a .NET method gave back no value` and `number too big for .NET`, and `a value does not
 fit ...` (a range type's rule, see Range types in `PROOFS.md`), a keeper's broken rule (`a new stock
 broke its promise invariant ...` when it is made, `a visit to stock broke its promise invariant ...`
-at the end of a `with`), and `the caller gave null for the keeper ...` (a `pub fn` given null by C#).
+at the end of a `with`), `the caller gave null for the keeper ...` and `the caller gave null for <parameter><path> of <function>` (a `pub fn` given null by C#), `the caller gave a value that contains itself for ...`, `the caller gave a map with two keys that are the same Text after repairing lone surrogates for ...` (likewise a set), `a .NET class ... was given as <Interface>; in Agni 1.0 only Agni records can implement an Agni interface`, `... a function value cannot cross between Agni and .NET ...` (likewise a sequence, reaching Agni through a type parameter), `a .NET object cannot be turned into text` (printing an interface value that holds a C# object), `a value contains itself` (printing a value C# made circular), and `a value is nested too deeply` (a value nested so deeply that walking it by a named property would overflow the stack; the depth depends on the machine's stack size; comparing, hashing and printing work at any depth).
 When an item of a `parallel` block stops, the program stops once, with that item's message. A Float divided by zero does not stop:
 `1.0 / 0.0` is `Infinity`.
 
@@ -262,6 +262,7 @@ Codes `AGNI3442` through `AGNI3449` appear in the SARIF report from `agni spec -
 | `AGNI3562` | Rename the local declaration that shares a name with an imported module. |
 | `AGNI3563` | Use a public item, or mark the declaration `pub` if it should be shared. |
 | `AGNI3564` | Use public types in a public function’s signature and public range types in a public record’s fields, or make the declaration private. |
+| `AGNI3565` | Keep function values and `Seq` inside Agni: no `fn` type or `Seq` in a `pub` signature, `pub` record field, `pub` choice case, `pub` interface member or .NET binding. Make it private, or use a `List`. |
 
 When a baseline exists, a changed refinement (`AGNI3040`), a new refinement
 (`AGNI3041`) or a removed refinement (`AGNI3042`) needs a person’s approval.

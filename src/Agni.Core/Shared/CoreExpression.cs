@@ -11,14 +11,10 @@ public sealed record CoreRead(CoreLocal Local, TextSpan Span) : CoreExpression(L
 public sealed record CorePrimitive(CoreOperation Operation, IReadOnlyList<CoreExpression> Arguments, CoreType Type, TextSpan Span)
     : CoreExpression(Type, Span)
 {
-    public CoreResultCheck? ResultCheck { get; init; }
-
     public bool Written { get; init; }
 
     public bool IsLoopIncrement { get; init; }
 }
-
-public sealed record CoreResultCheck(CoreLocal Value, IReadOnlyList<CoreStatement> Checks);
 
 public sealed record CoreCall(string Function, IReadOnlyList<CoreExpression> Arguments, CoreType Type, TextSpan Span)
     : CoreExpression(Type, Span)

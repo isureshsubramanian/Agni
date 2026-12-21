@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.Loader;
+using Agni.Diagnostics;
 using Agni.Emit;
 using Agni.Tests.Functions;
 using Agni.Tests.RuntimeChecks;
@@ -15,25 +16,14 @@ internal static class OwnerDecision328Tests
 
     private static readonly string Source =
         "pub type Qty = Int where value > 0\n\n"
-        + "pub record Tool {\n    name: Text\n    run: fn(Qty) -> Int\n}\n\n"
+        + "record Tool {\n    name: Text\n    run: fn(Qty) -> Int\n}\n\n"
         + Intent("Doubles a quantity.") + "pub fn twice(q: Qty) -> Int {\n    return q * 2\n}\n\n"
         + Intent("Names a quantity.") + "pub fn label(n: Qty) -> Text {\n    return \"{n}\"\n}\n\n"
-        + Intent("Gives the doubling function to .NET.") + "pub fn handler() -> fn(Qty) -> Int {\n    return twice\n}\n\n"
-        + Intent("Gives a tool that doubles.") + "pub fn tool() -> Tool {\n    return Tool(name: \"double\", run: twice)\n}\n\n"
-        + Intent("Hands the doubling function to a .NET callback.") + "pub fn hand(give: fn(fn(Qty) -> Int) -> Int) -> Int {\n    return give(twice)\n}\n\n"
+        + "fn handler() -> fn(Qty) -> Int {\n    return twice\n}\n\n"
+        + "fn tool() -> Tool {\n    return Tool(name: \"double\", run: twice)\n}\n\n"
+        + "fn hand(give: fn(fn(Qty) -> Int) -> Int) -> Int {\n    return give(twice)\n}\n\n"
         + Intent("Names a quantity through a function value.") + "pub fn inside() -> Text {\n    let name = label\n    return name(3)\n}\n\n"
         + "fn main() {\n    let f = handler()\n    print(\"{f(4)} {inside()}\")\n}\n";
-
-    private static string StopAt(string rule, string parameter)
-    {
-        int offset = Source.IndexOf(parameter, StringComparison.Ordinal);
-        int line = Source[..offset].Count(static c => c == '\n') + 1;
-        int column = offset - Source.LastIndexOf('\n', offset - 1);
-        return "Agni stopped the program: a value does not fit " + rule + " at " + Name + ".agni:"
-            + line.ToString(CultureInfo.InvariantCulture) + ":" + column.ToString(CultureInfo.InvariantCulture) + "\n";
-    }
-
-    private static string TwiceStop => StopAt("Qty where value > 0", "q: Qty) -> Int {\n    return q * 2");
 
     private static async Task WithProgramAsync(Action<Type> use, CancellationToken cancellationToken)
     {
@@ -103,49 +93,23 @@ internal static class OwnerDecision328Tests
         }
     }
 
-    private static Task Function_values_that_reach_dotnet_check_their_arguments(CancellationToken cancellationToken) =>
-        WithProgramAsync(
-            program =>
-            {
-                (string Label, Func<(Func<long, object> Call, string? Method)> Bind, long Good, long Bad, long Expected, string? CheckedMethod)[] cases =
-                [
-                    ("return value", () =>
-                    {
-                        var handed = (Func<long, long>)Call(program, "handler");
-                        return (qty => handed(qty), handed.Method.Name);
-                    }, 4, 0, 8, "twice"),
-                    ("record field", () =>
-                    {
-                        object tool = Call(program, "tool");
-                        Type type = tool.GetType();
-                        object? field = type.GetProperty("run")?.GetValue(tool) ?? type.GetField("run")?.GetValue(tool);
-                        var run = field as Func<long, long> ?? throw new CheckFailedException("the record field run is not a .NET function");
-                        return (qty => run(qty), null);
-                    }, 3, -1, 6, null),
-                    ("callback", () => (qty => Call(program, "hand", (Func<Func<long, long>, long>)(f => f(qty))), null), 5, 0, 10, null),
-                ];
+    private static Task Function_values_that_reach_dotnet_check_their_arguments(CancellationToken cancellationToken)
+    {
+        (string Label, string Private, string Public, string Underlined)[] rows =
+        [
+            ("return value", "fn handler()", Intent("Gives the doubling function to .NET.") + "pub fn handler()", "fn(Qty) -> Int"),
+            ("record field", "record Tool {", Intent("Holds a tool.") + "pub record Tool {", "fn(Qty) -> Int"),
+            ("callback", "fn hand(", Intent("Hands the doubling function to a .NET callback.") + "pub fn hand(", "fn(fn(Qty) -> Int) -> Int"),
+        ];
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Diagnostic refused = CheckerKit.RejectedWith(Source.Replace(row.Private, row.Public, StringComparison.Ordinal), DiagnosticCodes.CrossingFunctionOrSequence);
+            Check.Equal(row.Underlined, CheckerKit.Underlined(refused), row.Label + ": a function value cannot cross to .NET in 1.0");
+        }
 
-                foreach (var row in cases)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    try
-                    {
-                        (Func<long, object> call, string? method) = row.Bind();
-                        StopCapture.NotStopped(() => Check.Equal(row.Expected, call(row.Good), "a good quantity passes"));
-                        Check.Equal(TwiceStop, StopCapture.Stopped(() => call(row.Bad)).Message, "a bad quantity stops at entry");
-                        if (row.CheckedMethod is not null)
-                        {
-                            Check.Equal(row.CheckedMethod, method, "the handed-over function is the checked pub method");
-                        }
-                    }
-                    catch (CheckFailedException error)
-                    {
-                        throw new CheckFailedException(row.Label + ": " + error.Message, error);
-                    }
-                }
-
-            },
-            cancellationToken);
+        return Task.CompletedTask;
+    }
 
     private static Task A_function_value_that_never_leaves_for_dotnet_skips_the_entry_checks(CancellationToken cancellationToken) =>
         WithProgramAsync(
@@ -155,7 +119,7 @@ internal static class OwnerDecision328Tests
                 List<string> inside = FunctionsLoadedBy(Method(program, "inside"));
                 Check.Equal("$body$label", string.Join(",", inside), "a function value used only inside Agni points at the unchecked body");
                 List<string> leaving = FunctionsLoadedBy(Method(program, "handler"));
-                Check.Equal("twice", string.Join(",", leaving), "a function value returned to .NET points at the checked method");
+                Check.Equal("$body$twice", string.Join(",", leaving), "a function value kept inside Agni points at the unchecked body even when the function is pub");
             },
             cancellationToken);
 

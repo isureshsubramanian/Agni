@@ -55,6 +55,13 @@ internal static class CheckedReach
         return Reach(uncheckedWaysIn, uses, allValues);
     }
 
+    public static IReadOnlySet<string> ReachableFromDotNet(CoreProgram program)
+    {
+        return new HashSet<string>(
+            program.InterfaceImplementations.Where(p => !program.LibraryTypes.ContainsKey(p.Key.Record)).Select(static p => p.Value),
+            StringComparer.Ordinal);
+    }
+
     private static HashSet<string> Reach(IEnumerable<string> roots, Dictionary<string, Uses> uses, HashSet<string> allValues)
     {
         var reached = new HashSet<string>(StringComparer.Ordinal);
@@ -161,13 +168,6 @@ internal static class CheckedReach
                 case CorePrimitive primitive:
                     callsValue |= primitive.Operation == CoreOperation.CallValue;
                     parts = primitive.Arguments;
-                    if (primitive.ResultCheck is { } given)
-                    {
-                        var checks = new List<CoreExpression>();
-                        Statements(given.Checks, checks, calls);
-                        parts = [.. parts, .. checks];
-                    }
-
                     break;
                 case CoreChoose choose:
                     parts = [choose.Condition, choose.WhenTrue, choose.WhenFalse];

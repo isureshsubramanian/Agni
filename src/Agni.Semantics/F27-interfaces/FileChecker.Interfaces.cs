@@ -68,6 +68,16 @@ internal sealed partial class FileChecker
                 SyntaxNode? returnNode = node.ChildNode(SyntaxKind.ReturnType);
                 AgniType result = returnNode?.ChildNode(SyntaxKind.TypeReference) is { } annotation ? ResolveType(annotation) : AgniType.Nothing;
                 bool mutating = TreeReader.Has(node, TokenKind.MutKeyword);
+                if (iface.IsPublic)
+                {
+                    foreach (ParameterSymbol parameter in parameters)
+                    {
+                        ReportCrossingType(parameter.Declaration?.ChildNode(SyntaxKind.TypeReference), parameter.Type, "a public interface's parameter");
+                    }
+
+                    ReportCrossingType(returnNode?.ChildNode(SyntaxKind.TypeReference), result, "a public interface's result");
+                }
+
                 if (returnNode is not null && result == AgniType.Nothing)
                 {
                     ReportNothingWritten(returnNode, parameterList);

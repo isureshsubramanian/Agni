@@ -18,6 +18,7 @@ internal sealed class ModulePositions(int offset)
         Body = Statements(function.Body),
         EntryChecks = Statements(function.EntryChecks),
         SequenceEntryChecks = Statements(function.SequenceEntryChecks),
+        CallbackChecks = Statements(function.CallbackChecks),
         Promises = [.. function.Promises.Select(p => p with { Span = At(p.Span) })],
         InheritedPromises = [.. function.InheritedPromises.Select(p => p with { Span = At(p.Span) })],
         Decreases = function.Decreases is { } decreases ? Promise(decreases) : null,
@@ -107,11 +108,7 @@ internal sealed class ModulePositions(int offset)
                 CoreConstant constant => constant,
                 CoreRead read => read with { Local = Local(read.Local) },
                 CoreRef reference => reference with { Local = Local(reference.Local) },
-                CorePrimitive primitive => primitive with
-                {
-                    Arguments = Expressions(primitive.Arguments),
-                    ResultCheck = primitive.ResultCheck is { } check ? new CoreResultCheck(Local(check.Value), Statements(check.Checks)) : null,
-                },
+                CorePrimitive primitive => primitive with { Arguments = Expressions(primitive.Arguments) },
                 CoreInterfaceCall call => call with { Target = Expression(call.Target), Arguments = Expressions(call.Arguments) },
                 CoreCall call => call with { Arguments = Expressions(call.Arguments) },
                 CoreChoose choice => choice with

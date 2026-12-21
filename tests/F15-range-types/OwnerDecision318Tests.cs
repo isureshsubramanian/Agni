@@ -27,8 +27,10 @@ internal static class OwnerDecision318Tests
         Intent("Adds up the quantities of lines.") + "pub fn sum(lines: List<Line>) -> Int {\n    var total = 0\n    for line in lines {\n        total += line.qty\n    }\n    return total\n}\n\n"
         + "fn quiet_sum(lines: List<Line>) -> Int {\n    var total = 0\n    for line in lines {\n        total += line.qty\n    }\n    return total\n}\n\n"
         + Intent("Gives the quantity of a line.") + "pub fn count(line: Line) -> Int {\n    return line.qty\n}\n\n"
-        + Intent("Counts the line a maker gives.") + "pub fn relay(make: fn() -> Line) -> Int {\n    return count(make())\n}\n\n"
+        + Intent("Counts a line through another public function.") + "pub fn relay(line: Line) -> Int {\n    return count(line)\n}\n\n"
         + Intent("Gives the first quantity of an order.") + "pub fn first(o: Order) -> Int {\n    return o.qty\n}\n\n"
+        + Intent("Takes any value and gives back one.") + "pub fn handed<T>(x: T) -> Int {\n    return 1\n}\n\n"
+        + "fn streamed(lines: Seq<Line>) -> Int {\n    var total = 0\n    for line in lines {\n        total += line.qty\n    }\n    return total\n}\n\n"
         + Intent("Gives the quantity of a line later.") + "pub async fn later(item: Line) -> Int {\n    return item.qty\n}\n\n";
 
     private static readonly string Source = Types + Functions + "fn main() {\n    let line = Line(sku: \"tea\", qty: 2)\n    print(\"{count(line)}\")\n}\n";
@@ -83,8 +85,6 @@ internal static class OwnerDecision318Tests
     private static object Line(Type program, long qty) =>
         (program.GetNestedType("Line") ?? throw new CheckFailedException("the record Line is not a public .NET type")).GetConstructors().Single().Invoke(["tea", qty]);
 
-    private static Func<T> Returning<T>(T value) => () => value;
-
     private static object Chain(Type program, int length, long bottom)
     {
         Type order = program.GetNestedType("Order") ?? throw new CheckFailedException("the record Order is not a public .NET type");
@@ -120,6 +120,8 @@ internal static class OwnerDecision318Tests
             ("compiled internal call", An_agni_call_to_a_pub_function_skips_the_entry_checks_in_compiled_code),
             ("interpreted internal calls", An_agni_call_in_a_loop_runs_no_entry_checks_in_the_interpreter),
             ("interpreted external call", The_interpreter_still_checks_a_call_from_outside),
+            ("null from .NET", A_null_from_dotnet_stops_at_the_entry_naming_its_path),
+            ("null paths in maps, sets, choices and cut paths", Null_paths_in_maps_sets_choices_and_long_paths),
         ];
 
         foreach (var row in cases)
@@ -133,13 +135,10 @@ internal static class OwnerDecision318Tests
             program =>
             {
                 object bad = Line(program, 0);
-                MethodInfo returning = typeof(OwnerDecision318Tests).GetMethod(nameof(Returning), BindingFlags.NonPublic | BindingFlags.Static)!
-                    .MakeGenericMethod(program.GetNestedType("Line")!);
-                object maker = returning.Invoke(null, [bad])!;
-                object good = returning.Invoke(null, [Line(program, 2)])!;
+                object good = Line(program, 2);
                 Check.Equal(StopAt("Qty where value > 0", "line: Line) -> Int {\n    return line.qty"), StopCapture.Stopped(() => Call(program, "count", bad)).Message, "C# calling count with a bad line stops");
                 StopCapture.NotStopped(() => Check.Equal(2L, Call(program, "relay", good), "relay calls count from Agni code with a good line"));
-                Check.Equal(StopAt("Qty where value > 0", "make()"), StopCapture.Stopped(() => Call(program, "relay", maker)).Message, "the line make gives back is checked where relay calls make (D-364), not by count's entry check, which Agni calls skip");
+                Check.Equal(StopAt("Qty where value > 0", "line: Line) -> Int {\n    return count"), StopCapture.Stopped(() => Call(program, "relay", bad)).Message, "a bad line is stopped at relay's entry, not again at count's, which Agni calls skip");
             },
             cancellationToken);
 
@@ -184,6 +183,170 @@ internal static class OwnerDecision318Tests
                     "a bad line from C# stops the async call");
             },
             cancellationToken);
+
+    private static string Refused(Type program, object given)
+    {
+        MethodInfo handed = program.GetMethod("handed")!.MakeGenericMethod(given.GetType());
+        return StopCapture.Stopped(() => handed.Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, parameters: [given], culture: null)).Message;
+    }
+
+    private static string NullAt(string path, string function, string parameter)
+    {
+        int offset = Source.IndexOf(parameter, StringComparison.Ordinal);
+        int line = Source[..offset].Count(static c => c == '\n') + 1;
+        int column = offset - Source.LastIndexOf('\n', offset - 1);
+        return "Agni stopped the program: the caller gave null for " + path + " of " + function + " at " + Name + ".agni:"
+            + line.ToString(CultureInfo.InvariantCulture) + ":" + column.ToString(CultureInfo.InvariantCulture) + "\n";
+    }
+
+    private static Task A_null_from_dotnet_stops_at_the_entry_naming_its_path(CancellationToken cancellationToken) =>
+        WithProgramAsync(
+            program =>
+            {
+                Type lineType = program.GetNestedType("Line")!;
+                Type orderType = program.GetNestedType("Order")!;
+                object NullSku() => lineType.GetConstructors().Single().Invoke([null, 2L]);
+                object Lines(params object?[] items)
+                {
+                    object list = Activator.CreateInstance(typeof(AgniList<>).MakeGenericType(lineType), [(long)items.Length])!;
+                    MethodInfo add = list.GetType().GetMethod("Add")!;
+                    foreach (object? item in items)
+                    {
+                        list = add.Invoke(list, [item])!;
+                    }
+
+                    return list;
+                }
+
+                object Order(object? rest) => orderType.GetConstructors().Single()
+                    .Invoke([1L, rest is null ? null : Activator.CreateInstance(typeof(AgniSome<>).MakeGenericType(orderType), rest)]);
+                (string Label, string Function, object? Argument, string Expected)[] rows =
+                [
+                    ("null record", "count", null, NullAt("line", "count", "line: Line) -> Int {\n    return line.qty")),
+                    ("null text field", "count", NullSku(), NullAt("line.sku", "count", "line: Line) -> Int {\n    return line.qty")),
+                    ("null list", "sum", null, NullAt("lines", "sum", "lines: List<Line>) -> Int {\n    var total")),
+                    ("null list item", "sum", Lines(Line(program, 1), null), NullAt("lines[1]", "sum", "lines: List<Line>) -> Int {\n    var total")),
+                    ("null text in a list item", "sum", Lines(NullSku()), NullAt("lines[0].sku", "sum", "lines: List<Line>) -> Int {\n    var total")),
+                    ("the first of two nulls", "sum", Lines(NullSku(), NullSku()), NullAt("lines[0].sku", "sum", "lines: List<Line>) -> Int {\n    var total")),
+                    ("null option field", "first", orderType.GetConstructors().Single().Invoke([1L, null]), NullAt("o.rest", "first", "o: Order")),
+                    ("null deep in a chain", "first", Order(Order(Order(null))), NullAt("o.rest.value.rest.value.rest", "first", "o: Order")),
+                    ("null inside Some", "first", orderType.GetConstructors().Single().Invoke([1L, Activator.CreateInstance(typeof(AgniSome<>).MakeGenericType(orderType), [null])]), NullAt("o.rest.value", "first", "o: Order")),
+                ];
+                foreach (var row in rows)
+                {
+                    (string message, int code) = StopCapture.Stopped(() => Call(program, row.Function, row.Argument));
+                    Check.Equal(70, code, row.Label + ": exit code");
+                    Check.Equal(row.Expected, message, row.Label);
+                }
+
+                StopCapture.NotStopped(() => Check.Equal(3L, Call(program, "sum", Lines(Line(program, 1), Line(program, 2))), "lines with no null pass"));
+                Check.Contains("the caller gave x of handed: a function value cannot cross between Agni and .NET", Refused(program, (Func<long>)(static () => 1L)));
+                Check.Contains("the caller gave x of handed: a sequence (Seq) cannot cross between Agni and .NET", Refused(program, GivenSequence.Of(lineType, Line(program, 1))));
+            },
+            cancellationToken);
+
+    private const string PathsName = "d318paths";
+
+    private static readonly string PathsSource =
+        "pub record Item {\n    name: Text\n}\n\npub choice Shape {\n    Dot\n    Named(item: Item)\n}\n\npub record Tree {\n    kids: List<Tree>\n}\n\n"
+        + Intent("Counts named items.") + "pub fn by_name(m: Map<Text, Item>) -> Int {\n    return m.length\n}\n\n"
+        + Intent("Counts numbered items.") + "pub fn by_number(m: Map<Int, Item>) -> Int {\n    return m.length\n}\n\n"
+        + Intent("Counts a set of tags.") + "pub fn tags(s: Set<Text>) -> Int {\n    return s.length\n}\n\n"
+        + Intent("Reads a shape.") + "pub fn shape(s: Shape) -> Int {\n    return match s {\n        Dot => 0\n        Named(_) => 1\n    }\n}\n\n"
+        + Intent("Reads an optional number.") + "pub fn maybe(q: Int?) -> Int {\n    return match q {\n        Some(x) => x\n        None => 0\n    }\n}\n\n"
+        + Intent("Counts the children of a tree.") + "pub fn kids(t: Tree) -> Int {\n    return t.kids.length\n}\n\n"
+        + "fn main() {}\n";
+
+    private static string PathStop(string details, string parameter)
+    {
+        int offset = PathsSource.IndexOf(parameter, StringComparison.Ordinal);
+        int line = PathsSource[..offset].Count(static c => c == '\n') + 1;
+        int column = offset - PathsSource.LastIndexOf('\n', offset - 1);
+        return "Agni stopped the program: " + details + " at " + PathsName + ".agni:"
+            + line.ToString(CultureInfo.InvariantCulture) + ":" + column.ToString(CultureInfo.InvariantCulture) + "\n";
+    }
+
+    private static async Task Null_paths_in_maps_sets_choices_and_long_paths(CancellationToken cancellationToken)
+    {
+        using CodeGenKit kit = CodeGenKit.Open(PathsName);
+        ProgramFiles files = await kit.CompileOrFailAsync(PathsSource, PathsName + ".agni", cancellationToken).ConfigureAwait(false);
+        byte[] image = await File.ReadAllBytesAsync(files.ProgramPath, cancellationToken).ConfigureAwait(false);
+        var context = new AssemblyLoadContext(PathsName, isCollectible: true);
+        try
+        {
+            using var stream = new MemoryStream(image);
+            Type program = context.LoadFromStream(stream).GetType(PathsName) ?? throw new CheckFailedException("the program has no class " + PathsName);
+            Type item = program.GetNestedType("Item")!;
+            Type shape = program.GetNestedType("Shape")!;
+            Type tree = program.GetNestedType("Tree")!;
+            object Item(string? name) => item.GetConstructors().Single().Invoke([name]);
+            object Map(Type key, params (object Key, object? Value)[] entries)
+            {
+                object map = Activator.CreateInstance(typeof(AgniMap<,>).MakeGenericType(key, item), [(long)entries.Length])!;
+                foreach ((object k, object? v) in entries)
+                {
+                    map = map.GetType().GetMethod("Add")!.Invoke(map, [k, v])!;
+                }
+
+                return map;
+            }
+
+            object List(Type type, params object?[] items)
+            {
+                object list = Activator.CreateInstance(typeof(AgniList<>).MakeGenericType(type), [(long)items.Length])!;
+                foreach (object? one in items)
+                {
+                    list = list.GetType().GetMethod("Add")!.Invoke(list, [one])!;
+                }
+
+                return list;
+            }
+
+            object Tree(object kids) => tree.GetConstructors().Single().Invoke([kids]);
+            object deep = Tree(List(tree, [null]));
+            for (int i = 1; i < 100; i++)
+            {
+                deep = Tree(List(tree, deep));
+            }
+
+            object cycleKids = List(tree);
+            object cycle = Tree(cycleKids);
+            cycleKids.GetType().GetMethod("Add")!.Invoke(cycleKids, [cycle]);
+            string full = string.Concat(Enumerable.Repeat(".kids[0]", 100));
+            string cut = "t" + full[..80] + "..." + full[^80..];
+            string smile = char.ConvertFromUtf32(0x1F600);
+            string wide = "a" + string.Concat(Enumerable.Repeat(smile, 100));
+            string wideCut = "m[\"a" + string.Concat(Enumerable.Repeat(smile, 38)) + "..." + string.Concat(Enumerable.Repeat(smile, 36)) + "\"].name";
+            object named = shape.GetNestedType("Named")!.GetConstructors().Single().Invoke([Item(null)]);
+            (string Label, string Function, object? Argument, string Expected)[] rows =
+            [
+                ("map value by text key", "by_name", Map(typeof(string), ("tea", Item("t")), ("mug", Item(null))), PathStop("the caller gave null for m[\"mug\"].name of by_name", "m: Map<Text, Item>")),
+                ("map value by number key", "by_number", Map(typeof(long), (3L, null)), PathStop("the caller gave null for m[3] of by_number", "m: Map<Int, Item>")),
+                ("set item", "tags", new AgniSet<string>(new AgniList<string>(2).Add("a").Add(null!)), PathStop("the caller gave null for s.items[1] of tags", "s: Set<Text>")),
+                ("choice case field", "shape", named, PathStop("the caller gave null for s.item.name of shape", "s: Shape")),
+                ("null option", "maybe", null, PathStop("the caller gave null for q of maybe", "q: Int?")),
+                ("cut keeps surrogate pairs whole", "by_name", Map(typeof(string), (wide, Item(null))), PathStop("the caller gave null for " + wideCut + " of by_name", "m: Map<Text, Item>")),
+                ("long path is cut", "kids", deep, PathStop("the caller gave null for " + cut + " of kids", "t: Tree")),
+                ("value that contains itself", "kids", cycle, PathStop("the caller gave a value that contains itself for t.kids[0] of kids", "t: Tree")),
+                ("map keys that become the same Text", "by_name", Map(typeof(string), ("\uD800", Item("a")), ("\uFFFD", Item("b"))), PathStop("the caller gave a map with two keys that are the same Text after repairing lone surrogates for m of by_name", "m: Map<Text, Item>")),
+                ("map keys the other way round", "by_name", Map(typeof(string), ("\uFFFD", Item("b")), ("\uD800", Item("a"))), PathStop("the caller gave a map with two keys that are the same Text after repairing lone surrogates for m of by_name", "m: Map<Text, Item>")),
+                ("set items that become the same Text", "tags", new AgniSet<string>(new AgniList<string>(2).Add("\uD800").Add("\uFFFD")), PathStop("the caller gave a set with two items that are the same Text after repairing lone surrogates for s of tags", "s: Set<Text>")),
+            ];
+            foreach (var row in rows)
+            {
+                (string message, int code) = StopCapture.Stopped(() => Call(program, row.Function, row.Argument));
+                Check.Equal(70, code, row.Label + ": exit code");
+                Check.Equal(row.Expected, message, row.Label);
+            }
+
+            StopCapture.NotStopped(() => Check.Equal(4L, Call(program, "maybe", new AgniSome<long>(4L)), "Some(4) passes"));
+            StopCapture.NotStopped(() => Check.Equal(0L, Call(program, "maybe", new AgniNone<long>()), "AgniNone passes as None"));
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
 
     private static async Task An_agni_call_in_a_loop_runs_no_entry_checks_in_the_interpreter(CancellationToken cancellationToken)
     {

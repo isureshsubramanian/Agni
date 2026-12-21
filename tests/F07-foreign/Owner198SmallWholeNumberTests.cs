@@ -1,4 +1,9 @@
+using System.Reflection;
+using System.Runtime.Loader;
 using Agni.Core;
+using Agni.Emit;
+using Agni.Runtime;
+using Agni.Tests.RuntimeChecks;
 using Agni.Semantics;
 using Agni.Tests.Functions;
 using Agni.TestRunner;
@@ -15,8 +20,38 @@ internal static class Owner198SmallWholeNumberTests
                 ("small integer arguments and results", D188_small_whole_numbers_cross_the_foreign_boundary_as_ints),
                 ("oversized argument", D188_an_argument_too_big_for_dotnet_stops_the_program_the_same_everywhere),
                 ("range endpoints", D188_the_edges_of_the_small_range_are_accepted_and_one_past_is_refused),
+                ("lists handed to a .NET method are copies", Lists_handed_to_a_dotnet_method_cannot_be_changed_by_dotnet),
             ],
             cancellationToken);
+
+    private static async Task Lists_handed_to_a_dotnet_method_cannot_be_changed_by_dotnet(CancellationToken cancellationToken)
+    {
+        const string name = "foreignlent";
+        string source = "foreign \"System.Collections.Generic.Queue`1\" {\n    type Queue<T>\n    fn new<T>() -> Queue<T>\n    fn Enqueue<T>(q: Queue<T>, item: T)\n}\n\n"
+            + "pub record Bag {\n    items: List<Int>\n}\n\n"
+            + CheckerKit.IntentLine + "pub fn queued(bag: Bag) -> Int {\n    let q: Queue<Bag> = new()\n    Enqueue(q, bag)\n    return bag.items.length\n}\n\nfn main() {}\n";
+        using CodeGenKit kit = CodeGenKit.Open(name);
+        ProgramFiles files = await kit.CompileOrFailAsync(source, name + ".agni", cancellationToken).ConfigureAwait(false);
+        var context = new AssemblyLoadContext(name, isCollectible: true);
+        try
+        {
+            await using var stream = File.OpenRead(files.ProgramPath);
+            Type program = context.LoadFromStream(stream).GetType(name, throwOnError: true)!;
+            AgniList<long> items = new AgniList<long>(2).Add(1).Add(2);
+            object bag = program.GetNestedType("Bag")!.GetConstructors().Single().Invoke([items]);
+            object? Queued() => program.GetMethod("queued")!.Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, parameters: [bag], culture: null);
+            StopCapture.NotStopped(() => Check.Equal(2L, (long)Queued()!, "the record crosses into the .NET queue"));
+            StopCapture.NotStopped(() =>
+            {
+                items.Add(3);
+                Check.Equal(3L, (long)Queued()!, "C# may change its own list; the queue holds Agni's copy");
+            });
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
 
     private static async Task D188_a_result_that_dotnet_gives_as_a_small_number_widens_to_int(CancellationToken cancellationToken)
     {

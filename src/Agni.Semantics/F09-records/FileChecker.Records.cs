@@ -277,6 +277,11 @@ internal sealed partial class FileChecker
                 $"A field cannot hold Nothing, because Nothing means there is no value to keep. 'Nothing' is only written inside other types, as in Result<Nothing, E>. Remove the field '{name}', or give it a type that holds a value.");
             type = AgniType.Error;
         }
+        if (owner.Owner is { IsPublic: true, IsKeeper: false })
+        {
+            ReportCrossingType(field.ChildNode(SyntaxKind.TypeReference), type, owner.Owner.IsChoice ? "a public choice's case" : "a public record's field");
+        }
+
         if (owner.Owner is { IsPublic: true, IsChoice: false, IsKeeper: false })
         {
             ReportPrivateSignatureType(field.ChildNode(SyntaxKind.TypeReference), type, isRecordField: true);

@@ -222,13 +222,52 @@ internal sealed partial class FileChecker
     {
         foreach (ParameterSymbol parameter in parameters)
         {
-            if (ReportPrivateSignatureType(parameter.Declaration?.ChildNode(SyntaxKind.TypeReference), parameter.Type))
+            SyntaxNode? syntax = parameter.Declaration?.ChildNode(SyntaxKind.TypeReference);
+            if (ReportCrossingType(syntax, parameter.Type, "a public function's parameter") || ReportPrivateSignatureType(syntax, parameter.Type))
             {
                 return;
             }
         }
 
-        ReportPrivateSignatureType(returnTypeNode?.ChildNode(SyntaxKind.TypeReference), returnType);
+        SyntaxNode? resultSyntax = returnTypeNode?.ChildNode(SyntaxKind.TypeReference);
+        if (!ReportCrossingType(resultSyntax, returnType, "a public function's result"))
+        {
+            ReportPrivateSignatureType(resultSyntax, returnType);
+        }
+    }
+
+    private bool ReportCrossingType(SyntaxNode? syntax, AgniType type, string where)
+    {
+        if (syntax is null || CrossingPart(type) is not { } part)
+        {
+            return false;
+        }
+
+        string what = part.IsFunction ? "A function value" : "A sequence (Seq)";
+        string instead = part.IsFunction ? "keep the function inside Agni" : "use a List instead";
+        Report(DiagnosticCodes.CrossingFunctionOrSequence, syntax.Span,
+            $"{what} cannot appear in {where}: in Agni 1.0 only plain data crosses between Agni and .NET. Make the declaration private, or {instead}.");
+        return true;
+    }
+
+    private static AgniType? CrossingPart(AgniType type)
+    {
+        if (type.IsFunction || type.Kind == TypeKind.Seq)
+        {
+            return type;
+        }
+
+        foreach (AgniType part in type.Parameters)
+        {
+            if (CrossingPart(part) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return (type.Key is { } key ? CrossingPart(key) : null)
+            ?? (type.Element is { } element ? CrossingPart(element) : null)
+            ?? (type.Failure is { } failure ? CrossingPart(failure) : null);
     }
 
     private bool ReportPrivateSignatureType(SyntaxNode? syntax, AgniType type, bool isRecordField = false)

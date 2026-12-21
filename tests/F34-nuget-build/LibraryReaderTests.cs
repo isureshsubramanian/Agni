@@ -139,27 +139,22 @@ internal static class LibraryReaderTests
     }
 
     [Test]
-    private static async Task Delegate_parameters_run_with_checked_callbacks(CancellationToken cancellationToken)
+    private static async Task Delegate_parameters_are_refused_in_one_point_zero(CancellationToken cancellationToken)
     {
         string fixture = await BuildFixtureAsync(1, cancellationToken).ConfigureAwait(false);
-        AssemblyLoadContext.Default.LoadFromAssemblyPath(fixture);
         using ReferenceSet references = Open([fixture]);
-        string runtime = WriterKit.RuntimeLibraryPath;
-        Outcome<ReferenceCatalog> opened = await ReferenceCatalog.OpenFolderAsync(ReferencePack.Folder, [runtime, fixture], cancellationToken).ConfigureAwait(false);
-        Check.True(opened.Succeeded, string.Join(" ", opened.Problems));
-        using ReferenceCatalog catalog = opened.Value;
-        (string Name, string Binding, string Functions, string Body, string Output, bool Stops)[] rows =
+        (string Name, string Binding, string Functions, string Body)[] rows =
         [
-            ("func-capture", "", "", "", "13\n", false),
+            ("func-capture", "", "", ""),
             ("comparison", "Compare(callback: fn(Int, Int) -> Int) -> Int",
                 "fn difference(a: Int, b: Int) -> Int { return a - b }\n",
-                "    print(\"{Compare(difference)}\")", "5\n", false),
+                "    print(\"{Compare(difference)}\")"),
             ("custom-text", "Repair(callback: fn(Text) -> Text) -> Text",
                 "fn keep(text: Text) -> Text { return text }\n",
-                "    print(Repair(keep))", "\uFFFD\n", false),
+                "    print(Repair(keep))"),
             ("absent-text", "GiveAbsent(callback: fn(Text) -> Text) -> Text",
                 "fn ignore(text: Text) -> Text { return \"unused\" }\n",
-                "    print(GiveAbsent(ignore))", "", true),
+                "    print(GiveAbsent(ignore))"),
         ];
 
         foreach (var row in rows)
@@ -170,30 +165,8 @@ internal static class LibraryReaderTests
                     ? await File.ReadAllTextAsync(Path.Combine(Repo.Root, "tests", "F34-nuget-build", "Samples", "delegates.agni"), token).ConfigureAwait(false)
                     : "foreign \"Agni.LibraryReaderFixture.DelegateFixture\" {\n    fn " + row.Binding + "\n}\n"
                     + row.Functions + "fn main() {\n" + row.Body + "\n}\n";
-                string folder = Path.Combine(Repo.Root, "artifacts", "DelegateParameters", row.Name);
-                string path = Path.Combine(folder, row.Name + ".agni");
-                CheckedFile file = Checker.Check(Parser.Parse(new SourceFile(path, source)), references);
-                Check.True(!file.HasErrors, DiagnosticText.Format(file.AllDiagnostics));
-                CoreProgram program = CoreLowering.Lower(file);
-                using var output = new StringWriter(CultureInfo.InvariantCulture);
-                CoreRunResult interpreted = await CoreInterpreter.RunMainAsync(program, output, null, token).ConfigureAwait(false);
-                Check.Equal(row.Output, output.ToString().ReplaceLineEndings("\n"));
-                Check.Equal(row.Stops ? 70 : 0, interpreted.ExitCode);
-                if (row.Stops)
-                {
-                    Check.Contains("System.ArgumentNullException", interpreted.StopMessage!);
-                }
-
-                Outcome<ProgramWriter> generated = CodeGenerator.Generate(program, catalog, TargetProfiles.Default, row.Name);
-                Check.True(generated.Succeeded, string.Join(" ", generated.Problems));
-                ProgramFiles files = await generated.Value.SaveAsync(folder, token).ConfigureAwait(false);
-                File.Copy(runtime, Path.Combine(folder, Path.GetFileName(runtime)), overwrite: true);
-                File.Copy(fixture, Path.Combine(folder, Path.GetFileName(fixture)), overwrite: true);
-                ProcessResult compiled = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [files.ProgramPath], folder,
-                    environment: null, token).ConfigureAwait(false);
-                Check.Equal(row.Output, compiled.Output.ReplaceLineEndings("\n"));
-                Check.Equal(interpreted.ExitCode, compiled.ExitCode, compiled.Error);
-                Check.Equal(interpreted.StopMessage ?? string.Empty, compiled.Error.ReplaceLineEndings("\n"));
+                CheckedFile file = Checker.Check(Parser.Parse(new SourceFile(row.Name + ".agni", source)), references);
+                Check.True(file.AllDiagnostics.Any(d => d.Code == DiagnosticCodes.CrossingFunctionOrSequence.Code), DiagnosticText.Format(file.AllDiagnostics));
             }, cancellationToken).ConfigureAwait(false);
         }
     }

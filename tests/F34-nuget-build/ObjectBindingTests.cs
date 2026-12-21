@@ -32,7 +32,6 @@ internal static class ObjectBindingTests
             fn new(initial: Int) -> Box
             fn Value(box: Box) -> Int
             fn Find(box: Box, present: Bool) -> Box?
-            fn Apply(box: Box, callback: fn(Int) -> Int, offset: Int) -> Int
             fn Fail(box: Box) -> Result<Int, ForeignError>
             async fn NextAsync(box: Box) -> Box
         }
@@ -94,6 +93,20 @@ internal static class ObjectBindingTests
                     print("{Count(numbers)} {ToArray(words)} {Dequeue(numbers)} {Dequeue(words)} {Count(entries)}")
                 }
                 """, "1 [\"agni\"] 2147483648 agni 1\n", false),
+            ("a record handed to .NET is a copy that .NET may change", """
+                foreign "Agni.LibraryReaderFixture.ObjectFixture" {
+                    type Box
+                    fn new(initial: Int) -> Box
+                    fn GrowItems<T>(box: Box, held: T) -> Int
+                }
+                record Bag { items: List<Int> }
+                fn main() {
+                    let box = new(1)
+                    let bag = Bag(items: [1, 2])
+                    let seen = GrowItems(box, bag)
+                    print("{seen} {bag.items.length}")
+                }
+                """, "3 2\n", true),
             ("struct factory constructor method and getter", """
                 foreign "System.TimeSpan" {
                     type Duration
@@ -155,13 +168,6 @@ internal static class ObjectBindingTests
                     print("{Value(next)}")
                 }
                 """, "42\n", true),
-            ("instance delegate after the receiver", Fixture + """
-                fn main() {
-                    let scale = 2
-                    let double = fn(n: Int) -> Int { n * scale }
-                    print("{Apply(new(7), double, 3)}")
-                }
-                """, "20\n", true),
             ("instance exception", Fixture + """
                 fn main() {
                     match Fail(new(7)) {
@@ -205,6 +211,8 @@ internal static class ObjectBindingTests
             ("type rule", Builder + "type Sized = Builder where true\n", DiagnosticCodes.ForeignObjectInTypeRule),
             ("generic member", "foreign \"Agni.LibraryReaderFixture.ObjectFixture\" {\n    type Box\n    fn Identity(box: Box, input: Int) -> Int\n}\n", DiagnosticCodes.ForeignGenericBinding),
             ("generic object type", "foreign \"Agni.LibraryReaderFixture.ReaderFixture`1\" {\n    type Box\n}\n", DiagnosticCodes.ForeignGenericBinding),
+            ("a function value handed to .NET", "foreign \"Agni.LibraryReaderFixture.ObjectFixture\" {\n    type Box\n    fn Apply(box: Box, callback: fn(Int) -> Int, offset: Int) -> Int\n}\n", DiagnosticCodes.CrossingFunctionOrSequence),
+            ("a sequence from .NET", "foreign \"System.Linq.Enumerable\" {\n    fn Range(start: Int, count: Int) -> Seq<Int>\n}\n", DiagnosticCodes.CrossingFunctionOrSequence),
             ("nullable result declared present", "foreign \"Agni.LibraryReaderFixture.ObjectFixture\" {\n    type Box\n    fn Find(box: Box, present: Bool) -> Box\n}\n", DiagnosticCodes.ForeignResultMayBeAbsent),
         ];
 

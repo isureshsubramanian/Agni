@@ -105,12 +105,14 @@ internal sealed partial class FileChecker
         {
             ParameterSymbol symbol = DeclareBindingParameter(parameter, header);
             usable &= !symbol.Type.IsError;
+            usable &= !ReportCrossingType(parameter.ChildNode(SyntaxKind.TypeReference), symbol.Type, "a .NET binding's parameter");
             parameters.Add(symbol);
         }
 
         SyntaxNode? returnTypeNode = header.ChildNode(SyntaxKind.ReturnType);
         BindingReturn declared = ResolveBindingReturn(returnTypeNode, parameterList);
-        if (ReportForeignRangeResult(declared.Type, declared.TypeNode))
+        if (ReportForeignRangeResult(declared.Type, declared.TypeNode)
+            || ReportCrossingType(declared.TypeNode, declared.Type, "a .NET binding's result"))
         {
             declared = declared with { Type = AgniType.Error };
         }

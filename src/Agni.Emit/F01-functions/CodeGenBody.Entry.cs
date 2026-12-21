@@ -15,6 +15,7 @@ internal sealed partial class CodeGenBody
         var methods = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
         var entries = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
         IReadOnlySet<CoreType> leaving = LeavingFunctions.From(program);
+        IReadOnlySet<string> reachable = CheckedReach.ReachableFromDotNet(program);
         Dictionary<string, KeeperTypeWriter> keepers = type.Program.Keepers.ToDictionary(static k => k.Name, StringComparer.Ordinal);
         foreach (CoreFunction function in program.Functions)
         {
@@ -39,8 +40,10 @@ internal sealed partial class CodeGenBody
             method.GenericParameterNames = [.. function.TypeParameters.Select(static t => t.Name)];
             method.GenericParameterLimits = InterfaceLimits(function.TypeParameters);
             method.IsAssemblyOnly = !function.IsPublic;
-            bool crossesBoundary = function.IsPublic || (leaving.Count > 0 && Leaves(function, leaving));
-            if (function.SequenceEntryChecks.Count == 0 && function.EntryChecks.Count == 0 && !(crossesBoundary && function.Parameters.Any(p => MayHoldText(p.Type)))
+            bool crossesBoundary = function.IsPublic || (leaving.Count > 0 && Leaves(function, leaving)) || reachable.Contains(function.Name);
+            if (function.SequenceEntryChecks.Count == 0 && !(crossesBoundary && function.EntryChecks.Count + function.CallbackChecks.Count > 0)
+                && !(crossesBoundary && function.Parameters.Any(p => MayHoldText(p.Type) || MayBeNull(p.Type) || p.Kind == CoreLocalKind.MutParameter))
+                && !(crossesBoundary && GivenOut(function.ReturnType))
                 && !(crossesBoundary && TakesKeeper(function, program)))
             {
                 methods.Add(function.Name, method);
@@ -100,39 +103,74 @@ internal sealed partial class CodeGenBody
     }
 
     private static bool MayHoldText(CoreType type) =>
-        type.IsData || type.Kind == CoreTypeKind.Interface || type.Kind is CoreTypeKind.Text or CoreTypeKind.Function or CoreTypeKind.TypeParameter
+        type.IsData || type.Kind == CoreTypeKind.Interface || type.Kind is CoreTypeKind.Text or CoreTypeKind.Function or CoreTypeKind.TypeParameter or CoreTypeKind.Seq
         || type.Arguments.Any(MayHoldText);
+
+    private static bool TakenAsCopy(CoreType type) =>
+        type.Kind != CoreTypeKind.Captures
+        && (type.IsCollection || type.IsData || type.IsComposite || type.Kind is CoreTypeKind.Interface or CoreTypeKind.TypeParameter);
+
+    internal static bool BridgeChecks(CoreType type) => MayBeNull(type) && type.Kind != CoreTypeKind.TypeParameter;
+
+    private static bool MayBeNull(CoreType type) =>
+        type.IsData || type.IsComposite
+        || type.Kind is CoreTypeKind.Text or CoreTypeKind.Function or CoreTypeKind.Interface or CoreTypeKind.TypeParameter
+            or CoreTypeKind.Seq or CoreTypeKind.ForeignObject;
+
+    private void WriteNullChecks()
+    {
+        foreach (CoreLocal parameter in _function.Parameters.Where(p => MayBeNull(p.Type) && !MayHoldText(p.Type) && !IsKeeperType(p.Type, _context.Program)))
+        {
+            Load(parameter);
+            BoxIfValue(parameter.Type);
+            _method.LoadText(_context.Program.ShownName(_function.Name));
+            _method.LoadText(parameter.Name);
+            CallChecked(
+                _context.Runtime.Method(
+                    ClrType.Runtime("Agni.Runtime", "EntryNulls"),
+                    "Check",
+                    ClrType.AnyObject,
+                    ClrType.AgniText,
+                    ClrType.AgniText,
+                    _context.Library.SourceLocation),
+                parameter.Span);
+        }
+    }
 
     private void WriteEntry(MethodWriter body)
     {
-        foreach (CoreSet set in _function.EntryChecks.Concat(_function.SequenceEntryChecks).OfType<CoreSet>().Where(s => !_slots.ContainsKey(s.Local.Index)))
+        foreach (CoreSet set in _function.EntryChecks.Concat(_function.CallbackChecks).Concat(_function.SequenceEntryChecks).OfType<CoreSet>().Where(s => !_slots.ContainsKey(s.Local.Index)))
         {
             _slots[set.Local.Index] = _method.DeclareLocal(CodeGenerator.ClrTypeOf(set.Local.Type), null);
         }
 
-        foreach (CoreLocal parameter in _function.Parameters.Where(p => MayHoldText(p.Type) && !IsKeeperType(p.Type, _context.Program)))
+        ClrType handoff = ClrType.Runtime("Agni.Runtime", "Handoff");
+        ClrType boundary = ClrType.Runtime("Agni.Runtime", "TextBoundary");
+        _entryLocals = [];
+        foreach (CoreLocal parameter in _function.Parameters.Where(p => p.Kind == CoreLocalKind.MutParameter && !IsKeeperType(p.Type, _context.Program)))
         {
             ClrType type = CodeGenerator.ClrTypeOf(parameter.Type);
-            bool byReference = parameter.Kind == CoreLocalKind.MutParameter;
-            if (byReference)
-            {
-                _method.LoadArgument(parameter.Index);
-            }
-
-            Load(parameter);
-            BoxIfValue(parameter.Type);
-            _method.Call(_context.Runtime.Method(ClrType.Runtime("Agni.Runtime", "TextBoundary"), "Repair", ClrType.AnyObject));
-            _method.UnboxAny(type);
-            if (byReference)
-            {
-                _method.StoreIndirect(type);
-            }
-            else
-            {
-                Store(parameter);
-            }
+            LocalSlot own = _method.DeclareLocal(type, null);
+            _method.LoadArgument(parameter.Index);
+            _method.LoadIndirect(type);
+            _method.StoreLocal(own);
+            _entryLocals[parameter.Index] = own;
         }
 
+        foreach (CoreLocal parameter in _function.Parameters.Where(p => (MayHoldText(p.Type) || TakenAsCopy(p.Type)) && !IsKeeperType(p.Type, _context.Program)))
+        {
+            Load(parameter);
+            BoxIfValue(parameter.Type);
+            _method.LoadText(_context.Program.ShownName(_function.Name));
+            _method.LoadText(parameter.Name);
+            CallChecked(
+                _context.Runtime.Method(boundary, "TakeGiven", ClrType.AnyObject, ClrType.AgniText, ClrType.AgniText, _context.Library.SourceLocation),
+                parameter.Span);
+            _method.UnboxAny(CodeGenerator.ClrTypeOf(parameter.Type));
+            Store(parameter);
+        }
+
+        WriteNullChecks();
         if (_context.Program.Interfaces.Count > 0)
         {
             foreach (CoreLocal parameter in _function.Parameters.Where(p => MayHoldText(p.Type) && p.Type.Kind != CoreTypeKind.Text))
@@ -145,10 +183,18 @@ internal sealed partial class CodeGenBody
 
         WriteKeeperEntryChecks();
         WriteStatements(_function.EntryChecks);
+        WriteStatements(_function.CallbackChecks);
         WriteStatements(_function.SequenceEntryChecks);
         for (int i = 0; i < _function.Parameters.Count; i++)
         {
-            _method.LoadArgument(i);
+            if (_entryLocals.TryGetValue(i, out LocalSlot? own))
+            {
+                _method.LoadLocalAddress(own);
+            }
+            else
+            {
+                _method.LoadArgument(i);
+            }
         }
 
         if (_function.TypeParameters.Count > 0)
@@ -169,6 +215,34 @@ internal sealed partial class CodeGenBody
                 CodeGenerator.ClrTypeOf(_function.ReturnType));
         }
 
+        if (_function.ReturnType.Kind != CoreTypeKind.Nothing && GivenOut(_function.ReturnType))
+        {
+            BoxIfValue(_function.ReturnType);
+            _method.Call(_context.Runtime.Method(handoff, "Copy", ClrType.AnyObject));
+            _method.UnboxAny(CodeGenerator.ClrTypeOf(_function.ReturnType));
+        }
+
+        foreach ((int index, LocalSlot own) in _entryLocals)
+        {
+            CoreLocal parameter = _function.Parameters[index];
+            ClrType type = CodeGenerator.ClrTypeOf(parameter.Type);
+            _method.LoadArgument(index);
+            _method.LoadLocal(own);
+            if (GivenOut(parameter.Type))
+            {
+                BoxIfValue(parameter.Type);
+                _method.Call(_context.Runtime.Method(handoff, "Copy", ClrType.AnyObject));
+                _method.UnboxAny(type);
+            }
+
+            _method.StoreIndirect(type);
+        }
+
+        _entryLocals = null;
         _method.Return();
     }
+
+    internal static bool GivenOut(CoreType type) =>
+        type.IsCollection || type.IsData || type.IsComposite
+        || type.Kind is CoreTypeKind.Interface or CoreTypeKind.TypeParameter or CoreTypeKind.Seq or CoreTypeKind.Function;
 }

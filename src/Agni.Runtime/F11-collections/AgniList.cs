@@ -4,6 +4,8 @@ namespace Agni.Runtime;
 
 public sealed class AgniList<T> : ISharedValue, TextBoundary.ICollection
 {
+    private static readonly bool s_mayHoldReferences = !typeof(T).IsValueType;
+    private static readonly bool s_mayHoldParts = Handoff.MayHoldParts(typeof(T));
     private T[] _items;
     private int _count;
     private volatile bool _shared;
@@ -19,8 +21,20 @@ public sealed class AgniList<T> : ISharedValue, TextBoundary.ICollection
         _count = count;
     }
 
-    object?[] TextBoundary.ICollection.BoundaryItems() =>
-        [.. _items.Take(_count).Select(static item => (object?)item)];
+    bool TextBoundary.ICollection.MayHoldReferences => s_mayHoldReferences;
+
+    object?[] TextBoundary.ICollection.BoundaryItems()
+    {
+        T[] items = _items;
+        int count = Math.Min(_count, items.Length);
+        var copy = new object?[count];
+        for (int i = 0; i < count; i++)
+        {
+            copy[i] = items[i];
+        }
+
+        return copy;
+    }
 
     TextBoundary.ICollection TextBoundary.ICollection.EmptyCopy() => new AgniList<T>(_count);
 
@@ -85,6 +99,10 @@ public sealed class AgniList<T> : ISharedValue, TextBoundary.ICollection
 
     void ISharedValue.MarkShared() => _shared = true;
 
+    bool TextBoundary.ICollection.MayHoldParts => s_mayHoldParts;
+
+    TextBoundary.ICollection TextBoundary.ICollection.CloneFlat() => Copy(_count);
+
     void ISharedValue.EnqueueChildren(Stack<object> pending)
     {
         for (int i = 0; i < _count; i++)
@@ -129,9 +147,11 @@ public sealed class AgniList<T> : ISharedValue, TextBoundary.ICollection
 
     private AgniList<T> Copy(int capacity)
     {
-        var items = new T[Math.Max(capacity, 4)];
-        Array.Copy(_items, items, _count);
-        return new AgniList<T>(items, _count);
+        T[] source = _items;
+        int count = Math.Min(_count, source.Length);
+        var items = new T[Math.Max(Math.Max(capacity, count), 4)];
+        Array.Copy(source, items, count);
+        return new AgniList<T>(items, count);
     }
 
     private void Append(T item)

@@ -89,20 +89,13 @@ internal sealed partial class CodeGenBody
                 return true;
             case CoreOperation.CallValue:
             {
+                ClrType type = CodeGenerator.ClrTypeOf(primitive.Arguments[0].Type);
                 foreach (CoreExpression argument in primitive.Arguments)
                 {
                     WriteExpression(argument);
                 }
 
-                ClrType type = CodeGenerator.ClrTypeOf(primitive.Arguments[0].Type);
                 _method.Call(runtime.Method(type, "Invoke", [.. InvokeParameters(primitive.Arguments[0].Type)]));
-                if (primitive.ResultCheck is { } given && _context.MayComeFromDotNet(primitive.Arguments[0].Type))
-                {
-                    Store(given.Value);
-                    WriteStatements(given.Checks);
-                    Load(given.Value);
-                }
-
                 return true;
             }
 
