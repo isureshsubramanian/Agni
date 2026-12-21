@@ -423,7 +423,7 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
 - An Agni library call must satisfy its published `requires`. Only recorded Proved library
   `ensures` supply assumptions. `agni audit` lists them, and the approval lock counts and
   tracks them by package and version. `agni verify --libraries` re-verifies the packaged sources
-  and stops before reporting caller verdicts if a recorded promise verdict or external interface coverage differs.
+  and stops before reporting caller verdicts if public signatures, type declarations (including range rules), type rules, keeper rules, promise verdicts, or interface coverage differ from the package record.
 - Check, verify and program builds put kernel-accepted proofs in `.agni/cache` beside the project file
   or beside the source file. The kernel re-checks a cached certificate before use, so
   caching never changes an answer. `--no-cache` and a set `CI` variable disable reads and writes.
