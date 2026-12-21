@@ -214,12 +214,16 @@ internal sealed record CodeGenContext(
 
     private IReadOnlySet<CoreType>? leaving;
 
+    private IReadOnlySet<string>? callsItself;
+
     public MethodWriter FunctionValueTarget(CoreFunctionValue made) =>
         Entries.TryGetValue(made.Function, out MethodWriter? entry) && LeavingFunctions.Leaves(leaving ??= LeavingFunctions.From(Program), made.Type)
             ? entry
             : Methods[made.Function];
 
     public bool MayComeFromDotNet(CoreType function) => LeavingFunctions.Leaves(leaving ??= LeavingFunctions.From(Program), function);
+
+    public bool CallsItself(string function) => (callsItself ??= CheckedReach.InCallCycles(Program)).Contains(function);
 
     public bool KeepsChecks(string function) => (keepsChecks ??= CheckedReach.From(Program)).Contains(function);
 }

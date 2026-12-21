@@ -100,6 +100,16 @@ internal static class TypeFactsTests
                 Check.Contains("Applies to: line_value: parameter item > Item.quantity; copy_offer: parameter offer > Offer.Limited.items > list item > Item.quantity\n", nested);
                 Check.Contains("Applies to: copy_offer: parameter offer > Offer.Limited.rate\n", nested);
                 Check.Contains("Applies to: copy_offer: parameter offer > Offer.Limited.rates > list item\n", nested);
+                string nestedChoice = SheetOutput.Text(CheckedSheet(
+                    Types
+                    + "choice Delivery {\n    Pickup(item: Item)\n    Bundle(items: List<Item>, discount: Percent?)\n}\n\n"
+                    + "fn quote(delivery: Delivery) -> Int {\n    return 0\n}\n"));
+                Check.Contains(
+                    "   Percent is from 0 to 100\n"
+                    + "     Applies to: quote: parameter delivery > Delivery.Bundle.discount > optional value\n"
+                    + "   Item: quantity is from 0 to 1,000,000\n"
+                    + "     Applies to: quote: parameter delivery > Delivery.Pickup.item > Item.quantity\n",
+                    nestedChoice);
                 string helpers = SheetOutput.Text(CheckedSheet("fn positive(n: Int) -> Bool {\n    return n > 0\n}\n\ntype Pos = Int where positive(value)\n\n"
                     + "fn half(n: Pos, more: List<Pos>) -> Int\n    requires positive(n)\n{\n    return n / 2\n}\n"));
                 Check.Contains("       requires positive(n)\n         Calls: positive\n", helpers);

@@ -2,14 +2,12 @@
 
 ## Supported versions
 
-Agni is in pre-release. Security fixes go into the latest published version only.
+Security fixes go into the latest published version.
 
 | Version | Supported |
 |---|---|
-| Latest `1.0.0-preview` | Yes |
-| Earlier previews | No: update with `dotnet tool update -g Agni --prerelease` |
-
-When 1.0 ships, this table will list which 1.x versions receive fixes.
+| Latest 1.x | Yes |
+| Earlier 1.x and all `1.0.0-preview` versions | No: update with `dotnet tool update -g Agni` |
 
 ## Reporting a vulnerability
 

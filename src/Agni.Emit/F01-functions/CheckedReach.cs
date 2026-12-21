@@ -55,6 +55,37 @@ internal static class CheckedReach
         return Reach(uncheckedWaysIn, uses, allValues);
     }
 
+    public static IReadOnlySet<string> InCallCycles(CoreProgram program)
+    {
+        var edges = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var uses = program.Functions.ToDictionary(static f => f.Name, Collect, StringComparer.Ordinal);
+        var allValues = new HashSet<string>(uses.Values.SelectMany(static u => u.Values), StringComparer.Ordinal);
+        foreach ((string name, Uses found) in uses)
+        {
+            IEnumerable<string> next = found.Calls.Concat(found.Values);
+            if (found.CallsValue)
+            {
+                next = next.Concat(allValues);
+            }
+
+            if (found.CallsInterface)
+            {
+                next = next.Concat(program.InterfaceImplementations.Values);
+            }
+
+            edges[name] = [.. next.Where(uses.ContainsKey).Distinct(StringComparer.Ordinal)];
+        }
+
+        return CallCycles.Find(edges);
+    }
+
+    public static IReadOnlySet<string> ReachableFromDotNet(CoreProgram program)
+    {
+        return new HashSet<string>(
+            program.InterfaceImplementations.Where(p => !program.LibraryTypes.ContainsKey(p.Key.Record)).Select(static p => p.Value),
+            StringComparer.Ordinal);
+    }
+
     private static HashSet<string> Reach(IEnumerable<string> roots, Dictionary<string, Uses> uses, HashSet<string> allValues)
     {
         var reached = new HashSet<string>(StringComparer.Ordinal);
@@ -119,13 +150,14 @@ internal static class CheckedReach
             || data.Cases.SelectMany(static c => c.Fields).Any(f => MayChangeAfterEntry(f.Type, program, seen));
     }
 
-    private sealed record Uses(HashSet<string> Calls, HashSet<string> Values, bool CallsValue);
+    private sealed record Uses(HashSet<string> Calls, HashSet<string> Values, bool CallsValue, bool CallsInterface);
 
     private static Uses Collect(CoreFunction function)
     {
         var calls = new HashSet<string>(StringComparer.Ordinal);
         var values = new HashSet<string>(StringComparer.Ordinal);
         bool callsValue = false;
+        bool callsInterface = false;
         foreach (CorePromise promise in function.Promises)
         {
             calls.Add(promise.Helper);
@@ -152,6 +184,7 @@ internal static class CheckedReach
                     parts = call.Arguments;
                     break;
                 case CoreInterfaceCall dispatch:
+                    callsInterface = true;
                     parts = [dispatch.Target, .. dispatch.Arguments];
                     break;
                 case CoreFunctionValue value:
@@ -161,13 +194,6 @@ internal static class CheckedReach
                 case CorePrimitive primitive:
                     callsValue |= primitive.Operation == CoreOperation.CallValue;
                     parts = primitive.Arguments;
-                    if (primitive.ResultCheck is { } given)
-                    {
-                        var checks = new List<CoreExpression>();
-                        Statements(given.Checks, checks, calls);
-                        parts = [.. parts, .. checks];
-                    }
-
                     break;
                 case CoreChoose choose:
                     parts = [choose.Condition, choose.WhenTrue, choose.WhenFalse];
@@ -197,7 +223,7 @@ internal static class CheckedReach
             }
         }
 
-        return new Uses(calls, values, callsValue);
+        return new Uses(calls, values, callsValue, callsInterface);
     }
 
     private static void Statements(IEnumerable<CoreStatement> statements, List<CoreExpression> expressions, HashSet<string> calls)

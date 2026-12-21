@@ -4,7 +4,10 @@ This file goes with `SKILL.md`: read that first. It holds promises in depth, loo
 lemmas and `calc`, the named properties, range types, what `agni verify` and
 `agni test --generated` report, what `agni verify` cannot prove yet, the contract sheet, the
 approval lock and `agni edit`. The verdict words and the "Design for provability" box are in
-[SKILL.md](SKILL.md#verdict-words); mistakes and their codes are in [ERRORS.md](ERRORS.md).
+[SKILL.md](SKILL.md#verdict-words); mistakes and their codes are in [ERRORS.md](ERRORS.md). Every
+reason and message that `agni verify`, `agni test --generated` and the other commands print about
+proofs is quoted, with what to do, in [PROOF-MESSAGES.md](PROOF-MESSAGES.md#find-a-message): read
+it when you meet one.
 
 ## Promises: `requires` and `ensures`
 
@@ -16,7 +19,7 @@ line, each starting with one space after the word. All `requires` lines come bef
 ```agni
 fn percent_of(part: Int, whole: Int) -> Int
     requires whole > 0
-    requires part >= 0 and part <= whole
+    requires part >= 0 and part <= whole and whole <= 1000000
     ensures result >= 0 and result <= 100
 {
     return part * 100 / whole
@@ -52,7 +55,7 @@ Agni stopped the program: percent_of broke its promise ensures result >= 0 and r
 
 ### Proving interface promises
 
-Generic code limited by an interface, and calls through an interface value, are proved once, using the interface's promises: the caller meets the member's `requires` and may use its `ensures`, never a record's added guarantees.
+Generic code limited by an interface, and calls through an interface value, are proved once, using the interface's promises: the caller meets the member's `requires` and may use its `ensures`, never a record's added guarantees. Only Agni records implement an interface in Agni 1.0; a C# class given as one stops the program at the call, so these proofs hold for every implementation. C# gets its own deep copy of every list, map and record Agni hands it, and Agni keeps a deep copy of what comes back, so the prover may treat Agni's values as unchanged.
 Every implementation carries the interface's promise. It is checked against it, shown as `Square.area  ensures result >= 0.0 (from Shape)`. An `Ordered` limit allows comparisons, but Float inputs can still be NaN, and a nonempty list alone cannot guarantee a maximum that is at least every element.
 
 ### Loop promises: `invariant` and `decreases`
@@ -98,12 +101,11 @@ fn largest(values: List<Int>) -> Int
 - The value a `for` loop takes is not written in its invariants (`AGNI3144`); use a range loop
   `for i in 0..xs.length` and `xs[0..i]` for "the items so far".
 - `agni verify` reports each invariant and `decreases` line: Proved, or not sure with the reason:
-  it fails at the start, it is not kept, or it does not shrink. When the prover cannot follow
-  item values (e.g. under `forall` over records), the reason starts "it depends on fields of
-  records inside a list or set, which the prover does not follow yet, so it was not checked when
-  the loop is first reached". If an invariant is not proved, the other invariants, `decreases`,
-  `ensures`, calls and arithmetic checks are tried again without it. What still holds is Proved.
-  A check that needs it stays not sure with "it relies on 'invariant ...' in f, which is not proved".
+  it fails at the start, it is not kept, or it does not shrink (the exact reasons are in
+  [Loops and functions that call themselves](PROOF-MESSAGES.md#loops-and-functions-that-call-themselves)).
+  If an invariant is not proved, the other invariants, `decreases`, `ensures`, calls and
+  arithmetic checks are tried again without it. What still holds is Proved; a check that needs it
+  stays not sure and says it relies on that invariant.
   A case found without the invariant is run like any other case: if it breaks the promise it is
   Broken with the inputs (a run that stops at the false invariant first is not; unlike promise lines, below, a stop at an invariant is never passed over). So one weak
   invariant never sinks a promise that does not need it, and `--all-proved` still fails until the
@@ -111,10 +113,9 @@ fn largest(values: List<Int>) -> Int
   invariant leaves the promises that depend on it not sure; a `while` loop or a function that calls
   itself without `decreases` leaves every `ensures` not sure.
 - When the prover's case for a promise that relies on an unproved loop invariant is run, and the
-  run stops at that invariant, the invariant is shown Broken with the inputs: "fails at the start
-  when run with n = 0" (false when the loop is first reached) or "is not kept when run with n = 1"
-  (false after a time round the loop). Fix the invariant first. The promise keeps its "relies on"
-  line until the invariant is fixed.
+  run stops at that invariant, the invariant is shown Broken with the inputs, as false when the
+  loop is first reached or false after a time round ([Broken lines](PROOF-MESSAGES.md#broken-lines)).
+  Fix the invariant first. The promise keeps its "relies on" line until the invariant is fixed.
 
 ### Lemmas, `calc` and proof holes
 
@@ -175,9 +176,8 @@ fn fast_double(n: Int) -> Int
   `calc on line 29, column 5, step 1: n * 2 == n + n`, an `assert` in a lemma, and each hole.
   A wrong step is named by its position. A promise that relies on a step that is not proved (a
   wrong lemma, a hole, a calc step that does not hold) is `not sure`, and its reason names the
-  first step that is not proved once ("it relies on the lemma call wrong(n) on line 16, column 5,
-  which is not proved"); the reason why that step is not proved is on the step's own line. A lemma is never run, so a
-  wrong one is `not sure`, never `Broken`.
+  first step that is not proved once; the reason why that step is not proved is on the step's
+  own line. A lemma is never run, so a wrong one is `not sure`, never `Broken`.
 - Lemmas, `calc` and `??` do nothing when the program runs; `agni run` and `agni build` skip them.
 - A file whose name ends in `.proof.agni` holds proof-only code: lemmas and plain functions, no
   `main`, `test` or `foreign` (`AGNI3186`). A file that runs does not `use` one (`AGNI3187`).
@@ -255,7 +255,7 @@ fn insertion_sort(values: List<Int>) -> List<Int>
 
 To promise sorting by one field of a record, project that field to a list of Ints and apply the properties to the projection. The promise then says the quantities are in order and each occurs as often as in the input; it says nothing about which record is which. Verify reports such a promise as not sure (the proof depends on the projection); it is still checked at run time.
 
-A `for` loop's bound value is not available in its invariant, including the index in `for i in 0..xs.length`. To talk about the items already processed, use an index declared before an indexed `while` loop and state the invariant over that index.
+A range loop's index may be used in its invariant: in `for i in 0..xs.length`, `invariant 0 <= i and i <= xs.length` is Proved (see `refinement/simple_sum.agni`). An item loop's value may not: `for x in xs invariant x >= 0` is refused (`AGNI3144`). To talk about the items already processed, loop over the indexes (`for i in 0..xs.length`) and use `xs[0..i]`.
 
 ### Bits, products and the algebra solver
 
@@ -311,7 +311,7 @@ Use an empty body when the solver can prove the claim automatically:
 ```agni
 lemma cube_minus_x_mod3(x: Int)
     ensures (x * x * x - x) % 3 == 0
-{ }
+{}
 ```
 
 Run `agni verify` and call the lemma where you need the fact. If a split reaches its limit,
@@ -323,33 +323,13 @@ rules, and can run Agni helpers used by the promises. It shows an input only if 
 execution confirms that the range rules and every `requires` hold and the `ensures`
 returns false. The lemma stays `not sure`.
 
-When the solver cannot prove a promise, the line is `not sure` with one of these reasons, and
-`verify --json` gives its code in `"reasonCode"`:
-
-| `reasonCode` | Reason | What to do |
-|---|---|---|
-| `false-at-small-values` | it is false for a = 1, b = 1 | correct the lemma or its preconditions using the displayed failing input |
-| `solver-no-proof` | no sum-of-squares proof found; a lemma may help | the fact may need a step the solver cannot find, or hold only for whole numbers: prove that step as a lemma and call it, give the inputs small limits so every value can be tried, or write a test |
-| `solver-out-of-steps` | the algebra solver ran out of steps | split the promise into smaller lemmas |
-| `solver-too-large` | the problem is too large for the algebra solver; a lemma may help | split the promise into smaller lemmas |
-| `solver-too-many-unknowns` | too many unknowns for the algebra solver: 9 (most 8) | prove a lemma over at most 8 names and call it |
-| `solver-proof-too-large` | the algebra solver's proof is too large for the kernel | use smaller numbers, or a lemma |
-| `solver-precision` | the algebra solver's numeric search lost precision | use smaller numbers, or a lemma |
-| `solver-kernel-refused` | the kernel refused the algebra solver's proof | a solver fault, never a proof: use a lemma |
-| `solver-fault` | the algebra solver's answer did not add up (solver fault) | a solver fault, never a proof: use a lemma |
-| `solver-file-budget` | the algebra solver's budget for this file was used up before this was tried | move some non-linear promises to another file |
-| `residue-no-proof` | the remainder split could not rule out a case | check the remaining cases and add a premise or a lemma for the needed fact |
-| `residue-too-many-cases` | the remainder split has too many cases | use fewer unknowns or prove separate remainder cases |
-| `residue-out-of-steps` | the remainder split ran out of steps | use a smaller divisor or break the proof into lemmas |
-| `branch-out-of-steps` | the branch search ran out of steps | tighten the bounds or prove each side of a split as a lemma |
-| `case-split-too-many-cases` | the bounded case split has too many cases | tighten the bounds on the values being split |
-| `case-split-out-of-steps` | the bounded case split ran out of steps | narrow the bounds or simplify the expression |
-| `division-variable-divisor` | it divides by a value that is not a fixed number, and the prover could not settle the division | prove the divisor is positive and the dividend has a known sign, or prove the needed relationship in a lemma |
-| `division-divisor-may-be-zero` | that the divisor is never 0 is not proved, so the division keeps its run-time check | guard the divisor or require it to be nonzero |
-| `division-overflow` | that it never divides the smallest whole number by -1 is not proved, so the division keeps its run-time check | exclude the overflowing pair with a guard or a precondition |
+When the solver cannot prove a promise, the line is `not sure` with a reason, and `verify --json`
+gives its code in `"reasonCode"`. Each reason and what to do is in
+[Solver reason codes](PROOF-MESSAGES.md#solver-reason-codes). In short: a lemma for the step the
+solver misses, smaller limits so every value can be tried, or smaller lemmas when a budget runs out.
 
 The solver's limits are counted in steps, never seconds, so every machine gives the same answer:
-at most 8 unknowns, products up to degree 8, 2,000,000 solver work units per goal, and 50,000,000 work units per file. Equations are used first: a fact whose degree is above 8 as written is still tried when the equations bring it to degree 8 or less (for example a chain b = a * a, c = b * b, d = c * c). When the solver's exact last step runs out of its share of work, the reason reads "ran out of steps (exact rounding work)" with the code `solver-out-of-steps`.
+at most 8 unknowns, products up to degree 8, 2,000,000 solver work units per goal, and 50,000,000 work units per file. Equations are used first: a fact whose degree is above 8 as written is still tried when the equations bring it to degree 8 or less (for example a chain b = a * a, c = b * b, d = c * c).
 
 ## Range types: `type ... where`
 
@@ -358,19 +338,25 @@ A range type gives a kind of value its rule once. `value` is the value being che
 ```agni
 type Quantity = Int where value >= 1 and value <= 1000
 
-fn total_cents(quantity: Quantity, unit_cents: Int) -> Int {
-    return quantity * unit_cents       // a Quantity is used like the Int it is
+fn total_cents(quantity: Quantity, unit_cents: Int) -> Int
+    requires unit_cents >= 0 and unit_cents <= 1000000
+{
+    return quantity * unit_cents // a Quantity is used like the Int it is
 }
 ```
 
 - The type after `=` is `Int`, `Float`, `Text`, `Byte` or another range type. A `type` line always has a `where` rule: `type Count = Int` is refused (`AGNI3005`). The rule after `where` is a `Bool` and follows the promise rules: no side effects, no `result`, no `old(...)`, no `?`.
 - `pub type Quantity = Int where value >= 1 and value <= 1000` makes the range type public, like `pub record`: another file that `use`s this one names it `prices.Quantity`. A range type in a `pub` function's signature must be `pub` (`AGNI3564`), as a library's public functions need ([Libraries](LANGUAGE.md#libraries)).
+- The `requires` bound on `unit_cents` is needed: without it `agni verify` reports the `*` as
+  Broken (`unit_cents = -4611686018427387905`). Give both sides of a product limits.
 - **Inside the program** a plain value is given where a `Quantity` is wanted, and the rule is
   checked right there while the program runs: `let q: Quantity = 5`, `total_cents(12, 250)`, `return
   n * 2` from a function that gives back a `Quantity`, a field, `Some(9)`, a list item, `q += 1`. A
   value that is already a `Quantity` is never checked again. A value written directly in the code
-  that breaks the rule (`let q: Quantity = 0`) is refused before the program runs (`AGNI3004`); one
-  that fits needs no check. Rules must not overflow or divide by zero. Put guards first: `value != 0
+  that breaks the rule (`let q: Quantity = 0`) is refused before the program runs (`AGNI3004`); a
+  written number that fits needs no check. Written text that fits a `Text` rule (`let c: Code =
+  "abc"` with `type Code = Text where value.length == 3`) is still checked as the program runs,
+  and `agni verify` lists it as a range fit check that stays `not sure`, so `--all-proved` fails. Rules must not overflow or divide by zero. Put guards first: `value != 0
   and 10 / value > 1`. A rule must always finish without stopping: it may not index or slice (use
   `.get(i)`), call `.unwrap()` or `.round()`, or use `forall` / `exists`. A rule that could stop is
   refused with one `AGNI3008` error that lists every reason. A rule that no value can meet, such as
@@ -423,65 +409,65 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
 - An Agni library call must satisfy its published `requires`. Only recorded Proved library
   `ensures` supply assumptions. `agni audit` lists them, and the approval lock counts and
   tracks them by package and version. `agni verify --libraries` re-verifies the packaged sources
-  and stops before reporting caller verdicts if a recorded promise verdict or external interface coverage differs.
+  and stops before reporting caller verdicts if public signatures, type declarations (including range rules), type rules, keeper rules, promise verdicts, or interface coverage differ from the package record ([AGNI3628](PROOF-MESSAGES.md#libraries-and-the-proof-cache)).
 - Check, verify and program builds put kernel-accepted proofs in `.agni/cache` beside the project file
   or beside the source file. The kernel re-checks a cached certificate before use, so
   caching never changes an answer. `--no-cache` and a set `CI` variable disable reads and writes.
-- `agni test file.agni --generated` runs no written tests. Each function with an `ensures` line, a fit check in its body, or a `requires` line whose check holds a fit check gets generated inputs, and each eligible parameterless function, including `main`, is called once. Agni screens inputs against the type rules and `requires` lines, then runs the eligible ones (the same inputs every run: the seed defaults to 1 and is shown in the result; `--seed <n>` changes it). The default target is 100 runs per function; explicit length attempts can exceed it. `TESTED` means no tested input stopped execution or broke a promise (the verdict Tested, not a proof); `BROKEN` shows the smallest input that still stops (shrunk) and the stop message, and the failing call is added to the end of the file as an ordinary test named `<function> generated failing input`, so `agni test` repeats it until the function is fixed (if the file cannot be written, the line says `not saved` and why). Any stop counts, overflow included, and so does a fit failure inside a `requires` line. Bound inputs with `requires` (`requires x >= 0 and x <= 1000`).
+- `agni test file.agni --generated` runs no written tests. Each function with an `ensures` line, a fit check in its body, or a `requires` line whose check holds a fit check gets generated inputs; such a function with no parameters is called once. A function with none of these, `main` included, is never called, so a stop inside it is not reported. Agni screens inputs against the type rules and `requires` lines, then runs the eligible ones (the same inputs every run: the seed defaults to 1 and is shown in the result; `--seed <n>` changes it). The default target is 100 runs per function; explicit length attempts can exceed it. `TESTED` means no tested input stopped execution or broke a promise (the verdict Tested, not a proof); `BROKEN` shows the smallest input that still stops (shrunk) and the stop message, and the failing call is added to the end of the file as an ordinary test named `<function> generated failing input`, so `agni test` repeats it until the function is fixed. This write happens without `--save`; only a twin failure waits for `--save`, and without it its line says `not saved: ...` with the command to save it. When a failure cannot be saved, the line says why. Any stop counts, overflow included, and so does a fit failure inside a `requires` line. Bound inputs with `requires` (`requires x >= 0 and x <= 1000`). The exact lines and every `NOT TESTED` reason are in [agni test --generated](PROOF-MESSAGES.md#agni-test---generated).
 
   Generated tests first try lengths from direct comparisons between a list, set, map or Text parameter's `.length` and a written Int in a `requires` line: the written length for equality and inclusive bounds, the adjacent permitted length for a strict bound, and both ends of a written interval. Text lengths count Unicode code points. These attempts come before ordinary sampling, even when the requested sample count is smaller than the number of length choices. Every candidate still has to pass screening before the function runs. A requested length above 4,096, or one the generator cannot make exactly, leaves the function `NOT TESTED` if no failure is found.
 
   Generated inputs include whole numbers, floats, text, booleans, bytes, records, choices, `T?`, lists, maps and sets, including supported nested values and range types. Ordinary generation makes lists and sets of up to eight items, maps of up to six entries, and Text of up to eight code points. After input discards outnumber runs, the fallback planner can try sizes from zero to ten for list and set parameters in a function with a `requires` line or for those parameters with range metadata. It can reuse lengths from earlier inputs that ran. Duplicates can reduce ordinary set and map sizes. Range types constrain Int, Float, Text and Byte values. Use `requires` to constrain a collection length. Async functions (`async fn`) can be tested too. Functions with unconstrained type parameters or generic functions whose type parameters lack test examples, sequence (`Seq`) or function inputs, or calls to .NET in the body or in a `requires` line are `NOT TESTED`. This also applies to inputs with `ForeignError`, keepers declared in another file, or interfaces with no record the generator can provide. The report gives the reason. Exit code 1 when one is broken.
 - `agni verify file.agni`: `Broken` is shown only after Agni ran the function with the inputs it
-  found and saw the same stop, for example `Broken    square  '*' at line 5, column 21 cannot overflow`,
-  then `it overflows when run with quantity = 3037000500` and the stop message. A call in a `test`
-  block that breaks a `requires` is `Broken` too, named by the test (`in test "name" fails when the
-  test is run`), after Agni ran the test block and saw it stop there. A call in a function with
-  no parameters, such as `main`, that breaks a `requires` is `Broken` the same way (`in main fails
-  when main() is run`), after Agni ran that function and saw it stop at that call; if the run
-  finished, the line stays `not sure` and says `main() was run and it finished without breaking
-  it`. An unproved overflow or divide by zero inside any function with no parameters (`main` or
-  another) is confirmed the same way, by running that function once: `Broken`
-  (`it overflows when main() is run`) only when the run stops at that very check. This replay runs in
+  found and saw the same stop; the line under it gives the inputs and the stop message follows
+  ([Broken lines](PROOF-MESSAGES.md#broken-lines)). A call in a `test` block that breaks a
+  `requires` is `Broken` too, named by the test, after Agni ran the test block and saw it stop
+  there. A call in a function with no parameters, such as `main`, that breaks a `requires` is
+  `Broken` the same way, after Agni ran that function and saw it stop at that call; if the run
+  finished, the line stays `not sure` and says so. An unproved overflow or divide by zero inside
+  any function with no parameters (`main` or another) is confirmed the same way, by running that
+  function once: `Broken` only when the run stops at that very check. This replay runs in
   `agni verify`, `agni explain`, library builds, opt-in library verification, spec suggestion checks,
   `agni assist` and `agni audit --stability`; `agni check` and `agni contracts` never do it.
-  Long runs show terminal progress (`checked 40 of 120 checks...`) and clear it before printing results; progress is hidden with `--json` or when stderr is not a terminal. The prover counts steps, so answers never depend on time.
+  A run that does not confirm a break adds why to the `not sure` reason
+  ([Runs that did not confirm a break](PROOF-MESSAGES.md#runs-that-did-not-confirm-a-break)).
+  Long runs show terminal progress and clear it before printing results; progress is hidden with `--json` or when stderr is not a terminal. The prover counts steps, so answers never depend on time.
   With `--all-proved`, verify exits 1 unless every promise, loop line, assert, range fit check and arithmetic check is
-  `Proved` and prints `Not everything is Proved, so --all-proved fails.`. Fix the code or tighten a `requires` without weakening the promise.
+  `Proved`, and says so. Fix the code or tighten a `requires` without weakening the promise.
   A `not sure` line may say candidate inputs ran without failing. Unproved or broken ordinary promises retain their run-time checks. `agni verify` exits with 1 if anything is Broken, otherwise 0, even if much is `not sure`.
   Agents may use Broken inputs to fix code. Use `--save` only when asked; it confirms inputs
   in compiled tests and saves confirmed failures as tests (a broken test block is already a test,
   and a broken call in `main` is already in the file, so nothing is added for them). A `Broken`
   inside a function value stays `Broken` with `--compiled` or `--save`, with a note that it could not
-  be confirmed in compiled code or saved as a test (a test cannot call a function value by name). The summary line reads `N of M promises proved; N of M arithmetic checks proved.`, followed by `; N of M loop promises proved` (each `invariant` and loop `decreases` line) and `; N of M asserts proved` when the file has any, and `--json` lists each arithmetic check under `"arithmetic"`. In the built .NET program only `pub fn`s are public methods; every other function (including `main`) is an `internal` method that C# code cannot call, so a .NET caller can reach Agni code only through a `pub fn`'s checked entry.
+  be confirmed in compiled code or saved as a test (a test cannot call a function value by name;
+  [Notes under Broken](PROOF-MESSAGES.md#notes-under-broken)). The summary line counts promises and arithmetic checks, then loop promises (each `invariant` and loop `decreases` line), asserts, range fit checks and keeper invariant checks when present ([The verify report](PROOF-MESSAGES.md#the-verify-report)), and `--json` lists arithmetic checks under `"arithmetic"`. In the built .NET program only `pub fn`s are public methods; every other function (including `main`) is `internal`, so C# callers can enter Agni code only through a `pub fn`'s checked entry.
   Proved arithmetic checks are left out wherever the code can only be entered through a checked entry or from Agni code; a check that is not `Proved` always stays. They are kept in each way in that the entry cannot fully guard, and in every function it can reach (through calls, or a call of a function value): a `pub fn` with a `mut` parameter or a parameter holding a list, set, map, `Seq`, interface, keeper or a record that provides an interface (C# can change these after the check); every `pub fn` when the program has a `pub interface` (C# can implement it); interface members; public range rules; and function values made in code a `pub fn` can reach (C# may call them with any value).
-  When .NET code calls a `pub fn`, it first checks every `requires` line (a break stops with `the caller broke the promise requires ...` at the `pub fn`) and every value it
+  When .NET code calls a `pub fn`, it first checks every `requires` line (a break stops the call at the `pub fn`) and every value it
   receives that has a range type: plain range parameters and range-typed fields inside records,
   choices, `T?`, `Result`, lists, sets and maps, at any depth with no limit (a chain of records
   100,000 levels deep is checked without running out of stack). A value from C# that breaks a rule
-  stops the call with the usual `a value does not fit Quantity where ...` message at the parameter;
+  stops the call at the parameter ([Stops while the program runs](PROOF-MESSAGES.md#stops-while-the-program-runs));
   records keep public constructors. Calls from Agni code (direct calls, function values, tests)
   skip these entry checks, and functions that are not `pub` have none, because Agni values were
   checked when made. A function value made from a `pub fn` whose type .NET can reach (in a `pub`
   parameter or result, or a record field inside one) points at the checked method, so .NET calls
   through it are checked too. `agni check` counts promises on its
   `Promises:` line and the contract sheet shows the breaking inputs under the promise.
-- `agni verify` also lists each `assert` in a function (not in a `test` block or a lemma) after the loop lines, as `Proved`, `Broken` or `not sure`, for example `Broken    wrong  assert x != 42 at line 11, column 5`, then `it fails when run with x = 42` and the stop.
-  It is proved from what is known at that line (`requires`, earlier code and asserts, loop invariants); `Broken` means Agni ran the function with those inputs and saw it stop at that assert. Every assert is still checked each time the program runs, Proved or not. The summary adds `N of M asserts proved` when the file has any; `--json` lists them under `"asserts"`.
-- Implicit conversions into range types have fit verdicts: verify reports the rule and conversion site as Proved, Broken with a replayed input, or not sure with a reason. The summary counts range fit checks and JSON lists them under `"rangeFits"`. A generated input that stops on a fit check is BROKEN, including when the stop is in a `requires` line.
+- `agni verify` also lists each `assert` in a function (not in a `test` block or a lemma) after the loop lines, as `Proved`, `Broken` or `not sure`.
+  It is proved from what is known at that line (`requires`, earlier code and asserts, loop invariants); `Broken` means Agni ran the function with those inputs and saw it stop at that assert. Every assert is still checked each time the program runs, Proved or not. The summary adds the asserts when the file has any; `--json` lists them under `"asserts"`.
+- Implicit conversions into range types have fit verdicts: verify reports the rule and conversion site as Proved, Broken with a replayed input (a stop in `main()` counts), or not sure with a reason. The summary counts range fit checks, JSON lists them under `"rangeFits"`, and `--all-proved` counts them; each keeps its run-time check, Proved or not. A generated input that stops on a fit check is BROKEN, including when the stop is in a `requires` line.
+- `agni explain` looks up goals on checked lines in functions (promises, loop lines, asserts, arithmetic, keeper and range fit sites, and proof steps); `type ... where` and `keeper` `invariant` declaration lines have no goal of their own (`AGNI3451`).
 - A Broken verdict outside a `test` block blocks a library build with `AGNI3630`, with or without `--pack`. Broken promises, asserts, arithmetic checks and range fit checks originating in a `test` block block neither build command; verify still reports them.
 - When Agni code calls a function value that can come from C# (its type appears in a `pub`
   signature, at any depth), the value it gives back is checked against every range rule it holds
-  before Agni uses it. A broken rule stops at the call: `a value does not fit Qty where value > 0`.
-  Function values whose type never reaches C# are not checked.
+  before Agni uses it; a broken rule stops at the call. Function values whose type never reaches C# are not checked.
 - Entry checks accept cycles, such as a list containing its own record, and check each object once.
 - Loops without written invariants: the prover tries simple range facts by itself (such as
   `0 <= i` or `i <= n` for a counter) and uses one only after the kernel checked that it holds when
   the loop starts and stays true each time round. `--bounded n` gives `Bounded` with the bound
   (`"verdict": "Bounded", "bound": 8` in `--json`). A full proof requires the promise to
   hold and the analysis to rule out any cutoff on which its verdict depends.
-- A `not sure` line under a `requires` names the call the prover could not check, such as
-  `the call on line 8, column 13 in main: the prover found a case it could not rule out`: it could
+- A `not sure` line under a `requires` names the call the prover could not check: it could
   not show that this call meets the `requires`. Look at what that caller knows about its arguments.
 
 ### Twin verdicts
@@ -514,6 +500,9 @@ Stays `not sure`: `with a, b` on two keepers of one type that may be the same ke
 Each item below was seen with the tool. None of them breaks the program: an unproved promise or
 arithmetic check is still checked every time the program runs.
 
+- **Very large functions and expressions are slow to verify.** In Agni 1.0 a single function of
+  hundreds of statements, or a single expression with tens of thousands of operators, can make
+  `agni verify` slow and use a lot of memory. Split such code into smaller functions.
 - **`a * b` of two unknown values fits only when both sides have known limits.** The limits
   come from range types, `requires`, loop facts and `invariant` lines. With `type Quantity = Int
   where value >= 0 and value <= 1000000` and `type Price = Int where value >= 0 and value <=
@@ -529,15 +518,22 @@ arithmetic check is still checked every time the program runs.
   1_000_000_000_000` (10,000 × 100,000,000 per item). A `List<Int>` with `requires forall q in qs: q >= 0 and q <= 1000000` works too.
   The run-time check of an unproved product stays, so a real overflow still stops the program
   (`whole-number overflow in 5000000000 * 5000000000`). Multiplying by a written number (`n * 2`,
-  `1000 * n`) is always fine. Facts about products
+  `1000 * n`) still needs a limit on the other side: a plain `return n * 2` is Broken (`n =
+  -4611686018427387905`); with `requires n >= -1000000 and n <= 1000000` it is Proved. Facts about products
   (comparing two of them, the distributive law, squares) are in "Bits, products and the algebra
   solver" above.
 - **Non-linear facts the solver cannot prove** stay `not sure` with a reason code (see the table
-  above): facts true only for whole numbers, such as `(x * x * x - x) % 3 == 0` for every x
-  (with `requires x >= 0 and x <= 1000` it is Proved by trying every value); true inequalities
+  above): some facts true only for whole numbers (a fixed remainder such as `(x * x * x - x) % 3
+  == 0` is Proved by splitting remainders, see above; others need limits small enough that every
+  value can be tried); true inequalities
   that are no sum of squares, such as `x*x*x*x*y*y + x*x*y*y*y*y + 1 >= 3*x*x*y*y`; and goals
   above the solver's limits.
-- **Bit facts the prover cannot settle** read "it uses bit operations or shifts, and what the prover knows about them (masks, signs, widths and shifts by a fixed amount) does not settle it; limits on the inputs (from range types or requires) often help", sometimes followed by "here a bit mask is not a run of ones (such as 0xFF, 0xF0 or ~0xFF)" or "here the shift amount can take more than one value, and shifts are worked out only for a fixed amount". In lemmas and `calc`, `x << n` with n not a written number always reads so. Give the inputs limits (`requires x >= 0 and x <= 255`) so every value can be tried. "a '<<' in the promise may lose bits when it is checked as the program runs" means the promise needs limits that keep `x << k` inside 64 bits.
+- **Bit facts the prover cannot settle** stay `not sure`, sometimes saying the mask is not a run
+  of ones or the shift amount can take more than one value
+  ([Products, bits and division](PROOF-MESSAGES.md#products-bits-and-division)). In lemmas and
+  `calc`, `x << n` with n not a written number always stays so. Give the inputs limits
+  (`requires x >= 0 and x <= 255`) so every value can be tried. When the promise's own `<<` may
+  lose bits, the promise needs limits that keep `x << k` inside 64 bits.
 - If `agni verify` finds inputs for which the promise's or invariant's own `<<` really loses bits when run, it shows that line Broken with those inputs.
 - **A sum in a function that calls itself, or in a loop,** needs an upper bound to be Proved. For
   `n + sum_to(n - 1)` write `requires n >= 0 and n <= 1000`, `ensures result <= 1000 * n` and
@@ -552,36 +548,34 @@ arithmetic check is still checked every time the program runs.
   `total([120, 250, 75])` in `sum_list.agni`, which is Proved; Float and Text items such as `total([1.5, 2.5])` are checked the same way), but not of a longer one. Accept the
   `not sure`; the `requires` is still checked when the program runs.
 - **A promise that depends on what a function value returns** (`return f(x)` for a parameter
-  `f: fn(Int) -> Int`) is `not sure`: "it depends on what a call through a function value returns,
-  and the prover cannot see which function will be passed". A function that calls a function value
+  `f: fn(Int) -> Int`) is `not sure`: the prover cannot see which function will be passed
+  ([Calls, function values and .NET](PROOF-MESSAGES.md#calls-function-values-and-net)). A function that calls a function value
   may not finish, so its other promises are `not sure` too. Calling one inside a promise is refused
   (`AGNI2800`).
-- **A `requires` shows `not sure`** with "it is called from a promise or through a function value,
-  and those calls are not checked against it yet" when a promise calls the function. Its calls
+- **A `requires` shows `not sure`** when a promise calls the function: such calls are not checked
+  against it yet. Its calls
   from other functions and from `test` blocks are still checked. The `requires` is still
   checked when the program runs. A function with a `requires` cannot be used as a value yet
   (`apply(double, 5)` is refused with `AGNI1108`). So give a helper that promises call no
   `requires`, and put the condition in an `ensures` instead (see "Design for provability" in `SKILL.md`).
-- **A promise that calls a helper with a range-typed parameter** (`ensures result.tax == tax(t, rate)` for `fn tax(taxable: Amount, rate: TaxRate)`) is `not sure` with "it depends on a promise that calls a function with its own promises; that is not followed yet", even when the helper has no `requires`: the parameter's range rule counts as a promise of the helper. Give such a helper plain `Int` parameters and put the range in an `ensures` condition, as for a `requires` above.
-- **Maps, lists and loops, the exact words:** "it depends on maps, which the prover does not follow
-  yet" (a map: write the promise on a whole number computed from it); "it depends on fields of
-  records inside a list or set, which the prover does not follow yet" (each read of a record from a
-  list is fresh, with only its field range rules known; so `forall`/`exists` over records, plain
-  field values, item facts from `requires` and equality of two reads of one index stay not sure);
-  "it depends on items of a list or set that are not whole numbers, which the prover does not follow
-  yet" (such as `same_items` on distinct Float lists); "it depends on a set changed by '.add' or
-  '.remove', which the prover does not follow yet" (a promise such as `ensures s.contains(x)` after
-  `mut s.add(x)`; check it with a `test` block); "it depends on a value changed inside a loop that
-  has no invariant line; say what stays true with 'invariant'" (only when a value the line uses,
-  directly or through any fact linking it to other values, except the loop's own test and plain
-  number limits, is assigned inside such a loop).
+- **A promise that calls a helper with a range-typed parameter** (`ensures result.tax == tax(t, rate)` for `fn tax(taxable: Amount, rate: TaxRate)`) is `not sure` (the promise calls a function with its own promises), even when the helper has no `requires`: the parameter's range rule counts as a promise of the helper. Give such a helper plain `Int` parameters and put the range in an `ensures` condition, as for a `requires` above.
+- **Maps, lists and loops.** The prover does not follow maps (write the promise on a whole number
+  computed from the map), fields of records read from a list or set (each read is fresh, with only
+  its field range rules known; so `forall`/`exists` over records, plain field values, item facts
+  from `requires` and equality of two reads of one index stay not sure), items that are not whole
+  numbers (such as `same_items` on distinct Float lists), or a set changed by `.add` or `.remove`
+  (a promise such as `ensures s.contains(x)` after `mut s.add(x)`: check it with a `test` block).
+  A value assigned inside a loop with no `invariant` line leaves not sure every line that uses it,
+  directly or through any fact linking it to other values (the loop's own test and plain number
+  limits do not count). The exact reasons are in
+  [Lists, maps, sets and records](PROOF-MESSAGES.md#lists-maps-sets-and-records).
 - **A function that reads a sequence** (a `for` over a `Seq`, or `.to_list()` on one) may never
-  finish: its `ensures` lines stay `not sure` ("...a sequence may never end"). Such a loop takes no
+  finish: its `ensures` lines stay `not sure` (a sequence may never end). Such a loop takes no
   `decreases` line (`AGNI3530`); to get `Proved`, use a `List`.
-- **"it depends on what pick returns, which has no known upper limit"** (or lower limit): the line needs a bound on a value that a call returned, and no promise of that function gives one. Add an `ensures` with that bound to the function (`ensures result >= 0 and result <= 100`). For a package function the reason says no Proved promise of the package gives one (a package promise that is not Proved is not used); check the value before the call, for example with an `if`.
-- **"... was run, but it calls package code the checker does not run"**: to look for a breaking input Agni runs `main()` (or the candidate inputs) in its own checker, which does not run code from a package DLL. The run stops at the first package call, so the line stays `not sure`; it is still checked when the program runs. `agni test --generated` likewise skips each generated input that reaches package code, counts it apart ("m more reached package code"), and keeps trying the others; a range rule whose check calls package code is reported as not checked.
-- **"Agni could not try that case by running f, because it cannot yet build a value of type ..."**
-  appears when Agni cannot build one of the inputs: a function value, a map or record whose items or fields it cannot fill (for example a generic item type, or field rules it cannot meet), or a number past the Int or Byte limits. The parameter named is only the input it could not build, not always where the problem is. The check stays `not sure`. Check the case by hand,
+- **A bound on what a call returned.** The line needs an upper (or lower) limit on a value that a call returned, and no promise of that function gives one. Add an `ensures` with that bound to the function (`ensures result >= 0 and result <= 100`). For a package function the reason says no Proved promise of the package gives one (a package promise that is not Proved is not used); check the value before the call, for example with an `if`.
+- **Package code in a run.** To look for a breaking input Agni runs `main()` (or the candidate inputs) in its own checker, which does not run code from a package DLL. The run stops at the first package call, so the line stays `not sure`; it is still checked when the program runs. `agni test --generated` likewise skips each generated input that reaches package code, counts it apart, and keeps trying the others; a range rule whose check calls package code is reported as not checked ([Runs that did not confirm a break](PROOF-MESSAGES.md#runs-that-did-not-confirm-a-break)).
+- **Inputs Agni cannot build.** When Agni cannot build one of the inputs of the prover's case
+  ([Runs that did not confirm a break](PROOF-MESSAGES.md#runs-that-did-not-confirm-a-break)): a function value, a map or record whose items or fields it cannot fill (for example a generic item type, or field rules it cannot meet), or a number past the Int or Byte limits. The parameter named is only the input it could not build, not always where the problem is. The check stays `not sure`. Check the case by hand,
   write a test near the limits, or add a `requires` if the case should be ruled out.
 - **Maps and sets in a case.** Agni chooses map entries itself because the prover does not follow maps.
   Replay tries several fills for a map or set at the top level or in a record or choice field.
@@ -594,8 +588,10 @@ arithmetic check is still checked every time the program runs.
   gets the same kind of value in each field, and a field that cannot take it keeps its simple value. Items the case constrains are never changed. The first fill that really breaks the promise makes
   the line `Broken` and shows that list: a `List<Item>` whose promise fails only for a large `price` is `Broken` with the prices shown. A fill that gives a different stop, or does not meet the
   `requires` lines, never makes a `Broken`. The fills share the 200 runs a file gets, and use only what the first fills leave. If no fill breaks it the line stays `not sure` ("were run and it finished
-  without breaking it ... (4 different fills of the items the case does not constrain were tried)"; fills that make the same list are counted once).
-  A list over 1,000 items or an input that breaks a range rule cannot confirm a failure.
+  without breaking it", with the number of different fills tried; fills that make the same list are counted once).
+  A list over 1,000 items, or an input whose item, field, key or value breaks a range rule (no caller can pass it), cannot confirm a failure; the line stays `not sure` and says which
+  ([Lists and range rules in a case](PROOF-MESSAGES.md#lists-and-range-rules-in-a-case)).
+
 ## Decimal and text proofs
 
 Float proofs use the same binary64 operations as the program, including in lemmas and
@@ -607,16 +603,9 @@ have opposite signs. Exact rounding-error bounds and algebraic rearrangements
 such as `(a + b) - b == a` may stay `not sure`. A proof that `.round()` fits in an
 Int can remove the compiled fit check.
 
-The JSON verifier exposes these reason codes when the corresponding decimal limit
-prevents a proof.
-
-| Reason code | What the proof depends on |
-|---|---|
-| `float-rounding-error` | How much decimal arithmetic or `.to_float()` rounded the result |
-| `float-remainder` | A decimal `%` result |
-| `float-negation` | The value of a negated decimal |
-| `float-round-value` | The Int returned by `.round()` |
-| `float-round-fits` | Whether `.round()` always fits in an Int |
+When a decimal limit prevents a proof, `verify --json` gives a reason code: rounding error,
+decimal remainder, negation, the value `.round()` gives, and whether `.round()` fits
+([Decimal and text reason codes](PROOF-MESSAGES.md#decimal-and-text-reason-codes)).
 
 Text proofs can use code-point lengths, slices, positions, joins, equality, and
 `compare_text`. Agni can prove prefix and suffix facts. Containment of a joined piece (`"Hello, {name}".contains(name)`) is
@@ -669,7 +658,7 @@ Type facts:
 - "Applies to:" gives paths like `f: parameter xs > list item` or `T.m: receiver > T.quantity`,
   with one path via fields per fact per function. "Calls:" lists helpers a promise or rule uses.
 
-Type rules declared in the file that no function header reaches come after the type facts under `Type rules no function header uses:`, with `Calls:` when they use helpers. The first line counts them on their own, after the type rules: `1 function, 2 type rules, 1 unused type rule, 0 .NET bindings.` In `--json` they are in `"declaredTypeRules"`.
+Type rules declared in the file that no function header reaches come after the type facts under `Type rules no function header uses:`, with `Calls:` when they use helpers. The first line counts them on their own, after the type rules: `1 function, 2 type rules, 1 unused type rule, 0 keeper rules, 0 .NET bindings.` In `--json` they are in `"declaredTypeRules"`.
 
 ## The approval lock
 
@@ -710,10 +699,11 @@ contract sheet). Put the old promise back, or fix the caller; a person approves 
 
 A person may list functions as important in the baseline (`"important": ["withdraw"]`). An
 important function needs two different names recorded by people with `--approve --by <name>`;
-fewer than two names is refused (`AGNI3100`), and a listed name with no function is refused (`AGNI3101`). When a broken
+fewer than two names is refused (`AGNI3100`), and a listed name with no function is refused (`AGNI3101`). **In Agni 1.0 this two-approver flow cannot be completed with the documented commands:** `--approve` of a file with an important function also needs a quality record with specification checks and a second opinion in the baseline (`AGNI3440`, see [Promise quality](#promise-quality)), and no command writes such a record (`agni spec --second-opinion` changes no file). Tell the person that an important function blocks approval of its file. When a baseline exists and a broken
 promise stops `agni run`, that promise is flagged for re-review in the baseline (`"reReview"`), and
-`agni audit file.agni` lists every flag. Only a person clears a flag with
-`agni contracts file.agni --clear <function>`. Open flags block `--approve`. Never edit the important list or the flags, and never approve or
+`agni audit file.agni` lists every flag; before a baseline exists, a stop creates no baseline and leaves no flag (set `AGNI_STOP_REPORT=<file>` while running to record stops for `agni audit file.agni --stops <file>`). Only a person clears a flag with
+`agni contracts file.agni --clear <function>`; for an important function the person adds
+`--by <name>`, and the flag clears once two different names were given. Open flags block `--approve`. Never edit the important list or the flags, and never approve or
 clear a flag yourself; never pass `--by` or `--clear`; fix the code and tell the person what waits for re-review.
 
 Every `pub fn` needs an intent line: one plain sentence in a `//` comment on the line directly above
@@ -725,10 +715,9 @@ a record, choice or keeper, and for every member of a `pub interface` (`fn price
 `agni contracts file.agni --examples` asks a person about concrete cases: `total-1-a3f9  quantity = 3,
 price = 250 gives 750: correct?`. Copy the full `name-N-hhhh` ID, including its four lowercase hexadecimal fingerprint characters; an id without its fingerprint (`total-1=yes`) is a usage error (exit 2). The person answers with `--answer total-1-a3f9=yes,total-2-b421=no`. A
 yes is saved at the end of the file as an ordinary test named `<function> approved example <n>`,
-so `agni test` repeats it. A no is flagged with the case shown: the promise allows a result the
-person says is wrong. An answer whose id no longer matches a shown example, because the code or
-the promise changed since the examples were shown, is refused with `AGNI3081` (status `errors`)
-and nothing is saved: run `--examples` again and let the person answer the new ids. An approved example that no longer holds is reported as `FAILING`, and
+so `agni test` repeats it. A no is flagged with the case shown: once a baseline exists it is stored in `.baseline.json` (`"rejectedExamples"`) and stays flagged across runs until the result changes or the promise rules it out; before first approval, a no flags the case for that run only and creates no baseline.
+An answer whose id no longer matches an offered example, because the code, a promise or the function's name changed since the examples were shown, is refused with `AGNI3081` (status `errors`) and nothing is saved: run `--examples` again and let the person answer the new ids. If the file changes on disk while `yes` answers are saved, Agni re-reads it and adds them to the new text, or refuses with `AGNI3081` when the cases changed or another program changed the file just before writing.
+Renaming a function or editing its promises does not carry `yes` or `no` answers over: saved `yes` tests stay in the file under `<old> approved example <n>` (after a rename, update the call inside an untouched saved test before running), baseline `no` flags stay tied to the old fingerprint, and `--examples` asks fresh cases (`--answer` also refuses writes while the approval lock fails). An approved example that no longer holds is reported as `FAILING` (its input is not asked again with the new result), and
 `agni test` fails it. Answering is a person's job, like approving: never run `--answer` yourself,
 and never edit or delete an approved example; make the code give the approved result again.
 
@@ -743,7 +732,7 @@ labelled “not proved”. The score counts the wrong versions caught: all is st
 half fair, fewer weak, none tried no rating. Suggestions give a checked stronger promise or
 point to `agni contracts file.agni --examples`. Wrong versions and gaps are capped at eight
 each; the checks share a 200,000,000-work-unit budget per file. Skipped probes give reasons
-(`old(...)`, `mut` or `owned` parameters, async or generic functions, lemmas).
+(`old(...)`, `mut` or `owned` parameters, async or generic functions, lemmas, and functions inside a record, choice or keeper).
 
 Set `AGNI_MODEL_A` and `AGNI_MODEL_B` to executable paths: JSON request on standard input,
 text reply on standard output, 120-second limit, Ctrl+C honoured, replies over 4,000
@@ -751,13 +740,17 @@ characters refused. A model can read the promise back to compare with the intent
 `--second-opinion` asks both models separately for promise lines from the header, intent
 and type rules, and compares them with each other and the file (one retry on a compile error).
 
-`spec` reads the source and baseline. It exits 0 with no open findings, 1 for open findings,
-impossible requirements or source errors, and 2 for usage errors. Important functions need a
-current baseline quality record (model names and opinion outcome) and a usable second opinion.
+`spec` reads the source and baseline and changes no file. It exits 0 with no open findings, 1 for open findings,
+impossible requirements or source errors, and 2 for usage errors. Approval of an important function needs a
+current baseline quality record with specification checks run and a usable second opinion; in
+Agni 1.0 no command writes that record, so such an approval is always refused with `AGNI3440`
+(see [The approval lock](#the-approval-lock)).
 Both approvers acknowledge each open finding (optional for other functions) with
 `agni contracts file.agni --approve --by <name> --seen <finding-id>`; `--seen id1,id2` marks
-several, `--seen all` every open one (none open: nothing recorded). An unknown id in a list is
-a usage error (exit 2) naming it, and nothing is recorded. Seen findings stay in the text with
+several, `--seen all` every open one (none open: nothing recorded). The ids are those
+`--approve` finds, which can differ from the ids `agni spec` printed. A single unknown id is
+error `AGNI3441` (exit 1); unknown ids in a list of two or more are a usage error (exit 2) naming
+them. Either way nothing is recorded. Seen findings stay in the text with
 a mark; impossible requirements stay open, also under `all`. Changing the promise invalidates
 the record. The approval command reads it from the baseline, so the report alone cannot satisfy it.
 

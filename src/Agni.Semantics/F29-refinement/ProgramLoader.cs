@@ -89,7 +89,10 @@ public static class ProgramLoader
             stack.Add(new PendingModule(name, tree));
         }
 
-        await PushAsync(entryName, entryText is null || (OperatingSystem.IsWindows() && sources is null && File.Exists(entryPath)) ? path : entryPath, cancellationToken, entryText).ConfigureAwait(false);
+        string entryFile = entryText is null ? path
+            : OperatingSystem.IsWindows() && sources is null && File.Exists(entryPath) ? ShownPaths.AsGiven(entryPath, path)
+            : entryPath;
+        await PushAsync(entryName, entryFile, cancellationToken, entryText).ConfigureAwait(false);
         while (stack.Count > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();

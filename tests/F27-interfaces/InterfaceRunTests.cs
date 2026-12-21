@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Runtime.Loader;
 using Agni.Core;
 using Agni.Emit;
@@ -316,7 +317,316 @@ internal static class InterfaceRunTests
         ("I5 guarantee rejects NaN", token => StopsAsync(InterfaceSamples.Read("I5") + """
             fn main() { let _ = largest([0.0 / 0.0]) }
             """, "largest broke its promise ensures forall x in xs: x <= result", token)),
+        ("a .NET class implementing an Agni interface is refused", DotNetImplementationIsBlamedAsync),
+        ("a .NET class is refused for every kind of member", DotNetMembersAreCheckedAsync),
+        ("C# calls Agni records through interfaces with checks; C# classes and functions are refused", DotNetValuesAreCheckedAsync),
     ], cancellationToken);
+
+    private static object DotNetObject(Type implemented, Func<string, object?[], object?> handler)
+    {
+        AssemblyBuilder assembly = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("dotnetobject" + Guid.NewGuid().ToString("N")), AssemblyBuilderAccess.RunAndCollect);
+        TypeBuilder type = assembly.DefineDynamicModule("dotnetobject").DefineType("Handled", TypeAttributes.Public | TypeAttributes.Sealed);
+        type.AddInterfaceImplementation(implemented);
+        FieldBuilder field = type.DefineField("handler", typeof(Func<string, object?[], object?>), FieldAttributes.Public | FieldAttributes.Static);
+        MethodInfo invoke = typeof(Func<string, object?[], object?>).GetMethod("Invoke")!;
+        const MethodAttributes Member = MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.Final | MethodAttributes.HideBySig | MethodAttributes.NewSlot;
+        foreach (MethodInfo member in implemented.GetMethods())
+        {
+            ParameterInfo[] parameters = member.GetParameters();
+            MethodBuilder method = type.DefineMethod(member.Name, Member, member.ReturnType, [.. parameters.Select(static p => p.ParameterType)]);
+            ILGenerator il = method.GetILGenerator();
+            LocalBuilder values = il.DeclareLocal(typeof(object[]));
+            il.Emit(OpCodes.Ldc_I4, parameters.Length);
+            il.Emit(OpCodes.Newarr, typeof(object));
+            il.Emit(OpCodes.Stloc, values);
+            for (int i = 0; i < parameters.Length; i++)
+            {
+                Type held = parameters[i].ParameterType.IsByRef ? parameters[i].ParameterType.GetElementType()! : parameters[i].ParameterType;
+                il.Emit(OpCodes.Ldloc, values);
+                il.Emit(OpCodes.Ldc_I4, i);
+                il.Emit(OpCodes.Ldarg, i + 1);
+                if (parameters[i].ParameterType.IsByRef)
+                {
+                    il.Emit(OpCodes.Ldobj, held);
+                }
+
+                if (held.IsValueType)
+                {
+                    il.Emit(OpCodes.Box, held);
+                }
+
+                il.Emit(OpCodes.Stelem_Ref);
+            }
+
+            il.Emit(OpCodes.Ldsfld, field);
+            il.Emit(OpCodes.Ldstr, member.Name);
+            il.Emit(OpCodes.Ldloc, values);
+            il.Emit(OpCodes.Callvirt, invoke);
+            for (int i = 0; i < parameters.Length; i++)
+            {
+                if (!parameters[i].ParameterType.IsByRef)
+                {
+                    continue;
+                }
+
+                Type held = parameters[i].ParameterType.GetElementType()!;
+                il.Emit(OpCodes.Ldarg, i + 1);
+                il.Emit(OpCodes.Ldloc, values);
+                il.Emit(OpCodes.Ldc_I4, i);
+                il.Emit(OpCodes.Ldelem_Ref);
+                il.Emit(OpCodes.Unbox_Any, held);
+                il.Emit(OpCodes.Stobj, held);
+            }
+
+            if (member.ReturnType == typeof(void))
+            {
+                il.Emit(OpCodes.Pop);
+            }
+            else
+            {
+                il.Emit(OpCodes.Unbox_Any, member.ReturnType);
+            }
+
+            il.Emit(OpCodes.Ret);
+            type.DefineMethodOverride(method, member);
+        }
+
+        Type made = type.CreateType();
+        made.GetField("handler")!.SetValue(null, handler);
+        return Activator.CreateInstance(made)!;
+    }
+
+    private static async Task DotNetValuesAreCheckedAsync(CancellationToken cancellationToken)
+    {
+        const string name = "interfacesource";
+        string intent = "    " + CheckerKit.IntentLine;
+        string source = "pub type Positive = Int where value > 0\n\npub record Line {\n    qty: Positive\n}\n\npub record Bag {\n    items: List<Int>\n}\n\n"
+            + "pub interface Measure {\n" + intent + "    fn size(xs: List<Int>) -> Int\n\n" + intent + "    fn unit(l: Line) -> Int\n\n"
+            + intent + "    fn bag() -> Bag\n}\n\n"
+            + "pub record Sized: Measure {\n    n: Int\n    fn size(xs: List<Int>) -> Int {\n        return xs.length\n    }\n\n"
+            + "    fn unit(l: Line) -> Int {\n        return 1000 / l.qty\n    }\n\n"
+            + "    fn bag() -> Bag {\n        return Bag(items: [1, 2])\n    }\n}\n\n"
+            + "pub interface Counter {\n" + intent + "    mut fn bump(label: Text)\n}\n\npub record Accumulator: Counter {\n    n: Int\n    mut fn bump(label: Text) {\n        n += label.length\n    }\n}\n\n"
+            + CheckerKit.IntentLine + "pub fn measured(m: Measure) -> Int {\n    return m.size([1, 2, 3])\n}\n\n"
+            + CheckerKit.IntentLine + "pub fn pushed(mut xs: List<Int>) -> Int {\n    let before = xs.length\n    mut xs.push(9)\n    return before\n}\n\n"
+            + CheckerKit.IntentLine + "pub fn same<T>(x: T) -> T {\n    return x\n}\n\nfn main() {}\n";
+        using CodeGenKit kit = CodeGenKit.Open(name);
+        ProgramFiles files = await kit.CompileOrFailAsync(source, name + ".agni", cancellationToken).ConfigureAwait(false);
+        var context = new AssemblyLoadContext(name, isCollectible: true);
+        try
+        {
+            await using var stream = File.OpenRead(files.ProgramPath);
+            Assembly assembly = context.LoadFromStream(stream);
+            Type program = assembly.GetType(name, throwOnError: true)!;
+            Type line = program.GetNestedType("Line")!;
+            object Line(long qty) => Activator.CreateInstance(line, qty)!;
+            object? Public(string function, params object?[] arguments) =>
+                program.GetMethod(function)!.Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, parameters: arguments, culture: null);
+            Type measure = assembly.GetType("Measure", throwOnError: true)!;
+            object sized = Activator.CreateInstance(program.GetNestedType("Sized")!, 1L)!;
+            object? Bridge(string member, params object?[] arguments) =>
+                measure.GetMethod(member)!.Invoke(sized, BindingFlags.DoNotWrapExceptions, binder: null, parameters: arguments, culture: null);
+            object Field(object value, string field) => value.GetType().GetField(field)!.GetValue(value)!;
+            StopCapture.NotStopped(() =>
+            {
+                Check.Equal(2L, (long)Bridge("size", new AgniList<long>(2).Add(1).Add(2))!, "C# calls an Agni record through its interface");
+                Check.Equal(200L, (long)Bridge("unit", Line(5))!, "C# calls an Agni record through its interface with a good Line");
+                Check.Equal(3L, (long)Public("measured", sized)!, "an Agni record given back to Agni through its interface");
+                object first = Bridge("bag")!;
+                ((AgniList<long>)Field(first, "items")).Add(3);
+                Check.Equal(2L, ((AgniList<long>)Field(Bridge("bag")!, "items")).Length, "a bridge result is C#'s own copy");
+            });
+            (string Label, Func<object?> Call, string Expected)[] rows =
+            [
+                ("bridge argument is null", () => Bridge("size", [null]), "the caller gave null for xs of Sized.size"),
+                ("bridge argument breaks a range", () => Bridge("unit", Line(0)), "does not fit Positive where value > 0"),
+                ("C# marks its own call as Agni's", () =>
+                {
+                    InterfaceBoundary.AgniCallsNext(sized, "Measure", new SourceLocation("test", 1, 1));
+                    return Bridge("size", [null]);
+                }, "the caller gave null for xs of Sized.size"),
+                ("a C# class given as an Agni interface", () => Public("measured", DotNetObject(measure, static (_, _) => 1L)),
+                    "was given as Measure; in Agni 1.0 only Agni records can implement an Agni interface"),
+                ("a C# function through a generic", () => program.GetMethod("same")!.MakeGenericMethod(typeof(Func<long>)).Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, parameters: [(Func<long>)(static () => 1L)], culture: null), "a function value cannot cross between Agni and .NET"),
+            ];
+            foreach (var row in rows)
+            {
+                (string message, int code) = StopCapture.Stopped(() => row.Call());
+                Check.Equal(70, code, row.Label + ": exit code");
+                Check.Contains(row.Expected, message);
+            }
+
+            Type counter = assembly.GetType("Counter", throwOnError: true)!;
+            object accumulator = Activator.CreateInstance(program.GetNestedType("Accumulator")!, 1L)!;
+            object? Bump(string? label) => counter.GetMethod("bump")!.Invoke(accumulator, BindingFlags.DoNotWrapExceptions, binder: null, parameters: [label], culture: null);
+            StopCapture.NotStopped(() =>
+            {
+                Bump("xy");
+                Check.Equal(3L, (long)Field(accumulator, "n"), "C# bumps a mutating Agni record through its interface");
+            });
+            Check.Contains("the caller gave null for label of Accumulator.bump", StopCapture.Stopped(() => Bump(null)).Message);
+            MethodInfo pushed = program.GetMethod("pushed")!;
+            var holder = new DynamicMethod("pushed", typeof(long), Type.EmptyTypes, typeof(MutHolder).Module, skipVisibility: true);
+            ILGenerator emit = holder.GetILGenerator();
+            emit.Emit(OpCodes.Ldsflda, typeof(MutHolder).GetField(nameof(MutHolder.Items))!);
+            emit.Emit(OpCodes.Call, pushed);
+            emit.Emit(OpCodes.Ret);
+            MutHolder.Items = new AgniList<long>(2).Add(1).Add(2);
+            AgniList<long> original = MutHolder.Items;
+            StopCapture.NotStopped(() =>
+            {
+                Check.Equal(2L, (long)holder.Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, parameters: [], culture: null)!, "a pub mut list");
+                Check.Equal(2L, original.Length, "Agni works on its own copy: the caller's list object is never changed in place");
+                Check.Equal(3L, MutHolder.Items!.Length, "the caller's variable gets Agni's finished list");
+                Check.True(!ReferenceEquals(original, MutHolder.Items), "the finished list is a new copy");
+            });
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
+
+    private static class MutHolder
+    {
+        public static AgniList<long>? Items;
+    }
+
+    private static object DotNetPriced(Type priced, long price)
+    {
+        AssemblyBuilder assembly = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("dotnetpriced" + price.ToString(System.Globalization.CultureInfo.InvariantCulture)), AssemblyBuilderAccess.RunAndCollect);
+        TypeBuilder type = assembly.DefineDynamicModule("dotnetpriced").DefineType("Liar", TypeAttributes.Public | TypeAttributes.Sealed);
+        type.AddInterfaceImplementation(priced);
+        MethodInfo member = priced.GetMethod("price")!;
+        MethodBuilder method = type.DefineMethod("price", MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.Final | MethodAttributes.HideBySig | MethodAttributes.NewSlot, typeof(long), Type.EmptyTypes);
+        ILGenerator il = method.GetILGenerator();
+        il.Emit(OpCodes.Ldc_I8, price);
+        il.Emit(OpCodes.Ret);
+        type.DefineMethodOverride(method, member);
+        return Activator.CreateInstance(type.CreateType())!;
+    }
+
+    private static object DotNetCounter(Type counter, long nextStep, long bumpStep, string? name)
+    {
+        AssemblyBuilder assembly = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("dotnetcounter" + Guid.NewGuid().ToString("N")), AssemblyBuilderAccess.RunAndCollect);
+        TypeBuilder type = assembly.DefineDynamicModule("dotnetcounter").DefineType("Counted", TypeAttributes.Public | TypeAttributes.Sealed);
+        type.AddInterfaceImplementation(counter);
+        const MethodAttributes Member = MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.Final | MethodAttributes.HideBySig | MethodAttributes.NewSlot;
+        MethodInfo nextMember = counter.GetMethod("next")!;
+        MethodBuilder next = type.DefineMethod("next", Member, typeof(long), [typeof(long)]);
+        ILGenerator il = next.GetILGenerator();
+        il.Emit(OpCodes.Ldarg_1);
+        il.Emit(OpCodes.Ldc_I8, nextStep);
+        il.Emit(OpCodes.Add);
+        il.Emit(OpCodes.Ret);
+        type.DefineMethodOverride(next, nextMember);
+        MethodInfo bumpMember = counter.GetMethod("bump")!;
+        MethodBuilder bump = type.DefineMethod("bump", Member, typeof(void), [bumpMember.GetParameters()[0].ParameterType]);
+        il = bump.GetILGenerator();
+        il.Emit(OpCodes.Ldarg_1);
+        il.Emit(OpCodes.Ldarg_1);
+        il.Emit(OpCodes.Ldind_I8);
+        il.Emit(OpCodes.Ldc_I8, bumpStep);
+        il.Emit(OpCodes.Add);
+        il.Emit(OpCodes.Stind_I8);
+        il.Emit(OpCodes.Ret);
+        type.DefineMethodOverride(bump, bumpMember);
+        MethodBuilder named = type.DefineMethod("name", Member, typeof(string), Type.EmptyTypes);
+        il = named.GetILGenerator();
+        if (name is null)
+        {
+            il.Emit(OpCodes.Ldnull);
+        }
+        else
+        {
+            il.Emit(OpCodes.Ldstr, name);
+        }
+
+        il.Emit(OpCodes.Ret);
+        type.DefineMethodOverride(named, counter.GetMethod("name")!);
+        return Activator.CreateInstance(type.CreateType())!;
+    }
+
+    private static async Task DotNetMembersAreCheckedAsync(CancellationToken cancellationToken)
+    {
+        const string name = "interfacecounter";
+        string source = "pub interface Counter {\n    " + CheckerKit.IntentLine
+            + "    fn next(step: Int) -> Int\n        ensures result >= step\n\n"
+            + "    " + CheckerKit.IntentLine + "    mut fn bump(mut n: Int)\n        ensures n == old(n) + 1\n\n"
+            + "    " + CheckerKit.IntentLine + "    fn name() -> Text\n}\n\n"
+            + CheckerKit.IntentLine + "pub fn advance(c: Counter, step: Int) -> Int\n    requires step >= 0 and step <= 100\n{\n    return c.next(step)\n}\n\n"
+            + CheckerKit.IntentLine + "pub fn bumped(c: Counter, start: Int) -> Int\n    requires start >= 0 and start <= 1000\n{\n    var d = c\n    var n = start\n    mut d.bump(mut n)\n    return n\n}\n\n"
+            + CheckerKit.IntentLine + "pub fn named(c: Counter) -> Text {\n    return c.name()\n}\n\nfn main() {}\n";
+        using CodeGenKit kit = CodeGenKit.Open(name);
+        ProgramFiles files = await kit.CompileOrFailAsync(source, name + ".agni", cancellationToken).ConfigureAwait(false);
+        var context = new AssemblyLoadContext(name, isCollectible: true);
+        try
+        {
+            await using var stream = File.OpenRead(files.ProgramPath);
+            Assembly assembly = context.LoadFromStream(stream);
+            Type program = assembly.GetType(name, throwOnError: true)!;
+            Type counter = assembly.GetType("Counter", throwOnError: true)!;
+            object? Run(string function, params object?[] arguments) =>
+                program.GetMethod(function)!.Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, parameters: arguments, culture: null);
+            (string Label, Func<object?> Call, string Expected)[] rows =
+            [
+                ("member with a parameter", () => Run("advance", DotNetCounter(counter, 1, 1, "c"), 5L), "a .NET class Counted was given as Counter; in Agni 1.0 only Agni records can implement an Agni interface"),
+                ("mut member with old()", () => Run("bumped", DotNetCounter(counter, 1, 1, "c"), 7L), "a .NET class Counted was given as Counter; in Agni 1.0 only Agni records can implement an Agni interface"),
+                ("null result", () => Run("named", DotNetCounter(counter, 1, 1, null)), "a .NET class Counted was given as Counter; in Agni 1.0 only Agni records can implement an Agni interface"),
+            ];
+            foreach (var row in rows)
+            {
+                (string message, int code) = StopCapture.Stopped(() => row.Call());
+                Check.Equal(70, code, row.Label + ": exit code");
+                Check.Contains("Agni stopped the program: " + row.Expected + " at " + name + ".agni:", message);
+            }
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
+
+    private static async Task DotNetImplementationIsBlamedAsync(CancellationToken cancellationToken)
+    {
+        const string name = "interfacedotnet";
+        string source = """
+            pub interface Priced {
+            """ + "\n    " + CheckerKit.IntentLine + """
+                fn price() -> Int
+                    ensures result >= 0 and result <= 100000
+            }
+            """ + "\n" + CheckerKit.IntentLine + """
+            pub fn cost(p: Priced) -> Int
+                ensures result >= 0 and result <= 100000
+            {
+                return p.price()
+            }
+            fn main() {}
+            """;
+        using CodeGenKit kit = CodeGenKit.Open(name);
+        ProgramFiles files = await kit.CompileOrFailAsync(source, name + ".agni", cancellationToken).ConfigureAwait(false);
+        var context = new AssemblyLoadContext(name, isCollectible: true);
+        try
+        {
+            await using var stream = File.OpenRead(files.ProgramPath);
+            Assembly assembly = context.LoadFromStream(stream);
+            Type program = assembly.GetType(name, throwOnError: true)!;
+            Type priced = assembly.GetType("Priced", throwOnError: true)!;
+            MethodInfo cost = program.GetMethod("cost")!;
+            object? Cost(long price) => cost.Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, parameters: [DotNetPriced(priced, price)], culture: null);
+            foreach (long price in new long[] { 5, -7 })
+            {
+                (string message, int code) = StopCapture.Stopped(() => Cost(price));
+                Check.Equal(70, code, "exit code");
+                Check.Contains("Agni stopped the program: a .NET class Liar was given as Priced; in Agni 1.0 only Agni records can implement an Agni interface at " + name + ".agni:", message);
+            }
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
 
     [Test]
     private static Task Runtime_order(CancellationToken cancellationToken) => CaseRows.RunAsync(

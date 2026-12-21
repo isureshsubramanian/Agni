@@ -1,8 +1,10 @@
 namespace Agni.Runtime;
 
-public sealed class AgniMap<TKey, TValue> : ISharedValue, TextBoundary.ICollection
+public sealed class AgniMap<TKey, TValue> : ISharedValue, TextBoundary.ICollection, TextBoundary.IKeyedItems
     where TKey : notnull
 {
+    private static readonly bool s_mayHoldReferences = !typeof(TKey).IsValueType || !typeof(TValue).IsValueType;
+    private static readonly bool s_mayHoldParts = Handoff.MayHoldParts(typeof(TKey)) || Handoff.MayHoldParts(typeof(TValue));
     private readonly Dictionary<TKey, TValue> _entries;
     private readonly List<TKey> _order;
     private volatile bool _shared;
@@ -20,14 +22,17 @@ public sealed class AgniMap<TKey, TValue> : ISharedValue, TextBoundary.ICollecti
         _order = order;
     }
 
+    bool TextBoundary.ICollection.MayHoldReferences => s_mayHoldReferences;
+
     object?[] TextBoundary.ICollection.BoundaryItems()
     {
-        var items = new object?[_order.Count * 2];
-        for (int i = 0; i < _order.Count; i++)
+        TKey[] keys = [.. _order];
+        var items = new object?[keys.Length * 2];
+        for (int i = 0; i < keys.Length; i++)
         {
-            TKey key = _order[i];
+            TKey key = keys[i];
             items[i * 2] = key;
-            items[i * 2 + 1] = _entries[key];
+            items[i * 2 + 1] = _entries.TryGetValue(key, out TValue? value) ? value : default;
         }
 
         return items;
@@ -80,6 +85,36 @@ public sealed class AgniMap<TKey, TValue> : ISharedValue, TextBoundary.ICollecti
 
     void ISharedValue.MarkShared() => _shared = true;
 
+    bool TextBoundary.ICollection.MayHoldParts => s_mayHoldParts;
+
+    TextBoundary.ICollection TextBoundary.ICollection.CloneFlat()
+    {
+        TKey[] keys = [.. _order];
+        var entries = new Dictionary<TKey, TValue>(keys.Length);
+        var order = new List<TKey>(keys.Length);
+        foreach (TKey key in keys)
+        {
+            if (_entries.TryGetValue(key, out TValue? value) && entries.TryAdd(key, value))
+            {
+                order.Add(key);
+            }
+        }
+
+        return new AgniMap<TKey, TValue>(entries, order);
+    }
+
+    bool TextBoundary.IKeyedItems.TryValue(object key, out object? value)
+    {
+        if (key is TKey typed && _entries.TryGetValue(typed, out TValue? found))
+        {
+            value = found;
+            return true;
+        }
+
+        value = null;
+        return false;
+    }
+
     void ISharedValue.EnqueueChildren(Stack<object> pending)
     {
         for (int i = 0; i < _order.Count; i++)
@@ -108,6 +143,11 @@ public sealed class AgniMap<TKey, TValue> : ISharedValue, TextBoundary.ICollecti
 
     private void Put(TKey key, TValue value)
     {
+        if (_entries.Count >= SizeLimit.LargestCollection && !_entries.ContainsKey(key))
+        {
+            SizeLimit.TooLarge("map", "keys", SizeLimit.LargestCollection);
+        }
+
         if (_entries.TryAdd(key, value))
         {
             _order.Add(key);

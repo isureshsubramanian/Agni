@@ -202,5 +202,37 @@ internal static class ParallelProvedTests
                 .Select(static r => r.Obligation.Operation!.Span.Start).Distinct()];
             Check.Equal(2, incrementSites.Length, "both counter increments still have proof results at distinct sites");
         }, cancellationToken).ConfigureAwait(false);
+
+        await TestRows.RunAsync("inlined parallel item keeps its range check verdict and falsifies allProved", async token =>
+        {
+            using CliKit kit = CliKit.Open("f31-verify-json-range");
+            const string rangeItem = """
+                type Qty = Int where value >= 1
+
+                record Batch {
+                    count: Qty
+                }
+
+                async fn main() {
+                    let raw = 0
+                    let (batch, _) = await parallel { Batch(count: raw), raw }
+                    print("{batch.count}")
+                }
+
+                """;
+            await kit.WriteAsync("range.agni", rangeItem, token).ConfigureAwait(false);
+            ProcessResult result = await kit.AgniAsync(token, "verify", "range.agni", "--all-proved", "--json").ConfigureAwait(false);
+            Check.Equal(1, result.ExitCode, "exit code. " + result.Error);
+            using JsonDocument document = JsonDocument.Parse(result.Output);
+            JsonElement root = document.RootElement;
+            Check.True(!root.GetProperty("allProved").GetBoolean(), "allProved must be false when an inlined item fails a range check");
+            Check.Contains("0 of 1 range fit check proved, 1 broken", root.GetProperty("summary").GetString() ?? string.Empty);
+            JsonElement range = root.GetProperty("rangeFits").EnumerateArray().Single();
+            Check.Equal("main", range.GetProperty("function").GetString(), "attributed to enclosing function");
+            Check.Equal("Qty", range.GetProperty("type").GetString(), "range type");
+            Check.Equal("value >= 1", range.GetProperty("text").GetString(), "range rule");
+            Check.Equal(9, range.GetProperty("line").GetInt32(), "range check line");
+            Check.Equal("Broken", range.GetProperty("verdict").GetString(), "range check verdict");
+        }, cancellationToken).ConfigureAwait(false);
     }
 }

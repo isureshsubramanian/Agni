@@ -629,12 +629,34 @@ internal static class LibraryCallerTests
     [Test(TimeoutSeconds = 120)]
     private static async Task Audit_and_approval_track_library_promises(CancellationToken cancellationToken)
     {
-        foreach (string row in new[] { "audit and approval", "same count with changed package", "re-verify changed source", "re-verify missing external interface coverage" })
+        (string Name, string? Part, string Before, string After)[] rows =
+        [
+            ("audit and approval", null, "", ""),
+            ("same count with changed package", null, "", ""),
+            ("re-verify changed source", null, "", ""),
+            ("re-verify missing external interface coverage", null, "", ""),
+            ("re-verify an unchanged package record", "", "", ""),
+            ("re-verify a changed parameter name", "ticket, signature", "ticket(n: Int)", "ticket(x: Int)"),
+            ("re-verify a changed parameter type", "keep_qty, signature", "keep_qty(q: Qty)", "keep_qty(q: Int)"),
+            ("re-verify a changed result type", "keep_qty, signature", "keep_qty(q: Qty) -> Qty", "keep_qty(q: Qty) -> Int"),
+            ("re-verify a changed record field", "Ticket, type declaration", "amount: Int\"", "amount: Qty\""),
+            ("re-verify a changed choice case", "Size, type declaration", "Large(amount: Int)", "Large(amount: Qty)"),
+            ("re-verify a changed range declaration", "Qty, type declaration", "pub type Qty = Int where value >= 1", "pub type Qty = Int where value >= 2"),
+            ("re-verify a changed type rule", "Qty, type rule", "\"text\": \"Int where value >= 1", "\"text\": \"Int where value >= 2"),
+            ("re-verify a changed keeper rule", "Stock, keeper rule", "invariant on_hand >= 0", "invariant on_hand >= 1"),
+        ];
+        foreach (var row in rows)
         {
-            await TestRows.RunAsync(row, async ct =>
+            await TestRows.RunAsync(row.Name, async ct =>
             {
                 using CliKit kit = CliKit.Open("library-assumptions");
-                if (row == "re-verify missing external interface coverage")
+                if (row.Part is { } part)
+                {
+                    await CheckPackageRecordAsync(kit, part, row.Before, row.After, ct).ConfigureAwait(false);
+                    return;
+                }
+
+                if (row.Name == "re-verify missing external interface coverage")
                 {
                     await CheckExternalCoverageAsync(kit, ct).ConfigureAwait(false);
                     return;
@@ -642,7 +664,7 @@ internal static class LibraryCallerTests
 
                 await PrepareAsync(kit, "1.0.0", Library, ct).ConfigureAwait(false);
                 await kit.WriteAsync("main.agni", Caller, ct).ConfigureAwait(false);
-                if (row == "re-verify changed source")
+                if (row.Name == "re-verify changed source")
                 {
                     await VerifyDependencyAsync(kit, ct).ConfigureAwait(false);
                     await PrepareAsync(kit, "1.1.0", Library, ct).ConfigureAwait(false);
@@ -660,7 +682,7 @@ internal static class LibraryCallerTests
 
                 ProcessResult approved = await kit.AgniAsync(ct, "contracts", "main.agni", "--approve").ConfigureAwait(false);
                 Check.Equal(0, approved.ExitCode, approved.Output + approved.Error);
-                if (row == "same count with changed package")
+                if (row.Name == "same count with changed package")
                 {
                     await PrepareAsync(kit, "1.1.0", Library.Replace("result == n", "result >= n", StringComparison.Ordinal), ct).ConfigureAwait(false);
                     ProcessResult refused = await kit.AgniAsync(ct, "build", "main.agni").ConfigureAwait(false);
@@ -689,6 +711,46 @@ internal static class LibraryCallerTests
         }
     }
 
+    private static async Task CheckPackageRecordAsync(CliKit kit, string part, string before, string after, CancellationToken cancellationToken)
+    {
+        const string Keeper = """
+
+            pub keeper Stock {
+                var on_hand: Int
+
+                invariant on_hand >= 0
+
+                fn count() -> Int {
+                    return on_hand
+                }
+            }
+
+            """;
+        await PrepareAsync(kit, "1.0.0", Library + RangeLibrary + Keeper, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("main.agni", Caller, cancellationToken).ConfigureAwait(false);
+        if (part.Length != 0)
+        {
+            string archive = Path.Combine(kit.Folder, "feed", LibraryPackages.FileName("shop", "1.0.0"));
+            LibraryPackageRead package = LibraryPackages.Read(archive);
+            Check.True(package.IsValid, string.Join("\n", package.Problems));
+            await EditContractAsync(archive, package, before, after, cancellationToken).ConfigureAwait(false);
+        }
+
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "main.agni", "--libraries").ConfigureAwait(false);
+        const string CallerVerdict = "Proved    main.answer  ensures result == 4";
+        if (part.Length == 0)
+        {
+            Check.Equal(0, result.ExitCode, result.Output + result.Error);
+            Check.Contains(CallerVerdict, result.Output);
+            return;
+        }
+
+        Check.Equal(1, result.ExitCode, result.Output + result.Error);
+        Check.Contains($"AGNI3628: shop 1.0.0, {part}: recorded ", result.Error);
+        Check.Contains(", re-verified ", result.Error);
+        Check.DoesNotContain(CallerVerdict, result.Output);
+    }
+
     private static async Task CheckExternalCoverageAsync(CliKit kit, CancellationToken cancellationToken)
     {
         const string Middle = """
@@ -715,25 +777,7 @@ internal static class LibraryCallerTests
         LibraryPackageRead package = LibraryPackages.Read(archive);
         Check.True(package.IsValid, string.Join("\n", package.Problems));
         Check.Equal("shop.Priced", package.Package!.Contract.ExternalInterfaces!.Single());
-        using (ZipArchive zip = ZipFile.Open(archive, ZipArchiveMode.Update))
-        {
-            string path = $"lib/{package.Package.Target}/middle.dll";
-            ZipArchiveEntry entry = zip.GetEntry(path)!;
-            using var buffer = new MemoryStream();
-            using (Stream original = entry.Open())
-            {
-                await original.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
-            }
-
-            byte[] dll = buffer.ToArray();
-            int resource = dll.AsSpan().IndexOf(package.StoredContract.Span);
-            int coverage = package.StoredContract.Span.IndexOf("\"shop.Priced\""u8);
-            Check.True(resource >= 0 && coverage >= 0, "the DLL embeds the original coverage");
-            dll.AsSpan(resource + coverage, "\"shop.Priced\""u8.Length).Fill((byte)' ');
-            entry.Delete();
-            using Stream replaced = zip.CreateEntry(path).Open();
-            await replaced.WriteAsync(dll, cancellationToken).ConfigureAwait(false);
-        }
+        await EditContractAsync(archive, package, "\"shop.Priced\"", new string(' ', 13), cancellationToken).ConfigureAwait(false);
 
         LibraryPackageRead changed = LibraryPackages.Read(archive);
         Check.True(changed.IsValid, string.Join("\n", changed.Problems));
@@ -745,6 +789,31 @@ internal static class LibraryCallerTests
         Check.Equal(1, refused.ExitCode, refused.Output + refused.Error);
         Check.Contains("AGNI3628: middle 1.0.0, externalInterfaces: recorded [], re-verified [shop.Priced].", refused.Error);
         Check.DoesNotContain("Proved    main.f", refused.Output);
+    }
+
+    private static async Task EditContractAsync(string archive, LibraryPackageRead read, string before, string after, CancellationToken cancellationToken)
+    {
+        LibraryPackage package = read.Package!;
+        using ZipArchive zip = ZipFile.Open(archive, ZipArchiveMode.Update);
+        string path = LibraryPackages.LibraryPath(package.Id, package.Target);
+        ZipArchiveEntry entry = zip.GetEntry(path)!;
+        using var buffer = new MemoryStream();
+        using (Stream original = entry.Open())
+        {
+            await original.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
+        }
+
+        byte[] dll = buffer.ToArray();
+        byte[] oldBytes = Encoding.UTF8.GetBytes(before);
+        byte[] newBytes = Encoding.UTF8.GetBytes(after);
+        Check.Equal(oldBytes.Length, newBytes.Length);
+        int resource = dll.AsSpan().IndexOf(read.StoredContract.Span);
+        int offset = read.StoredContract.Span.IndexOf(oldBytes);
+        Check.True(resource >= 0 && offset >= 0, "the DLL embeds the field to edit: " + before);
+        newBytes.CopyTo(dll.AsSpan(resource + offset));
+        entry.Delete();
+        using Stream replaced = zip.CreateEntry(path).Open();
+        await replaced.WriteAsync(dll, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task VerifyDependencyAsync(CliKit kit, CancellationToken cancellationToken)

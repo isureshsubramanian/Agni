@@ -84,7 +84,7 @@ internal static class InterfaceKitTests
         string json = await File.ReadAllTextAsync(Path.Combine(Repo.Root, FeatureMap.FileName), cancellationToken).ConfigureAwait(false);
         var (map, problems) = FeatureMap.Parse(json);
         Check.True(map is not null, string.Join("\n", problems));
-        foreach (string path in new[] { "LANGUAGE.md", "PROOFS.md", "ERRORS.md", "grammar.ebnf", "examples/shapes.agni", "examples/shapes.out" })
+        foreach (string path in new[] { "LANGUAGE.md", "PROOFS.md", "PROOF-MESSAGES.md", "ERRORS.md", "grammar.ebnf", "examples/shapes.agni", "examples/shapes.out" })
         {
             Check.SameItems(["F05-agentkit", "F27-interfaces"], map!.Shared["skills/agni/" + path]
                 .Where(group => group is "F05-agentkit" or "F27-interfaces"), path);

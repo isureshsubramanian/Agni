@@ -1464,6 +1464,12 @@ public static class DiagnosticCodes
         "Public signature uses a private type",
         "Every type in a public function signature must be visible to callers. Use a public type or make the function private.");
 
+    public static readonly DiagnosticCodeInfo CrossingFunctionOrSequence = new(
+        "AGNI3565",
+        "Function value or sequence crosses to .NET",
+        "In Agni 1.0 only plain data crosses between Agni and .NET: records, choices, lists, maps, sets, text, numbers, Byte, optional values and Result. "
+        + "Keep function values and Seq inside Agni: make the declaration private, or pass a List instead of a Seq.");
+
     public static readonly DiagnosticCodeInfo ProjectFileLineNotUnderstood = new(
         "AGNI3600",
         "Project file line not understood",
@@ -1590,6 +1596,12 @@ public static class DiagnosticCodes
         "agni build --pack writes a NuGet package, and a package names who made it and what it is for. Add lines such as "
         + "authors = \"Asha Rao\" and description = \"Prices for a small shop.\" to agni.toml and build again.");
 
+    public static readonly DiagnosticCodeInfo LibraryBuiltByOlderAgni = new(
+        "AGNI3632",
+        "Library built by an older Agni",
+        "The library was built by an Agni from before 1.0 and has records or choices whose runtime marker Agni 1.0 no longer lets other "
+        + "libraries use, so a program using it would crash when it loads them. Rebuild the library with Agni 1.0 (agni build --pack) and use the new package.");
+
     public static readonly DiagnosticCodeInfo AssistNeedsModel = new(
         "AGNI3650",
         "Assist needs a model connection",
@@ -1608,7 +1620,7 @@ public static class DiagnosticCodes
     public static readonly DiagnosticCodeInfo AssistReplyNotPlaced = new(
         "AGNI3653",
         "Model reply cannot be placed",
-        "agni assist places whole new or changed functions, lemmas and records in the named file. A reply that changes the first line of an existing function, changes another file or holds other items is sent back to the model.");
+        "agni assist places whole new or changed functions, lemmas and records, and new type declarations with where rules in the named file. A reply that changes the first line of an existing function, changes an existing type declaration, changes another file or holds other items is sent back to the model.");
 
     public static readonly DiagnosticCodeInfo AssistRoundsUsedUp = new(
         "AGNI3654",
@@ -1973,6 +1985,7 @@ public static class DiagnosticCodes
         ModuleNameConflict,
         ModuleMemberPrivate,
         PublicSignaturePrivateType,
+        CrossingFunctionOrSequence,
         ProjectFileLineNotUnderstood,
         ProjectFileUnknownKey,
         ProjectFileWrittenTwice,
@@ -2005,6 +2018,7 @@ public static class DiagnosticCodes
         LibraryAssumptionChanged,
         LibraryPromiseBroken,
         LibraryPackNeedsAuthors,
+        LibraryBuiltByOlderAgni,
         NoCacheNotApplicable,
         AssistNeedsModel,
         AssistReplyMalformed,

@@ -101,19 +101,22 @@ public static partial class GeneratedTests
         ArgumentNullException.ThrowIfNull(options);
         var reports = new List<GeneratedFunctionReport>();
         var reach = new ForeignReach(program);
+        VerificationReport? verified = null;
+        async Task<VerificationReport> VerifyProgramAsync() =>
+            verified ??= await Diagnostics.DeepWork.RunAsync(() => Verifier.Verify(program, cancellationToken), cancellationToken).ConfigureAwait(false);
         foreach (CoreFunction function in Candidates(program))
         {
             if (HasGeneratedChecks(program, function))
             {
                 string name = program.NameInFile(function);
                 starting?.Invoke(name);
-                reports.Add(await TestAsync(program, function, null, options, unchecked(options.Seed ^ NameSeed(name)), reach, cancellationToken).ConfigureAwait(false));
+                reports.Add(await TestAsync(program, function, null, options, unchecked(options.Seed ^ NameSeed(name)), reach, VerifyProgramAsync, cancellationToken).ConfigureAwait(false));
             }
 
             if (TwinPromises.SimpleOf(program, function) is { } simple)
             {
                 starting?.Invoke(function.Name);
-                reports.Add(await TestAsync(program, function, simple, options, unchecked(options.Seed ^ NameSeed(function.Name)), reach, cancellationToken).ConfigureAwait(false));
+                reports.Add(await TestAsync(program, function, simple, options, unchecked(options.Seed ^ NameSeed(function.Name)), reach, VerifyProgramAsync, cancellationToken).ConfigureAwait(false));
             }
         }
 
@@ -132,7 +135,7 @@ public static partial class GeneratedTests
     }
 
     private static async Task<GeneratedFunctionReport> TestAsync(
-        CoreProgram program, CoreFunction function, CoreFunction? simple, GeneratedTestOptions options, ulong seed, ForeignReach reach, CancellationToken cancellationToken)
+        CoreProgram program, CoreFunction function, CoreFunction? simple, GeneratedTestOptions options, ulong seed, ForeignReach reach, Func<Task<VerificationReport>> verifyProgram, CancellationToken cancellationToken)
     {
         string[] promises = simple is null ? [.. function.Promises.Concat(function.InheritedPromises).Select(static p => p.Text)]
             : ["same answers as " + simple.Name];
@@ -251,6 +254,14 @@ public static partial class GeneratedTests
                 continue;
             }
 
+            if (simple is null && run.Outcome == CoreRunOutcome.OutOfSteps
+                && Verifier.IsCompletelyProved(program, function, await verifyProgram().ConfigureAwait(false)))
+            {
+                incomplete = true;
+                skipped++;
+                continue;
+            }
+
             tried++;
             if (collections.Any(static c => c))
             {
@@ -283,7 +294,9 @@ public static partial class GeneratedTests
         if (tried == 0)
         {
             return new GeneratedFunctionReport(name, GeneratedOutcome.NotTested, promises, 0, skipped,
-                incomplete ? "neither version could be compared to completion on a generated input"
+                incomplete ? (simple is not null
+                    ? "neither version could be compared to completion on a generated input"
+                    : "every generated input exceeded the reference interpreter's budget of " + options.StepBudget.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " steps")
                     : packageSkips > 0 && skipped == 0 ? $"all {packageSkips} generated inputs reached package code, which the checker does not run"
                     : packageSkips > 0 ? $"no generated input could be run: {skipped} did not meet {inputRules} and {packageSkips} reached package code, which the checker does not run"
                     : $"none of the {skipped} generated inputs met {inputRules}") { TwinSource = twinSource, PackageSkipped = packageSkips };

@@ -81,6 +81,7 @@ internal static class CheckedAccessTests
                 ("stop message formats", Stop_message_formats),
                 ("redirect is restored when disposed", Redirect_is_restored_when_disposed),
                 ("d153 messages have the decided wording", BehaviourCheckTests.D153_messages_have_the_decided_wording),
+                ("deep value hops carry stops and are capped", Deep_value_hops_carry_stops_and_are_capped),
             ],
             cancellationToken);
 
@@ -94,10 +95,37 @@ internal static class CheckedAccessTests
             "Agni stopped the program: whole-number overflow in 1 + 2 at a.agni:1:2\n",
             ProgramStop.Format(StopKind.Overflow, new SourceLocation("a.agni", 1, 2), "1 + 2"),
             "with details");
+        Check.Equal(
+            "Agni stopped the program: a list would grow past 2,147,483,587 items, the largest list Agni can hold at a.agni:1:2\n",
+            ProgramStop.Format(StopKind.TooLarge, new SourceLocation("a.agni", 1, 2), SizeLimit.Details("list", "items", SizeLimit.LargestCollection)),
+            "size limit");
+        Check.Equal(SizeLimit.LargestCollection, SizeLimit.Grown(1 << 30), "growth stops at the largest list");
+        Check.Equal(4, SizeLimit.Grown(0), "growth starts at four items");
         Check.Equal("src/pricing.agni:12:9", new SourceLocation("src/pricing.agni", 12, 9).ToString(), "location text");
         Check.Equal(70, ProgramStop.ExitCode, "provisional exit code");
         return Task.CompletedTask;
     }
+
+    private static Task Deep_value_hops_carry_stops_and_are_capped(CancellationToken cancellationToken)
+    {
+        StopCapture.NotStopped(() => Check.Equal(7L, DeepValues.Run(() => 7L, Here), "a hop gives back its result"));
+        StopCapture.NotStopped(() => Check.Equal(42L, DeepValues.Continue((Func<long, long>)(static x => x + 1), [41L], Here), "a hop calls the helper with its arguments"));
+        Expect(
+            () => DeepValues.Run(static () => Stops(), Here),
+            "Agni stopped the program: division by zero in 1 / 0 at lists.agni:3:5",
+            "a stop on the hop thread");
+        StopCapture.NotStopped(() => Check.Equal(0L, Hop(DeepValues.MostHops), "the most hops allowed"));
+        Expect(() => Hop(DeepValues.MostHops + 1), "Agni stopped the program: a value is nested too deeply at lists.agni:3:5", "one hop too many");
+        return Task.CompletedTask;
+    }
+
+    private static long Stops()
+    {
+        ProgramStop.Stop(StopKind.DivisionByZero, Here, "1 / 0");
+        return 0L;
+    }
+
+    private static long Hop(int left) => left == 0 ? 0L : DeepValues.Run(() => Hop(left - 1), Here);
 
     private static Task Redirect_is_restored_when_disposed(CancellationToken cancellationToken)
     {

@@ -1,5 +1,6 @@
 using Agni.Core;
 using Agni.Tests.Functions;
+using Agni.Runtime;
 using Agni.TestRunner;
 
 namespace Agni.Tests.Records;
@@ -65,11 +66,71 @@ internal static class RecordsRunTests
                 + "    let note = Note(text: \"tab\\there \\{x\\} \\\\ end\\n\", flag: true)\n    print(\"{note}\")\n}\n",
                 "Note(text: \"tab\\there \\{x\\} \\\\ end\\n\", flag: true)\n"),
         ];
-        foreach (var row in rows)
+        (string Label, string Source, string Output)[] compiledOnly =
+        [
+            (
+                "deepchain",
+                "record Node {\n    n: Int\n    next: Node?\n}\n\nfn build(k: Int) -> Node {\n    var node = Node(n: 0, next: None)\n"
+                + "    for i in 1..k {\n        node = Node(n: i % 10, next: Some(node))\n    }\n    return node\n}\n\n"
+                + "fn main() {\n    let a = build(100000)\n    let b = build(100000)\n    let c = build(99999)\n"
+                + "    print(\"{a == b} {a == c}\")\n    let text = \"{a}\"\n    print(\"{text.length}\")\n    print(\"{build(2)}\")\n}\n",
+                "true false\n2399998\nNode(n: 1, next: Some(Node(n: 0, next: None)))\n"),
+            (
+                "deepgeneric",
+                "record Link<T> {\n    v: T\n    next: Link<T>?\n}\n\nfn build(k: Int) -> Link<Text> {\n    var node = Link(v: \"a\", next: None)\n"
+                + "    for i in 1..k {\n        node = Link(v: \"b\", next: Some(node))\n    }\n    return node\n}\n\n"
+                + "fn main() {\n    let a = build(100000)\n    let b = build(100000)\n    print(\"{a == b}\")\n    let t = \"{a}\"\n    print(\"{t.length}\")\n"
+                + "    print(\"{build(2)}\")\n    let l = [a, b]\n    let m = [b, a]\n    print(\"{same_items(l, m)}\")\n}\n",
+                "true\n2599998\nLink(v: \"b\", next: Some(Link(v: \"a\", next: None)))\ntrue\n"),
+            (
+                "genericshow",
+                "record Box<T> {\n    item: T\n}\n\nfn show<T>(b: Box<T>) -> Text {\n    return \"{b}\"\n}\n\n"
+                + "fn main() {\n    print(show(Box(item: \"a\")))\n    print(show(Box(item: [1, 2])))\n}\n",
+                "Box(item: \"a\")\nBox(item: [1, 2])\n"),
+            (
+                "deepcap",
+                "record Node {\n    n: Int\n    next: Node?\n}\n\nfn build(k: Int) -> Node {\n    var node = Node(n: 0, next: None)\n"
+                + "    for i in 1..k {\n        node = Node(n: i % 10, next: Some(node))\n    }\n    return node\n}\n\n"
+                + "fn main() {\n    let a = build(2500000)\n    let b = build(2500000)\n    print(\"{a == b}\")\n}\n",
+                "true\n"),
+            (
+                "deepdag",
+                "record Dag {\n    n: Int\n    left: Dag?\n    right: Dag?\n}\n\n"
+                + "fn build(k: Int, last: Int) -> Dag {\n    var node = Dag(n: 0, left: None, right: None)\n"
+                + "    for i in 1..k {\n        node = Dag(n: i, left: Some(node), right: Some(node))\n    }\n"
+                + "    return Dag(n: last, left: Some(node), right: None)\n}\n\n"
+                + "fn main() {\n    let a = build(40, 1)\n    let b = build(40, 1)\n    let c = build(40, 2)\n"
+                + "    print(\"{a == b} {a == c}\")\n    let seen = [a, c]\n    print(\"{seen.contains(b)}\")\n}\n",
+                "true false\ntrue\n"),
+            (
+                "bigset",
+                "fn same<T: Equal>(a: T, b: T) -> Bool {\n    return a == b\n}\n\n"
+                + "fn numbers(from: Int) -> List<Int> {\n    var xs: List<Int> = []\n    for i in 0..200000 {\n        mut xs.push((i + from) % 200000)\n    }\n    return xs\n}\n\n"
+                + "fn main() {\n    let a = Set(numbers(0))\n    let b = Set(numbers(7))\n    var c = Set(numbers(0))\n    mut c.remove(5)\n    mut c.add(200001)\n"
+                + "    print(\"{same(a, b)} {same(a, c)}\")\n}\n",
+                "true false\n"),
+        ];
+        foreach (var row in rows.Concat(compiledOnly))
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
+                if (compiledOnly.Contains(row))
+                {
+                    using CodeGenKit kit = CodeGenKit.Open("rec" + row.Label);
+                    ProcessResult run = await kit.CompileAndRunAsync(row.Source, "rec" + row.Label + ".agni", cancellationToken).ConfigureAwait(false);
+                    if (row.Output.StartsWith(ProgramStop.Prefix, StringComparison.Ordinal))
+                    {
+                        Check.Equal(row.Output, run.Error, "the stop of the compiled program");
+                        Check.Equal(ProgramStop.ExitCode, run.ExitCode, "compiled exit code");
+                        continue;
+                    }
+
+                    Check.Equal(row.Output, run.Output, "what the compiled program printed");
+                    Check.Equal(0, run.ExitCode, "compiled exit code. " + run.Error);
+                    continue;
+                }
+
                 await RecordsKit.RunsAsync(row.Label, row.Source, row.Output, cancellationToken).ConfigureAwait(false);
             }
             catch (CheckFailedException exception)

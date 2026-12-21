@@ -21,7 +21,7 @@ internal sealed class CodeGenLibrary
 
         WriteLine = Method(Type("Agni.Runtime.ProgramOutput"), "Print", text);
         UseUtf8 = Method(Type("Agni.Runtime.ProgramOutput"), "UseUtf8");
-        Concat = Method(text, "Concat", text, text);
+        Concat = Method(Type("Agni.Runtime.SizeLimit"), "Concat", text, text);
         TextEquals = Method(text, "Equals", text, text);
         IntText = Method(agniText, "OfInt", whole);
         CompareText = Method(agniText, "Compare", text, text);

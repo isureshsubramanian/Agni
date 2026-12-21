@@ -97,7 +97,20 @@ internal static class ContractsCommand
         TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         string path = Baseline.PathFor(source.Path);
-        string text = File.Exists(path) ? await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false) : "{}";
+        string text = "{}";
+        if (ApprovalLock.BaselineMayExist(path))
+        {
+            try
+            {
+                text = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return await RefuseAsync(source, DiagnosticCodes.BaselineUnreadable.Code,
+                    $"The baseline {Path.GetFileName(path)} could not be read ({exception.Message}).", json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
         (Baseline? baseline, _) = Baseline.Read(text);
         string? problem = approve ? "Clearing and approving are separate. Use --clear without --approve."
             : !sheet.Functions.Any(f => f.Name == function) ? $"Unknown function {function}."
@@ -130,7 +143,15 @@ internal static class ContractsCommand
         bool cleared = !important || names.Count >= 2;
         var removed = baseline.Flags.Where(f => cleared && f.Function == function).ToArray();
         root["reReview"] = JsonSerializer.SerializeToNode(baseline.Flags.Except(removed).Select(f => new { function = f.Function, promise = f.Promise, stop = f.Stop }));
-        await File.WriteAllTextAsync(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n", cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await Baseline.WriteTextAtomicallyAsync(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n", cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return await RefuseAsync(source, DiagnosticCodes.BaselineUnreadable.Code,
+                $"The baseline {Path.GetFileName(path)} could not be written ({exception.Message}).", json, output, error, cancellationToken).ConfigureAwait(false);
+        }
         string[] changes = [.. Importance.Cleared(baseline with { Flags = removed })];
         if (json)
         {
@@ -169,9 +190,18 @@ internal static class ContractsCommand
         Baseline? old = null;
         string note = string.Empty;
         string? oldText = null;
-        if (File.Exists(path))
+        if (ApprovalLock.BaselineMayExist(path))
         {
-            oldText = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                oldText = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return await RefuseAsync(source, DiagnosticCodes.BaselineUnreadable.Code,
+                    $"The baseline {Path.GetFileName(path)} could not be read ({exception.Message}).", json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
             (old, IReadOnlyList<string> problems) = Baseline.Read(oldText);
             if (old is null && problems.Any(p => p.Contains("quality", StringComparison.Ordinal)))
             {
@@ -265,7 +295,16 @@ internal static class ContractsCommand
                     pending["quality"]![function] = JsonSerializer.SerializeToNode(quality[function], QualityRecord.JsonOptions);
                 }
 
-                await WriteBaselineAsync(path, pending, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await WriteBaselineAsync(path, pending, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    return await RefuseAsync(source, DiagnosticCodes.BaselineUnreadable.Code,
+                        $"The baseline {Path.GetFileName(path)} could not be written ({exception.Message}).", json, output, error, cancellationToken).ConfigureAwait(false);
+                }
+
                 refusal.Message = $"Recorded {reviewer} as having seen {string.Join(", ", marks.Select(static m => m.Id))}. " + refusal.Message;
             }
 
@@ -290,7 +329,15 @@ internal static class ContractsCommand
         root["rejectedExamples"] = JsonSerializer.SerializeToNode(old?.RejectedExamples);
         root["approvals"] = JsonSerializer.SerializeToNode(approvals);
         root["reReview"] = JsonSerializer.SerializeToNode(flags.Select(f => new { function = f.Function, promise = f.Promise, stop = f.Stop }));
-        await WriteBaselineAsync(path, root, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await WriteBaselineAsync(path, root, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return await RefuseAsync(source, DiagnosticCodes.BaselineUnreadable.Code,
+                $"The baseline {Path.GetFileName(path)} could not be written ({exception.Message}).", json, output, error, cancellationToken).ConfigureAwait(false);
+        }
         await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
         if (json)
         {
@@ -337,21 +384,14 @@ internal static class ContractsCommand
 
     private static async Task WriteBaselineAsync(string path, JsonNode root, CancellationToken cancellationToken)
     {
-        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        string text = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
         try
         {
-            string text = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
-            await File.WriteAllTextAsync(temporary, text, cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            File.Move(temporary, path, overwrite: true);
+            await Baseline.WriteTextAtomicallyAsync(path, text, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (FileWriteException.IsWriteFailure(exception))
         {
             throw FileWriteException.From(path, exception);
-        }
-        finally
-        {
-            File.Delete(temporary);
         }
     }
 

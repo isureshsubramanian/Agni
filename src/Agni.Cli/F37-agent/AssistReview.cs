@@ -92,10 +92,10 @@ internal static class AssistReview
             {
                 yield return (tree.TextOf(new FunctionSyntax(item).Name), item);
             }
-            else if (item.Kind is SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration
-                && item.ChildTokens().FirstOrDefault(static t => t.Kind == TokenKind.TypeName && !t.IsMissing) is { } owner)
+            else if (item.Kind is SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration or SyntaxKind.KeeperDeclaration
+                && item.ChildTokens().FirstOrDefault(static t => t.Kind is TokenKind.Name or TokenKind.TypeName && !t.IsMissing) is { } owner)
             {
-                foreach (SyntaxNode member in item.ChildNodes().SelectMany(static n => n.ChildNodes())
+                foreach (SyntaxNode member in item.ChildNodes().Concat(item.ChildNodes().SelectMany(static n => n.ChildNodes()))
                     .Where(static n => n.Kind == SyntaxKind.FunctionDeclaration))
                 {
                     yield return (tree.TextOf(owner) + "." + tree.TextOf(new FunctionSyntax(member).Name), member);

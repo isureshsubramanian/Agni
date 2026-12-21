@@ -5,7 +5,10 @@ using Agni.Core;
 
 namespace Agni.Emit;
 
-internal sealed record InterfaceBridge(string Interface, CoreInterfaceMember Member, MethodWriter Target, bool ChangesReceiver);
+internal sealed record InterfaceBridge(string Interface, CoreInterfaceMember Member, MethodWriter Target, bool ChangesReceiver)
+{
+    public MethodWriter? Checked { get; init; }
+}
 
 internal static class InterfaceWriter
 {
@@ -38,8 +41,12 @@ internal static class InterfaceWriter
 
             CoreInterface iface = program.Interfaces.Single(i => i.Name == key.Interface);
             CoreInterfaceMember member = iface.Members.Single(m => m.Name == key.Member);
-            bool changesReceiver = context.Program.FindFunction(implementation)!.Parameters[0].Kind == CoreLocalKind.MutParameter;
-            context.Data[key.Record].InterfaceBridges.Add(new InterfaceBridge(iface.Name, member, context.Methods[implementation], changesReceiver));
+            CoreFunction function = context.Program.FindFunction(implementation)!;
+            bool changesReceiver = function.Parameters[0].Kind == CoreLocalKind.MutParameter;
+            context.Data[key.Record].InterfaceBridges.Add(new InterfaceBridge(iface.Name, member, context.Methods[implementation], changesReceiver)
+            {
+                Checked = iface.IsPublic ? context.Entries.GetValueOrDefault(implementation) : null,
+            });
         }
     }
 }
@@ -132,12 +139,9 @@ internal sealed partial class MetadataEmitter
 
     private int EmitBridgeBody(DataCaseWriter made, InterfaceBridge bridge)
     {
-        var encoder = new InstructionEncoder(new BlobBuilder());
+        var encoder = new InstructionEncoder(new BlobBuilder(), new ControlFlowBuilder());
         StandaloneSignatureHandle locals = default;
         ClrType self = made.OpenType;
-        encoder.LoadArgument(0);
-        encoder.Call(MemberReference(new MethodTarget(ClrType.Runtime("Agni.Runtime", "InterfaceBoundary"),
-            "Validate", true, ClrType.Void, [ClrType.AnyObject])));
         if (bridge.ChangesReceiver)
         {
             var signature = new BlobBuilder();
@@ -149,6 +153,35 @@ internal sealed partial class MetadataEmitter
             }
 
             locals = _metadata.AddStandaloneSignature(_metadata.GetOrAddBlob(signature));
+        }
+
+        encoder.LoadArgument(0);
+        encoder.Call(MemberReference(new MethodTarget(ClrType.Runtime("Agni.Runtime", "InterfaceBoundary"),
+            "Validate", true, ClrType.Void, [ClrType.AnyObject])));
+        if (bridge.Checked is { } entry)
+        {
+            LabelHandle external = encoder.DefineLabel();
+            encoder.LoadArgument(0);
+            encoder.Call(MemberReference(new MethodTarget(ClrType.Runtime("Agni.Runtime", "InterfaceBoundary"),
+                "BridgeTrusted", true, ClrType.AgniBool, [ClrType.AnyObject])));
+            encoder.Branch(ILOpCode.Brfalse, external);
+            EmitBridgeCall(encoder, made, bridge, bridge.Target);
+            encoder.MarkLabel(external);
+            EmitBridgeCall(encoder, made, bridge, entry);
+        }
+        else
+        {
+            EmitBridgeCall(encoder, made, bridge, bridge.Target);
+        }
+
+        return _bodies.AddMethodBody(encoder, bridge.Target.Parameters.Count + 4, locals, MethodBodyAttributes.InitLocals);
+    }
+
+    private void EmitBridgeCall(InstructionEncoder encoder, DataCaseWriter made, InterfaceBridge bridge, MethodWriter target)
+    {
+        ClrType self = made.OpenType;
+        if (bridge.ChangesReceiver)
+        {
             encoder.LoadArgument(0);
             encoder.StoreLocal(0);
             encoder.LoadLocalAddress(0);
@@ -163,7 +196,7 @@ internal sealed partial class MetadataEmitter
             encoder.LoadArgument(i + 1);
         }
 
-        encoder.Call(RecordMethod(made, bridge.Target));
+        encoder.Call(RecordMethod(made, target));
         if (bridge.ChangesReceiver)
         {
             bool hasResult = !bridge.Target.ReturnType.IsVoid;
@@ -190,7 +223,6 @@ internal sealed partial class MetadataEmitter
         }
 
         encoder.OpCode(ILOpCode.Ret);
-        return _bodies.AddMethodBody(encoder, Math.Max(2, bridge.Target.Parameters.Count), locals, MethodBodyAttributes.InitLocals);
     }
 
     private MethodDefinitionHandle EmitInterfaceMethod(string iface, CoreInterfaceMember member, string name,

@@ -41,9 +41,11 @@ internal static class KitFiles
 
     public static string ProofsPath => Path.Combine(SkillFolder, "PROOFS.md");
 
+    public static string ProofMessagesPath => Path.Combine(SkillFolder, "PROOF-MESSAGES.md");
+
     public static string ErrorsPath => Path.Combine(SkillFolder, "ERRORS.md");
 
-    public static IReadOnlyList<string> TextPaths => [SkillPath, LanguagePath, ProofsPath, ErrorsPath];
+    public static IReadOnlyList<string> TextPaths => [SkillPath, LanguagePath, ProofsPath, ProofMessagesPath, ErrorsPath];
 
     public const int MostLinesPerTextFile = 800;
 

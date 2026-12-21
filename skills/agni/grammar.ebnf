@@ -1,15 +1,15 @@
-(* The Agni grammar: exactly what the compiler accepts today (Milestone 1).
+(* The Agni grammar: exactly what the Agni 1.0 compiler accepts.
 
    Agni today has functions, tests, foreign bindings to .NET methods and objects, the types Int, Float, Bool, Text and Byte,
-   let / var, if / else, while, for over a range, assert and print, and (from Milestone 2) records, choices and match,
+   let / var, if / else, while, for over a range, assert and print, and records, choices and match,
    and changing data safely with mut, owned and frozen, and absent values and failures as values:
    T?, Some / None, Result<T, E>, Ok / Err, ? and .unwrap(), waiting with async and await,
    and lists, maps and generic functions: List<T>, Map<K, V>, [1, 2], ["a": 1], xs[i], xs[a..b], fn first<T>,
    for over a list, set or map, sets made with Set(xs), changed with mut .add/.remove and printed, and function values: fn(x: Int) -> Int { x * 2 };
-   and (from Milestone 3) promises: requires and ensures lines with result and old(...), checked
+   and promises: requires and ensures lines with result and old(...), checked
    while the program runs, and range types: type Quantity = Int where value >= 1 and value <= 1000,
    whose rule is checked wherever a plain value becomes one, with Quantity.from(n) giving a Result,
-   and (from Milestone 8) parallel blocks: await parallel { f(), g() }, await parallel for x in xs { f(x) }
+   and parallel blocks: await parallel { f(), g() }, await parallel for x in xs { f(x) }
    and let (a, b) = ... for their results, and keepers: keeper Stock { var on_hand: Int  invariant on_hand >= 0 },
    reached only inside a visit, with stock { ... }. Sequences use Seq<T> and yield to produce items for
    a for loop or .to_list().
@@ -202,7 +202,7 @@ limit         = TYPENAME ;
 (* A lemma is a proof that never runs: agni verify proves its ensures from its requires once, and a
    call on a line of its own, such as same_double(n), adds its ensures as a fact after its requires
    is proved at the call. It gives back nothing and is not pub. Its block holds only let, if,
-   match, assert, calc, ?? and lemma calls; a lemma that calls itself has a decreases line. A file
+   match, assert, calc, ??, return and lemma calls; a lemma that calls itself has a decreases line. A file
    whose name ends in .proof.agni holds proof-only code: no main, no test, no foreign; a file that
    runs does not use it. *)
 lemma         = "lemma" NAME "(" [ parameters ] ")" { promise } [ decreases ] block ;
@@ -293,7 +293,8 @@ mut_call      = "mut" postfix ;
 
 (* calc { a == b <= c } proves each step (a == b, then b <= c) on its own, then gives the fact from
    the first to the last term (a <= c). The steps all use == and either < and <= or > and >=;
-   a term may start a new line. Terms are whole numbers. It never runs. *)
+   a term may start a new line. Whole-number terms use exact integer arithmetic; Float terms use
+   binary64 with rounding at each operation. It never runs. *)
 calc          = "calc" "{" [ NL ] bit_or { [ NL ] ( "==" | "<" | "<=" | ">" | ">=" ) bit_or } [ NL ] "}" ;
 
 (* ?? is a proof hole: agni check and agni verify print what is still to prove there and what is
@@ -379,7 +380,6 @@ pattern       = "_" | NAME | [ "-" ] INT | TEXT | "true" | "false"
      generic functions inside a record, more than one limit on a type parameter,
      owned in front of a field or a mut parameter, a type line without where, a range type over another
      type than Int, Float, Text or Byte,
-     methods and properties of .NET objects, creating .NET objects,
      decreases on a for loop, forall / exists over a map. *)
 
 map_loop_binding = "(" ( NAME | "_" ) "," ( NAME | "_" ) ")" ;

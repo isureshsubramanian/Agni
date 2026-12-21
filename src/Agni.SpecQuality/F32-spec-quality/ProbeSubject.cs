@@ -86,7 +86,7 @@ internal sealed class ProbeSubject
         if (found is not { } chosen)
         {
             bool member = tree.Root.DescendantNodesAndSelf()
-                .Where(static n => n.Kind is SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration)
+                .Where(static n => n.Kind is SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration or SyntaxKind.KeeperDeclaration)
                 .Any(owner => owner.DescendantNodesAndSelf().Where(static n => n.Kind == SyntaxKind.FunctionDeclaration)
                     .Any(n => string.Equals(OwnerName(tree, owner) + "." + tree.TextOf(new FunctionSyntax(n).Name), function, StringComparison.Ordinal)
                         || string.Equals(tree.TextOf(new FunctionSyntax(n).Name), function, StringComparison.Ordinal)));
@@ -106,7 +106,7 @@ internal sealed class ProbeSubject
     }
 
     private static string OwnerName(SyntaxTree tree, SyntaxNode owner) =>
-        owner.ChildTokens().FirstOrDefault(static t => t.Kind == TokenKind.TypeName) is { } name ? tree.TextOf(name) : string.Empty;
+        owner.ChildTokens().FirstOrDefault(static t => t.Kind is TokenKind.Name or TokenKind.TypeName && !t.IsMissing) is { } name ? tree.TextOf(name) : string.Empty;
 
     public string FreshName(string start, IReadOnlyList<ProbeCondition> alsoUsed)
     {

@@ -262,7 +262,8 @@ internal static class WalkerBitsTests
     [Test]
     private static async Task Limits_texts_name_what_stops_a_proof(CancellationToken cancellationToken)
     {
-        string proofs = await File.ReadAllTextAsync(BitsKit.KitPath("PROOFS.md"), cancellationToken).ConfigureAwait(false);
+        string proofs = await File.ReadAllTextAsync(BitsKit.KitPath("PROOFS.md"), cancellationToken).ConfigureAwait(false)
+            + "\n" + await File.ReadAllTextAsync(BitsKit.KitPath("PROOF-MESSAGES.md"), cancellationToken).ConfigureAwait(false);
         foreach ((string text, string part) in (ValueTuple<string, string>[])
         [
             (Limits.Bits, "limits on the inputs (from range types or requires) often help"),

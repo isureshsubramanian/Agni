@@ -99,8 +99,8 @@ internal sealed partial class FunctionLowerer
             values = CheckRequires(values, call.Span, into, [group]);
         }
 
-        return FinishCall(new CoreInterfaceCall(values[0], Names.Interface(iface), member.Name, values.GetRange(1, values.Count - 1),
-            TypeOf(call), call.Span), writeBacks, into);
+        var made = new CoreInterfaceCall(values[0], Names.Interface(iface), member.Name, values.GetRange(1, values.Count - 1), TypeOf(call), call.Span);
+        return FinishCall(made, writeBacks, into);
     }
 
     private RequiresGroup? InterfaceRequirements(FunctionSymbol member, InterfaceSymbol iface)

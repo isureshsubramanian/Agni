@@ -57,6 +57,25 @@ internal static class MainRunTests
                 ("division by zero", A_division_by_zero_in_main_is_broken_when_running_main_stops_there),
                 ("earlier runtime stop", An_overflow_after_main_stops_for_another_reason_stays_not_sure),
                 ("unreached overflow", An_overflow_main_never_reaches_stays_not_sure_and_says_main_was_run),
+                ("range conversion in main", A_broken_range_conversion_in_main_is_reported_broken),
+                ("map postcondition via main", A_false_postcondition_on_a_map_function_is_broken_when_main_stops_there),
+                ("multi-file map postcondition via main", static async cancellationToken =>
+                {
+                    using CliKit kit = CliKit.Open("f20-multifile-main-replay");
+                    string app =
+                        "use helpers\n\n"
+                        + "type Qty = Int where value >= 1 and value <= 3\n\n"
+                        + "fn score(reading: Map<Text, Qty>) -> Int\n    ensures result >= 0\n{\n    return -1\n}\n\n"
+                        + "fn main() {\n    print(\"{helpers.one()}\")\n    let m: Map<Text, Qty> = [\"a\": 1]\n    print(\"{score(m)}\")\n}\n";
+                    string helpers = new string('/', 2) + " Gives the default quantity.\n"
+                        + "pub fn one() -> Int {\n    return 1\n}\n";
+                    await kit.WriteAsync("app.agni", app, cancellationToken).ConfigureAwait(false);
+                    await kit.WriteAsync("helpers.agni", helpers, cancellationToken).ConfigureAwait(false);
+                    ProcessResult verify = await kit.AgniAsync(cancellationToken, "verify", "app.agni").ConfigureAwait(false);
+                    Check.Equal(1, verify.ExitCode, "multi-file main replay breaks false map postcondition: " + verify.Output + verify.Error);
+                    Check.Contains("Broken    app.score  ensures result >= 0", verify.Output);
+                    Check.Contains("it fails when run with reading = [:]", verify.Output);
+                }),
             ],
             cancellationToken);
 
@@ -110,6 +129,34 @@ internal static class MainRunTests
         {
             Check.Contains("main() was run and it finished without breaking it, so it is not reported as broken", verdict.Reason);
         }
+    }
+
+    private static async Task A_broken_range_conversion_in_main_is_reported_broken(CancellationToken cancellationToken)
+    {
+        const string source =
+            "type Qty = Int where value >= 1 and value <= 3\n\nrecord Batch {\n    count: Qty\n}\n\n"
+            + "fn main() {\n    let raw = 0\n    let b = Batch(count: raw)\n    print(\"{b.count}\")\n}\n";
+        VerificationReport report = await VerifyAsync(source, cancellationToken).ConfigureAwait(false);
+        Check.True(!report.AllProved, "broken range check makes AllProved false");
+        AssertVerdict range = report.RangeFits.Single();
+        Check.True(range.IsBroken, "range conversion is Broken: " + range.Reason);
+        Check.Equal("it fails when main() is run", range.Reason, "range reason");
+        Check.Contains("a value does not fit Qty where value >= 1 and value <= 3", range.Counterexample!.Stop);
+    }
+
+    private static async Task A_false_postcondition_on_a_map_function_is_broken_when_main_stops_there(CancellationToken cancellationToken)
+    {
+        const string header =
+            "type Qty = Int where value >= 1 and value <= 3\n\n"
+            + "fn score(reading: Map<Text, Qty>) -> Int\n    ensures result >= 0\n{\n    return -1\n}\n";
+        VerificationReport withoutMain = await VerifyAsync(header, cancellationToken).ConfigureAwait(false);
+        PromiseVerdict direct = ProvedKit.Promise(withoutMain, "score", "ensures result >= 0");
+        Check.True(direct.IsBroken && !direct.Proved, "a generated map input breaks it without main: " + direct.Reason);
+        Check.Contains("reading = [:]", direct.Reason);
+
+        VerificationReport withMain = await VerifyAsync(header + "\nfn main() {\n    let m: Map<Text, Qty> = [\"a\": 1]\n    print(\"{score(m)}\")\n}\n", cancellationToken).ConfigureAwait(false);
+        PromiseVerdict broken = ProvedKit.Promise(withMain, "score", "ensures result >= 0");
+        Check.True(broken.IsBroken && !broken.Proved, "still Broken with main: " + broken.Reason);
     }
 
     [Test]

@@ -21,6 +21,7 @@ internal sealed partial class MetadataEmitter
     private readonly Dictionary<string, EntityHandle> _types = new(StringComparer.Ordinal);
     private readonly Dictionary<string, MemberReferenceHandle> _members = new(StringComparer.Ordinal);
     private readonly Dictionary<MethodWriter, MethodDefinitionHandle> _ownMethods = new(ReferenceEqualityComparer.Instance);
+    private bool _runtimeAccess;
 
     public MetadataEmitter(ProgramWriter program)
     {
@@ -556,6 +557,49 @@ internal sealed partial class MetadataEmitter
         }
 
         _types[type.Key] = handle;
+        return handle;
+    }
+
+    private void AddRuntimeAccess()
+    {
+        EntityHandle attribute = RuntimeOwnType("System.Runtime.CompilerServices", "IgnoresAccessChecksToAttribute");
+        var signature = new BlobBuilder();
+        new BlobEncoder(signature)
+            .MethodSignature(SignatureCallingConvention.Default, 0, isInstanceMethod: true)
+            .Parameters(1, static returns => returns.Void(), static parameters => parameters.AddParameter().Type().String());
+        MemberReferenceHandle constructor = _metadata.AddMemberReference(attribute, _metadata.GetOrAddString(".ctor"), _metadata.GetOrAddBlob(signature));
+        var value = new BlobBuilder();
+        new BlobEncoder(value).CustomAttributeSignature(
+            fixedArguments => fixedArguments.AddArgument().Scalar().Constant(RuntimeLibrary().Name),
+            static namedArguments => namedArguments.Count(0));
+        _metadata.AddCustomAttribute(EntityHandle.AssemblyDefinition, constructor, _metadata.GetOrAddBlob(value));
+    }
+
+    private EntityHandle AgniDataMarker()
+    {
+        if (!_runtimeAccess)
+        {
+            _runtimeAccess = true;
+            AddRuntimeAccess();
+        }
+
+        return RuntimeOwnType("Agni.Runtime", "IAgniData");
+    }
+
+    private LibraryIdentity RuntimeLibrary() =>
+        _program.Libraries.LibraryDefining("Agni.Runtime.ProgramStop")
+            ?? throw new InvalidOperationException("The reference libraries do not define Agni.Runtime.ProgramStop.");
+
+    private EntityHandle RuntimeOwnType(string namespaceName, string name)
+    {
+        string key = "runtime:" + namespaceName + "." + name;
+        if (_types.TryGetValue(key, out EntityHandle existing))
+        {
+            return existing;
+        }
+
+        EntityHandle handle = TypeReference(RuntimeLibrary(), namespaceName, name);
+        _types[key] = handle;
         return handle;
     }
 

@@ -28,6 +28,16 @@ public enum StopKind
 
     TextIndexOutOfRange = 12,
 
+    ValueContainsItself = 13,
+
+    ValueTooDeep = 14,
+
+    NotText = 15,
+
+    CallsTooDeep = 16,
+
+    TooLarge = 17,
+
     RequiresBroken = 20,
 
     EnsuresBroken = 21,

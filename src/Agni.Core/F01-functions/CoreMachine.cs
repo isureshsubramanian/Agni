@@ -101,7 +101,7 @@ internal sealed partial class CoreMachine
         {
             throw new LimitSignal(
                 CoreRunOutcome.TooDeep,
-                $"The reference interpreter stopped: calls nested more than {_limits.MaxCallDepth} deep, in '{function.Name}'.");
+                $"The reference interpreter stopped: calls nested more than {_limits.MaxCallDepth} deep, in '{_program.ShownName(function.Name)}'.");
         }
 
         _depth++;
@@ -280,14 +280,7 @@ internal sealed partial class CoreMachine
                 return frame.Visited.First((long)visited[0]!, visited[1]!);
             case CorePrimitive { Operation: CoreOperation.CallValue } callValue:
                 object?[] arguments = EvaluateAll(callValue.Arguments, frame);
-                object? result = ApplyCollection(callValue, arguments);
-                if (arguments[0] is Delegate && callValue.ResultCheck is { } given)
-                {
-                    Store(frame, given.Value, result);
-                    Execute(given.Checks, frame);
-                }
-
-                return result;
+                return ApplyCollection(callValue, arguments);
             case CorePrimitive { Operation: CoreOperation.KeeperMake or CoreOperation.KeeperGet or CoreOperation.KeeperSet or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave } keeper:
                 return ApplyKeeper(keeper, EvaluateAll(keeper.Arguments, frame));
             case CorePrimitive primitive:

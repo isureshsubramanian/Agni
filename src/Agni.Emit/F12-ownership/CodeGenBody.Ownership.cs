@@ -26,7 +26,11 @@ internal sealed partial class CodeGenBody
     private void WriteReference(CoreRef reference)
     {
         CoreLocal local = reference.Local;
-        if (_sequence is null && local.Kind == CoreLocalKind.MutParameter)
+        if (_entryLocals is not null && local.Index < _function.Parameters.Count && _entryLocals.TryGetValue(local.Index, out LocalSlot? own))
+        {
+            _method.LoadLocalAddress(own);
+        }
+        else if (_sequence is null && local.Kind == CoreLocalKind.MutParameter)
         {
             _method.LoadArgument(local.Index);
         }

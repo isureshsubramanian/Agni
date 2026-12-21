@@ -295,6 +295,7 @@ internal sealed class EntryChecks
 
         public List<CoreLocal> Locals { get; }
 
+
         public List<(AgniType Type, CoreLocal Stack, CoreLocal Top)> Kinds { get; } = [];
 
         public CoreLocal Order { get; }

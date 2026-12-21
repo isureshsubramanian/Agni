@@ -200,16 +200,18 @@ internal static class TextLibraryRunTests
         + Public("pub fn ends(t: Text, p: Text) -> Bool {\n    return t.ends_with(p)\n}\n\n")
         + Public("pub fn join(a: Text, b: Text) -> Text {\n    return \"{a}{b}\"\n}\n\n")
         + Public("pub fn joined_length(a: Text, b: Text) -> Int {\n    return join(a, b).length\n}\n\n")
-        + Public("pub fn callback(make: fn() -> Text) -> Text {\n    return make()\n}\n\n")
-        + "fn echo(t: Text) -> Text {\n    return t\n}\n\n"
-        + Public("pub fn maker() -> fn(Text) -> Text {\n    return echo\n}\n\n")
-        + "fn generic_echo<T>(sample: T) -> fn(T) -> T {\n    let _ = sample\n    return fn(t: T) -> T { t }\n}\n\n"
-        + Public("pub fn generic_maker() -> fn(Text) -> Text {\n    return generic_echo(\"\")\n}\n\n")
         + "pub record Box {\n    items: List<Text>\n}\n\n"
         + Public("pub fn unpack(box: Box) -> Text {\n    return box.items[0]\n}\n\n")
         + Public("pub fn is_nan(x: Float) -> Bool {\n    return x.is_nan()\n}\n\n")
         + Public("pub fn is_finite(x: Float) -> Bool {\n    return x.is_finite()\n}\n\n")
         + "fn main() {\n    print(\"{size(\"a\")}\")\n}\n";
+
+    private static readonly string CrossingSource =
+        Public("pub fn callback(make: fn() -> Text) -> Text {\n    return make()\n}\n\n")
+        + "fn echo(t: Text) -> Text {\n    return t\n}\n\n"
+        + Public("pub fn maker() -> fn(Text) -> Text {\n    return echo\n}\n\n")
+        + "fn generic_echo<T>(sample: T) -> fn(T) -> T {\n    let _ = sample\n    return fn(t: T) -> T { t }\n}\n\n"
+        + Public("pub fn generic_maker() -> fn(Text) -> Text {\n    return generic_echo(\"\")\n}\n\n");
 
     private static readonly (string Label, string Function, object[] Arguments, object Expected)[] Calls =
     [
@@ -250,7 +252,6 @@ internal static class TextLibraryRunTests
         ("an isolated low half is replaced", "one", ["\uDE00", 0L], "\uFFFD"),
         ("joining halves from different arguments keeps both replacements", "join", ["\uD83D", "\uDE00"], "\uFFFD\uFFFD"),
         ("the joined length is the sum of the argument lengths", "joined_length", ["\uD83D", "\uDE00"], 2L),
-        ("a host callback result is repaired", "callback", [new Func<string>(static () => "\uD83D")], "\uFFFD"),
     ];
 
     [Test]
@@ -282,11 +283,8 @@ internal static class TextLibraryRunTests
                     ?? throw new CheckFailedException("the program has no method " + function);
                 Check.Equal(expected, method.Invoke(null, arguments), label + " (compiled)");
             }
-            foreach (string factory in (string[])["maker", "generic_maker"])
-            {
-                var echo = (Func<string, string>)type.GetMethod(factory)!.Invoke(null, null)!;
-                Check.Equal("\uFFFD", echo("\uD83D"), factory + " repairs callback arguments from C#");
-            }
+            Check.Equal(3, Agni.Tests.Functions.CheckerKit.CheckText(CrossingSource).AllDiagnostics.Count(static d => d.Code == Agni.Diagnostics.DiagnosticCodes.CrossingFunctionOrSequence.Code),
+                "a host callback and function values given to C# are refused in 1.0");
 
             var items = new AgniList<string>(1).Add("\uDE00");
             object box = type.GetNestedType("Box")!.GetConstructors().Single().Invoke([items]);

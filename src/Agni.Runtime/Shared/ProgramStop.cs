@@ -13,7 +13,7 @@ public static class ProgramStop
 
     public static string Format(StopKind kind, SourceLocation location, string details)
     {
-        if (kind is StopKind.RequiresBroken or StopKind.EnsuresBroken or StopKind.InvariantBroken or StopKind.RangeRuleBroken or StopKind.PromiseBitsLost)
+        if (kind is StopKind.RequiresBroken or StopKind.EnsuresBroken or StopKind.InvariantBroken or StopKind.RangeRuleBroken or StopKind.PromiseBitsLost or StopKind.TooLarge)
         {
             return Prefix + details + " at " + location + "\n";
         }
@@ -33,6 +33,10 @@ public static class ProgramStop
             StopKind.ForeignGaveAbsent => "a .NET method gave back no value",
             StopKind.ForeignNumberTooBig => "number too big for .NET",
             StopKind.UnwrappedFailure => "unwrapped a failure",
+            StopKind.ValueContainsItself => "a value contains itself",
+            StopKind.ValueTooDeep => "a value is nested too deeply",
+            StopKind.NotText => "a .NET object cannot be turned into text",
+            StopKind.CallsTooDeep => "out of stack: calls nested too deep",
             _ => "unknown failure",
         };
         string middle = string.IsNullOrEmpty(details) ? string.Empty : (kind == StopKind.UnwrappedFailure ? ": " + DataText.OneLine(details) : " in " + details);

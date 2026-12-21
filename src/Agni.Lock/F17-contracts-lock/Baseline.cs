@@ -80,6 +80,40 @@ public sealed record Baseline(
         return Path.ChangeExtension(sourcePath, null) + Extension;
     }
 
+    public static Task WriteTextAtomicallyAsync(string path, string text, CancellationToken cancellationToken) =>
+        WriteBytesAtomicallyAsync(path, new System.Text.UTF8Encoding(false).GetBytes(text), cancellationToken);
+
+    public static async Task WriteBytesAtomicallyAsync(string path, byte[] bytes, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(bytes);
+        if (ApprovalLock.BaselineMayExist(path))
+        {
+            using var checkWrite = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+        }
+
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await File.WriteAllBytesAsync(temporary, bytes, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(temporary))
+                {
+                    File.Delete(temporary);
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+
     public static (Baseline? Baseline, IReadOnlyList<string> Problems) Read(string text)
     {
         ArgumentNullException.ThrowIfNull(text);

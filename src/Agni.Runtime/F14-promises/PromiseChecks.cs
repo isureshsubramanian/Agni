@@ -11,6 +11,17 @@ public static class PromiseChecks
     public static string InvariantDetails(string function, string promise) =>
         "a loop in " + function + " broke its promise " + promise;
 
+    public static string DotNetEnsuresDetails(string member, string promise) =>
+        "the .NET implementation of " + member + " broke its promise " + promise;
+
+    public static void DotNetEnsures(bool kept, string member, string promise, SourceLocation location)
+    {
+        if (!kept)
+        {
+            ProgramStop.Stop(StopKind.EnsuresBroken, location, DotNetEnsuresDetails(member, promise));
+        }
+    }
+
     public static void Invariant(bool kept, string function, string promise, SourceLocation location)
     {
         if (!kept)

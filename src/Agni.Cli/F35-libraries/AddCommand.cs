@@ -1,6 +1,7 @@
 using System.Text;
 using Agni.Diagnostics;
 using Agni.Semantics;
+using Agni.SpecQuality;
 
 namespace Agni.Cli;
 
@@ -59,7 +60,7 @@ internal static class AddCommand
                 if (version is null)
                 {
                     ProjectFile probe = project with { Packages = [new ProjectPackage(name, "*")] };
-                    RestoreOutcome discovery = await PackageRestore.RestoreInAsync(probe, workspace, shown, text, name, cancellationToken).ConfigureAwait(false);
+                    RestoreOutcome discovery = await PackageRestore.RestoreInAsync(probe, workspace, shown, text, name, null, cancellationToken).ConfigureAwait(false);
                     if (discovery.Problems.Count > 0)
                     {
                         return await RefuseAsync(discovery.Problems).ConfigureAwait(false);
@@ -91,7 +92,7 @@ internal static class AddCommand
                     return await RefuseAsync(locked.Problems).ConfigureAwait(false);
                 }
 
-                RestoreOutcome restored = await PackageRestore.RestoreInAsync(candidate, workspace, shown, updated.TrimStart('\uFEFF'), null, cancellationToken).ConfigureAwait(false);
+                RestoreOutcome restored = await PackageRestore.RestoreInAsync(candidate, workspace, shown, updated.TrimStart('\uFEFF'), null, text.TrimStart('\uFEFF'), cancellationToken).ConfigureAwait(false);
                 if (restored.Problems.Count > 0)
                 {
                     return await RefuseAsync(restored.Problems).ConfigureAwait(false);
@@ -103,7 +104,15 @@ internal static class AddCommand
                     return await RefuseAsync(changed).ConfigureAwait(false);
                 }
 
-                string newLock = PackageLock.Write(restored.Packages.Select(static p => (p.Name, p.Version, p.Hash)));
+                string[] older = [.. restored.Packages
+                    .Where(static p => p.Runtime.Any(LibraryAssemblies.BuiltByOlderAgni))
+                    .Select(p => lines.Section(DiagnosticCodes.LibraryBuiltByOlderAgni, LibraryAssemblies.OlderAgniMessage + $" ({p.Name} {p.Version})"))];
+                if (older.Length > 0)
+                {
+                    return await RefuseAsync(older).ConfigureAwait(false);
+                }
+
+                                string newLock = PackageLock.Write(restored.Packages.Select(static p => (p.Name, p.Version, p.Hash)));
                 await PublishAsync(workspace, path, original, updated, lockPath, lockBytes, newLock, cancellationToken).ConfigureAwait(false);
                 return await SuccessAsync(version, alreadyListed: false).ConfigureAwait(false);
             }

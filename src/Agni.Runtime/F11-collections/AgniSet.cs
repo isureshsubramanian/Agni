@@ -1,8 +1,9 @@
 namespace Agni.Runtime;
 
-public sealed class AgniSet<T> : ISharedValue, TextBoundary.ICollection
+public sealed class AgniSet<T> : ISharedValue, TextBoundary.ICollection, TextBoundary.IMemberItems
     where T : notnull
 {
+    private static readonly bool s_mayHoldReferences = !typeof(T).IsValueType;
     private readonly HashSet<T> _members;
     private readonly List<T> _order;
     private volatile bool _shared;
@@ -24,6 +25,11 @@ public sealed class AgniSet<T> : ISharedValue, TextBoundary.ICollection
 
     public AgniSet<T> Add(T item)
     {
+        if (_order.Count >= SizeLimit.LargestCollection && !_members.Contains(item))
+        {
+            SizeLimit.TooLarge("set", "items", SizeLimit.LargestCollection);
+        }
+
         var result = new AgniSet<T>(Items());
         if (result._members.Add(item))
         {
@@ -40,6 +46,14 @@ public sealed class AgniSet<T> : ISharedValue, TextBoundary.ICollection
         result._order.Remove(item);
         return result;
     }
+
+    bool TextBoundary.ICollection.MayHoldReferences => s_mayHoldReferences;
+
+    bool TextBoundary.ICollection.MayHoldParts => false;
+
+    TextBoundary.ICollection TextBoundary.ICollection.CloneFlat() => this;
+
+    bool TextBoundary.IMemberItems.Has(object? item) => item is T typed && _members.Contains(typed);
 
     object?[] TextBoundary.ICollection.BoundaryItems() =>
         [.. _order.Select(static item => (object?)item)];

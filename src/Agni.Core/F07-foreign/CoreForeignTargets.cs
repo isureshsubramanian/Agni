@@ -95,11 +95,6 @@ public static class CoreForeignTargets
                 break;
             case CorePrimitive primitive:
                 All(primitive.Arguments, found, seen);
-                if (primitive.ResultCheck is { } given)
-                {
-                    Statements(given.Checks, found, seen);
-                }
-
                 break;
             case CoreFunctionValue { Captures: { } captures }:
                 Expression(captures, found, seen);

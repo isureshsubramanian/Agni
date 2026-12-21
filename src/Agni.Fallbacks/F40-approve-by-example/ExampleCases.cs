@@ -50,7 +50,7 @@ public static class ExampleCases
 
     public const int PerFunction = 3;
 
-    public const int LongestValue = 20;
+    public const int LongestValue = 40;
 
     private const int MostAttempts = 400;
 
@@ -81,7 +81,8 @@ public static class ExampleCases
     {
         string name = program.NameInFile(function);
         CoreFunction sourceFunction = function with { Name = name };
-        string[] promises = [.. function.Promises.Select(static p => p.Text)];
+        string[] promises = [.. function.Promises.Concat(function.InheritedPromises).Select(static p => p.Text)];
+        string contractIdentity = ContractIdentity(program, sourceFunction, function);
         ExampleFunction None(string reason) => new(name, promises, [], reason);
 
         if (Unsupported(program, function, reach) is { } why)
@@ -92,9 +93,9 @@ public static class ExampleCases
         var random = new SplitMix(unchecked(Seed ^ NameSeed(name)));
         var maker = new ValueMaker(program, random);
         var limits = new CoreRunLimits { StepBudget = GeneratedTestOptions.DefaultStepBudget };
-        CoreFunction[] requires = [.. function.Promises
+        (CoreFunction Helper, bool Inherited)[] requires = [.. function.Promises.Concat(function.InheritedPromises)
             .Where(static p => p.Kind == CorePromiseKind.Requires)
-            .Select(p => program.FindFunction(p.Helper)!)];
+            .Select(p => (program.FindFunction(p.Helper)!, function.InheritedPromises.Contains(p)))];
         var cases = new List<ExampleCase>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var results = new HashSet<string>(StringComparer.Ordinal);
@@ -117,7 +118,7 @@ public static class ExampleCases
                 continue;
             }
 
-            (IReadOnlyList<string> setup, string call) = SavedTest.CallOf(sourceFunction, inputs);
+            (IReadOnlyList<string> setup, string call) = SavedTest.CallOf(sourceFunction, inputs, program);
             if (!seen.Add(call))
             {
                 continue;
@@ -125,15 +126,16 @@ public static class ExampleCases
 
             object[] values = [.. inputs.Select(static i => i.Value!)];
             if (!await RangeInputs.MeetsAsync(program, function, values, limits, runInput, cancellationToken).ConfigureAwait(false)
+                || !await KeeperInputs.MeetAsync(program, values, limits, cancellationToken).ConfigureAwait(false)
                 || !await MeetsAsync(program, requires, values, limits, runInput, cancellationToken).ConfigureAwait(false))
             {
                 continue;
             }
 
             CoreRunResult run = runInput is not null
-                ? await runInput(program, function.Name, values, false, cancellationToken).ConfigureAwait(false)
+                ? await runInput(program, function.Name, KeeperInputs.CopyAll(values), false, cancellationToken).ConfigureAwait(false)
                 : await CoreInterpreter
-                .CallAsync(program, function.Name, values, TextWriter.Null, limits, cancellationToken)
+                .CallAsync(program, function.Name, KeeperInputs.CopyAll(values), TextWriter.Null, limits, cancellationToken)
                 .ConfigureAwait(false);
             if (run.Outcome != CoreRunOutcome.Finished || Source(run.Value, function.ReturnType, program) is not { } result || result.Length > LongestValue)
             {
@@ -147,7 +149,7 @@ public static class ExampleCases
 
             GeneratedInput[] shown = [.. function.Parameters.Select((p, i) => new GeneratedInput(ShownName(sourceFunction, p), inputs[i].Text))];
             string fingerprint = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
-                name + "\n" + string.Join(", ", shown.Select(static i => i.Name + " = " + i.Text)) + "\n" + result)))[..4];
+                contractIdentity + "\n" + string.Join(", ", shown.Select(static i => i.Name + " = " + i.Text)) + "\n" + result)))[..4];
             string id = name + "-" + (cases.Count + 1).ToString(CultureInfo.InvariantCulture) + "-" + fingerprint;
             cases.Add(new ExampleCase(id, name, shown, setup, call, result));
             selected?.Add(new WrongVersionInput(values, shown));
@@ -206,14 +208,15 @@ public static class ExampleCases
             ? "a ForeignError comes only from .NET, so it is not shown in examples"
             : null;
 
-    internal static async Task<bool> MeetsAsync(CoreProgram program, CoreFunction[] requires, object[] values, CoreRunLimits limits, WrongVersionRun? run, CancellationToken cancellationToken)
+    internal static async Task<bool> MeetsAsync(CoreProgram program, (CoreFunction Helper, bool Inherited)[] requires, object[] values, CoreRunLimits limits, WrongVersionRun? run, CancellationToken cancellationToken)
     {
-        foreach (CoreFunction helper in requires)
+        foreach ((CoreFunction helper, bool inherited) in requires)
         {
+            object[] checkValues = inherited ? values[1..] : values;
             CoreRunResult check = run is not null
-                ? await run(program, helper.Name, values, false, cancellationToken).ConfigureAwait(false)
+                ? await run(program, helper.Name, checkValues, false, cancellationToken).ConfigureAwait(false)
                 : await CoreInterpreter
-                .CallAsync(program, helper.Name, values, TextWriter.Null, limits, cancellationToken)
+                .CallAsync(program, helper.Name, checkValues, TextWriter.Null, limits, cancellationToken)
                 .ConfigureAwait(false);
             if (check.Outcome != CoreRunOutcome.Finished || check.Value is not true)
             {
@@ -300,6 +303,52 @@ public static class ExampleCases
 
     internal static string ShownName(CoreFunction function, CoreLocal parameter) =>
         string.Equals(parameter.Name, SavedTest.SelfName, StringComparison.Ordinal) ? SavedTest.ReceiverName(function) : parameter.Name;
+
+    private static string ContractIdentity(CoreProgram program, CoreFunction sourceFunction, CoreFunction function)
+    {
+        var text = new StringBuilder(sourceFunction.Name);
+        foreach (CoreLocal parameter in function.Parameters)
+        {
+            text.Append('\n').Append(parameter.Kind).Append(':').Append(ShownName(sourceFunction, parameter))
+                .Append(':').Append(parameter.RangeType ?? parameter.Type.Name);
+            AppendRangeShape(text, parameter.RangeShape);
+        }
+
+        text.Append("\n->").Append(function.ReturnRange ?? function.ReturnType.Name);
+        foreach (CorePromise promise in function.Promises)
+        {
+            text.Append('\n').Append(promise.Kind).Append(':').Append(promise.Text);
+        }
+
+        foreach (CorePromise inherited in function.InheritedPromises)
+        {
+            text.Append("\ninherited:").Append(inherited.Kind).Append(':').Append(inherited.Text);
+        }
+
+        foreach (CoreRangeType range in program.RangeTypes)
+        {
+            text.Append("\nrange:").Append(range.Name).Append(':').Append(range.Parent ?? range.Base.Name).Append(':').Append(range.Rule);
+        }
+
+        return text.ToString();
+    }
+
+    private static void AppendRangeShape(StringBuilder text, CoreRangeShape? shape)
+    {
+        if (shape is null)
+        {
+            return;
+        }
+
+        text.Append('[').Append(shape.Range ?? string.Empty);
+        foreach (CoreRangeShape? child in shape.Arguments)
+        {
+            text.Append(',');
+            AppendRangeShape(text, child);
+        }
+
+        text.Append(']');
+    }
 
     internal static ulong NameSeed(string name)
     {

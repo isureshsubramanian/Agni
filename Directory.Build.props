@@ -15,15 +15,17 @@
   </PropertyGroup>
   <!-- Packages (D-504). The one version of Agni, Agni.Runtime and Agni.Sdk; the release workflow passes the tag's version instead. -->
   <PropertyGroup>
-    <Version>1.0.0-preview.3</Version>
+    <Version>1.0.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Agni.Cli' Or '$(MSBuildProjectName)' == 'Agni.Runtime' Or '$(MSBuildProjectName)' == 'Agni.Sdk'">
     <Authors>Agni contributors</Authors>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
-    <!-- The owner fills this in with the repository's web address; empty means no address in the packages. -->
-    <RepositoryUrl></RepositoryUrl>
+    <!-- The repository's web address: nuget.org links to it as the source repository and the project website. -->
+    <RepositoryUrl>https://github.com/isureshsubramanian/Agni</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageProjectUrl>https://github.com/isureshsubramanian/Agni</PackageProjectUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>

@@ -38,6 +38,10 @@ internal sealed partial class FunctionLowerer
             AddPublicRequiresEntryChecks(function, parameters, entry);
         }
 
+        List<CoreStatement> callback = !function.IsPublic && returnType.Kind != CoreTypeKind.Seq
+            ? EntryFor([(member.Owner.Type, receiver, function.NameSpan), .. function.Parameters.Select((p, i) => (p.Type, parameters[i + 1], p.NameSpan))])
+            : [];
+
         return new CoreFunction(
             _owner,
             CoreFunctionKind.Function,
@@ -57,6 +61,7 @@ internal sealed partial class FunctionLowerer
             Promises = Describe(_file, function, _owner, Names),
             InheritedPromises = DescribeInherited(function),
             EntryChecks = entry,
+            CallbackChecks = callback,
         };
     }
 

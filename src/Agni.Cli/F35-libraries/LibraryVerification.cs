@@ -1,3 +1,5 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using Agni.Core;
 using Agni.Diagnostics;
 using Agni.Emit;
@@ -12,6 +14,11 @@ namespace Agni.Cli;
 internal static class LibraryVerification
 {
     public const string Option = "--libraries";
+
+    private static readonly JsonSerializerOptions DeclarationText = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     public static async Task<IReadOnlyList<string>> CheckAsync(ProjectPackages? project, CancellationToken cancellationToken)
     {
@@ -109,6 +116,12 @@ internal static class LibraryVerification
 
     private static void Compare(string label, LibraryContract recorded, LibraryContract actual, List<string> problems)
     {
+        CompareDeclarations(label, "signature", Signatures(recorded), Signatures(actual), problems);
+        CompareDeclarations(label, "type declaration", Types(recorded), Types(actual), problems);
+        CompareDeclarations(label, "interface declaration", Interfaces(recorded), Interfaces(actual), problems);
+        CompareDeclarations(label, "type rule", Rules(recorded.TypeRules), Rules(actual.TypeRules), problems);
+        CompareDeclarations(label, "keeper rule", Rules(recorded.KeeperRules), Rules(actual.KeeperRules), problems);
+
         if (recorded.ExternalInterfaces is not { } recordedInterfaces
             || actual.ExternalInterfaces is not { } actualInterfaces
             || !recordedInterfaces.Order(StringComparer.Ordinal).SequenceEqual(actualInterfaces.Order(StringComparer.Ordinal), StringComparer.Ordinal))
@@ -132,6 +145,43 @@ internal static class LibraryVerification
             }
         }
     }
+
+    private static void CompareDeclarations(string label, string part,
+        IEnumerable<(string Name, string Text)> recorded, IEnumerable<(string Name, string Text)> actual, List<string> problems)
+    {
+        var before = recorded.ToLookup(static item => item.Name, static item => item.Text, StringComparer.Ordinal);
+        var after = actual.ToLookup(static item => item.Name, static item => item.Text, StringComparer.Ordinal);
+        foreach (string name in before.Select(static group => group.Key).Union(after.Select(static group => group.Key), StringComparer.Ordinal))
+        {
+            string[] earlier = [.. before[name].Order(StringComparer.Ordinal)];
+            string[] now = [.. after[name].Order(StringComparer.Ordinal)];
+            if (!earlier.SequenceEqual(now, StringComparer.Ordinal))
+            {
+                problems.Add($"{DiagnosticCodes.LibraryVerdictChanged.Code}: {label}, {name}, {part}: recorded {Show(earlier)}, re-verified {Show(now)}.");
+            }
+        }
+    }
+
+    private static string Show(string[] declarations) => declarations.Length == 0 ? "missing" : string.Join("; ", declarations);
+
+    private static IEnumerable<(string Name, string Text)> Signatures(LibraryContract contract) =>
+        contract.Functions.Select(static f => (f.Name, f.Header))
+            .Concat(contract.Interfaces.SelectMany(static i => i.Members.Select(f => (i.Name + " member " + f.Name, f.Header))))
+            .Concat(contract.Types.SelectMany(static t => t.Provides.Select(f => (t.Name + " provides " + f.Name, f.Header))));
+
+    private static IEnumerable<(string Name, string Text)> Types(LibraryContract contract) =>
+        contract.Types.Select(static t => (t.Name, JsonSerializer.Serialize(new { kind = t.Kind, header = t.Header, members = t.Members }, DeclarationText)));
+
+    private static IEnumerable<(string Name, string Text)> Interfaces(LibraryContract contract) =>
+        contract.Interfaces.Select(static i => (i.Name, i.Header));
+
+    private static IEnumerable<(string Name, string Text)> Rules(IReadOnlyList<LibraryRule> rules) =>
+        rules.Select(static r => (r.Name, JsonSerializer.Serialize(new
+        {
+            text = r.Text,
+            reading = r.Reading,
+            uses = r.Uses.Order(StringComparer.Ordinal),
+        }, DeclarationText)));
 
     private static Dictionary<(string Function, string Promise), string[]> Promises(LibraryContract contract) =>
         contract.Functions.SelectMany(f => f.Promises.Select(p => (f.Name, Promise: p)))

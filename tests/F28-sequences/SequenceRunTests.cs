@@ -108,25 +108,13 @@ internal static class SequenceRunTests
                 print("after call")
             }
             """, "", "seqrun.agni:8:13", token)),
-        ("external call checks requires", async token =>
+        ("a public sequence is refused for C# callers", token =>
         {
+            token.ThrowIfCancellationRequested();
             string source = Intent("Yields the even numbers below the limit.") + Evens.Replace("fn evens", "pub fn evens", StringComparison.Ordinal);
-            CoreRunResult result = await CoreKit.CallAsync(source, "evens", [-1L], token).ConfigureAwait(false);
-            Check.Equal(CoreRunOutcome.Stopped, result.Outcome, "outcome");
-            Check.True(result.StopMessage?.Contains("requires limit >= 0", StringComparison.Ordinal) == true, result.StopMessage ?? "stop message");
-
-            string? message = null;
-            using IDisposable redirect = Agni.Runtime.ProgramStop.Redirected(text => message = text, _ => throw new OperationCanceledException());
-            try
-            {
-                await BehaviourKit.CallCompiledAsync("seqrun", source + "fn main() {}", "evens", [-1L], token).ConfigureAwait(false);
-                Check.Fail("the exported factory should check its requires");
-            }
-            catch (TargetInvocationException error) when (error.InnerException is OperationCanceledException)
-            {
-                Check.Equal(result.StopMessage!.Replace("core.agni", "seqrun.agni", StringComparison.Ordinal),
-                    message, "compiled external call stop");
-            }
+            Agni.Diagnostics.Diagnostic refused = Agni.Tests.Functions.CheckerKit.RejectedWith(source, Agni.Diagnostics.DiagnosticCodes.CrossingFunctionOrSequence);
+            Check.Equal("Seq<Int>", Agni.Tests.Functions.CheckerKit.Underlined(refused), "a Seq cannot cross to .NET in 1.0");
+            return Task.CompletedTask;
         }),
         ("invariant stops before requesting another item", token => StopsInBothAsync(Naturals + """
             fn main() {

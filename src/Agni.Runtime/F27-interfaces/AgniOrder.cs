@@ -37,49 +37,14 @@ public static class AgniOrder
         _ => equalData?.Invoke(left, right) ?? throw new InvalidOperationException("These values need a data equality function."),
     };
 
-    public static bool EqualCompiled(object? left, object? right) => Equal(left, right, EqualCompiledData);
+    public static bool EqualCompiled(object? left, object? right) => DeepCompare.Equal(left, right);
 
-    private static bool EqualCompiledData(object left, object right)
-    {
-        Type type = left.GetType();
-        if (type != right.GetType() || TextBoundary.Describe(left) is not { } a || TextBoundary.Describe(right) is not { } b
-            || a.Items.Count != b.Items.Count)
-        {
-            return false;
-        }
-
-        Type definition = type.IsGenericType ? type.GetGenericTypeDefinition() : type;
-        if (definition == typeof(AgniSet<>))
-        {
-            return a.Items.All(b.Items.Contains);
-        }
-
-        if (definition == typeof(AgniMap<,>))
-        {
-            var entries = new Dictionary<object, object?>();
-            for (int i = 0; i < b.Items.Count; i += 2)
-            {
-                entries.Add(b.Items[i]!, b.Items[i + 1]);
-            }
-
-            for (int i = 0; i < a.Items.Count; i += 2)
-            {
-                if (!entries.TryGetValue(a.Items[i]!, out object? value) || !EqualCompiled(a.Items[i + 1], value))
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
-        return a.Items.Zip(b.Items).All(pair => EqualCompiled(pair.First, pair.Second));
-    }
+    public static bool EqualCompiled(object? left, object? right, SourceLocation location) => DeepCompare.Equal(left, right);
 
     public static long EqualityHash(object? value) => value switch
     {
         long or byte or double or bool or string => ItemCounts.HashItem(value),
-        _ => 0L,
+        _ => DeepCompare.Hash(value),
     };
 
     public static bool IsSorted<T>(IEnumerable<T> items)

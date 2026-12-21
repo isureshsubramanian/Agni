@@ -227,9 +227,9 @@ public static class AssistLoop
             }
 
             string done = changed
-                ? $"Done in {Count(number)} {(number == 1 ? "round" : "rounds")}: wrote {ShownPaths.Slashes(path)}."
+                ? $"Done in {Count(number)} {(number == 1 ? "round" : "rounds")}: wrote {path}."
                     + (update is null ? string.Empty : $" Promises were {AssistReviewItem.Status}.")
-                : $"Done in {Count(number)} {(number == 1 ? "round" : "rounds")}: the reply gives the same file, so {ShownPaths.Slashes(path)} is unchanged.";
+                : $"Done in {Count(number)} {(number == 1 ? "round" : "rounds")}: the reply gives the same file, so {path} is unchanged.";
             return new AssistResult(AssistStatus.Done, rounds, done, changed, null, [], [], current);
         }
 

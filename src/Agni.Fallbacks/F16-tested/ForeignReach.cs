@@ -56,7 +56,7 @@ internal sealed class ForeignReach
     public bool ReachesFromTest(CoreFunction test)
     {
         var calls = new List<string>();
-        return test.Body.Any(s => Statement(s, calls)) || calls.Any(Reaches);
+        return Walk(test.Body, calls) || calls.Any(Reaches);
     }
 
     private (bool Direct, List<string> Calls) Direct(CoreFunction function)
@@ -64,7 +64,7 @@ internal sealed class ForeignReach
         if (!_direct.TryGetValue(function.Name, out (bool Direct, List<string> Calls) found))
         {
             var calls = new List<string>();
-            bool direct = function.EntryChecks.Concat(function.Body).Any(s => Statement(s, calls));
+            bool direct = Walk(function.EntryChecks.Concat(function.Body), calls);
             found = (direct, calls);
             _direct[function.Name] = found;
         }
@@ -72,21 +72,82 @@ internal sealed class ForeignReach
         return found;
     }
 
-    private bool Statement(CoreStatement statement, List<string> calls) => statement switch
+    private bool Walk(IEnumerable<CoreStatement> statements, List<string> calls)
     {
-        CoreSet set => Expression(set.Value, calls),
-        CoreDo run => Expression(run.Value, calls),
-        CoreIf choice => Expression(choice.Condition, calls) | choice.Then.Any(s => Statement(s, calls)) | choice.Else.Any(s => Statement(s, calls)),
-        CoreYield item => Expression(item.Value, calls),
-        CoreSequenceLoop loop => Expression(loop.Source, calls) | loop.Before.Any(s => Statement(s, calls)) | loop.Body.Any(s => Statement(s, calls)),
-        CoreLoop loop => loop.Before.Any(s => Statement(s, calls)) | Expression(loop.Condition, calls) | loop.Body.Any(s => Statement(s, calls)) | loop.Next.Any(s => Statement(s, calls)),
-        CoreJump jump => jump.Value is not null && Expression(jump.Value, calls),
-        CoreCheck check => Expression(check.Condition, calls),
-        CoreProof => false,
-        _ => true,
-    };
+        var waiting = new Stack<object>();
+        PushAll(waiting, statements);
+        while (waiting.Count > 0)
+        {
+            bool reaches = waiting.Pop() switch
+            {
+                CoreStatement statement => Statement(statement, waiting),
+                CoreExpression expression => Expression(expression, waiting, calls),
+                _ => true,
+            };
+            if (reaches)
+            {
+                return true;
+            }
+        }
 
-    private bool Expression(CoreExpression expression, List<string> calls)
+        return false;
+    }
+
+    private static void PushAll(Stack<object> waiting, IEnumerable<object> items)
+    {
+        foreach (object item in items)
+        {
+            waiting.Push(item);
+        }
+    }
+
+    private static bool Statement(CoreStatement statement, Stack<object> waiting)
+    {
+        switch (statement)
+        {
+            case CoreSet set:
+                waiting.Push(set.Value);
+                return false;
+            case CoreDo run:
+                waiting.Push(run.Value);
+                return false;
+            case CoreIf choice:
+                waiting.Push(choice.Condition);
+                PushAll(waiting, choice.Then);
+                PushAll(waiting, choice.Else);
+                return false;
+            case CoreYield item:
+                waiting.Push(item.Value);
+                return false;
+            case CoreSequenceLoop loop:
+                waiting.Push(loop.Source);
+                PushAll(waiting, loop.Before);
+                PushAll(waiting, loop.Body);
+                return false;
+            case CoreLoop loop:
+                PushAll(waiting, loop.Before);
+                waiting.Push(loop.Condition);
+                PushAll(waiting, loop.Body);
+                PushAll(waiting, loop.Next);
+                return false;
+            case CoreJump jump:
+                if (jump.Value is not null)
+                {
+                    waiting.Push(jump.Value);
+                }
+
+                return false;
+            case CoreCheck check:
+                waiting.Push(check.Condition);
+                return false;
+            case CoreProof:
+                return false;
+            default:
+                return true;
+        }
+    }
+
+    private bool Expression(CoreExpression expression, Stack<object> waiting, List<string> calls)
     {
         switch (expression)
         {
@@ -95,10 +156,13 @@ internal sealed class ForeignReach
             case CoreInterfaceCall dispatch:
                 calls.AddRange(_program.InterfaceImplementations.Where(pair =>
                     pair.Key.Interface == dispatch.Interface && pair.Key.Member == dispatch.Member).Select(pair => pair.Value));
-                return Expression(dispatch.Target, calls) || dispatch.Arguments.Any(a => Expression(a, calls));
+                waiting.Push(dispatch.Target);
+                PushAll(waiting, dispatch.Arguments);
+                return false;
             case CoreCall call:
                 calls.Add(call.Function);
-                return call.Arguments.Any(a => Expression(a, calls));
+                PushAll(waiting, call.Arguments);
+                return false;
             case CorePrimitive
             {
                 Operation: CoreOperation.ListSameItems,
@@ -106,26 +170,41 @@ internal sealed class ForeignReach
             }:
                 calls.Add(hash.Function);
                 calls.Add(equal.Function);
-                return Expression(first, calls) | Expression(second, calls);
+                waiting.Push(first);
+                waiting.Push(second);
+                return false;
             case CorePrimitive
             {
                 Operation: CoreOperation.TaskStart,
                 Arguments: [CoreFunctionValue task],
             }:
                 calls.Add(task.Function);
-                return task.Captures is { } captures && Expression(captures, calls);
+                if (task.Captures is { } captures)
+                {
+                    waiting.Push(captures);
+                }
+
+                return false;
             case CorePrimitive primitive:
-                return primitive.Arguments.Any(a => Expression(a, calls));
+                PushAll(waiting, primitive.Arguments);
+                return false;
             case CoreChoose choose:
-                return Expression(choose.Condition, calls) | Expression(choose.WhenTrue, calls) | Expression(choose.WhenFalse, calls);
+                waiting.Push(choose.Condition);
+                waiting.Push(choose.WhenTrue);
+                waiting.Push(choose.WhenFalse);
+                return false;
             case CoreAwait awaited:
-                return Expression(awaited.Call, calls);
+                waiting.Push(awaited.Call);
+                return false;
             case CoreConstruct made:
-                return made.Fields.Any(f => Expression(f, calls));
+                PushAll(waiting, made.Fields);
+                return false;
             case CoreIsCase test:
-                return Expression(test.Value, calls);
+                waiting.Push(test.Value);
+                return false;
             case CoreGetField read:
-                return Expression(read.Value, calls);
+                waiting.Push(read.Value);
+                return false;
             case CoreConstant or CoreRead or CoreRef:
                 return false;
             default:

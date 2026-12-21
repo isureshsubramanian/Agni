@@ -113,16 +113,16 @@ public static class SpecReport
                 var fn = new FunctionSyntax(item);
                 map.TryAdd(tree.TextOf(fn.Name), fn);
             }
-            else if (item.Kind is SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration)
+            else if (item.Kind is SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration or SyntaxKind.KeeperDeclaration)
             {
-                SyntaxToken? typeToken = item.ChildTokens().FirstOrDefault(static t => t.Kind == TokenKind.TypeName);
+                SyntaxToken? typeToken = item.ChildTokens().FirstOrDefault(static t => t.Kind is TokenKind.Name or TokenKind.TypeName && !t.IsMissing);
                 if (typeToken is null)
                 {
                     continue;
                 }
 
                 string owner = tree.TextOf(typeToken);
-                foreach (SyntaxNode member in item.ChildNodes().SelectMany(static n => n.ChildNodes()))
+                foreach (SyntaxNode member in item.ChildNodes().Concat(item.ChildNodes().SelectMany(static n => n.ChildNodes())))
                 {
                     if (member.Kind == SyntaxKind.FunctionDeclaration)
                     {

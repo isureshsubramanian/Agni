@@ -13,6 +13,26 @@ public static class LibraryAssemblies
 
     public const int LargestContractBytes = 16 * 1024 * 1024;
 
+    public const string OlderAgniMessage =
+        "The library was built by an Agni from before 1.0 (a preview): its records or choices use a runtime marker that Agni 1.0 no longer "
+        + "lets other libraries use, so a program using it would crash when it loads them. Rebuild the library with Agni 1.0 (agni build --pack), "
+        + "then use the new package.";
+
+    public static bool BuiltByOlderAgni(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        try
+        {
+            using var reader = new PEReader(ImmutableArray.Create(File.ReadAllBytes(path)));
+            return reader.HasMetadata && reader.PEHeaders.CorHeader is not null && MarksDataWithoutRuntimeAccess(reader.GetMetadataReader());
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException
+            or BadImageFormatException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
     public static LibraryContractRead ReadContract(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -32,6 +52,7 @@ public static class LibraryAssemblies
     public static LibraryContractRead ReadContract(ReadOnlyMemory<byte> library)
     {
         byte[]? json;
+        bool olderMarker;
         try
         {
             using var reader = new PEReader(ImmutableArray.Create(library.Span));
@@ -41,6 +62,7 @@ public static class LibraryAssemblies
             }
 
             json = FindContract(reader);
+            olderMarker = MarksDataWithoutRuntimeAccess(reader.GetMetadataReader());
         }
         catch (Exception exception) when (exception is BadImageFormatException or InvalidOperationException or ArgumentException)
         {
@@ -56,6 +78,11 @@ public static class LibraryAssemblies
         {
             return Refused(DiagnosticCodes.LibraryContractNewer, string.Create(CultureInfo.InvariantCulture,
                 $"The library contract uses format version {version}, which is newer than this Agni reads (version {LibraryContract.CurrentFormatVersion}). Update Agni to use this library."));
+        }
+
+        if (olderMarker)
+        {
+            return Refused(DiagnosticCodes.LibraryBuiltByOlderAgni, OlderAgniMessage);
         }
 
         LibraryContractRead read = LibraryContracts.Read(json);
@@ -113,6 +140,45 @@ public static class LibraryAssemblies
 
         return null;
     }
+
+    private static bool MarksDataWithoutRuntimeAccess(MetadataReader metadata)
+    {
+        bool marks = metadata.TypeReferences.Any(handle =>
+        {
+            TypeReference reference = metadata.GetTypeReference(handle);
+            return metadata.StringComparer.Equals(reference.Namespace, RuntimeName) && metadata.StringComparer.Equals(reference.Name, "IAgniData");
+        });
+        if (!marks)
+        {
+            return false;
+        }
+
+        foreach (CustomAttributeHandle handle in metadata.GetAssemblyDefinition().GetCustomAttributes())
+        {
+            CustomAttribute attribute = metadata.GetCustomAttribute(handle);
+            if (attribute.Constructor.Kind != HandleKind.MemberReference)
+            {
+                continue;
+            }
+
+            EntityHandle parent = metadata.GetMemberReference((MemberReferenceHandle)attribute.Constructor).Parent;
+            if (parent.Kind != HandleKind.TypeReference
+                || !metadata.StringComparer.Equals(metadata.GetTypeReference((TypeReferenceHandle)parent).Name, "IgnoresAccessChecksToAttribute"))
+            {
+                continue;
+            }
+
+            BlobReader value = metadata.GetBlobReader(attribute.Value);
+            if (value.Length > 2 && value.ReadUInt16() == 1 && string.Equals(value.ReadSerializedString(), RuntimeName, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private const string RuntimeName = "Agni.Runtime";
 
     private static int? NewerFormat(byte[] json)
     {

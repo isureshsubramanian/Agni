@@ -37,6 +37,18 @@ internal static class InterfaceCheckTests
                 Reject("built-in limit", InterfaceSamples.Read("R4"), DiagnosticCodes.ProvidedTypeIsNotInterface, "Ordered", "only interfaces"),
                 Reject("built-in type", InterfaceSamples.Read("R7"), DiagnosticCodes.ProvidedTypeIsNotInterface, "Int", "only interfaces"),
                 Reject("repeat", "interface Shape {}\nrecord Blob: Shape, Shape {}", DiagnosticCodes.InterfaceProvidedTwice, "Shape", "already lists"),
+                Reject("public interface takes a function", "pub interface Shape {\n    " + IntentLine + "    fn grow(f: fn() -> Int)\n}",
+                    DiagnosticCodes.CrossingFunctionOrSequence, "fn() -> Int", "A function value cannot appear in a public interface's parameter"),
+                Reject("public interface gives a sequence", "pub interface Shape {\n    " + IntentLine + "    fn all() -> Seq<Int>\n}",
+                    DiagnosticCodes.CrossingFunctionOrSequence, "Seq<Int>", "A sequence (Seq) cannot appear in a public interface's result"),
+                Reject("public function gives a list of functions", IntentLine + "pub fn makers() -> List<fn() -> Int> {\n    return []\n}",
+                    DiagnosticCodes.CrossingFunctionOrSequence, "List<fn() -> Int>", "public function's result"),
+                Reject("public function takes a sequence", IntentLine + "pub fn total(xs: Seq<Int>) -> Int {\n    return 0\n}",
+                    DiagnosticCodes.CrossingFunctionOrSequence, "Seq<Int>", "public function's parameter"),
+                Reject("public record holds a function", IntentLine + "pub record Job {\n    run: fn() -> Int\n}",
+                    DiagnosticCodes.CrossingFunctionOrSequence, "fn() -> Int", "public record's field"),
+                Reject("public choice case holds a sequence", IntentLine + "pub choice Feed {\n    Lines(items: Seq<Int>)\n    Empty\n}",
+                    DiagnosticCodes.CrossingFunctionOrSequence, "Seq<Int>", "public choice's case"),
             ], cancellationToken);
 
     [Test]

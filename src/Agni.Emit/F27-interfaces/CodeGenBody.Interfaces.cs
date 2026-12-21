@@ -14,7 +14,6 @@ internal sealed partial class CodeGenBody
         CoreInterfaceMember member = iface.Members.Single(m => m.Name == call.Member);
         ClrType receiver = CodeGenerator.ClrTypeOf(call.Target.Type);
         bool constrained = call.Target.Type.Kind == CoreTypeKind.TypeParameter;
-
         WriteExpression(call.Target);
         LocalSlot? changed = null;
         if (call.Target is CoreRef)
@@ -26,6 +25,12 @@ internal sealed partial class CodeGenBody
             _method.Call(_context.Runtime.Method(ClrType.Runtime("Agni.Runtime", "InterfaceBoundary"), "CopyReceiver", ClrType.AnyObject));
             _method.UnboxAny(receiver);
             _method.StoreLocal(changed);
+            if (iface.IsPublic)
+            {
+                _method.LoadLocal(changed);
+                WriteAgniCallsNext(call, iface);
+            }
+
             if (constrained)
             {
                 _method.LoadLocalAddress(changed);
@@ -39,7 +44,19 @@ internal sealed partial class CodeGenBody
         {
             LocalSlot held = _method.DeclareLocal(receiver, null);
             _method.StoreLocal(held);
+            if (iface.IsPublic)
+            {
+                _method.LoadLocal(held);
+                WriteAgniCallsNext(call, iface);
+            }
+
             _method.LoadLocalAddress(held);
+        }
+
+        else if (iface.IsPublic)
+        {
+            _method.Emit(ILOpCode.Dup);
+            WriteAgniCallsNext(call, iface);
         }
 
         foreach (CoreExpression argument in call.Arguments)
@@ -54,6 +71,11 @@ internal sealed partial class CodeGenBody
 
         MethodTarget target = InterfaceWriter.Target(iface.Name, member);
         _method.Call(target);
+        if (iface.IsPublic)
+        {
+            _method.Call(_context.Runtime.Method(ClrType.Runtime("Agni.Runtime", "InterfaceBoundary"), "AgniCallDone"));
+        }
+
         if (changed is not null)
         {
             LocalSlot? result = target.ReturnType.IsVoid ? null : _method.DeclareLocal(target.ReturnType, null);
@@ -69,6 +91,16 @@ internal sealed partial class CodeGenBody
                 _method.LoadLocal(result);
             }
         }
+    }
+
+    private void WriteAgniCallsNext(CoreInterfaceCall call, CoreInterface iface)
+    {
+        BoxIfValue(call.Target.Type);
+        _method.LoadText(iface.Name[(iface.Name.LastIndexOf('.') + 1)..]);
+        CallChecked(
+            _context.Runtime.Method(ClrType.Runtime("Agni.Runtime", "InterfaceBoundary"), "AgniCallsNext",
+                ClrType.AnyObject, ClrType.AgniText, _context.Library.SourceLocation),
+            call.Span);
     }
 
     private bool WriteLimitedListOperation(CorePrimitive primitive)
@@ -126,7 +158,15 @@ internal sealed partial class CodeGenBody
         bool reverse = primitive.Operation is CoreOperation.Greater or CoreOperation.GreaterEqual;
         _method.LoadLocal(operands[reverse ? 1 : 0]);
         _method.LoadLocal(operands[reverse ? 0 : 1]);
-        _method.Call(_context.Runtime.Method(ClrType.Runtime("Agni.Runtime", "AgniOrder"), name, ClrType.AnyObject, ClrType.AnyObject));
+        if (name == "EqualCompiled")
+        {
+            CallChecked(_context.Runtime.Method(ClrType.Runtime("Agni.Runtime", "AgniOrder"), name, ClrType.AnyObject, ClrType.AnyObject, _context.Library.SourceLocation), primitive.Span);
+        }
+        else
+        {
+            _method.Call(_context.Runtime.Method(ClrType.Runtime("Agni.Runtime", "AgniOrder"), name, ClrType.AnyObject, ClrType.AnyObject));
+        }
+
         if (primitive.Operation == CoreOperation.NotEqual)
         {
             _method.LoadInt32(0);

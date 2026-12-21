@@ -12,16 +12,10 @@ to prove every promise for **every possible input**. When it cannot, it shows yo
 input that breaks it. The result is a normal .NET assembly that C#, F# and the rest of .NET
 can use.
 
-> **Pre-release.** This is `1.0.0-preview.3`, a pre-release of Agni 1.0 so you can try it now. Install it
-> with `--prerelease` as shown below. Known gaps, all being fixed for 1.0: values passed in from
-> C# that are extremely deeply nested, or `null`, can crash instead of stopping with a clear
-> message; and the AI and review tools (`assist`, `review`, approved examples, feedback
-> baselines) have rough edges. Ordinary programs and their proofs are not affected.
-
 ## Try it in two minutes
 
 ```sh
-dotnet tool install -g Agni --prerelease
+dotnet tool install -g Agni
 agni new shop && cd shop
 agni run main.agni
 ```
@@ -87,7 +81,7 @@ projects. So most code ships on trust.
 2. Install the `agni` command:
 
    ```sh
-   dotnet tool install -g Agni --prerelease
+   dotnet tool install -g Agni
    ```
 
 3. Check that it works:
@@ -96,7 +90,7 @@ projects. So most code ships on trust.
    agni --help
    ```
 
-To update later, run `dotnet tool update -g Agni --prerelease`.
+To update later, run `dotnet tool update -g Agni`.
 
 ## Your first project
 

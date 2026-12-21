@@ -246,7 +246,8 @@ internal static class VerifyCommand
             SingleFileCommands.SourceInput input = entry ? source
                 : new SingleFileCommands.SourceInput(owner.Path, await File.ReadAllBytesAsync(owner.Path, token).ConfigureAwait(false));
             var taken = new HashSet<string>(program.Tests.Where(t => program.SourceAt(t.Span) == owner).Select(program.NameInFile), StringComparer.Ordinal);
-            string? standaloneModule = module is not null && !AgniCompiler.UsesModules(Parser.Parse(owner)) ? module.Name : null;
+            SyntaxTree ownerTree = Parser.Parse(owner);
+            string? standaloneModule = module is not null && !AgniCompiler.UsesModules(ownerTree) && ownerTree.Root.ChildNode(SyntaxKind.RefinesLine) is null ? module.Name : null;
             var saved = new Saving(input, standaloneModule, taken);
             saves.Add(owner.Path, saved);
             return saved;
@@ -846,6 +847,7 @@ internal static class VerifyCommand
 
         writer.WriteEndArray();
     }
+
 
     internal static void WriteReasonCode(Utf8JsonWriter writer, string reason)
     {

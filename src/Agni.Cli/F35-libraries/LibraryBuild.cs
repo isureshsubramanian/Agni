@@ -374,6 +374,9 @@ internal static class LibraryBuild
 
         if (msbuild)
         {
+            string entryName = ShownPaths.Slashes(Path.GetFileName(source.Path));
+            string builtShown = ShownPaths.Relative(built.ProgramPath);
+            await output.WriteLineAsync($"Built the library {name} from {entryName} into {builtShown}.".AsMemory(), cancellationToken).ConfigureAwait(false);
             return await SingleFileCommands.ReportBuildResultAsync(source.Path, result, error, cancellationToken).ConfigureAwait(false);
         }
 

@@ -49,6 +49,11 @@ internal sealed partial class CodeGenBody
 
     private void WriteCall(CoreCall call)
     {
+        if (WriteRuntimeTextCall(call))
+        {
+            return;
+        }
+
         MethodWriter target = _context.Methods[call.Function];
         CoreFunction? callee = _context.Program.Functions.FirstOrDefault(f => string.Equals(f.Name, call.Function, StringComparison.Ordinal));
         bool hasReference = call.Arguments.Any(static a => a is CoreRef);

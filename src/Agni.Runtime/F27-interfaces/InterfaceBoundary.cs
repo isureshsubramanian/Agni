@@ -13,6 +13,43 @@ public static class InterfaceBoundary
 
     public static object? CopyReceiver(object? receiver) => receiver is IAgniData ? Clone.Invoke(receiver, null) : receiver;
 
+    [ThreadStatic]
+    private static object? t_agniReceiver;
+
+    [ThreadStatic]
+    private static Assembly? t_agniCaller;
+
+    public static string DotNetImplementationDetails(object? receiver, string iface) =>
+        "a .NET class " + (receiver?.GetType().FullName ?? "(null)") + " was given as " + iface
+        + "; in Agni 1.0 only Agni records can implement an Agni interface";
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static void AgniCallsNext(object? receiver, string iface, SourceLocation location)
+    {
+        if (receiver is not IAgniData)
+        {
+            ProgramStop.Stop(StopKind.RequiresBroken, location, DotNetImplementationDetails(receiver, iface));
+            return;
+        }
+
+        t_agniReceiver = receiver;
+        t_agniCaller = Assembly.GetCallingAssembly();
+    }
+
+    public static void AgniCallDone()
+    {
+        t_agniReceiver = null;
+        t_agniCaller = null;
+    }
+
+    public static bool BridgeTrusted(object? self)
+    {
+        bool trusted = self is not null && ReferenceEquals(t_agniReceiver, self) && ReferenceEquals(t_agniCaller, self.GetType().Assembly);
+        t_agniReceiver = null;
+        t_agniCaller = null;
+        return trusted;
+    }
+
     public static void Validate(object? value)
     {
         var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);

@@ -82,6 +82,14 @@ internal static class GeneratedTestCommand
                 : new SingleFileCommands.SourceInput(group.Key, await File.ReadAllBytesAsync(group.Key, cancellationToken).ConfigureAwait(false));
             await SaveAsync(owner, program, group, saved, timer.Token, cancellationToken).ConfigureAwait(false);
         }
+
+        foreach (GeneratedFunctionReport twin in report.Functions.Where(f => f.Outcome == GeneratedOutcome.Broken && !saveTwins))
+        {
+            if (twin.TwinSource is { } twinFile)
+            {
+                saved[twin.Name] = new Saving(SaveKind.NotSaved, string.Empty, TwinNotAsked(twinFile, source.Path));
+            }
+        }
         watch.Stop();
         int code = report.Broken == 0 ? ExitCodes.Success : ExitCodes.Failures;
         if (input.Json)
@@ -213,9 +221,13 @@ internal static class GeneratedTestCommand
         CoreRunOutcome.OutOfSteps =>
             string.Create(CultureInfo.InvariantCulture, $"it failed only because the reference interpreter's budget of {GeneratedTestOptions.DefaultStepBudget:N0} steps ran out. A compiled 'agni test' run has no step budget, so a saved test would not repeat the failure. Look for a loop that runs too long or never ends"),
         CoreRunOutcome.TooDeep =>
-            string.Create(CultureInfo.InvariantCulture, $"it failed only because the reference interpreter stops calls nested more than {CoreRunLimits.Default.MaxCallDepth:N0} deep. A compiled 'agni test' run has no such limit, so a saved test would not repeat the failure. Look for recursion that goes very deep or never ends"),
+            string.Create(CultureInfo.InvariantCulture, $"it failed only because the reference interpreter stops calls nested more than {CoreRunLimits.Default.MaxCallDepth:N0} deep. A compiled 'agni test' run goes on until the stack runs out and then stops with 'out of stack: calls nested too deep', which may be much deeper or not happen at all, so a saved test would not repeat the failure. Look for recursion that goes very deep or never ends"),
         _ => null,
     };
+
+    internal static string TwinNotAsked(string twinFile, string path) =>
+        "it was found by checking " + ShownPaths.Slashes(twinFile) + " against the file it refines, and such failures are saved only when you ask: run 'agni test "
+        + ShownPaths.Slashes(path) + " --generated --save' to save it as a test";
 
     internal static string ConfirmationWriteProblem(FileWriteException exception) =>
         "the failing input was not confirmed in a compiled run, and no test was saved, because compiled confirmation could not write its files. "

@@ -11,7 +11,7 @@ internal static class KitTextFileTests
     private static Task Kit_files_have_the_required_structure_and_links(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
             [
-                ("file lengths", The_four_kit_files_exist_and_each_is_under_the_line_limit),
+                ("file lengths", The_kit_text_files_exist_and_each_is_under_the_line_limit),
                 ("skill front matter and links", The_skill_file_keeps_its_front_matter_and_links_to_the_other_kit_files),
                 ("heading links", Every_link_between_the_kit_files_reaches_a_heading),
                 ("command table covers the catalog", async token =>
@@ -27,7 +27,7 @@ internal static class KitTextFileTests
             ],
             cancellationToken);
 
-    private static async Task The_four_kit_files_exist_and_each_is_under_the_line_limit(CancellationToken cancellationToken)
+    private static async Task The_kit_text_files_exist_and_each_is_under_the_line_limit(CancellationToken cancellationToken)
     {
         foreach (string path in KitFiles.TextPaths)
         {
@@ -59,7 +59,7 @@ internal static class KitTextFileTests
             anchors[Path.GetFileName(path)] = [.. text.Split('\n').Where(static l => l.StartsWith('#')).Select(Slug)];
         }
 
-        var link = new Regex(@"\]\(([A-Z]+\.md)(?:#([^)]*))?\)", RegexOptions.None, TimeSpan.FromSeconds(1));
+        var link = new Regex(@"\]\(([A-Z][A-Z-]*\.md)(?:#([^)]*))?\)", RegexOptions.None, TimeSpan.FromSeconds(1));
         int count = 0;
         foreach ((string name, string text) in texts)
         {

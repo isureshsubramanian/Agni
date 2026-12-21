@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.IO.Compression;
 using System.Reflection.Metadata;
@@ -260,6 +261,53 @@ internal static class PackageTests
         ProcessResult added = await kit.AgniAsync(cancellationToken, "run", "main.agni").ConfigureAwait(false);
         Check.Equal(0, added.ExitCode, "a package missing from the lock file is added " + added.Error);
         Check.Equal(good, await File.ReadAllTextAsync(lockPath, cancellationToken).ConfigureAwait(false), "the missing package is locked again");
+
+        string cached = Path.Combine(kit.Folder, "cache", "agni.packagefixture", "1.0.0", "agni.packagefixture.1.0.0.nupkg");
+        byte[] unsigned = await File.ReadAllBytesAsync(cached, cancellationToken).ConfigureAwait(false);
+        byte[] signed = WithSignatureEntry(unsigned);
+        await File.WriteAllBytesAsync(cached, signed, cancellationToken).ConfigureAwait(false);
+        ProcessResult signedRun = await kit.AgniAsync(cancellationToken, "run", "main.agni").ConfigureAwait(false);
+        Check.Equal(0, signedRun.ExitCode, "a signed package is compared without its signature file, as NuGet records it " + signedRun.Output + signedRun.Error);
+        Check.Equal(good, await File.ReadAllTextAsync(lockPath, cancellationToken).ConfigureAwait(false), "the signed package keeps its locked hash");
+
+        signed[40] ^= 1;
+        await File.WriteAllBytesAsync(cached, signed, cancellationToken).ConfigureAwait(false);
+        ProcessResult tampered = await kit.AgniAsync(cancellationToken, "run", "main.agni", "--json").ConfigureAwait(false);
+        Check.Equal(2, tampered.ExitCode, "a changed package file stops the command " + tampered.Error);
+        string changedFile = OnlyProblem(tampered.Output);
+        Check.True(changedFile.StartsWith("AGNI3674: agni.toml:", StringComparison.Ordinal), changedFile);
+        Check.Contains("so the downloaded file changed", changedFile);
+        await File.WriteAllBytesAsync(cached, unsigned, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static byte[] WithSignatureEntry(byte[] archive)
+    {
+        int end = archive.Length - 22;
+        Check.Equal(0x06054b50u, BinaryPrimitives.ReadUInt32LittleEndian(archive.AsSpan(end)), "the fixture package ends with a plain zip directory end");
+        int entries = BinaryPrimitives.ReadUInt16LittleEndian(archive.AsSpan(end + 10));
+        int centralSize = (int)BinaryPrimitives.ReadUInt32LittleEndian(archive.AsSpan(end + 12));
+        int centralOffset = (int)BinaryPrimitives.ReadUInt32LittleEndian(archive.AsSpan(end + 16));
+        byte[] name = ".signature.p7s"u8.ToArray();
+        byte[] local = new byte[30 + name.Length];
+        BinaryPrimitives.WriteUInt32LittleEndian(local, 0x04034b50);
+        BinaryPrimitives.WriteUInt16LittleEndian(local.AsSpan(4), 20);
+        BinaryPrimitives.WriteUInt16LittleEndian(local.AsSpan(12), 0x21);
+        BinaryPrimitives.WriteUInt16LittleEndian(local.AsSpan(26), (ushort)name.Length);
+        name.CopyTo(local, 30);
+        byte[] central = new byte[46 + name.Length];
+        BinaryPrimitives.WriteUInt32LittleEndian(central, 0x02014b50);
+        BinaryPrimitives.WriteUInt16LittleEndian(central.AsSpan(4), 20);
+        BinaryPrimitives.WriteUInt16LittleEndian(central.AsSpan(6), 20);
+        BinaryPrimitives.WriteUInt16LittleEndian(central.AsSpan(14), 0x21);
+        BinaryPrimitives.WriteUInt16LittleEndian(central.AsSpan(28), (ushort)name.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(central.AsSpan(42), (uint)centralOffset);
+        name.CopyTo(central, 46);
+        byte[] tail = archive[end..];
+        BinaryPrimitives.WriteUInt16LittleEndian(tail.AsSpan(8), (ushort)(entries + 1));
+        BinaryPrimitives.WriteUInt16LittleEndian(tail.AsSpan(10), (ushort)(entries + 1));
+        BinaryPrimitives.WriteUInt32LittleEndian(tail.AsSpan(12), (uint)(centralSize + central.Length));
+        BinaryPrimitives.WriteUInt32LittleEndian(tail.AsSpan(16), (uint)(centralOffset + local.Length));
+        return [.. archive[..centralOffset], .. local, .. archive[centralOffset..(centralOffset + centralSize)], .. central, .. tail];
     }
 
     private static async Task<CliKit> PackageKitAsync(string name, CancellationToken cancellationToken)
