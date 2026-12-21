@@ -22,8 +22,10 @@
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Agni.Cli' Or '$(MSBuildProjectName)' == 'Agni.Runtime' Or '$(MSBuildProjectName)' == 'Agni.Sdk'">
     <Authors>Agni contributors</Authors>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
-    <!-- The owner fills this in with the repository's web address; empty means no address in the packages. -->
-    <RepositoryUrl></RepositoryUrl>
+    <!-- The repository's web address: nuget.org links to it as the source repository and the project website. -->
+    <RepositoryUrl>https://github.com/isureshsubramanian/Agni</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageProjectUrl>https://github.com/isureshsubramanian/Agni</PackageProjectUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>

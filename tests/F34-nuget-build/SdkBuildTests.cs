@@ -334,6 +334,8 @@ internal static class SdkBuildTests
                 Check.Equal(version, all.Single(static e => e.Name.LocalName == "version").Value, id + " version");
                 Check.Equal("Apache-2.0", all.Single(static e => e.Name.LocalName == "license").Value, id + " licence");
                 Check.True(entries.Contains("README.md"), id + " carries its README");
+                Check.Equal("https://github.com/isureshsubramanian/Agni", (string?)all.Single(static e => e.Name.LocalName == "repository").Attribute("url"), id + " repository");
+                Check.Equal("https://github.com/isureshsubramanian/Agni", all.Single(static e => e.Name.LocalName == "projectUrl").Value, id + " project website");
                 string[] outside = [.. all.Where(static e => e.Name.LocalName == "dependency")
                     .Select(static e => (string?)e.Attribute("id") ?? "")
                     .Where(d => !ids.Contains(d, StringComparer.OrdinalIgnoreCase))];
