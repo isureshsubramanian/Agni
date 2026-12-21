@@ -182,7 +182,7 @@ internal static class ExampleCliTests
         Check.Contains("FAILING     the approved example \"total_cents approved example 1\" (examples-weak.agni:10) no longer holds\n", result.Output);
         Check.Contains("      Agni stopped the program: assert failed in total_cents(2, 3) == 5 at examples-weak.agni:11:5\n", result.Output);
         Check.Contains("      A person approved this result. Put the code back so it gives the approved result, or ask a person to review the change.\n", result.Output);
-        Check.Contains(("  ASK         " + (await FullIdAsync(kit, Weak, "total_cents-1", cancellationToken).ConfigureAwait(false)) + "  quantity = 2, price = 3 gives 6: correct?\n"), result.Output);
+        Check.True(!result.Output.Contains("quantity = 2, price = 3 gives", StringComparison.Ordinal), "an input with an approved example is not asked again: " + result.Output);
         Check.Contains("; 1 approved example failing", result.Output);
 
         ProcessResult tests = await kit.AgniAsync(cancellationToken, "test", Weak).ConfigureAwait(false);
