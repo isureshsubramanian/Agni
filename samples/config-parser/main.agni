@@ -1,0 +1,44 @@
+// Reads two config files, prints the settings in the standard form or the problems with their
+// line numbers, and counts the words in each file.
+use config
+use text_scan
+
+foreign "System.IO.File" {
+    fn ReadAllText(path: Text) -> Result<Text, ForeignError>
+}
+
+// Reads, checks and prints one config file. Gives true when the file is clean.
+fn show(path: Text) -> Bool {
+    print("== {path}")
+    let text = match ReadAllText(path) {
+        Ok(read) => read
+        Err(problem) => {
+            print("cannot read {path}: {problem}")
+            return false
+        }
+    }
+    print("{text_scan.word_count(text)} words")
+    if text.length >= 1000000 {
+        print("{path} is too long: a config holds less than a million characters")
+        return false
+    }
+    match config.parse_config(text) {
+        Ok(entries) => {
+            print("{entries.length} settings, in the standard form:")
+            print(config.normalise(entries))
+            return true
+        }
+        Err(errors) => {
+            for error in errors {
+                print("{path}:{error.line}: {config.describe(error.problem)}")
+            }
+            return false
+        }
+    }
+}
+
+fn main() {
+    let good = show("good.conf")
+    let broken = show("broken.conf")
+    print("good.conf clean: {good}, broken.conf clean: {broken}")
+}

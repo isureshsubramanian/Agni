@@ -1,0 +1,4 @@
+name = "invoicing"
+version = "0.1.0"
+target = "net11.0"
+kind = "library"

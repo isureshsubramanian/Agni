@@ -1,0 +1,293 @@
+// Reads a small key=value config format, checks it and writes it back in one standard form.
+//
+// The format, one setting per line:
+//     # a comment            (a line starting with # or ; is a comment)
+//     name = plain words     (spaces around the key and the value are left out)
+//     title = "quoted text"  (quotes keep spaces and #; write \" and \\ inside them)
+//     port = 8080  # note    (a # after a plain value starts a comment)
+// Blank lines are skipped. Every problem is reported with its line number.
+use text_scan
+
+// A line number: the first line is 1. A config holds at most a million lines.
+pub type LineNumber = Int where value >= 1 and value <= 1000000
+
+// One setting read from the config.
+pub record Entry {
+    key: Text
+    setting: Text
+    line: LineNumber
+}
+
+// What can be wrong with a line.
+pub choice Problem {
+    MissingEquals
+    EmptyKey
+    BadKey(key: Text)
+    UnclosedQuote
+    BadEscape(after: Text)
+    TextAfterQuote
+    DuplicateKey(key: Text, first_line: LineNumber)
+}
+
+// A problem and the line it is on.
+pub record ParseError {
+    line: LineNumber
+    problem: Problem
+}
+
+// The key and the setting of one line, before its line number is known.
+record Pair {
+    key: Text
+    setting: Text
+}
+
+// A quoted setting and the position just after its closing quote.
+record Quoted {
+    content: Text
+    stop: Int
+}
+
+// True for a character allowed in a key.
+fn is_key_char(c: Text) -> Bool {
+    return "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-".contains(c)
+}
+
+// True when every character of key is allowed in a key.
+fn is_key(key: Text) -> Bool {
+    var i = 0
+    while i < key.length
+        invariant i >= 0 and i <= key.length
+        decreases key.length - i
+    {
+        if not is_key_char(key[i]) {
+            return false
+        }
+        i += 1
+    }
+    return true
+}
+
+// Reads a quoted setting that starts at the quote at position start.
+fn read_quoted(line: Text, start: Int) -> Result<Quoted, Problem>
+    requires start >= 0 and start < line.length
+    ensures match result {
+        Ok(q) => q.stop > start and q.stop <= line.length
+        Err(_) => true
+    }
+{
+    var content = ""
+    var i = start + 1
+    while i < line.length
+        invariant i > start and i <= line.length
+        decreases line.length - i
+    {
+        let c = line[i]
+        if c == "\"" {
+            return Ok(Quoted(content: content, stop: i + 1))
+        }
+        if c == "\\" {
+            if i + 1 >= line.length {
+                return Err(UnclosedQuote)
+            }
+            let next = line[i + 1]
+            if next != "\"" and next != "\\" {
+                return Err(BadEscape(after: next))
+            }
+            content = "{content}{next}"
+            i += 2
+        } else {
+            content = "{content}{c}"
+            i += 1
+        }
+    }
+    return Err(UnclosedQuote)
+}
+
+// Reads one line: Ok(None) for a blank line or a comment, Ok(Some(pair)) for a setting.
+fn parse_line(line: Text) -> Result<Pair?, Problem>
+    ensures match result {
+        Ok(Some(pair)) => pair.key.length > 0 and pair.key.length < line.length
+        else => true
+    }
+{
+    let start = text_scan.skip_spaces(line, 0)
+    if start == line.length {
+        return Ok(None)
+    }
+    let first = line[start]
+    if first == "#" or first == ";" {
+        return Ok(None)
+    }
+    let equals = text_scan.find_char(line, "=", start)
+    if equals == line.length {
+        return Err(MissingEquals)
+    }
+    let key_end = text_scan.trim_end(line, start, equals)
+    if key_end == start {
+        return Err(EmptyKey)
+    }
+    let key = line[start..key_end]
+    if not is_key(key) {
+        return Err(BadKey(key: key))
+    }
+    let setting_start = text_scan.skip_spaces(line, equals + 1)
+    if setting_start < line.length and line[setting_start] == "\"" {
+        let quoted = read_quoted(line, setting_start)?
+        let after = text_scan.skip_spaces(line, quoted.stop)
+        if after < line.length and line[after] != "#" {
+            return Err(TextAfterQuote)
+        }
+        return Ok(Some(Pair(key: key, setting: quoted.content)))
+    }
+    let hash = text_scan.find_char(line, "#", setting_start)
+    let setting_end = text_scan.trim_end(line, setting_start, hash)
+    return Ok(Some(Pair(key: key, setting: line[setting_start..setting_end])))
+}
+
+// Reads a whole config. Gives every setting in file order, or every problem found.
+pub fn parse_config(text: Text) -> Result<List<Entry>, List<ParseError>>
+    requires text.length < 1000000
+{
+    let lines = text_scan.split_lines(text)
+    var entries: List<Entry> = []
+    var errors: List<ParseError> = []
+    var first_seen: Map<Text, LineNumber> = [:]
+    var index = 0
+    while index < lines.length
+        invariant index >= 0 and index <= lines.length
+        invariant lines.length <= 1000000
+        decreases lines.length - index
+    {
+        let number: LineNumber = index + 1
+        match parse_line(lines[index]) {
+            Ok(Some(pair)) => {
+                match first_seen.get(pair.key) {
+                    Some(earlier) => {
+                        let problem = DuplicateKey(key: pair.key, first_line: earlier)
+                        mut errors.push(ParseError(line: number, problem: problem))
+                    }
+                    None => {
+                        mut first_seen.set(pair.key, number)
+                        mut entries.push(Entry(key: pair.key, setting: pair.setting, line: number))
+                    }
+                }
+            }
+            Ok(None) => {}
+            Err(problem) => mut errors.push(ParseError(line: number, problem: problem))
+        }
+        index += 1
+    }
+    if errors.length > 0 {
+        return Err(errors)
+    }
+    return Ok(entries)
+}
+
+// Says what a problem means, in words.
+pub fn describe(problem: Problem) -> Text {
+    return match problem {
+        MissingEquals => "expected key = value, but there is no '='"
+        EmptyKey => "the key before '=' is empty"
+        BadKey(key) => "the key '{key}' may only hold letters, digits, '_', '.' and '-'"
+        UnclosedQuote => "the quoted value has no closing quote"
+        BadEscape(after) => "'\\{after}' is not an escape; write \\\" or \\\\"
+        TextAfterQuote => "only a comment may follow the closing quote"
+        DuplicateKey(key, first_line) => "the key '{key}' was already set on line {first_line}"
+    }
+}
+
+// True when a setting must be quoted to read back the same.
+fn needs_quotes(setting: Text) -> Bool
+    ensures setting.length > 0 or result
+{
+    if setting.length == 0 {
+        return true
+    }
+    let first = setting[0]
+    let last = setting[setting.length - 1]
+    if first == " " or first == "\t" or last == " " or last == "\t" or first == "\"" {
+        return true
+    }
+    return setting.contains("#") or setting.contains("\"") or setting.contains("\\")
+}
+
+// Writes a setting in quotes, with \" and \\ for quotes and backslashes.
+fn quote(setting: Text) -> Text
+    ensures result.length >= setting.length + 2
+{
+    var out = "\""
+    var i = 0
+    while i < setting.length
+        invariant i >= 0 and i <= setting.length
+        invariant out.length >= i + 1
+        decreases setting.length - i
+    {
+        let c = setting[i]
+        if c == "\"" or c == "\\" {
+            out = "{out}\\{c}"
+        } else {
+            out = "{out}{c}"
+        }
+        i += 1
+    }
+    return "{out}\""
+}
+
+// Writes one entry as key = setting, quoting the setting only when needed.
+pub fn normal_line(entry: Entry) -> Text {
+    if needs_quotes(entry.setting) {
+        return "{entry.key} = {quote(entry.setting)}"
+    }
+    return "{entry.key} = {entry.setting}"
+}
+
+// Writes all entries, one per line, in file order.
+pub fn normalise(entries: List<Entry>) -> Text {
+    var out = ""
+    for entry in entries {
+        out = "{out}{normal_line(entry)}\n"
+    }
+    return out
+}
+
+test "parse_line reads settings, comments and blank lines" {
+    assert parse_line("") == Ok(None)
+    assert parse_line("   # note") == Ok(None)
+    assert parse_line("; note") == Ok(None)
+    assert parse_line("  name =  tea  ") == Ok(Some(Pair(key: "name", setting: "tea")))
+    assert parse_line("port=8080 # note") == Ok(Some(Pair(key: "port", setting: "8080")))
+    assert parse_line("empty =") == Ok(Some(Pair(key: "empty", setting: "")))
+    assert parse_line("title = \" a # b \"  # c") == Ok(Some(Pair(key: "title", setting: " a # b ")))
+    assert parse_line("path = \"C:\\\\x \\\"y\\\"\"") == Ok(Some(Pair(key: "path", setting: "C:\\x \"y\"")))
+}
+
+test "parse_line names each problem" {
+    assert parse_line("just words") == Err(MissingEquals)
+    assert parse_line("  = 5") == Err(EmptyKey)
+    assert parse_line("my key = 5") == Err(BadKey(key: "my key"))
+    assert parse_line("a = \"open") == Err(UnclosedQuote)
+    assert parse_line("a = \"x\\") == Err(UnclosedQuote)
+    assert parse_line("a = \"\\n\"") == Err(BadEscape(after: "n"))
+    assert parse_line("a = \"x\" y") == Err(TextAfterQuote)
+}
+
+test "parse_config gives line numbers and finds duplicate keys" {
+    let text = "# settings\nname = tea\n\nname = cake\nbroken\n"
+    let expected: List<ParseError> = [
+        ParseError(line: 4, problem: DuplicateKey(key: "name", first_line: 2)),
+        ParseError(line: 5, problem: MissingEquals),
+    ]
+    assert parse_config(text) == Err(expected)
+}
+
+test "normalise reads back the same entries" {
+    let text = "b=  two words \u{D}\nc = \"#x\"\nd =\ne = \"a\\\"b\"\n"
+    match parse_config(text) {
+        Ok(entries) => {
+            let normal = normalise(entries)
+            assert normal == "b = two words\nc = \"#x\"\nd = \"\"\ne = \"a\\\"b\"\n"
+            assert parse_config(normal) == Ok(entries)
+        }
+        Err(_) => assert false
+    }
+}
