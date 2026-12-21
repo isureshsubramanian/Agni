@@ -5,7 +5,7 @@ using System.Runtime.CompilerServices;
 
 namespace Agni.Runtime;
 
-public interface IAgniData;
+internal interface IAgniData;
 
 public interface ITextBoundaryFields
 {
