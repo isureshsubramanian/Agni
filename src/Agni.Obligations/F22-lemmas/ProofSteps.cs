@@ -101,7 +101,7 @@ public static class ProofSteps
 
                 if (unaided is not null && Unaided(result, weak, unaided) is { } alone)
                 {
-                    results[i] = alone;
+                    results[i] = alone with { UnaidedReason = "it relies on " + judge.Describe(judge.Root(weak[0])) + ", which is not proved" };
                     continue;
                 }
 

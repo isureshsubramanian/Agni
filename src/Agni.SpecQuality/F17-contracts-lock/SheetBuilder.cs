@@ -55,7 +55,18 @@ public static class SheetBuilder
                         Formatter.OneLine(tree, new SyntaxNode(item.Kind, [.. item.ChildTokens()])), headers));
                     break;
                 case SyntaxKind.KeeperDeclaration:
-                    KeeperRules(tree, new KeeperSyntax(item), checkedFile, keeperRules);
+                    var keeper = new KeeperSyntax(item);
+                    KeeperRules(tree, keeper, checkedFile, keeperRules);
+                    if (keeper.Name is { IsMissing: false } keeperName)
+                    {
+                        string keeperOwner = tree.TextOf(keeperName);
+                        foreach (FunctionSyntax member in keeper.Functions.Where(static f => !f.IsLemma))
+                        {
+                            functions.Add(Function(tree, member.Node, keeperOwner, verdict, bound, checkedFile, program));
+                            used.Add(member.Node);
+                        }
+                    }
+
                     break;
                 case SyntaxKind.ForeignDeclaration:
                     var block = new ForeignSyntax(item);

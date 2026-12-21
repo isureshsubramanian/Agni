@@ -114,7 +114,8 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
 | `AGNI3003` | a function of a range type other than `from` | `Quantity.from(n)` |
 | `AGNI3004` | a written value that breaks a range type's rule, such as `copies: 1001` for `Copies` | write a value that keeps the rule, or `Copies.from(n)` and handle the `Err` |
 | `AGNI3010` | a range rule that no value meets, such as `value > 5 and value < 3` | correct the rule |
-| `AGNI3081` | an `--answer` id for an example that changed since it was shown | run `--examples` again; a person answers the new ids |
+| `AGNI3046` | a `.baseline.json` file that cannot be read, written or parsed | fix its permissions or restore the reviewed baseline |
+| `AGNI3081` | an `--answer` id for an example that changed since it was shown, or a source file that changed or could not be written while saving `yes` | run `--examples` again; a person answers the new ids |
 | `AGNI3140` | `forall` or `exists` outside a promise | write a loop, or move it into a promise |
 | `AGNI3141` | `forall` or `exists` over something that is not a list, a set or a range | go through a range `0..n` or a list |
 | `AGNI3142` | a second `decreases` line on one loop or function | keep one |
@@ -231,7 +232,7 @@ These codes appear in the SARIF report from `agni verify --report`.
 | `AGNI3448` | The second-opinion review found a problem. Read the comparison or reply problem in the finding. |
 | `AGNI3449` | The review skipped a function or reported a general specification finding. Read the accompanying reason. |
 | `AGNI3450` | The explain subject is invalid. Use `file.agni:12` or `file.agni:<id>` with the goal id from `agni verify --json`. |
-| `AGNI3451` | No goal matches the line or id. Use the nearby goal ids or consult `agni verify --json`. |
+| `AGNI3451` | No goal matches the line or id (`type ... where` and `keeper` `invariant` declaration lines have no goal of their own; goals sit on checked lines in functions). Use the nearby goal ids or consult `agni verify --json`. |
 
 Codes `AGNI3442` through `AGNI3449` appear in the SARIF report from `agni spec --report`.
 
@@ -257,7 +258,7 @@ Codes `AGNI3442` through `AGNI3449` appear in the SARIF report from `agni spec -
 | `AGNI3543` | Make the extra function private or provide a public counterpart in the simple module. |
 | `AGNI3544` | Choose an ordinary module that has no `refines` line of its own. Neither module can be a proof file. |
 | `AGNI3545` | Write one `refines name` line before all imports and declarations. |
-| `AGNI3560` | Create the named `name.agni` in the same folder or correct the module name. |
+| `AGNI3560` | Create or make readable the named `name.agni` in the same folder, or correct the module name. |
 | `AGNI3561` | Remove a dependency in the reported module circle. |
 | `AGNI3562` | Rename the local declaration that shares a name with an imported module. |
 | `AGNI3563` | Use a public item, or mark the declaration `pub` if it should be shared. |
@@ -382,14 +383,14 @@ Broken verdicts originating in a `test` block never block a library build or `--
 | Code | Meaning and next step |
 |---|---|
 | `AGNI3650` | `agni assist` has no model connection. Set `AGNI_MODEL_A` to the program that answers; nothing was sent. |
-| `AGNI3651` | The model reply was empty, was not Agni or named nothing to place. Reply with whole functions or records only, with no other words and no code fences. |
-| `AGNI3652` | The model reply had more than 60,000 characters and was not read. Reply with only the functions and records that change. |
-| `AGNI3653` | The reply could not be placed: it changed the first line of an existing function, named a function of another file, or held a declaration other than a function or record. |
+| `AGNI3651` | The model reply was empty, was not Agni or named nothing to place. Reply with whole functions, lemmas, records or new type declarations with `where` rules only, with no other words and no code fences. |
+| `AGNI3652` | The model reply had more than 60,000 characters and was not read. Reply with only the functions, lemmas, records and new type declarations that change. |
+| `AGNI3653` | The reply could not be placed: it changed the first line of an existing function, changed an existing type declaration, named an item of another file, or held another kind of declaration. |
 | `AGNI3654` | Every round ended with a problem, so the file was not changed. Give a clearer task or fix the reported problems by hand. |
 | `AGNI3655` | The approval lock refused the proposal. The file was not changed; the proposal is in `file.agni.assist`. Review the proposal before applying it and approving the updated promises. |
 | `AGNI3656` | The model program did not answer, failed, or took more than 120 seconds. Nothing more was sent. |
 | `AGNI3657` | The kit's `SKILL.md` was not found next to `agni` or above it. Nothing was sent. |
-| `AGNI3658` | The file changed on disk while `agni assist` ran, so it was not overwritten; the proposal is in `file.agni.assist`. |
+| `AGNI3658` | The assist file, task folder or results file could not be read or written, or the file changed on disk while `agni assist` ran (the proposal is in `file.agni.assist`). |
 
 ## Packages
 

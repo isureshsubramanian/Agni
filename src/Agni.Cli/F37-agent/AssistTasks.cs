@@ -143,14 +143,24 @@ public static class AssistTasks
         var tasks = new List<AssistTaskSpec>();
         if (!Directory.Exists(folder))
         {
-            problems.Add($"The task folder '{ShownPaths.Slashes(folder)}' was not found.");
+            problems.Add($"{DiagnosticCodes.AssistFileChanged.Code}: The task folder '{ShownPaths.Slashes(folder)}' was not found.");
             return (tasks, problems);
         }
 
-        string[] folders = [.. Directory.GetDirectories(folder).Order(StringComparer.Ordinal)];
+        string[] folders;
+        try
+        {
+            folders = [.. Directory.GetDirectories(folder).Order(StringComparer.Ordinal)];
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            problems.Add($"{DiagnosticCodes.AssistFileChanged.Code}: The task folder '{ShownPaths.Slashes(folder)}' could not be read: {exception.Message}");
+            return (tasks, problems);
+        }
+
         if (folders.Length == 0)
         {
-            problems.Add($"The task folder '{ShownPaths.Slashes(folder)}' holds no task folders; each task is a folder with {TaskFile} and {CheckFile}.");
+            problems.Add($"{DiagnosticCodes.AssistFileChanged.Code}: The task folder '{ShownPaths.Slashes(folder)}' holds no task folders; each task is a folder with {TaskFile} and {CheckFile}.");
             return (tasks, problems);
         }
 
@@ -161,7 +171,7 @@ public static class AssistTasks
             string checkPath = Path.Combine(taskFolder, CheckFile);
             if (!File.Exists(taskPath) || !File.Exists(checkPath))
             {
-                problems.Add($"The task '{name}' needs both {TaskFile} and {CheckFile}.");
+                problems.Add($"{DiagnosticCodes.AssistFileChanged.Code}: The task '{name}' needs both {TaskFile} and {CheckFile}.");
                 continue;
             }
 
@@ -171,10 +181,14 @@ public static class AssistTasks
             {
                 task = (await File.ReadAllTextAsync(taskPath, Utf8NoMark, cancellationToken).ConfigureAwait(false)).ReplaceLineEndings("\n").Trim();
                 checkText = await File.ReadAllTextAsync(checkPath, Utf8NoMark, cancellationToken).ConfigureAwait(false);
+                foreach (string startingFile in Directory.GetFiles(taskFolder))
+                {
+                    using FileStream readable = File.OpenRead(startingFile);
+                }
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or DecoderFallbackException)
             {
-                problems.Add($"The task '{name}' could not be read: {exception.Message}");
+                problems.Add($"{DiagnosticCodes.AssistFileChanged.Code}: The task '{name}' could not be read: {exception.Message}");
                 continue;
             }
 

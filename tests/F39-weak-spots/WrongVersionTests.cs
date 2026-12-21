@@ -68,6 +68,7 @@ internal static class WrongVersionTests
         [
             (Source("(m: Map<Text, Int>) -> Int", "m.length >= 0", "return 4"), "sample"),
             ("record Box {\n    size: Int\n    fn sample(m: Map<Text, Int>) -> Int\n        ensures result + m.length >= -1\n    {\n        return 4\n    }\n}\n", "Box.sample"),
+            ("keeper Stock {\n    var size: Int\n    invariant size >= 0\n    fn sample(m: Map<Text, Int>) -> Int\n        ensures result + m.length >= -1\n    {\n        return 4\n    }\n}\n", "Stock.sample"),
         ];
         foreach ((string source, string name) in rows)
         {

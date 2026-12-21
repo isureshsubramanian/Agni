@@ -1614,7 +1614,7 @@ public static class DiagnosticCodes
     public static readonly DiagnosticCodeInfo AssistReplyNotPlaced = new(
         "AGNI3653",
         "Model reply cannot be placed",
-        "agni assist places whole new or changed functions, lemmas and records in the named file. A reply that changes the first line of an existing function, changes another file or holds other items is sent back to the model.");
+        "agni assist places whole new or changed functions, lemmas and records, and new type declarations with where rules in the named file. A reply that changes the first line of an existing function, changes an existing type declaration, changes another file or holds other items is sent back to the model.");
 
     public static readonly DiagnosticCodeInfo AssistRoundsUsedUp = new(
         "AGNI3654",

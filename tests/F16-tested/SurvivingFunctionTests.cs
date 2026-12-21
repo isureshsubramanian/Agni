@@ -84,6 +84,7 @@ internal static class SurvivingFunctionTests
                     Check.Equal(2, Caught(report, "text_high", "ensures result != 11").InputsTried, "text upper endpoint");
                 }),
                 ("async functions", Async_functions_are_run_to_the_end_and_tested),
+                ("proved long loop", A_completely_proved_loop_is_not_broken_by_the_step_budget),
             ], cancellationToken);
 
     private static async Task Correct_functions_survive_with_a_fixed_seed(CancellationToken cancellationToken)
@@ -134,6 +135,14 @@ internal static class SurvivingFunctionTests
         GeneratedFunctionReport wrong = Caught(report, "wrong", "wrong broke its promise ensures result == count(xs) + 1");
         Check.Equal("await wrong([])", wrong.Call, "the saved call awaits the async fn");
         Check.Equal(Agni.Core.CoreRunOutcome.Stopped, (await RunSavedAsync(source, wrong, cancellationToken).ConfigureAwait(false)).Outcome, "the saved test fails in the interpreter");
+    }
+
+    private static async Task A_completely_proved_loop_is_not_broken_by_the_step_budget(CancellationToken cancellationToken)
+    {
+        const string source =
+            "fn countdown(start: Int) -> Int\n    requires start >= 0\n    ensures result == 0\n{\n    var n = start\n    while n > 0\n        invariant n >= 0\n        decreases n\n    {\n        n = n - 1\n    }\n    return n\n}\n";
+        GeneratedReport report = await RunAsync(source, cancellationToken).ConfigureAwait(false);
+        Survives(report, "countdown");
     }
 
     [Test]

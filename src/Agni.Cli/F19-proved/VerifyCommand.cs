@@ -847,6 +847,7 @@ internal static class VerifyCommand
         writer.WriteEndArray();
     }
 
+
     internal static void WriteReasonCode(Utf8JsonWriter writer, string reason)
     {
         if (Limits.CodeIn(reason) is { } code)

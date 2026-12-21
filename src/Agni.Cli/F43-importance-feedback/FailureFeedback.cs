@@ -10,12 +10,12 @@ internal static class FailureFeedback
 {
     public const int StopExitCode = 70;
 
-    public static async Task<ReReviewFlag?> AfterRunAsync(
+    public static async Task<(ReReviewFlag? Flag, Diagnostic? Error)> AfterRunAsync(
         string sourcePath, CheckedProgram? modules, int exitCode, string programError, bool json, TextWriter error, CancellationToken cancellationToken)
     {
         if (exitCode != StopExitCode)
         {
-            return null;
+            return (null, null);
         }
 
         if (modules is null)
@@ -23,28 +23,46 @@ internal static class FailureFeedback
             return await FlagAsync(sourcePath, module: null, programError, json, error, cancellationToken).ConfigureAwait(false);
         }
 
+        Diagnostic? firstError = null;
         foreach ((string module, CheckedFile file) in modules.Files)
         {
-            ReReviewFlag? flag = await FlagAsync(file.Tree.File.Path, module, programError, json, error, cancellationToken).ConfigureAwait(false);
+            (ReReviewFlag? flag, Diagnostic? problem) = await FlagAsync(file.Tree.File.Path, module, programError, json, error, cancellationToken).ConfigureAwait(false);
+            firstError ??= problem;
             if (flag is not null)
             {
-                return flag;
+                return (flag, firstError);
             }
         }
 
-        return null;
+        return (null, firstError);
     }
 
-    private static async Task<ReReviewFlag?> FlagAsync(
+    private static async Task<(ReReviewFlag? Flag, Diagnostic? Error)> FlagAsync(
         string path, string? module, string programError, bool json, TextWriter error, CancellationToken cancellationToken)
     {
-        ReReviewFlag? flag = await ReReviewFile.FlagStopAsync(path, programError, module, cancellationToken).ConfigureAwait(false);
+        ReReviewWriteResult result = await ReReviewFile.RecordStopAsync(path, programError, module, cancellationToken).ConfigureAwait(false);
+        if (result.Problem is not null)
+        {
+            var diagnostic = new Diagnostic(
+                DiagnosticCodes.BaselineUnreadable.Code,
+                Severity.Error,
+                result.Problem,
+                new SourceLocation(new SourceFile(path, string.Empty), new TextSpan(0, 0)));
+            if (!json)
+            {
+                await SingleFileCommands.WriteDiagnosticsAsync(error, [diagnostic], [], cancellationToken).ConfigureAwait(false);
+            }
+
+            return (null, diagnostic);
+        }
+
+        ReReviewFlag? flag = result.Flag;
         if (flag is not null && !json)
         {
             await error.WriteLineAsync(Note(path, flag).AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
-        return flag is null ? null : flag with { File = path };
+        return (flag is null ? null : flag with { File = path }, null);
     }
 
     public static string Note(string sourcePath, ReReviewFlag flag)
@@ -52,7 +70,7 @@ internal static class FailureFeedback
         ArgumentNullException.ThrowIfNull(flag);
         string baseline = Path.GetFileName(Baseline.PathFor(sourcePath));
         return $"The promise '{flag.Promise}' of {flag.Function} is flagged for re-review in {ShownPaths.Slashes(baseline)}. "
-            + $"'agni audit {ShownPaths.Slashes(sourcePath)}' lists it; only a person clears it, by approving with 'agni contracts {ShownPaths.Slashes(sourcePath)} --approve'.";
+            + $"'agni audit {ShownPaths.Slashes(sourcePath)}' lists it; only a person clears it, with 'agni contracts {ShownPaths.Slashes(sourcePath)} --clear {flag.Function}'.";
     }
 
     public static void WriteFlag(Utf8JsonWriter writer, ReReviewFlag? flag)

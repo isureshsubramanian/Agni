@@ -14,7 +14,7 @@ public static class SpecProbes
     public const string NotCheckedReason =
         "promises that use old(...), mut or owned parameters, async or generic functions and lemmas are not checked";
 
-    public const string MemberNotChecked = "functions written inside a record or choice are not checked by probes yet";
+    public const string MemberNotChecked = "functions written inside a record, choice or keeper are not checked by probes yet";
 
     public const string NoSuchFunction = "there is no function in the file named ";
 

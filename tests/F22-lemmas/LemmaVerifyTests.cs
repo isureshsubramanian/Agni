@@ -90,6 +90,19 @@ internal static class LemmaVerifyTests
                 Check.Contains("'requires' is not shown at this call", step.Reason);
                 NotSure(report, "f", "ensures result", "relies on the lemma call pos(n)");
             }),
+            ("promise caller keeps root lemma call reason", static async rowToken =>
+            {
+                await Task.Yield();
+                VerificationReport report = Verify(
+                    "fn guarded(x: Int) -> Int\n    requires x >= 0\n    ensures result == x\n{\n    return x\n}\n\n"
+                    + "lemma bad_hint(x: Int)\n    requires x > 10\n    ensures guarded(x) >= 0\n{\n}\n\n"
+                    + "fn use_it(x: Int) -> Int\n    requires x >= 0 and x <= 5\n{\n    bad_hint(x)\n    return guarded(x)\n}\n",
+                    rowToken);
+                PromiseVerdict req = Promise(report, "guarded", "requires x >= 0");
+                Check.True(!req.Proved, "requires is not proved");
+                Check.Contains("it relies on the lemma call bad_hint(x)", req.Reason);
+                Check.DoesNotContain("called from a promise or through a function value", req.Reason);
+            }),
         ];
         foreach (var row in scenarios)
         {

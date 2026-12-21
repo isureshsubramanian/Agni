@@ -1,9 +1,10 @@
-using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Agni.Lock;
+
+public sealed record ReReviewWriteResult(ReReviewFlag? Flag, string? Problem);
 
 public static class ReReviewFile
 {
@@ -17,15 +18,18 @@ public static class ReReviewFile
     public static Task<ReReviewFlag?> FlagStopAsync(string sourcePath, string programError, CancellationToken cancellationToken) =>
         FlagStopAsync(sourcePath, programError, module: null, cancellationToken);
 
-    public static async Task<ReReviewFlag?> FlagStopAsync(string sourcePath, string programError, string? module, CancellationToken cancellationToken)
+    public static async Task<ReReviewFlag?> FlagStopAsync(string sourcePath, string programError, string? module, CancellationToken cancellationToken) =>
+        (await RecordStopAsync(sourcePath, programError, module, cancellationToken).ConfigureAwait(false)).Flag;
+
+    public static async Task<ReReviewWriteResult> RecordStopAsync(string sourcePath, string programError, string? module, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(sourcePath);
         ArgumentNullException.ThrowIfNull(programError);
         string? stop = Importance.LastStopLine(programError);
         string path = Baseline.PathFor(sourcePath);
-        if (stop is null || !File.Exists(path))
+        if (stop is null || !ApprovalLock.BaselineMayExist(path))
         {
-            return null;
+            return new ReReviewWriteResult(null, null);
         }
 
         string text;
@@ -35,19 +39,19 @@ public static class ReReviewFile
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return null;
+            return new ReReviewWriteResult(null, $"The baseline {Path.GetFileName(path)} could not be read ({exception.Message}), so the broken promise could not be flagged for re-review.");
         }
 
         (Baseline? baseline, _) = Baseline.Read(text);
         ReReviewFlag? flag = baseline is null ? null : Importance.FlagFor(stop, baseline, module);
         if (baseline is null || flag is null || Importance.IsFlagged(baseline.Flags, flag))
         {
-            return flag;
+            return new ReReviewWriteResult(flag, null);
         }
 
         if (JsonNode.Parse(text) is not JsonObject root)
         {
-            return null;
+            return new ReReviewWriteResult(null, null);
         }
 
         if (root[Importance.ReReviewProperty] is not JsonArray list)
@@ -68,7 +72,15 @@ public static class ReReviewFile
             ["stop"] = flag.Stop,
         });
         string written = root.ToJsonString(Layout) + "\n";
-        await File.WriteAllBytesAsync(path, new UTF8Encoding(false).GetBytes(written), cancellationToken).ConfigureAwait(false);
-        return flag;
+        try
+        {
+            await Baseline.WriteTextAtomicallyAsync(path, written, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return new ReReviewWriteResult(null, $"The baseline {Path.GetFileName(path)} could not be written ({exception.Message}), so the broken promise '{flag.Promise}' of {flag.Function} could not be flagged for re-review.");
+        }
+
+        return new ReReviewWriteResult(flag, null);
     }
 }

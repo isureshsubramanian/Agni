@@ -43,8 +43,9 @@ public static class WrongVersionInputs
         const int count = GeneratedTestOptions.DefaultInputs;
         var maker = new ValueMaker(program, new SplitMix(GeneratedTestOptions.DefaultSeed ^ ExampleCases.NameSeed(function.Name)));
         var limits = new CoreRunLimits { StepBudget = GeneratedTestOptions.DefaultStepBudget };
-        CoreFunction[] requires = [.. function.Promises.Where(static p => p.Kind == CorePromiseKind.Requires)
-            .Select(p => program.FindFunction(p.Helper)!)];
+        (CoreFunction Helper, bool Inherited)[] requires = [.. function.Promises.Concat(function.InheritedPromises)
+            .Where(static p => p.Kind == CorePromiseKind.Requires)
+            .Select(p => (program.FindFunction(p.Helper)!, function.InheritedPromises.Contains(p)))];
         var inputs = new List<WrongVersionInput>();
         for (int attempt = 0; attempt < count * GeneratedTestOptions.DiscardFactor && inputs.Count < count && !exhausted(); attempt++)
         {
@@ -63,6 +64,7 @@ public static class WrongVersionInputs
 
             object[] values = [.. generated.Select(static value => value.Value!)];
             if (await RangeInputs.MeetsAsync(program, function, values, limits, run, cancellationToken).ConfigureAwait(false)
+                && await KeeperInputs.MeetAsync(program, values, limits, cancellationToken).ConfigureAwait(false)
                 && await ExampleCases.MeetsAsync(program, requires, values, limits, run, cancellationToken).ConfigureAwait(false))
             {
                 inputs.Add(new WrongVersionInput(values, [.. function.Parameters.Select((p, i) => new GeneratedInput(ExampleCases.ShownName(function, p), generated[i].Text))]));

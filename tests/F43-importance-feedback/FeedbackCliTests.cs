@@ -92,6 +92,44 @@ internal static class FeedbackCliTests
             ("broken ensures", A_stopped_program_flags_the_broken_promise_for_re_review),
             ("broken requires", A_broken_requires_flags_the_promise_of_the_function_called),
             ("flag persists", The_flag_stays_through_more_runs_check_and_build),
+            ("clear command in note", Stop_note_names_clear_for_the_flagged_function),
+            ("unwritable baseline reports coded diagnostic", static async cancellationToken =>
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    return;
+                }
+
+                using CliKit kit = CliKit.Open("f43-readonly-baseline");
+                string comment = new string('/', 2) + " Scores a flag.\n";
+                string program = comment
+                    + "fn score(flag: Bool) -> Int\n    ensures result >= 0\n{\n    if flag {\n        return -1\n    }\n    return 1\n}\n\n"
+                    + "fn main() {\n    print(\"{score(true)}\")\n}\n";
+                await kit.WriteAsync("probe.agni", program, cancellationToken).ConfigureAwait(false);
+                Check.Equal(0, (await kit.AgniAsync(cancellationToken, "contracts", "probe.agni", "--approve").ConfigureAwait(false)).ExitCode, "approved");
+                string baselinePath = Path.Combine(kit.Folder, "probe.baseline.json");
+                string baselineBefore = await File.ReadAllTextAsync(baselinePath, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    File.SetUnixFileMode(baselinePath, UnixFileMode.UserRead);
+                    ProcessResult run = await kit.AgniAsync(cancellationToken, "run", "probe.agni").ConfigureAwait(false);
+                    Check.Equal(70, run.ExitCode, "program stopped on broken ensures");
+                    Check.Contains("score broke its promise ensures result >= 0", run.Error);
+                    Check.Contains("error AGNI3046", run.Error);
+                    Check.DoesNotContain("internal error", run.Error);
+
+                    ProcessResult runJson = await kit.AgniAsync(cancellationToken, "run", "probe.agni", "--json").ConfigureAwait(false);
+                    Check.Equal(70, runJson.ExitCode, "program stopped in json mode");
+                    using JsonDocument doc = JsonDocument.Parse(runJson.Output);
+                    Check.Equal("AGNI3046", doc.RootElement.GetProperty("diagnostics")[0].GetProperty("code").GetString(), "coded diagnostic in json");
+                }
+                finally
+                {
+                    File.SetUnixFileMode(baselinePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                }
+
+                Check.Equal(baselineBefore, await File.ReadAllTextAsync(baselinePath, cancellationToken).ConfigureAwait(false), "read-only baseline preserved");
+            }),
         ];
         foreach (var (label, checkCase) in rows)
         {
@@ -152,6 +190,15 @@ internal static class FeedbackCliTests
         await kit.AgniAsync(cancellationToken, "test", Bank).ConfigureAwait(false);
         await kit.AgniAsync(cancellationToken, "contracts", Bank).ConfigureAwait(false);
         Check.Equal(flagged, await BaselineAsync(kit, cancellationToken).ConfigureAwait(false), "one flag per promise, and nothing but approval removes it");
+    }
+
+    private static async Task Stop_note_names_clear_for_the_flagged_function(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await ApprovedBankAsync("f43-clear-note", cancellationToken).ConfigureAwait(false);
+        ProcessResult run = await kit.AgniAsync(cancellationToken, "run", Bank).ConfigureAwait(false);
+        Check.Equal(70, run.ExitCode, "stopped");
+        Check.Contains("only a person clears it, with 'agni contracts feedback-bank.agni --clear withdraw'.", run.Error);
+        Check.DoesNotContain("--approve", run.Error);
     }
 
     [Test]

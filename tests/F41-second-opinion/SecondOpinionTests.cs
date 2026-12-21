@@ -197,6 +197,18 @@ internal static class SecondOpinionTests
                     Check.Contains(SpecProbes.NoEnsures, record.Reason);
                     Check.Equal(ProbeAnswer.Holds, record.Comparisons[0].Answer, "the models agree with each other");
                 }),
+                ("a keeper member function is found", async token =>
+                {
+                    string keeper = "keeper Stock {\n    var on_hand: Int\n    invariant on_hand >= 0\n\n    "
+                        + Note + " Returns how many items remain.\n    fn left() -> Int\n        ensures result >= 0\n    {\n        return on_hand\n    }\n}\n";
+                    var a = new RecordedModelConnection("alpha", "ensures result >= 0");
+                    var b = new RecordedModelConnection("beta", "ensures result >= 0");
+                    SecondOpinionRunResult run = await SecondOpinionRun.RunFileAsync(Source(keeper), [a, b], new SpecBudget(), token).ConfigureAwait(false);
+                    SecondOpinionRecord record = Only(run);
+                    Check.Equal("Stock.left", record.Function, "keeper function found");
+                    Check.Equal(SecondOpinionRecord.NotChecked, record.Outcome, "keeper member not checked by probes yet");
+                    Check.Contains(SpecProbes.MemberNotChecked, record.Reason);
+                }),
             ],
             cancellationToken);
 

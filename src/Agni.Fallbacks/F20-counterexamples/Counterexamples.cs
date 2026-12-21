@@ -99,6 +99,7 @@ public static class Counterexamples
             changed = true;
         }
 
+        changed |= await replay.BreakFromMainAsync(results, only, cancellationToken).ConfigureAwait(false);
         return changed ? Verifier.Rebuild(program, report, results) : report;
     }
 }
@@ -372,7 +373,8 @@ internal sealed partial class Replay
             MadeInput built = await MakeAsync(input.Shape, RangeShapeOf(input.Parameter), candidate, choice, cancellationToken).ConfigureAwait(false);
             if (built.Value is not { } value)
             {
-                string because = built.Problem ?? "it cannot yet build a value of type " + program.ShownName(input.Parameter.Type.Name) + " for "
+                string typeName = DeclaredTypeName(input.Parameter.Type, RangeShapeOf(input.Parameter));
+                string because = built.Problem ?? "it cannot yet build a value of type " + typeName + " for "
                     + Shown(function, input.Parameter) + " from what the prover found";
                 return (null, "Agni could not try that case by running " + program.ShownName(function.Name) + ", because " + because
                     + ", so it is not known whether the case is a real mistake; write a test with values near the limits, or add a 'requires' line that rules the case out");
@@ -382,6 +384,80 @@ internal sealed partial class Replay
         }
 
         return (made, null);
+    }
+
+    private string DeclaredTypeName(CoreType type, CoreRangeShape? shape)
+    {
+        if (shape?.Range is { } range)
+        {
+            return range;
+        }
+
+        if (shape is null || shape.Arguments.Count == 0)
+        {
+            return program.ShownName(type.Name);
+        }
+
+        return type.Kind switch
+        {
+            CoreTypeKind.List => "List<" + DeclaredTypeName(type.Arguments[0], shape.Argument(0)) + ">",
+            CoreTypeKind.Set => "Set<" + DeclaredTypeName(type.Arguments[0], shape.Argument(0)) + ">",
+            CoreTypeKind.Seq => "Seq<" + DeclaredTypeName(type.Arguments[0], shape.Argument(0)) + ">",
+            CoreTypeKind.Map => "Map<" + DeclaredTypeName(type.Arguments[0], shape.Argument(0)) + ", " + DeclaredTypeName(type.Arguments[1], shape.Argument(1)) + ">",
+            CoreTypeKind.Choice when program.FindDataType(type.Name) is { Origin: CoreDataOrigin.Option } made
+                && made.Cases.FirstOrDefault(static c => c.Fields.Count == 1) is { } some =>
+                DeclaredTypeName(some.Fields[0].Type, shape.Argument(0)) + "?",
+            CoreTypeKind.Choice when program.FindDataType(type.Name) is { Origin: CoreDataOrigin.Result, Cases.Count: 2 } res =>
+                "Result<" + DeclaredTypeName(res.Cases[0].Fields[0].Type, shape.Argument(0)) + ", " + DeclaredTypeName(res.Cases[1].Fields[0].Type, shape.Argument(1)) + ">",
+            _ => program.ShownName(type.Name),
+        };
+    }
+
+    public async Task<bool> BreakFromMainAsync(List<ObligationResult> results, IReadOnlySet<string>? only, CancellationToken cancellationToken)
+    {
+        if (!runMain || program.Main is not { Parameters.Count: 0 } entry
+            || !ValueMaker.HasExamples(entry) || reach.Reaches(entry.Name))
+        {
+            return false;
+        }
+
+        if (!results.Any(r => !r.Proved && r.Counterexample is null && Verifier.IsNamedOrLifted(r.Obligation.Function, only)))
+        {
+            return false;
+        }
+
+        if (!fixedRuns.TryGetValue(entry.Name, out (CoreRunOutcome Outcome, string Stop, string? TextIndexPromise) done))
+        {
+            if (++runs > Counterexamples.MostReplays)
+            {
+                return false;
+            }
+
+            var limits = new CoreRunLimits { StepBudget = Counterexamples.StepBudget };
+            CoreRunResult run = await RunCandidateAsync(program, entry, [], limits, cancellationToken).ConfigureAwait(false);
+            shared.Made++;
+            done = (run.Outcome, (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim(), run.TextIndexPromise);
+            fixedRuns[entry.Name] = done;
+        }
+
+        if (done.Outcome != CoreRunOutcome.Stopped)
+        {
+            return false;
+        }
+
+        bool hit = false;
+        for (int i = 0; i < results.Count; i++)
+        {
+            ObligationResult current = results[i];
+            if (!current.Proved && current.Counterexample is null && Verifier.IsNamedOrLifted(current.Obligation.Function, only)
+                && SameStop(current.Obligation, done.Stop, done.TextIndexPromise))
+            {
+                results[i] = Broke(current, new Counterexample(entry.Name, [], done.Stop) { FixedCall = true, Called = "main()" });
+                hit = true;
+            }
+        }
+
+        return hit;
     }
 
     private async Task<(Counterexample? Broken, string Note)> RunAsync(

@@ -34,6 +34,15 @@ internal static class ExplainTests
             }
             """, cancellationToken).ConfigureAwait(false);
         await kit.WriteAsync("range.agni", "type Parts = Int where value >= 1 and value <= 12\n\nfn rest(n: Int, p: Parts) -> Int\n    requires n >= 0\n    ensures result < 11\n{\n    return n % p\n}\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("range-main.agni", """
+            type Qty = Int where value >= 1 and value <= 3
+
+            fn main() {
+                let raw = 0
+                let bad: Qty = raw
+                print("{bad}")
+            }
+            """, cancellationToken).ConfigureAwait(false);
         (string[] Args, string[] Expected, string? Absent)[] rows =
         [
             (["explain", "goals.agni:3"], ["Goal: ensures result > 0", "n == x + 1", "n > 0", "Verdict: Proved", "Reason:"], "Breaking input:"),
@@ -43,6 +52,7 @@ internal static class ExplainTests
             (["explain", "goals.agni:2"], ["Goal: requires x >= 0 and x <= 100", "Known: nothing yet", "Verdict: no caller yet", "Reason:"], "Breaking input:"),
             (["explain", "goals.agni:29"], ["Goal: '.round()' in x.round()", "must produce a value that fits in Int"], "RoundToInt"),
             (["explain", "range.agni:5"], ["Goal: ensures result < 11", "p is a Parts (value >= 1 and value <= 12)", "n >= 0", "Verdict: Broken"], "Known: nothing yet"),
+            (["explain", "range-main.agni:5"], ["Goal: value fits Qty where value >= 1 and value <= 3", "Verdict: Broken", "Breaking input: main()"], null),
             (["verify", "match.agni", "--no-cache"], ["ensures match n {\n              0 => result == 0\n              _ => result == n\n          }"], null),
             (["explain", "range-fit.agni:4"], ["Verdict: Broken", "Breaking input: main()"], null),
         ];
@@ -62,7 +72,7 @@ internal static class ExplainTests
             }
         }
 
-        Check.SameItems(["goals.agni", "match.agni", "range-fit.agni", "range.agni"], kit.FileNames());
+        Check.SameItems(["goals.agni", "match.agni", "range-fit.agni", "range-main.agni", "range.agni"], kit.FileNames());
     }
 
     [Test]
@@ -108,11 +118,27 @@ internal static class ExplainTests
     {
         using CliKit kit = CliKit.Open("explain-usage");
         await kit.WriteAsync("goals.agni", await ReadGoalsAsync(cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("rules.agni", """
+            type Qty = Int where value >= 1
+
+            keeper Stock {
+                var on_hand: Int
+                invariant on_hand >= 0
+
+                fn left() -> Int
+                    ensures result >= 0
+                {
+                    return on_hand
+                }
+            }
+            """, cancellationToken).ConfigureAwait(false);
         (string[] Args, string[] Expected)[] rows =
         [
             (["goals.agni:4"], ["AGNI3451", "nearest lines", "line 3: keep"]),
             (["goals.agni:missing"], ["AGNI3451", "missing", "keep"]),
             (["goals.agni:0"], ["AGNI3450", "file.agni:12"]),
+            (["rules.agni:1"], ["AGNI3451", "Stock.left"]),
+            (["rules.agni:5"], ["AGNI3451", "Stock.left"]),
         ];
 
         foreach (var row in rows)
@@ -123,6 +149,31 @@ internal static class ExplainTests
             foreach (string expected in row.Expected)
             {
                 Check.Contains(expected, result.Error);
+            }
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            string app =
+                "use helpers\n\n"
+                + "type Qty = Int where value >= 1 and value <= 3\n\n"
+                + "fn score(reading: Map<Text, Qty>) -> Int\n    ensures result >= 0\n{\n    return -1\n}\n\n"
+                + "fn main() {\n    print(\"{helpers.one()}\")\n    let m: Map<Text, Qty> = [\"a\": 1]\n    print(\"{score(m)}\")\n}\n";
+            string helpers = new string('/', 2) + " Gives the default quantity.\n"
+                + "pub fn one() -> Int {\n    return 1\n}\n";
+            await kit.WriteAsync("app.agni", app, cancellationToken).ConfigureAwait(false);
+            string helpersPath = await kit.WriteAsync("helpers.agni", helpers, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                File.SetUnixFileMode(helpersPath, UnixFileMode.None);
+                ProcessResult unreadable = await kit.AgniAsync(cancellationToken, "explain", "app.agni:6").ConfigureAwait(false);
+                Check.Equal(2, unreadable.ExitCode, "unreadable imported module is a coded usage error");
+                Check.Contains("AGNI3560", unreadable.Error);
+                Check.DoesNotContain("internal error", unreadable.Error);
+            }
+            finally
+            {
+                File.SetUnixFileMode(helpersPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             }
         }
     }

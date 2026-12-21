@@ -45,6 +45,10 @@ internal static class FormatterRuleTests
             [
                 ("fn f() {\n    let y = if a > 1 { 1 } else { 2 }\n    if a > 1 {\n        g()\n    }\n}\n",
                     "fn f() {\nlet y = if a>1 {1} else {2}\nif a > 1 { g() }\n}\n"),
+                ("fn cap(cut: Int?, amount: Int) -> Int {\n    return match cut {\n        None => amount\n        Some(c) => if c < amount { c } else { amount }\n    }\n}\n",
+                    "fn cap(cut: Int?, amount: Int) -> Int {\nreturn match cut {\nNone => amount\nSome(c) => if c<amount {c} else {amount}\n}\n}\n"),
+                ("fn cap(cut: Int?, amount: Int) -> Int {\n    return match cut {\n        None => amount\n        Some(c) => if c < amount {\n            c\n        } else {\n            amount\n        }\n    }\n}\n",
+                    "fn cap(cut: Int?, amount: Int) -> Int {\nreturn match cut {\nNone => amount\nSome(c) => if c < amount {\nc\n} else {\namount\n}\n}\n}\n"),
             ]),
             ("if values in match arms",
             [
