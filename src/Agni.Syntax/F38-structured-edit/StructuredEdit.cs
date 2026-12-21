@@ -325,8 +325,8 @@ public static class StructuredEdit
         string owner = name[..separator];
         string member = name[(separator + 1)..];
         SyntaxNode[] matches = [.. tree.Root.ChildNodes()
-            .Where(n => n.Kind is SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration && ItemName(tree, n) == owner)
-            .SelectMany(static n => n.ChildNodes().SelectMany(static child => child.ChildNodes()))
+            .Where(n => n.Kind is SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration or SyntaxKind.KeeperDeclaration && ItemName(tree, n) == owner)
+            .SelectMany(static n => n.ChildNodes().Concat(n.ChildNodes().SelectMany(static child => child.ChildNodes())))
             .Where(n => n.Kind == SyntaxKind.FunctionDeclaration && NameOf(tree, n) == member)];
         return matches.Length switch
         {

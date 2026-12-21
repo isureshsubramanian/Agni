@@ -178,6 +178,32 @@ internal static class AssistTasksTests
             }
 
             Check.True(!File.Exists(resultsPath), "a usage error writes no results");
+            if (!OperatingSystem.IsWindows())
+            {
+                string lockedSet = Repo.NewTempFolder("f37-tasks-unreadable");
+                string scoreTask = Directory.CreateDirectory(Path.Combine(lockedSet, "a-score")).FullName;
+                var utf8 = new UTF8Encoding(false);
+                await File.WriteAllTextAsync(Path.Combine(scoreTask, AssistTasks.TaskFile), "keep score non-negative\n", utf8, cancellationToken).ConfigureAwait(false);
+                await File.WriteAllTextAsync(Path.Combine(scoreTask, AssistTasks.CheckFile),
+                    "{ \"file\": \"score.agni\", \"exitCode\": 0, \"noLockRefusal\": true }\n", utf8, cancellationToken).ConfigureAwait(false);
+                await File.WriteAllTextAsync(Path.Combine(scoreTask, "score.agni"),
+                    "fn score(flag: Bool) -> Int\n    ensures result >= 0\n{\n    if flag {\n        return 2\n    }\n    return 1\n}\n",
+                    utf8, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    File.SetUnixFileMode(lockedSet, UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
+                    ProcessResult unreadable = await RunAgniAsync(work, string.Empty, cancellationToken, "assist", "--tasks", lockedSet).ConfigureAwait(false);
+                    Check.Equal(2, unreadable.ExitCode, "traversable unreadable task folder fails before model selection");
+                    Check.Contains("AGNI3658", unreadable.Error);
+                    Check.DoesNotContain("internal error", unreadable.Error);
+                }
+                finally
+                {
+                    File.SetUnixFileMode(lockedSet, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                    Directory.Delete(lockedSet, recursive: true);
+                }
+            }
+
             Check.Contains("--tasks <folder>", AssistCommand.Tasks.Name + " " + AssistCommand.Tasks.ValueName);
             Check.Contains("agni assist --tasks", await KitFiles.ReadTextAsync(KitFiles.SkillPath, cancellationToken).ConfigureAwait(false));
             Check.Contains("--tasks", AssistCommand.Detail);

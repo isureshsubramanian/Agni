@@ -361,8 +361,8 @@ internal static class AuditReport
                 continue;
             }
 
-            if (item.Kind is SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration
-                && item.ChildTokens().FirstOrDefault(static t => t.Kind == TokenKind.TypeName) is { } typeName)
+            if (item.Kind is SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration or SyntaxKind.KeeperDeclaration
+                && item.ChildTokens().FirstOrDefault(static t => t.Kind is TokenKind.Name or TokenKind.TypeName && !t.IsMissing) is { } typeName)
             {
                 container = tree.TextOf(typeName);
             }

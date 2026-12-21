@@ -29,10 +29,16 @@ internal static class SdkBuildTests
     {
         using var kit = new SdkFixture();
         string project = await kit.ProjectAsync("fn main() { print(\"from Agni\") }", "", cancellationToken).ConfigureAwait(false);
-        ProcessResult built = await kit.DotnetAsync(["build", project], cancellationToken, "-v:m").ConfigureAwait(false);
-        Check.Equal(0, built.ExitCode, built.Output + built.Error);
-        Check.DoesNotContain("Agni build", built.Output);
+        ProcessResult minimal = await kit.SucceedAsync(["build", project, "-v:m"], cancellationToken).ConfigureAwait(false);
+        Check.DoesNotContain("Agni build", minimal.Output);
+        ProcessResult normal = await kit.SucceedAsync(["build", project, "-v:n"], cancellationToken).ConfigureAwait(false);
+        Check.Contains("shop -> " + RealFolder(kit.Folder, "shop", "bin", "shop.dll"), normal.Output);
+        Check.DoesNotContain("--msbuild", normal.Output);
         await kit.CheckOutputAsync(Path.Combine("shop", "bin", "shop.dll"), "from Agni", cancellationToken).ConfigureAwait(false);
+
+        ProcessResult detailed = await kit.SucceedAsync(["build", project, "-t:Rebuild", "-v:d"], cancellationToken).ConfigureAwait(false);
+        Check.Contains("Built main.agni into ", detailed.Output);
+        Check.DoesNotContain("--msbuild", detailed.Output);
 
         string bin = Path.Combine(kit.Folder, "shop", "bin");
         string unrelated = Path.Combine(bin, "keep.txt");
@@ -60,6 +66,12 @@ internal static class SdkBuildTests
         result = await kit.DotnetAsync(["build", project], cancellationToken).ConfigureAwait(false);
         Check.True(result.ExitCode != 0, "a missing entry file fails the MSBuild project");
         CheckRelativeDiagnostic("main.agni(1,1): error AGNI3619:", result.Output);
+    }
+
+    private static string RealFolder(string folder, params string[] parts)
+    {
+        string path = Path.Combine([folder, .. parts]);
+        return OperatingSystem.IsMacOS() && path.StartsWith("/var/", StringComparison.Ordinal) ? "/private" + path : path;
     }
 
     private static async Task ReportProjectMistakesAsync(CancellationToken cancellationToken)
@@ -215,11 +227,15 @@ internal static class SdkBuildTests
             var items = new AgniList<invoice.Line>(2).Add(new invoice.Line("tea", 2)).Add(new invoice.Line("mug", 3));
             System.Console.WriteLine(invoice.total(items, new invoice.Off.Cut(5)) + " " + invoice.total(items, new invoice.Off.Zero()));
             """, cancellationToken).ConfigureAwait(false);
-        ProcessResult built = await kit.DotnetAsync(["build", "consumer/consumer.csproj"], cancellationToken, "-v:n").ConfigureAwait(false);
-        Check.Equal(0, built.ExitCode, built.Output + built.Error);
-        Check.Contains("Agni build \"invoice.agni\"", built.Output);
-        Check.DoesNotContain("build main.agni", built.Output);
+        ProcessResult normal = await kit.SucceedAsync(["build", "consumer/consumer.csproj", "-v:n"], cancellationToken).ConfigureAwait(false);
+        Check.Contains("invoice -> " + RealFolder(kit.Folder, "invoice", "bin", "invoice.dll"), normal.Output);
+        Check.Contains("Agni build \"invoice.agni\"", normal.Output);
+        Check.DoesNotContain("build main.agni", normal.Output);
+        Check.DoesNotContain("main.agni", normal.Output);
         await kit.CheckOutputAsync(Path.Combine("consumer", "bin", "Debug", "net11.0", "consumer.dll"), "45 50", cancellationToken).ConfigureAwait(false);
+        ProcessResult detailed = await kit.SucceedAsync(["build", "invoice/invoice.agniproj", "-t:Rebuild", "-v:d"], cancellationToken).ConfigureAwait(false);
+        Check.Contains("Built the library invoice from invoice.agni into ", detailed.Output);
+        Check.DoesNotContain("main.agni", detailed.Output);
         string bin = Path.Combine(kit.Folder, "invoice", "bin");
         LibraryContractRead read = LibraryAssemblies.ReadContract(Path.Combine(bin, "invoice.dll"));
         Check.True(read.IsValid, string.Join(Environment.NewLine, read.Problems));
@@ -427,15 +443,20 @@ internal static class SdkBuildTests
             return File.WriteAllTextAsync(path, contents, cancellationToken);
         }
 
-        public Task<ProcessResult> DotnetAsync(string[] arguments, CancellationToken cancellationToken, string verbosity = "-v:q") =>
-            ProcessRun.RunAsync(ProcessRun.DotnetPath(),
-                [.. arguments, "-nologo", verbosity, "-m:1", "-p:UseSharedCompilation=false", "-nr:false"],
+        public Task<ProcessResult> DotnetAsync(string[] arguments, CancellationToken cancellationToken)
+        {
+            bool explicitVerbosity = arguments.Any(static a => a.StartsWith("-v:", StringComparison.Ordinal) || a is "-v" or "--verbosity");
+            string[] verbosity = explicitVerbosity ? [] : ["-v:q"];
+            return ProcessRun.RunAsync(ProcessRun.DotnetPath(),
+                [.. arguments, "-nologo", .. verbosity, "-m:1", "-p:UseSharedCompilation=false", "-nr:false"],
                 Folder, environment, cancellationToken);
+        }
 
-        public async Task SucceedAsync(string[] arguments, CancellationToken cancellationToken)
+        public async Task<ProcessResult> SucceedAsync(string[] arguments, CancellationToken cancellationToken)
         {
             ProcessResult result = await DotnetAsync(arguments, cancellationToken).ConfigureAwait(false);
             Check.Equal(0, result.ExitCode, result.Output + result.Error);
+            return result;
         }
 
         public Task<ProcessResult> RunAsync(string assembly, CancellationToken cancellationToken) =>

@@ -453,7 +453,7 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
   in compiled tests and saves confirmed failures as tests (a broken test block is already a test,
   and a broken call in `main` is already in the file, so nothing is added for them). A `Broken`
   inside a function value stays `Broken` with `--compiled` or `--save`, with a note that it could not
-  be confirmed in compiled code or saved as a test (a test cannot call a function value by name). The summary line reads `N of M promises proved; N of M arithmetic checks proved.`, followed by `; N of M loop promises proved` (each `invariant` and loop `decreases` line) and `; N of M asserts proved` when the file has any, and `--json` lists each arithmetic check under `"arithmetic"`. In the built .NET program only `pub fn`s are public methods; every other function (including `main`) is an `internal` method that C# code cannot call, so a .NET caller can reach Agni code only through a `pub fn`'s checked entry.
+  be confirmed in compiled code or saved as a test (a test cannot call a function value by name). The summary line reads `N of M promises proved; N of M arithmetic checks proved.`, followed by counts for loop promises (`; N of M loop promises proved`: each `invariant` and loop `decreases` line), asserts, range fit checks and keeper invariant checks when present, and `--json` lists arithmetic checks under `"arithmetic"`. In the built .NET program only `pub fn`s are public methods; every other function (including `main`) is `internal`, so C# callers can enter Agni code only through a `pub fn`'s checked entry.
   Proved arithmetic checks are left out wherever the code can only be entered through a checked entry or from Agni code; a check that is not `Proved` always stays. They are kept in each way in that the entry cannot fully guard, and in every function it can reach (through calls, or a call of a function value): a `pub fn` with a `mut` parameter or a parameter holding a list, set, map, `Seq`, interface, keeper or a record that provides an interface (C# can change these after the check); every `pub fn` when the program has a `pub interface` (C# can implement it); interface members; public range rules; and function values made in code a `pub fn` can reach (C# may call them with any value).
   When .NET code calls a `pub fn`, it first checks every `requires` line (a break stops with `the caller broke the promise requires ...` at the `pub fn`) and every value it
   receives that has a range type: plain range parameters and range-typed fields inside records,
@@ -468,7 +468,8 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
   `Promises:` line and the contract sheet shows the breaking inputs under the promise.
 - `agni verify` also lists each `assert` in a function (not in a `test` block or a lemma) after the loop lines, as `Proved`, `Broken` or `not sure`, for example `Broken    wrong  assert x != 42 at line 11, column 5`, then `it fails when run with x = 42` and the stop.
   It is proved from what is known at that line (`requires`, earlier code and asserts, loop invariants); `Broken` means Agni ran the function with those inputs and saw it stop at that assert. Every assert is still checked each time the program runs, Proved or not. The summary adds `N of M asserts proved` when the file has any; `--json` lists them under `"asserts"`.
-- Implicit conversions into range types have fit verdicts: verify reports the rule and conversion site as Proved, Broken with a replayed input, or not sure with a reason. The summary counts range fit checks and JSON lists them under `"rangeFits"`. A generated input that stops on a fit check is BROKEN, including when the stop is in a `requires` line.
+- Implicit conversions into range types have fit verdicts: verify reports the rule and conversion site as Proved, Broken with a replayed input (a stop in `main()` counts: `it fails when main() is run`), or not sure with a reason. The summary counts range fit checks, JSON lists them under `"rangeFits"`, and `--all-proved` counts them; each keeps its run-time check, Proved or not. A generated input that stops on a fit check is BROKEN, including when the stop is in a `requires` line.
+- `agni explain` looks up goals on checked lines in functions (promises, loop lines, asserts, arithmetic, keeper and range fit sites, and proof steps); `type ... where` and `keeper` `invariant` declaration lines have no goal of their own (`AGNI3451`).
 - A Broken verdict outside a `test` block blocks a library build with `AGNI3630`, with or without `--pack`. Broken promises, asserts, arithmetic checks and range fit checks originating in a `test` block block neither build command; verify still reports them.
 - When Agni code calls a function value that can come from C# (its type appears in a `pub`
   signature, at any depth), the value it gives back is checked against every range rule it holds
@@ -710,9 +711,9 @@ contract sheet). Put the old promise back, or fix the caller; a person approves 
 
 A person may list functions as important in the baseline (`"important": ["withdraw"]`). An
 important function needs two different names recorded by people with `--approve --by <name>`;
-fewer than two names is refused (`AGNI3100`), and a listed name with no function is refused (`AGNI3101`). When a broken
+fewer than two names is refused (`AGNI3100`), and a listed name with no function is refused (`AGNI3101`). When a baseline exists and a broken
 promise stops `agni run`, that promise is flagged for re-review in the baseline (`"reReview"`), and
-`agni audit file.agni` lists every flag. Only a person clears a flag with
+`agni audit file.agni` lists every flag; before a baseline exists, a stop creates no baseline and leaves no flag (set `AGNI_STOP_REPORT=<file>` while running to record stops for `agni audit file.agni --stops <file>`). Only a person clears a flag with
 `agni contracts file.agni --clear <function>`. Open flags block `--approve`. Never edit the important list or the flags, and never approve or
 clear a flag yourself; never pass `--by` or `--clear`; fix the code and tell the person what waits for re-review.
 
@@ -725,10 +726,9 @@ a record, choice or keeper, and for every member of a `pub interface` (`fn price
 `agni contracts file.agni --examples` asks a person about concrete cases: `total-1-a3f9  quantity = 3,
 price = 250 gives 750: correct?`. Copy the full `name-N-hhhh` ID, including its four lowercase hexadecimal fingerprint characters; an id without its fingerprint (`total-1=yes`) is a usage error (exit 2). The person answers with `--answer total-1-a3f9=yes,total-2-b421=no`. A
 yes is saved at the end of the file as an ordinary test named `<function> approved example <n>`,
-so `agni test` repeats it. A no is flagged with the case shown: the promise allows a result the
-person says is wrong. An answer whose id no longer matches a shown example, because the code or
-the promise changed since the examples were shown, is refused with `AGNI3081` (status `errors`)
-and nothing is saved: run `--examples` again and let the person answer the new ids. An approved example that no longer holds is reported as `FAILING`, and
+so `agni test` repeats it. A no is flagged with the case shown: once a baseline exists it is stored in `.baseline.json` (`"rejectedExamples"`) and stays flagged across runs until the result changes or the promise rules it out; before first approval, a no flags the case for that run only and creates no baseline.
+An answer whose id no longer matches an offered example, because the code, a promise or the function's name changed since the examples were shown, is refused with `AGNI3081` (status `errors`) and nothing is saved: run `--examples` again and let the person answer the new ids. If the file changes on disk while `yes` answers are saved, Agni re-reads it and adds them to the new text, or refuses with `AGNI3081` when the cases changed or another program changed the file just before writing.
+Renaming a function or editing its promises does not carry `yes` or `no` answers over: saved `yes` tests stay in the file under `<old> approved example <n>` (after a rename, update the call inside an untouched saved test before running), baseline `no` flags stay tied to the old fingerprint, and `--examples` asks fresh cases (`--answer` also refuses writes while the approval lock fails). An approved example that no longer holds is reported as `FAILING`, and
 `agni test` fails it. Answering is a person's job, like approving: never run `--answer` yourself,
 and never edit or delete an approved example; make the code give the approved result again.
 
@@ -743,7 +743,7 @@ labelled “not proved”. The score counts the wrong versions caught: all is st
 half fair, fewer weak, none tried no rating. Suggestions give a checked stronger promise or
 point to `agni contracts file.agni --examples`. Wrong versions and gaps are capped at eight
 each; the checks share a 200,000,000-work-unit budget per file. Skipped probes give reasons
-(`old(...)`, `mut` or `owned` parameters, async or generic functions, lemmas).
+(`old(...)`, `mut` or `owned` parameters, async or generic functions, lemmas, and functions inside a record, choice or keeper).
 
 Set `AGNI_MODEL_A` and `AGNI_MODEL_B` to executable paths: JSON request on standard input,
 text reply on standard output, 120-second limit, Ctrl+C honoured, replies over 4,000

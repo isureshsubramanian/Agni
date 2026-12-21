@@ -482,6 +482,13 @@ internal static class SingleFileCommands
 
         if (msbuild)
         {
+            if (result.Succeeded)
+            {
+                string entryName = ShownPaths.Slashes(Path.GetFileName(source.Path));
+                string built = ShownPaths.Relative(result.Files!.ProgramPath);
+                await output.WriteLineAsync($"Built {entryName} into {built}.".AsMemory(), cancellationToken).ConfigureAwait(false);
+            }
+
             return await ReportBuildResultAsync(source.Path, result, error, cancellationToken).ConfigureAwait(false);
         }
 
@@ -549,9 +556,10 @@ internal static class SingleFileCommands
             using var programError = new StringWriter(CultureInfo.InvariantCulture);
             int code = await ProgramRunner.RunAsync(dotnet, result.Files!.ProgramPath, [], programOutput, programError, cancellationToken)
                 .ConfigureAwait(false);
-            Agni.Lock.ReReviewFlag? flag = await FailureFeedback.AfterRunAsync(source.Path, modules, code, programError.ToString(), json: true, error, cancellationToken)
+            (Agni.Lock.ReReviewFlag? flag, Diagnostic? flagError) = await FailureFeedback.AfterRunAsync(source.Path, modules, code, programError.ToString(), json: true, error, cancellationToken)
                 .ConfigureAwait(false);
-            await WriteJsonAsync(output, "run", source.Path, "ran", code, result.Diagnostics, result.Problems, w =>
+            IReadOnlyList<Diagnostic> runDiagnostics = flagError is null ? result.Diagnostics : [.. result.Diagnostics, flagError];
+            await WriteJsonAsync(output, "run", source.Path, "ran", code, runDiagnostics, result.Problems, w =>
             {
                 JsonText.WriteLong(w, "output", programOutput.ToString());
                 JsonText.WriteLong(w, "error", programError.ToString());
@@ -977,11 +985,14 @@ internal static class SingleFileCommands
         public SourceInput(string path, byte[] bytes)
         {
             Path = path;
+            Bytes = bytes;
             HasByteOrderMark = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
             Text = Utf8NoMark.GetString(bytes, HasByteOrderMark ? 3 : 0, bytes.Length - (HasByteOrderMark ? 3 : 0));
         }
 
         public string Path { get; }
+
+        public byte[] Bytes { get; }
 
         public string Text { get; }
 

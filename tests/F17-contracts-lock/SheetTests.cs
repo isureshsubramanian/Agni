@@ -107,6 +107,14 @@ internal static class SheetTests
                 Check.Equal("mut fn bump()", sheet.Functions[0].Header, "header");
                 Check.Equal("Needs: nothing. Guarantees: count is count before the call plus 1.", sheet.Functions[0].Reading, "reading");
             }),
+            ("keeper method", static async rowToken =>
+            {
+                await Task.Yield();
+                ContractSheet sheet = Sheet("keeper Stock {\n    var on_hand: Int\n    invariant on_hand >= 0\n\n    fn left() -> Int\n        ensures result >= 0\n    {\n        return on_hand\n    }\n}\n");
+                Check.Equal("Stock.left", sheet.Functions[0].Name, "keeper method name");
+                Check.Equal("fn left() -> Int", sheet.Functions[0].Header, "keeper method header");
+                Check.Equal(1, sheet.KeeperRules.Count, "keeper rule also included");
+            }),
             ("function without promises", static async rowToken =>
             {
                 await Task.Yield();

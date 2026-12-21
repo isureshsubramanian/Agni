@@ -394,10 +394,10 @@ public static class SecondOpinion
             {
                 yield return (tree.TextOf(new FunctionSyntax(item).Name), item);
             }
-            else if (item.Kind is SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration
-                && item.ChildTokens().FirstOrDefault(static t => t.Kind == TokenKind.TypeName) is { } owner)
+            else if (item.Kind is SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration or SyntaxKind.KeeperDeclaration
+                && item.ChildTokens().FirstOrDefault(static t => t.Kind is TokenKind.Name or TokenKind.TypeName && !t.IsMissing) is { } owner)
             {
-                foreach (SyntaxNode member in item.ChildNodes().SelectMany(static n => n.ChildNodes()).Where(static n => n.Kind == SyntaxKind.FunctionDeclaration))
+                foreach (SyntaxNode member in item.ChildNodes().Concat(item.ChildNodes().SelectMany(static n => n.ChildNodes())).Where(static n => n.Kind == SyntaxKind.FunctionDeclaration))
                 {
                     if (!new FunctionSyntax(member).IsLemma)
                     {

@@ -93,6 +93,24 @@ internal static class ExplainView
                 assert.Counterexample));
         }
 
+        foreach (KeeperVerdict keeper in report.Keepers)
+        {
+            (int line, int column, int endLine) = Place(program, keeper.Check.Span);
+            goals.Add(new ExplainGoal(
+                program.SourceAt(keeper.Check.Span),
+                program.ShownName(keeper.Function),
+                VerifyCommand.StableId(program, keeper.Function),
+                "keeper",
+                line,
+                column,
+                endLine,
+                keeper.Shown,
+                () => files.KnownBefore(keeper.Check.Span),
+                VerifyCommand.Word(keeper.Proved, keeper.Counterexample, keeper.IsBounded ? keeper.Bound : null),
+                keeper.Reason,
+                keeper.Counterexample));
+        }
+
         foreach (OverflowVerdict overflow in report.Overflows)
         {
             (int line, int column, int endLine) = Place(program, overflow.Operation.Span);
@@ -486,9 +504,9 @@ internal static class ExplainView
                 return item;
             }
 
-            if (item.Kind is SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration && Contains(item.Span, target))
+            if (item.Kind is SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration or SyntaxKind.KeeperDeclaration && Contains(item.Span, target))
             {
-                foreach (SyntaxNode member in item.ChildNodes().SelectMany(static n => n.ChildNodes()))
+                foreach (SyntaxNode member in item.ChildNodes().Concat(item.ChildNodes().SelectMany(static n => n.ChildNodes())))
                 {
                     if (member.Kind == SyntaxKind.FunctionDeclaration && Contains(member.Span, target))
                     {
@@ -527,9 +545,9 @@ internal static class ExplainView
                     return tree.File.GetLine(item.Span.Start);
                 }
             }
-            else if (item.Kind is SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration)
+            else if (item.Kind is SyntaxKind.RecordDeclaration or SyntaxKind.ChoiceDeclaration or SyntaxKind.KeeperDeclaration)
             {
-                SyntaxToken? ownerToken = item.ChildTokens().FirstOrDefault(static t => t.Kind == TokenKind.TypeName);
+                SyntaxToken? ownerToken = item.ChildTokens().FirstOrDefault(static t => t.Kind is TokenKind.Name or TokenKind.TypeName && !t.IsMissing);
                 if (ownerToken is null)
                 {
                     continue;
@@ -542,7 +560,7 @@ internal static class ExplainView
                 }
 
                 string memberName = id[prefix.Length..];
-                foreach (SyntaxNode member in item.ChildNodes().SelectMany(static n => n.ChildNodes()))
+                foreach (SyntaxNode member in item.ChildNodes().Concat(item.ChildNodes().SelectMany(static n => n.ChildNodes())))
                 {
                     if (member.Kind == SyntaxKind.FunctionDeclaration
                         && string.Equals(tree.TextOf(new FunctionSyntax(member).Name), memberName, StringComparison.Ordinal))

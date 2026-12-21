@@ -76,9 +76,9 @@ internal static class TwinTests
                         "pub fn answer() -> Int { check_rounds()\n return 0 }\nfn check_rounds() { for i in 0..3 { assert i < 2 } }",
                         "Bounded", token, "--bounded", "1").ConfigureAwait(false);
                 }),
-                ("equal sequence twins stay open with a bound", token => VerifyAsync(CountUp, CountSame, "not sure", token, "--bounded", "12")),
-                ("nested sequence twins stay open", token => VerifyAsync(NestedSequence, NestedSequence, "not sure", token)),
-                ("sequence twins are compared by their items", token => VerifyAsync(CountUp, CountOneMore, "Broken", token)),
+                ("a public sequence function cannot have a twin in 1.0 (bounded)", token => RefusedAsync(CountUp, CountSame, token)),
+                ("a public nested sequence function cannot have a twin in 1.0", token => RefusedAsync(NestedSequence, NestedSequence, token)),
+                ("a public sequence function cannot have a twin in 1.0", token => RefusedAsync(CountUp, CountOneMore, token)),
             ], cancellationToken);
 
     private static async Task CheckPromotionEvidenceAsync(ObligationKind kind, bool missing, CancellationToken cancellationToken)
@@ -151,9 +151,9 @@ internal static class TwinTests
                     "pub fn update(mut n: Int) -> Int { n = 2\n return 0 }",
                     "pub fn update(mut n: Int) -> Int { n = 2\n return 1 }", "broken", token)),
                 ("refines dependency is tested", DependencyAsync),
-                ("sequence twins with one item too many", token => GeneratedAsync(CountUp, CountOneMore, "broken", token)),
-                ("nested sequence items are not tested", token => GeneratedAsync(NestedSequence, NestedSequence, "not-tested", token)),
-                ("sequence twins with the same items", token => GeneratedAsync(CountUp, CountSame, "tested", token)),
+                ("generated tests refuse a public sequence twin in 1.0", token => RefusedAsync(CountUp, CountOneMore, token, "test")),
+                ("generated tests refuse a public nested sequence twin in 1.0", token => RefusedAsync(NestedSequence, NestedSequence, token, "test")),
+                ("generated tests refuse a public sequence twin with the same items in 1.0", token => RefusedAsync(CountUp, CountSame, token, "test")),
             ], cancellationToken);
 
     private static async Task SumAsync(CancellationToken cancellationToken)
@@ -239,6 +239,16 @@ internal static class TwinTests
         File.ReadAllText(Path.Combine(Repo.Root, "tests", "F29-refinement", "Samples", $"R{sample}", file));
 
     private static string WithIntent(string source) => source.StartsWith(Intent, StringComparison.Ordinal) ? source : Intent + source;
+
+    private static async Task RefusedAsync(string simple, string fast, CancellationToken cancellationToken, string command = "verify")
+    {
+        using CliKit kit = await OpenAsync(simple, fast, cancellationToken).ConfigureAwait(false);
+        ProcessResult result = command == "test"
+            ? await kit.AgniAsync(cancellationToken, "test", "fast.agni", "--generated").ConfigureAwait(false)
+            : await kit.AgniAsync(cancellationToken, "verify", "fast.agni").ConfigureAwait(false);
+        Check.True(result.ExitCode != 0, result.Output + result.Error);
+        Check.Contains("AGNI3565", result.Output + result.Error);
+    }
 
     private static async Task<CliKit> OpenAsync(string simple, string fast, CancellationToken cancellationToken)
     {

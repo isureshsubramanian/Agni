@@ -73,6 +73,7 @@ internal static class ExampleCaseTests
             ("literal forms", Records_absent_values_and_text_are_written_as_code),
             ("Set source", Sets_are_written_as_source),
             ("length limit", Every_shown_value_is_short),
+            ("sets and nested records", Sets_and_nested_records_get_example_cases),
         ];
         foreach (var (label, checkCase) in rows)
         {
@@ -122,6 +123,21 @@ internal static class ExampleCaseTests
         {
             Check.True(example.Inputs.All(static i => i.Text.Length <= ExampleCases.LongestValue) && example.Result.Length <= ExampleCases.LongestValue, example.Reading);
         }
+    }
+
+    private static async Task Sets_and_nested_records_get_example_cases(CancellationToken cancellationToken)
+    {
+        const string source =
+            "record Batch {\n    count: Int\n}\n\nrecord Order {\n    batch: Batch\n}\n\n"
+            + "fn tags(items: Set<Int>) -> Set<Int>\n    ensures result == items\n{\n    return items\n}\n\n"
+            + "fn unpack(order: Order) -> Order\n    ensures result == order\n{\n    return order\n}\n";
+        IReadOnlyList<ExampleFunction> functions = await ExamplesAsync(source, cancellationToken).ConfigureAwait(false);
+        ExampleFunction tags = Only(functions, "tags");
+        Check.True(tags.Cases.Count > 0, "set examples: " + tags.Reason);
+        Check.True(tags.Cases.All(static c => c.Inputs[0].Text.StartsWith("Set([", StringComparison.Ordinal) && c.Result.StartsWith("Set([", StringComparison.Ordinal)), "set literal");
+        ExampleFunction unpack = Only(functions, "unpack");
+        Check.True(unpack.Cases.Count > 0, "nested record examples: " + unpack.Reason);
+        Check.True(unpack.Cases.All(static c => c.Inputs[0].Text.StartsWith("Order(batch: Batch(count: ", StringComparison.Ordinal)), "nested record literal");
     }
 
     [Test]

@@ -16,6 +16,8 @@ public sealed record ObligationResult(Obligation Obligation, bool Proved, string
     public Counterexample? Counterexample { get; init; }
 
     public bool ReliesOnUnproved { get; init; }
+
+    public string? UnaidedReason { get; init; }
 }
 
 public sealed record PromiseVerdict(string Function, CorePromise Promise, bool Proved, string Reason)
@@ -754,7 +756,12 @@ public static partial class Verifier
                 }
                 else if (verdict.Proved && promise.Kind == CorePromiseKind.Requires && notVisited)
                 {
-                    verdict = verdict with { Proved = false, Reason = Limits.UncheckedCaller };
+                    ObligationResult? unaidedCall = results.FirstOrDefault(r => r.Obligation.Kind == ObligationKind.Requires
+                        && string.Equals(r.Obligation.Helper, promise.Helper, StringComparison.Ordinal)
+                        && r.UnaidedReason is not null);
+                    verdict = unaidedCall is not null
+                        ? verdict with { Proved = false, Reason = "the call on " + Where(program, unaidedCall.Obligation.Span) + " in " + program.ShownName(unaidedCall.Obligation.Function) + ": " + unaidedCall.UnaidedReason }
+                        : verdict with { Proved = false, Reason = Limits.UncheckedCaller };
                 }
 
                 verdicts.Add(verdict.Proved ? LoopVerdicts.Relying(program, verdict, promise.Kind == CorePromiseKind.Ensures, results, loops) : verdict);
@@ -947,5 +954,91 @@ public static partial class Verifier
         LinePosition position = program.PositionAt(span.Start, span);
         string file = program.Modules is null ? string.Empty : program.SourceAt(span).Path + ", ";
         return file + "line " + position.Line.ToString(CultureInfo.InvariantCulture) + ", column " + position.Column.ToString(CultureInfo.InvariantCulture);
+    }
+
+    public static bool IsCompletelyProved(CoreProgram program, CoreFunction root, VerificationReport report)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(report);
+        var summaries = report.Functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<CoreFunction>();
+        pending.Push(root);
+        while (pending.TryPop(out CoreFunction? current))
+        {
+            if (!seen.Add(current.Name))
+            {
+                continue;
+            }
+
+            if (current.IsAsync)
+            {
+                return false;
+            }
+
+            if (current.Library is { } imported)
+            {
+                if (!current.Promises.Where(static p => p.Kind == CorePromiseKind.Ensures).All(p => imported.ProvedEnsures.Contains(p.Text)))
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
+            foreach (CoreExpression expression in CoreWalk.Expressions(current.Body))
+            {
+                if (expression is CoreForeignCall or CoreFunctionValue or CoreInterfaceCall or CoreAwait
+                    or CorePrimitive { Operation: CoreOperation.CallValue })
+                {
+                    return false;
+                }
+
+                if (expression is CoreCall call)
+                {
+                    if (program.FindFunction(call.Function) is not { } callee)
+                    {
+                        return false;
+                    }
+
+                    pending.Push(callee);
+                }
+            }
+
+            foreach (CorePromise promise in current.Promises.Concat(current.InheritedPromises))
+            {
+                if (program.FindFunction(promise.Helper) is { } helper)
+                {
+                    pending.Push(helper);
+                }
+            }
+
+            if (CoreWalk.IsPromiseHelper(current.Name) || CoreDataNames.IsHelper(current.Name))
+            {
+                continue;
+            }
+
+            if (!summaries.TryGetValue(current.Name, out FunctionSummary? summary)
+                || summary.MayNotFinish is not null || summary.TooComplex is not null)
+            {
+                return false;
+            }
+
+            if (report.Loops.Any(l => string.Equals(l.Function, current.Name, StringComparison.Ordinal) && (!l.Proved || l.IsBroken))
+                || report.Promises.Any(p => string.Equals(p.Function, current.Name, StringComparison.Ordinal)
+                    && p.Promise.Kind == CorePromiseKind.Ensures && (!p.Proved || p.IsBroken || p.IsBounded))
+                || report.Overflows.Any(o => string.Equals(o.Function, current.Name, StringComparison.Ordinal) && (!o.Proved || o.IsBroken || o.IsBounded))
+                || report.Asserts.Any(a => string.Equals(a.Function, current.Name, StringComparison.Ordinal) && (!a.Proved || a.IsBroken || a.IsBounded))
+                || report.Keepers.Any(k => string.Equals(k.Function, current.Name, StringComparison.Ordinal) && (!k.Proved || k.IsBroken || k.IsBounded))
+                || report.RangeFits.Any(r => string.Equals(r.Function, current.Name, StringComparison.Ordinal) && (!r.Proved || r.IsBroken || r.IsBounded))
+                || report.Results.Any(r => r.Obligation.Test is null && string.Equals(r.Obligation.Function, current.Name, StringComparison.Ordinal)
+                    && (!r.Proved || r.Counterexample is not null)))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

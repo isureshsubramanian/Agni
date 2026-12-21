@@ -87,7 +87,10 @@ internal static class ExplainCommand
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
-            return await AgniCommandLine.ReportUsageAsync([exception.Message], json, output, error, cancellationToken).ConfigureAwait(false);
+            string problem = exception.Message.StartsWith("AGNI", StringComparison.Ordinal)
+                ? exception.Message
+                : $"{DiagnosticCodes.ModuleFileMissing.Code}: {exception.Message}";
+            return await AgniCommandLine.ReportUsageAsync([problem], json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         string namedPath = Path.GetFullPath(source.Path);

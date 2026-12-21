@@ -18,6 +18,7 @@ internal static class AssistCommandTests
                 ("text: a line per round and a final line", Text_output),
                 ("json: the same as one object", Json_output),
                 ("exit codes: usage errors send nothing, a model program is asked", Exit_codes),
+                ("help and AGNI3653 name lemmas and new type rules", Help_and_reply_rules_include_lemmas_and_new_type_rules),
             ],
             cancellationToken);
 
@@ -47,6 +48,20 @@ internal static class AssistCommandTests
         Check.Contains(DiagnosticCodes.AssistStoppedByLock.Code + ":", lockError);
         Check.Contains("agni contracts --approve", lockError);
         await locked.UnchangedAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task Help_and_reply_rules_include_lemmas_and_new_type_rules(CancellationToken cancellationToken)
+    {
+        Check.Contains("lemmas", AssistCommand.Detail);
+        Check.Contains("new type declarations with where rules", AssistCommand.Detail);
+        Check.Contains("lemmas", DiagnosticCodes.AssistReplyNotPlaced.Explanation);
+        Check.Contains("new type declarations with where rules", DiagnosticCodes.AssistReplyNotPlaced.Explanation);
+
+        using AssistKit kit = await OpenAsync("cli-type-rule", cancellationToken).ConfigureAwait(false);
+        const string NewTypeAndFn = "type Qty = Int where value >= 1 and value <= 10\n\nfn scale(q: Qty) -> Int\n    ensures result >= 2\n{\n    return q * 2\n}";
+        (int code, string output, string error) = await kit.CliAsync(new RecordedModelConnection("alpha", NewTypeAndFn), cancellationToken).ConfigureAwait(false);
+        Check.Equal(0, code, "new type rule placed: " + error + output);
+        Check.Contains("type Qty = Int where value >= 1 and value <= 10", await kit.ReadAsync(cancellationToken).ConfigureAwait(false));
     }
 
     private static async Task Json_output(CancellationToken cancellationToken)

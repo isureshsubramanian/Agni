@@ -41,6 +41,7 @@
            Code="AGNI3619" Text="agni build stopped with exit code $(_AgniBuildExitCode) without naming an error; run agni build in $(MSBuildProjectDirectory) to see why." />
     <Error Condition="'$(_AgniBuildExitCode)' == '0' And !Exists('$(TargetPath)')" File="$(MSBuildProjectFullPath)"
            Code="AGNI3619" Text="Agni did not produce $(TargetPath)." />
+    <Message Importance="High" Text="$(MSBuildProjectName) -&gt; $([System.IO.Path]::GetFullPath('$(TargetPath)'))" />
   </Target>
 
   <Target Name="GetTargetPath" DependsOnTargets="_AgniResolveTarget" Returns="@(_AgniTargetPath)">

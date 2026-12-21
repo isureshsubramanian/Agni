@@ -1,4 +1,5 @@
 using Agni.Diagnostics;
+using Agni.Fallbacks;
 using System.Text;
 using Agni.Syntax;
 
@@ -6,6 +7,8 @@ namespace Agni.Cli;
 
 internal static class SavedTestBodies
 {
+    private static readonly string CommentMark = new('/', 2);
+
     public static async Task<HashSet<string>> OfAsync(string path, string text, CancellationToken cancellationToken)
     {
         SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(path, text)), cancellationToken).ConfigureAwait(false);
@@ -92,6 +95,73 @@ internal static class SavedTestBodies
         {
             _ = exception;
         }
+    }
+
+    public static async Task<HashSet<(string Function, string Body, string Fingerprint)>> ApprovedAsync(string path, string text, CancellationToken cancellationToken)
+    {
+        SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(path, text)), cancellationToken).ConfigureAwait(false);
+        var approved = new HashSet<(string Function, string Body, string Fingerprint)>();
+        foreach (TestSyntax test in new FileSyntax(tree.Root).Tests)
+        {
+            SyntaxNode block = test.Body;
+            SyntaxToken? title = (test.Title as SyntaxNode)?.ChildTokens().FirstOrDefault(static t => t.Kind == TokenKind.TextLiteral && !t.IsMissing);
+            if (block.Kind == SyntaxKind.Block
+                && title?.Token.TextValue is { } testName
+                && TryParseApprovedExample(testName, out string function)
+                && TryReadTrailingFingerprint(tree.File.Text, block.Span.End, out string fingerprint))
+            {
+                approved.Add((function, tree.TextOf(block).ReplaceLineEndings("\n"), fingerprint));
+            }
+        }
+
+        return approved;
+    }
+
+    public static string AppendApproved(string source, string name, string body, string fingerprint)
+    {
+        string appended = SavedTest.Append(source, name, body);
+        return appended[..^1] + " " + CommentMark + " " + fingerprint + "\n";
+    }
+
+    private static bool TryReadTrailingFingerprint(string source, int afterBlock, out string fingerprint)
+    {
+        int end = afterBlock;
+        while (end < source.Length && source[end] is not ('\r' or '\n'))
+        {
+            end++;
+        }
+
+        ReadOnlySpan<char> tail = source.AsSpan(afterBlock, end - afterBlock).Trim([' ', '\t']);
+        if (tail.StartsWith(CommentMark, StringComparison.Ordinal))
+        {
+            ReadOnlySpan<char> tag = tail[CommentMark.Length..].Trim([' ', '\t']);
+            if (tag.Length == 4 && tag.ToString() is string hex && hex.All(char.IsAsciiHexDigitLower))
+            {
+                fingerprint = hex;
+                return true;
+            }
+        }
+
+        fingerprint = string.Empty;
+        return false;
+    }
+
+    public static bool TryParseApprovedExample(string testName, out string function)
+    {
+        const string Marker = " approved example ";
+        int index = testName.LastIndexOf(Marker, StringComparison.Ordinal);
+        if (index > 0)
+        {
+            string digits = testName[(index + Marker.Length)..];
+            if (digits.Length > 0 && digits.All(char.IsAsciiDigit))
+            {
+                function = testName[..index];
+                return true;
+            }
+        }
+
+        function = string.Empty;
+        return false;
     }
 
     public static string Block(string body) => "{\n" + body + "}";

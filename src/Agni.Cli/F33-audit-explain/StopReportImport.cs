@@ -116,7 +116,13 @@ internal static class StopReportImport
                 foreach (CheckedFile file in checkedProgram.Files.Values)
                 {
                     string path = file.Tree.File.Path;
-                    ReReviewFlag? flag = await ReReviewFile.FlagStopAsync(path, entry.Value.Stop, modules ? file.ModuleName : null, cancellationToken).ConfigureAwait(false);
+                    ReReviewWriteResult recorded = await ReReviewFile.RecordStopAsync(path, entry.Value.Stop, modules ? file.ModuleName : null, cancellationToken).ConfigureAwait(false);
+                    if (recorded.Problem is not null)
+                    {
+                        return (null, $"{DiagnosticCodes.BaselineUnreadable.Code}: {recorded.Problem}");
+                    }
+
+                    ReReviewFlag? flag = recorded.Flag;
                     if (flag is not null && !Importance.IsFlagged(before[path], flag))
                     {
                         newFlags.Add(flag with { File = path });

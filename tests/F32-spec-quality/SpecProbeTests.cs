@@ -112,6 +112,9 @@ internal static class SpecProbeTests
                     await Expect(SpecProbes.ImpossibleAsync(
                         Source("fn f(a: Int) -> Int\n    requires a > 5\n    requires a < 3\n{\n    return a\n}\n"), "f", new SpecBudget(0), token), ProbeAnswer.NotChecked, SpecProbes.BudgetUsed).ConfigureAwait(false);
                 }),
+                ("keeper member function", token => Expect(SpecProbes.SaysNothingAsync(
+                    Source("keeper Stock {\n    var on_hand: Int\n    invariant on_hand >= 0\n\n    fn left() -> Int\n        ensures result >= 0\n    {\n        return on_hand\n    }\n}\n"),
+                    "Stock.left", new SpecBudget(), token), ProbeAnswer.NotChecked, SpecProbes.MemberNotChecked)),
             ],
             cancellationToken);
 }
