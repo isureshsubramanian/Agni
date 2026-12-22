@@ -419,6 +419,8 @@ The contract sheet and audit report list Proved package postconditions used by t
 `Guarded library promises checked at run time`. The `Taken on trust` total excludes Guarded promises.
 In JSON, `libraryAssumptions` holds the trusted package promises, `guardedLibraryPromises` holds
 the Guarded package promises, and `assumptionCount` is the trust total.
+The approval file includes both verdicts in `libraryAssumptions` and counts both in its
+`assumptionCount`. Changing either verdict to the other requires re-approval (`AGNI3629`).
 
 - `Broken: fails when run as pay with account = Account(balance: 0), fee = 0` on the contract
   sheet: the inputs that break the promise above it.
@@ -426,6 +428,8 @@ the Guarded package promises, and `assumptionCount` is the trust total.
   changed. Put the helper back, or ask a person to approve.
 - `AGNI3043` (`is now Guarded, but a person approved it as Proved`): another change lowered this
   verdict. Put the old promise back or fix the caller.
+- `AGNI3046` (`The baseline <file> cannot be used: <problems>. Nothing is approved until a person restores it.`):
+  the baseline could not be parsed or failed validation. Approval leaves the file as it was.
 - `total-1-a3f9  quantity = 3, price = 250 gives 750: correct?`: a question for a person from
   `agni contracts --examples`; never answer it yourself.
 - `added by assist, waiting for review` in `agni audit`: a person runs `agni contracts --approve`.

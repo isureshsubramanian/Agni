@@ -259,8 +259,9 @@ public sealed record Baseline(
                 || StringOf(item, "version") is not { Length: > 0 } version
                 || StringOf(item, "function") is not { Length: > 0 } function
                 || StringOf(item, "promise") is not { Length: > 0 } promise
-                || StringOf(item, "verdict") != "Proved"
-                || !assumptions.Add(new LibraryAssumption(library, version, function, promise, "Proved")))
+                || StringOf(item, "verdict") is not { } verdict
+                || verdict is not ("Proved" or "Guarded")
+                || !assumptions.Add(new LibraryAssumption(library, version, function, promise, verdict)))
             {
                 problems.Add("libraryAssumptions contains an invalid or duplicate library promise");
             }

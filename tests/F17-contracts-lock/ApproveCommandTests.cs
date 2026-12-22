@@ -1,4 +1,7 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Agni.Lock;
+using Agni.SpecQuality;
 using Agni.Tests.Tooling;
 using Agni.TestRunner;
 using static Agni.Tests.Contracts.ContractsKit;
@@ -70,6 +73,41 @@ internal static class ApproveCommandTests
                 Check.Equal(1, refused.ExitCode, "refused");
                 Check.Contains("AGNI3044", refused.Error);
                 Check.True(!refused.Error.Contains("AGNI3045", StringComparison.Ordinal), "no follow-on count error");
+            }),
+            ("refused approval leaves finding acknowledgements unwritten", static async rowToken =>
+            {
+                const string Id = "half-case-gap-1234";
+                using CliKit kit = CliKit.Open("f17-refused-approval");
+                await kit.WriteAsync("a.agni", Halving, rowToken).ConfigureAwait(false);
+                ContractSheet sheet = CheckedSheet(Halving, "a.agni");
+                var record = new QualityRecord(QualityRecord.Fingerprint(sheet.Functions.Single()), false, null,
+                    new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) { [Id] = [] });
+                JsonNode baseline = JsonNode.Parse(BaselineJson(sheet))!;
+                baseline["important"] = new JsonArray("half");
+                baseline["quality"] = new JsonObject { ["half"] = JsonSerializer.SerializeToNode(record, QualityRecord.JsonOptions) };
+                string path = await kit.WriteAsync("a.baseline.json", baseline.ToJsonString(), rowToken).ConfigureAwait(false);
+                byte[] before = await File.ReadAllBytesAsync(path, rowToken).ConfigureAwait(false);
+
+                ProcessResult refused = await kit.AgniAsync(rowToken, "contracts", "a.agni", "--approve", "--by", "Asha", "--seen", Id).ConfigureAwait(false);
+                Check.Equal(1, refused.ExitCode, refused.Output + refused.Error);
+                Check.Contains("AGNI3440", refused.Error);
+                Check.SameItems(before, await File.ReadAllBytesAsync(path, rowToken).ConfigureAwait(false), "baseline bytes");
+            }),
+            ("damaged baseline preserves the review metadata on disk", static async rowToken =>
+            {
+                using CliKit kit = CliKit.Open("f17-damaged-baseline");
+                await kit.WriteAsync("a.agni", Halving, rowToken).ConfigureAwait(false);
+                string path = await kit.WriteAsync("a.baseline.json", """
+                    {"sheetVersion":1,"functions":[],"foreign":[],"assumptionCount":1,"important":["half"],
+                     "reReview":[{"function":"half","promise":"ensures result * 2 <= n","stop":"review required"}]}
+                    """, rowToken).ConfigureAwait(false);
+                byte[] before = await File.ReadAllBytesAsync(path, rowToken).ConfigureAwait(false);
+
+                ProcessResult refused = await kit.AgniAsync(rowToken, "contracts", "a.agni", "--approve").ConfigureAwait(false);
+                Check.Equal(1, refused.ExitCode, refused.Output + refused.Error);
+                Check.Contains("AGNI3046: The baseline a.baseline.json cannot be used:", refused.Error);
+                Check.Contains("Nothing is approved until a person restores it.", refused.Error);
+                Check.SameItems(before, await File.ReadAllBytesAsync(path, rowToken).ConfigureAwait(false), "baseline bytes");
             }),
         ];
         foreach (var row in scenarios)
