@@ -104,7 +104,7 @@ internal static class LibraryVerification
                 continue;
             }
 
-            CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForVerification(CoreLowering.Lower(checkedLibrary)), cancellationToken).ConfigureAwait(false);
+            CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForPackageVerification(CoreLowering.Lower(checkedLibrary)), cancellationToken).ConfigureAwait(false);
             VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: true, cancellationToken).ConfigureAwait(false);
             LibraryContract actual = LibraryProvided.WithImplementations(LibraryContracts.Build(packed.Contract.Library, ProgramCommands.InFileOrder(checkedLibrary)
                 .Select(file => (file.Tree, ContractsCommand.Sheet(checkedLibrary, file, program, report)))), program, report);
