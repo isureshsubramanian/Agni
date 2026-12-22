@@ -382,12 +382,7 @@ internal static class SingleFileCommands
 
         if (reportPath is not null)
         {
-            List<SarifEntry> entries = [.. diagnostics.Select(diagnostic =>
-            {
-                string path = diagnostic.Location.File.Path;
-                return SarifEntry.FromDiagnostic(diagnostic, diagnostic.Location.File == checkedProgram.EntryFile.Tree.File
-                    ? path : ShownPaths.FromEntry(source.Path, path));
-            })];
+            List<SarifEntry> entries = [.. diagnostics.Select(SarifEntry.FromDiagnostic)];
             foreach (string problem in problems)
             {
                 entries.Add(new SarifEntry(DiagnosticCodes.MainShape.Code, Severity.Error, problem, source.Path, 1, 1));

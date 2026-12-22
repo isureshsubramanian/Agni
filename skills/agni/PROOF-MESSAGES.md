@@ -329,7 +329,7 @@ of them is a bug report.
 - `the candidate input ... could not be checked against the rule of ... (...), because checking it
   calls package code the checker does not run, so it is not reported as broken`.
 
-Verification and test output show a used module relative to the entry file's folder. SARIF locations for used modules use the same base. Existing relative file fields in command JSON keep their spelling. In verification text, long `not sure` reasons continue on indented lines.
+Verification and test output show a used module relative to the entry file's folder. SARIF locations keep full paths. Existing relative file fields in command JSON keep their spelling. In verification text, long `not sure` reasons continue on indented lines.
 
 ## `agni test --generated`
 

@@ -105,7 +105,7 @@ internal static class VerifyCommand
         {
             if (reportPath is not null
                 && await SingleFileCommands.TryWriteReportAsync(reportPath, diagnostics.Select(diagnostic =>
-                    SarifEntry.FromDiagnostic(diagnostic, ReportFile(checkedProgram.EntryFile.Tree.File.Path, diagnostic.Location.File.Path))),
+                    SarifEntry.FromDiagnostic(diagnostic)),
                     json, output, error, cancellationToken).ConfigureAwait(false) is int failedErrorReport)
             {
                 return failedErrorReport;
@@ -899,15 +899,12 @@ internal static class VerifyCommand
         writer.WriteNumber("column", position.Column);
     }
 
-    private static string ReportFile(string entryPath, string path) =>
-        path == entryPath ? path : ShownPaths.FromEntry(entryPath, path);
-
     internal static IReadOnlyList<SarifEntry> ToSarifEntries(CoreProgram program, VerificationReport report, IEnumerable<Diagnostic> diagnostics)
     {
         var entries = new List<SarifEntry>();
         foreach (Diagnostic diagnostic in diagnostics)
         {
-            entries.Add(SarifEntry.FromDiagnostic(diagnostic, ReportFile(program.Source.Path, diagnostic.Location.File.Path)));
+            entries.Add(SarifEntry.FromDiagnostic(diagnostic));
         }
 
         foreach (PromiseVerdict promise in report.Promises)
@@ -918,7 +915,7 @@ internal static class VerifyCommand
             }
 
             LinePosition pos = program.PositionAt(promise.Promise.Span.Start, promise.Promise.Span);
-            string filePath = ReportFile(program.Source.Path, program.SourceAt(promise.Promise.Span).Path);
+            string filePath = program.SourceAt(promise.Promise.Span).Path;
             string code = promise.IsBroken ? "AGNI3120" : "AGNI3121";
             string title = promise.IsBroken ? "Promise broken" : "Promise not proved";
             Severity severity = promise.IsBroken ? Severity.Error : promise.IsBounded || promise.NoCaller ? Severity.Note : Severity.Warning;
@@ -934,7 +931,7 @@ internal static class VerifyCommand
             }
 
             LinePosition pos = program.PositionAt(loop.Promise.Span.Start, loop.Promise.Span);
-            string filePath = ReportFile(program.Source.Path, program.SourceAt(loop.Promise.Span).Path);
+            string filePath = program.SourceAt(loop.Promise.Span).Path;
             string code = loop.IsBroken ? "AGNI3122" : "AGNI3123";
             string title = loop.IsBroken ? "Loop promise broken" : "Loop promise not proved";
             Severity severity = loop.IsBroken ? Severity.Error : Severity.Warning;
@@ -950,7 +947,7 @@ internal static class VerifyCommand
             }
 
             LinePosition pos = program.PositionAt(assert.Check.Span.Start, assert.Check.Span);
-            string filePath = ReportFile(program.Source.Path, program.SourceAt(assert.Check.Span).Path);
+            string filePath = program.SourceAt(assert.Check.Span).Path;
             string code = assert.Check.IsRangeFit
                 ? (assert.IsBroken ? "AGNI3128" : "AGNI3129")
                 : (assert.IsBroken ? "AGNI3126" : "AGNI3127");
@@ -968,7 +965,7 @@ internal static class VerifyCommand
             }
 
             LinePosition pos = program.PositionAt(overflow.Operation.Span.Start, overflow.Operation.Span);
-            string filePath = ReportFile(program.Source.Path, program.SourceAt(overflow.Operation.Span).Path);
+            string filePath = program.SourceAt(overflow.Operation.Span).Path;
             string code = overflow.IsBroken ? "AGNI3124" : "AGNI3125";
             string title = overflow.IsBroken ? "Arithmetic check broken" : "Arithmetic check not proved";
             Severity severity = overflow.IsBroken ? Severity.Error : overflow.IsBounded ? Severity.Note : Severity.Warning;
@@ -984,7 +981,7 @@ internal static class VerifyCommand
             }
 
             LinePosition pos = program.PositionAt(step.Span.Start, step.Span);
-            string filePath = ReportFile(program.Source.Path, program.SourceAt(step.Span).Path);
+            string filePath = program.SourceAt(step.Span).Path;
             string message = $"{step.Function}: {step.Text} ({step.Reason})";
             entries.Add(new SarifEntry("AGNI3127", Severity.Warning, message, filePath, pos.Line, pos.Column, "Proof step not proved"));
         }
