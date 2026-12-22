@@ -26,7 +26,7 @@ public static class RuntimeVersionCheck
         string folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(outputFolder));
         return DiagnosticCodes.RuntimeVersionMixed.Code + ": The output folder '" + folder + "' already holds " + AgniCompiler.RuntimeLibraryName
             + " from Agni " + found + ", but this build uses Agni " + used + ", so nothing was written. Programs and libraries built by different Agni versions "
-            + "cannot share one folder. Rebuild everything in that folder with one Agni version, or build into a separate output folder.";
+            + "cannot share one folder. Delete the old outputs in that folder (with Agni.Sdk, run dotnet clean), then build again.";
     }
 
     public static string? ProductVersion(string path)

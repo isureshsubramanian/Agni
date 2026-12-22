@@ -1756,8 +1756,8 @@ public static class DiagnosticCodes
         "AGNI3681",
         "Output folder holds another Agni version",
         "The output folder already holds Agni.Runtime.dll from another Agni version, and programs built by different Agni versions "
-        + "cannot share one folder, so the build wrote nothing. Rebuild everything in that folder with one Agni version, or build "
-        + "into a separate output folder.");
+        + "cannot share one folder, so the build wrote nothing. Delete the old outputs in that folder (with Agni.Sdk, run "
+        + "dotnet clean), then build again.");
 
     public static readonly DiagnosticCodeInfo ForeignGenericBinding = new(
         "AGNI3690",

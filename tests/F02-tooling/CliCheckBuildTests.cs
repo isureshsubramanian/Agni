@@ -243,7 +243,7 @@ internal static class CliCheckBuildTests
                 Check.Contains("error: AGNI3681: The output folder '", result.Error);
                 Check.Contains("' already holds Agni.Runtime.dll from Agni 0.9.9, but this build uses Agni " + used + ", so nothing was written. "
                     + "Programs and libraries built by different Agni versions cannot share one folder. "
-                    + "Rebuild everything in that folder with one Agni version, or build into a separate output folder.", result.Error);
+                    + "Delete the old outputs in that folder (with Agni.Sdk, run dotnet clean), then build again.", result.Error);
                 Check.SameItems([planted], Directory.GetFileSystemEntries(bin), "bin/ is left as it was");
                 byte[] after = await File.ReadAllBytesAsync(planted, cancellationToken).ConfigureAwait(false);
                 Check.True(before.SequenceEqual(after), "the other runtime is kept");
