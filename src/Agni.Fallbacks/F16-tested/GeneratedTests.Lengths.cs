@@ -4,8 +4,8 @@ namespace Agni.Fallbacks;
 
 public static partial class GeneratedTests
 {
-    private const int MostExplicitLength = 4096;
-    private const int MostGeneratedTextLength = 1_000_000;
+    private const int MostOrdinaryLength = 4096;
+    private const int MostGeneratedLength = 1_000_000;
 
     private static List<int?[]> ExplicitLengths(CoreProgram program, CoreFunction function, CorePromise[] requires, out int? exceededLimit)
     {
@@ -27,19 +27,10 @@ public static partial class GeneratedTests
             }
         }
 
-        int[] caps = [.. function.Parameters.Select(static p => p.Type.Kind == CoreTypeKind.Text
-            ? MostGeneratedTextLength : MostExplicitLength)];
-        exceededLimit = null;
-        for (int i = 0; i < sizes.Length; i++)
-        {
-            if (sizes[i].Count > 0 && sizes[i].Max > caps[i])
-            {
-                exceededLimit = caps[i];
-                break;
-            }
-        }
+        exceededLimit = sizes.Any(static lengths => lengths.Count > 0 && lengths.Max > MostGeneratedLength)
+            ? MostGeneratedLength : null;
 
-        int?[] first = [.. sizes.Select((lengths, i) => lengths.Count > 0 && lengths.Min <= caps[i] ? (int?)lengths.Min : null)];
+        int?[] first = [.. sizes.Select(static lengths => lengths.Count > 0 && lengths.Min <= MostGeneratedLength ? (int?)lengths.Min : null)];
         var plans = new List<int?[]>();
         if (first.Any(static length => length is not null))
         {
@@ -48,7 +39,7 @@ public static partial class GeneratedTests
 
         for (int i = 0; i < sizes.Length; i++)
         {
-            foreach (long length in sizes[i].Skip(1).TakeWhile(length => length <= caps[i]))
+            foreach (long length in sizes[i].Skip(1).TakeWhile(static length => length <= MostGeneratedLength))
             {
                 int?[] plan = [.. first];
                 plan[i] = (int)length;
@@ -104,7 +95,7 @@ public static partial class GeneratedTests
                 }
 
                 bool largeTextUpperBound = length is CorePrimitive { Operation: CoreOperation.TextLength }
-                    && limit > MostExplicitLength
+                    && limit > MostOrdinaryLength
                     && (reversed ? comparison is CoreOperation.Greater or CoreOperation.GreaterEqual
                         : comparison is CoreOperation.Less or CoreOperation.LessEqual);
                 if (limit >= 0 && !largeTextUpperBound)

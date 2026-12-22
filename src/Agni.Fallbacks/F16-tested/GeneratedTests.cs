@@ -207,9 +207,9 @@ public static partial class GeneratedTests
         var metLengths = new List<int?[]>();
         List<int?[]> explicitLengths = ExplicitLengths(program, function, requires, out int? exceededLimit);
         int?[][] largeTextPlans = [.. explicitLengths.Where(plan => plan.Where((length, i) =>
-            length > MostExplicitLength && function.Parameters[i].Type.Kind == CoreTypeKind.Text).Any())];
+            length > MostOrdinaryLength && function.Parameters[i].Type.Kind == CoreTypeKind.Text).Any())];
         int[] textSlots = [.. Enumerable.Range(0, function.Parameters.Count).Where(i =>
-            function.Parameters[i].Type.Kind == CoreTypeKind.Text && largeTextPlans.Any(plan => plan[i] > MostExplicitLength))];
+            function.Parameters[i].Type.Kind == CoreTypeKind.Text && largeTextPlans.Any(plan => plan[i] > MostOrdinaryLength))];
         var acceptedTextPlans = new List<int?[]>();
         int nextLength = 0;
         bool lengthUnavailable = false;
@@ -317,14 +317,14 @@ public static partial class GeneratedTests
 
             tried++;
             options.InputProgress?.Invoke(tried, depthSkipped);
-            if (largeTextPlans.Length > 0 && textSlots.Any(slot => lengths[slot] > MostExplicitLength))
+            if (largeTextPlans.Length > 0 && textSlots.Any(slot => lengths[slot] > MostOrdinaryLength))
             {
                 acceptedTextPlans.Add(lengths);
             }
 
             if (collections.Any(static c => c))
             {
-                metLengths.Add([.. inputs.Select((input, i) => collections[i] ? input.Parts.Count : (int?)null)]);
+                metLengths.Add([.. inputs.Select((input, i) => collections[i] && input.Parts.Count <= MostOrdinaryLength ? input.Parts.Count : (int?)null)]);
             }
 
             if (run.Outcome != CoreRunOutcome.Finished)

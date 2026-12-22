@@ -106,7 +106,7 @@ internal sealed class Shrinker(CoreProgram program)
         }
     }
 
-    private const int MostRunesForEachCharacterShrink = 4096;
+    private const int MostDetailedShrinkLength = 4096;
 
     private static IEnumerable<string> TextShrinks(string[] runes)
     {
@@ -117,7 +117,7 @@ internal sealed class Shrinker(CoreProgram program)
             yield return string.Concat(runes.Skip(runes.Length / 2));
         }
 
-        if (runes.Length > MostRunesForEachCharacterShrink)
+        if (runes.Length > MostDetailedShrinkLength)
         {
             yield return string.Concat(runes.Take(runes.Length - 1));
             yield break;
@@ -157,6 +157,12 @@ internal sealed class Shrinker(CoreProgram program)
         {
             yield return Make([.. items.Take(items.Count / 2)]);
             yield return Make([.. items.Skip(items.Count / 2)]);
+            if (items.Count > MostDetailedShrinkLength)
+            {
+                yield return Make([.. items.Take(items.Count - 1)]);
+                yield break;
+            }
+
             for (int i = 0; i < items.Count; i++)
             {
                 yield return Make([.. items.Where((_, j) => j != i)]);
@@ -185,7 +191,15 @@ internal sealed class Shrinker(CoreProgram program)
         int pairs = parts.Count / 2;
         if (pairs > 1)
         {
-            yield return ValueMaker.OfMap(type, [.. parts.Take((pairs / 2) * 2)]);
+            int midpoint = (pairs / 2) * 2;
+            yield return ValueMaker.OfMap(type, [.. parts.Take(midpoint)]);
+            if (pairs > MostDetailedShrinkLength)
+            {
+                yield return ValueMaker.OfMap(type, [.. parts.Skip(midpoint)]);
+                yield return ValueMaker.OfMap(type, [.. parts.Take(parts.Count - 2)]);
+                yield break;
+            }
+
             for (int i = 0; i < pairs; i++)
             {
                 yield return ValueMaker.OfMap(type, [.. parts.Where((_, j) => j / 2 != i)]);
