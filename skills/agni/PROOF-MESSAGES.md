@@ -412,9 +412,11 @@ Result: 1 tested, 1 broken, 1 not tested, 3 total in 0.4 s (seed 1, up to 100 in
 
 ## Contract sheet and approval lock
 
-The contract sheet lists Proved package postconditions used by the caller under
-`Library promises taken on trust`. It lists Guarded package postconditions under
+The contract sheet and audit report list Proved package postconditions used by the caller under
+`Library promises taken on trust`. Both list Guarded package postconditions under
 `Guarded library promises checked at run time`. The `Taken on trust` total excludes Guarded promises.
+In JSON, `libraryAssumptions` holds the trusted package promises, `guardedLibraryPromises` holds
+the Guarded package promises, and `assumptionCount` is the trust total.
 
 - `Broken: fails when run as pay with account = Account(balance: 0), fee = 0` on the contract
   sheet: the inputs that break the promise above it.

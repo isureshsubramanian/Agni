@@ -378,7 +378,7 @@ reading a built library or package.
 | `AGNI3624` | Rebuild the library if the DLL or contract is damaged. If the contract exceeds the 16 MiB limit, reduce its size and rebuild. |
 | `AGNI3625` | The library was built by a newer Agni: update Agni. |
 | `AGNI3626` | The `.nupkg` is not one `agni build --pack` wrote, or it is damaged: pack it again. |
-| `AGNI3627` | Check the library alias, contract declaration or DLL signature named in the message. For a DLL entry name collision, use the reported function names and source locations to identify which declaration to rename. |
+| `AGNI3627` | Check the library alias, contract declaration or DLL signature named in the message. If the public function has no unique DLL entry, packing reports a diagnostic at each collision declaration. Use the function names, files, lines and columns to identify which declaration to rename. |
 | `AGNI3628` | Rebuild and review the package if a re-verified promise verdict or external interface coverage differs from what the package records. |
 | `AGNI3629` | Review the changed library assumptions and approve the caller again. |
 | `AGNI3630` | The library has a Broken verdict outside a `test` block (a promise, loop promise, assert, keeper rule, range fit check or arithmetic check). `agni build` refused it and wrote nothing into `bin/`, with or without `--pack`. Fix what the message names, then build again. |

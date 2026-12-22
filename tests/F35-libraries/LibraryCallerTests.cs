@@ -617,6 +617,19 @@ internal static class LibraryCallerTests
                 {
                     Check.Contains("Guarded library promises checked at run time:\n", result.Output);
                     Check.Contains("Taken on trust: 0 ", result.Output);
+                    ProcessResult audit = await kit.AgniAsync(ct, "audit", "main.agni").ConfigureAwait(false);
+                    Check.Equal(0, audit.ExitCode, audit.Output + audit.Error);
+                    Check.Contains("Guarded library promises checked at run time:\n  " + row.Expected, audit.Output);
+                    Check.DoesNotContain("Library promises taken on trust:", audit.Output);
+                    Check.Contains("Taken on trust: 0.", audit.Output);
+
+                    ProcessResult jsonAudit = await kit.AgniAsync(ct, "audit", "main.agni", "--json").ConfigureAwait(false);
+                    Check.Equal(0, jsonAudit.ExitCode, jsonAudit.Output + jsonAudit.Error);
+                    using JsonDocument view = JsonDocument.Parse(jsonAudit.Output);
+                    JsonElement root = view.RootElement;
+                    Check.True(!root.TryGetProperty("libraryAssumptions", out _), jsonAudit.Output);
+                    Check.Equal(0, root.GetProperty("assumptionCount").GetInt32());
+                    Check.Equal("Guarded", root.GetProperty("guardedLibraryPromises").EnumerateArray().Single().GetProperty("verdict").GetString());
                 }
                 else if (words[0] == "contracts" && row.Source != ThroughInterface)
                 {

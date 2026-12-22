@@ -67,7 +67,7 @@ public static class ReadBack
             results.Add(result);
             if (result.Answer == ReadBackAnswer.Failed)
             {
-                lines.Add($"read-back not done for {name}: {result.Reason}");
+                lines.Add($"read-back not done for {name}: {result.Reason.ReplaceLineEndings(" ")}");
             }
         }
 

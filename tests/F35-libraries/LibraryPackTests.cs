@@ -114,6 +114,24 @@ internal static class LibraryPackTests
             ("an unsupported parameter refuses the package", Unsupported_parameter_refuses_the_package),
             ("a mutating record function refuses the package", Mutating_record_function_refuses_the_package),
             ("public record function names cannot clash in a package", Record_function_name_clash_refuses_the_package),
+            ("an ambiguous DLL entry reports both source locations", async token =>
+            {
+                using CliKit kit = await LibraryAsync("ambiguous-dll-entry", token).ConfigureAwait(false);
+                string record = "record Line {\n    qty: Int\n    "
+                    + Note + " Returns the quantity.\n    pub fn total() -> Int { return qty }\n}\n";
+                await kit.WriteAsync("shop.agni", "use other\npub " + record.Replace("record Line", "record Line_x", StringComparison.Ordinal), token).ConfigureAwait(false);
+                await kit.WriteAsync("other.agni", record.Replace("fn total", "fn x_total", StringComparison.Ordinal), token).ConfigureAwait(false);
+                const string message = "error AGNI3627: The contract of shop 1.2.0 cannot be imported. The public function 'Line_x.total' has no unique DLL entry.";
+                ProcessResult text = await kit.AgniAsync(token, "build", "shop.agni", "--pack").ConfigureAwait(false);
+                Check.Equal(2, text.ExitCode, text.Output + text.Error);
+                Check.Contains("shop.agni:5:5: " + message, text.Error);
+                Check.Contains("other.agni:4:5: " + message, text.Error);
+                ProcessResult msbuild = await kit.AgniAsync(token, "build", "shop.agni", "--pack", "--msbuild").ConfigureAwait(false);
+                Check.Equal(2, msbuild.ExitCode, msbuild.Output + msbuild.Error);
+                Check.Contains("shop.agni(5,5): " + message, msbuild.Error);
+                Check.Contains("other.agni(4,5): " + message, msbuild.Error);
+                Check.True(!File.Exists(Path.Combine(kit.Folder, "bin", "shop.1.2.0.nupkg")), "no package is written");
+            }),
             ("a record promise cannot refer to a private helper", Private_record_promise_refuses_the_package),
             ("a long library name with List in its signatures packs", Long_name_with_lists_packs),
             ("a two-file library gives identical packages in two folders", Two_file_library_is_identical_in_two_folders),
