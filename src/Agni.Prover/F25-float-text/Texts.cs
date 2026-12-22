@@ -60,6 +60,7 @@ internal sealed partial class Refuter
         bool any = false;
         List<Term> ground = [.. branch.Ground.Values];
         var inner = new HashSet<string>(StringComparer.Ordinal);
+        var used = new HashSet<string>(StringComparer.Ordinal);
         foreach (Term term in ground)
         {
             if (term.Kind == TermKind.Apply && term.Head is "tcat" or "tone" && WrittenPoints(term) is not null)
@@ -69,11 +70,18 @@ internal sealed partial class Refuter
                     inner.Add(part.Text);
                 }
             }
+            else
+            {
+                foreach (Term argument in term.Args)
+                {
+                    used.Add(argument.Text);
+                }
+            }
         }
 
         foreach (Term term in ground)
         {
-            if (term.Kind != TermKind.Apply || inner.Contains(term.Text))
+            if (term.Kind != TermKind.Apply || (inner.Contains(term.Text) && !used.Contains(term.Text)))
             {
                 continue;
             }
@@ -86,6 +94,9 @@ internal sealed partial class Refuter
 
             switch (term.Head, term.Args.Count)
             {
+                case ("tlen", 1) when term.Args[0].Equals(Zero):
+                    any |= TextConstant(branch, queue, term, BigInteger.Zero);
+                    break;
                 case ("tlen", 1) or ("tat", 2):
                     any |= TextBasic(branch, queue, term.Args[0]);
                     break;
@@ -93,6 +104,11 @@ internal sealed partial class Refuter
                     any |= TextBasic(branch, queue, term.Args[0]);
                     any |= TextBasic(branch, queue, term.Args[1]);
                     any |= TextJoin(branch, queue, term.Args[0], term.Args[1]);
+                    break;
+                case ("tsub", 3) when term.Args[1].Equals(Zero)
+                    && term.Args[2] is { Kind: TermKind.Apply, Head: "tlen" } size
+                    && WrittenPoints(term.Args[0]) is { } whole && WrittenPoints(size.Args[0]) is { } prefix:
+                    any |= TextConstant(branch, queue, term, TextCode(whole.Take(prefix.Count)));
                     break;
                 case ("tsub", 3):
                     any |= TextBasic(branch, queue, term.Args[0]);
@@ -275,16 +291,22 @@ internal sealed partial class Refuter
 
     private bool TextEval(Branch branch, Queue<(int Step, Formula Fact)> queue, Term text, List<int> points)
     {
+        bool any = TextConstant(branch, queue, text, TextCode(points));
+        return TextConstant(branch, queue, Length(text), points.Count) || any;
+    }
+
+    private bool TextConstant(Branch branch, Queue<(int Step, Formula Fact)> queue, Term term, BigInteger value) =>
+        TextRequest(branch, queue, "eval", term.Text, Formula.Equal(term, Term.Number(value)));
+
+    private static BigInteger TextCode(IEnumerable<int> points)
+    {
         BigInteger code = BigInteger.Zero;
-        for (int k = points.Count - 1; k >= 0; k--)
+        foreach (int point in points.Reverse())
         {
-            code = (code * CodePoints) + points[k] + 1;
+            code = (code * CodePoints) + point + 1;
         }
 
-        bool any = TextRequest(branch, queue, "eval", text.Text, Formula.Equal(text, Term.Number(code)));
-        Term length = Length(text);
-        any |= TextRequest(branch, queue, "eval", length.Text, Formula.Equal(length, Term.Number(points.Count)));
-        return any;
+        return code;
     }
 
     private static bool Written(Term text) => text.IsNumber || (text.Kind == TermKind.Apply && text.Head is "tcat" or "tone" && WrittenPoints(text) is not null);

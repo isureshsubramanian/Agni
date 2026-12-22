@@ -101,6 +101,26 @@ internal static class TextLibraryCheckTests
                 ],
                 Replay: true),
             new(
+                "empty text length and a prefix shared by two call literals are proved",
+                """
+                fn empty() -> Int
+                    ensures result == 0
+                {
+                    return "".length
+                }
+
+                fn accept(t: Text)
+                    requires t.starts_with("ab")
+                {}
+
+                fn use_literals() {
+                    accept("ab")
+                    accept("abcd")
+                }
+                """,
+                [new("empty", "ensures result == 0"), new("accept", "requires t.starts_with(\"ab\")")],
+                Replay: true),
+            new(
                 "a part out of range in a promise is not Proved even when the rest is always true",
                 "fn f(t: Text) -> Bool\n    ensures (t[0..5] == \"a\") or true\n{\n    return true\n}\n\n"
                 + "fn g(t: Text) -> Int\n    ensures t[0] == t[0] or true\n{\n    return 1\n}\n\n"

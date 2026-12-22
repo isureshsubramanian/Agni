@@ -42,6 +42,22 @@ internal static class LoopProvedTests
                     rowToken);
                 NotSure(report, "largest", "ensures forall v in values: v < result", "the prover found a case it could not rule out");
             }),
+            ("inline addition in a quantified alternative", static rowToken =>
+            {
+                VerificationReport report = LoopKit.Verify("""
+                    fn adjacent(xs: List<Int>, start: Int, next: Int) -> List<Int>
+                        requires start < 9223372036854775807
+                        requires next == start + 1
+                        requires forall p in xs: p == start or p == next
+                        ensures forall p in result: p == start or p == start + 1
+                    {
+                        return xs
+                    }
+                    """, rowToken);
+                IsProved(report, "adjacent", "ensures forall p in result: p == start or p == start + 1");
+                EveryProofPassesTheKernel(report);
+                return Task.CompletedTask;
+            }),
         ];
         foreach (var row in scenarios)
         {

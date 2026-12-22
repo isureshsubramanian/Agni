@@ -363,7 +363,8 @@ internal sealed partial class Walker
         var added = path.Facts.Skip(savedFacts.Count).ToList();
         path.Facts = savedFacts;
         path.Memo = savedMemo;
-        bool follows = body is not null && !added.Any(f => Substitution.Mentions(f, k.Text));
+        bool needsItemFacts = added.Any(f => Substitution.Mentions(f, k.Text));
+        bool follows = body is not null && !needsItemFacts;
         if (follows && added.Count > 0)
         {
             path.Assume(Formula.Forall(k.Text, Formula.IfThen(range, Formula.AllOf(added))));
@@ -372,7 +373,7 @@ internal sealed partial class Walker
         LookupsInRange(k, range, inside, path);
         if (!follows)
         {
-            path.Note(Limits.Quantifier);
+            path.Note(body is null ? Limits.Quantifier : Limits.QuantifierItemFacts);
             return Fresh(CoreType.Bool, "all", path, 0);
         }
 
