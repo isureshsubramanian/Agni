@@ -478,7 +478,7 @@ internal sealed partial class Replay
     {
         const int shown = 5;
         string inputs = string.Join(", ", tried.Take(shown).Select(static tuple => "(" + tuple + ")"));
-        string more = count > shown ? " and " + (count - shown).ToString("N0", CultureInfo.InvariantCulture) + " more" : string.Empty;
+        string more = count > shown ? " (" + (count - shown).ToString("N0", CultureInfo.InvariantCulture) + " more)" : string.Empty;
         return "a search also ran " + function + " with " + inputs + more + " and did not confirm a break";
     }
 }

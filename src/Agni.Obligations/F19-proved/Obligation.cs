@@ -299,6 +299,6 @@ public static class Limits
     public static string SolverUnknowns(int unknowns, int most) => SolverReason.TooManyUnknowns(unknowns, most);
 
     public static bool IsValueLimit(string limit) => limit is NonLinear or TwoProducts or Bits or BitMask or ShiftAmount or DecimalsAndText or FunctionValue or Collections or Division
-        or Foreign or TooLarge or SetChanged or ListLookup or Captured
+        or Foreign or TooLarge or SetChanged or ListLookup or Captured or Unknown
         or FloatRounding or FloatRemainder or FloatNegation or FloatRoundValue or TextOfNumber;
 }

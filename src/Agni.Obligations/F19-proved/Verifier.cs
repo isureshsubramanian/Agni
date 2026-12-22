@@ -886,7 +886,7 @@ public static partial class Verifier
         }
 
         return LoopVerdicts.Unfinished(program, function.Name, results) is { } unfinished
-            ? new PromiseVerdict(function.Name, promise, false, unfinished)
+            ? new PromiseVerdict(function.Name, promise, false, unfinished.Reason) { SearchInputCount = unfinished.SearchInputCount }
             : new PromiseVerdict(function.Name, promise, true, ProvedReason);
     }
 

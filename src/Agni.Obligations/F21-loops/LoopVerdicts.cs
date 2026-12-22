@@ -114,7 +114,7 @@ public static class LoopVerdicts
         return verdicts;
     }
 
-    internal static string? Unfinished(CoreProgram program, string function, IReadOnlyList<ObligationResult> results)
+    internal static (string Reason, int? SearchInputCount)? Unfinished(CoreProgram program, string function, IReadOnlyList<ObligationResult> results)
     {
         ObligationResult? open = results.FirstOrDefault(r => string.Equals(r.Obligation.Function, function, StringComparison.Ordinal)
             && Termination.IsTermination(r.Obligation.Kind) && !r.Proved);
@@ -134,13 +134,15 @@ public static class LoopVerdicts
                 return null;
             }
 
-            return Limits.Finishing + "it calls itself through " + program.ShownName(open.Obligation.Function) + ", whose "
-                + Unfinished(program, open.Obligation.Function, results)![Limits.Finishing.Length..];
+            var unfinished = Unfinished(program, open.Obligation.Function, results)!.Value;
+            return (Limits.Finishing + "it calls itself through " + program.ShownName(open.Obligation.Function) + ", whose "
+                + unfinished.Reason[Limits.Finishing.Length..], unfinished.SearchInputCount);
         }
 
         CoreLoopPromise? promise = All(program).Select(static p => p.Promise)
             .FirstOrDefault(p => string.Equals(p.Helper, open.Obligation.Helper, StringComparison.Ordinal));
-        return Limits.Finishing + (promise is null || open.ReliesOnUnproved ? open.Reason : "'" + promise.Text + "' " + Describe(program, promise, open));
+        string reason = promise is null || open.ReliesOnUnproved ? open.Reason : "'" + promise.Text + "' " + Describe(program, promise, open);
+        return (Limits.Finishing + reason, open.SearchInputCount);
     }
 
     internal static PromiseVerdict Relying(CoreProgram program, PromiseVerdict verdict, bool ensures, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops)
@@ -159,7 +161,7 @@ public static class LoopVerdicts
         LoopVerdict? weak = loops.FirstOrDefault(l => l.Promise.IsInvariant && !l.Proved && !l.OthersRetried && users.Contains(l.Function));
         return weak is null
             ? verdict
-            : verdict with { Proved = false, Reason = "it relies on '" + weak.Promise.Text + "' in " + program.ShownName(weak.Function) + ", which is not proved" };
+            : verdict with { Proved = false, Reason = "it relies on '" + weak.Promise.Text + "' in " + program.ShownName(weak.Function) + ", which is not proved", SearchInputCount = null };
     }
 
     private static bool IsArithmeticOnly(List<ObligationResult> mine, ObligationKind kind) =>
