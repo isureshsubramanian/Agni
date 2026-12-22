@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Agni.Diagnostics;
 
 namespace Agni.Emit;
@@ -10,6 +11,7 @@ internal static class OutputFiles
     private const string StagingPrefix = ".agni-new-";
     private const string Pending = ".pending";
     private const string Previous = "previous";
+    private const string Written = "written";
 
     public static string Stage(string outputFolder) => Guard(outputFolder, () =>
     {
@@ -81,6 +83,7 @@ internal static class OutputFiles
                 }
 
                 Directory.CreateDirectory(Path.Combine(journal, name));
+                File.WriteAllText(Path.Combine(journal, name, Written), Fingerprint(Path.Combine(staging, name)));
             }
 
             Directory.Move(journal, pending);
@@ -147,6 +150,11 @@ internal static class OutputFiles
                 {
                     try
                     {
+                        if (File.Exists(output) && !WrittenByAgni(entry, output))
+                        {
+                            throw new IOException("Another program wrote this file after the interrupted build, so Agni left it as it is. Move it out of the output folder or delete it, then build again");
+                        }
+
                         File.Move(output, next);
                     }
                     catch (FileNotFoundException) when (!Directory.Exists(output))
@@ -169,6 +177,19 @@ internal static class OutputFiles
             throw new FileWriteException(staging, $"the previous build could not be restored at '{current}'. The recovery folder was kept. Stop programs using the output, make the output and recovery folders writable, and move any conflicting output file or folder outside the output folder before retrying. "
                 + FileWriteException.Reason(exception), exception);
         }
+    }
+
+    private static bool WrittenByAgni(string entry, string output)
+    {
+        string record = Path.Combine(entry, Written);
+        return File.Exists(record)
+            && string.Equals(File.ReadAllText(record), Fingerprint(output), StringComparison.Ordinal);
+    }
+
+    private static string Fingerprint(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return stream.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + Convert.ToHexStringLower(SHA256.HashData(stream));
     }
 
     private static FileStream OpenRuntimeAsset(string path)

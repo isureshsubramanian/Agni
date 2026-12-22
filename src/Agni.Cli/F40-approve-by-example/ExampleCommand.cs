@@ -444,13 +444,13 @@ internal static class ExampleCommand
         {
             byte[] nowBytes = await File.ReadAllBytesAsync(source.Path, cancellationToken).ConfigureAwait(false);
             byte[]? targetBytes;
-            string basedOn;
+            byte[] basedOn;
             if (nowBytes.AsSpan().SequenceEqual(source.Bytes))
             {
                 byte[] mark = source.HasByteOrderMark ? [0xEF, 0xBB, 0xBF] : [];
                 string written = SavedTestBodies.Written(source.Text, original, appendedText);
                 targetBytes = [.. mark, .. Utf8NoMark.GetBytes(written)];
-                basedOn = source.Text;
+                basedOn = source.Bytes;
             }
             else
             {
@@ -461,7 +461,7 @@ internal static class ExampleCommand
                 }
 
                 targetBytes = mergedBytes;
-                basedOn = mergedFrom ?? string.Empty;
+                basedOn = mergedFrom is null ? [] : nowBytes;
             }
 
             if (targetBytes is not null)

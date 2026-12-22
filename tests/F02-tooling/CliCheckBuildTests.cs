@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Agni.Diagnostics;
 using Agni.TestRunner;
@@ -433,6 +435,29 @@ internal static class CliCheckBuildTests
                 Check.Equal(2, legacy.ExitCode, legacy.Output + legacy.Error);
                 Check.Contains("move the entire recovery folder outside the output folder", legacy.Error);
                 Check.Equal("legacy", await File.ReadAllTextAsync(backup, cancellationToken).ConfigureAwait(false));
+            }),
+            ("recovery leaves an output file another program wrote after the interruption and replaces only what agni wrote", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("build-foreign-output");
+                await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
+                string staging = Path.Combine("bin", ".agni-new-" + Guid.NewGuid().ToString("N"));
+                string entry = Path.Combine(staging, ".pending", "cli-hello.dll");
+                Directory.CreateDirectory(Path.Combine(kit.Folder, entry));
+                string prior = await kit.WriteAsync(Path.Combine(entry, "previous"), "old", cancellationToken).ConfigureAwait(false);
+                byte[] ours = Encoding.UTF8.GetBytes("written by agni");
+                await kit.WriteAsync(Path.Combine(entry, "written"), ours.Length + " " + Convert.ToHexStringLower(SHA256.HashData(ours)), cancellationToken).ConfigureAwait(false);
+                string placed = await kit.WriteAsync("bin/cli-hello.dll", "written by another tool", cancellationToken).ConfigureAwait(false);
+                ProcessResult refused = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
+                Check.Equal(2, refused.ExitCode, refused.Output + refused.Error);
+                Check.Contains("bin/cli-hello.dll", refused.Error);
+                Check.Contains("Another program wrote this file after the interrupted build, so Agni left it as it is. Move it out of the output folder or delete it, then build again", refused.Error);
+                Check.Equal("written by another tool", await File.ReadAllTextAsync(placed, cancellationToken).ConfigureAwait(false));
+                Check.Equal("old", await File.ReadAllTextAsync(prior, cancellationToken).ConfigureAwait(false));
+
+                await File.WriteAllBytesAsync(placed, ours, cancellationToken).ConfigureAwait(false);
+                ProcessResult recovered = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
+                Check.Equal(0, recovered.ExitCode, recovered.Output + recovered.Error);
+                Check.True(!Directory.Exists(Path.Combine(kit.Folder, staging)), "the recovered journal is removed");
             }),
             ("a writable failing source can be replaced by either save command", static async cancellationToken =>
             {

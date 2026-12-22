@@ -225,7 +225,7 @@ internal static class GeneratedTestCommand
             byte[] bytes = [.. mark, .. Utf8NoMark.GetBytes(written)];
             try
             {
-                await SavedTestBodies.ReplaceAsync(source.Path, source.Text, bytes, cancellationToken).ConfigureAwait(false);
+                await SavedTestBodies.ReplaceAsync(source.Path, source.Bytes, bytes, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
             {

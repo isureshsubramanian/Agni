@@ -329,7 +329,11 @@ the asset. A build whose output folder already holds `Agni.Runtime.dll` from ano
 stops with `AGNI3681` before writing anything, for example `error: AGNI3681: The output folder '/home/asha/shop/bin' already holds Agni.Runtime.dll from Agni 1.0.0, but this build uses Agni 1.0.1, so nothing was written. Programs and libraries built by different Agni versions cannot share one folder. Delete the old outputs in that folder (with Agni.Sdk, run dotnet clean), then build again.` A build stages its outputs before replacing individual files. If publication fails,
 Agni attempts to restore the previous files. If restoration fails, Agni reports the recovery
 folder and keeps the backups. The next build attempts to recover an interrupted publication
-before writing new output. A plain library build and the next pack also clean up what a killed
+before writing new output. Recovery replaces or removes only files that are exactly what the
+interrupted build wrote. If another program wrote a file at an output path after the interruption,
+recovery leaves it as it is and reports a conflict that names the file
+(`Another program wrote this file after the interrupted build, so Agni left it as it is.`):
+move it out of the output folder or delete it, then build again. A plain library build and the next pack also clean up what a killed
 `agni build --pack` left behind (`.agni/pack-stage` and `bin/.agni-pack-*`). If that clean-up
 cannot finish, the message names the leftover (`Agni could not clean up '<path>', left by an interrupted agni build --pack: ...`):
 close programs that use files in `bin/`, make the leftover writable or move it out of the project folder, then build again. Other programs opening files in `bin/` during publication can see
@@ -363,8 +367,10 @@ When compiled test confirmation cannot read a runtime asset or write its files,
 `test --generated` and `verify --compiled` keep the interpreter's failing verdict and report the
 confirmation problem. `verify --save` also requests compiled confirmation. If confirmation is
 unavailable or the source cannot be written, the failing test is not saved. Source updates are
-staged beside the source before replacement. If the file was changed by another program during
-the run, Agni leaves it as it is and says so; run the command again.
+staged beside the source before replacement. Just before replacing the file in one step, Agni
+compares its bytes, including a byte order mark, with what it read. If another program changed the
+file during the run, Agni leaves it as it is and says so (`the file was changed by another program
+while agni was running, so agni left it as it is; run the command again`); run the command again.
 
 | Code | Fix |
 |---|---|
