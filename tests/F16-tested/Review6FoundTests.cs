@@ -1,4 +1,6 @@
+using Agni.Core;
 using Agni.Fallbacks;
+using Agni.Runtime;
 using Agni.Tests.InLanguageTests;
 using Agni.TestRunner;
 using static Agni.Tests.Tested.GeneratedKit;
@@ -128,6 +130,22 @@ internal static class Review6FoundTests
             [
                 ("step budget", A_used_up_step_budget_is_not_saved_as_a_test_that_would_pass),
                 ("call depth", A_call_depth_stop_is_not_saved_as_a_test_that_would_pass),
+                ("text size", static async token =>
+                {
+                    CoreProgram program = Functions.CoreKit.Lower("fn bigger() -> Text { return \"\" }", "size.agni");
+                    CoreFunction function = program.Functions.Single(f => f.Name == "bigger");
+                    CoreJump returned = function.Body.OfType<CoreJump>().First(jump => jump.Value is not null);
+                    const int pieceSize = 1 << 20;
+                    var piece = new CoreConstant(CoreType.Text, new string('x', pieceSize), returned.Span);
+                    var concat = new CorePrimitive(CoreOperation.Concat,
+                        [.. Enumerable.Repeat<CoreExpression>(piece, SizeLimit.LargestText / pieceSize + 1)], CoreType.Text, returned.Span);
+                    program = program with { Functions = [function with { Body = [returned with { Value = concat }] }] };
+
+                    CoreRunResult run = await CoreInterpreter.CallAsync(program, function.Name, [], TextWriter.Null, null, token).ConfigureAwait(false);
+                    Check.Equal(CoreRunOutcome.Stopped, run.Outcome, "concatenation past the compiled text size limit stops");
+                    Check.Equal<int?>(ProgramStop.ExitCode, run.ExitCode, "size stop exit code");
+                    Check.Contains("Agni stopped the program: a text would grow past 1,073,741,791 UTF-16 code units, the largest text Agni can hold at size.agni:", run.StopMessage ?? string.Empty);
+                }),
             ], cancellationToken);
 
     private static async Task A_used_up_step_budget_is_not_saved_as_a_test_that_would_pass(CancellationToken cancellationToken)
@@ -157,15 +175,16 @@ internal static class Review6FoundTests
         await WriteAsync(
             kit,
             "deep.agni",
-            "fn down(n: Int) -> Int {\n    if n <= 0 {\n        return 0\n    }\n    return down(n - 1)\n}\n\nfn deep(n: Int) -> Int\n    ensures result == 0\n{\n    return down(20000)\n}\n",
+            "fn down(n: Int) -> Int {\n    if n <= 0 {\n        return 0\n    }\n    return down(n - 1)\n}\n\nfn deep() -> Int\n    ensures result == 0\n{\n    return down(20000)\n}\n",
             cancellationToken).ConfigureAwait(false);
         ProcessResult generated = await kit.AgniAsync(cancellationToken, "test", "deep.agni", "--generated").ConfigureAwait(false);
-        Check.Equal(1, generated.ExitCode, "the interpreter's call-depth stop counts as broken");
+        Check.Equal(0, generated.ExitCode, generated.Output + generated.Error);
+        Check.Contains("NOT TESTED  deep: no generated input completed", generated.Output);
+        Check.True(!generated.Output.Contains("BROKEN", StringComparison.Ordinal), generated.Output);
         Check.True(
             !generated.Output.Contains("'agni test' repeats it", StringComparison.Ordinal),
             "the output must not promise that 'agni test' repeats a failure that a compiled run does not have: " + generated.Output);
-        Check.Contains("not saved: it failed only because the reference interpreter", generated.Output);
-        Check.Contains("nested more than 10,000 deep", generated.Output);
+        Check.Contains("Some inputs were too deep for the test runner (limit: 10,000 nested calls).", generated.Output);
         string after = await File.ReadAllTextAsync(Path.Combine(kit.Folder, "deep.agni"), cancellationToken).ConfigureAwait(false);
         Check.True(!after.Contains("generated failing input", StringComparison.Ordinal), "a test that passes under 'agni test' was saved: " + after);
         ProcessResult again = await kit.AgniAsync(cancellationToken, "test", "deep.agni").ConfigureAwait(false);

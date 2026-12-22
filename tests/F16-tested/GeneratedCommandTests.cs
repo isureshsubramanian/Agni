@@ -54,6 +54,73 @@ internal static class GeneratedCommandTests
                 Check.Equal(0, result.ExitCode, result.Error);
                 Check.Contains("main was called.\n", result.Output.ReplaceLineEndings("\n"));
             }),
+            ("large text requirements", static async token =>
+            {
+                using TestKit kit = TestKit.Open("generated-large-text");
+                await File.WriteAllTextAsync(Path.Combine(kit.Folder, "long.agni"), """
+                    fn minimum(s: Text) -> Int
+                        requires s.length >= 4000
+                        ensures result >= 100000
+                    { return s.length }
+
+                    fn exact(s: Text) -> Int
+                        requires s.length == 4001
+                        ensures result == 100001
+                    { return s.length }
+                    """, token).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(token, "test", "long.agni", "--generated").ConfigureAwait(false);
+                Check.Equal(0, result.ExitCode, result.Output + result.Error);
+                Check.Contains("TESTED      minimum  (100 inputs;", result.Output);
+                Check.Contains("TESTED      exact  (100 inputs;", result.Output);
+
+                await File.WriteAllTextAsync(Path.Combine(kit.Folder, "rare.agni"), """
+                    fn rare(s: Text) -> Bool
+                        requires s.length == 10 and s == "x"
+                        ensures result
+                    { return true }
+
+                    fn later() -> Bool
+                        ensures result
+                    { return true }
+                    """, token).ConfigureAwait(false);
+                ProcessResult retry = await kit.AgniAsync(token, "test", "rare.agni", "--generated", "--time-limit", "10s").ConfigureAwait(false);
+                Check.Equal(0, retry.ExitCode, retry.Output + retry.Error);
+                Check.Contains("NOT TESTED  rare: none of the 2001 generated inputs met its requires lines or type rules", retry.Output);
+                Check.Contains("TESTED      later  (1 input)", retry.Output);
+            }),
+            ("text generation cap", static async token =>
+            {
+                using TestKit kit = TestKit.Open("generated-text-cap");
+                await File.WriteAllTextAsync(Path.Combine(kit.Folder, "cap.agni"), """
+                    fn too_long(s: Text) -> Int
+                        requires s.length >= 200_000_000
+                        ensures result >= 200_000_000
+                    { return s.length }
+
+                    fn loose_upper(s: Text) -> Int
+                        requires s.length <= 1_000_000_000
+                        ensures result <= 1_000_000_000
+                    { return s.length }
+                    """, token).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(token, "test", "cap.agni", "--generated").ConfigureAwait(false);
+                Check.Equal(0, result.ExitCode, result.Output + result.Error);
+                Check.Contains("NOT TESTED  too_long: a requires length exceeds the generation limit of 4096", result.Output);
+                Check.Contains("TESTED      loose_upper  (100 inputs)", result.Output);
+            }),
+            ("large upper bound still tests empty text", static async token =>
+            {
+                using TestKit kit = TestKit.Open("generated-upper-text");
+                await File.WriteAllTextAsync(Path.Combine(kit.Folder, "upper.agni"), """
+                    fn first(s: Text) -> Text
+                        requires s.length <= 100_000
+                        ensures result.length == 1
+                    { return s[0] }
+                    """, token).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(token, "test", "upper.agni", "--generated").ConfigureAwait(false);
+                Check.Equal(1, result.ExitCode, result.Output + result.Error);
+                Check.Contains("BROKEN      first", result.Output);
+                Check.Contains("input: s = \"\"", result.Output);
+            }),
             ("async fn saved and repeated", A_broken_async_fn_is_saved_with_await_and_an_async_fn_that_calls_dotnet_is_refused),
         ];
 

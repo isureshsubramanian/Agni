@@ -354,6 +354,10 @@ needs write access to the lock directory to create it.
 If the error says exclusive file locking is unavailable, run the build on a filesystem that
 supports it and, on Unix, unset `DOTNET_SYSTEM_IO_DISABLEFILELOCKING` if it is enabled.
 
+Generated tests skip inputs that exhaust the reference interpreter’s call depth and report
+`Some inputs were too deep for the test runner (limit: 10,000 nested calls).`
+The reference interpreter reports the same size-limit stops as compiled code when a list or text grows past its limit.
+
 When compiled test confirmation cannot read a runtime asset or write its files,
 `test --generated` and `verify --compiled` keep the interpreter's failing verdict and report the
 confirmation problem. `verify --save` also requests compiled confirmation. If confirmation is

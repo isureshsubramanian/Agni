@@ -30,6 +30,7 @@ internal sealed partial class CoreMachine
                     value => (long)Invoke(hash.Function, [value])!,
                     (left, right) => (bool)Invoke(equal.Function, [left, right])!);
             case CoreOperation.ListMake:
+                CheckListSize(a.Length, at);
                 return ImmutableList.CreateRange(a);
             case CoreOperation.ListLength:
                 return (long)((ImmutableList<object?>)a[0]!).Count;
@@ -47,7 +48,9 @@ internal sealed partial class CoreMachine
                     ? whole.GetRange((int)start, (int)(end - start))
                     : throw Stop(StopKind.IndexOutOfRange, at, CheckedSlice.Details(start, end, whole.Count));
             case CoreOperation.ListPush:
-                return ((ImmutableList<object?>)a[0]!).Add(a[1]);
+                var grown = (ImmutableList<object?>)a[0]!;
+                CheckListSize((long)grown.Count + 1, at);
+                return grown.Add(a[1]);
             case CoreOperation.MapMake:
                 var map = CoreMapValue.Empty;
                 for (int i = 0; i < a.Length; i += 2)
@@ -123,6 +126,14 @@ internal sealed partial class CoreMachine
                 return Invoke(closure.Function, arguments);
             default:
                 throw new NotSupportedException($"Unknown core operation {primitive.Operation}.");
+        }
+    }
+
+    private void CheckListSize(long count, TextSpan at)
+    {
+        if (count > SizeLimit.LargestCollection)
+        {
+            throw Stop(StopKind.TooLarge, at, SizeLimit.Details("list", "items", SizeLimit.LargestCollection));
         }
     }
 

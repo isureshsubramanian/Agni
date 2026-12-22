@@ -303,7 +303,9 @@ Small challenges that show what Agni can do. Each takes a few minutes.
   list of non-negative numbers, and add the loop `invariant` Agni asks for until it says
   `Proved`.
 - **Let Agni invent the tests.** Run `agni test main.agni --generated` and see it try inputs
-  against your `ensures` lines.
+  against your `ensures` lines. It samples required text lengths up to 1,000,000 characters
+  and skips inputs that exceed 10,000 nested calls. When most sampled inputs fail `requires`,
+  Agni tries for 100 valid runs in at most 2,000 ordinary samples per function.
 - **Read your code as a contract.** Run `agni contracts main.agni` and see every promise in
   plain words, the way a reviewer would. A reviewer can use `agni contracts main.agni --approve`
   to record it, including Proved and Guarded package promises. A refused approval leaves any

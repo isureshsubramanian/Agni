@@ -380,7 +380,15 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
     private Generated Text(int size, int depth)
     {
         int length = depth == 0 && _length is int exact ? exact : random.OneIn(5) ? 0 : random.Below(Math.Min(size, 8) + 1);
-        string value = string.Concat(Enumerable.Range(0, length).Select(_ => Letters[random.Below(Letters.Length)]));
+        string value = length <= 4096
+            ? string.Concat(Enumerable.Range(0, length).Select(_ => Letters[random.Below(Letters.Length)]))
+            : string.Create(length, random, static (chars, source) =>
+            {
+                foreach (ref char ch in chars)
+                {
+                    ch = Letters[source.Below(Letters.Length - 1)][0];
+                }
+            });
         return OfText(value);
     }
 

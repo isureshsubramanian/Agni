@@ -363,16 +363,16 @@ Result: 1 tested, 1 broken, 1 not tested, 3 total in 0.4 s (seed 1, up to 100 in
   to save it as a test` (a path with spaces or other special characters is put in double quotes, as in `run 'agni test "my file.agni" --generated --save'`); `it failed only because the
   reference interpreter's budget of 1,000,000 steps ran out. A compiled 'agni test' run has no
   step budget, so a saved test would not repeat the failure. Look for a loop that runs too long or
-  never ends`; `it failed only because the reference interpreter stops calls nested more than
-  10,000 deep. A compiled 'agni test' run goes on until the stack runs out and then stops with
-  'out of stack: calls nested too deep', which may be much deeper or not happen at all, ...`; `the time limit for the whole run ran out while the test Agni wrote for it
+  never ends`; `the time limit for the whole run ran out while the test Agni wrote for it
   was being run again, so it was not saved`; or `the test Agni wrote for it does not compile
   (...)`, `... was not found after compiling` or `... did not fail the same way when compiled and
   run as 'agni test' runs it (...)`, each ending `so it was not saved; this is a bug in agni,
   please report it`.
 - `... has no function with an ensures line or a range fit check, so no generated tests ran.`
-- `The time limit of ... for the whole run ran out while inputs were being generated for ...`:
-  give the run more time or test fewer functions.
+- `Some inputs were too deep for the test runner (limit: 10,000 nested calls).` These inputs
+  do not count as failures. JSON includes `inputsTooDeep` and `depthMessage` in the function report.
+- `The time limit of <duration> for the whole run ran out while inputs were being generated for <function>. <N> inputs ran for <function>, and no further functions were tested.`
+  The report uses `1 input` for a single run. JSON includes `inputsTried` for the interrupted function.
 
 ### NOT TESTED reasons
 
@@ -385,7 +385,9 @@ Result: 1 tested, 1 broken, 1 not tested, 3 total in 0.4 s (seed 1, up to 100 in
 | `the type ... is not generated yet` (function values) and `the type ... is not known to the generator` | write a `test` block |
 | `a ForeignError comes only from .NET, so it is not generated` | write a `test` block |
 | `the keeper Stock is declared in another file, so its invariant cannot be checked on generated values` | test it in the keeper's own file |
-| `a requires length exceeds the generation limit of 4096` | lower the length in the `requires` |
+| `a requires length exceeds the generation limit of 4096` | lower the collection length in the `requires` |
+| `a requires length exceeds the generation limit of 4096` | lower the text length in the `requires` |
+| `no generated input completed` | the call-depth message gives the limit |
 | `an exact size requested by a requires line could not be generated` | write a `test` block for that size |
 | `none of the 100 generated inputs met its requires lines or type rules` | loosen or simplify the `requires`, or write a test |
 | `all 100 generated inputs reached package code, which the checker does not run` | write a `test` block |
