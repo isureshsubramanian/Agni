@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Agni.Kernel;
@@ -373,8 +374,8 @@ internal static class LibraryPackTests
             Directory.CreateDirectory(Path.Combine(transaction, "incoming"));
             Directory.CreateDirectory(Path.Combine(transaction, "backing-up"));
             Directory.CreateDirectory(Path.Combine(transaction, "installing"));
-            await File.WriteAllTextAsync(Path.Combine(outputs, "kmap.dll"), "", ct).ConfigureAwait(false);
-            await File.WriteAllTextAsync(Path.Combine(outputs, "new-only.dll"), "", ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(outputs, "kmap.dll"), Written("partial"), ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(outputs, "new-only.dll"), Written("partial"), ct).ConfigureAwait(false);
             await File.WriteAllTextAsync(Path.Combine(backup, "kmap.dll"), "previous", ct).ConfigureAwait(false);
             string target = Path.Combine(bin, "kmap.dll");
             await File.WriteAllTextAsync(target, "partial", ct).ConfigureAwait(false);
@@ -395,6 +396,28 @@ internal static class LibraryPackTests
             Check.True(!File.Exists(Path.Combine(bin, "new-only.dll")), "an output with no previous version is removed");
             Check.True(!Directory.Exists(transaction) && !Directory.Exists(staging), "stale publication and staging are removed");
             File.Delete(target);
+        }, cancellationToken).ConfigureAwait(false);
+
+        await TestRows.RunAsync("pack recovery leaves an output file another program wrote after the interruption", async ct =>
+        {
+            string transaction = Path.Combine(bin, ".agni-pack-" + Guid.NewGuid().ToString("N"));
+            string outputs = Directory.CreateDirectory(Path.Combine(transaction, "outputs")).FullName;
+            string backup = Directory.CreateDirectory(Path.Combine(transaction, "backup")).FullName;
+            Directory.CreateDirectory(Path.Combine(transaction, "incoming"));
+            Directory.CreateDirectory(Path.Combine(transaction, "backing-up"));
+            Directory.CreateDirectory(Path.Combine(transaction, "installing"));
+            await File.WriteAllTextAsync(Path.Combine(outputs, "kmap.dll"), Written("written by agni"), ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(backup, "kmap.dll"), "previous", ct).ConfigureAwait(false);
+            string target = Path.Combine(bin, "kmap.dll");
+            await File.WriteAllTextAsync(target, "written by another tool", ct).ConfigureAwait(false);
+            await kit.WriteAsync("kmap.agni", Note + " Counts.\npub fn size(n: Int) -> Int { return n }\n", ct).ConfigureAwait(false);
+            ProcessResult refused = await kit.AgniAsync(ct, "build", "kmap.agni").ConfigureAwait(false);
+            Check.Equal(2, refused.ExitCode, refused.Output + refused.Error);
+            Check.Contains("Another program wrote 'bin/kmap.dll' after the interrupted build, so Agni left it as it is. Move it out of the output folder or delete it, then build again.", refused.Error.Replace('\\', '/'));
+            Check.Equal("written by another tool", await File.ReadAllTextAsync(target, ct).ConfigureAwait(false));
+            Check.Equal("previous", await File.ReadAllTextAsync(Path.Combine(backup, "kmap.dll"), ct).ConfigureAwait(false));
+            File.Delete(target);
+            Directory.Delete(transaction, recursive: true);
         }, cancellationToken).ConfigureAwait(false);
 
         await TestRows.RunAsync("a plain build clears leftovers of a killed pack and the next pack succeeds", async ct =>
@@ -453,6 +476,12 @@ internal static class LibraryPackTests
 
             Check.True(!Directory.EnumerateDirectories(bin, ".agni-pack-*").Any(), "temporary files were removed");
         }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string Written(string text)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(text);
+        return bytes.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + Convert.ToHexStringLower(SHA256.HashData(bytes));
     }
 
     private static async Task<CliKit> LibraryAsync(string name, CancellationToken cancellationToken)

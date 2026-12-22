@@ -25,16 +25,19 @@ internal static class SavedTestBodies
         return bodies;
     }
 
-    public static async Task ReplaceAsync(string path, string readText, byte[] bytes, CancellationToken cancellationToken)
+    public const string SaveRaceHookVariable = "AGNI_TEST_SAVE_RACE";
+
+    public static async Task ReplaceAsync(string path, byte[] readBytes, byte[] bytes, CancellationToken cancellationToken)
     {
         string target = new FileInfo(path).ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? Path.GetFullPath(path);
-        string staged = Path.Combine(Path.GetDirectoryName(target)!, ".agni-save-" + Guid.NewGuid().ToString("N"));
+        string name = ".agni-save-" + Guid.NewGuid().ToString("N");
+        string staged = Path.Combine(Path.GetDirectoryName(target)!, name);
+        string backup = Path.Combine(Path.GetDirectoryName(target)!, name + ".old");
         new FileStream(target, FileMode.Open, FileAccess.Write, FileShare.Read | FileShare.Delete).Dispose();
         byte[] now = await File.ReadAllBytesAsync(target, cancellationToken).ConfigureAwait(false);
-        int skip = now.Length >= 3 && now[0] == 0xEF && now[1] == 0xBB && now[2] == 0xBF ? 3 : 0;
-        if (!string.Equals(new UTF8Encoding(false).GetString(now, skip, now.Length - skip), readText, StringComparison.Ordinal))
+        if (!now.AsSpan().SequenceEqual(readBytes))
         {
-            throw new IOException("the file was changed by another program while agni was running, so agni left it as it is; run the command again");
+            throw Changed();
         }
 
         try
@@ -52,44 +55,64 @@ internal static class SavedTestBodies
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            if (OperatingSystem.IsWindows())
+            File.Move(target, backup);
+            await SimulateSaveRaceAsync(backup).ConfigureAwait(false);
+            try
             {
-                try
-                {
-                    File.Replace(staged, target, destinationBackupFileName: null);
-                }
-                catch (IOException) when (!File.Exists(target) && File.Exists(staged))
-                {
-                    File.Move(staged, target);
-                }
+                File.Move(staged, target);
             }
-            else
+            catch (IOException) when (File.Exists(target) || Directory.Exists(target))
             {
-                File.Move(staged, target, overwrite: true);
+                throw Changed();
+            }
+
+            byte[] replaced = await File.ReadAllBytesAsync(backup, CancellationToken.None).ConfigureAwait(false);
+            if (!replaced.AsSpan().SequenceEqual(readBytes))
+            {
+                File.Move(target, staged);
+                File.Move(backup, target);
+                throw Changed();
             }
         }
         finally
         {
-            PutBack(staged, target);
+            PutBack(staged, backup, target, readBytes);
         }
     }
 
-    private static void PutBack(string staged, string target)
+    private static IOException Changed() =>
+        new("the file was changed by another program while agni was running, so agni left it as it is; run the command again");
+
+    private static async Task SimulateSaveRaceAsync(string backup)
+    {
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable(SaveRaceHookVariable)))
+        {
+            byte[] original = await File.ReadAllBytesAsync(backup, CancellationToken.None).ConfigureAwait(false);
+            await File.WriteAllBytesAsync(backup, [0xEF, 0xBB, 0xBF, .. original], CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    private static void PutBack(string staged, string backup, string target, byte[] readBytes)
     {
         try
         {
-            if (!File.Exists(target) && File.Exists(staged))
+            if (File.Exists(backup) && !File.Exists(target) && !Directory.Exists(target))
             {
-                File.Move(staged, target);
-            }
-            else
-            {
-                File.Delete(staged);
+                File.Move(backup, target);
             }
         }
-        catch (Exception exception) when ((exception is IOException or UnauthorizedAccessException) && !File.Exists(target) && File.Exists(staged))
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            throw new IOException("the file could not be put back; its new text is in '" + staged + "'", exception);
+            throw new IOException("the file could not be put back; it is in '" + backup + "'", exception);
+        }
+
+        try
+        {
+            File.Delete(staged);
+            if (File.Exists(backup) && File.ReadAllBytes(backup).AsSpan().SequenceEqual(readBytes))
+            {
+                File.Delete(backup);
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

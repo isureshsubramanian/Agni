@@ -265,7 +265,7 @@ internal static class LibraryBuild
             Directory.CreateDirectory(outputs);
             foreach (var file in files)
             {
-                using var marker = File.Create(Path.Combine(outputs, file.Name));
+                File.WriteAllText(Path.Combine(outputs, file.Name), PackFingerprint(file.Source));
             }
 
             Directory.CreateDirectory(Path.Combine(transaction, "backing-up"));
@@ -334,6 +334,7 @@ internal static class LibraryBuild
                 string target = Path.Combine(folder, name);
                 if (!File.Exists(pending) && File.Exists(target))
                 {
+                    RefuseForeign(target, string.Equals(File.ReadAllText(file), PackFingerprint(target), StringComparison.Ordinal));
                     File.Move(target, pending);
                 }
             }
@@ -346,11 +347,33 @@ internal static class LibraryBuild
             bool legacy = !Directory.Exists(Path.Combine(transaction, "backing-up"));
             foreach (string file in Directory.EnumerateFiles(backup))
             {
-                File.Move(file, Path.Combine(folder, Path.GetFileName(file)), overwrite: legacy);
+                string target = Path.Combine(folder, Path.GetFileName(file));
+                string pending = Path.Combine(incoming, Path.GetFileName(file));
+                if (File.Exists(target) || Directory.Exists(target))
+                {
+                    RefuseForeign(target, legacy && File.Exists(target) && File.Exists(pending)
+                        && File.ReadAllBytes(target).AsSpan().SequenceEqual(File.ReadAllBytes(pending)));
+                }
+
+                File.Move(file, target, overwrite: legacy);
             }
         }
 
         FinishPublication(transaction);
+    }
+
+    private static void RefuseForeign(string target, bool writtenByAgni)
+    {
+        if (!writtenByAgni)
+        {
+            throw new IOException($"Another program wrote '{ShownPaths.Relative(target)}' after the interrupted build, so Agni left it as it is. Move it out of the output folder or delete it, then build again.");
+        }
+    }
+
+    private static string PackFingerprint(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return stream.Length.ToString(CultureInfo.InvariantCulture) + " " + Convert.ToHexStringLower(SHA256.HashData(stream));
     }
 
     private static void FinishPublication(string transaction)

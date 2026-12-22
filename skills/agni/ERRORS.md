@@ -328,7 +328,11 @@ An unreadable runtime dependency is a build failure that names
 the asset. A build stages its outputs before replacing individual files. If publication fails,
 Agni attempts to restore the previous files. If restoration fails, Agni reports the recovery
 folder and keeps the backups. The next build attempts to recover an interrupted publication
-before writing new output. A plain library build and the next pack also clean up what a killed
+before writing new output. Recovery replaces or removes only files that are exactly what the
+interrupted build wrote. If another program wrote a file at an output path after the interruption,
+recovery leaves it as it is and reports a conflict that names the file
+(`Another program wrote this file after the interrupted build, so Agni left it as it is.`):
+move it out of the output folder or delete it, then build again. A plain library build and the next pack also clean up what a killed
 `agni build --pack` left behind (`.agni/pack-stage` and `bin/.agni-pack-*`). If that clean-up
 cannot finish, the message names the leftover (`Agni could not clean up '<path>', left by an interrupted agni build --pack: ...`):
 close programs that use files in `bin/`, make the leftover writable or move it out of the project folder, then build again. Other programs opening files in `bin/` during publication can see
@@ -362,8 +366,11 @@ When compiled test confirmation cannot read a runtime asset or write its files,
 `test --generated` and `verify --compiled` keep the interpreter's failing verdict and report the
 confirmation problem. `verify --save` also requests compiled confirmation. If confirmation is
 unavailable or the source cannot be written, the failing test is not saved. Source updates are
-staged beside the source before replacement. If the file was changed by another program during
-the run, Agni leaves it as it is and says so; run the command again.
+staged beside the source before replacement. Agni compares the file's bytes, including a byte
+order mark, with what it read, both before and after the swap. If the file was changed by another
+program during the run, even by a save that lands while Agni is replacing it, Agni keeps the other
+program's version, leaves it as it is and says so (`the file was changed by another program while
+agni was running, so agni left it as it is; run the command again`); run the command again.
 
 | Code | Fix |
 |---|---|

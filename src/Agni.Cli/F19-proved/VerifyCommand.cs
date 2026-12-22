@@ -352,7 +352,7 @@ internal static class VerifyCommand
             byte[] mark = input.HasByteOrderMark ? [0xEF, 0xBB, 0xBF] : [];
             try
             {
-                await SavedTestBodies.ReplaceAsync(input.Path, input.Text, [.. mark, .. new UTF8Encoding(false).GetBytes(written)], cancellationToken).ConfigureAwait(false);
+                await SavedTestBodies.ReplaceAsync(input.Path, input.Bytes, [.. mark, .. new UTF8Encoding(false).GetBytes(written)], cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
             {
