@@ -696,18 +696,7 @@ internal sealed partial class CodeGenBody
             _function.NameSpan);
     }
 
-    private RuntimeLocation Locate(TextSpan span)
-    {
-        CoreProgram program = _context.Program;
-        if (!_context.TestPaths)
-        {
-            return program.Locate(span);
-        }
-
-        LinePosition position = program.PositionAt(span.Start, span);
-        SourceFile source = program.SourceAt(span);
-        return new RuntimeLocation(source.TypedPath ?? ShownPaths.FromEntry(program.Source.Path, source.Path), position.Line, position.Column);
-    }
+    private RuntimeLocation Locate(TextSpan span) => _context.Locate(span);
 
     private void MarkLine(TextSpan span)
     {
