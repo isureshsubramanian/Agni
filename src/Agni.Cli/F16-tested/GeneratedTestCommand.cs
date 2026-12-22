@@ -99,7 +99,7 @@ internal static class GeneratedTestCommand
         }
         else
         {
-            foreach (var group in report.Functions.GroupBy(static function => function.Target, StringComparer.Ordinal))
+            foreach (var group in Shown(report))
             {
                 bool first = true;
                 foreach (GeneratedFunctionReport function in group)
@@ -352,7 +352,16 @@ internal static class GeneratedTestCommand
     private static string Summary(GeneratedReport report, TimeSpan duration) =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"Result: {report.Tested} tested, {report.Broken} broken, {report.NotTested} not tested, {report.Functions.Count} total in {duration.TotalSeconds:0.0} s (seed {report.Seed}, up to {report.InputsPerFunction} inputs per function)");
+            $"Result: {Count(report, GeneratedOutcome.Tested)} tested, {Count(report, GeneratedOutcome.Broken)} broken, {Count(report, GeneratedOutcome.NotTested)} not tested, {Shown(report).Count()} total in {duration.TotalSeconds:0.0} s (seed {report.Seed}, up to {report.InputsPerFunction} inputs per function)");
+
+    private static IEnumerable<IGrouping<string, GeneratedFunctionReport>> Shown(GeneratedReport report) =>
+        report.Functions.GroupBy(static function => function.Target, StringComparer.Ordinal);
+
+    private static GeneratedOutcome Combined(IEnumerable<GeneratedFunctionReport> group) =>
+        group.Any(static f => f.Outcome == GeneratedOutcome.Broken) ? GeneratedOutcome.Broken : group.First().Outcome;
+
+    private static int Count(GeneratedReport report, GeneratedOutcome outcome) =>
+        Shown(report).Count(group => Combined(group) == outcome);
 
     private static async Task<int> NotAvailableAsync(CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
@@ -477,18 +486,18 @@ internal static class GeneratedTestCommand
         {
             WriteHeader(w, limit, report.Seed);
             w.WriteBoolean("mainCalled", mainCalled);
-            WriteCounts(w, report.Tested, report.Broken, report.NotTested, report.Functions.Count, (long)duration.TotalMilliseconds);
+            WriteCounts(w, Count(report, GeneratedOutcome.Tested), Count(report, GeneratedOutcome.Broken), Count(report, GeneratedOutcome.NotTested), Shown(report).Count(), (long)duration.TotalMilliseconds);
             w.WriteStartArray("functions");
-            foreach (var group in report.Functions.GroupBy(static function => function.Target, StringComparer.Ordinal))
+            foreach (var group in Shown(report))
             {
                 GeneratedFunctionReport first = group.First();
                 w.WriteStartObject();
                 w.WriteString("name", first.Name);
-                WriteFunction(w, path, first, saved.GetValueOrDefault(first));
+                WriteFunction(w, path, first, saved.GetValueOrDefault(first), Combined(group));
                 foreach (GeneratedFunctionReport twin in group.Skip(1))
                 {
                     w.WriteStartObject("twinComparison");
-                    WriteFunction(w, path, twin, saved.GetValueOrDefault(twin));
+                    WriteFunction(w, path, twin, saved.GetValueOrDefault(twin), twin.Outcome);
                     w.WriteEndObject();
                 }
 
@@ -499,10 +508,10 @@ internal static class GeneratedTestCommand
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    private static void WriteFunction(Utf8JsonWriter w, string path, GeneratedFunctionReport function, Saving? saving)
+    private static void WriteFunction(Utf8JsonWriter w, string path, GeneratedFunctionReport function, Saving? saving, GeneratedOutcome outcome)
     {
         w.WriteString("file", ShownPaths.FromEntry(path, ShownPaths.Source(function.TwinSource ?? path)));
-        w.WriteString("outcome", function.Outcome switch
+        w.WriteString("outcome", outcome switch
         {
             GeneratedOutcome.Tested => "tested",
             GeneratedOutcome.Broken => "broken",

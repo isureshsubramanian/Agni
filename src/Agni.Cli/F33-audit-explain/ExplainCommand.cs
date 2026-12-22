@@ -23,7 +23,7 @@ internal static class ExplainCommand
         }
 
         string subject = operands[0];
-        int separator = subject.LastIndexOf(".agni:", StringComparison.Ordinal);
+        int separator = subject.LastIndexOf(".agni:", SingleFileCommands.ExtensionComparison);
         if (separator >= 0)
         {
             int endOfPath = separator + ".agni".Length;
@@ -37,14 +37,14 @@ internal static class ExplainCommand
             return IsId(target) ? (new ExplainSubject(path, null, target), null) : (null, malformed);
         }
 
-        if (!IsId(subject) || subject.EndsWith(".agni", StringComparison.Ordinal))
+        if (!IsId(subject) || subject.EndsWith(".agni", SingleFileCommands.ExtensionComparison))
         {
             return (null, malformed);
         }
 
         try
         {
-            string[] paths = [.. Directory.EnumerateFiles(".", "*.agni").Where(static p => p.EndsWith(".agni", StringComparison.Ordinal)).Take(2)];
+            string[] paths = [.. Directory.EnumerateFiles(".", "*.agni").Where(static p => p.EndsWith(".agni", SingleFileCommands.ExtensionComparison)).Take(2)];
             if (paths.Length > 1)
             {
                 paths = [.. await ExplainProgram.EntriesAsync(".", null, cancellationToken).ConfigureAwait(false)];

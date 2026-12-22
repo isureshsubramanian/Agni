@@ -68,7 +68,7 @@ internal sealed partial class FormatPlanner
             SyntaxNode? elseTail = node.Kind == SyntaxKind.Block && parent?.Kind == SyntaxKind.ElseClause
                 ? node.ChildNodes().LastOrDefault()
                 : null;
-            if (elseTail is not null && HasLineBreak(elseTail.Span.Start, elseTail.Span.End))
+            if (elseTail is not null && (HasLineBreak(elseTail.Span.Start, elseTail.Span.End) || !IsValueIf(elseTail)))
             {
                 elseTail = null;
             }
@@ -283,6 +283,22 @@ internal sealed partial class FormatPlanner
         }
 
         _inlineBlocks.Add(open.Span.Start);
+    }
+
+    private static bool IsValueIf(SyntaxNode statement)
+    {
+        if (statement.Kind != SyntaxKind.ExpressionStatement
+            || statement.ChildNodes().SingleOrDefault() is not { Kind: SyntaxKind.IfExpression } ifNode
+            || ifNode.ChildNode(SyntaxKind.ElseClause) is null)
+        {
+            return false;
+        }
+
+        IEnumerable<SyntaxNode> blocks = ifNode.ChildNodes()
+            .SelectMany(static child => child.Kind == SyntaxKind.Block ? [child]
+                : child.Kind is SyntaxKind.ElseIfClause or SyntaxKind.ElseClause ? child.ChildNodes().Where(static n => n.Kind == SyntaxKind.Block)
+                : []);
+        return blocks.All(static block => block.ChildNodes().ToList() is [{ Kind: SyntaxKind.ExpressionStatement }]);
     }
 
     private bool HasLineBreak(int start, int end) => end > start && _text.AsSpan(start, end - start).IndexOfAny('\n', '\r') >= 0;

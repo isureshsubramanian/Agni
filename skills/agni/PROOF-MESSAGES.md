@@ -349,14 +349,16 @@ Result: 1 tested, 1 broken, 1 not tested, 3 total in 0.4 s (seed 1, up to 100 in
 
 - The report says `main was called.` or `main was not called.` JSON uses `"mainCalled"`.
   When a twin also has generated checks of its own, the function appears once. The twin
-  comparison is included with it, under `"twinComparison"` in JSON.
+  comparison is included with it, under `"twinComparison"` in JSON. The counts and the total
+  count each function once, and a broken twin comparison makes the function broken, also in its
+  top-level JSON `"outcome"`.
 - `TESTED` may add `; 12 more did not meet its type rules` and `; m more reached package code,
   which the checker does not run`. Tested is not a proof.
 - `BROKEN` shows the smallest failing input (`input: none (it takes no parameters)` for none) and
   the stop. The last line is `saved as the test "..." at the end of ...; 'agni test' repeats it`,
   `already saved as a test in ...`, or `not saved: ...` with why: `it was found by checking ... against
   the file it refines, and such failures are saved only when you ask: run '... --generated --save'
-  to save it as a test` (paths with spaces are quoted for the platform); `it failed only because the
+  to save it as a test` (a path with spaces or other special characters is put in double quotes, as in `run 'agni test "my file.agni" --generated --save'`); `it failed only because the
   reference interpreter's budget of 1,000,000 steps ran out. A compiled 'agni test' run has no
   step budget, so a saved test would not repeat the failure. Look for a loop that runs too long or
   never ends`; `it failed only because the reference interpreter stops calls nested more than

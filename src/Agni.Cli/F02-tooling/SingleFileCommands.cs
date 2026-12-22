@@ -20,6 +20,8 @@ internal static class SingleFileCommands
 
     public const string CheckOption = "--check";
 
+    public static StringComparison ExtensionComparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
     public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt" or "test" or "contracts" or "spec" or "audit" or "verify" or "edit" or "explain" or "doc" or "assist";
 
     public static string? Detail(string name) => name switch
@@ -70,7 +72,7 @@ internal static class SingleFileCommands
         {
             problems.Add($"'{ShownPaths.Slashes(path)}' is a folder, not a file. 'agni {command}' takes one .agni file.");
         }
-        else if (!path.EndsWith(".agni", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+        else if (!path.EndsWith(".agni", ExtensionComparison))
         {
             problems.Add($"'{ShownPaths.Slashes(path)}' is not an Agni file: Agni files end in .agni.");
         }

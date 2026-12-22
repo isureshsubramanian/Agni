@@ -19,7 +19,7 @@ internal static class LibraryEntry
         ArgumentNullException.ThrowIfNull(folder);
         string[] files = Directory.Exists(folder)
             ? [.. Directory.GetFiles(folder, "*.agni")
-                .Where(static path => path.EndsWith(".agni", StringComparison.Ordinal) && !ProofCode.IsProofFile(path))
+                .Where(static path => path.EndsWith(".agni", SingleFileCommands.ExtensionComparison) && !ProofCode.IsProofFile(path))
                 .Order(StringComparer.Ordinal)]
             : [];
         var used = new HashSet<string>(StringComparer.Ordinal);
