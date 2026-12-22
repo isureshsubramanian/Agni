@@ -102,7 +102,7 @@ public static class AutoProver
             }
 
             writer.Conclude(found);
-            string certificate = writer.Text();
+            string certificate = writer.Trimmed();
             if (CertificateWriter.HasQuotientBounds(certificate))
             {
                 KernelResult verdict = CertificateWriter.Check(goal, assumptions, certificate, Math.Min(stepBudget, ProofKernel.MaxStepBudget));
