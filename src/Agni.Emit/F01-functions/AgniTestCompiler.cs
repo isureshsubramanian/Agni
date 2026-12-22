@@ -13,6 +13,8 @@ public sealed record TestBuild(
     bool Refused)
 {
     public string? RuntimeAssetProblem { get; init; }
+
+    public IReadOnlyList<string> TestFiles { get; init; } = [];
 }
 
 public static class AgniTestCompiler
@@ -55,10 +57,15 @@ public static class AgniTestCompiler
 
         CoreProgram lowered = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
         CoreProgram program = lowered.Modules is not null
-            ? lowered with { Tests = [.. lowered.Tests.Where(t => lowered.SourceAt(t.Span) == lowered.Source)] }
+            ? lowered with
+            {
+                Tests = [.. lowered.Tests.Where(t => lowered.SourceAt(t.Span) == lowered.Source),
+                    .. lowered.Tests.Where(t => lowered.SourceAt(t.Span) != lowered.Source && lowered.ModuleAt(t.Span) is { IsPackage: false })],
+            }
             : lowered;
 
-        string[] names = [.. program.Tests.Select(static t => t.Name)];
+        string[] names = [.. program.Tests.Select(t => program.SourceAt(t.Span) == program.Source ? t.Name : program.ShownName(t.Name))];
+        string[] files = [.. program.Tests.Select(t => CoreProgram.ShownPath(program.SourceAt(t.Span)))];
         IReadOnlyList<string> programProblems = await DeepWork.RunAsync(() => CodeGenTests.CheckTestProgram(program), cancellationToken).ConfigureAwait(false);
         if (programProblems.Count != 0)
         {
@@ -67,7 +74,7 @@ public static class AgniTestCompiler
 
         if (names.Length == 0)
         {
-            return new TestBuild(diagnostics, [], null, names, Refused: false);
+            return new TestBuild(diagnostics, [], null, names, Refused: false) { TestFiles = files };
         }
 
         if (!File.Exists(runtimeLibraryPath))
@@ -97,12 +104,12 @@ public static class AgniTestCompiler
 
         try
         {
-            ProgramFiles files = await OutputFiles.WriteAsync(outputFolder,
+            ProgramFiles written = await OutputFiles.WriteAsync(outputFolder,
                 token => writer.Value.SaveAsync(outputFolder, token), cancellationToken).ConfigureAwait(false);
             string runtimeCopy = Path.Combine(outputFolder, AgniCompiler.RuntimeLibraryName);
             await OutputFiles.CopyRuntimeAsync(runtimeLibraryPath, runtimeCopy, cancellationToken).ConfigureAwait(false);
             await PackageLibraries.CopyRuntimeAsync(outputFolder, cancellationToken).ConfigureAwait(false);
-            return new TestBuild(diagnostics, [], files, names, Refused: false);
+            return new TestBuild(diagnostics, [], written, names, Refused: false) { TestFiles = files };
         }
         catch (RuntimeAssetReadException exception)
         {
