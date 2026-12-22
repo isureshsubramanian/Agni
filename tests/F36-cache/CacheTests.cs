@@ -6,6 +6,7 @@ using Agni.Fallbacks;
 using Agni.Kernel;
 using Agni.Obligations;
 using Agni.Prover;
+using Agni.Semantics;
 using Agni.Tests.Bounded;
 using Agni.Tests.Foundation;
 using Agni.Tests.Functions;
@@ -45,34 +46,56 @@ internal static class CacheTests
     }
 
     [Test]
-    private static Task Reuse_cases(CancellationToken cancellationToken)
+    private static async Task Reuse_cases(CancellationToken cancellationToken)
     {
         string folder = Path.Combine(Repo.Root, "artifacts", "cache-tests", Guid.NewGuid().ToString("N"));
         try
         {
             var memory = new MemoryCertificateStore();
-            (string Source, ICertificateStore First, ICertificateStore Second)[] rows =
+            (string Source, string? Imported, ICertificateStore First, ICertificateStore Second)[] rows =
             [
-                (Fee, memory, memory),
-                (Fee, new FolderCertificateStore(folder), new FolderCertificateStore(folder)),
-                ("fn two() -> Int\n    ensures result == 2\n{\n    return 1 + 1\n}\n", memory, memory),
+                (Fee, null, memory, memory),
+                (Fee, null, new FolderCertificateStore(folder), new FolderCertificateStore(folder)),
+                (Two, null, memory, memory),
+                ("use other\n\n" + Fee, Two, new FolderCertificateStore(Path.Combine(folder, "multi")), new FolderCertificateStore(Path.Combine(folder, "multi"))),
             ];
             foreach (var row in rows)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                CoreProgram program = CoreKit.Lower(row.Source, "cache.agni");
+                string entry = Path.Combine(folder, "cache.agni");
+                if (row.Imported is not null)
+                {
+                    await File.WriteAllTextAsync(entry, row.Source, cancellationToken).ConfigureAwait(false);
+                    await File.WriteAllTextAsync(Path.Combine(folder, "other.agni"), row.Imported, cancellationToken).ConfigureAwait(false);
+                }
+
+                CoreProgram program = await LoadAsync().ConfigureAwait(false);
                 var cold = new ObservedStore(row.First);
                 var warm = new ObservedStore(row.Second);
                 VerificationReport plain = Verifier.Verify(program, cancellationToken);
                 VerificationReport first = Verifier.Verify(program, new VerifyOptions { CertificateStore = cold }, cancellationToken);
-                VerificationReport second = Verifier.Verify(program, new VerifyOptions { CertificateStore = warm }, cancellationToken);
+                VerificationReport second = Verifier.Verify(await LoadAsync().ConfigureAwait(false), new VerifyOptions { CertificateStore = warm }, cancellationToken);
                 Check.True(first.Results.Count > 1 && first.Results.All(static r => r.Proved), "the fixture has multiple kernel proofs");
                 Check.True(cold.Writes.ToHashSet().SetEquals(first.Results.Select(static r => KeyOf(r.Obligation))), "every proof was stored");
                 Check.True(warm.Hits.ToHashSet().SetEquals(cold.Writes), "every stored proof was read");
+                Check.Equal(cold.Writes.Count, warm.Hits.Count, "the warm run read one cached certificate per stored proof");
                 Check.Equal(0, warm.Writes.Count, "a warm run makes no writes");
                 Check.Equal(first.ProofWork, second.ProofWork, "the warm run charges each reused proof its recorded work, so budgets stop at the same place");
                 Check.Equal(Json(plain), Json(first), "cold verification JSON");
                 Check.Equal(Json(first), Json(second), "warm verification JSON");
+
+                async Task<CoreProgram> LoadAsync()
+                {
+                    if (row.Imported is null)
+                    {
+                        return CoreKit.Lower(row.Source, "cache.agni");
+                    }
+
+                    CheckedProgram loaded = await ProgramLoader.LoadAsync(entry, cancellationToken).ConfigureAwait(false);
+                    Check.Equal(2, loaded.Files.Count, "both source files were loaded");
+                    Check.True(!loaded.HasErrors, "the two-file program checks");
+                    return CoreLowering.Lower(loaded);
+                }
             }
         }
         finally
@@ -82,8 +105,6 @@ internal static class CacheTests
                 Directory.Delete(folder, recursive: true);
             }
         }
-
-        return Task.CompletedTask;
     }
 
     [Test]
