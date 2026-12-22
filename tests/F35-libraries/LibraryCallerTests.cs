@@ -5,6 +5,7 @@ using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Agni.SpecQuality;
 using Agni.Tests.Tooling;
 using Agni.TestRunner;
@@ -645,6 +646,7 @@ internal static class LibraryCallerTests
         (string Name, string? Part, string Before, string After)[] rows =
         [
             ("audit and approval", null, "", ""),
+            ("approve a Guarded package promise", null, "", ""),
             ("same count with changed package", null, "", ""),
             ("re-verify changed source", null, "", ""),
             ("re-verify missing external interface coverage", null, "", ""),
@@ -675,8 +677,9 @@ internal static class LibraryCallerTests
                     return;
                 }
 
-                await PrepareAsync(kit, "1.0.0", Library, ct).ConfigureAwait(false);
-                await kit.WriteAsync("main.agni", Caller, ct).ConfigureAwait(false);
+                bool guarded = row.Name == "approve a Guarded package promise";
+                await PrepareAsync(kit, "1.0.0", guarded ? UnsureInterfaceLibrary : Library, ct).ConfigureAwait(false);
+                await kit.WriteAsync("main.agni", guarded ? ThroughInterface : Caller, ct).ConfigureAwait(false);
                 if (row.Name == "re-verify changed source")
                 {
                     await VerifyDependencyAsync(kit, ct).ConfigureAwait(false);
@@ -695,6 +698,27 @@ internal static class LibraryCallerTests
 
                 ProcessResult approved = await kit.AgniAsync(ct, "contracts", "main.agni", "--approve").ConfigureAwait(false);
                 Check.Equal(0, approved.ExitCode, approved.Output + approved.Error);
+                if (guarded)
+                {
+                    string path = Path.Combine(kit.Folder, "main.baseline.json");
+                    string baselineText = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
+                    using JsonDocument baselineJson = JsonDocument.Parse(baselineText);
+                    JsonElement root = baselineJson.RootElement;
+                    JsonElement promise = root.GetProperty("libraryAssumptions").EnumerateArray().Single();
+                    Check.Equal("Guarded", promise.GetProperty("verdict").GetString());
+                    Check.Equal(1, root.GetProperty("assumptionCount").GetInt32());
+                    ProcessResult accepted = await kit.AgniAsync(ct, "check", "main.agni").ConfigureAwait(false);
+                    Check.Equal(0, accepted.ExitCode, accepted.Output + accepted.Error);
+
+                    JsonNode previous = JsonNode.Parse(baselineText)!;
+                    previous["libraryAssumptions"]![0]!["verdict"] = "Proved";
+                    await File.WriteAllTextAsync(path, previous.ToJsonString(), ct).ConfigureAwait(false);
+                    ProcessResult refused = await kit.AgniAsync(ct, "check", "main.agni").ConfigureAwait(false);
+                    Check.Equal(1, refused.ExitCode, refused.Output + refused.Error);
+                    Check.Contains("AGNI3629", refused.Error);
+                    return;
+                }
+
                 if (row.Name == "same count with changed package")
                 {
                     await PrepareAsync(kit, "1.1.0", Library.Replace("result == n", "result >= n", StringComparison.Ordinal), ct).ConfigureAwait(false);

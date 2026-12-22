@@ -79,17 +79,17 @@ internal static class QualityApprovalTests
         QualityRecord record = Recorded(Source) with
         {
             SecondOpinion = Opinion(Source, SecondOpinionRecord.Differ, [("x", "0")]),
-            Findings = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) { [First] = [], [Second] = [] },
+            Findings = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) { [First] = ["Asha"], [Second] = ["Asha"] },
         };
         using CliKit kit = await PrepareAsync("finding-names", important: true, record, cancellationToken).ConfigureAwait(false);
         (string Reviewer, string Id, int Exit)[] marks =
         [
             ("Asha", First, 1),
             (" Asha ", First, 1),
-            ("Asha", Second, 1),
             ("Ben", First, 1),
-            ("Ben", Second, 0),
+            ("Ben", First + "," + Second, 0),
         ];
+        string before = await ReadAsync(kit, cancellationToken).ConfigureAwait(false);
         foreach ((string reviewer, string id, int exit) in marks)
         {
             ProcessResult run = await ApproveAsync(kit, reviewer, cancellationToken, "--seen", id).ConfigureAwait(false);
@@ -97,8 +97,7 @@ internal static class QualityApprovalTests
             if (exit != 0)
             {
                 Check.Contains("AGNI3441", run.Error);
-                Baseline pending = Baseline.Read(await ReadAsync(kit, cancellationToken).ConfigureAwait(false)).Baseline!;
-                Check.Equal(0, pending.Approvals.Count, "marking alone does not approve");
+                Check.Equal(before, await ReadAsync(kit, cancellationToken).ConfigureAwait(false), "refusal records nothing");
             }
         }
 
@@ -116,7 +115,7 @@ internal static class QualityApprovalTests
         var findings = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         foreach (string id in ids)
         {
-            findings[id] = [];
+            findings[id] = ["Asha"];
         }
 
         QualityRecord record = Recorded(Source) with { Findings = findings };
@@ -127,12 +126,6 @@ internal static class QualityApprovalTests
     {
         string[] ids = ["keep-case-gap-1111", "keep-case-gap-2222", "keep-second-opinion-3333"];
         using CliKit kit = await ImportantWithFindingsAsync("seen-list", cancellationToken, ids).ConfigureAwait(false);
-        ProcessResult asha = await ApproveAsync(kit, "Asha", cancellationToken, "--seen", string.Join(',', ids)).ConfigureAwait(false);
-        Check.Equal(1, asha.ExitCode, "one reviewer is not enough: " + asha.Error);
-        Check.Contains("Recorded Asha as having seen " + string.Join(", ", ids) + ".", asha.Error);
-        Baseline pending = Baseline.Read(await ReadAsync(kit, cancellationToken).ConfigureAwait(false)).Baseline!;
-        Check.True(ids.All(id => pending.Quality["keep"].Findings[id].SequenceEqual(["Asha"])), "each id is recorded one by one");
-        Check.Equal(0, pending.Approvals.Count, "marking alone does not approve");
         ProcessResult ben = await ApproveAsync(kit, "Ben", cancellationToken, "--seen", ids[2] + "," + ids[0] + "," + ids[1]).ConfigureAwait(false);
         Check.Equal(0, ben.ExitCode, ben.Error);
         Baseline baseline = Baseline.Read(await ReadAsync(kit, cancellationToken).ConfigureAwait(false)).Baseline!;
@@ -143,9 +136,6 @@ internal static class QualityApprovalTests
     {
         string[] ids = ["keep-case-gap-1111", "keep-second-opinion-3333"];
         using CliKit kit = await ImportantWithFindingsAsync("seen-all", cancellationToken, ids).ConfigureAwait(false);
-        ProcessResult asha = await ApproveAsync(kit, "Asha", cancellationToken, "--seen", "all").ConfigureAwait(false);
-        Check.Equal(1, asha.ExitCode, "one reviewer is not enough: " + asha.Error);
-        Check.Contains("Recorded Asha as having seen " + string.Join(", ", ids) + ".", asha.Error);
         ProcessResult ben = await ApproveAsync(kit, "Ben", cancellationToken, "--seen", "all").ConfigureAwait(false);
         Check.Equal(0, ben.ExitCode, ben.Error);
         string approved = await ReadAsync(kit, cancellationToken).ConfigureAwait(false);
@@ -168,13 +158,13 @@ internal static class QualityApprovalTests
         const string Known = "keep-case-gap-1111";
         using CliKit kit = await ImportantWithFindingsAsync("seen-unknown", cancellationToken, Known).ConfigureAwait(false);
         string before = await ReadAsync(kit, cancellationToken).ConfigureAwait(false);
-        ProcessResult run = await ApproveAsync(kit, "Asha", cancellationToken, "--seen", Known + ",nope-1,nope-2").ConfigureAwait(false);
+        ProcessResult run = await ApproveAsync(kit, "Ben", cancellationToken, "--seen", Known + ",nope-1,nope-2").ConfigureAwait(false);
         Check.Equal(2, run.ExitCode, "usage error: " + run.Error);
         Check.Contains("AGNI3441", run.Error);
         Check.Contains("'nope-1', 'nope-2'", run.Error);
         Check.DoesNotContain("'" + Known + "'", run.Error);
         Check.Equal(before, await ReadAsync(kit, cancellationToken).ConfigureAwait(false), "nothing recorded");
-        ProcessResult json = await ApproveAsync(kit, "Asha", cancellationToken, "--seen", "nope-3," + Known, "--json").ConfigureAwait(false);
+        ProcessResult json = await ApproveAsync(kit, "Ben", cancellationToken, "--seen", "nope-3," + Known, "--json").ConfigureAwait(false);
         Check.Equal(2, json.ExitCode, "usage error in JSON");
         using JsonDocument doc = JsonDocument.Parse(json.Output);
         Check.Equal("usage-error", doc.RootElement.GetProperty("status").GetString(), "status");

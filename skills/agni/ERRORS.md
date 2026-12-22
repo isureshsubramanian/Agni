@@ -125,7 +125,7 @@ A folder passed where a source file is expected is a usage error. For example,
 | `AGNI3003` | a function of a range type other than `from` | `Quantity.from(n)` |
 | `AGNI3004` | a written value that breaks a range type's rule, such as `copies: 1001` for `Copies` | write a value that keeps the rule, or `Copies.from(n)` and handle the `Err` |
 | `AGNI3010` | a range rule that no value meets, such as `value > 5 and value < 3` | correct the rule |
-| `AGNI3046` | a `.baseline.json` file that cannot be read, written or parsed | fix its permissions or restore the reviewed baseline |
+| `AGNI3046` | a `.baseline.json` file that cannot be read, written or parsed. A refused `--approve` leaves the file as it was | fix its permissions or restore the reviewed baseline |
 | `AGNI3081` | an `--answer` id for an example that changed since it was shown, or a source file that changed or could not be written while saving `yes` | run `--examples` again; a person answers the new ids |
 | `AGNI3140` | `forall` or `exists` outside a promise | write a loop, or move it into a promise |
 | `AGNI3141` | `forall` or `exists` over something that is not a list, a set or a range | go through a range `0..n` or a list |
@@ -233,7 +233,7 @@ These codes appear in the SARIF report from `agni verify --report`.
 | Code | Meaning and next step |
 |---|---|
 | `AGNI3440` | Approval needs a current quality record for the important function, including checks and a usable second opinion. In Agni 1.0 no command writes that record (`agni spec --second-opinion` changes no file), so a file with an important function cannot be approved: tell the person ([The approval lock](PROOFS.md#the-approval-lock)). |
-| `AGNI3441` | A finding needs acknowledgement, or `--seen` was used with an unknown finding or without `--approve --by <name>`. Both approvers must acknowledge every open finding for an important function. A single unknown `--seen` id is this error (exit 1); unknown ids in a list of two or more are a usage error (exit 2). |
+| `AGNI3441` | A finding needs acknowledgement, or `--seen` was used with an unknown finding or without `--approve --by <name>`. Both approvers must acknowledge every open finding for an important function. Finding acknowledgements are saved when approval succeeds. A single unknown `--seen` id is this error (exit 1); unknown ids in a list of two or more are a usage error (exit 2). |
 | `AGNI3442` | The `requires` lines cannot all hold. Review the reported conflict. |
 | `AGNI3443` | The promise holds for any result. Specify what the function gives back. |
 | `AGNI3444` | The promise accepts a wrong version. Review the reported input and result. |
@@ -380,7 +380,7 @@ reading a built library or package.
 | `AGNI3626` | The `.nupkg` is not one `agni build --pack` wrote, or it is damaged: pack it again. |
 | `AGNI3627` | Check the library alias, contract declaration or DLL signature named in the message. If the public function has no unique DLL entry, packing reports a diagnostic at each collision declaration. Use the function names, files, lines and columns to identify which declaration to rename. |
 | `AGNI3628` | Rebuild and review the package if a re-verified promise verdict or external interface coverage differs from what the package records. |
-| `AGNI3629` | Review the changed library assumptions and approve the caller again. |
+| `AGNI3629` | Review the changed library assumptions, including any change between Guarded and Proved, and approve the caller again. |
 | `AGNI3630` | The library has a Broken verdict outside a `test` block (a promise, loop promise, assert, keeper rule, range fit check or arithmetic check). `agni build` refused it and wrote nothing into `bin/`, with or without `--pack`. Fix what the message names, then build again. |
 | `AGNI3631` | Add `authors` and `description` lines to `agni.toml`, as in `authors = "Asha Rao"` and `description = "Prices for a small shop."`, before `agni build --pack`. |
 | `AGNI3632` | The package was built by an Agni from before 1.0 (a preview) and has records or choices, which Agni 1.0 cannot load from it. `agni add`, `check`, `verify`, `build`, `run` and `dotnet build` refuse it before anything runs. Rebuild the library with Agni 1.0 (`agni build --pack`) and use the new package. A preview package without records or choices still works. |

@@ -191,30 +191,25 @@ internal static class ContractsCommand
     {
         string path = Baseline.PathFor(source.Path);
         Baseline? old = null;
-        string note = string.Empty;
-        string? oldText = null;
         if (ApprovalLock.BaselineMayExist(path))
         {
+            string oldText;
             try
             {
-                oldText = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+                oldText = await File.ReadAllTextAsync(path, new UTF8Encoding(true, true), cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or DecoderFallbackException)
             {
                 return await RefuseAsync(source, DiagnosticCodes.BaselineUnreadable.Code,
                     $"The baseline {Path.GetFileName(path)} could not be read ({exception.Message}).", json, output, error, cancellationToken).ConfigureAwait(false);
             }
 
             (old, IReadOnlyList<string> problems) = Baseline.Read(oldText);
-            if (old is null && problems.Any(p => p.Contains("quality", StringComparison.Ordinal)))
-            {
-                return await RefuseAsync(source, DiagnosticCodes.BaselineUnreadable.Code,
-                    "Restore the baseline quality records before approving.", json, output, error, cancellationToken).ConfigureAwait(false);
-            }
-
             if (old is null)
             {
-                note = $"The old baseline {Path.GetFileName(path)} could not be used ({string.Join("; ", problems)}), so every promise counts as new, and any list of important functions or re-review flags in it is not carried over.";
+                return await RefuseAsync(source, DiagnosticCodes.BaselineUnreadable.Code,
+                    $"The baseline {Path.GetFileName(path)} cannot be used: {string.Join("; ", problems)}. Nothing is approved until a person restores it.",
+                    json, output, error, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -279,20 +274,6 @@ internal static class ContractsCommand
 
         if (ApprovalLock.QualityRefusal(old, quality, reviewer, function => SecondOpinion.PromiseFingerprint(new SpecSource(source.Path, source.Text), function)) is { } refusal)
         {
-            if (marks.Count > 0 && oldText is not null)
-            {
-                JsonNode pending = JsonNode.Parse(oldText)!;
-                pending["quality"] ??= new JsonObject();
-                foreach (string function in marks.Select(static m => m.Function).Distinct(StringComparer.Ordinal))
-                {
-                    pending["quality"]![function] = JsonSerializer.SerializeToNode(quality[function], QualityRecord.JsonOptions);
-                }
-
-                await WriteBaselineAsync(path, pending, cancellationToken).ConfigureAwait(false);
-
-                refusal.Message = $"Recorded {reviewer} as having seen {string.Join(", ", marks.Select(static m => m.Id))}. " + refusal.Message;
-            }
-
             SheetFunction? functionWithRefusal = sheet.Functions.FirstOrDefault(f => f.Name == refusal.Function);
             SourceLocation? location = functionWithRefusal is { Promises.Count: > 0 }
                 ? new SourceLocation(tree.File, functionWithRefusal.Promises[0].Span)
@@ -308,7 +289,7 @@ internal static class ContractsCommand
         }
         IReadOnlyList<ReReviewFlag> flags = [];
         IReadOnlyList<string> changes = BaselineChanges.Describe(approved, old);
-        string text = Json(source.Path, approved, diagnostics, old?.Important ?? []).TrimEnd('\n', '\r') + "\n";
+        string text = Json(source.Path, approved, diagnostics, old?.Important ?? [], forBaseline: true).TrimEnd('\n', '\r') + "\n";
         var root = JsonNode.Parse(text)!;
         if (quality.Count > 0)
         {
@@ -340,11 +321,6 @@ internal static class ContractsCommand
 
         var report = new StringBuilder();
         report.Append(old is null ? "Approved. Wrote the first baseline " : "Approved. Wrote the baseline ").Append(path).Append('\n');
-        if (note.Length > 0)
-        {
-            report.Append(note).Append('\n');
-        }
-
         if (changes.Count == 0)
         {
             report.Append("Nothing changed since the old baseline.\n");
@@ -479,7 +455,7 @@ internal static class ContractsCommand
         return await ProgramCommands.LockAsync(program, null, null, cancellationToken).ConfigureAwait(false);
     }
 
-    private static string Json(string path, ContractSheet sheet, IReadOnlyList<Diagnostic> diagnostics, IReadOnlyList<string>? important = null)
+    private static string Json(string path, ContractSheet sheet, IReadOnlyList<Diagnostic> diagnostics, IReadOnlyList<string>? important = null, bool forBaseline = false)
     {
         using var stream = new MemoryStream();
         var options = new JsonWriterOptions { Indented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, NewLine = "\n" };
@@ -491,7 +467,7 @@ internal static class ContractsCommand
             writer.WriteString("status", "listed");
             writer.WriteString("file", ShownPaths.Source(path));
             writer.WriteNumber("exitCode", ExitCodes.Success);
-            SheetOutput.Write(writer, sheet);
+            SheetOutput.Write(writer, sheet, forBaseline);
             Importance.WriteImportant(writer, important ?? []);
             writer.WriteNumber("formatVersion", DiagnosticJson.FormatVersion);
             writer.WriteStartArray("diagnostics");
