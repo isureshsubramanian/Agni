@@ -156,7 +156,7 @@ public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> 
         if (function.StartsWith(LiftedFunctions.Prefix, StringComparison.Ordinal))
         {
             return FindFunction(function) is { } lifted
-                ? "the function value made on line " + Locate(lifted.Span).Line.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                ? "the function value made on line " + PositionAt(lifted.Span.Start, lifted.Span).Line.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 : "a function value";
         }
 
