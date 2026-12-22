@@ -562,6 +562,7 @@ internal sealed partial class Walker
         }
 
         Formula goal = Formula.AllOf(goals);
+        bool quantifiedAddition = binders.Count > 0 && primitive.Operation == CoreOperation.AddInt;
         var obligation = new Obligation(
             function.Name,
             site.Kind,
@@ -569,12 +570,17 @@ internal sealed partial class Walker
             null,
             site.Span,
             goal,
-            path.Facts,
+            quantifiedAddition ? path.Facts.AddRange(binders) : path.Facts,
             site.Check is null ? Limits.InvariantArithmetic : Limits.PromiseArithmetic)
         {
             Check = site.Check,
         };
         Found.Add(site.Check is not null && lineFacts is not null ? Leaning(obligation, path) : obligation);
+        if (quantifiedAddition)
+        {
+            return;
+        }
+
         int before = path.Facts.Count;
         path.Assume(goal);
         if (site.Check is not null && lineFacts is not null && path.Facts.Count > before)

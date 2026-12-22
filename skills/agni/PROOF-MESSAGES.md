@@ -168,7 +168,8 @@ prover does not follow yet, so it was not checked when the loop is first reached
 | `it depends on what '.get' on a list finds, which the prover does not follow yet` | index with a guard instead |
 | `it depends on the list that sort(...) gives, and the prover does not follow sort yet` | accept it, or write your own sort with promises |
 | `it uses is_sorted or same_items on items of a type parameter, which the prover does not follow yet` | use `List<Int>`, `List<Float>` or `List<Text>` |
-| `a 'forall' or 'exists' there calls a function or reads something the prover cannot describe for every item` | simplify the condition |
+| `the prover cannot describe how the condition of a 'forall' or 'exists' is evaluated` | simplify the condition |
+| `the prover cannot use facts established separately for each item of a 'forall' or 'exists'` | simplify the condition |
 | `that the list index or slice is always inside the list is not proved, so it keeps its run-time check` | guard the index or add a `requires` on the length |
 | `that the text index or slice is always inside the text is not proved, so it keeps its run-time check` | guard the index |
 
