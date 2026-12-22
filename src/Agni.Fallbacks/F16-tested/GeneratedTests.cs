@@ -190,6 +190,7 @@ public static partial class GeneratedTests
 
         var random = new SplitMix(seed);
         var maker = new ValueMaker(program, random) { WrittenNumbers = WrittenNumbers(program, function) };
+        bool hasRangeMembers = maker.HasRangeMembers(function);
         var limits = new CoreRunLimits { StepBudget = options.StepBudget, MainCalled = options.MainCalled };
         CorePromise[] requires = [.. function.Promises.Concat(function.InheritedPromises).Where(static p => p.Kind == CorePromiseKind.Requires)];
         string inputRules = requires.Length > 0 ? "its requires lines or type rules" : "its type rules";
@@ -239,13 +240,20 @@ public static partial class GeneratedTests
             }
 
             Generated[] inputs;
+            var rangeBudget = hasRangeMembers ? new RangeInputs.CollectionBudget(limits.StepBudget) : null;
             try
             {
-                inputs = await maker.MakeInputsAsync(function, size, options.StepBudget, lengths, cancellationToken).ConfigureAwait(false);
+                inputs = await maker.MakeInputsAsync(function, size, rangeBudget, lengths, cancellationToken).ConfigureAwait(false);
             }
             catch (CannotGenerateException cannot)
             {
                 return Skip(cannot.Message);
+            }
+
+            if (rangeBudget is { Exhausted: true })
+            {
+                skipped++;
+                continue;
             }
 
             if (explicitLength && inputs.Where((input, i) => lengths[i] is int wanted && InputLength(input) != wanted).Any())
@@ -256,7 +264,7 @@ public static partial class GeneratedTests
             }
 
             object[] values = [.. inputs.Select(static i => i.Value!)];
-            if (!await RangeInputs.MeetsAsync(program, function, values, limits, cancellationToken).ConfigureAwait(false)
+            if (!await RangeInputs.MeetsAsync(program, function, values, limits, null, rangeBudget, cancellationToken).ConfigureAwait(false)
                 || !await KeeperInputs.MeetAsync(program, values, limits, cancellationToken).ConfigureAwait(false))
             {
                 skipped++;
@@ -443,7 +451,7 @@ public static partial class GeneratedTests
                     Generated[] attempt = [.. current.Select((x, i) => i == p ? candidate : x)];
                     object[] values = [.. attempt.Select(static i => i.Value!)];
                     if (!ValueMaker.ConsistentTypes(function, attempt)
-                        || !await RangeInputs.MeetsAsync(program, function, values, limits, cancellationToken).ConfigureAwait(false)
+                        || !await RangeInputs.MeetsAsync(program, function, values, limits, null, new RangeInputs.CollectionBudget(limits.StepBudget), cancellationToken).ConfigureAwait(false)
                         || !await KeeperInputs.MeetAsync(program, values, limits, cancellationToken).ConfigureAwait(false))
                     {
                         steps += 1;
