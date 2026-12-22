@@ -84,7 +84,8 @@ internal static class SpecCommand
         var checks = reports.ToDictionary(static report => report.Name, static report => report.NotChecked is null, StringComparer.Ordinal);
         if (missingModels)
         {
-            await SpecQualityBaseline.SaveAsync(source.Path, checkedProgram, checks, findings, [], cancellationToken).ConfigureAwait(false);
+            await ReportUnsavedAsync(await SpecQualityBaseline.SaveAsync(source.Path, checkedProgram, checks, findings, [], cancellationToken).ConfigureAwait(false),
+                error, cancellationToken).ConfigureAwait(false);
             return await AgniCommandLine.ReportUsageAsync([SecondOpinionRun.FewerThanTwoConnections], input.Json, output, error, cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -116,7 +117,8 @@ internal static class SpecCommand
             findings[i] = await SpecSteps.SuggestAsync(spec, findings[i], budget, cancellationToken).ConfigureAwait(false);
         }
 
-        await SpecQualityBaseline.SaveAsync(source.Path, checkedProgram, checks, findings, opinion?.Records ?? [], cancellationToken).ConfigureAwait(false);
+        await ReportUnsavedAsync(await SpecQualityBaseline.SaveAsync(source.Path, checkedProgram, checks, findings, opinion?.Records ?? [], cancellationToken).ConfigureAwait(false),
+            error, cancellationToken).ConfigureAwait(false);
         IReadOnlySet<string> seen = await SeenFindings.SeenIdsAsync(source.Path, checkedProgram, findings, cancellationToken).ConfigureAwait(false);
         bool hasOpenFindings = findings.Any(f => IsOpen(f, seen));
         int exitCode = hasOpenFindings ? ExitCodes.Failures : ExitCodes.Success;
@@ -484,6 +486,14 @@ internal static class SpecCommand
         if (examples is { Cases.Count: 0 })
         {
             w.WriteString("examplesReason", examples.Reason);
+        }
+    }
+
+    private static async Task ReportUnsavedAsync(string? problem, TextWriter error, CancellationToken cancellationToken)
+    {
+        if (problem is not null)
+        {
+            await error.WriteLineAsync(problem.AsMemory(), cancellationToken).ConfigureAwait(false);
         }
     }
 }

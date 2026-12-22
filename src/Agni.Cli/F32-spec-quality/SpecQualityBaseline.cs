@@ -16,7 +16,7 @@ internal static class SpecQualityBaseline
         return baseline is { } existing && functions.Intersect(existing.Baseline.Important, StringComparer.Ordinal).Any();
     }
 
-    public static async Task SaveAsync(
+    public static async Task<string?> SaveAsync(
         string sourcePath, CheckedProgram program, IReadOnlyDictionary<string, bool> checks,
         IReadOnlyList<SpecFinding> findings, IReadOnlyList<SecondOpinionRecord> opinions, CancellationToken cancellationToken)
     {
@@ -24,7 +24,7 @@ internal static class SpecQualityBaseline
         if (await ReadAsync(path, cancellationToken).ConfigureAwait(false) is not { } existing
             || !existing.Baseline.Important.Any(checks.ContainsKey))
         {
-            return;
+            return null;
         }
 
         CheckedFile file = program.EntryFile;
@@ -70,14 +70,18 @@ internal static class SpecQualityBaseline
         {
             try
             {
-                await Baseline.WriteBytesAtomicallyAsync(path, [.. existing.Encoding.GetPreamble(), .. existing.Encoding.GetBytes(updated)], cancellationToken)
+                await Baseline.WriteBytesAtomicallyAsync(path, [.. existing.Encoding.GetPreamble(), .. existing.Encoding.GetBytes(updated)], existing.Text, cancellationToken)
                     .ConfigureAwait(false);
             }
             catch (Exception exception) when (FileWriteException.IsWriteFailure(exception))
             {
-                throw FileWriteException.From(path, exception);
+                return exception is BaselineChangedException
+                    ? $"The quality results were not saved: another command changed {Path.GetFileName(path)} while agni spec was working. Run agni spec again."
+                    : $"The quality results were not saved in {Path.GetFileName(path)} ({FileWriteException.Reason(exception)}). Approval needs them: make the file writable, then run agni spec again.";
             }
         }
+
+        return null;
     }
 
     private static async Task<(Baseline Baseline, string Text, Encoding Encoding)?> ReadAsync(string path, CancellationToken cancellationToken)

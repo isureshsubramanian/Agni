@@ -101,11 +101,12 @@ internal static class ContractsCommand
     {
         string path = Baseline.PathFor(source.Path);
         string text = "{}";
+        string? readText = null;
         if (ApprovalLock.BaselineMayExist(path))
         {
             try
             {
-                text = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+                text = readText = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -148,7 +149,7 @@ internal static class ContractsCommand
         root["reReview"] = JsonSerializer.SerializeToNode(baseline.Flags.Except(removed).Select(f => new { function = f.Function, promise = f.Promise, stop = f.Stop }));
         try
         {
-            await Baseline.WriteTextAtomicallyAsync(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n", cancellationToken).ConfigureAwait(false);
+            await Baseline.WriteTextAtomicallyAsync(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n", readText, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -283,7 +284,7 @@ internal static class ContractsCommand
                     pending["quality"]![function] = JsonSerializer.SerializeToNode(quality[function], QualityRecord.JsonOptions);
                 }
 
-                await WriteBaselineAsync(path, pending, cancellationToken).ConfigureAwait(false);
+                await WriteBaselineAsync(path, pending, oldText, cancellationToken).ConfigureAwait(false);
 
                 refusal.Message = $"Recorded {reviewer} as having seen {string.Join(", ", marks.Select(static m => m.Id))}. " + refusal.Message;
             }
@@ -313,7 +314,7 @@ internal static class ContractsCommand
         root["rejectedExamples"] = JsonSerializer.SerializeToNode(old?.RejectedExamples);
         root["approvals"] = JsonSerializer.SerializeToNode(approvals);
         root["reReview"] = JsonSerializer.SerializeToNode(flags.Select(f => new { function = f.Function, promise = f.Promise, stop = f.Stop }));
-        await WriteBaselineAsync(path, root, cancellationToken).ConfigureAwait(false);
+        await WriteBaselineAsync(path, root, oldText, cancellationToken).ConfigureAwait(false);
         await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
         if (json)
         {
@@ -353,12 +354,12 @@ internal static class ContractsCommand
         return ExitCodes.Success;
     }
 
-    private static async Task WriteBaselineAsync(string path, JsonNode root, CancellationToken cancellationToken)
+    private static async Task WriteBaselineAsync(string path, JsonNode root, string? readText, CancellationToken cancellationToken)
     {
         string text = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
         try
         {
-            await Baseline.WriteTextAtomicallyAsync(path, text, cancellationToken).ConfigureAwait(false);
+            await Baseline.WriteTextAtomicallyAsync(path, text, readText, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (FileWriteException.IsWriteFailure(exception))
         {

@@ -25,6 +25,27 @@ public static class ReReviewFile
     {
         ArgumentNullException.ThrowIfNull(sourcePath);
         ArgumentNullException.ThrowIfNull(programError);
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await TryRecordStopAsync(sourcePath, programError, module, cancellationToken).ConfigureAwait(false);
+            }
+            catch (BaselineChangedException exception)
+            {
+                if (attempt == MostAttempts)
+                {
+                    return new ReReviewWriteResult(null,
+                        $"The baseline {Path.GetFileName(Baseline.PathFor(sourcePath))} could not be written ({exception.Message}), so the broken promise could not be flagged for re-review.");
+                }
+            }
+        }
+    }
+
+    private const int MostAttempts = 5;
+
+    private static async Task<ReReviewWriteResult> TryRecordStopAsync(string sourcePath, string programError, string? module, CancellationToken cancellationToken)
+    {
         string? stop = Importance.LastStopLine(programError);
         string path = Baseline.PathFor(sourcePath);
         if (stop is null || !ApprovalLock.BaselineMayExist(path))
@@ -74,9 +95,9 @@ public static class ReReviewFile
         string written = root.ToJsonString(Layout) + "\n";
         try
         {
-            await Baseline.WriteTextAtomicallyAsync(path, written, cancellationToken).ConfigureAwait(false);
+            await Baseline.WriteTextAtomicallyAsync(path, written, text, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is (IOException and not BaselineChangedException) or UnauthorizedAccessException)
         {
             return new ReReviewWriteResult(null, $"The baseline {Path.GetFileName(path)} could not be written ({exception.Message}), so the broken promise '{flag.Promise}' of {flag.Function} could not be flagged for re-review.");
         }

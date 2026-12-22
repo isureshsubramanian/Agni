@@ -64,12 +64,13 @@ internal static class ExampleCommand
 
         string baselinePath = Baseline.PathFor(source.Path);
         JsonNode? baselineNode = null;
+        string? baselineText = null;
         if (ApprovalLock.BaselineMayExist(baselinePath))
         {
             string stored;
             try
             {
-                stored = await File.ReadAllTextAsync(baselinePath, cancellationToken).ConfigureAwait(false);
+                stored = baselineText = await File.ReadAllTextAsync(baselinePath, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -123,7 +124,7 @@ internal static class ExampleCommand
         }
 
         IReadOnlyList<FailingExample> failing = await FailingAsync(program, cancellationToken).ConfigureAwait(false);
-        (Dictionary<string, CaseReport>? reports, Diagnostic? writeError) = await AnswerAsync(source, program, functions, answers, baselinePath, baselineNode, cancellationToken).ConfigureAwait(false);
+        (Dictionary<string, CaseReport>? reports, Diagnostic? writeError) = await AnswerAsync(source, program, functions, answers, baselinePath, baselineNode, baselineText, cancellationToken).ConfigureAwait(false);
         if (writeError is not null)
         {
             return await ReportContractDiagnosticsAsync(source, [.. diagnostics, writeError],
@@ -351,6 +352,7 @@ internal static class ExampleCommand
         Dictionary<string, bool> answers,
         string baselinePath,
         JsonNode? baseline,
+        string? baselineText,
         CancellationToken cancellationToken)
     {
         var reports = new Dictionary<string, CaseReport>(StringComparer.Ordinal);
@@ -420,7 +422,7 @@ internal static class ExampleCommand
             baseline["rejectedExamples"] = rejected.DeepClone();
             try
             {
-                await Baseline.WriteTextAtomicallyAsync(baselinePath, baseline.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n", cancellationToken).ConfigureAwait(false);
+                await Baseline.WriteTextAtomicallyAsync(baselinePath, baseline.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n", baselineText, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
