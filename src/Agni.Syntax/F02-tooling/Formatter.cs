@@ -69,6 +69,26 @@ public static class Formatter
         return line.ToString();
     }
 
+    public static string? MultilinePromiseText(SyntaxTree tree, PromiseSyntax promise)
+    {
+        ArgumentNullException.ThrowIfNull(tree);
+        string[] lines = tree.TextOf(promise.Condition!).ReplaceLineEndings("\n").Split('\n');
+        if (lines.Length == 1)
+        {
+            return null;
+        }
+
+        int indent = tree.File.GetPosition(promise.Keyword.Span.Start).Column - 1;
+        for (int i = 1; i < lines.Length; i++)
+        {
+            string line = lines[i];
+            int leading = line.Length - line.TrimStart().Length;
+            lines[i] = line[Math.Min(leading, indent)..].TrimEnd();
+        }
+
+        return tree.TextOf(promise.Keyword) + " " + string.Join("\n", lines);
+    }
+
     private static bool IsTrailingComma(List<FormatItem> items, int index) =>
         items[index] is { IsVerbatim: false, Kind: TokenKind.Comma }
         && index + 1 < items.Count

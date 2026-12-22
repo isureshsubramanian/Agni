@@ -200,6 +200,8 @@ internal sealed record CodeGenContext(
     CodeGenLibrary Library,
     IReadOnlyDictionary<string, MethodWriter> Methods)
 {
+    public bool TestPaths { get; init; }
+
     public IReadOnlyDictionary<string, MethodWriter> ForeignWrappers { get; init; } = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
 
     public IReadOnlyDictionary<string, DataTypeWriter> Data { get; init; } = new Dictionary<string, DataTypeWriter>(StringComparer.Ordinal);

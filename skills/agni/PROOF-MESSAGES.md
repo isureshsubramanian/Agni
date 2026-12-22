@@ -329,6 +329,8 @@ of them is a bug report.
 - `the candidate input ... could not be checked against the rule of ... (...), because checking it
   calls package code the checker does not run, so it is not reported as broken`.
 
+Verification and test output show a used module relative to the entry file's folder. SARIF locations for used modules use the same base. Existing relative file fields in command JSON keep their spelling. In verification text, long `not sure` reasons continue on indented lines.
+
 ## `agni test --generated`
 
 ```
@@ -338,16 +340,20 @@ BROKEN      half  (failed on input 3)
             Agni stopped the program: ...
             saved as the test "half generated failing input" at the end of math.agni; 'agni test' repeats it
 NOT TESTED  apply: the type fn(Int) -> Int is not generated yet
+main was not called.
 Result: 1 tested, 1 broken, 1 not tested, 3 total in 0.4 s (seed 1, up to 100 inputs per function)
 ```
 
+- The report says `main was called.` or `main was not called.` JSON uses `"mainCalled"`.
+  When a twin also has generated checks of its own, the function appears once. The twin
+  comparison is included with it, under `"twinComparison"` in JSON.
 - `TESTED` may add `; 12 more did not meet its type rules` and `; m more reached package code,
   which the checker does not run`. Tested is not a proof.
 - `BROKEN` shows the smallest failing input (`input: none (it takes no parameters)` for none) and
   the stop. The last line is `saved as the test "..." at the end of ...; 'agni test' repeats it`,
   `already saved as a test in ...`, or `not saved: ...` with why: `it was found by checking ... against
   the file it refines, and such failures are saved only when you ask: run '... --generated --save'
-  to save it as a test`; `it failed only because the
+  to save it as a test` (paths with spaces are quoted for the platform); `it failed only because the
   reference interpreter's budget of 1,000,000 steps ran out. A compiled 'agni test' run has no
   step budget, so a saved test would not repeat the failure. Look for a loop that runs too long or
   never ends`; `it failed only because the reference interpreter stops calls nested more than

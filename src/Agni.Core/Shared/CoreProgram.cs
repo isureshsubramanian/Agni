@@ -170,6 +170,17 @@ public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> 
             return function[(function.IndexOf('$', "$module$".Length) + 1)..];
         }
 
+        if (function.StartsWith("test \"", StringComparison.Ordinal))
+        {
+            const string testPrefix = "test \"";
+            const string moduleTest = "test \"$module$";
+            int nameStart = function.StartsWith(moduleTest, StringComparison.Ordinal) ? function.IndexOf('$', moduleTest.Length) : -1;
+            return nameStart >= 0 && function.EndsWith('"')
+                && FindTest(function[testPrefix.Length..^1]) is { } test && SourceAt(test.Span) != Source
+                ? testPrefix + function[(nameStart + 1)..]
+                : function;
+        }
+
         int mark = function.IndexOf('$', StringComparison.Ordinal);
         return mark > 0 ? function[..mark] : function;
     }

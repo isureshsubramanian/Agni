@@ -29,6 +29,8 @@ public sealed record CoreRunLimits
     public int MaxCallDepth { get; init; } = 10_000;
 
     public IReadOnlySet<string>? PassOverLines { get; init; }
+
+    public Action? MainCalled { get; init; }
 }
 
 public static partial class CoreInterpreter

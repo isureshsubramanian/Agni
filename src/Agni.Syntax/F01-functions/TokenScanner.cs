@@ -388,7 +388,9 @@ internal sealed partial class TokenScanner
             DiagnosticCodes.UnknownEscape,
             TextSpan.FromBounds(start, _pos),
             $"'{_text.AsSpan(start, _pos - start)}' is not an escape. The escapes are \\\" \\\\ \\n \\t \\{{ \\}} and \\u{{...}}.",
-            Fix("Keep the backslash itself", new TextSpan(start, 1), "\\\\", machineSafe: false));
+            c == 'r'
+                ? Fix("Write a carriage return as \\u{D}", new TextSpan(start, 2), "\\u{D}", machineSafe: false)
+                : Fix("Keep the backslash itself", new TextSpan(start, 1), "\\\\", machineSafe: false));
     }
 
     private void ScanCharacterNumber(int start)

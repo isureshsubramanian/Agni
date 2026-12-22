@@ -213,7 +213,7 @@ agni explain main.agni:7
 | Require everything proved (for CI) | `agni verify main.agni --all-proved` |
 | Run the program | `agni run main.agni` |
 | Run the tests | `agni test main.agni` |
-| Try generated inputs against promises | `agni test main.agni --generated` |
+| Try generated inputs against promises and see whether `main` was called | `agni test main.agni --generated` |
 | Format the code | `agni fmt main.agni` |
 | Understand a result | `agni explain main.agni:12` |
 | List promises in plain words | `agni contracts main.agni` |

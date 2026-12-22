@@ -45,12 +45,12 @@ public static class DiagnosticText
             .Append(": ")
             .Append(diagnostic.Message)
             .Append('\n');
-        AppendSnippet(text, location);
+        AppendSnippet(text, location, diagnostic.Code == DiagnosticCodes.NestingTooDeep.Code);
 
         foreach (RelatedLocation related in diagnostic.Related)
         {
             text.Append("  see ").Append(Where(related.Location)).Append(": ").Append(related.Label).Append('\n');
-            AppendSnippet(text, related.Location);
+            AppendSnippet(text, related.Location, crop: false);
         }
 
         foreach (SuggestedFix fix in diagnostic.Fixes)
@@ -71,7 +71,7 @@ public static class DiagnosticText
         return string.Create(CultureInfo.InvariantCulture, $"{ShownPaths.Source(location.File.Path)}:{start.Line}:{start.Column}");
     }
 
-    private static void AppendSnippet(StringBuilder text, SourceLocation location)
+    private static void AppendSnippet(StringBuilder text, SourceLocation location, bool crop)
     {
         SourceFile file = location.File;
         int line = file.GetLine(location.Span.Start);
@@ -79,16 +79,53 @@ public static class DiagnosticText
         string number = line.ToString(CultureInfo.InvariantCulture);
         string gutter = new(' ', number.Length);
 
-        text.Append("  ").Append(number).Append(" | ").Append(lineText).Append('\n');
-
         int lineStart = file.GetLineSpan(line).Start;
+        int pointer = Math.Min(location.Span.Start - lineStart, lineText.Length);
+        int width = Math.Max(1, file.ColumnsOnFirstLine(location.Span));
+        if (crop && lineText.Length > 100)
+        {
+            Rune[] runes = [.. lineText.EnumerateRunes()];
+            int column = location.Start.Column - 1;
+            if (runes.Length > 100)
+            {
+                int lastStart = runes.Length - 99;
+                int start = Math.Clamp(column - 30, 0, lastStart);
+                int end = start + (start == 0 || start == lastStart ? 99 : 98);
+                var excerpt = new StringBuilder();
+                if (start > 0)
+                {
+                    excerpt.Append('…');
+                }
+
+                int shown = 0;
+                for (int i = start; i < end; i++)
+                {
+                    if (i < column)
+                    {
+                        shown += runes[i].Utf16SequenceLength;
+                    }
+
+                    excerpt.Append(runes[i]);
+                }
+
+                pointer = shown + (start > 0 ? 1 : 0);
+                width = Math.Min(width, Math.Max(1, end - column));
+                if (end < runes.Length)
+                {
+                    excerpt.Append('…');
+                }
+
+                lineText = excerpt.ToString();
+            }
+        }
+
+        text.Append("  ").Append(number).Append(" | ").Append(lineText).Append('\n');
         var pad = new StringBuilder();
-        foreach (Rune rune in file.Text.AsSpan(lineStart, location.Span.Start - lineStart).EnumerateRunes())
+        foreach (Rune rune in lineText.AsSpan(0, pointer).EnumerateRunes())
         {
             pad.Append(rune.Value == '\t' ? '\t' : ' ');
         }
 
-        int width = Math.Max(1, file.ColumnsOnFirstLine(location.Span));
         text.Append("  ").Append(gutter).Append(" | ").Append(pad).Append('^', width).Append('\n');
     }
 

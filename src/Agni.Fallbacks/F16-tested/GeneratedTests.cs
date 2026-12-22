@@ -32,6 +32,8 @@ public sealed record GeneratedTestOptions
     public int Inputs { get; init; } = DefaultInputs;
 
     public long StepBudget { get; init; } = DefaultStepBudget;
+
+    public Action? MainCalled { get; init; }
 }
 
 public sealed record GeneratedFunctionReport(
@@ -63,6 +65,8 @@ public sealed record GeneratedFunctionReport(
     public string? TwinBody { get; init; }
 
     public string? TwinSource { get; init; }
+
+    public string Target { get; init; } = Name;
 }
 
 public sealed record GeneratedReport(ulong Seed, int InputsPerFunction, IReadOnlyList<GeneratedFunctionReport> Functions)
@@ -110,13 +114,15 @@ public static partial class GeneratedTests
             {
                 string name = program.NameInFile(function);
                 starting?.Invoke(name);
-                reports.Add(await TestAsync(program, function, null, options, unchecked(options.Seed ^ NameSeed(name)), reach, VerifyProgramAsync, cancellationToken).ConfigureAwait(false));
+                reports.Add(await TestAsync(program, function, null, options, unchecked(options.Seed ^ NameSeed(name)), reach, VerifyProgramAsync, cancellationToken).ConfigureAwait(false)
+                    with { Target = function.Name });
             }
 
             if (TwinPromises.SimpleOf(program, function) is { } simple)
             {
                 starting?.Invoke(function.Name);
-                reports.Add(await TestAsync(program, function, simple, options, unchecked(options.Seed ^ NameSeed(function.Name)), reach, VerifyProgramAsync, cancellationToken).ConfigureAwait(false));
+                reports.Add(await TestAsync(program, function, simple, options, unchecked(options.Seed ^ NameSeed(function.Name)), reach, VerifyProgramAsync, cancellationToken).ConfigureAwait(false)
+                    with { Target = function.Name });
             }
         }
 
@@ -176,7 +182,7 @@ public static partial class GeneratedTests
 
         var random = new SplitMix(seed);
         var maker = new ValueMaker(program, random) { WrittenNumbers = WrittenNumbers(program, function) };
-        var limits = new CoreRunLimits { StepBudget = options.StepBudget };
+        var limits = new CoreRunLimits { StepBudget = options.StepBudget, MainCalled = options.MainCalled };
         CorePromise[] requires = [.. function.Promises.Concat(function.InheritedPromises).Where(static p => p.Kind == CorePromiseKind.Requires)];
         string inputRules = requires.Length > 0 ? "its requires lines or type rules" : "its type rules";
         bool requiresAny = requires.Length > 0;

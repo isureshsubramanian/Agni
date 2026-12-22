@@ -10,7 +10,7 @@ Give the command an entry file. Agni loads its dependencies, reports errors at t
 
 ## Project file
 
-A project has a project file `agni.toml` in its top folder. `agni new shop` makes one. When Agni loads a project from a source file, it looks for `agni.toml` in the file's folder, then in each folder above, and uses the first it finds; with none, the command works as before.
+A project has a project file `agni.toml` in its top folder. `agni new shop` makes one. When Agni loads a project from a source file, it uses the nearest `agni.toml` in the file's folder or above. Source files use the `.agni` extension. On Windows the CLI also accepts other letter cases, such as `.AGNI`.
 
 ```toml
 # The shop project
@@ -75,6 +75,8 @@ var lines = new AgniList<Pricing.orders.Line>(2)
     .Add(new Pricing.orders.Line("mug", 1));
 long total = Pricing.orders.total(lines, new Pricing.orders.Off.Cut(5));
 ```
+
+From C#, read an `AgniList<T>` with its `Length` property and `ItemAt(int index)` method. The first item is at index `0`.
 
 A public record function is a static method on the file's class, with the record as its first argument. For `pub fn total` inside `pub record Line` in `orders.agni`, call `Pricing.orders.Line_total(line, 250)` from C#. When a C# project references the Agni project directly, a `pub mut fn` takes the record as a `ref` argument so it can replace the caller's value.
 

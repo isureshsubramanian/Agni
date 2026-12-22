@@ -66,13 +66,13 @@ internal static class SingleFileCommands
             problems.Add($"'agni {command}' takes one .agni file and nothing after it, but {extra} came after '{ShownPaths.Slashes(path)}'.{reason}");
         }
 
-        if (!path.EndsWith(".agni", StringComparison.Ordinal))
-        {
-            problems.Add($"'{ShownPaths.Slashes(path)}' is not an Agni file: Agni files end in .agni.");
-        }
-        else if (Directory.Exists(path))
+        if (Directory.Exists(path))
         {
             problems.Add($"'{ShownPaths.Slashes(path)}' is a folder, not a file. 'agni {command}' takes one .agni file.");
+        }
+        else if (!path.EndsWith(".agni", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+        {
+            problems.Add($"'{ShownPaths.Slashes(path)}' is not an Agni file: Agni files end in .agni.");
         }
         else if (requireFile && !File.Exists(path))
         {
@@ -104,8 +104,7 @@ internal static class SingleFileCommands
             return await AssistCommand.RunAsync(input, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        if (!IsBuilt(command.Name) || fileOperands.Count == 0
-            || (Directory.Exists(fileOperands[0]) && !fileOperands[0].EndsWith(".agni", StringComparison.Ordinal)))
+        if (!IsBuilt(command.Name) || fileOperands.Count == 0)
         {
             return null;
         }
@@ -383,7 +382,12 @@ internal static class SingleFileCommands
 
         if (reportPath is not null)
         {
-            List<SarifEntry> entries = [.. diagnostics.Select(SarifEntry.FromDiagnostic)];
+            List<SarifEntry> entries = [.. diagnostics.Select(diagnostic =>
+            {
+                string path = diagnostic.Location.File.Path;
+                return SarifEntry.FromDiagnostic(diagnostic, diagnostic.Location.File == checkedProgram.EntryFile.Tree.File
+                    ? path : ShownPaths.FromEntry(source.Path, path));
+            })];
             foreach (string problem in problems)
             {
                 entries.Add(new SarifEntry(DiagnosticCodes.MainShape.Code, Severity.Error, problem, source.Path, 1, 1));
@@ -429,7 +433,7 @@ internal static class SingleFileCommands
             await output.WriteLineAsync(("Promises: " + proofs.Value.Counts + " agni verify gives the reasons.").AsMemory(), cancellationToken).ConfigureAwait(false);
             if (proofs.Value.Broken)
             {
-                await output.WriteLineAsync($"Run 'agni verify {ShownPaths.Slashes(source.Path)}' to see the inputs that break them.".AsMemory(), cancellationToken).ConfigureAwait(false);
+                await output.WriteLineAsync($"{CommandHint.Run("verify", source.Path)} to see the inputs that break them.".AsMemory(), cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -628,7 +632,7 @@ internal static class SingleFileCommands
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                return await AgniCommandLine.ReportUsageAsync(["The formatted file could not be written."], json, output, error, cancellationToken).ConfigureAwait(false);
+                throw FileWriteException.From(source.Path, exception);
             }
         }
 
@@ -665,7 +669,7 @@ internal static class SingleFileCommands
             ? $"{ShownPaths.Slashes(source.Path)} could not be checked. {result.Reason}"
             : inLayout
                 ? $"{ShownPaths.Slashes(source.Path)} is already in the standard layout."
-                : $"{ShownPaths.Slashes(source.Path)} is not in the standard layout. Run 'agni fmt {ShownPaths.Slashes(source.Path)}' to rewrite it.";
+                : $"{ShownPaths.Slashes(source.Path)} is not in the standard layout. {CommandHint.Run("fmt", source.Path)} to rewrite it.";
         await (inLayout ? output : error).WriteLineAsync(message.AsMemory(), cancellationToken).ConfigureAwait(false);
         if (difference is not null)
         {
