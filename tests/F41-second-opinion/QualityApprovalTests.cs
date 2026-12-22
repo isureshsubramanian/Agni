@@ -186,6 +186,10 @@ internal static class QualityApprovalTests
         Check.True(refused, "a baseline changed since it was read is not overwritten");
         Check.Equal(before, await ReadAsync(kit, cancellationToken).ConfigureAwait(false), "the changed baseline is left as it was");
 
+        JsonObject withoutQuality = JsonNode.Parse(before)!.AsObject();
+        _ = withoutQuality.Remove("quality");
+        before = withoutQuality.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
+        await kit.WriteAsync(BaselineName, before, cancellationToken).ConfigureAwait(false);
         File.SetAttributes(baselinePath, FileAttributes.ReadOnly);
         try
         {

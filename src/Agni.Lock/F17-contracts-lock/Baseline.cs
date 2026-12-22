@@ -97,7 +97,16 @@ public sealed record Baseline(
         {
             await File.WriteAllBytesAsync(temporary, bytes, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            string? current = File.Exists(path) ? await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false) : null;
+            string? current;
+            try
+            {
+                current = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+            {
+                current = null;
+            }
+
             if (!string.Equals(current, readText, StringComparison.Ordinal))
             {
                 throw new BaselineChangedException(
