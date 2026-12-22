@@ -191,9 +191,9 @@ internal static class ContractsCommand
     {
         string path = Baseline.PathFor(source.Path);
         Baseline? old = null;
+        string? oldText = null;
         if (ApprovalLock.BaselineMayExist(path))
         {
-            string oldText;
             try
             {
                 oldText = await File.ReadAllTextAsync(path, new UTF8Encoding(true, true), cancellationToken).ConfigureAwait(false);
