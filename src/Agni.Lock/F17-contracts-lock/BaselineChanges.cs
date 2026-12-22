@@ -5,9 +5,9 @@ namespace Agni.Lock;
 
 public static class BaselineChanges
 {
-    public static IReadOnlyList<string> Describe(ContractSheet sheet, Baseline? old) => Describe(sheet, old, "accepted");
+    public static IReadOnlyList<string> Describe(ContractSheet sheet, Baseline? old) => Describe(sheet, old, static _ => "accepted");
 
-    internal static IReadOnlyList<string> Describe(ContractSheet sheet, Baseline? old, string lowerVerdictOutcome)
+    internal static IReadOnlyList<string> Describe(ContractSheet sheet, Baseline? old, Func<SheetPromise, string> lowerVerdictOutcome)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         var lines = new List<string>();
@@ -54,7 +54,7 @@ public static class BaselineChanges
     }
 
     private static void Entries(
-        IEnumerable<SheetFunction> entries, IReadOnlyList<BaselineFunction> priorEntries, List<string> lines, string lowerVerdictOutcome, bool interfaceMembers)
+        IEnumerable<SheetFunction> entries, IReadOnlyList<BaselineFunction> priorEntries, List<string> lines, Func<SheetPromise, string> lowerVerdictOutcome, bool interfaceMembers)
     {
         string promiseLabel = interfaceMembers ? "interface promise" : "promise";
         string declaration = interfaceMembers ? "interface member" : "function";
@@ -189,7 +189,7 @@ public static class BaselineChanges
         }
     }
 
-    private static void Promises(string function, List<SheetPromise> now, List<BaselinePromise> before, List<string> lines, string promiseLabel, string lowerVerdictOutcome)
+    private static void Promises(string function, List<SheetPromise> now, List<BaselinePromise> before, List<string> lines, string promiseLabel, Func<SheetPromise, string> lowerVerdictOutcome)
     {
         var unmatched = new List<BaselinePromise>(before);
         var added = new List<SheetPromise>();
@@ -206,7 +206,7 @@ public static class BaselineChanges
             unmatched.RemoveAt(index);
             if (BoundedVerdicts.IsLower(promise.Verdict, promise.Bound, match.Verdict, match.Bound))
             {
-                lines.Add($"lower verdict {lowerVerdictOutcome} for {function}: {promise.Text} ({BoundedVerdicts.Name(match.Verdict, match.Bound)} before, {BoundedVerdicts.Name(promise.Verdict, promise.Bound)} now)");
+                lines.Add($"lower verdict {lowerVerdictOutcome(promise)} for {function}: {promise.Text} ({BoundedVerdicts.Name(match.Verdict, match.Bound)} before, {BoundedVerdicts.Name(promise.Verdict, promise.Bound)} now)");
             }
 
             foreach ((string helper, bool isNew) in ApprovalLock.HelperChanges(promise, match))

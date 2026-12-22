@@ -719,8 +719,10 @@ internal static class SingleFileCommands
     {
         ArgumentNullException.ThrowIfNull(diagnostic);
         LinePosition start = diagnostic.Location.Start;
-        return string.Create(CultureInfo.InvariantCulture,
-            $"{diagnostic.Code}: {ShownPaths.Slashes(diagnostic.Location.File.Path)}:{start.Line}:{start.Column}: {diagnostic.Message}");
+        string where = diagnostic.HasPosition
+            ? string.Create(CultureInfo.InvariantCulture, $":{start.Line}:{start.Column}")
+            : string.Empty;
+        return $"{diagnostic.Code}: {ShownPaths.Slashes(diagnostic.Location.File.Path)}{where}: {diagnostic.Message}";
     }
 
     internal static string CompileRoot()
@@ -795,8 +797,10 @@ internal static class SingleFileCommands
         foreach (Diagnostic diagnostic in diagnostics)
         {
             LinePosition start = diagnostic.Location.Start;
-            string line = string.Create(CultureInfo.InvariantCulture,
-                $"{ShownPaths.Diagnostic(diagnostic.Location.File.Path)}({start.Line},{start.Column}): {DiagnosticText.SeverityWord(diagnostic.Severity)} {diagnostic.Code}: {diagnostic.Message}");
+            string where = diagnostic.HasPosition
+                ? string.Create(CultureInfo.InvariantCulture, $"({start.Line},{start.Column})")
+                : string.Empty;
+            string line = $"{ShownPaths.Diagnostic(diagnostic.Location.File.Path)}{where}: {DiagnosticText.SeverityWord(diagnostic.Severity)} {diagnostic.Code}: {diagnostic.Message}";
             await writer.WriteLineAsync(line.ReplaceLineEndings(" ").AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 

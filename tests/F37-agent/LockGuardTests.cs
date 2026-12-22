@@ -22,6 +22,16 @@ internal static class LockGuardTests
                 ("stronger requires", Stronger_requires),
                 ("new binding", New_binding),
                 ("lowered verdict", Lowered_verdict),
+                ("lowered verdict the baseline already allows", static async rowToken =>
+                {
+                    await Task.Yield();
+                    var file = new SourceFile("f17.agni", Halving);
+                    LockGuardResult allowed = LockGuard.Check(Sheet(Halving, Verdict.Proved), Sheet(Halving, Verdict.Tested), file, Approved(BaselineJson(Sheet(Halving, Verdict.Tested))));
+                    Check.True(!allowed.Reasons.Any(static d => d.Code == DiagnosticCodes.VerdictLowered.Code), "the approved baseline already holds the lower verdict");
+                    string changes = string.Join("\n", allowed.Changes);
+                    Check.Contains("lower verdict allowed for half", changes);
+                    Check.DoesNotContain("refused", changes);
+                }),
                 ("raised assumption count", Raised_assumption_count),
                 ("type rule change", Type_rule_change),
                 ("harmless change passes", Harmless_change_passes),

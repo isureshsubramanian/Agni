@@ -148,7 +148,7 @@ internal static class ExampleCommand
     private static Diagnostic MakeDiagnostic(SingleFileCommands.SourceInput source, string code, string message) =>
         new(code, Severity.Error, message, new SourceLocation(new SourceFile(source.Path, source.Text), new TextSpan(0, 0)))
         {
-            HasPosition = code == DiagnosticCodes.BaselineUnreadable.Code,
+            HasPosition = false,
         };
 
     private static async Task<int> ReportContractDiagnosticsAsync(

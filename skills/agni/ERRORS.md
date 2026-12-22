@@ -401,7 +401,7 @@ Broken verdicts originating in a `test` block never block a library build or `--
 |---|---|
 | `AGNI3650` | `agni assist` has no model connection. Set `AGNI_MODEL_A` to the program that answers; nothing was sent. |
 | `AGNI3651` | The model reply was empty, was not Agni or named nothing to place. Reply with whole functions, lemmas, records or new type declarations with `where` rules only, with no other words and no code fences. |
-| `AGNI3652` | AGNI3652: the reply exceeds the limit of 60,000 characters, so it was not read. |
+| `AGNI3652` | The reply exceeds the limit of 60,000 characters, so it was not read. Reply with only the functions, lemmas, records or type declarations the task needs, with no other words. |
 | `AGNI3653` | The reply could not be placed: it changed the first line of an existing function, changed an existing type declaration, named an item of another file, or held another kind of declaration. |
 | `AGNI3654` | Every round ended with a problem, so the file was not changed. Give a clearer task or fix the reported problems by hand. |
 | `AGNI3655` | The approval lock refused the proposal. The file was not changed; the proposal is in `file.agni.assist`. Review the proposal before applying it and approving the updated promises. |

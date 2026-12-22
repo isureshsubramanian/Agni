@@ -81,7 +81,7 @@ internal static class ContractsCommand
         var diagnostic = new Diagnostic(code, Severity.Error, message,
             location ?? new SourceLocation(new SourceFile(source.Path, source.Text), new TextSpan(0, 0)))
         {
-            HasPosition = location is not null || code == DiagnosticCodes.BaselineUnreadable.Code,
+            HasPosition = location is not null,
         };
         if (json)
         {

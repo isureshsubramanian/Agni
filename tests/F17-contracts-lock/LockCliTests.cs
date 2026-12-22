@@ -23,6 +23,29 @@ internal static class LockCliTests
                 ("broken baseline", A_broken_baseline_file_refuses_everything),
                 ("approval in a read-only folder reports not-written", static async rowToken =>
                 {
+                    using (CliKit fileKit = CliKit.Open("f17-read-only-baseline"))
+                    {
+                        await CopySampleAsync(fileKit, "contracts-shop.agni", rowToken).ConfigureAwait(false);
+                        await ApproveAsync(fileKit, "contracts-shop", rowToken).ConfigureAwait(false);
+                        string baseline = Path.Combine(fileKit.Folder, "contracts-shop.baseline.json");
+                        byte[] approved = await File.ReadAllBytesAsync(baseline, rowToken).ConfigureAwait(false);
+                        File.SetAttributes(baseline, File.GetAttributes(baseline) | FileAttributes.ReadOnly);
+                        try
+                        {
+                            ProcessResult result = await fileKit.AgniAsync(rowToken, "contracts", "contracts-shop.agni", "--approve", "--json").ConfigureAwait(false);
+                            Check.Equal(2, result.ExitCode, "read-only baseline exit code");
+                            using JsonDocument json = JsonDocument.Parse(result.Output);
+                            Check.Equal("not-written", json.RootElement.GetProperty("status").GetString(), "read-only baseline status");
+                            Check.Equal("AGNI3680", json.RootElement.GetProperty("code").GetString(), "read-only baseline code");
+                            byte[] after = await File.ReadAllBytesAsync(baseline, rowToken).ConfigureAwait(false);
+                            Check.True(approved.AsSpan().SequenceEqual(after), "the read-only baseline is unchanged");
+                        }
+                        finally
+                        {
+                            File.SetAttributes(baseline, File.GetAttributes(baseline) & ~FileAttributes.ReadOnly);
+                        }
+                    }
+
                     if (OperatingSystem.IsWindows())
                     {
                         return;
@@ -123,7 +146,7 @@ internal static class LockCliTests
             await kit.WriteAsync("contracts-trust.baseline.json", baseline, cancellationToken).ConfigureAwait(false);
             ProcessResult result = await kit.AgniAsync(cancellationToken, "check", "contracts-trust.agni").ConfigureAwait(false);
             Check.Equal(1, result.ExitCode, "refused");
-            Check.Contains("contracts-trust.agni:1:1: error AGNI3046: The baseline contracts-trust.baseline.json cannot be used: it is not valid JSON", result.Error);
+            Check.Contains("contracts-trust.agni: error AGNI3046: The baseline contracts-trust.baseline.json cannot be used: it is not valid JSON", result.Error);
             ProcessResult edit = await kit.AgniAsync(cancellationToken, "edit", "contracts-trust.agni",
                 "replace-line", "--fn", "larger_size", "--line", "2", "--text", "ensures result >= 1").ConfigureAwait(false);
             Check.Equal(1, edit.ExitCode, "edit refused");
