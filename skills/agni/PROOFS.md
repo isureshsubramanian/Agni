@@ -629,11 +629,10 @@ the failure. For example, adding 1.0 to 9007199254740992.0 leaves it unchanged.
 For a fit check, `x = 9.223372036854776e18` can reproduce a `.round()` overflow.
 For whole-number input slots that the breaking-input search varies, its candidates
 include numbers written in the function, its own and inherited promises, and
-arguments to its calls. It includes the whole number one below and one above
-each such number when they fit the input type. A search note for an unconfirmed
-failure shows up to the first five input tuples actually run after screening, in run
-order, followed by `(1,234 more)` when there are more. In `verify --json`,
-`searchInputCount` gives the total number of tuples in the search note.
+arguments to its calls, plus the whole number one below and one above each such
+number when they fit the input type. A search note for an unconfirmed failure shows
+up to the first five input tuples run after screening, in order, then `(1,234 more)`
+when there are more; `searchInputCount` in `verify --json` gives their total.
 A failed lemma stays `not sure`.
 
 ## Type facts on the contract sheet
