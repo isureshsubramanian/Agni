@@ -52,7 +52,7 @@ internal static class GeneratedCommandTests
                     "fn main() -> Int\n    ensures result == 0\n{\n    return 0\n}\n", token).ConfigureAwait(false);
                 ProcessResult result = await kit.AgniAsync(token, "test", "main.agni", "--generated").ConfigureAwait(false);
                 Check.Equal(0, result.ExitCode, result.Error);
-                Check.Contains("main was called.\n", result.Output);
+                Check.Contains("main was called.\n", result.Output.ReplaceLineEndings("\n"));
             }),
             ("async fn saved and repeated", A_broken_async_fn_is_saved_with_await_and_an_async_fn_that_calls_dotnet_is_refused),
         ];

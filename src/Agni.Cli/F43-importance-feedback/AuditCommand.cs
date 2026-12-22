@@ -104,7 +104,7 @@ internal static class AuditCommand
             code = ExitCodes.Failures;
             header = (header.Length == 0 ? string.Empty : header + "\n")
                 + string.Join("\n", baseline.AssistReview.Select(static item => "  " + item.Display))
-                + $"\nA person reviews these promises, then runs 'agni contracts {ShownPaths.Slashes(sourcePath)} --approve'.";
+                + $"\nA person reviews these promises, then runs {CommandHint.Quoted("contracts", sourcePath, " --approve")}.";
         }
 
         (AuditLists? lists, IReadOnlyList<Diagnostic> errors) = await AuditReport
@@ -244,10 +244,10 @@ internal static class AuditCommand
         {
             text.Append(CultureInfo.InvariantCulture, $"  {flag.Function}: {flag.Promise}\n");
             text.Append(CultureInfo.InvariantCulture, $"      after: {flag.Stop}\n");
-            text.Append(CultureInfo.InvariantCulture, $"      clear: agni contracts {ShownPaths.Slashes(sourcePath)} --clear {flag.Function}{(baseline.Important.Contains(flag.Function, StringComparer.Ordinal) ? " --by <name> (two different names)" : string.Empty)}\n");
+            text.Append(CultureInfo.InvariantCulture, $"      clear: {CommandHint.Bare("contracts", sourcePath, " --clear " + flag.Function)}{(baseline.Important.Contains(flag.Function, StringComparer.Ordinal) ? " --by <name> (two different names)" : string.Empty)}\n");
         }
 
-        text.Append(CultureInfo.InvariantCulture, $"A person reviews each promise, then clears the flags with 'agni contracts {ShownPaths.Slashes(sourcePath)} --clear <function>'.");
+        text.Append(CultureInfo.InvariantCulture, $"A person reviews each promise, then clears the flags with {CommandHint.Quoted("contracts", sourcePath, " --clear <function>")}.");
         return ("waiting", ExitCodes.Failures, baseline.Flags, text.ToString());
     }
 

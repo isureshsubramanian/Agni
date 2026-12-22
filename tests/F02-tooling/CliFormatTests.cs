@@ -62,8 +62,7 @@ internal static class CliFormatTests
                 await kit.WriteAsync("with space.agni", "fn  main() {}\n", cancellationToken).ConfigureAwait(false);
                 ProcessResult result = await kit.AgniAsync(cancellationToken, "fmt", "--check", "with space.agni").ConfigureAwait(false);
                 Check.Equal(1, result.ExitCode, "layout exit code");
-                Check.Contains(OperatingSystem.IsWindows() ? "Run agni fmt \"with space.agni\""
-                    : "Run agni fmt 'with space.agni'", result.Error);
+                Check.Contains("Run 'agni fmt \"with space.agni\"'", result.Error);
             }),
             ("fmt of a file already in layout changes nothing", static async cancellationToken =>
             {

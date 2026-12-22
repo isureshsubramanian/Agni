@@ -56,7 +56,7 @@ internal static class ExplainProgram
     private static async Task<Dictionary<string, (string Path, HashSet<string> Uses)>> ReadUsesAsync(string folder, CancellationToken cancellationToken)
     {
         var files = new Dictionary<string, (string Path, HashSet<string> Uses)>(StringComparer.Ordinal);
-        foreach (string path in Directory.EnumerateFiles(folder, "*.agni").Where(static p => p.EndsWith(".agni", StringComparison.Ordinal)))
+        foreach (string path in Directory.EnumerateFiles(folder, "*.agni").Where(static p => p.EndsWith(".agni", SingleFileCommands.ExtensionComparison)))
         {
             cancellationToken.ThrowIfCancellationRequested();
             byte[] bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);

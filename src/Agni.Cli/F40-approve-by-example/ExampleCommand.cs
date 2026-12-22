@@ -101,14 +101,14 @@ internal static class ExampleCommand
             if (changed.Length > 0)
             {
                 string message = (changed.Length == 1 ? $"The example case changed since it was shown: {changed[0]} is no longer offered" : $"The example cases changed since they were shown: {string.Join(", ", changed)} are no longer offered")
-                    + $", so no answer was used. Run --examples again ('agni contracts {ShownPaths.Slashes(source.Path)} --examples') and answer with the new ids.";
+                    + $", so no answer was used. Run --examples again ({CommandHint.Quoted("contracts", source.Path, " --examples")}) and answer with the new ids.";
                 Diagnostic diagnostic = MakeDiagnostic(source, DiagnosticCodes.ExampleChanged.Code, message);
                 return await ReportContractDiagnosticsAsync(source, [.. diagnostics, diagnostic],
                     extraMessage: message, writeSummary: false, input.Json, output, error, cancellationToken).ConfigureAwait(false);
             }
 
             string offered = known.Count == 0 ? "This file offers no examples." : "The examples offered are " + string.Join(", ", known.Keys) + ".";
-            string problem = $"--answer names {Ids(unknown)} that this file does not offer. {offered} Run 'agni contracts {ShownPaths.Slashes(source.Path)} --examples' to see them.";
+            string problem = $"--answer names {Ids(unknown)} that this file does not offer. {offered} {CommandHint.Run("contracts", source.Path, " --examples")} to see them.";
             return await AgniCommandLine.ReportUsageAsync([problem], input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
@@ -519,7 +519,7 @@ internal static class ExampleCommand
                 || current.TestBody != example.TestBody)
             {
                 return (null, null, MakeDiagnostic(originalSource, DiagnosticCodes.ExampleChanged.Code,
-                    $"The example case changed while saving answers: {example.Id} is no longer offered, so no answer was used. Run --examples again ('agni contracts {ShownPaths.Slashes(originalSource.Path)} --examples') and answer with the new ids."));
+                    $"The example case changed while saving answers: {example.Id} is no longer offered, so no answer was used. Run --examples again ({CommandHint.Quoted("contracts", originalSource.Path, " --examples")}) and answer with the new ids."));
             }
         }
 

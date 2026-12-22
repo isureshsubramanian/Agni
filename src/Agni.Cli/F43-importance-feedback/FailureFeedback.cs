@@ -70,7 +70,7 @@ internal static class FailureFeedback
         ArgumentNullException.ThrowIfNull(flag);
         string baseline = Path.GetFileName(Baseline.PathFor(sourcePath));
         return $"The promise '{flag.Promise}' of {flag.Function} is flagged for re-review in {ShownPaths.Slashes(baseline)}. "
-            + $"'agni audit {ShownPaths.Slashes(sourcePath)}' lists it; only a person clears it, with 'agni contracts {ShownPaths.Slashes(sourcePath)} --clear {flag.Function}'.";
+            + $"{CommandHint.Quoted("audit", sourcePath)} lists it; only a person clears it, with {CommandHint.Quoted("contracts", sourcePath, " --clear " + flag.Function)}.";
     }
 
     public static void WriteFlag(Utf8JsonWriter writer, ReReviewFlag? flag)
