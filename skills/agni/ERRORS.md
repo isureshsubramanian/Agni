@@ -6,8 +6,10 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
 
 ## Reading agni's answers: exit codes and `--json`
 
-- Every mistake has a code such as `AGNI2005`, a position (`file.agni:6:5`), a plain message and
-  often a suggested fix. In `--json` the fixes are exact text edits. A fix marked
+- Diagnostics have a code such as `AGNI2005`, a plain message and often a suggested fix.
+  A source position appears as `file.agni:6:5` when known. When an approval diagnostic has
+  no source position, its JSON includes the file and omits `start`, `end`, `offset` and `length`.
+  In `--json` the fixes are exact text edits. A fix marked
   **machine-safe** can be applied as it is; read any other fix before applying it.
 - Exit codes of `agni`: `0` success; `1` the file has mistakes, a test failed, or a layout check
   failed; `2` the command was used wrongly; `3` this command is not built yet; `130` stopped with
@@ -39,9 +41,9 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
   - a command that is not built yet: `not-available`
   - any command, when `agni` itself has a bug: `internal-error` (exit code `70`)
   - a command that could not write its output (a read-only folder, or a file another program is
-    using): `not-written` with `"code": "AGNI3680"` (exit code `2`). Two commands differ:
-    `contracts --approve` that cannot write the baseline gives `errors` with `AGNI3046` (exit
-    code `1`), and `fmt` that cannot write the file gives `usage-error` with the problem `The
+    using): `not-written` with `"code": "AGNI3680"` (exit code `2`), including when
+    `contracts --approve` cannot write the baseline. `fmt` that cannot write the file gives
+    `usage-error` with the problem `The
     formatted file could not be written.` (exit code `2`)
 
 ## The mistakes you will meet most
@@ -313,9 +315,9 @@ problem: the code, then `agni.toml:line:column`, then the message.
 
 ## Writing files
 
-A command that cannot write its output stops with `AGNI3680` and exit code `2`. Two differ:
-`agni contracts --approve` that cannot write the baseline stops with `AGNI3046` and exit code
-`1`, and `agni fmt` that cannot write the file prints `The formatted file could not be written.`
+A command that cannot write its output stops with `AGNI3680` and exit code `2`, including
+`agni contracts --approve` when the baseline cannot be written.
+`agni fmt` that cannot write the file prints `The formatted file could not be written.`
 with exit code `2` (`--json` status `usage-error`); the file is left unchanged. An unreadable runtime dependency is a build failure that names
 the asset. A build stages its outputs before replacing individual files. If publication fails,
 Agni attempts to restore the previous files. If restoration fails, Agni reports the recovery
@@ -392,7 +394,7 @@ Broken verdicts originating in a `test` block never block a library build or `--
 |---|---|
 | `AGNI3650` | `agni assist` has no model connection. Set `AGNI_MODEL_A` to the program that answers; nothing was sent. |
 | `AGNI3651` | The model reply was empty, was not Agni or named nothing to place. Reply with whole functions, lemmas, records or new type declarations with `where` rules only, with no other words and no code fences. |
-| `AGNI3652` | The model reply had more than 60,000 characters and was not read. Reply with only the functions, lemmas, records and new type declarations that change. |
+| `AGNI3652` | AGNI3652: the reply exceeds the limit of 60,000 characters, so it was not read. |
 | `AGNI3653` | The reply could not be placed: it changed the first line of an existing function, changed an existing type declaration, named an item of another file, or held another kind of declaration. |
 | `AGNI3654` | Every round ended with a problem, so the file was not changed. Give a clearer task or fix the reported problems by hand. |
 | `AGNI3655` | The approval lock refused the proposal. The file was not changed; the proposal is in `file.agni.assist`. Review the proposal before applying it and approving the updated promises. |
@@ -482,7 +484,7 @@ Restore errors can include the message from the .NET SDK.
 | `AGNI3045` | The program takes more on trust than the baseline permits. Remove the new assumptions or have them reviewed for approval. |
 | `AGNI3046` | The approved baseline cannot be read or written. Restore a valid baseline file, or make it and its folder writable, and retry. |
 | `AGNI3080` | A public function lacks an intent line. Describe what it does in the comment above its declaration. |
-| `AGNI3100` | An important function requires a second approval. Ask another reviewer to approve it. |
+| `AGNI3100` | An important function needs two named approvals. With zero names it says `A first person approves with --approve --by <name>.` With one name it says `A second person approves with --approve --by <name>.` |
 | `AGNI3101` | A configured important function cannot be found. Correct the configured name or restore the declaration. |
 | `AGNI3102` | A `--by` name is not valid, or an approval or flag-clearing command for an important function has no `--by`. Supply a valid name with `--by`. |
 | `AGNI3103` | A re-review flag is still open, or `--clear` cannot run: the function is unknown, has no flag, there is no usable baseline, or `--approve` was given too. A person clears a flag with `--clear <function>` (adding `--by <name>` for an important function, which needs two different names). |

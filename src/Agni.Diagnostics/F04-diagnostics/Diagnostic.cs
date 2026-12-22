@@ -124,6 +124,8 @@ public sealed record Diagnostic
 
     public SourceLocation Location { get; }
 
+    public bool HasPosition { get; init; } = true;
+
     public IReadOnlyList<RelatedLocation> Related { get; }
 
     public IReadOnlyList<SuggestedFix> Fixes { get; }

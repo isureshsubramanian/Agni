@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Agni.Cli;
 using Agni.Diagnostics;
 using Agni.Lock;
 using Agni.Syntax;
@@ -37,6 +38,23 @@ internal static class ReadBackTests
                 ("same meaning gives no finding and sends only header and promise", Same_meaning_Async),
                 ("different meaning gives a read-back finding with both texts", Different_meaning_Async),
                 ("malformed replies give a line and no finding", Malformed_reply_Async),
+                ("spec prints a read-back failure once", static async rowToken =>
+                {
+                    using CliKit kit = CliKit.Open("f32-read-back-failure");
+                    string path = Path.Combine(kit.Folder, "add.agni");
+                    await kit.WriteAsync("add.agni", AddOneSource, rowToken).ConfigureAwait(false);
+                    foreach (string[] options in new string[][] { [], ["--json"] })
+                    {
+                        using IDisposable models = SpecModels.UseOnly([new RecordedModelConnection("recorded", string.Empty)]);
+                        using var output = new StringWriter();
+                        using var error = new StringWriter();
+                        int code = await AgniCommandLine.RunAsync(["spec", path, .. options], output, error, rowToken).ConfigureAwait(false);
+                        Check.Equal(0, code, "read-back failure does not change the spec verdict");
+                        string[] lines = (output.ToString() + "\n" + error.ToString()).Split('\n');
+                        Check.Equal(1, lines.Count(static line => line.StartsWith("read-back not done for add_one:", StringComparison.Ordinal)),
+                            "one read-back failure");
+                    }
+                }),
                 ("function without an intent line is not asked about", No_intent_line_Async),
             ],
             cancellationToken);

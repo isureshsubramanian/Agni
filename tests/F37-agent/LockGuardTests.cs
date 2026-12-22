@@ -77,7 +77,7 @@ internal static class LockGuardTests
         var file = new SourceFile("f17.agni", Halving);
         LockGuardResult sheets = LockGuard.Check(Sheet(Halving, Verdict.Proved), Sheet(Halving, Verdict.Tested), file, null);
         Check.SameItems(["AGNI3043", "AGNI3043"], sheets.Reasons.Select(static d => d.Code), "the text before the change stands in when there is no baseline");
-        Check.Contains("lower verdict accepted for half", string.Join("\n", sheets.Changes));
+        Check.Contains("lower verdict refused for half", string.Join("\n", sheets.Changes));
         Check.True(!LockGuard.Check(Sheet(Halving, Verdict.Tested), Sheet(Halving, Verdict.Proved), file, null).Refused, "a higher verdict passes");
     }
 

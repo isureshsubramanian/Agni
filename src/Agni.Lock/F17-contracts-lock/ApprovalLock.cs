@@ -21,7 +21,7 @@ public static class ApprovalLock
         return current;
     }
 
-    public static (DiagnosticCodeInfo Code, string Message)? QualityRefusal(
+    public static (DiagnosticCodeInfo Code, string Message, string Function)? QualityRefusal(
         Baseline? baseline, IReadOnlyDictionary<string, QualityRecord> quality, string? reviewer, Func<string, string?> currentOpinionFingerprint)
     {
         ArgumentNullException.ThrowIfNull(quality);
@@ -32,7 +32,7 @@ public static class ApprovalLock
                 || !record.HasCurrentSecondOpinion(currentOpinionFingerprint(function)))
             {
                 return (DiagnosticCodes.ApprovalQualityRequired,
-                    $"{function} needs specification checks and a second opinion for its current promise before approval.");
+                    $"{function} needs specification checks and a second opinion for its current promise before approval.", function);
             }
 
             if (record.Findings.Count > 0 && (reviewer is null || !record.ReviewerSawAll(reviewer)
@@ -40,7 +40,7 @@ public static class ApprovalLock
             {
                 string ids = string.Join(", ", record.Findings.Keys);
                 return (DiagnosticCodes.ApprovalFindingsUnseen,
-                    $"Two different approvers must each mark every finding for {function} as seen. Use --approve --by <name> --seen <finding id>[,<finding id>...] or --seen all. Findings: {ids}.");
+                    $"Two different approvers must each mark every finding for {function} as seen. Use --approve --by <name> --seen <finding id>[,<finding id>...] or --seen all. Findings: {ids}.", function);
             }
         }
 
@@ -260,7 +260,7 @@ public static class ApprovalLock
                     DiagnosticCodes.PromiseRemovedSinceApproval.Code,
                     Severity.Error,
                     $"The approved {promiseLabel} '{promise.Text}' of {gone.Name} is gone, because {gone.Name} is no longer in the file. A person must approve its removal.",
-                    Start(file)));
+                    Start(file)) { HasPosition = false });
             }
         }
     }

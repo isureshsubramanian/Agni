@@ -65,7 +65,7 @@ public static class LockGuard
     }
 
     private static IReadOnlyList<string> Changes(ContractSheet before, ContractSheet after) =>
-        BaselineChanges.Describe(after, BaselineOf(before).Baseline);
+        BaselineChanges.Describe(after, BaselineOf(before).Baseline, "refused");
 
     private static (ContractSheet Sheet, IReadOnlyList<Diagnostic> Errors) Build(SourceFile file)
     {

@@ -37,7 +37,7 @@ public static class DiagnosticText
     private static void Append(StringBuilder text, Diagnostic diagnostic)
     {
         SourceLocation location = diagnostic.Location;
-        text.Append(Where(location))
+        text.Append(diagnostic.HasPosition ? Where(location) : ShownPaths.Source(location.File.Path))
             .Append(": ")
             .Append(SeverityWord(diagnostic.Severity))
             .Append(' ')
@@ -45,7 +45,10 @@ public static class DiagnosticText
             .Append(": ")
             .Append(diagnostic.Message)
             .Append('\n');
-        AppendSnippet(text, location);
+        if (diagnostic.HasPosition)
+        {
+            AppendSnippet(text, location);
+        }
 
         foreach (RelatedLocation related in diagnostic.Related)
         {

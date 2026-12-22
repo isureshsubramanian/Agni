@@ -76,10 +76,13 @@ internal static class ContractsCommand
     }
 
     private static async Task<int> RefuseAsync(
-        SingleFileCommands.SourceInput source, string code, string message, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        SingleFileCommands.SourceInput source, string code, string message, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken, SourceLocation? location = null)
     {
         var diagnostic = new Diagnostic(code, Severity.Error, message,
-            new SourceLocation(new SourceFile(source.Path, source.Text), new TextSpan(0, 0)));
+            location ?? new SourceLocation(new SourceFile(source.Path, source.Text), new TextSpan(0, 0)))
+        {
+            HasPosition = location is not null || code == DiagnosticCodes.BaselineUnreadable.Code,
+        };
         if (json)
         {
             await SingleFileCommands.WriteJsonAsync(output, "contracts", source.Path, "errors", ExitCodes.Failures, [diagnostic], [], _ => { }, cancellationToken).ConfigureAwait(false);
@@ -222,19 +225,9 @@ internal static class ContractsCommand
 
         if ((by is not null && !NamedApprovals.Valid(by)) || (old?.Important.Count > 0 && by is null))
         {
-            var diagnostic = new Diagnostic("AGNI3102", Severity.Error,
+            return await RefuseAsync(source, DiagnosticCodes.ApprovalNameRequired.Code,
                 "Use --approve --by <name>; the name must be nonempty, at most 100 characters, and contain no control characters.",
-                new SourceLocation(new SourceFile(source.Path, source.Text), new TextSpan(0, 0)));
-            if (json)
-            {
-                await SingleFileCommands.WriteJsonAsync(output, "contracts", source.Path, "errors", ExitCodes.Failures, [diagnostic], [], _ => { }, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                await SingleFileCommands.WriteDiagnosticsAsync(error, [diagnostic], [], cancellationToken).ConfigureAwait(false);
-            }
-
-            return ExitCodes.Failures;
+                json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         string? reviewer = by?.Trim();
@@ -295,20 +288,16 @@ internal static class ContractsCommand
                     pending["quality"]![function] = JsonSerializer.SerializeToNode(quality[function], QualityRecord.JsonOptions);
                 }
 
-                try
-                {
-                    await WriteBaselineAsync(path, pending, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    return await RefuseAsync(source, DiagnosticCodes.BaselineUnreadable.Code,
-                        $"The baseline {Path.GetFileName(path)} could not be written ({exception.Message}).", json, output, error, cancellationToken).ConfigureAwait(false);
-                }
+                await WriteBaselineAsync(path, pending, cancellationToken).ConfigureAwait(false);
 
                 refusal.Message = $"Recorded {reviewer} as having seen {string.Join(", ", marks.Select(static m => m.Id))}. " + refusal.Message;
             }
 
-            return await RefuseAsync(source, refusal.Code.Code, refusal.Message, json, output, error, cancellationToken).ConfigureAwait(false);
+            SheetFunction? functionWithRefusal = sheet.Functions.FirstOrDefault(f => f.Name == refusal.Function);
+            SourceLocation? location = functionWithRefusal is { Promises.Count: > 0 }
+                ? new SourceLocation(tree.File, functionWithRefusal.Promises[0].Span)
+                : null;
+            return await RefuseAsync(source, refusal.Code.Code, refusal.Message, json, output, error, cancellationToken, location).ConfigureAwait(false);
         }
 
         ContractSheet approved = ApprovalLock.Accept(sheet, old);
@@ -329,15 +318,7 @@ internal static class ContractsCommand
         root["rejectedExamples"] = JsonSerializer.SerializeToNode(old?.RejectedExamples);
         root["approvals"] = JsonSerializer.SerializeToNode(approvals);
         root["reReview"] = JsonSerializer.SerializeToNode(flags.Select(f => new { function = f.Function, promise = f.Promise, stop = f.Stop }));
-        try
-        {
-            await WriteBaselineAsync(path, root, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return await RefuseAsync(source, DiagnosticCodes.BaselineUnreadable.Code,
-                $"The baseline {Path.GetFileName(path)} could not be written ({exception.Message}).", json, output, error, cancellationToken).ConfigureAwait(false);
-        }
+        await WriteBaselineAsync(path, root, cancellationToken).ConfigureAwait(false);
         await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
         if (json)
         {

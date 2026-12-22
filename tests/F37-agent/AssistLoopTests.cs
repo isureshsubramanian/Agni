@@ -253,9 +253,11 @@ internal static class AssistLoopTests
         var model = new RecordedModelConnection("alpha", over, at);
         AssistResult result = await kit.RunAsync(model, cancellationToken).ConfigureAwait(false);
         Check.Equal(AssistStatus.Done, result.Status, "status: " + Describe(result));
-        Problem(result.Rounds[0], DiagnosticCodes.AssistReplyTooLong.Code, "60,001 characters");
+        Problem(result.Rounds[0], DiagnosticCodes.AssistReplyTooLong.Code, "the reply exceeds the limit of 60,000 characters, so it was not read.");
         Check.Contains(AssistLoop.ProblemLabel + DiagnosticCodes.AssistReplyTooLong.Code, Sent(model.Requests[1]));
         Check.SameItems(["added function larger"], result.Rounds[1].Changes, "a reply of exactly 60,000 characters is read");
+        Check.Contains("Round 1: AGNI3652:", AssistCommand.RoundLine(result.Rounds[0]));
+        Check.Contains("Round 2: added function larger.", AssistCommand.RoundLine(result.Rounds[1]));
     }
 
     private static async Task Time_limit(CancellationToken cancellationToken)

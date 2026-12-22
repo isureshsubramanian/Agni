@@ -5,7 +5,9 @@ namespace Agni.Lock;
 
 public static class BaselineChanges
 {
-    public static IReadOnlyList<string> Describe(ContractSheet sheet, Baseline? old)
+    public static IReadOnlyList<string> Describe(ContractSheet sheet, Baseline? old) => Describe(sheet, old, "accepted");
+
+    internal static IReadOnlyList<string> Describe(ContractSheet sheet, Baseline? old, string lowerVerdictOutcome)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         var lines = new List<string>();
@@ -18,8 +20,8 @@ public static class BaselineChanges
                 : $"changed refinement: was 'refines {oldRefines}', now 'refines {nowRefines}'");
         }
 
-        Entries(sheet.Functions, old?.Functions ?? [], lines, interfaceMembers: false);
-        Entries(sheet.Interfaces.SelectMany(iface => iface.Members), old?.InterfaceMembers ?? [], lines, interfaceMembers: true);
+        Entries(sheet.Functions, old?.Functions ?? [], lines, lowerVerdictOutcome, interfaceMembers: false);
+        Entries(sheet.Interfaces.SelectMany(iface => iface.Members), old?.InterfaceMembers ?? [], lines, lowerVerdictOutcome, interfaceMembers: true);
 
         TypeFacts(sheet, old, lines);
         KeeperRules(sheet, old, lines);
@@ -52,7 +54,7 @@ public static class BaselineChanges
     }
 
     private static void Entries(
-        IEnumerable<SheetFunction> entries, IReadOnlyList<BaselineFunction> priorEntries, List<string> lines, bool interfaceMembers)
+        IEnumerable<SheetFunction> entries, IReadOnlyList<BaselineFunction> priorEntries, List<string> lines, string lowerVerdictOutcome, bool interfaceMembers)
     {
         string promiseLabel = interfaceMembers ? "interface promise" : "promise";
         string declaration = interfaceMembers ? "interface member" : "function";
@@ -75,7 +77,7 @@ public static class BaselineChanges
             {
                 List<SheetPromise> current = [.. function.Promises.Where(p => p.Kind == kind)];
                 List<BaselinePromise> prior = [.. before.Where(p => p.Kind == kind)];
-                Promises(function.Name, current, prior, lines, promiseLabel);
+                Promises(function.Name, current, prior, lines, promiseLabel, lowerVerdictOutcome);
                 if (!interfaceMembers)
                 {
                     Order(function.Name, current, prior, lines, kind + " promises");
@@ -187,7 +189,7 @@ public static class BaselineChanges
         }
     }
 
-    private static void Promises(string function, List<SheetPromise> now, List<BaselinePromise> before, List<string> lines, string promiseLabel)
+    private static void Promises(string function, List<SheetPromise> now, List<BaselinePromise> before, List<string> lines, string promiseLabel, string lowerVerdictOutcome)
     {
         var unmatched = new List<BaselinePromise>(before);
         var added = new List<SheetPromise>();
@@ -204,7 +206,7 @@ public static class BaselineChanges
             unmatched.RemoveAt(index);
             if (BoundedVerdicts.IsLower(promise.Verdict, promise.Bound, match.Verdict, match.Bound))
             {
-                lines.Add($"lower verdict accepted for {function}: {promise.Text} ({BoundedVerdicts.Name(match.Verdict, match.Bound)} before, {BoundedVerdicts.Name(promise.Verdict, promise.Bound)} now)");
+                lines.Add($"lower verdict {lowerVerdictOutcome} for {function}: {promise.Text} ({BoundedVerdicts.Name(match.Verdict, match.Bound)} before, {BoundedVerdicts.Name(promise.Verdict, promise.Bound)} now)");
             }
 
             foreach ((string helper, bool isNew) in ApprovalLock.HelperChanges(promise, match))
