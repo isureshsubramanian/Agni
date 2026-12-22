@@ -36,12 +36,13 @@ public static class KeeperVerdicts
     }
 
     internal static List<KeeperVerdict> Judge(
-        CoreProgram program, IReadOnlyList<FunctionSummary> functions, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops, IReadOnlySet<string>? only)
+        CoreProgram program, IReadOnlyList<FunctionSummary> functions, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops, IReadOnlySet<string>? only, CancellationToken cancellationToken = default)
     {
         var verdicts = new List<KeeperVerdict>();
         var summaries = functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
         foreach (CoreFunction function in program.Functions)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (CoreWalk.IsPromiseHelper(function.Name) || !summaries.TryGetValue(function.Name, out FunctionSummary? summary)
                 || !Verifier.IsNamedOrLifted(function.Name, only))
             {
@@ -50,6 +51,7 @@ public static class KeeperVerdicts
 
             foreach (CoreCheck check in ChecksOf(function))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 verdicts.Add(One(program, function, check, summary, results, loops));
             }
         }

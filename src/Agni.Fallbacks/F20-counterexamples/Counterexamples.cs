@@ -100,7 +100,7 @@ public static class Counterexamples
         }
 
         changed |= await replay.BreakFromMainAsync(results, only, cancellationToken).ConfigureAwait(false);
-        return changed ? Verifier.Rebuild(program, report, results) : report;
+        return changed ? Verifier.RebuildReport(program, report, results, cancellationToken) : report;
     }
 }
 

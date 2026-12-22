@@ -21,19 +21,22 @@ internal sealed partial class TokenScanner
     private double _floatValue;
     private string? _decodedText;
 
-    public TokenScanner(SourceFile file)
-        : this(file, 0)
+    public TokenScanner(SourceFile file, CancellationToken cancellationToken = default)
+        : this(file, 0, cancellationToken)
     {
     }
 
-    private TokenScanner(SourceFile file, int fixDepth)
+    private TokenScanner(SourceFile file, int fixDepth, CancellationToken cancellationToken)
     {
         _file = file;
         _text = file.Text;
         _fixDepth = fixDepth;
+        _cancellationToken = cancellationToken;
     }
 
     private readonly int _fixDepth;
+
+    private readonly CancellationToken _cancellationToken;
 
     public IReadOnlyList<Diagnostic> Diagnostics => _diagnostics;
 
@@ -41,6 +44,7 @@ internal sealed partial class TokenScanner
     {
         while (true)
         {
+            _cancellationToken.ThrowIfCancellationRequested();
             int fullStart = _pos;
             SkipLeadingTrivia();
             if (_pos >= _text.Length)

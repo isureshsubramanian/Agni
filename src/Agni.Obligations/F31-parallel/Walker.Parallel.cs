@@ -13,7 +13,7 @@ internal sealed class ParallelTasks
 
     private readonly HashSet<string> valueOnly = new(StringComparer.Ordinal);
 
-    private ParallelTasks(CoreProgram program)
+    private ParallelTasks(CoreProgram program, CancellationToken cancellationToken)
     {
         var starts = new Dictionary<string, List<(string Owner, bool InTest)>>(StringComparer.Ordinal);
         var operands = new HashSet<CoreFunctionValue>(ReferenceEqualityComparer.Instance);
@@ -21,6 +21,7 @@ internal sealed class ParallelTasks
         {
             foreach (CoreExpression expression in CoreWalk.Expressions(owner.Body))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (expression is CorePrimitive { Operation: CoreOperation.TaskStart, Arguments: [CoreFunctionValue task] })
                 {
                     operands.Add(task);
@@ -40,6 +41,7 @@ internal sealed class ParallelTasks
         {
             foreach (CoreExpression expression in CoreWalk.Expressions(any.Body))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (expression is CoreFunctionValue value && !operands.Contains(value))
                 {
                     referenced.Add(value.Function);
@@ -49,6 +51,7 @@ internal sealed class ParallelTasks
 
         foreach ((string task, List<(string Owner, bool InTest)> sites) in starts)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (sites is not [var only] || string.Equals(only.Owner, task, StringComparison.Ordinal)
                 || referenced.Contains(task) || program.FindFunction(task) is not { } lifted || !CanInline(lifted))
             {
@@ -66,7 +69,10 @@ internal sealed class ParallelTasks
         }
     }
 
-    public static ParallelTasks Of(CoreProgram program) => Known.GetValue(program, static p => new ParallelTasks(p));
+    public static ParallelTasks Of(CoreProgram program, CancellationToken cancellationToken = default) =>
+        Known.TryGetValue(program, out ParallelTasks? tasks)
+            ? tasks
+            : Known.GetValue(program, p => new ParallelTasks(p, cancellationToken));
 
     public bool IsInlined(string function) => inlinedOwners.ContainsKey(function);
 
@@ -120,7 +126,7 @@ internal sealed partial class Walker
 
     private ParallelTasks? parallelTasks;
 
-    private ParallelTasks Tasks => parallelTasks ??= ParallelTasks.Of(program);
+    private ParallelTasks Tasks => parallelTasks ??= ParallelTasks.Of(program, facts.CancellationToken);
 
     private readonly Dictionary<Term, ParallelList> parallelLists = [];
 

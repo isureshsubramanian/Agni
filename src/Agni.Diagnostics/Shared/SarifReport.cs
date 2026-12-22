@@ -125,7 +125,9 @@ public static class SarifReport
         }
 
         byte[] bytes = Utf8NoMark.GetBytes(ToJson(entries, indented: true));
-        await File.WriteAllBytesAsync(reportPath, bytes, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        await File.WriteAllBytesAsync(reportPath, bytes, CancellationToken.None).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
     }
 
     public static void Write(Utf8JsonWriter writer, IEnumerable<SarifEntry> entries)

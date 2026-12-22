@@ -137,16 +137,21 @@ internal sealed class ProgramFacts
     private readonly HashSet<string> twinSafety = new(StringComparer.Ordinal);
 
 
-    public ProgramFacts(CoreProgram program)
+    public CancellationToken CancellationToken { get; }
+
+    public ProgramFacts(CoreProgram program, CancellationToken cancellationToken = default)
     {
         this.program = program;
+        CancellationToken = cancellationToken;
         foreach (CoreFunction function in program.Functions)
         {
+            CancellationToken.ThrowIfCancellationRequested();
             var called = new HashSet<string>(StringComparer.Ordinal);
             bool steady = function.Library is null && !function.IsAsync && !function.IsSequence
                 && !CoreWalk.Statements(function.Body).Any(static s => s is CoreSequenceLoop);
             foreach (CoreExpression expression in CoreWalk.Expressions(function.Body))
             {
+                CancellationToken.ThrowIfCancellationRequested();
                 switch (expression)
                 {
                     case CoreCall call:
@@ -177,6 +182,7 @@ internal sealed class ProgramFacts
             var pending = new Stack<string>();
             foreach (CoreFunction function in program.Functions)
             {
+                CancellationToken.ThrowIfCancellationRequested();
                 if (TwinPromises.SimpleOf(program, function) is { } simple)
                 {
                     pending.Push(function.Name);
@@ -186,6 +192,7 @@ internal sealed class ProgramFacts
 
             while (pending.TryPop(out string? next))
             {
+                CancellationToken.ThrowIfCancellationRequested();
                 if (twinSafety.Add(next) && calls.TryGetValue(next, out HashSet<string>? callees))
                 {
                     foreach (string callee in callees)
@@ -202,6 +209,7 @@ internal sealed class ProgramFacts
             grew = false;
             foreach ((string name, HashSet<string> called) in calls)
             {
+                CancellationToken.ThrowIfCancellationRequested();
                 if (!unsteady.Contains(name) && called.Overlaps(unsteady))
                 {
                     unsteady.Add(name);
@@ -228,6 +236,7 @@ internal sealed class ProgramFacts
         var stack = new Stack<string>(calls.GetValueOrDefault(from) ?? []);
         while (stack.Count > 0)
         {
+            CancellationToken.ThrowIfCancellationRequested();
             string next = stack.Pop();
             if (string.Equals(next, to, StringComparison.Ordinal))
             {
@@ -261,6 +270,7 @@ internal sealed class ProgramFacts
         pending.Enqueue(caller);
         while (pending.TryDequeue(out string? next))
         {
+            CancellationToken.ThrowIfCancellationRequested();
             if (Find(next) is not { } function)
             {
                 continue;
@@ -291,6 +301,7 @@ internal sealed class ProgramFacts
         var stack = new Stack<string>((calls.GetValueOrDefault(function) ?? []).Where(c => !string.Equals(c, function, StringComparison.Ordinal)));
         while (stack.Count > 0)
         {
+            CancellationToken.ThrowIfCancellationRequested();
             string next = stack.Pop();
             if (string.Equals(next, function, StringComparison.Ordinal))
             {
@@ -315,6 +326,7 @@ internal sealed class ProgramFacts
         var stack = new Stack<string>(calls.GetValueOrDefault(function) ?? []);
         while (stack.Count > 0)
         {
+            CancellationToken.ThrowIfCancellationRequested();
             string next = stack.Pop();
             if (!seen.Add(next) || CoreDataNames.IsHelper(next) || program.FindFunction(next) is not { } callee)
             {

@@ -12,7 +12,9 @@ public static class StatementEnds
         TextHole,
     }
 
-    public static List<Token> Insert(string text, IReadOnlyList<Token> tokens)
+    public static List<Token> Insert(string text, IReadOnlyList<Token> tokens) => Insert(text, tokens, CancellationToken.None);
+
+    internal static List<Token> Insert(string text, IReadOnlyList<Token> tokens, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(tokens);
@@ -20,6 +22,7 @@ public static class StatementEnds
         var state = new BracketState();
         for (int i = 0; i < tokens.Count; i++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Step(text, tokens, i, state, result);
         }
 

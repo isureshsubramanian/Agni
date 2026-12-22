@@ -59,6 +59,7 @@ public static class ObligationGenerator
         var tests = new List<FunctionSummary>();
         foreach (CoreFunction test in program.Tests)
         {
+            facts.CancellationToken.ThrowIfCancellationRequested();
             string caller = LoopVerdicts.TestCaller(test.Name);
             if (only is not null && !only.Contains(caller))
             {
@@ -175,6 +176,7 @@ internal sealed partial class Walker
             var arguments = new List<Sym>();
             foreach (CoreLocal parameter in function.Parameters)
             {
+                facts.CancellationToken.ThrowIfCancellationRequested();
                 Sym value = WithItemRule(FreshReal(parameter.Type, parameter.RangeType, parameter.Name, path), parameter.RangeShape);
                 if (Mode.TwinListLength is { } count && value is ListSym list)
                 {
@@ -238,6 +240,7 @@ internal sealed partial class Walker
 
         while (next is not null)
         {
+            facts.CancellationToken.ThrowIfCancellationRequested();
             switch (next.Head)
             {
                 case SequenceFrame sequence when sequence.Index >= sequence.Statements.Count:

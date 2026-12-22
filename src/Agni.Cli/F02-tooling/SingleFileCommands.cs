@@ -373,7 +373,7 @@ internal static class SingleFileCommands
         string? reportPath = input.Options.GetValueOrDefault(CommandCatalog.Report.Name);
         Diagnostic[] diagnostics = [.. checkedProgram.AllDiagnostics];
         CoreProgram? program = checkedProgram.HasErrors ? null
-            : await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
+            : await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.LowerProgram(checkedProgram, cancellationToken), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
         IReadOnlyList<string> problems = program is null
             ? []
             : await DeepWork.RunAsync(() => CodeGenerator.CheckProgram(program, allowLibrary: true), cancellationToken).ConfigureAwait(false);

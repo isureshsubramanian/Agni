@@ -44,18 +44,19 @@ public static class ProofSteps
     }
 
     internal static (List<ObligationResult> Results, List<ProofStepVerdict> Verdicts) Settle(CoreProgram program, ObligationSet set, IReadOnlyList<ObligationResult> found,
-        Func<Obligation, ObligationResult>? unaided = null)
+        Func<Obligation, ObligationResult>? unaided = null, CancellationToken cancellationToken = default)
     {
-        List<(string Function, CoreProof Step)> owners = Owners(program);
+        List<(string Function, CoreProof Step)> owners = Owners(program, cancellationToken);
         var results = new List<ObligationResult>(found);
         if (owners.Count == 0 && !program.Functions.Any(static f => f.IsLemma))
         {
             return (results, []);
         }
 
-        var judge = new StepJudge(program, set, owners);
+        var judge = new StepJudge(program, set, owners, cancellationToken: cancellationToken);
         for (int i = 0; i < results.Count; i++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!results[i].Proved && results[i].Obligation.ReliesOn.FirstOrDefault(static s => s.Kind == CoreProofKind.Hole) is { } hole)
             {
                 results[i] = results[i] with { Reason = "it relies on " + judge.Describe(hole) + ", so the proof is not finished" };
@@ -69,6 +70,7 @@ public static class ProofSteps
             judge.Reset(results);
             for (int i = 0; i < results.Count; i++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (results[i].Proved && judge.Endless(results[i].Obligation.Function) is { } endless)
                 {
                     results[i] = results[i] with { Proved = false, Reason = "the lemma uses " + endless + ", which may not finish, so facts about it cannot be trusted", Certificate = null };
@@ -78,6 +80,7 @@ public static class ProofSteps
 
             for (int i = 0; i < results.Count; i++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (results[i].Proved && results[i].Obligation.Kind == ObligationKind.Ensures && judge.LemmaBody(results[i].Obligation.Function) is { } weak)
                 {
                     results[i] = results[i] with { Proved = false, Reason = weak, Certificate = null };
@@ -87,6 +90,7 @@ public static class ProofSteps
 
             for (int i = 0; i < results.Count; i++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 ObligationResult result = results[i];
                 if (!result.Proved || result.Obligation.ReliesOn.Count == 0)
                 {
@@ -123,16 +127,18 @@ public static class ProofSteps
         return judge.CheckStepCertificates;
     }
 
-    private static List<(string Function, CoreProof Step)> Owners(CoreProgram program)
+    private static List<(string Function, CoreProof Step)> Owners(CoreProgram program, CancellationToken cancellationToken = default)
     {
         var owners = new List<(string Function, CoreProof Step)>();
         foreach (CoreFunction function in program.Functions)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             owners.AddRange(CoreWalk.Statements(function.Body).OfType<CoreProof>().Select(p => (function.Name, p)));
         }
 
         foreach (CoreFunction test in program.Tests)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             owners.AddRange(CoreWalk.Statements(test.Body).OfType<CoreProof>().Select(p => ("test \"" + test.Name + "\"", p)));
         }
 
@@ -185,13 +191,13 @@ public static class ProofSteps
         private IReadOnlyList<ObligationResult> results = [];
 
         public StepJudge(CoreProgram program, ObligationSet set, List<(string Function, CoreProof Step)> owners,
-            Func<ObligationResult, string?>? check = null)
+            Func<ObligationResult, string?>? check = null, CancellationToken cancellationToken = default)
         {
             this.program = program;
             this.set = set;
             this.owners = owners;
             this.check = check;
-            facts = new ProgramFacts(program);
+            facts = new ProgramFacts(program, cancellationToken);
             foreach ((string function, CoreProof step) in owners)
             {
                 ownerOf[step] = function;

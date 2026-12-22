@@ -8,6 +8,7 @@ public sealed partial class Parser
     public const int MaxNesting = 100;
 
     private readonly SourceFile _file;
+    private readonly CancellationToken _cancellationToken;
     private readonly List<Token> _tokens;
     private readonly List<Diagnostic> _diagnostics = [];
     private int _position;
@@ -29,14 +30,16 @@ public sealed partial class Parser
     private bool _blockEndsAtElse;
     private int _secondStatementLineStart = -1;
 
-    private Parser(SourceFile file, IReadOnlyList<Token> tokens, bool linesFromLexer)
+    private Parser(SourceFile file, IReadOnlyList<Token> tokens, bool linesFromLexer, CancellationToken cancellationToken)
     {
         _file = file;
+        _cancellationToken = cancellationToken;
         _tokens = [];
         var raw = new List<Token>();
         bool hasStatementEnds = false;
         foreach (Token token in tokens)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             hasStatementEnds |= token.Kind == TokenKind.NewLine;
             _tokens.Add(token);
             if (token.Kind != TokenKind.NewLine)
@@ -64,25 +67,29 @@ public sealed partial class Parser
         }
     }
 
-    public static SyntaxTree Parse(SourceFile file)
+    public static SyntaxTree Parse(SourceFile file) => ParseSource(file, CancellationToken.None);
+
+    public static SyntaxTree ParseSource(SourceFile file, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(file);
-        return Parse(Lexer.Lex(file));
+        return Parse(Lexer.Lex(file, cancellationToken), cancellationToken);
     }
 
-    public static SyntaxTree Parse(LexedFile lexed)
+    public static SyntaxTree Parse(LexedFile lexed) => Parse(lexed, CancellationToken.None);
+
+    private static SyntaxTree Parse(LexedFile lexed, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(lexed);
-        var parser = new Parser(lexed.File, lexed.Tokens, linesFromLexer: true);
+        var parser = new Parser(lexed.File, lexed.Tokens, linesFromLexer: true, cancellationToken);
         SyntaxNode root = parser.ParseFile();
         IReadOnlyList<Diagnostic> diagnostics = [.. lexed.Diagnostics, .. parser._diagnostics];
-        return new SyntaxTree(lexed.File, root, ClosingFixCheck.Check(lexed.File, diagnostics, ParseDiagnosticsOnly));
+        return new SyntaxTree(lexed.File, root, ClosingFixCheck.Check(lexed.File, diagnostics, file => ParseDiagnosticsOnly(file, cancellationToken)));
     }
 
-    private static IReadOnlyList<Diagnostic> ParseDiagnosticsOnly(SourceFile file)
+    private static IReadOnlyList<Diagnostic> ParseDiagnosticsOnly(SourceFile file, CancellationToken cancellationToken)
     {
-        LexedFile lexed = Lexer.Lex(file);
-        var parser = new Parser(lexed.File, lexed.Tokens, linesFromLexer: true);
+        LexedFile lexed = Lexer.Lex(file, cancellationToken);
+        var parser = new Parser(lexed.File, lexed.Tokens, linesFromLexer: true, cancellationToken);
         parser.ParseFile();
         return [.. lexed.Diagnostics, .. parser._diagnostics];
     }
@@ -91,7 +98,7 @@ public sealed partial class Parser
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(tokens);
-        var parser = new Parser(file, tokens, linesFromLexer: false);
+        var parser = new Parser(file, tokens, linesFromLexer: false, CancellationToken.None);
         SyntaxNode root = parser.ParseFile();
         return new SyntaxTree(file, root, parser._diagnostics);
     }
@@ -116,6 +123,7 @@ public sealed partial class Parser
 
     private SyntaxToken Take()
     {
+        _cancellationToken.ThrowIfCancellationRequested();
         Token token = Current;
         if (token.Kind == TokenKind.EndOfFile)
         {
