@@ -25,7 +25,10 @@ public static class SavedTest
             name.Append(char.ToLowerInvariant(c));
         }
 
-        return name.Length == 0 ? "receiver" : name.ToString();
+        string receiver = name.Length == 0 ? "receiver" : name.ToString();
+        return Agni.Syntax.TokenFacts.ReservedWords.Contains(receiver, StringComparer.Ordinal)
+            || Agni.Syntax.TokenFacts.BuiltInNames.Contains(receiver, StringComparer.Ordinal)
+            ? receiver + "_value" : receiver;
     }
 
     internal static (IReadOnlyList<string> Setup, string Call) CallOf(CoreFunction function, Generated[] inputs) => CallOf(function, inputs, null);

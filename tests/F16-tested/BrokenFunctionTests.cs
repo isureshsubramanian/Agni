@@ -138,6 +138,7 @@ internal static class BrokenFunctionTests
     {
         const string source =
             "record HTTPCounter {\n    hits: Int\n\n    mut fn hit()\n        requires hits >= 0 and hits < 1000\n        ensures hits == old(hits) + 1\n    {\n        hits += 2\n    }\n}\n\n"
+            + "record IN {\n    hits: Int\n\n    mut fn hit()\n        requires hits >= 0 and hits < 1000\n        ensures hits == old(hits) + 1\n    {\n        hits += 2\n    }\n}\n\n"
             + "fn bump(mut x: Int)\n    requires x >= 0 and x < 1000\n    ensures x == old(x) + 1\n{\n    x += 2\n}\n";
         GeneratedReport report = await RunAsync(source, cancellationToken).ConfigureAwait(false);
         GeneratedFunctionReport bump = Caught(report, "bump", "bump broke its promise ensures x == old(x) + 1");
@@ -147,6 +148,9 @@ internal static class BrokenFunctionTests
         Check.Equal("mut http_counter.hit()", hit.Call, "the record's call");
         Check.Equal("http_counter", hit.FailingInput.Single().Name, "the record is named after its type, with a run of capitals kept as one word");
         Check.Equal(CoreRunOutcome.Stopped, (await RunSavedAsync(source, hit, cancellationToken).ConfigureAwait(false)).Outcome, "the saved test fails");
+        GeneratedFunctionReport reserved = Caught(report, "IN.hit", "IN.hit broke its promise ensures hits == old(hits) + 1");
+        Check.Equal("mut in_value.hit()", reserved.Call, "a receiver name that would be a reserved word gets a suffix");
+        Check.Equal(CoreRunOutcome.Stopped, (await RunSavedAsync(source, reserved, cancellationToken).ConfigureAwait(false)).Outcome, "the saved test with a suffixed receiver compiles and fails");
         Check.Equal(CoreRunOutcome.Stopped, (await RunSavedAsync(source, bump, cancellationToken).ConfigureAwait(false)).Outcome, "the saved test fails");
     }
 
