@@ -208,7 +208,7 @@ public static class TextBoundary
 
             if (entry.Value is not { } current)
             {
-                given!.StopNull(PathOf(steps, entry.Step));
+                given!.StopNull(PathOf(steps, entry.Step, nodes));
                 continue;
             }
 
@@ -216,7 +216,7 @@ public static class TextBoundary
             {
                 if (given is not null && open.Contains(current))
                 {
-                    given.StopCycle(PathOf(steps, entry.Step));
+                    given.StopCycle(PathOf(steps, entry.Step, nodes));
                 }
 
                 continue;
@@ -227,7 +227,7 @@ public static class TextBoundary
             {
                 if (current is Delegate or ISequence)
                 {
-                    RefuseCrossing(current, given?.ForPath(PathOf(steps, entry.Step)));
+                    RefuseCrossing(current, given?.ForPath(PathOf(steps, entry.Step, nodes)));
                 }
 
                 replacements.Add(current, current is string leaf ? RepairText(leaf) : current);
@@ -263,7 +263,7 @@ public static class TextBoundary
                         replacements.TryAdd(item, item);
                         continue;
                     case Delegate or ISequence:
-                        RefuseCrossing(item, given.ForPath(PathOf(steps, entry.Step) + Segment(current, i)));
+                        RefuseCrossing(item, given.ForPath(PathOf(steps, entry.Step, nodes) + Segment(current, i, node.Items)));
                         continue;
                     default:
                         break;
@@ -282,19 +282,20 @@ public static class TextBoundary
         _ => true,
     };
 
-    private static string PathOf(List<(int Parent, object Owner, int Index)> steps, int last)
+    private static string PathOf(List<(int Parent, object Owner, int Index)> steps, int last, Dictionary<object, Node> nodes)
     {
         var parts = new List<string>();
         for (int at = last; at >= 0; at = steps[at].Parent)
         {
-            parts.Add(Segment(steps[at].Owner, steps[at].Index));
+            var step = steps[at];
+            parts.Add(Segment(step.Owner, step.Index, nodes[step.Owner].Items));
         }
 
         parts.Reverse();
         return string.Concat(parts);
     }
 
-    private static string Segment(object owner, int index)
+    private static string Segment(object owner, int index, IReadOnlyList<object?> items)
     {
         string number(int n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
         switch (owner)
@@ -305,9 +306,9 @@ public static class TextBoundary
                 return "." + shape.Names[index];
             }
 
-            case ICollection collection:
+            case ICollection:
             {
-                Type definition = collection.GetType().GetGenericTypeDefinition();
+                Type definition = owner.GetType().GetGenericTypeDefinition();
                 if (definition == typeof(AgniSet<>))
                 {
                     return ".items[" + number(index) + "]";
@@ -323,7 +324,7 @@ public static class TextBoundary
                     return ".keys[" + number(index / 2) + "]";
                 }
 
-                object? key = collection.BoundaryItems()[index - 1];
+                object? key = items[index - 1];
                 return key is string or long ? "[" + ValueText.Write(key, quoteText: true) + "]" : ".values[" + number(index / 2) + "]";
             }
 

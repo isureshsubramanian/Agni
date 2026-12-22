@@ -79,7 +79,11 @@ public static class Handoff
                     TextBoundary.RefuseCrossing(value);
                     return;
                 case TextBoundary.ICollection { MayHoldParts: false } flat:
-                    _done.TryAdd(value, flat.CloneFlat());
+                    if (!_done.ContainsKey(value))
+                    {
+                        _done.Add(value, flat.CloneFlat());
+                    }
+
                     return;
                 case TextBoundary.ICollection:
                     break;
