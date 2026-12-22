@@ -19,7 +19,7 @@ internal static class GeneratedTestCommand
     public const string SeedOption = "--seed";
 
     public const string Detail =
-        " With --generated it runs no written tests: for every function with an ensures line or a range fit check in its body or requires lines it makes up to 100 inputs and checks the requires lines, from a fixed seed (1, or --seed <n>), calls the function on the reference interpreter, and reports each function as TESTED, BROKEN or NOT TESTED. "
+        " With --generated it runs no written tests: for every function with an ensures line or a range fit check in its body or requires lines it tries for 100 inputs that meet the requires lines, within the time limit, from a fixed seed (1, or --seed <n>), calls the function on the reference interpreter, and reports each function as TESTED, BROKEN or NOT TESTED. "
         + "The first failing input of a broken function, made as small as possible, is shown and saved as an ordinary test at the end of the file, so 'agni test' repeats it. Twin comparisons are saved when you include --save. It gives 1 when a function is broken.";
 
     private const string Indent = "      ";
@@ -63,15 +63,37 @@ internal static class GeneratedTestCommand
 
         string current = string.Empty;
         bool mainCalled = false;
+        int inputsTried = 0;
+        int depthSkipped = 0;
+        int earlierDepthSkipped = 0;
         GeneratedReport report;
         try
         {
-            report = await GeneratedTests.RunAsync(program, new GeneratedTestOptions { Seed = SeedOf(input), MainCalled = () => mainCalled = true }, name => current = name, timer.Token).ConfigureAwait(false);
+            var options = new GeneratedTestOptions
+            {
+                Seed = SeedOf(input),
+                MainCalled = () => mainCalled = true,
+                RetryRejectedRequirements = true,
+                InputProgress = (tried, tooDeep) => (inputsTried, depthSkipped) = (tried, tooDeep),
+            };
+            report = await GeneratedTests.RunAsync(program, options, name =>
+            {
+                current = name;
+                inputsTried = 0;
+                earlierDepthSkipped += depthSkipped;
+                depthSkipped = 0;
+            }, timer.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            string message = $"The time limit of {TestCommand.Describe(limit)} for the whole run ran out while inputs were being generated for {current}, so it was stopped and no further functions were tested.";
-            return await ReportTimedOutAsync(source.Path, diagnostics, current, message, limit, SeedOf(input), mainCalled, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            string message = $"The time limit of {TestCommand.Describe(limit)} for the whole run ran out while inputs were being generated for {current}. "
+                + $"{Inputs(inputsTried)} ran for {current}, and no further functions were tested.";
+            if (earlierDepthSkipped + depthSkipped > 0)
+            {
+                message += "\n" + DepthMessage;
+            }
+
+            return await ReportTimedOutAsync(source.Path, diagnostics, current, message, inputsTried, limit, SeedOf(input), mainCalled, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         var saved = new Dictionary<GeneratedFunctionReport, Saving>();
@@ -233,8 +255,6 @@ internal static class GeneratedTestCommand
     {
         CoreRunOutcome.OutOfSteps =>
             string.Create(CultureInfo.InvariantCulture, $"it failed only because the reference interpreter's budget of {GeneratedTestOptions.DefaultStepBudget:N0} steps ran out. A compiled 'agni test' run has no step budget, so a saved test would not repeat the failure. Look for a loop that runs too long or never ends"),
-        CoreRunOutcome.TooDeep =>
-            string.Create(CultureInfo.InvariantCulture, $"it failed only because the reference interpreter stops calls nested more than {CoreRunLimits.Default.MaxCallDepth:N0} deep. A compiled 'agni test' run goes on until the stack runs out and then stops with 'out of stack: calls nested too deep', which may be much deeper or not happen at all, so a saved test would not repeat the failure. Look for recursion that goes very deep or never ends"),
         _ => null,
     };
 
@@ -344,8 +364,16 @@ internal static class GeneratedTestCommand
                 break;
         }
 
+        if (function.DepthSkipped > 0)
+        {
+            text.Append('\n').Append(Indent).Append(DepthMessage);
+        }
+
         return text.ToString();
     }
+
+    private static string DepthMessage =>
+        string.Create(CultureInfo.InvariantCulture, $"Some inputs were too deep for the test runner (limit: {CoreRunLimits.Default.MaxCallDepth:N0} nested calls).");
 
     private static string Inputs(int count) => count == 1 ? "1 input" : count.ToString(CultureInfo.InvariantCulture) + " inputs";
 
@@ -432,7 +460,7 @@ internal static class GeneratedTestCommand
     }
 
     private static async Task<int> ReportTimedOutAsync(
-        string path, Diagnostic[] diagnostics, string current, string message, TimeSpan limit, ulong seed, bool mainCalled, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        string path, Diagnostic[] diagnostics, string current, string message, int inputsTried, TimeSpan limit, ulong seed, bool mainCalled, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         if (json)
         {
@@ -441,12 +469,13 @@ internal static class GeneratedTestCommand
                 WriteHeader(w, limit, seed);
                 w.WriteString("message", message);
                 w.WriteString("running", current);
+                w.WriteNumber("inputsTried", inputsTried);
                 w.WriteBoolean("mainCalled", mainCalled);
             }, cancellationToken).ConfigureAwait(false);
         }
         else
         {
-            await error.WriteLineAsync(("TIMED OUT   " + current + "\n" + Indent + message + "\n" + MainLine(mainCalled)).AsMemory(), cancellationToken).ConfigureAwait(false);
+            await error.WriteLineAsync(("TIMED OUT   " + current + "\n" + Indent + message.Replace("\n", "\n" + Indent, StringComparison.Ordinal) + "\n" + MainLine(mainCalled)).AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
         return ExitCodes.Failures;
@@ -530,6 +559,12 @@ internal static class GeneratedTestCommand
         {
             w.WriteNumber("inputsReachingPackageCode", function.PackageSkipped);
         }
+        if (function.DepthSkipped > 0)
+        {
+            w.WriteNumber("inputsTooDeep", function.DepthSkipped);
+            w.WriteString("depthMessage", DepthMessage);
+        }
+
         if (function.Outcome == GeneratedOutcome.NotTested)
         {
             w.WriteString("reason", function.Reason);

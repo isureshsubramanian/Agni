@@ -417,6 +417,11 @@ internal sealed partial class CoreMachine
                     ? FormatInterfaceValue(a[0])
                     : CoreText.Of(a[0]!, textType);
             case CoreOperation.Concat:
+                if (a.Length > 1 && a.Sum(static piece => (long)((string)piece!).Length) > SizeLimit.LargestText)
+                {
+                    throw Stop(StopKind.TooLarge, at, SizeLimit.Details("text", "UTF-16 code units", SizeLimit.LargestText));
+                }
+
                 var text = new StringBuilder();
                 foreach (object? piece in a)
                 {
@@ -428,7 +433,7 @@ internal sealed partial class CoreMachine
                 return System.Collections.Immutable.ImmutableList.CreateRange(
                     AgniOrder.Sort((System.Collections.Immutable.ImmutableList<object?>)a[0]!));
             case CoreOperation.SequenceToList:
-                return MaterializeSequence((CoreSequence)a[0]!);
+                return MaterializeSequence((CoreSequence)a[0]!, at);
             case CoreOperation.Print:
                 _output.Write(string.Concat((string)a[0]!, ProgramOutput.LineEnd));
                 return null;
