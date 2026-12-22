@@ -56,7 +56,15 @@ internal static class Prompts
         ];
     }
 
-    public static string CleanReply(string reply)
+    public static string CleanReply(string reply, string replyShape)
+    {
+        string text = CleanFence(reply);
+        return string.Equals(replyShape, "sentence", StringComparison.Ordinal)
+            ? string.Join(' ', text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            : text;
+    }
+
+    private static string CleanFence(string reply)
     {
         ArgumentNullException.ThrowIfNull(reply);
         string text = reply.ReplaceLineEndings("\n").Trim();

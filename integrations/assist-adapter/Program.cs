@@ -33,7 +33,7 @@ try
     {
         using IChatClient client = Providers.Create(provider, Environment.GetEnvironmentVariable);
         ChatResponse response = await client.GetResponseAsync(Prompts.Messages(request), cancellationToken: stop.Token).ConfigureAwait(false);
-        answer = Prompts.CleanReply(response.Text);
+        answer = Prompts.CleanReply(response.Text, request.ReplyShape);
     }
 
     if (answer.Length == 0)
@@ -106,7 +106,16 @@ static async Task<string> ReadInputAsync(CancellationToken cancellationToken)
     char[] buffer = new char[8192];
     while (true)
     {
-        int count = await reader.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+        int count;
+        try
+        {
+            count = await reader.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+        catch (DecoderFallbackException)
+        {
+            throw new AdapterException("the request on standard input is not valid UTF-8", AdapterException.BadRequest);
+        }
+
         if (count == 0)
         {
             break;
