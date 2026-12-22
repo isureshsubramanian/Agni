@@ -81,24 +81,29 @@ internal static class LibraryBuild
         ArgumentNullException.ThrowIfNull(input);
         ProjectPackages project = ProjectTarget.Project!;
         string folder = Path.Combine(Path.GetDirectoryName(project.FullPath) ?? ".", "bin");
+        string state = Path.Combine(Path.GetDirectoryName(folder)!, ".agni");
+        string staging = Path.Combine(state, "pack-stage");
+        bool msbuild = input.Options.ContainsKey("--msbuild");
         if (!input.Options.ContainsKey(PackOption))
         {
+            if (ClearLeftoversBeforeBuild(state, folder, staging) is { } leftover)
+            {
+                return await SingleFileCommands.ReportInputProblemsAsync(source.Path, [leftover], msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
             return await VerifyAndBuildAsync(source, checkedProgram, input, project, folder, folder, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        string state = Path.Combine(Path.GetDirectoryName(folder)!, ".agni");
-        string staging = Path.Combine(state, "pack-stage");
         string operation = $"Packing into '{folder}' could not start";
-        string next = string.Empty;
         try
         {
             Directory.CreateDirectory(state);
             using var guard = new FileStream(Path.Combine(state, "pack.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
-            operation = $"Packing could not recover a previous publication in '{folder}' or clear staging in '{staging}'";
-            next = " Fix the reported file problem, then run agni build --pack again.";
-            RecoverPublications(folder);
-            DeleteDirectory(staging);
-            next = string.Empty;
+            if (ClearPackLeftovers(folder, staging) is { } leftover)
+            {
+                return await SingleFileCommands.ReportInputProblemsAsync(source.Path, [leftover], msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
             operation = "A file operation failed while verifying or compiling the library for packing";
             try
             {
@@ -112,8 +117,62 @@ internal static class LibraryBuild
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return await SingleFileCommands.ReportInputProblemsAsync(source.Path,
-                [$"{operation}: {exception.Message}{next}"],
-                input.Options.ContainsKey("--msbuild"), input.Json, output, error, cancellationToken).ConfigureAwait(false);
+                [$"{operation}: {exception.Message}"],
+                msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static bool HasPackLeftovers(string folder, string staging) =>
+        Directory.Exists(staging)
+        || (Directory.Exists(folder) && Directory.EnumerateDirectories(folder, TransactionPrefix + "*").Any());
+
+    private static string? ClearLeftoversBeforeBuild(string state, string folder, string staging)
+    {
+        if (!HasPackLeftovers(folder, staging))
+        {
+            return null;
+        }
+
+        FileStream guard;
+        try
+        {
+            Directory.CreateDirectory(state);
+            guard = new FileStream(Path.Combine(state, "pack.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        using (guard)
+        {
+            return ClearPackLeftovers(folder, staging);
+        }
+    }
+
+    private static string? ClearPackLeftovers(string folder, string staging)
+    {
+        string current = staging;
+        try
+        {
+            if (Directory.Exists(folder))
+            {
+                foreach (string transaction in Directory.GetDirectories(folder, TransactionPrefix + "*").Order(StringComparer.Ordinal))
+                {
+                    current = transaction;
+                    RecoverLeftover(transaction);
+                }
+            }
+
+            current = staging;
+            DeleteDirectory(staging);
+            return null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            string shown = ShownPaths.Relative(current);
+            return $"Agni could not clean up '{shown}', left by an interrupted agni build --pack: {exception.Message} "
+                + $"Close programs that use files in '{ShownPaths.Relative(folder)}', make '{shown}' writable or move it out of the project folder, then run the build again.";
         }
     }
 
@@ -242,24 +301,16 @@ internal static class LibraryBuild
         }
     }
 
-    private static void RecoverPublications(string folder)
+    private static void RecoverLeftover(string transaction)
     {
-        if (!Directory.Exists(folder))
+        string name = Path.GetFileName(transaction);
+        if (name.StartsWith(CleanupPrefix, StringComparison.Ordinal) && Guid.TryParseExact(name[CleanupPrefix.Length..], "N", out _))
         {
-            return;
+            DeleteDirectory(transaction);
         }
-
-        foreach (string transaction in Directory.GetDirectories(folder, TransactionPrefix + "*").Order(StringComparer.Ordinal))
+        else if (Guid.TryParseExact(name[TransactionPrefix.Length..], "N", out _))
         {
-            string name = Path.GetFileName(transaction);
-            if (name.StartsWith(CleanupPrefix, StringComparison.Ordinal) && Guid.TryParseExact(name[CleanupPrefix.Length..], "N", out _))
-            {
-                DeleteDirectory(transaction);
-            }
-            else if (Guid.TryParseExact(name[TransactionPrefix.Length..], "N", out _))
-            {
-                RecoverPublication(transaction);
-            }
+            RecoverPublication(transaction);
         }
     }
 

@@ -48,6 +48,21 @@ internal static class AssistLoopTests
                     Check.Equal(Layout(Overflow + "\n\n" + DoubleFn + "\n"), await existing.ReadAsync(rowToken).ConfigureAwait(false));
                 }),
                 ("the files the program uses are sent and only the named file changes", Used_files_are_sent),
+                ("a repair round may correct a range type added in an earlier round", static async rowToken =>
+                {
+                    const string Typo = "type Percent = Int where value >= 0 and valu <= 100";
+                    const string Fixed = "type Percent = Int where value >= 0 and value <= 100";
+                    const string Use = "fn whole(p: Percent) -> Int {\n    return p\n}";
+                    using AssistKit kit = await OpenAsync("range-repair", rowToken).ConfigureAwait(false);
+                    var model = new RecordedModelConnection("alpha", Typo + "\n\n" + Use, Fixed);
+                    AssistResult result = await kit.RunAsync(model, rowToken).ConfigureAwait(false);
+                    Check.Equal(AssistStatus.Done, result.Status, "status: " + Describe(result));
+                    Check.True(result.Rounds[0].CheckErrors > 0, "round 1 has check errors");
+                    Check.SameItems(["replaced type Percent"], result.Rounds[1].Changes, "round 2 changes");
+                    string written = await kit.ReadAsync(rowToken).ConfigureAwait(false);
+                    Check.Contains(Fixed, written);
+                    Check.DoesNotContain("valu <=", written);
+                }),
             ],
             cancellationToken);
 
