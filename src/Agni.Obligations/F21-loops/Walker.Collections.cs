@@ -26,6 +26,8 @@ internal sealed partial class Walker
 
     private int ensuresWrittenItemVisits;
 
+    private int allWrittenItemVisits;
+
     private static Term Len(Term list) => Term.Apply(LengthName, [list]);
 
     private static Term At(Term list, Term index) => Term.Apply(ItemName, [list, index]);
@@ -407,7 +409,7 @@ internal sealed partial class Walker
             }
 
             CountWrittenItemVisit();
-            if (writtenItemVisits > ObligationGenerator.MaxPaths || Found.Count > ObligationGenerator.MaxObligations)
+            if (writtenItemVisits > ObligationGenerator.MaxPaths || ++allWrittenItemVisits > ObligationGenerator.MaxPaths * 32 || Found.Count > ObligationGenerator.MaxObligations)
             {
                 throw new TooManyPaths();
             }
