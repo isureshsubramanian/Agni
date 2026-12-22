@@ -4,6 +4,8 @@ namespace Agni.Obligations;
 
 public sealed record KeeperVerdict(string Function, CoreCheck Check, bool Proved, string Reason)
 {
+    public int? SearchInputCount { get; init; }
+
     public Counterexample? Counterexample { get; init; }
 
     public int? Bound { get; init; }
@@ -82,7 +84,7 @@ public static class KeeperVerdicts
 
         if ((mine.FirstOrDefault(static r => !r.Proved && !r.ReliesOnUnproved) ?? mine.FirstOrDefault(static r => !r.Proved)) is { } failed)
         {
-            return new KeeperVerdict(function.Name, check, false, failed.Reason);
+            return new KeeperVerdict(function.Name, check, false, failed.Reason) { SearchInputCount = failed.SearchInputCount };
         }
 
         LoopVerdict? weak = loops.FirstOrDefault(l => l.Promise.IsInvariant && !l.Proved && !l.OthersRetried

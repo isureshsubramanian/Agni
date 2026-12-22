@@ -31,6 +31,8 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
     that tools can match on: the function's own name (`total`), or for a function value the id of the
     function it is written in, then `.fn@line:column` where it is made (`main.fn@12:9`).
     A Broken that could not be confirmed in compiled code has a `"note"` in its counterexample.
+    A reason with a search note shows up to five input tuples. `"searchInputCount"` gives the
+    total number of tuples run in that search.
     A `not sure` from the algebra solver also has a `"reasonCode"`, such as `solver-no-proof` or
     `solver-out-of-steps`; the codes and what to do are in
     [Solver reason codes](PROOF-MESSAGES.md#solver-reason-codes) and

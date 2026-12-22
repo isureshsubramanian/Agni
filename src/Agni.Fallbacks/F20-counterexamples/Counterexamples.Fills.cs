@@ -34,7 +34,7 @@ internal sealed class FillChoice(int variant)
     public FillChoice Plain => Variant == 0 ? this : plain ??= new FillChoice(0);
 }
 
-internal sealed class PendingFill(int position, ObligationResult result, Candidate candidate, string note, bool ranFirst)
+internal sealed class PendingFill(int position, ObligationResult result, Candidate candidate, string note, bool ranFirst, int? searchInputCount)
 {
     public int Position { get; } = position;
 
@@ -45,6 +45,8 @@ internal sealed class PendingFill(int position, ObligationResult result, Candida
     public string Note { get; } = note;
 
     public bool RanFirst { get; } = ranFirst;
+
+    public int? SearchInputCount { get; } = searchInputCount;
 
     public int Runs { get; set; }
 
@@ -96,6 +98,7 @@ internal sealed partial class Replay
             {
                 Reason = fill.Result.Reason + "; " + fill.Note + " (" + tried.ToString(CultureInfo.InvariantCulture)
                     + " different fills of the items the case does not constrain were tried)",
+                SearchInputCount = fill.SearchInputCount,
             };
             changed = true;
         }

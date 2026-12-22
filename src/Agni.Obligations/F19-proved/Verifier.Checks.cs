@@ -139,7 +139,7 @@ public static partial class Verifier
 
         if ((mine.FirstOrDefault(static r => !r.Proved && !r.ReliesOnUnproved) ?? mine.FirstOrDefault(static r => !r.Proved)) is { } failed)
         {
-            return new AssertVerdict(owner, check, false, failed.Reason);
+            return new AssertVerdict(owner, check, false, failed.Reason) { SearchInputCount = failed.SearchInputCount };
         }
 
         LoopVerdict? weak = loops.FirstOrDefault(l => l.Promise.IsInvariant && !l.Proved && !l.OthersRetried

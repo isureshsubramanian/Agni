@@ -9,6 +9,8 @@ namespace Agni.Obligations;
 
 public sealed record ObligationResult(Obligation Obligation, bool Proved, string Reason, string? Certificate)
 {
+    public int? SearchInputCount { get; init; }
+
     public Candidate? Candidate { get; init; }
 
     public string? CandidateProblem { get; init; }
@@ -22,6 +24,8 @@ public sealed record ObligationResult(Obligation Obligation, bool Proved, string
 
 public sealed record PromiseVerdict(string Function, CorePromise Promise, bool Proved, string Reason)
 {
+    public int? SearchInputCount { get; init; }
+
     public bool IsTwin { get; init; }
 
     public Counterexample? Counterexample { get; init; }
@@ -37,6 +41,8 @@ public sealed record PromiseVerdict(string Function, CorePromise Promise, bool P
 
 public sealed record OverflowVerdict(string Function, CorePrimitive Operation, bool Proved, string Reason)
 {
+    public int? SearchInputCount { get; init; }
+
     public Counterexample? Counterexample { get; init; }
 
     public int? Bound { get; init; }
@@ -48,6 +54,8 @@ public sealed record OverflowVerdict(string Function, CorePrimitive Operation, b
 
 public sealed record AssertVerdict(string Function, CoreCheck Check, bool Proved, string Reason)
 {
+    public int? SearchInputCount { get; init; }
+
     public Counterexample? Counterexample { get; init; }
 
     public int? Bound { get; init; }
@@ -869,7 +877,7 @@ public static partial class Verifier
 
         if ((mine.FirstOrDefault(static r => !r.Proved && !r.ReliesOnUnproved) ?? mine.FirstOrDefault(static r => !r.Proved)) is { } failed)
         {
-            return new PromiseVerdict(function.Name, promise, false, failed.ReliesOnUnproved ? failed.Reason : AtReturn(program, function, failed.Obligation.Check?.Condition.Span ?? failed.Obligation.Span) + ": " + failed.Reason);
+            return new PromiseVerdict(function.Name, promise, false, failed.ReliesOnUnproved ? failed.Reason : AtReturn(program, function, failed.Obligation.Check?.Condition.Span ?? failed.Obligation.Span) + ": " + failed.Reason) { SearchInputCount = failed.SearchInputCount };
         }
 
         if (summary.MayNotFinish is { } open)
@@ -907,7 +915,7 @@ public static partial class Verifier
         }
 
         return (calls.FirstOrDefault(static r => !r.Proved && !r.ReliesOnUnproved) ?? calls.FirstOrDefault(static r => !r.Proved)) is { } failed
-            ? new PromiseVerdict(function, promise, false, failed.ReliesOnUnproved ? failed.Reason : "the call on " + Where(program, failed.Obligation.Span) + " in " + program.ShownName(failed.Obligation.Function) + ": " + failed.Reason)
+            ? new PromiseVerdict(function, promise, false, failed.ReliesOnUnproved ? failed.Reason : "the call on " + Where(program, failed.Obligation.Span) + " in " + program.ShownName(failed.Obligation.Function) + ": " + failed.Reason) { SearchInputCount = failed.SearchInputCount }
             : new PromiseVerdict(function, promise, true, ProvedReason);
     }
 
@@ -940,7 +948,7 @@ public static partial class Verifier
     private static OverflowVerdict Overflow(ObligationResult result) =>
         result.Counterexample is { } broken
             ? new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, false, (result.Obligation.Kind switch { ObligationKind.DivisorNotZero => "it divides by zero ", ObligationKind.ShiftCount => "its shift count is outside 0 to 63 ", ObligationKind.TextInRange => "its text index is out of range ", ObligationKind.ListInRange => "its list index is out of range ", _ => "it overflows " }) + (broken.FixedCall ? "when " + broken.CalledText + " is run" : "when run with " + broken.Shown)) { Counterexample = broken }
-            : new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, result.Proved, result.Reason);
+            : new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, result.Proved, result.Reason) { SearchInputCount = result.SearchInputCount };
 
     private static string AtReturn(CoreProgram program, CoreFunction function, TextSpan span) =>
         function.IsLemma && span.Length <= 1 && span.Start + span.Length == function.Span.Start + function.Span.Length
