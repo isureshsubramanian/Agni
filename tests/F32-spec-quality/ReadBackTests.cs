@@ -43,16 +43,20 @@ internal static class ReadBackTests
                     using CliKit kit = CliKit.Open("f32-read-back-failure");
                     string path = Path.Combine(kit.Folder, "add.agni");
                     await kit.WriteAsync("add.agni", AddOneSource, rowToken).ConfigureAwait(false);
+                    const string status = "read-back not done for add_one:";
+                    var connection = new ProcessModelConnection("recorded\n" + status + " recorded", Path.Combine(kit.Folder, "missing-model"));
+                    using IDisposable models = SpecModels.UseOnly([connection]);
                     foreach (string[] options in new string[][] { [], ["--json"] })
                     {
-                        using IDisposable models = SpecModels.UseOnly([new RecordedModelConnection("recorded", string.Empty)]);
                         using var output = new StringWriter();
                         using var error = new StringWriter();
                         int code = await AgniCommandLine.RunAsync(["spec", path, .. options], output, error, rowToken).ConfigureAwait(false);
                         Check.Equal(0, code, "read-back failure does not change the spec verdict");
                         string[] lines = (output.ToString() + "\n" + error.ToString()).Split('\n');
-                        Check.Equal(1, lines.Count(static line => line.StartsWith("read-back not done for add_one:", StringComparison.Ordinal)),
+                        Check.Equal(1, lines.Count(static line => line.StartsWith(status, StringComparison.Ordinal)),
                             "one read-back failure");
+                        string statusOutput = options.Length == 0 ? output.ToString() : error.ToString();
+                        Check.Contains(status + " Model connection 'recorded " + status + " recorded' could not start the program.", statusOutput);
                     }
                 }),
                 ("function without an intent line is not asked about", No_intent_line_Async),

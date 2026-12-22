@@ -113,6 +113,7 @@ internal static class AuditListTests
             + "Proof holes: none\n"
             + "Promises accepted below Proved: none\n"
             + "Relied-on unproved promises: none\n"
+            + "Taken on trust: 0.\n"
             + "Trusted by Agni:\n"
             + string.Concat(TrustList.Select(static t => "  " + t + "\n")),
             audit.Output.ReplaceLineEndings("\n"),

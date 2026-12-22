@@ -356,7 +356,13 @@ internal static class LibraryBuild
             try
             {
                 string stagedPackage = await WritePackageAsync(project, name, checkedProgram, built.ProgramPath, staging, certificates, cancellationToken).ConfigureAwait(false);
-                IReadOnlyList<string> problems = await CheckPackImportAsync(project, checkedProgram, stagedPackage, built.ProgramPath, cancellationToken).ConfigureAwait(false);
+                (IReadOnlyList<string> problems, IReadOnlyList<Diagnostic> diagnostics) =
+                    await CheckPackImportAsync(project, checkedProgram, stagedPackage, built.ProgramPath, cancellationToken).ConfigureAwait(false);
+                if (diagnostics.Count > 0)
+                {
+                    return await RefusePackAsync(source.Path, diagnostics, json, msbuild, output, error, cancellationToken).ConfigureAwait(false);
+                }
+
                 if (problems.Count > 0)
                 {
                     return await SingleFileCommands.ReportInputProblemsAsync(source.Path, problems, msbuild, json, output, error, cancellationToken)
@@ -501,55 +507,68 @@ internal static class LibraryBuild
         string.Create(CultureInfo.InvariantCulture,
             $"{name} at {ShownPaths.Source(file.Tree.File.Path)}:{file.Tree.File.GetLine(span.Start)}");
 
-    private static string? DescribeEntryClash(CheckedProgram program, string member, string clrName)
+    private static List<(string Name, SourceLocation Location)> FindEntryDeclarations(CheckedProgram program, string member, string clrName)
     {
-        var matches = new List<string>();
+        var matches = new List<(string, SourceLocation)>();
         foreach (CheckedFile file in ProgramCommands.InFileOrder(program))
         {
             matches.AddRange(file.Functions.Where(f => f.IsPublic && (f.Name == clrName || f.Name == member) && f.Declaration is not null)
-                .Select(f => Describe(f.Name, file, f.Declaration!.Span)));
+                .Select(f => (f.Name, new SourceLocation(file.Tree.File, f.Declaration!.Span))));
             matches.AddRange(file.DataTypes.Where(static t => !t.IsKeeper && !t.IsChoice).SelectMany(static t => t.Members)
                 .Where(m => m.Function.IsPublic && (m.QualifiedName == member || CodeGenerator.PublicRecordFunctionName(m.QualifiedName) == clrName))
-                .Select(m => Describe(m.QualifiedName, file, m.Declaration.Span)));
+                .Select(m => (m.QualifiedName, new SourceLocation(file.Tree.File, m.Declaration.Span))));
         }
 
-        return matches.Count > 1
-            ? $"The public function '{member}' has no unique DLL entry. These functions share the entry name: {string.Join(", ", matches)}. Rename one of the functions, then pack again."
-            : null;
+        return matches;
     }
 
-    private static async Task<IReadOnlyList<string>> CheckPackImportAsync(
+    private static async Task<(IReadOnlyList<string> Problems, IReadOnlyList<Diagnostic> Diagnostics)> CheckPackImportAsync(
         ProjectPackages project, CheckedProgram program, string archive, string dll, CancellationToken cancellationToken)
     {
         LibraryPackageRead read = await DeepWork.RunAsync(() => LibraryPackages.Read(archive), cancellationToken).ConfigureAwait(false);
         if (!read.IsValid)
         {
-            return read.Problems;
+            return (read.Problems, []);
         }
 
         LibraryPackage package = read.Package!;
         PackageContractModule[] dependencies = [.. project.Contracts.Select(static c => c.Module)];
         var direct = package.Dependencies.Select(static d => d.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         PackageContractModule contract;
+        List<(string Name, SourceLocation Location)> entries = [];
         try
         {
             contract = LibraryImports.Module(package.Id, package.Version, dll, package.Contract,
                 dependencies.Where(m => direct.Contains(m.Package)).ToDictionary(static m => m.Alias, StringComparer.Ordinal),
-                (member, clrName) => DescribeEntryClash(program, member, clrName));
+                (member, clrName) =>
+                {
+                    entries = FindEntryDeclarations(program, member, clrName);
+                    if (entries.Count < 2)
+                    {
+                        return null;
+                    }
+
+                    IEnumerable<string> matches = entries.Select(static entry => string.Create(CultureInfo.InvariantCulture,
+                        $"{entry.Name} at {ShownPaths.Source(entry.Location.File.Path)}:{entry.Location.Start.Line}:{entry.Location.Start.Column}"));
+                    return $"The public function '{member}' has no unique DLL entry. These functions share the entry name: {string.Join(", ", matches)}. Rename one of the functions, then pack again.";
+                });
         }
         catch (InvalidDataException exception)
         {
-            return [$"{DiagnosticCodes.LibraryImportInvalid.Code}: The contract of {package.Id} {package.Version} cannot be imported. {exception.Message}"];
+            string message = $"The contract of {package.Id} {package.Version} cannot be imported. {exception.Message}";
+            return entries.Count > 1
+                ? ([], [.. entries.Select(entry => new Diagnostic(DiagnosticCodes.LibraryImportInvalid.Code, Severity.Error, message, entry.Location))])
+                : ([$"{DiagnosticCodes.LibraryImportInvalid.Code}: {message}"], []);
         }
 
         CheckedProgram imported = await ProgramLoader.LoadAsync("package_check.agni", string.Empty, cancellationToken, contracts: [.. dependencies, contract]).ConfigureAwait(false);
         CheckedFile file = imported.Files[PackageContractModule.ModuleName(contract.Alias)];
         if (file.HasErrors)
         {
-            return [LibraryImports.CheckProblem(contract, file)];
+            return ([LibraryImports.CheckProblem(contract, file)], []);
         }
 
-        return await AgniCompiler.CheckLibraryLinksAsync(imported, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken, dll).ConfigureAwait(false);
+        return (await AgniCompiler.CheckLibraryLinksAsync(imported, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken, dll).ConfigureAwait(false), []);
     }
 
     internal static Diagnostic[] BrokenVerdicts(CoreProgram program, VerificationReport report)

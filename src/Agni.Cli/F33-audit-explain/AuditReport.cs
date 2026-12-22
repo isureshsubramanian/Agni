@@ -52,6 +52,10 @@ internal sealed record AuditLists(
 {
     public IReadOnlyList<LibraryAssumption> LibraryAssumptions { get; init; } = [];
 
+    public IReadOnlyList<LibraryAssumption> GuardedLibraryPromises { get; init; } = [];
+
+    public int AssumptionCount => Foreign.Count + Holes.Count + AcceptedLower.Count + LibraryAssumptions.Count;
+
     public IReadOnlyList<string> LibraryChanges { get; init; } = [];
 }
 
@@ -98,9 +102,11 @@ internal static class AuditReport
             : await DeepWork.RunAsync(() => CollectReliedOn(program, report, baseline, cancellationToken), cancellationToken).ConfigureAwait(false);
 
         IReadOnlyList<LibraryAssumption> current = LibraryAssumption.From(LibraryCalls.From(program, program.Source));
+        IReadOnlyList<LibraryAssumption> libraryPromises = LibraryAssumption.From(LibraryCalls.From(program));
         return (new AuditLists(foreign, holes, acceptedLower, reliedOn, FixedTrustList)
         {
-            LibraryAssumptions = LibraryAssumption.From(LibraryCalls.From(program)),
+            LibraryAssumptions = [.. libraryPromises.Where(static p => p.Verdict != "Guarded")],
+            GuardedLibraryPromises = [.. libraryPromises.Where(static p => p.Verdict == "Guarded")],
             LibraryChanges = baseline is null ? [] :
             [
                 .. current.Except(baseline.LibraryAssumptions).Select(static a => "added library assumption: " + a.Reading),
@@ -183,6 +189,17 @@ internal static class AuditReport
                 text.Append("  ").Append(assumption.Reading).Append('\n');
             }
         }
+
+        if (lists.GuardedLibraryPromises.Count > 0)
+        {
+            text.Append("Guarded library promises checked at run time:\n");
+            foreach (LibraryAssumption promise in lists.GuardedLibraryPromises)
+            {
+                text.Append("  ").Append(promise.Reading).Append('\n');
+            }
+        }
+
+        text.Append(CultureInfo.InvariantCulture, $"Taken on trust: {lists.AssumptionCount}.\n");
 
         foreach (string change in lists.LibraryChanges)
         {
@@ -272,6 +289,8 @@ internal static class AuditReport
 
         writer.WriteEndArray();
         LibraryAssumption.Write(writer, lists.LibraryAssumptions);
+        LibraryAssumption.Write(writer, lists.GuardedLibraryPromises, "guardedLibraryPromises");
+        writer.WriteNumber("assumptionCount", lists.AssumptionCount);
         if (lists.LibraryChanges.Count > 0)
         {
             writer.WriteStartArray("libraryAssumptionChanges");

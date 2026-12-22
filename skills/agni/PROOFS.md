@@ -407,8 +407,10 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
 ## Checking promises: `agni verify` and `agni test --generated`
 
 - An Agni library call must satisfy its published `requires`. Only recorded Proved library
-  `ensures` supply assumptions. `agni audit` lists them, and the approval lock counts and
-  tracks them by package and version. `agni verify --libraries` re-verifies the packaged sources
+  `ensures` supply assumptions. `agni audit` lists them and reports Guarded package postconditions
+  separately under `Guarded library promises checked at run time`. The audit trust total excludes
+  those Guarded promises. The approval lock tracks package promises by package and version.
+  `agni verify --libraries` re-verifies the packaged sources
   and stops before reporting caller verdicts if public signatures, type declarations (including range rules), type rules, keeper rules, promise verdicts, or interface coverage differ from the package record ([AGNI3628](PROOF-MESSAGES.md#libraries-and-the-proof-cache)).
 - Check, verify and program builds put kernel-accepted proofs in `.agni/cache` beside the project file
   or beside the source file. The kernel re-checks a cached certificate before use, so
@@ -744,6 +746,8 @@ each; the checks share a 200,000,000-work-unit budget per file. Skipped probes g
 Set `AGNI_MODEL_A` and `AGNI_MODEL_B` to executable paths: JSON request on standard input,
 text reply on standard output, 120-second limit, Ctrl+C honoured, replies over 4,000
 characters refused. A model can read the promise back to compare with the intent line.
+If read-back fails, `agni spec` prints one `read-back not done for <function>: <reason>` line
+for that function. With `--json`, the status goes to standard error.
 `--second-opinion` asks both models separately for promise lines from the header, intent
 and type rules, and compares them with each other and the file (one retry on a compile error).
 
