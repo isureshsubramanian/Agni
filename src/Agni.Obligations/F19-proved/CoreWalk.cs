@@ -64,26 +64,28 @@ internal static class CoreWalk
 
     public static IEnumerable<CoreExpression> Within(CoreExpression expression)
     {
-        yield return expression;
-        IEnumerable<CoreExpression> parts = expression switch
+        var pending = new Stack<CoreExpression>();
+        pending.Push(expression);
+        while (pending.TryPop(out CoreExpression? next))
         {
-            CorePrimitive primitive => primitive.Arguments,
-            CoreInterfaceCall call => [call.Target, .. call.Arguments],
-            CoreCall call => call.Arguments,
-            CoreChoose choose => [choose.Condition, choose.WhenTrue, choose.WhenFalse],
-            CoreConstruct construct => construct.Fields,
-            CoreIsCase isCase => [isCase.Value],
-            CoreGetField field => [field.Value],
-            CoreForeignCall foreign => foreign.Arguments,
-            CoreAwait awaited => [awaited.Call],
-            CoreFunctionValue { Captures: { } captures } => [captures],
-            _ => [],
-        };
-        foreach (CoreExpression part in parts)
-        {
-            foreach (CoreExpression inner in Within(part))
+            yield return next;
+            IReadOnlyList<CoreExpression> parts = next switch
             {
-                yield return inner;
+                CorePrimitive primitive => primitive.Arguments,
+                CoreInterfaceCall call => [call.Target, .. call.Arguments],
+                CoreCall call => call.Arguments,
+                CoreChoose choose => [choose.Condition, choose.WhenTrue, choose.WhenFalse],
+                CoreConstruct construct => construct.Fields,
+                CoreIsCase isCase => [isCase.Value],
+                CoreGetField field => [field.Value],
+                CoreForeignCall foreign => foreign.Arguments,
+                CoreAwait awaited => [awaited.Call],
+                CoreFunctionValue { Captures: { } captures } => [captures],
+                _ => [],
+            };
+            for (int i = parts.Count - 1; i >= 0; i--)
+            {
+                pending.Push(parts[i]);
             }
         }
     }

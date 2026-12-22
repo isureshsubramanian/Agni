@@ -45,18 +45,29 @@ internal sealed class Reader
 
     public void Load(string line)
     {
-        Refusal.Unless(line.Length <= ProofKernel.MaxLineChars, $"a line may hold at most {ProofKernel.MaxLineChars} characters");
+        if (line.Length > ProofKernel.MaxLineChars)
+        {
+            throw new Refusal($"a line may hold at most {ProofKernel.MaxLineChars} characters");
+        }
+
         words.Clear();
         at = 0;
         int start = -1;
         for (int i = 0; i < line.Length; i++)
         {
             char c = line[i];
-            Refusal.Unless(
-                c is >= ' ' and <= '~',
-                string.Create(CultureInfo.InvariantCulture, $"character U+{(int)c:X4} at column {i + 1} is not allowed; only printable ASCII and spaces may appear"));
-            bool single = c is '(' or ')' or ':';
-            if (c == ' ' || single)
+            if (c is < ' ' or > '~')
+            {
+                throw new Refusal(string.Create(CultureInfo.InvariantCulture, $"character U+{(int)c:X4} at column {i + 1} is not allowed; only printable ASCII and spaces may appear"));
+            }
+            string? punctuation = c switch
+            {
+                '(' => Open,
+                ')' => Close,
+                ':' => Colon,
+                _ => null,
+            };
+            if (c == ' ' || punctuation is not null)
             {
                 if (start >= 0)
                 {
@@ -64,9 +75,9 @@ internal sealed class Reader
                     start = -1;
                 }
 
-                if (single)
+                if (punctuation is not null)
                 {
-                    words.Add(c.ToString());
+                    words.Add(punctuation);
                 }
             }
             else if (start < 0)
@@ -87,18 +98,30 @@ internal sealed class Reader
 
     public string Next(string wanted)
     {
-        Refusal.Unless(!AtEnd, $"the line ends where {wanted} was expected");
+        if (AtEnd)
+        {
+            throw new Refusal($"the line ends where {wanted} was expected");
+        }
+
         return words[at++];
     }
 
     public void Expect(string word, string wanted)
     {
         string got = Next(wanted);
-        Refusal.Unless(string.Equals(got, word, StringComparison.Ordinal), $"expected {wanted} but found '{got}'");
+        if (!string.Equals(got, word, StringComparison.Ordinal))
+        {
+            throw new Refusal($"expected {wanted} but found '{got}'");
+        }
     }
 
-    public void ExpectEnd(string what) =>
-        Refusal.Unless(AtEnd, $"unexpected '{(AtEnd ? string.Empty : words[at])}' after {what}");
+    public void ExpectEnd(string what)
+    {
+        if (!AtEnd)
+        {
+            throw new Refusal($"unexpected '{words[at]}' after {what}");
+        }
+    }
 
     public Node Conclusion()
     {
@@ -192,7 +215,11 @@ internal sealed class Reader
                 return Intern(Kind.Int, string.Empty, None, BigInteger.Parse(word, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture));
             }
 
-            Refusal.Unless(IsName(word), $"'{word}' is not a term");
+            if (!IsName(word))
+            {
+                throw new Refusal($"'{word}' is not a term");
+            }
+
             Use(word, "T0");
             return Make(Kind.Name, word, None);
         }
@@ -256,9 +283,10 @@ internal sealed class Reader
     {
         if (roles.TryGetValue(name, out string? earlier))
         {
-            Refusal.Unless(
-                string.Equals(earlier, role, StringComparison.Ordinal),
-                $"the name '{name}' is used as {Describe(role)} here but as {Describe(earlier)} earlier");
+            if (!string.Equals(earlier, role, StringComparison.Ordinal))
+            {
+                throw new Refusal($"the name '{name}' is used as {Describe(role)} here but as {Describe(earlier)} earlier");
+            }
         }
         else
         {

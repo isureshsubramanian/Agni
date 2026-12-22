@@ -16,7 +16,7 @@ internal static class BrokenSyntax
             }
         }
 
-        MarkMissingAndSkipped(tree.Root, [], broken);
+        MarkMissingAndSkipped(tree.Root, [], 0, broken);
         MarkStatementsWithSkippedEnds(tree.Root, broken);
         return broken;
     }
@@ -80,18 +80,36 @@ internal static class BrokenSyntax
             ? outer.Start < span.Start && span.Start < outer.End
             : outer.Start <= span.Start && span.End <= outer.End;
 
-    private static void MarkMissingAndSkipped(SyntaxNode node, List<SyntaxNode> path, HashSet<SyntaxNode> broken)
+    private static void MarkMissingAndSkipped(SyntaxNode node, List<SyntaxNode> path, int first, HashSet<SyntaxNode> broken)
     {
         bool isBlock = node.Kind == SyntaxKind.Block;
-        List<SyntaxNode> below = isBlock ? [] : [.. path, node];
-        if (!isBlock && (node.Kind == SyntaxKind.SkippedTokens || node.ChildTokens().Any(t => t.IsMissing)))
+        if (isBlock)
         {
-            broken.UnionWith(below.Where(n => n.Kind != SyntaxKind.File));
+            first = path.Count;
+        }
+        else
+        {
+            path.Add(node);
+            if (node.Kind == SyntaxKind.SkippedTokens || node.ChildTokens().Any(t => t.IsMissing))
+            {
+                for (int i = first; i < path.Count; i++)
+                {
+                    if (path[i].Kind != SyntaxKind.File)
+                    {
+                        broken.Add(path[i]);
+                    }
+                }
+            }
         }
 
         foreach (SyntaxNode child in node.ChildNodes())
         {
-            MarkMissingAndSkipped(child, below, broken);
+            MarkMissingAndSkipped(child, path, first, broken);
+        }
+
+        if (!isBlock)
+        {
+            path.RemoveAt(path.Count - 1);
         }
     }
 }
