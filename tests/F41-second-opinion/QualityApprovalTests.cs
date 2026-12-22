@@ -170,6 +170,34 @@ internal static class QualityApprovalTests
         Check.SameItems(["Ben"], [.. approved.Approvals["keep"]], "Ben's approval was saved");
         Check.True(approved.Quality["keep"].Findings.Values.All(names => names.SequenceEqual(["Asha", "Ben"])),
             "both reviewers acknowledged every open finding");
+
+        string baselinePath = Path.Combine(kit.Folder, BaselineName);
+        string before = await ReadAsync(kit, cancellationToken).ConfigureAwait(false);
+        bool refused = false;
+        try
+        {
+            await Baseline.WriteTextAtomicallyAsync(baselinePath, "{}", before + " ", cancellationToken).ConfigureAwait(false);
+        }
+        catch (BaselineChangedException)
+        {
+            refused = true;
+        }
+
+        Check.True(refused, "a baseline changed since it was read is not overwritten");
+        Check.Equal(before, await ReadAsync(kit, cancellationToken).ConfigureAwait(false), "the changed baseline is left as it was");
+
+        File.SetAttributes(baselinePath, FileAttributes.ReadOnly);
+        try
+        {
+            string unsaved = await SpecWithModelsAsync(path, [], cancellationToken, expected: 2).ConfigureAwait(false);
+            Check.Contains("The quality results were not saved in " + BaselineName, unsaved);
+        }
+        finally
+        {
+            File.SetAttributes(baselinePath, FileAttributes.Normal);
+        }
+
+        Check.Equal(before, await ReadAsync(kit, cancellationToken).ConfigureAwait(false), "a read-only baseline is left as it was");
     }
 
     private static RecordedModelConnection Model(string name, string promise) =>
@@ -180,13 +208,14 @@ internal static class QualityApprovalTests
             _ => "yes, both keep the input nonnegative",
         });
 
-    private static async Task SpecWithModelsAsync(string path, IReadOnlyList<IModelConnection> connections, CancellationToken cancellationToken, int expected = 1)
+    private static async Task<string> SpecWithModelsAsync(string path, IReadOnlyList<IModelConnection> connections, CancellationToken cancellationToken, int expected = 1)
     {
         using var output = new StringWriter();
         using var error = new StringWriter();
         using IDisposable models = SpecModels.UseOnly(connections);
         int code = await AgniCommandLine.RunAsync(["spec", path, "--second-opinion"], output, error, cancellationToken).ConfigureAwait(false);
         Check.Equal(expected, code, output.ToString() + error.ToString());
+        return error.ToString();
     }
 
     private static async Task<CliKit> ImportantWithFindingsAsync(string label, CancellationToken cancellationToken, params string[] ids)
