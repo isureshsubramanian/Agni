@@ -387,6 +387,11 @@ up to 20 test names. The process exits 1 and the JSON answer also carries a usag
 passing tests are hidden. Audit fails for waiting flags, an unusable baseline, source errors or
 fragile verdicts in a stability review.
 
+A ready-made model program lives in `integrations/assist-adapter/` of the Agni repository. It uses
+Microsoft.Extensions.AI to reach OpenAI, Azure OpenAI or Ollama and answers every request `agni assist`
+and `agni spec` send. Publish it, set `AGNI_MODEL_A` to the published program and set
+`AGNI_ADAPTER_PROVIDER`, `AGNI_ADAPTER_MODEL` and the key; its README lists the settings.
+
 ### Projects and packages
 
 Run `agni new shop` (or `agni new --lib shop` for a library), enter `shop`, and use `agni add <name>` for each dependency. Declare the

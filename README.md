@@ -291,6 +291,12 @@ agni assist main.agni "add a function that applies a coupon"
 Agni checks and verifies each reply and sends any problems back, for up to 8 rounds. It writes
 the file only when the code is clean and nothing new is broken.
 
+For a ready-made model program, publish the adapter in
+[`integrations/assist-adapter/`](integrations/assist-adapter/README.md) and point `AGNI_MODEL_A` at
+it. It uses Microsoft.Extensions.AI to reach OpenAI, Azure OpenAI or Ollama, reads its settings
+from environment variables, and is a separate program, so Agni itself still uses no packages
+and holds no keys.
+
 ## Things to try next
 
 Small challenges that show what Agni can do. Each takes a few minutes.
