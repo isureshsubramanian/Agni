@@ -132,11 +132,13 @@ internal sealed partial class Walker
 
     private TextSym WrittenText(string text, PathState path)
     {
-        IReadOnlyList<int> points = TextHeads.CodePoints(text);
-        Term tree = TextHeads.Tree(points);
-        if (tree.Text.Length <= MaxTermText)
+        if (text.Length <= MaxTermText)
         {
-            return new TextSym(tree) { Literal = text };
+            Term tree = TextHeads.Tree(TextHeads.CodePoints(text));
+            if (tree.Text.Length <= MaxTermText)
+            {
+                return new TextSym(tree) { Literal = text };
+            }
         }
 
         if (!longTexts.TryGetValue(text, out Term? named))
