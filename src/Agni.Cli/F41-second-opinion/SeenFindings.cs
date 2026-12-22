@@ -29,7 +29,7 @@ internal static class SeenFindings
     }
 
     public static async Task<IReadOnlySet<string>> SeenIdsAsync(
-        string sourcePath, SyntaxTree tree, CheckedFile checkedFile, IReadOnlyList<SpecFinding> findings, CancellationToken cancellationToken)
+        string sourcePath, CheckedProgram program, IReadOnlyList<SpecFinding> findings, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(findings);
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -45,7 +45,7 @@ internal static class SeenFindings
             return seen;
         }
 
-        ContractSheet sheet = SheetBuilder.Build(tree, checkedFile: checkedFile);
+        ContractSheet sheet = SheetBuilder.Build(program.EntryFile.Tree, checkedFile: program.EntryFile, program: program);
         Dictionary<string, QualityRecord> quality = ApprovalLock.CurrentQuality(sheet, baseline);
         foreach (SpecFinding finding in findings)
         {

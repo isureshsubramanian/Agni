@@ -1,6 +1,4 @@
-using Agni.Semantics;
 using Agni.SpecQuality;
-using Agni.Syntax;
 
 namespace Agni.Cli;
 
@@ -22,11 +20,4 @@ internal static class SpecSteps
 
     public static Task<SpecFinding> SuggestAsync(SpecSource source, SpecFinding finding, SpecBudget budget, CancellationToken cancellationToken) =>
         Suggestions.SuggestAsync(source, finding, budget, cancellationToken);
-
-    public static Task<IReadOnlySet<string>> MarkedSeenAsync(
-        SpecSource source, SyntaxTree tree, CheckedFile checkedFile, IReadOnlyList<SpecFinding> findings, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(source);
-        return SeenFindings.SeenIdsAsync(source.Path, tree, checkedFile, findings, cancellationToken);
-    }
 }

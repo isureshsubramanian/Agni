@@ -706,7 +706,9 @@ A person may list functions as important in the baseline (`"important": ["withdr
 important function needs two different names recorded by people with `--approve --by <name>`;
 fewer than two names is refused (`AGNI3100`). Its hint names the first approver when there are
 zero names and the second approver when there is one. A listed name with no function is refused
-(`AGNI3101`). **In Agni 1.0 this two-approver flow cannot be completed with the documented commands:** `--approve` of a file with an important function also needs a quality record with specification checks and a second opinion in the baseline (`AGNI3440`, see [Promise quality](#promise-quality)), and no command writes such a record (`agni spec --second-opinion` changes no file). Tell the person that an important function blocks approval of its file. When a baseline exists and a broken
+(`AGNI3101`). Run `agni spec file.agni --second-opinion` before the two reviewers approve.
+Approval needs the saved checks and a usable second opinion for the current promise
+(`AGNI3440`, see [Promise quality](#promise-quality)). When a baseline exists and a broken
 promise stops `agni run`, that promise is flagged for re-review in the baseline (`"reReview"`), and
 `agni audit file.agni` lists every flag; before a baseline exists, a stop creates no baseline and leaves no flag (set `AGNI_STOP_REPORT=<file>` while running to record stops for `agni audit file.agni --stops <file>`). Only a person clears a flag with
 `agni contracts file.agni --clear <function>`; for an important function the person adds
@@ -732,36 +734,15 @@ This holds for every declared type rule, even one no function uses: adding one i
 
 ## Promise quality
 
-Run `agni spec file.agni` to find conflicting requirements, promises that admit any result,
-and gaps in input cases or result parts, for that file's functions; calls into other files of the program use their promises. Each wrong version shown differs from the real body
-on a tried input yet meets the promise in proof or generated tests; a Tested-only version is
-labelled “not proved”. The score counts the wrong versions caught: all is strong, at least
-half fair, fewer weak, none tried no rating. Suggestions give a checked stronger promise or
-point to `agni contracts file.agni --examples`. Wrong versions and gaps are capped at eight
-each; the checks share a 200,000,000-work-unit budget per file. Skipped probes give reasons
-(`old(...)`, `mut` or `owned` parameters, async or generic functions, lemmas, and functions inside a record, choice or keeper).
+Run `agni spec file.agni` to find conflicting requirements, promises that admit any result, and gaps in input cases or result parts, for that file's functions; calls into other files of the program use their promises. Each wrong version shown differs from the real body on a tried input yet meets the promise in proof or generated tests; a Tested-only version is labelled “not proved”. The score counts the wrong versions caught: all is strong, at least half fair, fewer weak, none tried no rating. Suggestions give a checked stronger promise or point to `agni contracts file.agni --examples`. Wrong versions and gaps are capped at eight each; the checks share a 200,000,000-work-unit budget per file. Skipped probes give reasons (`old(...)`, `mut` or `owned` parameters, async or generic functions, lemmas, and functions inside a record, choice or keeper).
 
-Set `AGNI_MODEL_A` and `AGNI_MODEL_B` to executable paths: JSON request on standard input,
-text reply on standard output, 120-second limit, Ctrl+C honoured, replies over 4,000
-characters refused. A model can read the promise back to compare with the intent line.
-If read-back fails, `agni spec` prints one `read-back not done for <function>: <reason>` line
-for that function. With `--json`, the status goes to standard error.
-`--second-opinion` asks both models separately for promise lines from the header, intent
-and type rules, and compares them with each other and the file (one retry on a compile error).
+Set `AGNI_MODEL_A` and `AGNI_MODEL_B` to executable paths: JSON request on standard input, text reply on standard output, 120-second limit, Ctrl+C honoured, replies over 4,000 characters refused. A model can read the promise back to compare with the intent line. If read-back fails, `agni spec` prints one `read-back not done for <function>: <reason>` line for that function. With `--json`, the status goes to standard error. `--second-opinion` asks both models separately for promise lines from the header, intent and type rules, and compares them with each other and the file (one retry on a compile error).
 
-`spec` reads the source and baseline and changes no file. It exits 0 with no open findings, 1 for open findings,
-impossible requirements or source errors, and 2 for usage errors. Approval of an important function needs a
-current baseline quality record with specification checks run and a usable second opinion; in
-Agni 1.0 no command writes that record, so such an approval is always refused with `AGNI3440`
-(see [The approval lock](#the-approval-lock)).
-Both approvers acknowledge each open finding (optional for other functions) with
-`agni contracts file.agni --approve --by <name> --seen <finding-id>`; `--seen id1,id2` marks
-several, `--seen all` every open one (none open: nothing recorded). The ids are those
-`--approve` finds, which can differ from the ids `agni spec` printed. A single unknown id is
-error `AGNI3441` (exit 1); unknown ids in a list of two or more are a usage error (exit 2) naming
-them. Either way nothing is recorded. Seen findings stay in the text with
-a mark; impossible requirements stay open, also under `all`. Changing the promise invalidates
-the record. The approval command reads it from the baseline, so the report alone cannot satisfy it.
+`spec` saves quality results for the important functions it checks when the baseline already lists them. It updates only the baseline's `quality` section and keeps acknowledgements for findings that are still open with the same id for the current promise. A promise change makes the saved record stale. A run without a usable second opinion saves the checks and keeps the saved opinion and its acknowledged findings while the promise is unchanged. Approval reports which part of the current record is missing (`AGNI3440`).
+
+`spec` exits 0 with no open findings, 1 for open findings, impossible requirements or source errors, and 2 for usage errors. When fewer than two models are configured, `spec --second-opinion` still saves checks for important functions and exits 2.
+
+After reviewing the findings from `agni spec file.agni --second-opinion`, each of two people runs `agni contracts file.agni --approve --by <name> --seen <finding-id>` for the current findings. Use `--seen id1,id2` for several findings or `--seen all` for all open findings except impossible requirements. When findings await a second reviewer, the first approval attempt returns `AGNI3441` and records that reviewer's marks. The second reviewer can then approve. The first reviewer runs `agni contracts file.agni --approve --by <name>` again to save their approval name and complete the two-name lock. Acknowledgements are optional for other functions. For important functions the finding ids come from the saved quality record. A single unknown id is `AGNI3441` (exit 1). An unknown id in a list of two or more is a usage error (exit 2) naming the unknown ids. Either way nothing is recorded. Seen findings stay in the text with a mark. Impossible requirements stay open in spec output and require an explicit id if acknowledged.
 
 ## Editing with `agni edit`
 

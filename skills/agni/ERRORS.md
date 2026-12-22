@@ -232,8 +232,8 @@ These codes appear in the SARIF report from `agni verify --report`.
 
 | Code | Meaning and next step |
 |---|---|
-| `AGNI3440` | Approval needs a current quality record for the important function, including checks and a usable second opinion. In Agni 1.0 no command writes that record (`agni spec --second-opinion` changes no file), so a file with an important function cannot be approved: tell the person ([The approval lock](PROOFS.md#the-approval-lock)). |
-| `AGNI3441` | A finding needs acknowledgement, or `--seen` was used with an unknown finding or without `--approve --by <name>`. Both approvers must acknowledge every open finding for an important function. A refusal that waits only for the second approver records the first approver's acknowledgements. A single unknown `--seen` id is this error (exit 1); unknown ids in a list of two or more are a usage error (exit 2). |
+| `AGNI3440` | Approval needs a current quality record for the important function. The diagnostic identifies missing specification checks, a missing second opinion, or both. Set `AGNI_MODEL_A` and `AGNI_MODEL_B` and run `agni spec file.agni --second-opinion` before approving. See [Promise quality](PROOFS.md#promise-quality). |
+| `AGNI3441` | A finding needs acknowledgement, or `--seen` was used with an unknown finding or without `--approve --by <name>`. After `agni spec file.agni --second-opinion`, each of two people uses `agni contracts file.agni --approve --by <name> --seen <finding-id>` for every open finding on an important function. The first refusal records that reviewer's acknowledgements so the second reviewer can approve. A single unknown id is this error (exit 1). An unknown id in a list of two or more is a usage error (exit 2). |
 | `AGNI3442` | The `requires` lines cannot all hold. Review the reported conflict. |
 | `AGNI3443` | The promise holds for any result. Specify what the function gives back. |
 | `AGNI3444` | The promise accepts a wrong version. Review the reported input and result. |
