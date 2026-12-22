@@ -159,7 +159,8 @@ public static class SheetOutput
 
         foreach (SheetPromise promise in function.Promises)
         {
-            text.Append(indent).Append("    ").Append(promise.Text).Append('\n');
+            string margin = indent + "    ";
+            text.Append(margin).Append(promise.DisplayText?.Replace("\n", "\n" + margin, StringComparison.Ordinal) ?? promise.Text).Append('\n');
             if (interfaceMember)
             {
                 text.Append(indent).Append("      Reading. ").Append(promise.Reading).Append('\n');

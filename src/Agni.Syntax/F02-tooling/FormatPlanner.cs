@@ -63,10 +63,19 @@ internal sealed partial class FormatPlanner
 
             Annotate(node, parent, isArmValue, inInline);
             bool childInline = inInline || (node.Kind == SyntaxKind.Block && _inlineBlocks.Contains(node.FirstToken.Span.Start));
-            bool childIsArmValue = node.Kind == SyntaxKind.ExpressionStatement && parent?.Kind == SyntaxKind.MatchArm;
+            bool childIsArmValue = node.Kind == SyntaxKind.ExpressionStatement
+                && (parent?.Kind == SyntaxKind.MatchArm || isArmValue);
+            SyntaxNode? elseTail = node.Kind == SyntaxKind.Block && parent?.Kind == SyntaxKind.ElseClause
+                ? node.ChildNodes().LastOrDefault()
+                : null;
+            if (elseTail is not null && HasLineBreak(elseTail.Span.Start, elseTail.Span.End))
+            {
+                elseTail = null;
+            }
+
             for (int i = node.Children.Count - 1; i >= 0; i--)
             {
-                stack.Push((node.Children[i], node, childIsArmValue, childInline, promiseDepth));
+                stack.Push((node.Children[i], node, childIsArmValue || ReferenceEquals(node.Children[i], elseTail), childInline, promiseDepth));
             }
         }
     }

@@ -104,7 +104,9 @@ internal static class VerifyCommand
         if (program is null || report is null)
         {
             if (reportPath is not null
-                && await SingleFileCommands.TryWriteReportAsync(reportPath, diagnostics.Select(SarifEntry.FromDiagnostic), json, output, error, cancellationToken).ConfigureAwait(false) is int failedErrorReport)
+                && await SingleFileCommands.TryWriteReportAsync(reportPath, diagnostics.Select(diagnostic =>
+                    SarifEntry.FromDiagnostic(diagnostic)),
+                    json, output, error, cancellationToken).ConfigureAwait(false) is int failedErrorReport)
             {
                 return failedErrorReport;
             }
@@ -178,7 +180,7 @@ internal static class VerifyCommand
         {
             SourceFile current = file.Tree.File;
             VerificationReport local = ProgramCommands.ForFile(program, report, current, includeLibraryRequires: true);
-            await output.WriteAsync((Text(CoreProgram.ShownPath(current), program, local, bound) + ProofOutput.Text(local, holes)).AsMemory(), cancellationToken).ConfigureAwait(false);
+            await output.WriteAsync((Text(current == program.Source ? source.Path : ShownPaths.FromEntry(source.Path, current.Path), program, local, bound) + ProofOutput.Text(local, holes, program)).AsMemory(), cancellationToken).ConfigureAwait(false);
         }
         if (wantsAllProved && !allProved)
         {
@@ -633,7 +635,36 @@ internal static class VerifyCommand
         text.Append(proved ? ProvedWord + "    " : NotSureWord + "  ").Append(what).Append('\n');
         if (!proved)
         {
-            text.Append("          ").Append(reason).Append('\n');
+            AppendReason(text, reason);
+        }
+    }
+
+    internal static void AppendReason(StringBuilder text, string reason)
+    {
+        const int width = 90;
+        const string indent = "          ";
+        foreach (string line in reason.ReplaceLineEndings("\n").Split('\n'))
+        {
+            ReadOnlySpan<char> rest = line.AsSpan();
+            while (rest.Length > width)
+            {
+                int split = rest[..(width + 1)].LastIndexOf(' ');
+                if (split <= 0)
+                {
+                    int next = rest[width..].IndexOf(' ');
+                    if (next < 0)
+                    {
+                        break;
+                    }
+
+                    split = width + next;
+                }
+
+                text.Append(indent).Append(rest[..split]).Append('\n');
+                rest = rest[(split + 1)..].TrimStart();
+            }
+
+            text.Append(indent).Append(rest).Append('\n');
         }
     }
 
@@ -659,7 +690,7 @@ internal static class VerifyCommand
         writer.WriteString("function", program.ShownName(broken.Function));
         writer.WriteString("id", StableId(program, broken.Function));
         CoreFunction? function = broken.Test is { } test ? program.FindTest(test) : program.FindFunction(broken.Function);
-        writer.WriteString("file", ShownPaths.Source(function is null ? program.Source.Path : program.SourceAt(function.Span).Path));
+        writer.WriteString("file", JsonFile(program, function is null ? program.Source.Path : program.SourceAt(function.Span).Path));
         writer.WriteStartArray("inputs");
         foreach (CounterexampleInput input in broken.Inputs)
         {
@@ -849,6 +880,9 @@ internal static class VerifyCommand
     }
 
 
+    private static string JsonFile(CoreProgram program, string path) =>
+        ShownPaths.FromEntry(program.Source.Path, ShownPaths.Source(path));
+
     internal static void WriteReasonCode(Utf8JsonWriter writer, string reason)
     {
         if (Limits.CodeIn(reason) is { } code)
@@ -860,7 +894,7 @@ internal static class VerifyCommand
     internal static void WritePlace(Utf8JsonWriter writer, CoreProgram program, TextSpan span)
     {
         LinePosition position = program.PositionAt(span.Start, span);
-        writer.WriteString("file", ShownPaths.Source(program.SourceAt(span).Path));
+        writer.WriteString("file", JsonFile(program, program.SourceAt(span).Path));
         writer.WriteNumber("line", position.Line);
         writer.WriteNumber("column", position.Column);
     }

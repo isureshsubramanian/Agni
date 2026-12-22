@@ -169,6 +169,8 @@ public static class SheetBuilder
                 PlainReading.Condition(tree, condition, checkedFile),
                 promise.Node.Span)
             {
+                DisplayText = !promise.IsRequires && condition.Kind == SyntaxKind.MatchExpression
+                    ? Formatter.MultilinePromiseText(tree, promise) : null,
                 Bound = bound(promise.Node),
                 Key = checkedFile is null ? null : Meaning.Key(tree, checkedFile, [condition], program: program),
                 Helpers = checkedFile is null ? [] : Meaning.Helpers(tree, checkedFile, [condition], program),

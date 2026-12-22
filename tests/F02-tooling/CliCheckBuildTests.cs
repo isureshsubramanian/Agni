@@ -515,7 +515,6 @@ internal static class CliCheckBuildTests
             ["test"],
             ["contracts"],
             ["build"],
-            ["fmt", "."],
             ["verify", "--bounded", "8"],
         ];
         foreach (string[] line in lines)

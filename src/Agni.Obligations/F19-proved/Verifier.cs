@@ -952,7 +952,9 @@ public static partial class Verifier
     {
         ArgumentNullException.ThrowIfNull(program);
         LinePosition position = program.PositionAt(span.Start, span);
-        string file = program.Modules is null ? string.Empty : program.SourceAt(span).Path + ", ";
+        SourceFile source = program.SourceAt(span);
+        string file = program.Modules is null ? string.Empty
+            : (source.TypedPath ?? ShownPaths.FromEntry(program.Source.Path, source.Path)) + ", ";
         return file + "line " + position.Line.ToString(CultureInfo.InvariantCulture) + ", column " + position.Column.ToString(CultureInfo.InvariantCulture);
     }
 

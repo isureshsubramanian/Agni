@@ -41,10 +41,12 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
   - a command that is not built yet: `not-available`
   - any command, when `agni` itself has a bug: `internal-error` (exit code `70`)
   - a command that could not write its output (a read-only folder, or a file another program is
-    using): `not-written` with `"code": "AGNI3680"` (exit code `2`), including when
-    `contracts --approve` cannot write the baseline. `fmt` that cannot write the file gives
-    `usage-error` with the problem `The
-    formatted file could not be written.` (exit code `2`)
+    using): `not-written` with `"code": "AGNI3680"` (exit code `2`). This includes `fmt` write
+    failures and `contracts --approve` when it cannot write the baseline. The `"message"` gives the
+    reason.
+
+A folder passed where a source file is expected is a usage error. For example,
+`agni run .` reports `'.' is a folder, not a file. 'agni run' takes one .agni file.`
 
 ## The mistakes you will meet most
 
@@ -318,9 +320,9 @@ With `--msbuild`, Agni resolves each diagnostic source path relative to Agni's w
 ## Writing files
 
 A command that cannot write its output stops with `AGNI3680` and exit code `2`, including
-`agni contracts --approve` when the baseline cannot be written.
-`agni fmt` that cannot write the file prints `The formatted file could not be written.`
-with exit code `2` (`--json` status `usage-error`); the file is left unchanged. An unreadable runtime dependency is a build failure that names
+`agni contracts --approve` when the baseline cannot be written. For example,
+`agni fmt` on a read-only file prints `error AGNI3680: agni could not write 'main.agni', so the command stopped: agni may not write there (the folder or the file is read-only). Make that folder and its files writable, or run the command in a folder agni can write to.` Its JSON status is `not-written`.
+An unreadable runtime dependency is a build failure that names
 the asset. A build stages its outputs before replacing individual files. If publication fails,
 Agni attempts to restore the previous files. If restoration fails, Agni reports the recovery
 folder and keeps the backups. The next build attempts to recover an interrupted publication
@@ -435,7 +437,7 @@ Restore errors can include the message from the .NET SDK.
 | `AGNI0001` | The compiler or its tests reference a NuGet package. Remove the package reference. |
 | `AGNI1001` | A character is invalid outside text and comments. Delete it or put it inside quoted text. |
 | `AGNI1003` | A text literal is missing its closing quote. Add the quote. |
-| `AGNI1004` | A text literal uses an unknown escape. Use a supported escape or escape the backslash itself. |
+| `AGNI1004` | A text literal uses an unknown escape. Use a supported escape or escape the backslash itself. For `\r`, the fix is `Write a carriage return as \u{D}`. |
 | `AGNI1006` | A text interpolation is missing its closing brace. Close the inserted expression. |
 | `AGNI1007` | A whole-number literal is outside the Int range. Use a value that fits. |
 | `AGNI1010` | A number has an underscore in the wrong place. Use underscores only between digits. |

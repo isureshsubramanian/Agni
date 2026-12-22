@@ -11,6 +11,7 @@ internal sealed partial class CoreMachine
     private readonly CoreRunLimits _limits;
     private readonly CancellationToken _cancellationToken;
     private readonly bool _countExpressions;
+    private readonly CoreFunction? _trackedMain;
     private readonly Dictionary<string, CoreFunction> _functions;
     private long _steps;
     private int _depth;
@@ -23,6 +24,7 @@ internal sealed partial class CoreMachine
         _limits = limits;
         _cancellationToken = cancellationToken;
         _countExpressions = countExpressions;
+        _trackedMain = limits.MainCalled is null ? null : program.Main;
         _functions = program.Functions.ToDictionary(f => f.Name, StringComparer.Ordinal);
     }
 
@@ -64,6 +66,11 @@ internal sealed partial class CoreMachine
         }
 
         EnterCall(function);
+        if (ReferenceEquals(function, _trackedMain))
+        {
+            _limits.MainCalled?.Invoke();
+        }
+
         string? outerOwner = _promiseOwner;
         try
         {

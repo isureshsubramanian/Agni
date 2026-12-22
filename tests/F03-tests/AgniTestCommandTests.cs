@@ -154,7 +154,7 @@ internal static class AgniTestCommandTests
                 ("No tests JSON", A_file_with_no_tests_in_json),
                 ("Source mistakes text", A_file_with_mistakes_runs_nothing_and_gives_1),
                 ("Source mistakes JSON", A_file_with_mistakes_in_json_says_not_built),
-                ("No file or a folder", No_file_or_a_folder_is_still_not_available),
+                ("Missing operand and folder operand", No_file_is_not_available_and_a_folder_is_a_usage_error),
             ],
             static row => row.Label,
             static (row, token) => row.Verify(token),
@@ -359,7 +359,7 @@ internal static class AgniTestCommandTests
         Check.Contains("is not an Agni file", other.Error);
     }
 
-    private static async Task No_file_or_a_folder_is_still_not_available(CancellationToken cancellationToken)
+    private static async Task No_file_is_not_available_and_a_folder_is_a_usage_error(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("not-available");
         ProcessResult none = await kit.AgniAsync(cancellationToken, "test", "--json").ConfigureAwait(false);
@@ -370,8 +370,8 @@ internal static class AgniTestCommandTests
         }
 
         ProcessResult folder = await kit.AgniAsync(cancellationToken, "test", ".").ConfigureAwait(false);
-        Check.Equal(3, folder.ExitCode, "folder exit code");
-        Check.Contains("is not built yet", folder.Error);
+        Check.Equal(2, folder.ExitCode, "folder exit code");
+        Check.Contains("'.' is a folder, not a file. 'agni test' takes one .agni file.", folder.Error);
     }
 
     [Test]

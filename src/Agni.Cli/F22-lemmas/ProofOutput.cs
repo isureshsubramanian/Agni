@@ -23,14 +23,15 @@ internal static class ProofOutput
             $"; {proved} of {report.ProofSteps.Count} proof {(report.ProofSteps.Count == 1 ? "step" : "steps")} proved");
     }
 
-    public static string Text(VerificationReport report, IReadOnlyList<HoleView> holes)
+    public static string Text(VerificationReport report, IReadOnlyList<HoleView> holes, CoreProgram program)
     {
         ArgumentNullException.ThrowIfNull(report);
         ArgumentNullException.ThrowIfNull(holes);
         var text = new StringBuilder();
         foreach (ProofStepVerdict step in report.ProofSteps)
         {
-            text.Append(step.Proved ? VerifyCommand.ProvedWord + "    " : VerifyCommand.NotSureWord + "  ").Append(step.Function).Append("  ").Append(step.Text).Append('\n');
+            string owner = step.Function.StartsWith("test \"", StringComparison.Ordinal) ? program.ShownName(step.Function) : step.Function;
+            text.Append(step.Proved ? VerifyCommand.ProvedWord + "    " : VerifyCommand.NotSureWord + "  ").Append(owner).Append("  ").Append(step.Text).Append('\n');
             if (step.Kind == ProofStepKind.Hole && holes.FirstOrDefault(h => h.Span == step.Span) is { } hole)
             {
                 text.Append("          goal: ").Append(hole.Goal.Count == 0 ? "nothing is promised here (no 'ensures' line)" : string.Join(" and ", hole.Goal)).Append('\n');
@@ -49,7 +50,7 @@ internal static class ProofOutput
 
             if (!step.Proved)
             {
-                text.Append("          ").Append(step.Reason).Append('\n');
+                VerifyCommand.AppendReason(text, step.Reason);
             }
         }
 

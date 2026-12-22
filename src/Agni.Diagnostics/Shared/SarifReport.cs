@@ -53,7 +53,9 @@ public sealed record SarifEntry
 
     public string? RuleTitle { get; }
 
-    public static SarifEntry FromDiagnostic(Diagnostic diagnostic)
+    public static SarifEntry FromDiagnostic(Diagnostic diagnostic) => FromDiagnostic(diagnostic, null);
+
+    public static SarifEntry FromDiagnostic(Diagnostic diagnostic, string? path)
     {
         ArgumentNullException.ThrowIfNull(diagnostic);
         LinePosition start = diagnostic.Location.Start;
@@ -61,7 +63,7 @@ public sealed record SarifEntry
             diagnostic.Code,
             diagnostic.Severity,
             diagnostic.Message,
-            diagnostic.Location.File.Path,
+            path ?? diagnostic.Location.File.Path,
             start.Line,
             start.Column);
     }

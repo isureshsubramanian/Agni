@@ -17,6 +17,8 @@ public sealed class SourceFile
 
     public string Path { get; }
 
+    public string? TypedPath { get; init; }
+
     public string Text { get; }
 
     public int LineCount => _lineStarts.Length;
