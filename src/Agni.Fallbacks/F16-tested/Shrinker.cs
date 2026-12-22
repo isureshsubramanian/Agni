@@ -108,6 +108,24 @@ internal sealed class Shrinker(CoreProgram program)
 
     private const int MostDetailedShrinkLength = 4096;
 
+    private static IEnumerable<int> EndCuts(int count)
+    {
+        int last = 0;
+        for (int cut = count / 4; cut >= 1; cut /= 2)
+        {
+            if (cut != last)
+            {
+                last = cut;
+                yield return cut;
+            }
+        }
+
+        if (last != 1)
+        {
+            yield return 1;
+        }
+    }
+
     private static IEnumerable<string> TextShrinks(string[] runes)
     {
         yield return string.Empty;
@@ -119,7 +137,11 @@ internal sealed class Shrinker(CoreProgram program)
 
         if (runes.Length > MostDetailedShrinkLength)
         {
-            yield return string.Concat(runes.Take(runes.Length - 1));
+            foreach (int cut in EndCuts(runes.Length))
+            {
+                yield return string.Concat(runes.Take(runes.Length - cut));
+            }
+
             yield break;
         }
 
@@ -159,7 +181,11 @@ internal sealed class Shrinker(CoreProgram program)
             yield return Make([.. items.Skip(items.Count / 2)]);
             if (items.Count > MostDetailedShrinkLength)
             {
-                yield return Make([.. items.Take(items.Count - 1)]);
+                foreach (int cut in EndCuts(items.Count))
+                {
+                    yield return Make([.. items.Take(items.Count - cut)]);
+                }
+
                 yield break;
             }
 
@@ -196,7 +222,11 @@ internal sealed class Shrinker(CoreProgram program)
             if (pairs > MostDetailedShrinkLength)
             {
                 yield return ValueMaker.OfMap(type, [.. parts.Skip(midpoint)]);
-                yield return ValueMaker.OfMap(type, [.. parts.Take(parts.Count - 2)]);
+                foreach (int cut in EndCuts(pairs))
+                {
+                    yield return ValueMaker.OfMap(type, [.. parts.Take(parts.Count - (cut * 2))]);
+                }
+
                 yield break;
             }
 
