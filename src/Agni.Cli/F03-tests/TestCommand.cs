@@ -392,7 +392,7 @@ internal static class TestCommand
             int code;
             try
             {
-                code = await ProgramRunner.RunAsync(_dotnet, programPath, [], environment, printed, stopped, timer.Token).ConfigureAwait(false);
+                code = await ProgramRunner.RunAsync(_dotnet, programPath, [], environment, printed, stopped, true, timer.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
