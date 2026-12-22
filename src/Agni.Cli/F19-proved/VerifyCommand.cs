@@ -740,6 +740,7 @@ internal static class VerifyCommand
             WriteBound(writer, promise.IsBounded ? promise.Bound : null);
             writer.WriteString("reason", promise.Reason);
             WriteReasonCode(writer, promise.Reason);
+            WriteSearchInputCount(writer, promise.SearchInputCount);
             WriteCounterexample(writer, program, promise.Counterexample);
             writer.WriteEndObject();
         }
@@ -767,6 +768,7 @@ internal static class VerifyCommand
 
             writer.WriteString("reason", loop.Reason);
             WriteReasonCode(writer, loop.Reason);
+            WriteSearchInputCount(writer, loop.SearchInputCount);
             WriteCounterexample(writer, program, loop.Counterexample);
             writer.WriteEndObject();
         }
@@ -785,6 +787,7 @@ internal static class VerifyCommand
             WriteBound(writer, overflow.IsBounded ? overflow.Bound : null);
             writer.WriteString("reason", overflow.Reason);
             WriteReasonCode(writer, overflow.Reason);
+            WriteSearchInputCount(writer, overflow.SearchInputCount);
             WriteCounterexample(writer, program, overflow.Counterexample);
             writer.WriteEndObject();
         }
@@ -813,6 +816,7 @@ internal static class VerifyCommand
             WriteBound(writer, assert.IsBounded ? assert.Bound : null);
             writer.WriteString("reason", assert.Reason);
             WriteReasonCode(writer, assert.Reason);
+            WriteSearchInputCount(writer, assert.SearchInputCount);
             WriteCounterexample(writer, program, assert.Counterexample);
             writer.WriteEndObject();
         }
@@ -841,6 +845,7 @@ internal static class VerifyCommand
             WriteBound(writer, keeper.IsBounded ? keeper.Bound : null);
             writer.WriteString("reason", keeper.Reason);
             WriteReasonCode(writer, keeper.Reason);
+            WriteSearchInputCount(writer, keeper.SearchInputCount);
             WriteCounterexample(writer, program, keeper.Counterexample);
             writer.WriteEndObject();
         }
@@ -848,6 +853,14 @@ internal static class VerifyCommand
         writer.WriteEndArray();
     }
 
+
+    private static void WriteSearchInputCount(Utf8JsonWriter writer, int? count)
+    {
+        if (count is { } searched)
+        {
+            writer.WriteNumber("searchInputCount", searched);
+        }
+    }
 
     internal static void WriteReasonCode(Utf8JsonWriter writer, string reason)
     {

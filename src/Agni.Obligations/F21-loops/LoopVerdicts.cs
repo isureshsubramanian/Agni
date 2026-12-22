@@ -12,6 +12,8 @@ public enum LoopFailure
 
 public sealed record LoopVerdict(string Function, CoreLoopPromise Promise, bool Proved, LoopFailure Failure, string Reason)
 {
+    public int? SearchInputCount { get; init; }
+
     public bool OthersRetried { get; init; }
 
     public Counterexample? Counterexample { get; init; }
@@ -104,9 +106,9 @@ public static class LoopVerdicts
 
             verdicts.Add(failed is null
                 ? new LoopVerdict(function, promise, true, LoopFailure.None, Verifier.ProvedReason)
-                : failed.ReliesOnUnproved || IsArithmeticOnly(mine, failed.Obligation.Kind)
+                : (failed.ReliesOnUnproved || IsArithmeticOnly(mine, failed.Obligation.Kind)
                     ? new LoopVerdict(function, promise, false, LoopFailure.None, failed.Reason)
-                    : new LoopVerdict(function, promise, false, FailureOf(failed.Obligation.Kind), Describe(program, promise, failed)));
+                    : new LoopVerdict(function, promise, false, FailureOf(failed.Obligation.Kind), Describe(program, promise, failed))) with { SearchInputCount = failed.SearchInputCount });
         }
 
         return verdicts;

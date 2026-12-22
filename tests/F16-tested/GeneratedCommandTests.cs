@@ -21,6 +21,28 @@ internal static class GeneratedCommandTests
         [
             ("saved failure reproduces", A_broken_function_is_caught_shown_and_saved_as_a_test_that_agni_test_repeats),
             ("saved imported range", A_saved_set_with_an_imported_range_repeats),
+            ("saved empty set", async token =>
+            {
+                using TestKit kit = TestKit.Open("generated-empty-set");
+                string path = Path.Combine(kit.Folder, "empty.agni");
+                await File.WriteAllTextAsync(path, """
+                    fn count(mut items: Set<Byte>) -> Int
+                        ensures result == items.length + 1
+                    {
+                        return items.length
+                    }
+                    """, token).ConfigureAwait(false);
+                ProcessResult generated = await kit.AgniAsync(token, "test", "empty.agni", "--generated").ConfigureAwait(false);
+                Check.Equal(1, generated.ExitCode, generated.Output + generated.Error);
+                Check.Contains("input: items = Set([])", generated.Output);
+                string saved = await File.ReadAllTextAsync(path, token).ConfigureAwait(false);
+                Check.Contains("test \"count generated failing input\" {\n    var items: Set<Byte> = Set([])\n    let _ = count(mut items)\n}", saved);
+
+                ProcessResult again = await kit.AgniAsync(token, "test", "empty.agni").ConfigureAwait(false);
+                Check.Equal(1, again.ExitCode, again.Output + again.Error);
+                Check.Contains("FAIL  count generated failing input", again.Output);
+                Check.Contains("count broke its promise ensures result == items.length + 1", again.Output);
+            }),
             ("no duplicate on rerun", A_second_run_does_not_save_the_same_test_twice),
             ("no ensures lines", A_file_without_ensures_lines_has_no_generated_tests),
             ("async fn saved and repeated", A_broken_async_fn_is_saved_with_await_and_an_async_fn_that_calls_dotnet_is_refused),

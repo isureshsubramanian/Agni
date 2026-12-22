@@ -210,7 +210,7 @@ command itself was used wrongly, so they fit straight into scripts and build pip
 | `Broken` | Agni found an input that breaks it, ran it and saw the failure. The input is shown. |
 | `Bounded 8` | With `--bounded 8`: holds while loops run at most 8 times. Not a full proof. |
 | `Tested` | `agni test --generated` tried many inputs and none broke it. Not a proof. |
-| `not sure` | The prover could not decide. The reason says what to add, such as a loop `invariant`. |
+| `not sure` | The prover could not decide. The reason says what to add, such as a loop `invariant`. A search note shows up to five input tuples, with the total in `searchInputCount` in JSON. |
 
 ## Using .NET libraries
 

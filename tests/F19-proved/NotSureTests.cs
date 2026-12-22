@@ -149,6 +149,11 @@ internal static class NotSureTests
                     [
                         new("size", "ensures result >= 0", "it depends on maps")
                     ]),
+                new("equality of lists containing maps with text keys",
+                    "fn same(a: List<Map<Text, Int>>, b: List<Map<Text, Int>>) -> Bool\n    requires a == b\n    ensures result\n{\n    return a == b\n}\n",
+                    [
+                        new("same", "ensures result", "it depends on a construct the prover does not model yet")
+                    ]),
                 new("foreign result",
                     "foreign \"System.Math\" {\n    fn Abs(number: Int) -> Int\n}\n\nfn size(x: Int) -> Int\n    requires x > -100 and x < 100\n    ensures result >= 0\n{\n    return Abs(x)\n}\n",
                     [

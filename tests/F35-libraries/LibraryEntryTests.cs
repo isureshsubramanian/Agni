@@ -20,7 +20,11 @@ internal static class LibraryEntryTests
     private static readonly string Source = string.Join('\n', """
         pub type Qty = Int where value > 0
 
-        pub record Line { qty: Qty }
+        pub record Line {
+            qty: Qty
+
+            pub mut fn replace(next: Qty) { qty = next }
+        }
 
         pub fn take(n: Int) -> Int
             requires n > 0
@@ -34,8 +38,8 @@ internal static class LibraryEntryTests
         pub fn count_line(line: Line) -> Int { return line.qty }
 
         pub fn relay(n: Int) -> Int { return take(n) }
-        """.Split('\n').Select(line => line.StartsWith("pub ", StringComparison.Ordinal)
-            ? new string('/', 2) + " Exposes a value to library consumers.\n" + line
+        """.Split('\n').Select(line => line.TrimStart().StartsWith("pub ", StringComparison.Ordinal)
+            ? line[..(line.Length - line.TrimStart().Length)] + new string('/', 2) + " Exposes a value to library consumers.\n" + line
             : line));
 
     [Test]
@@ -102,7 +106,8 @@ internal static class LibraryEntryTests
                 }));
                 return Task.CompletedTask;
             }),
-            ("package-free C# console project", token => RunConsoleAsync(kit.Folder, token)),
+            ("package-free C# console project", token => RunConsoleAsync(kit.Folder, changesRecord: false, token)),
+            ("C# changes a record through ref", token => RunConsoleAsync(kit.Folder, changesRecord: true, token)),
         ];
 
         foreach (var row in rows)
@@ -171,7 +176,7 @@ internal static class LibraryEntryTests
         return FormattableString.Invariant($"Agni stopped the program: {details} at {FileName}:{at.Line}:{at.Column}\n");
     }
 
-    private static async Task RunConsoleAsync(string folder, CancellationToken cancellationToken)
+    private static async Task RunConsoleAsync(string folder, bool changesRecord, CancellationToken cancellationToken)
     {
         string project = Path.Combine(folder, "LibraryConsumer.csproj");
         await File.WriteAllTextAsync(project, """
@@ -190,10 +195,15 @@ internal static class LibraryEntryTests
             """, cancellationToken).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(folder, "NuGet.Config"),
             "<configuration><packageSources><clear /></packageSources></configuration>", cancellationToken).ConfigureAwait(false);
-        await File.WriteAllTextAsync(Path.Combine(folder, "Program.cs"), """
+        string source = changesRecord ? """
+            var line = new entrylib.Line(7L);
+            entrylib.Line_replace(ref line, 9L);
+            System.Console.WriteLine(entrylib.count_line(line));
+            """ : """
             long value = args.Length == 0 ? 7L : 10L;
             System.Console.WriteLine(entrylib.take(value));
-            """, cancellationToken).ConfigureAwait(false);
+            """;
+        await File.WriteAllTextAsync(Path.Combine(folder, "Program.cs"), source, cancellationToken).ConfigureAwait(false);
 
         string dotnet = ProcessRun.DotnetPath();
         string output = Path.Combine(folder, "consumer");
@@ -209,8 +219,13 @@ internal static class LibraryEntryTests
         string dll = Path.Combine(output, "LibraryConsumer.dll");
         ProcessResult valid = await ProcessRun.RunAsync(dotnet, [dll], folder, environment: null, cancellationToken).ConfigureAwait(false);
         Check.Equal(0, valid.ExitCode, valid.Error);
-        Check.Equal("7\n", valid.Output.ReplaceLineEndings("\n"), "console output");
+        Check.Equal(changesRecord ? "9\n" : "7\n", valid.Output.ReplaceLineEndings("\n"), "console output");
         Check.Equal(string.Empty, valid.Error, "standard error");
+
+        if (changesRecord)
+        {
+            return;
+        }
 
         ProcessResult invalid = await ProcessRun.RunAsync(dotnet, [dll, "invalid"], folder, environment: null, cancellationToken).ConfigureAwait(false);
         Check.Equal(70, invalid.ExitCode, invalid.Error);
