@@ -328,8 +328,10 @@ An unreadable runtime dependency is a build failure that names
 the asset. A build stages its outputs before replacing individual files. If publication fails,
 Agni attempts to restore the previous files. If restoration fails, Agni reports the recovery
 folder and keeps the backups. The next build attempts to recover an interrupted publication
-before writing new output. If a pack cannot finish recovery or clear its staging folder,
-fix the reported file problem and run `agni build --pack` again. Other programs opening files in `bin/` during publication can see
+before writing new output. A plain library build and the next pack also clean up what a killed
+`agni build --pack` left behind (`.agni/pack-stage` and `bin/.agni-pack-*`). If that clean-up
+cannot finish, the message names the leftover (`Agni could not clean up '<path>', left by an interrupted agni build --pack: ...`):
+close programs that use files in `bin/`, make the leftover writable or move it out of the project folder, then build again. Other programs opening files in `bin/` during publication can see
 intermediate changes.
 
 If recovery reports a conflict, stop builds and other programs using the output. Make the output

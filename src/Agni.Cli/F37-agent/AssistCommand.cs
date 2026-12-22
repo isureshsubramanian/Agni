@@ -72,7 +72,7 @@ public static class AssistCommand
         "Asks the AI model named by AGNI_MODEL_A to do the task in the file, then checks its reply the way agni check and agni verify do and sends any problems back, "
         + "for at most 8 rounds (--rounds n lowers it). The model gets the file, the files it uses, the task, the kit's SKILL.md and, from round 2, the last check and verify answers; "
         + "it replies with whole functions, lemmas, records and new type declarations with where rules, placed the way agni edit places them. The file is written only when check finds no errors, verify finds nothing Broken that was not Broken before "
-        + "and the approval lock refuses nothing. When the lock refuses, the file is not changed and the proposal is saved beside it as file.agni.assist; a person approves with agni contracts --approve. "
+        + "and the approval lock refuses nothing. When the lock refuses, the file is not changed and the proposal is saved beside it as file.agni.assist; a person approves with agni contracts --approve. An old file.agni.assist that agni assist wrote is removed when a run starts. "
         + "A reply may have at most 60,000 characters; each model call may take at most 120 seconds. Exits 0 when the file was written or was already right, 1 when assist stopped without success, "
         + "2 for a usage error (also when AGNI_MODEL_A is not set; nothing is sent then). "
         + "agni assist --tasks <folder> [--runs n] measures the model on a task set: each folder inside holds task.txt (the task), check.json (what success means: "
@@ -174,6 +174,11 @@ public static class AssistCommand
             return await AgniCommandLine.ReportUsageAsync(
                 [$"{DiagnosticCodes.AssistFileChanged.Code}: The input file is not valid UTF-8."],
                 input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (await AssistLoop.RemoveOldProposalAsync(path, cancellationToken).ConfigureAwait(false) is { } kept)
+        {
+            await error.WriteLineAsync(kept.AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
         var options = new AssistOptions { Rounds = rounds, TimeLimit = timeLimit };

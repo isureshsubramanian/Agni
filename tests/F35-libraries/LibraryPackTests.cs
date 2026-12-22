@@ -397,6 +397,29 @@ internal static class LibraryPackTests
             File.Delete(target);
         }, cancellationToken).ConfigureAwait(false);
 
+        await TestRows.RunAsync("a plain build clears leftovers of a killed pack and the next pack succeeds", async ct =>
+        {
+            string staging = Path.Combine(kit.Folder, ".agni", "pack-stage");
+            Directory.CreateDirectory(staging);
+            await File.WriteAllTextAsync(Path.Combine(staging, "kmap.dll"), "stale", ct).ConfigureAwait(false);
+            string transaction = Path.Combine(bin, ".agni-pack-" + Guid.NewGuid().ToString("N"));
+            string outputs = Directory.CreateDirectory(Path.Combine(transaction, "outputs")).FullName;
+            string backup = Directory.CreateDirectory(Path.Combine(transaction, "backup")).FullName;
+            Directory.CreateDirectory(Path.Combine(transaction, "incoming"));
+            Directory.CreateDirectory(Path.Combine(transaction, "backing-up"));
+            await File.WriteAllTextAsync(Path.Combine(outputs, "kmap.dll"), "", ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(backup, "kmap.dll"), "previous", ct).ConfigureAwait(false);
+            string cleanup = Directory.CreateDirectory(Path.Combine(bin, ".agni-pack-cleanup-" + Guid.NewGuid().ToString("N"))).FullName;
+            await File.WriteAllTextAsync(Path.Combine(cleanup, "kmap.pdb"), "half removed", ct).ConfigureAwait(false);
+            await kit.WriteAsync("kmap.agni", Note + " Counts.\npub fn size(n: Int) -> Int { return n }\n", ct).ConfigureAwait(false);
+            ProcessResult plain = await kit.AgniAsync(ct, "build", "kmap.agni").ConfigureAwait(false);
+            Check.Equal(0, plain.ExitCode, plain.Output + plain.Error);
+            Check.True(!Directory.EnumerateDirectories(bin, ".agni-pack-*").Any() && !Directory.Exists(staging), "the plain build removed the pack leftovers");
+            ProcessResult packed = await kit.AgniAsync(ct, "build", "kmap.agni", "--pack").ConfigureAwait(false);
+            Check.Equal(0, packed.ExitCode, packed.Output + packed.Error);
+            Check.Contains("Packed kmap 1.0.0", packed.Output);
+        }, cancellationToken).ConfigureAwait(false);
+
         await TestRows.RunAsync("publication failure preserves the previous build", async ct =>
         {
             await kit.WriteAsync("kmap.agni", Note + " Counts.\npub fn size(n: Int) -> Int { return n }\n", ct).ConfigureAwait(false);

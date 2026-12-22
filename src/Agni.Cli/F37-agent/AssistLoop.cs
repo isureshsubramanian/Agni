@@ -160,7 +160,7 @@ public static class AssistLoop
                 continue;
             }
 
-            AssistPlacement placement = AssistPlacement.Apply(path, current, reply, elsewhere);
+            AssistPlacement placement = AssistPlacement.Apply(path, current, reply, elsewhere, original);
             if (!placement.Placed)
             {
                 rounds.Add(new AssistRound(number, [], [placement.Problem!], null, null));
@@ -467,6 +467,41 @@ public static class AssistLoop
             ProofOutput.WriteJson(w, program, report, holes);
         }, cancellationToken).ConfigureAwait(false);
         return writer.ToString().TrimEnd();
+    }
+
+    public static async Task<string?> RemoveOldProposalAsync(string path, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        string proposal = path + ProposalExtension;
+        if (!File.Exists(proposal))
+        {
+            return null;
+        }
+
+        string shown = ShownPaths.Slashes(proposal);
+        string notWritten = $"The old {shown} was left in place: it does not look like a proposal agni assist wrote (Agni code in UTF-8 without a byte order mark). Move it away if it is not needed.";
+        try
+        {
+            byte[] bytes = await File.ReadAllBytesAsync(proposal, cancellationToken).ConfigureAwait(false);
+            bool marked = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+            SyntaxTree tree = Parser.Parse(new SourceFile(path, Utf8NoMark.GetString(bytes)));
+            if (marked || bytes.Length == 0 || tree.Diagnostics.Any(static d => d.Severity == Severity.Error)
+                || tree.Root.ChildNodes().Any(static n => n.Kind == SyntaxKind.SkippedTokens))
+            {
+                return notWritten;
+            }
+
+            File.Delete(proposal);
+            return null;
+        }
+        catch (DecoderFallbackException)
+        {
+            return notWritten;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return $"The old {shown} was left in place: it could not be removed ({exception.Message}). Move it away if it is not needed.";
+        }
     }
 
     private static async Task<string> SaveProposalAsync(string path, string text)
