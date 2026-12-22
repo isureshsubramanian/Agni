@@ -27,7 +27,7 @@ public static class CommandCatalog
 
     public static IReadOnlyList<CommandInfo> All { get; } =
     [
-        new("new", "create a new Agni project", "F02", [], "<name>"),
+        new("new", "create a new Agni project", "F02", [NewCommand.Library], "<name>"),
         new("build", "compile a project", "F02", [
                 LibraryBuild.Pack,
                 ProofCache.NoCache,

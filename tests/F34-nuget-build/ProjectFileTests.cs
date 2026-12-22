@@ -33,6 +33,24 @@ internal static class ProjectFileTests
                 ("unknown setting", An_unknown_setting_is_reported),
                 ("commands find the project file", Commands_find_the_project_file_by_walking_up),
                 ("agni new", New_creates_a_project_that_checks),
+                ("agni new --lib", static async cancellationToken =>
+                {
+                    using CliKit kit = CliKit.Open("f34-new-lib");
+                    ProcessResult created = await kit.AgniAsync(cancellationToken, "new", "--lib", "greet").ConfigureAwait(false);
+                    Check.Equal(0, created.ExitCode, "agni new --lib " + created.Error);
+                    string folder = Path.Combine(kit.Folder, "greet");
+                    Check.SameItems([".gitignore", "agni.toml", "greet.agni"], Directory.EnumerateFileSystemEntries(folder).Select(p => Path.GetFileName(p)).Order(StringComparer.Ordinal), "files");
+                    ProjectFileReading reading = ProjectFileReader.Read("agni.toml", await File.ReadAllTextAsync(Path.Combine(folder, "agni.toml"), cancellationToken).ConfigureAwait(false));
+                    Check.Equal(ProjectFileReader.LibraryKind, reading.Project?.Kind, "kind");
+                    string source = Path.Combine("greet", "greet.agni");
+                    ProcessResult built = await kit.AgniAsync(cancellationToken, "build", source, "--pack").ConfigureAwait(false);
+                    Check.Equal(0, built.ExitCode, "agni build --pack " + built.Output + built.Error);
+                    Check.True(File.Exists(Path.Combine(folder, "bin", "greet.dll")), "the library DLL is written");
+                    Check.True(File.Exists(Path.Combine(folder, "bin", "greet.0.1.0.nupkg")), "the package is written");
+                    ProcessResult tested = await kit.AgniAsync(cancellationToken, "test", source).ConfigureAwait(false);
+                    Check.Equal(0, tested.ExitCode, "agni test " + tested.Error);
+                    Check.Contains("Result: 1 passed, 0 failed, 1 total", tested.Output);
+                }),
             ],
             cancellationToken);
 

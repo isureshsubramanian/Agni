@@ -61,7 +61,7 @@ A folder passed where a source file is expected is a usage error. For example,
 | `AGNI1009` `AGNI1011` | number spelled wrongly, `007` | use the one spelling |
 | `AGNI1103` | a `(`, `[` or `{` never closed | add the closing bracket; for a missing `}` the fix goes where the indentation shows the block ends, and names that block's `{`: check it before applying |
 | `AGNI2001` | unknown name | check the spelling; declare it first |
-| `AGNI2004` | a name declared twice in one function | choose a new name |
+| `AGNI2004` | a name declared twice in one function, or a match binding named like a function, as in `OverCapacity(room)` when a function `room` exists | choose a new name; for a match binding the message suggests one, such as `r` |
 | `AGNI2005` | a value of the wrong type | make the types agree |
 | `AGNI2006` | Int and Float mixed | `.to_float()` or `.round()` |
 | `AGNI2007` | operator does not fit the type, such as `+` or `<` on text | insert values into text; order texts with `compare_text(a, b)` |

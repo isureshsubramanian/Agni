@@ -54,7 +54,7 @@ internal static class ModuleCommandTests
                 ("list only the entry sheet", ContractSheetAsync),
                 ("lock separate baselines", BaselinesAsync),
                 ("format only the entry", FormatAsync),
-                ("run only the entry tests", TestAsync),
+                ("run the entry tests and the used files' tests", TestAsync),
                 ("build and run agree with the interpreter", RunAsync),
                 ("explain a line in the imported module within the whole program", ExplainModuleLineAsync),
                 ("a bare explain id is found in the imported module", ExplainBareIdAsync),
@@ -210,11 +210,16 @@ internal static class ModuleCommandTests
     {
         using CliKit kit = await OpenAsync(cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "test", "app.agni", "--json").ConfigureAwait(false);
-        Check.Equal(0, result.ExitCode, result.Output + result.Error);
+        Check.Equal(1, result.ExitCode, result.Output + result.Error);
         using JsonDocument json = JsonDocument.Parse(result.Output);
-        JsonElement test = json.RootElement.GetProperty("tests").EnumerateArray().Single();
-        Check.Equal("entry test", test.GetProperty("name").GetString());
-        Check.Equal("app.agni", FileOf(test));
+        JsonElement[] tests = [.. json.RootElement.GetProperty("tests").EnumerateArray()];
+        Check.Equal(2, tests.Length, result.Output);
+        Check.Equal("entry test", tests[0].GetProperty("name").GetString());
+        Check.Equal("app.agni", FileOf(tests[0]));
+        Check.Equal("passed", tests[0].GetProperty("outcome").GetString());
+        Check.Equal("dependency test", tests[1].GetProperty("name").GetString());
+        Check.Equal("values.agni", FileOf(tests[1]));
+        Check.Equal("failed", tests[1].GetProperty("outcome").GetString());
     }
 
     private static async Task RunAsync(CancellationToken cancellationToken)
