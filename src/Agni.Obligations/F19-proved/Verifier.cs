@@ -725,6 +725,7 @@ public static partial class Verifier
         var crowded = functions.Where(static f => f.TooComplex is not null).Select(static f => f.Name).ToList();
         var walkedTests = tests.Where(static t => t.TooComplex is null).Select(static t => t.Name).ToHashSet(StringComparer.Ordinal);
         var crowdedTests = tests.Where(static t => t.TooComplex is not null).Select(static t => t.Name).ToList();
+        HashSet<string> uncheckedCallees = UncheckedCallees(program, summaries, walkedTests);
         foreach (CoreFunction function in program.Functions)
         {
             if (!summaries.TryGetValue(function.Name, out FunctionSummary? summary) || !IsNamedOrLifted(function.Name, only))
@@ -737,7 +738,7 @@ public static partial class Verifier
                 verdicts.Add(TwinVerdict(program, facts, function, simple, summaries, results, loops));
             }
 
-            bool notVisited = UncheckedCaller(program, summaries, walkedTests, function.Name);
+            bool notVisited = uncheckedCallees.Contains(function.Name);
             foreach (CorePromise promise in function.Promises.Concat(function.InheritedPromises))
             {
                 if (function.Library is not null && (promise.Kind == CorePromiseKind.Ensures
@@ -828,28 +829,30 @@ public static partial class Verifier
                 check.Kind == CoreCheckKind.Requires && check.Condition is CoreCall call && call.Function == helper));
     }
 
-    private static bool UncheckedCaller(CoreProgram program, Dictionary<string, FunctionSummary> walked, HashSet<string> walkedTests, string name)
+    private static HashSet<string> UncheckedCallees(CoreProgram program, Dictionary<string, FunctionSummary> walked, HashSet<string> walkedTests)
     {
+        var callees = new HashSet<string>(StringComparer.Ordinal);
+        ParallelTasks tasks = ParallelTasks.Of(program);
         foreach (CoreFunction caller in program.Functions.Concat(program.Tests))
         {
             bool visited = caller.Kind == CoreFunctionKind.Function
-                ? walked.ContainsKey(caller.Name) || (ParallelTasks.Of(program).OwnerOf(caller.Name) is { } owner && walked.ContainsKey(owner))
+                ? walked.ContainsKey(caller.Name) || (tasks.OwnerOf(caller.Name) is { } owner && walked.ContainsKey(owner))
                 : walkedTests.Contains(caller.Name);
             foreach (CoreExpression expression in CoreWalk.Expressions(caller.Body))
             {
                 switch (expression)
                 {
-                    case CoreFunctionValue value when string.Equals(value.Function, name, StringComparison.Ordinal):
-                        return true;
-                    case CoreCall call when !visited && string.Equals(call.Function, name, StringComparison.Ordinal):
-                        return true;
-                    default:
+                    case CoreFunctionValue value:
+                        callees.Add(value.Function);
+                        break;
+                    case CoreCall call when !visited:
+                        callees.Add(call.Function);
                         break;
                 }
             }
         }
 
-        return false;
+        return callees;
     }
 
     private static PromiseVerdict Ensures(CoreProgram program, CoreFunction function, CorePromise promise, FunctionSummary summary, List<ObligationResult> results, ObligationKind kind = ObligationKind.Ensures)
