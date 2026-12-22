@@ -274,6 +274,20 @@ internal static class ContractsCommand
 
         if (ApprovalLock.QualityRefusal(old, quality, reviewer, function => SecondOpinion.PromiseFingerprint(new SpecSource(source.Path, source.Text), function)) is { } refusal)
         {
+            if (refusal.Code == DiagnosticCodes.ApprovalFindingsUnseen && marks.Count > 0 && oldText is not null)
+            {
+                JsonNode pending = JsonNode.Parse(oldText)!;
+                pending["quality"] ??= new JsonObject();
+                foreach (string function in marks.Select(static m => m.Function).Distinct(StringComparer.Ordinal))
+                {
+                    pending["quality"]![function] = JsonSerializer.SerializeToNode(quality[function], QualityRecord.JsonOptions);
+                }
+
+                await WriteBaselineAsync(path, pending, cancellationToken).ConfigureAwait(false);
+
+                refusal.Message = $"Recorded {reviewer} as having seen {string.Join(", ", marks.Select(static m => m.Id))}. " + refusal.Message;
+            }
+
             SheetFunction? functionWithRefusal = sheet.Functions.FirstOrDefault(f => f.Name == refusal.Function);
             SourceLocation? location = functionWithRefusal is { Promises.Count: > 0 }
                 ? new SourceLocation(tree.File, functionWithRefusal.Promises[0].Span)

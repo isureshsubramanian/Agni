@@ -680,7 +680,7 @@ one `AGNI3042`. A baseline written before type facts existed has no `"typeFacts"
 approving no type rules, so every type rule on the sheet is reported as new (`AGNI3041`) until a
 person approves the sheet once; `--approve` lists them as added. Spacing and code inside a function do not count, except helpers that promises and type rules call (below).
 Never write, edit or delete a baseline file yourself. Put the approved promise back or ask a person to run `agni contracts name.agni --approve`, which writes the baseline and lists what changed. Only people approve. A new `foreign` binding is reported as `AGNI3044` alone.
-A refused `--approve` leaves the baseline byte for byte as it was. If it cannot be read or
+A refused `--approve` leaves the baseline as it was (AGNI3441 still records `--seen` marks). If it cannot be read or
 parsed, `--approve` reports `AGNI3046`. A person restores the reviewed baseline before retrying.
 `agni assist` can write checked new functions with `requires`, `ensures`, `invariant` or `decreases` and new `type ... where` rules if verification finds nothing newly Broken and the lock allows the other changes.
 The baseline holds the pending marks. `agni audit` lists them as "added by assist, waiting for review" and exits 1 until a person runs `agni contracts --approve`. New or stronger contracts on existing functions still need prior approval.
@@ -765,7 +765,7 @@ Both approvers acknowledge each open finding (optional for other functions) with
 several, `--seen all` every open one (none open: nothing recorded). The ids are those
 `--approve` finds, which can differ from the ids `agni spec` printed. A single unknown id is
 error `AGNI3441` (exit 1); unknown ids in a list of two or more are a usage error (exit 2) naming
-them. Finding acknowledgements are saved when approval succeeds. Seen findings stay in the text with
+them. Either way nothing is recorded. Seen findings stay in the text with
 a mark; impossible requirements stay open, also under `all`. Changing the promise invalidates
 the record. The approval command reads it from the baseline, so the report alone cannot satisfy it.
 

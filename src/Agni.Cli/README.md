@@ -307,7 +307,7 @@ Small challenges that show what Agni can do. Each takes a few minutes.
 - **Read your code as a contract.** Run `agni contracts main.agni` and see every promise in
   plain words, the way a reviewer would. A reviewer can use `agni contracts main.agni --approve`
   to record it, including Proved and Guarded package promises. A refused approval leaves any
-  existing baseline file byte for byte as it was. Restore an unreadable or damaged baseline before retrying.
+  existing baseline file as it was, apart from the first approver's `--seen` acknowledgements. Restore an unreadable or damaged baseline before retrying.
 - **Call .NET.** Bind `System.Math.Max` with a `foreign` block and use it from Agni.
 - **Hand it to an AI.** Point your coding agent at [`skills/agni/SKILL.md`](https://github.com/isureshsubramanian/Agni/blob/main/skills/agni/SKILL.md)
   and ask it to write a small Agni program with promises. See how many come back `Proved`.
