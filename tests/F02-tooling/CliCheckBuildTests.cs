@@ -449,7 +449,7 @@ internal static class CliCheckBuildTests
                 string placed = await kit.WriteAsync("bin/cli-hello.dll", "written by another tool", cancellationToken).ConfigureAwait(false);
                 ProcessResult refused = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
                 Check.Equal(2, refused.ExitCode, refused.Output + refused.Error);
-                Check.Contains("bin/cli-hello.dll", refused.Error);
+                Check.Contains(Path.Combine("bin", "cli-hello.dll"), refused.Error);
                 Check.Contains("Another program wrote this file after the interrupted build, so Agni left it as it is. Move it out of the output folder or delete it, then build again", refused.Error);
                 Check.Equal("written by another tool", await File.ReadAllTextAsync(placed, cancellationToken).ConfigureAwait(false));
                 Check.Equal("old", await File.ReadAllTextAsync(prior, cancellationToken).ConfigureAwait(false));
