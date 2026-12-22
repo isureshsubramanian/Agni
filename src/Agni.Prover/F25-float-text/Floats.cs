@@ -30,7 +30,7 @@ internal sealed class FloatOrigin
         var all = new Dictionary<string, Term>(StringComparer.Ordinal);
         foreach (Formula formula in formulas)
         {
-            foreach (Term term in Logic.TermsOf(formula).SelectMany(Logic.SubTerms))
+            foreach (Term term in Logic.TermsOf(formula))
             {
                 if (FloatRuleFacts.IsFloatHead(term))
                 {
@@ -681,7 +681,7 @@ internal sealed partial class Refuter
     }
 
     private bool Foreign(Formula fact) =>
-        Logic.TermsOf(fact).SelectMany(Logic.SubTerms).Any(t => FloatRuleFacts.IsNegation(t) && Floats?.Patterns.Contains(t) != true);
+        Logic.TermsOf(fact).Any(t => FloatRuleFacts.IsNegation(t) && Floats?.Patterns.Contains(t) != true);
 
     private static Formula Joined(List<Formula> parts)
     {
@@ -1277,7 +1277,7 @@ internal sealed partial class Refuter
     private static Dictionary<string, BigInteger> ConstantValues(Formula fact)
     {
         var found = new Dictionary<string, BigInteger>(StringComparer.Ordinal);
-        foreach (Term term in Logic.TermsOf(fact).SelectMany(Logic.SubTerms))
+        foreach (Term term in Logic.TermsOf(fact))
         {
             if (FloatRuleFacts.IsValue(term) && term.Args[0].IsNumber && !found.ContainsKey(term.Text)
                 && term.Args[0].Value >= FloatRuleFacts.Min64 && term.Args[0].Value <= FloatRuleFacts.Max64)

@@ -377,12 +377,14 @@ public static class Logic
     public static IEnumerable<Term> SubTerms(Term term)
     {
         ArgumentNullException.ThrowIfNull(term);
-        yield return term;
-        foreach (Term arg in term.Args)
+        var pending = new Stack<Term>();
+        pending.Push(term);
+        while (pending.TryPop(out Term? next))
         {
-            foreach (Term inner in SubTerms(arg))
+            yield return next;
+            for (int i = next.Args.Count - 1; i >= 0; i--)
             {
-                yield return inner;
+                pending.Push(next.Args[i]);
             }
         }
     }
@@ -390,19 +392,21 @@ public static class Logic
     public static IEnumerable<Term> TermsOf(Formula formula)
     {
         ArgumentNullException.ThrowIfNull(formula);
-        foreach (Term term in formula.Terms)
+        var pending = new Stack<Formula>();
+        pending.Push(formula);
+        while (pending.TryPop(out Formula? next))
         {
-            foreach (Term inner in SubTerms(term))
+            foreach (Term term in next.Terms)
             {
-                yield return inner;
+                foreach (Term inner in SubTerms(term))
+                {
+                    yield return inner;
+                }
             }
-        }
 
-        foreach (Formula part in formula.Parts)
-        {
-            foreach (Term inner in TermsOf(part))
+            for (int i = next.Parts.Count - 1; i >= 0; i--)
             {
-                yield return inner;
+                pending.Push(next.Parts[i]);
             }
         }
     }
