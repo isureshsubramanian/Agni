@@ -22,6 +22,12 @@ internal sealed partial class Walker
 
     private int writtenItemVisits;
 
+    private readonly Dictionary<string, int> mostWrittenItemVisitsByEnsures = new(StringComparer.Ordinal);
+
+    private int ensuresWrittenItemVisits;
+
+    private int allWrittenItemVisits;
+
     private static Term Len(Term list) => Term.Apply(LengthName, [list]);
 
     private static Term At(Term list, Term index) => Term.Apply(ItemName, [list, index]);
@@ -403,7 +409,8 @@ internal sealed partial class Walker
                 break;
             }
 
-            if (++writtenItemVisits > ObligationGenerator.MaxPaths || Found.Count > ObligationGenerator.MaxObligations)
+            CountWrittenItemVisit();
+            if (writtenItemVisits > ObligationGenerator.MaxPaths || ++allWrittenItemVisits > ObligationGenerator.MaxPaths * 32 || Found.Count > ObligationGenerator.MaxObligations)
             {
                 throw new TooManyPaths();
             }
@@ -430,6 +437,21 @@ internal sealed partial class Walker
         }
 
         return new BoolSym(result);
+    }
+
+    private void CountWrittenItemVisit()
+    {
+        if (checking is { Kind: ObligationKind.Ensures, Helper: { } helper })
+        {
+            if (++ensuresWrittenItemVisits <= mostWrittenItemVisitsByEnsures.GetValueOrDefault(helper))
+            {
+                return;
+            }
+
+            mostWrittenItemVisitsByEnsures[helper] = ensuresWrittenItemVisits;
+        }
+
+        writtenItemVisits++;
     }
 
     private static Formula EachItem(Formula inner, string k, int count, bool all)
