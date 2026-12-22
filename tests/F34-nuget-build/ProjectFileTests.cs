@@ -39,7 +39,7 @@ internal static class ProjectFileTests
                     ProcessResult created = await kit.AgniAsync(cancellationToken, "new", "--lib", "greet").ConfigureAwait(false);
                     Check.Equal(0, created.ExitCode, "agni new --lib " + created.Error);
                     string folder = Path.Combine(kit.Folder, "greet");
-                    Check.SameItems([".gitignore", "agni.toml", "greet.agni"], Directory.EnumerateFileSystemEntries(folder).Select(p => Path.GetFileName(p)).Order(StringComparer.Ordinal), "files");
+                    await CheckScaffoldAsync(folder, "greet.agni", library: true, cancellationToken).ConfigureAwait(false);
                     ProjectFileReading reading = ProjectFileReader.Read("agni.toml", await File.ReadAllTextAsync(Path.Combine(folder, "agni.toml"), cancellationToken).ConfigureAwait(false));
                     Check.Equal(ProjectFileReader.LibraryKind, reading.Project?.Kind, "kind");
                     string source = Path.Combine("greet", "greet.agni");
@@ -186,7 +186,7 @@ internal static class ProjectFileTests
         ProcessResult created = await kit.AgniAsync(cancellationToken, "new", "shop").ConfigureAwait(false);
         Check.Equal(0, created.ExitCode, "agni new " + created.Error);
         string folder = Path.Combine(kit.Folder, "shop");
-        Check.SameItems([".gitignore", "agni.toml", "main.agni"], Directory.EnumerateFileSystemEntries(folder).Select(p => Path.GetFileName(p)).Order(StringComparer.Ordinal), "files");
+        await CheckScaffoldAsync(folder, "main.agni", library: false, cancellationToken).ConfigureAwait(false);
         string projectText = await File.ReadAllTextAsync(Path.Combine(folder, "agni.toml"), cancellationToken).ConfigureAwait(false);
         Check.Equal("name = \"shop\"\nversion = \"0.1.0\"\ntarget = \"" + TargetProfiles.Default.Moniker + "\"\n", projectText, "agni.toml");
         Check.Equal("bin/\nobj/\n.agni/\n", await File.ReadAllTextAsync(Path.Combine(folder, ".gitignore"), cancellationToken).ConfigureAwait(false), ".gitignore");
@@ -218,6 +218,30 @@ internal static class ProjectFileTests
         ProcessResult intoEmpty = await kit.AgniAsync(cancellationToken, "new", "empty", "--json").ConfigureAwait(false);
         Check.Equal(0, intoEmpty.ExitCode, "an empty folder may be used");
         Check.Contains("\"status\":\"created\"", intoEmpty.Output);
+    }
+
+    private static async Task CheckScaffoldAsync(string folder, string source, bool library, CancellationToken cancellationToken)
+    {
+        List<string> expected =
+        [
+            ".github/workflows/agni.yml", ".gitignore", ".vscode/extensions.json",
+            ".vscode/settings.json", ".vscode/tasks.json", "agni.toml", source,
+        ];
+        if (!library)
+        {
+            expected.Add(".vscode/launch.json");
+        }
+
+        string[] actual = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+            .Select(path => Path.GetRelativePath(folder, path).Replace(Path.DirectorySeparatorChar, '/'))
+            .ToArray();
+        Check.SameItems(expected.Order(StringComparer.Ordinal), actual.Order(StringComparer.Ordinal), "scaffold files");
+        foreach (string file in actual.Where(static path => path.EndsWith(".json", StringComparison.Ordinal)))
+        {
+            using JsonDocument document = JsonDocument.Parse(
+                await File.ReadAllTextAsync(Path.Combine(folder, file), cancellationToken).ConfigureAwait(false));
+            Check.Equal(JsonValueKind.Object, document.RootElement.ValueKind, file);
+        }
     }
 
     private static Diagnostic OnlyProblem(string text, string label)
