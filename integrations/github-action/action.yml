@@ -1,0 +1,43 @@
+name: Agni
+description: Install Agni and run commands on an Agni source file.
+inputs:
+  file:
+    description: Agni source file.
+    default: main.agni
+  agni-version:
+    description: Agni tool version or latest.
+    default: latest
+  dotnet-version:
+    description: .NET SDK version.
+    default: 11.0.x
+  commands:
+    description: Space-separated Agni commands.
+    default: check verify test
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: ${{ inputs.dotnet-version }}
+    - name: Install Agni
+      shell: bash
+      env:
+        AGNI_VERSION: ${{ inputs.agni-version }}
+      run: |
+        version_args=()
+        if [[ -n "$AGNI_VERSION" && "$AGNI_VERSION" != latest ]]; then
+          version_args=(--version "$AGNI_VERSION")
+        fi
+        dotnet tool install -g Agni "${version_args[@]}"
+        printf '%s\n' "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+    - name: Run Agni commands
+      shell: bash
+      env:
+        AGNI_FILE: ${{ inputs.file }}
+        AGNI_COMMANDS: ${{ inputs.commands }}
+      run: |
+        read -r -a commands <<< "$AGNI_COMMANDS"
+        for command in "${commands[@]}"; do
+          agni "$command" "$AGNI_FILE"
+        done
