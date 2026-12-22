@@ -464,6 +464,7 @@ internal sealed partial class Walker
         checking = check.Kind is CoreCheckKind.Requires or CoreCheckKind.Ensures
             ? new PromiseSite(check.Kind == CoreCheckKind.Requires ? ObligationKind.Requires : ObligationKind.Ensures, (check.Condition as CoreCall)?.Function, check.Span, check)
             : null;
+        ensuresWrittenItemVisits = 0;
         Formula condition;
         try
         {

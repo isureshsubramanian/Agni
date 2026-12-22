@@ -42,6 +42,18 @@ internal static class LoopProvedTests
                     rowToken);
                 NotSure(report, "largest", "ensures forall v in values: v < result", "the prover found a case it could not rule out");
             }),
+            ("written list at many returns", static async rowToken =>
+            {
+                await Task.Yield();
+                string items = string.Join(", ", Enumerable.Repeat("\"ok\"", 32));
+                string promise = "ensures forall item in [" + items + "]: item == \"ok\" and result >= 0";
+                string returns = string.Concat(Enumerable.Range(0, 63).Select(static i =>
+                    FormattableString.Invariant($"    if n == {i} {{\n        return {i}\n    }}\n")));
+                VerificationReport report = LoopKit.Verify(
+                    "fn choose(n: Int) -> Int\n    " + promise + "\n{\n" + returns + "    return 63\n}\n", rowToken);
+                IsProved(report, "choose", promise);
+                EveryProofPassesTheKernel(report);
+            }),
         ];
         foreach (var row in scenarios)
         {
