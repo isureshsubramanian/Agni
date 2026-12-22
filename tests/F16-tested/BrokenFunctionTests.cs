@@ -137,15 +137,15 @@ internal static class BrokenFunctionTests
     private static async Task A_broken_mut_parameter_and_record_mut_fn_are_caught_and_their_call_keeps_mut(CancellationToken cancellationToken)
     {
         const string source =
-            "record Counter {\n    hits: Int\n\n    mut fn hit()\n        requires hits >= 0 and hits < 1000\n        ensures hits == old(hits) + 1\n    {\n        hits += 2\n    }\n}\n\n"
+            "record HTTPCounter {\n    hits: Int\n\n    mut fn hit()\n        requires hits >= 0 and hits < 1000\n        ensures hits == old(hits) + 1\n    {\n        hits += 2\n    }\n}\n\n"
             + "fn bump(mut x: Int)\n    requires x >= 0 and x < 1000\n    ensures x == old(x) + 1\n{\n    x += 2\n}\n";
         GeneratedReport report = await RunAsync(source, cancellationToken).ConfigureAwait(false);
         GeneratedFunctionReport bump = Caught(report, "bump", "bump broke its promise ensures x == old(x) + 1");
         Check.Equal("bump(mut x)", bump.Call, "the call");
         Check.Equal("var x = " + bump.FailingInput.Single().Text, bump.Setup.Single(), "the value is set up first");
-        GeneratedFunctionReport hit = Caught(report, "Counter.hit", "Counter.hit broke its promise ensures hits == old(hits) + 1");
-        Check.Equal("mut counter.hit()", hit.Call, "the record's call");
-        Check.Equal("counter", hit.FailingInput.Single().Name, "the record is named after its type");
+        GeneratedFunctionReport hit = Caught(report, "HTTPCounter.hit", "HTTPCounter.hit broke its promise ensures hits == old(hits) + 1");
+        Check.Equal("mut http_counter.hit()", hit.Call, "the record's call");
+        Check.Equal("http_counter", hit.FailingInput.Single().Name, "the record is named after its type, with a run of capitals kept as one word");
         Check.Equal(CoreRunOutcome.Stopped, (await RunSavedAsync(source, hit, cancellationToken).ConfigureAwait(false)).Outcome, "the saved test fails");
         Check.Equal(CoreRunOutcome.Stopped, (await RunSavedAsync(source, bump, cancellationToken).ConfigureAwait(false)).Outcome, "the saved test fails");
     }

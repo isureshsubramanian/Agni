@@ -336,7 +336,8 @@ group at a time:
 dotnet run --project tests/Agni.Tests.csproj -c Release -- --feature F01-functions
 ```
 
-Agni is built and tested on macOS, Linux and Windows. Release steps are in
+Agni is built and tested on macOS, Linux and Windows. The repository uses 64-character (SHA-256)
+commit ids, so the commit each package records is 64 characters long. Release steps are in
 [RELEASING.md](https://github.com/isureshsubramanian/Agni/blob/main/RELEASING.md).
 
 ## License
