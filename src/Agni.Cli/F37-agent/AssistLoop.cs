@@ -91,7 +91,7 @@ public static class AssistLoop
         + "its first line (name, markers, parameters and result) must stay the same. A new name is added at the end of the file. Keep approved promises on existing functions. New promises on new functions and new type rules wait for human approval. Other files are not changed. "
         + $"A reply may have at most {MostReplyText} characters.";
 
-    private const string MostReplyText = "60,000";
+    private static readonly string MostReplyText = AssistOptions.MostReplyCharacters.ToString("N0", CultureInfo.InvariantCulture);
 
     public static async Task<AssistResult> RunAsync(
         string path,
@@ -154,8 +154,7 @@ public static class AssistLoop
 
             if (reply!.Length > AssistOptions.MostReplyCharacters)
             {
-                string tooLong = $"{DiagnosticCodes.AssistReplyTooLong.Code}: the reply has {reply.Length.ToString("N0", CultureInfo.InvariantCulture)} characters, "
-                    + $"more than the {MostReplyText} a reply may have, so it was not read.";
+                string tooLong = $"{DiagnosticCodes.AssistReplyTooLong.Code}: the reply exceeds the limit of {MostReplyText} characters, so it was not read.";
                 rounds.Add(new AssistRound(number, [], [tooLong], null, null));
                 feedback = [ProblemLabel + tooLong];
                 continue;

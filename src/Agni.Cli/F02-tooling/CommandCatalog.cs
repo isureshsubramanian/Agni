@@ -59,7 +59,7 @@ public static class CommandCatalog
                 new("--seen", "<ids|all>", "mark specification findings as seen with --approve --by <name>: finding ids separated by commas, or all for every open one"),
                 new("--approve", null, "write the baseline and list what changed (a person's approval)"),
                 new("--examples", null, "show example cases to confirm, each with an id"),
-                new("--answer", "<id=yes|no,...>", "answer example cases; a yes is saved as a test"),
+                new("--answer", "<full-id=yes|no,...>", "answer example cases using the full ids from --examples, including their fingerprints; a yes is saved as a test"),
             ],
             "[path]"),
         new("spec", "review what a specification promises", "F32",

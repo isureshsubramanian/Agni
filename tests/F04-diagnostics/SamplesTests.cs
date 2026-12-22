@@ -61,7 +61,7 @@ internal static class SamplesTests
             ProcessResult msbuild = await kit.AgniAsync(cancellationToken, "build", name, "--msbuild").ConfigureAwait(false);
             using JsonDocument snapshot = JsonDocument.Parse(expected);
             string? message = snapshot.RootElement.GetProperty("message").GetString();
-            (int msbuildLine, int msbuildColumn, _) = SamplesKit.DocumentedPositions[code];
+            (int? msbuildLine, int? msbuildColumn, _) = SamplesKit.DocumentedPositions[code];
             string diagnostic = string.Create(CultureInfo.InvariantCulture,
                 $"{name}({msbuildLine},{msbuildColumn}): error {code}: {message}\n");
             string written = msbuild.Error.ReplaceLineEndings("\n");
@@ -98,9 +98,18 @@ internal static class SamplesTests
         }
 
         Check.Equal(1, ownCount, name + " reports its own code exactly once");
-        (int line, int column, string? underlined) = SamplesKit.DocumentedPositions[code];
-        Check.Equal(line, own.GetProperty("start").GetProperty("line").GetInt32(), name + " line");
-        Check.Equal(column, own.GetProperty("start").GetProperty("column").GetInt32(), name + " column");
+        (int? line, int? column, string? underlined) = SamplesKit.DocumentedPositions[code];
+        if (line is int expectedLine && column is int expectedColumn)
+        {
+            Check.Equal(expectedLine, own.GetProperty("start").GetProperty("line").GetInt32(), name + " line");
+            Check.Equal(expectedColumn, own.GetProperty("start").GetProperty("column").GetInt32(), name + " column");
+        }
+        else
+        {
+            Check.True(!own.TryGetProperty("start", out _) && !own.TryGetProperty("end", out _)
+                && !own.TryGetProperty("offset", out _) && !own.TryGetProperty("length", out _), name + " no position");
+        }
+
         string diagnosticFile = own.GetProperty("file").GetString()!;
         string diagnosticText = string.Equals(name, diagnosticFile, StringComparison.Ordinal)
             ? text

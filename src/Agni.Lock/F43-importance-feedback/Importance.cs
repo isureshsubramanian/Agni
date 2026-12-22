@@ -103,7 +103,7 @@ public static class Importance
                     DiagnosticCodes.ImportantFunctionUnknown.Code,
                     Severity.Error,
                     $"{baselineName} lists {name} as important, but this file has no function {name}. A person must update the list of important functions.",
-                    new SourceLocation(file, new TextSpan(0, 0))));
+                    new SourceLocation(file, new TextSpan(0, 0))) { HasPosition = false });
                 continue;
             }
 
@@ -113,7 +113,7 @@ public static class Importance
                 diagnostics.Add(new Diagnostic(
                     DiagnosticCodes.ImportantNeedsTwoApprovals.Code,
                     Severity.Error,
-                    $"{name} is listed as important in {baselineName} and has {count} approval names. A second person approves with --approve --by <name>.",
+                    $"{name} is listed as important in {baselineName} and has {count} approval names. A {(count == 0 ? "first" : "second")} person approves with --approve --by <name>.",
                     new SourceLocation(file, function.NameSpan)));
             }
 

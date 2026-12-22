@@ -703,7 +703,9 @@ contract sheet). Put the old promise back, or fix the caller; a person approves 
 
 A person may list functions as important in the baseline (`"important": ["withdraw"]`). An
 important function needs two different names recorded by people with `--approve --by <name>`;
-fewer than two names is refused (`AGNI3100`), and a listed name with no function is refused (`AGNI3101`). **In Agni 1.0 this two-approver flow cannot be completed with the documented commands:** `--approve` of a file with an important function also needs a quality record with specification checks and a second opinion in the baseline (`AGNI3440`, see [Promise quality](#promise-quality)), and no command writes such a record (`agni spec --second-opinion` changes no file). Tell the person that an important function blocks approval of its file. When a baseline exists and a broken
+fewer than two names is refused (`AGNI3100`). Its hint names the first approver when there are
+zero names and the second approver when there is one. A listed name with no function is refused
+(`AGNI3101`). **In Agni 1.0 this two-approver flow cannot be completed with the documented commands:** `--approve` of a file with an important function also needs a quality record with specification checks and a second opinion in the baseline (`AGNI3440`, see [Promise quality](#promise-quality)), and no command writes such a record (`agni spec --second-opinion` changes no file). Tell the person that an important function blocks approval of its file. When a baseline exists and a broken
 promise stops `agni run`, that promise is flagged for re-review in the baseline (`"reReview"`), and
 `agni audit file.agni` lists every flag; before a baseline exists, a stop creates no baseline and leaves no flag (set `AGNI_STOP_REPORT=<file>` while running to record stops for `agni audit file.agni --stops <file>`). Only a person clears a flag with
 `agni contracts file.agni --clear <function>`; for an important function the person adds

@@ -21,6 +21,31 @@ internal static class LockCliTests
             [
                 ("approval required", Commands_apply_the_approval_lock),
                 ("broken baseline", A_broken_baseline_file_refuses_everything),
+                ("approval in a read-only folder reports not-written", static async rowToken =>
+                {
+                    if (OperatingSystem.IsWindows())
+                    {
+                        return;
+                    }
+
+                    using CliKit kit = CliKit.Open("f17-read-only-approval");
+                    await CopySampleAsync(kit, "contracts-shop.agni", rowToken).ConfigureAwait(false);
+                    UnixFileMode mode = File.GetUnixFileMode(kit.Folder);
+                    try
+                    {
+                        File.SetUnixFileMode(kit.Folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+                        ProcessResult result = await kit.AgniAsync(rowToken, "contracts", "contracts-shop.agni", "--approve", "--json").ConfigureAwait(false);
+                        Check.Equal(2, result.ExitCode, "write failure exit code");
+                        using JsonDocument json = JsonDocument.Parse(result.Output);
+                        Check.Equal("not-written", json.RootElement.GetProperty("status").GetString(), "status");
+                        Check.Equal("AGNI3680", json.RootElement.GetProperty("code").GetString(), "code");
+                        Check.True(!File.Exists(Path.Combine(kit.Folder, "contracts-shop.baseline.json")), "no baseline was written");
+                    }
+                    finally
+                    {
+                        File.SetUnixFileMode(kit.Folder, mode);
+                    }
+                }),
             ], cancellationToken);
 
     private static async Task Commands_apply_the_approval_lock(CancellationToken cancellationToken)

@@ -189,7 +189,7 @@ internal static class SpecCommand
 
     private static async Task WriteLinesAsync(TextWriter writer, IReadOnlyList<string> lines, CancellationToken cancellationToken)
     {
-        foreach (string line in lines)
+        foreach (string line in lines.Distinct(StringComparer.Ordinal))
         {
             await writer.WriteLineAsync(line.AsMemory(), cancellationToken).ConfigureAwait(false);
         }

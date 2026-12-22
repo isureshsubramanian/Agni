@@ -294,6 +294,12 @@ public static class AssistCommand
         ArgumentNullException.ThrowIfNull(round);
         var line = new StringBuilder();
         line.Append(CultureInfo.InvariantCulture, $"Round {round.Number}: ");
+        if (round.Changes.Count == 0 && round.Problems.Count > 0 && round.CheckErrors is null && round.VerifyCounts is null)
+        {
+            line.AppendJoin(' ', round.Problems);
+            return line.ToString();
+        }
+
         line.Append(round.Changes.Count == 0 ? "no change placed" : string.Join("; ", round.Changes));
         line.Append('.');
         if (round.CheckErrors is int errors)

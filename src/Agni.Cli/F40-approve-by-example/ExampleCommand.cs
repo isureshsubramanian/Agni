@@ -18,7 +18,7 @@ internal static class ExampleCommand
 
     public const string Detail =
         " With --examples it shows up to 3 example cases for every function with an ensures line, each with an id, its inputs and the result the code gives, "
-        + "and asks whether the result is correct. A person answers with --answer, as in '--answer total-1=yes,total-2=no'. A yes is saved as an ordinary test "
+        + "and asks whether the result is correct. A person answers with --answer, as in '--answer total-1-a3f9=yes,total-2-b421=no'. A yes is saved as an ordinary test "
         + "at the end of the file, so 'agni test' repeats it. A no is flagged with the case shown: the promise allows the result, but the person says it is wrong. "
         + "Saved examples that no longer hold are reported. It gives 1 when an answer is flagged or a saved example fails.";
 
@@ -146,7 +146,10 @@ internal static class ExampleCommand
     }
 
     private static Diagnostic MakeDiagnostic(SingleFileCommands.SourceInput source, string code, string message) =>
-        new(code, Severity.Error, message, new SourceLocation(new SourceFile(source.Path, source.Text), new TextSpan(0, 0)));
+        new(code, Severity.Error, message, new SourceLocation(new SourceFile(source.Path, source.Text), new TextSpan(0, 0)))
+        {
+            HasPosition = code == DiagnosticCodes.BaselineUnreadable.Code,
+        };
 
     private static async Task<int> ReportContractDiagnosticsAsync(
         SingleFileCommands.SourceInput source,
@@ -201,7 +204,7 @@ internal static class ExampleCommand
             string word = equals < 0 ? string.Empty : item[(equals + 1)..].Trim();
             if (id.Length == 0 || word is not ("yes" or "no"))
             {
-                problems.Add($"--answer needs answers written as id=yes or id=no, separated by commas, as in --answer total-1=yes,total-2=no, but '{item}' was given.");
+                problems.Add($"--answer needs answers written as id=yes or id=no, separated by commas, as in --answer total-1-a3f9=yes,total-2-b421=no, but '{item}' was given.");
                 continue;
             }
 

@@ -958,7 +958,7 @@ public static class DiagnosticCodes
 
     public static readonly DiagnosticCodeInfo ImportantNeedsTwoApprovals = new(
         "AGNI3100",
-        "Important function with only one approval",
+        "Important function needs two approvals",
         "Important functions need two different names recorded with --approve --by <name>. Names are a record; the reviewed commit remains the real approval.");
 
     public static readonly DiagnosticCodeInfo OpenReReviewFlags = new(
