@@ -5,7 +5,7 @@ namespace Agni.Fallbacks;
 public static partial class GeneratedTests
 {
     private const int MostExplicitLength = 4096;
-    private const int MostGeneratedTextLength = 1_000_000;
+    private const int MostGeneratedTextLength = 4096;
 
     private static List<int?[]> ExplicitLengths(CoreProgram program, CoreFunction function, CorePromise[] requires, out int? exceededLimit)
     {

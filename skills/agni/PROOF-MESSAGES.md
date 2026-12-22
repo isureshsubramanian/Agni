@@ -386,7 +386,7 @@ Result: 1 tested, 1 broken, 1 not tested, 3 total in 0.4 s (seed 1, up to 100 in
 | `a ForeignError comes only from .NET, so it is not generated` | write a `test` block |
 | `the keeper Stock is declared in another file, so its invariant cannot be checked on generated values` | test it in the keeper's own file |
 | `a requires length exceeds the generation limit of 4096` | lower the collection length in the `requires` |
-| `a requires length exceeds the generation limit of 1000000` | lower the text length in the `requires` |
+| `a requires length exceeds the generation limit of 4096` | lower the text length in the `requires` |
 | `no generated input completed` | the call-depth message gives the limit |
 | `an exact size requested by a requires line could not be generated` | write a `test` block for that size |
 | `none of the 100 generated inputs met its requires lines or type rules` | loosen or simplify the `requires`, or write a test |
