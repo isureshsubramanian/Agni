@@ -307,6 +307,8 @@ problem: the code, then `agni.toml:line:column`, then the message.
 
 ## MSBuild
 
+With `--msbuild`, Agni resolves each diagnostic source path relative to Agni's working directory and writes it with `/`. Agni.Sdk sets that directory to the folder containing the `.agniproj`. When a relative path cannot be formed, such as across Windows drives, Agni uses its normal project-relative source path.
+
 | Code | Fix |
 |---|---|
 | `AGNI3619` | Place `agni.toml` beside the `.agniproj` and fix the reported build failure or missing output. A library needs exactly one entry file, the `.agni` file no other file there uses. After Agni's own errors, one `AGNI3619` line on the `.agniproj` says the project was not built: fix the errors above it. |
@@ -320,7 +322,8 @@ with exit code `2` (`--json` status `usage-error`); the file is left unchanged. 
 the asset. A build stages its outputs before replacing individual files. If publication fails,
 Agni attempts to restore the previous files. If restoration fails, Agni reports the recovery
 folder and keeps the backups. The next build attempts to recover an interrupted publication
-before writing new output. Other programs opening files in `bin/` during publication can see
+before writing new output. If a pack cannot finish recovery or clear its staging folder,
+fix the reported file problem and run `agni build --pack` again. Other programs opening files in `bin/` during publication can see
 intermediate changes.
 
 If recovery reports a conflict, stop builds and other programs using the output. Make the output
@@ -366,10 +369,10 @@ reading a built library or package.
 | `AGNI3621` | Add a `version` line, as in `version = "1.0.0"`, before `agni build --pack`. |
 | `AGNI3622` | Write `kind = "library"` in `agni.toml`, or build without `--pack`. |
 | `AGNI3623` | Use an Agni-built library with `Agni.Contract.json`, or bind a plain .NET DLL with `foreign`. |
-| `AGNI3624` | The DLL or its contract is damaged: build the library again. |
+| `AGNI3624` | Rebuild the library if the DLL or contract is damaged. If the contract exceeds the 16 MiB limit, reduce its size and rebuild. |
 | `AGNI3625` | The library was built by a newer Agni: update Agni. |
 | `AGNI3626` | The `.nupkg` is not one `agni build --pack` wrote, or it is damaged: pack it again. |
-| `AGNI3627` | Check the library alias, contract declaration or DLL signature named in the message. |
+| `AGNI3627` | Check the library alias, contract declaration or DLL signature named in the message. For a DLL entry name collision, use the reported function names and source locations to identify which declaration to rename. |
 | `AGNI3628` | Rebuild and review the package if a re-verified promise verdict or external interface coverage differs from what the package records. |
 | `AGNI3629` | Review the changed library assumptions and approve the caller again. |
 | `AGNI3630` | The library has a Broken verdict outside a `test` block (a promise, loop promise, assert, keeper rule, range fit check or arithmetic check). `agni build` refused it and wrote nothing into `bin/`, with or without `--pack`. Fix what the message names, then build again. |
@@ -411,7 +414,7 @@ Restore errors can include the message from the .NET SDK.
 | `AGNI3670` | Create `agni.toml` (`agni new` makes one) and list the package under `[packages]`. |
 | `AGNI3671` | Add `Name = "exact version"` under `[packages]`, or correct the name in `use package`. |
 | `AGNI3672` | Correct the package name or version in `agni.toml`, or add the package source to `nuget.config`. |
-| `AGNI3673` | Fix what the .NET SDK reports (often a package source that cannot be reached), then run again. |
+| `AGNI3673` | Projects with packages need a working .NET SDK. Fix the SDK, package source or file problem reported by Agni, then run again. If restore succeeded and Agni could not update `agni.toml` and `agni.lock`, fix the reported file problem and rerun `agni add`. |
 | `AGNI3674` | Find out why the package changed; delete its line from `agni.lock` only if the new content is trusted. |
 | `AGNI3675` | Use a version of the package that has a library for the target, or another package. |
 | `AGNI3676` | Undo the hand edit of `agni.lock`, or delete `agni.lock` to have it written again. |

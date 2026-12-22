@@ -11,6 +11,8 @@ public static class SheetOutput
     {
         ArgumentNullException.ThrowIfNull(sheet);
         var text = new StringBuilder();
+        LibraryAssumption[] trusted = [.. sheet.LibraryAssumptions.Where(static p => p.Verdict != "Guarded")];
+        LibraryAssumption[] guarded = [.. sheet.LibraryAssumptions.Where(static p => p.Verdict == "Guarded")];
         if (sheet.Refinement is { } refinement)
         {
             text.Append("refines ").Append(refinement.Target).Append('\n');
@@ -27,9 +29,14 @@ public static class SheetOutput
         text.Append(CultureInfo.InvariantCulture, $"{Count(unused.Count, "unused type rule")}, ");
         text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.KeeperRules.Count, "keeper rule")}, ");
         text.Append(CultureInfo.InvariantCulture, $"{Count(sheet.Foreign.Count, ".NET binding")}");
-        if (sheet.LibraryAssumptions.Count > 0)
+        if (trusted.Length > 0)
         {
-            text.Append(CultureInfo.InvariantCulture, $", {Count(sheet.LibraryAssumptions.Count, "library promise")} taken on trust");
+            text.Append(CultureInfo.InvariantCulture, $", {Count(trusted.Length, "library promise")} taken on trust");
+        }
+
+        if (guarded.Length > 0)
+        {
+            text.Append(CultureInfo.InvariantCulture, $", {Count(guarded.Length, "Guarded library promise")} checked at run time");
         }
 
         text.Append(".\n");
@@ -99,24 +106,33 @@ public static class SheetOutput
             }
         }
 
-        if (sheet.LibraryAssumptions.Count > 0)
+        if (trusted.Length > 0)
         {
             text.Append("\nLibrary promises taken on trust:\n");
-            foreach (LibraryAssumption assumption in sheet.LibraryAssumptions)
+            foreach (LibraryAssumption assumption in trusted)
             {
                 text.Append("   ").Append(assumption.Reading).Append('\n');
             }
         }
 
-        text.Append(CultureInfo.InvariantCulture, $"\nTaken on trust: {sheet.AssumptionCount} ");
-        if (sheet.LibraryAssumptions.Count > 0)
+        if (guarded.Length > 0)
+        {
+            text.Append("\nGuarded library promises checked at run time:\n");
+            foreach (LibraryAssumption promise in guarded)
+            {
+                text.Append("   ").Append(promise.Reading).Append('\n');
+            }
+        }
+
+        text.Append(CultureInfo.InvariantCulture, $"\nTaken on trust: {sheet.AssumptionCount - guarded.Length} ");
+        if (trusted.Length > 0)
         {
             string[] parts =
             [
                 .. sheet.Foreign.Count > 0 ? [Count(sheet.Foreign.Count, ".NET binding")] : Array.Empty<string>(),
                 .. sheet.ProofHoles > 0 ? [Count(sheet.ProofHoles, "proof hole")] : Array.Empty<string>(),
                 .. sheet.AcceptedLowerCount > 0 ? [Count(sheet.AcceptedLowerCount, "accepted lower verdict")] : Array.Empty<string>(),
-                Count(sheet.LibraryAssumptions.Count, "library promise"),
+                Count(trusted.Length, "library promise"),
             ];
             text.Append('(').Append(parts.Length == 1 ? parts[0] : string.Join(", ", parts[..^1]) + " and " + parts[^1]).Append(").");
             return text.ToString();
@@ -204,7 +220,7 @@ public static class SheetOutput
     private static string Count(int count, string noun) =>
         count == 1 ? "1 " + noun : count.ToString(CultureInfo.InvariantCulture) + " " + noun + "s";
 
-    public static void Write(Utf8JsonWriter writer, ContractSheet sheet)
+    public static void Write(Utf8JsonWriter writer, ContractSheet sheet, bool forBaseline = false)
     {
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(sheet);
@@ -267,8 +283,17 @@ public static class SheetOutput
             writer.WriteNumber("proofHoles", sheet.ProofHoles);
         }
 
-        LibraryAssumption.Write(writer, sheet.LibraryAssumptions);
-        writer.WriteNumber("assumptionCount", sheet.AssumptionCount);
+        if (forBaseline)
+        {
+            LibraryAssumption.Write(writer, sheet.LibraryAssumptions);
+            writer.WriteNumber("assumptionCount", sheet.AssumptionCount);
+            return;
+        }
+
+        LibraryAssumption[] guarded = [.. sheet.LibraryAssumptions.Where(static p => p.Verdict == "Guarded")];
+        LibraryAssumption.Write(writer, [.. sheet.LibraryAssumptions.Where(static p => p.Verdict != "Guarded")]);
+        LibraryAssumption.Write(writer, guarded, "guardedLibraryPromises");
+        writer.WriteNumber("assumptionCount", sheet.AssumptionCount - guarded.Length);
     }
 
     private static void WriteEntry(Utf8JsonWriter writer, SheetFunction function, string path)

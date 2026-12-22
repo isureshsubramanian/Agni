@@ -89,8 +89,15 @@ internal static class PackageRestore
         (int exitCode, string output) = await RunRestoreAsync(restoreProject, folder, floatingPackage is not null, cancellationToken).ConfigureAwait(false);
         if (!File.Exists(assetsPath))
         {
-            return Failed(lines.Section(DiagnosticCodes.PackageRestoreFailed,
-                "The .NET SDK could not download the packages. It said: " + LastLines(output)));
+            bool sdkUnavailable = exitCode == -1
+                || output.Contains("No .NET SDKs were found", StringComparison.OrdinalIgnoreCase)
+                || output.Contains("A compatible .NET SDK was not found", StringComparison.OrdinalIgnoreCase)
+                || output.Contains("The application 'restore' does not exist", StringComparison.OrdinalIgnoreCase)
+                || output.Contains("NETSDK1045", StringComparison.Ordinal);
+            string message = sdkUnavailable
+                ? "A working .NET SDK is needed for projects with packages. The .NET host reported: "
+                : "The .NET SDK could not download the packages. It said: ";
+            return Failed(lines.Section(DiagnosticCodes.PackageRestoreFailed, message + LastLines(output)));
         }
 
         byte[] assets = await File.ReadAllBytesAsync(assetsPath, cancellationToken).ConfigureAwait(false);

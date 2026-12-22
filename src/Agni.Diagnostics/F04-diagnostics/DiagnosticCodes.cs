@@ -1667,9 +1667,8 @@ public static class DiagnosticCodes
 
     public static readonly DiagnosticCodeInfo PackageRestoreFailed = new(
         "AGNI3673",
-        "Package download failed",
-        "The .NET SDK could not download the packages listed in agni.toml. The message repeats what the SDK said; "
-        + "fix that problem (often a package source that cannot be reached) and run the command again.");
+        "Package operation failed",
+        "Projects with packages need a working .NET SDK. Fix the reported SDK, package source or file problem and run the command again.");
 
     public static readonly DiagnosticCodeInfo PackageHashChanged = new(
         "AGNI3674",

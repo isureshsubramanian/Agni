@@ -112,8 +112,17 @@ internal static class AddCommand
                     return await RefuseAsync(older).ConfigureAwait(false);
                 }
 
-                                string newLock = PackageLock.Write(restored.Packages.Select(static p => (p.Name, p.Version, p.Hash)));
-                await PublishAsync(workspace, path, original, updated, lockPath, lockBytes, newLock, cancellationToken).ConfigureAwait(false);
+                string newLock = PackageLock.Write(restored.Packages.Select(static p => (p.Name, p.Version, p.Hash)));
+                try
+                {
+                    await PublishAsync(workspace, path, original, updated, lockPath, lockBytes, newLock, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    return await RefuseAsync([lines.Section(DiagnosticCodes.PackageRestoreFailed,
+                        $"The packages were restored, but Agni could not update '{shown}' and '{shownLock}': {exception.Message}")]).ConfigureAwait(false);
+                }
+
                 return await SuccessAsync(version, alreadyListed: false).ConfigureAwait(false);
             }
             finally
@@ -129,7 +138,7 @@ internal static class AddCommand
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
-            return await RefuseAsync([lines.Section(DiagnosticCodes.PackageRestoreFailed, exception.Message)]).ConfigureAwait(false);
+            return await RefuseAsync([lines.Section(DiagnosticCodes.PackageRestoreFailed, $"Agni could not prepare the package install: {exception.Message}")]).ConfigureAwait(false);
         }
 
         Task<int> RefuseAsync(IReadOnlyList<string> problems) =>
