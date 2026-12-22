@@ -43,7 +43,6 @@ public static class LockGuard
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
         ArgumentNullException.ThrowIfNull(afterFile);
-        IReadOnlyList<string> changes = Changes(before, after);
         if (baseline is null)
         {
             (Baseline? standIn, IReadOnlyList<string> problems) = BaselineOf(before);
@@ -55,17 +54,19 @@ public static class LockGuard
                         Severity.Error,
                         $"The contracts before the change cannot stand in as the approved ones: {string.Join("; ", problems)}. Nothing is approved until a person approves the file.",
                         new SourceLocation(afterFile, new TextSpan(0, 0)))],
-                    changes);
+                    Changes(before, after));
             }
 
             baseline = standIn;
         }
 
-        return new LockGuardResult(ApprovalLock.Compare(after, baseline, afterFile), changes);
+        IReadOnlyList<Diagnostic> reasons = ApprovalLock.Compare(after, baseline, afterFile);
+        return new LockGuardResult(reasons, BaselineChanges.Describe(after, BaselineOf(before).Baseline, promise =>
+            reasons.Any(d => d.Code == DiagnosticCodes.VerdictLowered.Code && d.Location.Span == promise.Span) ? "refused" : "allowed"));
     }
 
     private static IReadOnlyList<string> Changes(ContractSheet before, ContractSheet after) =>
-        BaselineChanges.Describe(after, BaselineOf(before).Baseline, "refused");
+        BaselineChanges.Describe(after, BaselineOf(before).Baseline, static _ => "refused");
 
     private static (ContractSheet Sheet, IReadOnlyList<Diagnostic> Errors) Build(SourceFile file)
     {

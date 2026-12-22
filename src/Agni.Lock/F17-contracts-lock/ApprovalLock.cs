@@ -93,7 +93,7 @@ public static class ApprovalLock
             DiagnosticCodes.BaselineUnreadable.Code,
             Severity.Error,
             $"The baseline {Path.GetFileName(path)} cannot be used: {string.Join("; ", problems)}. Nothing is approved until a person restores it.",
-            Start(file));
+            Start(file)) { HasPosition = false };
 
     public static IReadOnlyList<Diagnostic> Compare(ContractSheet sheet, Baseline baseline, SourceFile file)
     {
@@ -124,7 +124,7 @@ public static class ApprovalLock
                     DiagnosticCodes.PromiseRemovedSinceApproval.Code,
                     Severity.Error,
                     $"The approved keeper rule of {before!.Name} ('{before.Text}') is gone. A person must approve its removal.",
-                    Start(file)));
+                    Start(file)) { HasPosition = false });
             }
             else if (before is null)
             {
@@ -159,7 +159,7 @@ public static class ApprovalLock
         if (!sheet.LibraryAssumptions.ToHashSet().SetEquals(baseline.LibraryAssumptions))
         {
             diagnostics.Add(new Diagnostic(DiagnosticCodes.LibraryAssumptionChanged.Code, Severity.Error,
-                "The library promises taken on trust have changed. Review them and approve the caller again.", Start(file)));
+                "The library promises taken on trust have changed. Review them and approve the caller again.", Start(file)) { HasPosition = false });
         }
 
         int now = LiveCount(sheet, baseline);
@@ -171,13 +171,13 @@ public static class ApprovalLock
                 string.Create(
                     CultureInfo.InvariantCulture,
                     $"This file takes {Things(now)} on trust, but a person approved {baseline.AssumptionCount}. A person must approve the higher count."),
-                Start(file)));
+                Start(file)) { HasPosition = false });
         }
 
         if (baseline.AssistReview.Count > 0)
         {
             diagnostics.Add(new Diagnostic(DiagnosticCodes.PromiseNotApproved.Code, Severity.Error,
-                $"Promises were {AssistReviewItem.Status}. A person must approve them with agni contracts --approve.", Start(file)));
+                $"Promises were {AssistReviewItem.Status}. A person must approve them with agni contracts --approve.", Start(file)) { HasPosition = false });
         }
 
         diagnostics.AddRange(Importance.Check(sheet, baseline, file));
@@ -333,7 +333,7 @@ public static class ApprovalLock
                 DiagnosticCodes.PromiseRemovedSinceApproval.Code,
                 Severity.Error,
                 $"The approved type rule of {removed.Name} ('{removed.Text}') is gone, because its declaration was removed.",
-                Start(file)));
+                Start(file)) { HasPosition = false });
         }
 
         foreach (BaselineTypeFact removed in approvedFacts.Where(f => approved.ContainsKey(f.Name)))
@@ -342,7 +342,7 @@ public static class ApprovalLock
                 DiagnosticCodes.PromiseRemovedSinceApproval.Code,
                 Severity.Error,
                 $"The approved type rule of {removed.Name} ('{removed.Text}') is gone, because no function on the sheet uses it any more. A person must approve its removal.",
-                Start(file)));
+                Start(file)) { HasPosition = false });
         }
     }
 

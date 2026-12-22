@@ -53,6 +53,8 @@ public sealed record SarifEntry
 
     public string? RuleTitle { get; }
 
+    public bool HasPosition { get; init; } = true;
+
     public static SarifEntry FromDiagnostic(Diagnostic diagnostic) => FromDiagnostic(diagnostic, null);
 
     public static SarifEntry FromDiagnostic(Diagnostic diagnostic, string? path)
@@ -65,7 +67,10 @@ public sealed record SarifEntry
             diagnostic.Message,
             path ?? diagnostic.Location.File.Path,
             start.Line,
-            start.Column);
+            start.Column)
+        {
+            HasPosition = diagnostic.HasPosition,
+        };
     }
 }
 
@@ -200,10 +205,14 @@ public static class SarifReport
             writer.WriteStartObject("artifactLocation");
             writer.WriteString("uri", ArtifactUri(entry.File));
             writer.WriteEndObject();
-            writer.WriteStartObject("region");
-            writer.WriteNumber("startLine", entry.Line);
-            writer.WriteNumber("startColumn", entry.Column);
-            writer.WriteEndObject();
+            if (entry.HasPosition)
+            {
+                writer.WriteStartObject("region");
+                writer.WriteNumber("startLine", entry.Line);
+                writer.WriteNumber("startColumn", entry.Column);
+                writer.WriteEndObject();
+            }
+
             writer.WriteEndObject();
             writer.WriteEndObject();
             writer.WriteEndArray();
