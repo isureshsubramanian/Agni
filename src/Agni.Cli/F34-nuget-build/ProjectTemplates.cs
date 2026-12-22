@@ -92,7 +92,7 @@ internal static class ProjectTemplates
         }
         """ + "\n";
 
-    public static string Workflow(string source, bool library) =>
+    public static string Workflow(string source, bool library, string agniVersion) =>
         $"""
         name: Agni
         "on": [push, pull_request]
@@ -105,8 +105,9 @@ internal static class ProjectTemplates
             runs-on: ubuntu-latest
             steps:
               - uses: actions/checkout@v6
-              - uses: isureshsubramanian/Agni/integrations/github-action@v1
+              - uses: isureshsubramanian/Agni/integrations/github-action@v{agniVersion}
                 with:
                   file: {source}
+                  agni-version: {agniVersion}
         """ + "\n" + (library ? $"      - run: agni build {source} --pack\n" : "");
 }

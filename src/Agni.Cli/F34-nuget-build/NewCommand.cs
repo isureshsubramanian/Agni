@@ -78,7 +78,7 @@ internal static class NewCommand
             (".vscode/tasks.json", ProjectTemplates.Tasks(source)),
             (".vscode/settings.json", ProjectTemplates.Settings),
             (".vscode/extensions.json", ProjectTemplates.Extensions),
-            (".github/workflows/agni.yml", ProjectTemplates.Workflow(source, library)),
+            (".github/workflows/agni.yml", ProjectTemplates.Workflow(source, library, AgniCommandLine.Version)),
         ];
         if (!library)
         {
