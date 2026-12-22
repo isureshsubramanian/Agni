@@ -662,6 +662,10 @@ Type rules declared in the file that no function header reaches come after the t
 
 ## The approval lock
 
+On the contract sheet for a package caller, the `Taken on trust` total counts the Proved package
+postconditions used by the caller. Guarded package postconditions are checked at run time and
+appear separately. In the JSON sheet they appear in `guardedLibraryPromises`.
+
 People approve promises; you do not. When `name.baseline.json` sits next to `name.agni`, it is
 the approval file. `agni check`, `agni build` and `agni run` refuse the file until
 the sheet matches the approved contracts: a changed promise (`AGNI3040`), a new one (`AGNI3041`), a removed one (`AGNI3042`), a

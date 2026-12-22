@@ -160,7 +160,7 @@ internal static class LibraryPackTests
         ProcessResult result = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
         Check.Equal(2, result.ExitCode, result.Output + result.Error);
         Check.Contains("AGNI3627", result.Error);
-        Check.Contains("shop.agni:4:1:", result.Error);
+        Check.Contains("shop.agni:4:5: error AGNI3627:", result.Error);
         Check.Contains("Line.reset", result.Error);
         Check.Contains("make it a non-mutating 'pub fn'", result.Error);
         Check.True(!File.Exists(Path.Combine(kit.Folder, "bin", "shop.1.2.0.nupkg")), "no package is written");
@@ -176,8 +176,8 @@ internal static class LibraryPackTests
         ProcessResult result = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
         Check.Equal(2, result.ExitCode, result.Output + result.Error);
         Check.Contains("AGNI3627", result.Error);
-        Check.Contains("Line.x_total", result.Error);
-        Check.Contains("Line_x.total", result.Error);
+        Check.Contains("Line.x_total at other.agni:4", result.Error);
+        Check.Contains("Line_x.total at shop.agni:5", result.Error);
         Check.Contains("same .NET name 'Line_x_total'. Rename one", result.Error);
         Check.True(!File.Exists(Path.Combine(kit.Folder, "bin", "shop.1.2.0.nupkg")), "no package is written");
     }
@@ -191,7 +191,7 @@ internal static class LibraryPackTests
         ProcessResult result = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
         Check.Equal(2, result.ExitCode, result.Output + result.Error);
         Check.Contains("AGNI3627", result.Error);
-        Check.Contains("shop.agni:6:1:", result.Error);
+        Check.Contains("shop.agni:6:9: error AGNI3627:", result.Error);
         Check.Contains("A promise of 'Line.total' uses the private function 'minimum'", result.Error);
         Check.Contains("Make 'minimum' pub, or write the promise without it.", result.Error);
         Check.True(!File.Exists(Path.Combine(kit.Folder, "bin", "shop.1.2.0.nupkg")), "no package is written");
@@ -295,7 +295,7 @@ internal static class LibraryPackTests
         await kit.WriteAsync("kmap.agni", "use a\nuse b\n\n" + Note + " Counts.\npub fn size(n: Int) -> Int {\n    return n\n}\n", cancellationToken).ConfigureAwait(false);
         ProcessResult rebound = await kit.AgniAsync(cancellationToken, "build", "kmap.agni", "--pack").ConfigureAwait(false);
         Check.Equal(2, rebound.ExitCode, rebound.Output + rebound.Error);
-        Check.Contains("AGNI3627: The promise 'requires n >= minimum()' of 'floor' at a.agni:7 names 'minimum', which is not pub", rebound.Error);
+        Check.Contains("a.agni:7:5: error AGNI3627: The promise 'requires n >= minimum()' of 'floor' names 'minimum', which is not pub", rebound.Error);
         Check.Contains("Make 'minimum' pub with a name no other file of the library uses", rebound.Error);
         Check.True(!Directory.Exists(bin) || !Directory.EnumerateFileSystemEntries(bin).Any(), "a promise naming a private function writes nothing into bin/");
 
@@ -326,6 +326,7 @@ internal static class LibraryPackTests
             ProcessResult refused = await kit.AgniAsync(ct, "build", "kmap.agni", "--pack").ConfigureAwait(false);
             Check.Equal(2, refused.ExitCode, refused.Output + refused.Error);
             Check.Contains("AGNI3624", refused.Error);
+            Check.Contains("the contract resource exceeds the 16 MiB limit", refused.Error);
             Check.True(!Directory.Exists(bin) || !Directory.EnumerateFileSystemEntries(bin).Any(), "oversized contract writes nothing into bin/");
         }, cancellationToken).ConfigureAwait(false);
 

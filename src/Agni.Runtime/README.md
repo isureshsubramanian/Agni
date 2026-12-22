@@ -260,8 +260,8 @@ foreign "Humanizer.NumberToWordsExtension" {
 }
 ```
 
-Packages are downloaded by the .NET SDK and pinned in `agni.lock` with exact versions and
-content hashes, so every machine builds the same thing. .NET objects such as `HttpClient` and
+Projects with packages need a working .NET SDK. Agni uses it to download packages and pins
+them in `agni.lock` with exact versions and content hashes, so every machine builds the same thing. .NET objects such as `HttpClient` and
 generic types such as `Queue<T>` can be used too. See the network example in
 [`skills/agni/examples/network`](https://github.com/isureshsubramanian/Agni/blob/main/skills/agni/examples/network).
 

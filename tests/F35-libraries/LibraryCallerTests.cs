@@ -487,7 +487,7 @@ internal static class LibraryCallerTests
             ("record functions work in compiled tests", RecordCaller, true, "test", 0, "a packaged record function"),
             ("record functions link in a build", RecordCaller, true, "build", 0, "bin/main.dll"),
             ("a private record function is not pub", RecordCaller.Replace("line.total()", "line.raw()", StringComparison.Ordinal), true, "check", 1, "'raw' inside 'shop.Line' is not pub"),
-            ("an unknown record function stays unknown", RecordCaller.Replace("line.total()", "line.missing()", StringComparison.Ordinal), true, "check", 1, "has no function named 'missing'"),
+            ("an unknown record function stays unknown", RecordCaller.Replace("line.total()", "line.missing()", StringComparison.Ordinal), true, "check", 1, "The record 'shop.Line' has no function named 'missing'."),
             ("package helper fits stay in the package", "use package \"Shop\"\nfn main() {}\n", false, "verify --all-proved --json", 0, string.Empty),
             ("unproved ensures are ignored", Caller, false, "verify", 0, "not sure  main.answer  ensures result == 4"),
             ("the checker does not run package code", PackageRun, false, "verify", 0, "main() was run, but it calls package code the checker does not run, so it is not reported as broken"),
@@ -615,10 +615,10 @@ internal static class LibraryCallerTests
 
                 if (row.Name is "an unproved interface promise is listed" or "a direct record call lists an unproved inherited promise")
                 {
-                    Check.Contains("Library promises taken on trust:\n", result.Output);
+                    Check.Contains("Guarded library promises checked at run time:\n", result.Output);
+                    Check.Contains("Taken on trust: 0 ", result.Output);
                 }
-
-                if (words[0] == "contracts" && row.Source != ThroughInterface)
+                else if (words[0] == "contracts" && row.Source != ThroughInterface)
                 {
                     Check.Contains("Taken on trust: 1 (1 library promise).", result.Output);
                 }

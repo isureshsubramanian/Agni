@@ -205,7 +205,7 @@ internal static class LibraryImports
     }
 
     internal static PackageContractModule Module(string package, string version, string dll, LibraryContract contract,
-        IReadOnlyDictionary<string, PackageContractModule>? dependencies = null)
+        IReadOnlyDictionary<string, PackageContractModule>? dependencies = null, Func<string, string, string?>? describeEntryClash = null)
     {
         string alias = Alias(package);
         if (contract.ExternalInterfaces is null)
@@ -376,7 +376,7 @@ internal static class LibraryImports
 
             if (entries.Length > 1)
             {
-                throw new InvalidDataException($"'{member}' is declared pub in more than one file of the library. Give each public function its own name.");
+                throw new InvalidDataException(describeEntryClash?.Invoke(member, clrName) ?? $"'{member}' is declared pub in more than one file of the library. Give each public function its own name.");
             }
 
             if (entries is not [var entry] || !functions.TryAdd(member, new PackageContractFunction(assembly, entry.Owner, proved, entry.Name)))

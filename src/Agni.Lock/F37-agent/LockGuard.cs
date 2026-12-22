@@ -82,7 +82,7 @@ public static class LockGuard
         using (var writer = new Utf8JsonWriter(stream, options))
         {
             writer.WriteStartObject();
-            SheetOutput.Write(writer, sheet);
+            SheetOutput.Write(writer, sheet, forBaseline: true);
             writer.WriteEndObject();
         }
 

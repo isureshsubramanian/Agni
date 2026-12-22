@@ -824,21 +824,22 @@ internal sealed partial class FileChecker
         MemberFunction? member = receiverType.Data?.FindMember(name);
         if (member is null)
         {
-            if (receiverType.Data is { } data
-                && _fileScope.Modules?.FileOf(data.Definition)?.PackageContract is { } package
-                && package.Types.GetValueOrDefault(data.Name)?.PrivateFunctions.Contains(name) == true)
+            DataTypeSymbol? data = receiverType.Data;
+            var package = data is null ? null : _fileScope.Modules?.FileOf(data.Definition)?.PackageContract;
+            string shownType = package is null ? receiverType.ToString() : $"{package.Alias}.{receiverType}";
+            if (package is not null && package.Types.GetValueOrDefault(data!.Name)?.PrivateFunctions.Contains(name) == true)
             {
                 Report(DiagnosticCodes.UnknownName, nameToken.Span,
-                    $"'{name}' inside '{package.Alias}.{receiverType}' is not pub, so only the package itself can call it.");
+                    $"'{name}' inside '{shownType}' is not pub, so only the package itself can call it.");
                 CheckArgumentsQuietly(arguments);
                 return AgniType.Error;
             }
 
             string owners = JoinNames(_dataTypes.Values.Where(d => d.FindMember(name) is not null).Select(d => $"'{d.Name}'"));
             string message = receiverType.Kind == TypeKind.Choice
-                ? $"A choice has no functions of its own, so '.{name}()' cannot be called on a {receiverType}. Use 'match' on it, or a function that takes it."
+                ? $"A choice has no functions of its own, so '.{name}()' cannot be called on a {shownType}. Use 'match' on it, or a function that takes it."
                 : receiverType.Kind == TypeKind.Record
-                    ? $"The record '{receiverType}' has no function named '{name}'."
+                    ? $"The record '{shownType}' has no function named '{name}'."
                     : $"'.{name}()' is a function of {owners}; this value is {receiverType}.";
             Report(receiverType.IsData ? DiagnosticCodes.UnknownName : DiagnosticCodes.TypeMismatch, nameToken.Span, message);
             CheckArgumentsQuietly(arguments);
