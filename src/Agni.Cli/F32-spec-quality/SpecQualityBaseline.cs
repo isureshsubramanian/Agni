@@ -43,17 +43,21 @@ internal static class SpecQualityBaseline
                 && r.Outcome is SecondOpinionRecord.Agree or SecondOpinionRecord.Differ
                 && r.AnswerA.Count > 0 && r.AnswerB.Count > 0);
             QualityRecord? previous = existing.Baseline.Quality.GetValueOrDefault(function.Name);
-            if (opinion is null && previous?.PromiseFingerprint == QualityRecord.Fingerprint(function))
-            {
-                opinion = previous.SecondOpinion;
-            }
-
-            QualityRecord record = QualityRecord.Create(function, checksRun, opinion, findings);
+            bool keepOpinion = opinion is null && previous?.SecondOpinion is not null
+                && previous.PromiseFingerprint == QualityRecord.Fingerprint(function);
+            QualityRecord record = QualityRecord.Create(function, checksRun, keepOpinion ? previous!.SecondOpinion : opinion, findings);
             if (previous?.PromiseFingerprint == record.PromiseFingerprint)
             {
+                IEnumerable<string> ids = record.Findings.Keys;
+                if (keepOpinion)
+                {
+                    ids = ids.Union(previous.Findings.Keys.Where(static id =>
+                        id.Contains("-" + SecondOpinion.FindingKind + "-", StringComparison.Ordinal)), StringComparer.Ordinal);
+                }
+
                 record = record with
                 {
-                    Findings = record.Findings.Keys.ToDictionary(id => id,
+                    Findings = ids.ToDictionary(id => id,
                         id => previous.Findings.GetValueOrDefault(id) ?? [], StringComparer.Ordinal),
                 };
             }
