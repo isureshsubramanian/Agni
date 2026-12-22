@@ -500,7 +500,7 @@ public static partial class GeneratedTests
         CoreProgram program, CoreFunction function, string[] promises, int tried, int skipped, Generated[] inputs, string message)
     {
         (IReadOnlyList<string> setup, string call) = SavedTest.CallOf(function, inputs, program);
-        GeneratedInput[] shown = [.. function.Parameters.Select((p, i) => new GeneratedInput(ShownName(function, p), inputs[i].Text))];
+        GeneratedInput[] shown = [.. function.Parameters.Select((p, i) => new GeneratedInput(ShownName(function, p), ShownText(inputs[i].Text)))];
         return new GeneratedFunctionReport(function.Name, GeneratedOutcome.Broken, promises, tried, skipped, string.Empty)
         {
             FailingInput = shown,
@@ -510,6 +510,13 @@ public static partial class GeneratedTests
             GivesValue = function.ReturnType != CoreType.Nothing,
         };
     }
+
+    private const int MostShownInputCharacters = 200;
+
+    private static string ShownText(string text) =>
+        text.Length <= MostShownInputCharacters
+            ? text
+            : string.Concat(text.AsSpan(0, MostShownInputCharacters / 2), "... (cut short)");
 
     private static string ShownName(CoreFunction function, CoreLocal parameter) =>
         string.Equals(parameter.Name, SavedTest.SelfName, StringComparison.Ordinal) ? SavedTest.ReceiverName(function) : parameter.Name;

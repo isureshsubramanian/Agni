@@ -59,12 +59,12 @@ internal static class GeneratedCommandTests
                 using TestKit kit = TestKit.Open("generated-large-text");
                 await File.WriteAllTextAsync(Path.Combine(kit.Folder, "long.agni"), """
                     fn minimum(s: Text) -> Int
-                        requires s.length >= 4000
+                        requires s.length >= 100000
                         ensures result >= 100000
                     { return s.length }
 
                     fn exact(s: Text) -> Int
-                        requires s.length == 4001
+                        requires s.length == 100001
                         ensures result == 100001
                     { return s.length }
                     """, token).ConfigureAwait(false);
@@ -72,6 +72,17 @@ internal static class GeneratedCommandTests
                 Check.Equal(0, result.ExitCode, result.Output + result.Error);
                 Check.Contains("TESTED      minimum  (100 inputs;", result.Output);
                 Check.Contains("TESTED      exact  (100 inputs;", result.Output);
+                await File.WriteAllTextAsync(Path.Combine(kit.Folder, "longfail.agni"), """
+                    fn long_fail(s: Text) -> Int
+                        requires s.length >= 100000
+                        ensures result == 0
+                    { return s.length }
+                    """, token).ConfigureAwait(false);
+                ProcessResult failing = await kit.AgniAsync(token, "test", "longfail.agni", "--generated").ConfigureAwait(false);
+                Check.Equal(1, failing.ExitCode, failing.Output + failing.Error);
+                Check.Contains("BROKEN      long_fail", failing.Output);
+                Check.Contains("... (cut short)", failing.Output);
+                Check.Contains("not saved: the failing input is too long to save as a test", failing.Output);
 
                 await File.WriteAllTextAsync(Path.Combine(kit.Folder, "rare.agni"), """
                     fn rare(s: Text) -> Bool
@@ -104,7 +115,7 @@ internal static class GeneratedCommandTests
                     """, token).ConfigureAwait(false);
                 ProcessResult result = await kit.AgniAsync(token, "test", "cap.agni", "--generated").ConfigureAwait(false);
                 Check.Equal(0, result.ExitCode, result.Output + result.Error);
-                Check.Contains("NOT TESTED  too_long: a requires length exceeds the generation limit of 4096", result.Output);
+                Check.Contains("NOT TESTED  too_long: a requires length exceeds the generation limit of 1000000", result.Output);
                 Check.Contains("TESTED      loose_upper  (100 inputs)", result.Output);
             }),
             ("large upper bound still tests empty text", static async token =>

@@ -157,6 +157,8 @@ internal static class GeneratedTestCommand
 
     private sealed record Saving(SaveKind Kind, string TestName, string Reason);
 
+    private const int MostSavedTestCharacters = 20_000;
+
     private static async Task SaveAsync(SingleFileCommands.SourceInput source, CoreProgram program,
         IEnumerable<GeneratedFunctionReport> failures, Dictionary<GeneratedFunctionReport, Saving> saved, CancellationToken timeLimit, CancellationToken cancellationToken)
     {
@@ -177,6 +179,13 @@ internal static class GeneratedTestCommand
             if (Unrepeatable(function) is { } limit)
             {
                 saved[function] = new Saving(SaveKind.NotSaved, string.Empty, limit);
+                continue;
+            }
+
+            if (body.Length > MostSavedTestCharacters)
+            {
+                saved[function] = new Saving(SaveKind.NotSaved, string.Empty,
+                    $"the failing input is too long to save as a test (the test would be {body.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)} characters, more than {MostSavedTestCharacters.ToString(System.Globalization.CultureInfo.InvariantCulture)})");
                 continue;
             }
 

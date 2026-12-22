@@ -97,14 +97,37 @@ internal sealed class Shrinker(CoreProgram program)
 
         string[] runes = [.. value.EnumerateRunes().Select(static r => r.ToString())];
         var seen = new HashSet<string>(StringComparer.Ordinal) { value };
-        var found = new List<string> { string.Empty };
+        foreach (string next in TextShrinks(runes))
+        {
+            if (seen.Add(next))
+            {
+                yield return ValueMaker.OfText(next);
+            }
+        }
+    }
+
+    private const int MostRunesForEachCharacterShrink = 4096;
+
+    private static IEnumerable<string> TextShrinks(string[] runes)
+    {
+        yield return string.Empty;
         if (runes.Length > 1)
         {
-            found.Add(string.Concat(runes.Take(runes.Length / 2)));
-            found.Add(string.Concat(runes.Skip(runes.Length / 2)));
+            yield return string.Concat(runes.Take(runes.Length / 2));
+            yield return string.Concat(runes.Skip(runes.Length / 2));
+        }
+
+        if (runes.Length > MostRunesForEachCharacterShrink)
+        {
+            yield return string.Concat(runes.Take(runes.Length - 1));
+            yield break;
+        }
+
+        if (runes.Length > 1)
+        {
             for (int i = 0; i < runes.Length; i++)
             {
-                found.Add(string.Concat(runes.Where((_, j) => j != i)));
+                yield return string.Concat(runes.Where((_, j) => j != i));
             }
         }
 
@@ -112,15 +135,7 @@ internal sealed class Shrinker(CoreProgram program)
         {
             if (!string.Equals(runes[i], "a", StringComparison.Ordinal))
             {
-                found.Add(string.Concat(runes.Select((r, j) => j == i ? "a" : r)));
-            }
-        }
-
-        foreach (string next in found)
-        {
-            if (seen.Add(next))
-            {
-                yield return ValueMaker.OfText(next);
+                yield return string.Concat(runes.Select((r, j) => j == i ? "a" : r));
             }
         }
     }

@@ -19,21 +19,21 @@ internal static class AssistCommandTests
                 ("json: the same as one object", Json_output),
                 ("exit codes: usage errors send nothing, a model program is asked", Exit_codes),
                 ("help and AGNI3653 name lemmas and new type rules", Help_and_reply_rules_include_lemmas_and_new_type_rules),
-                ("an old proposal agni wrote is removed at the start and another file is kept", static async rowToken =>
+                ("an old proposal agni wrote is removed at the start and another file stops the run", static async rowToken =>
                 {
                     using AssistKit kit = await OpenAsync("cli-old-proposal", rowToken).ConfigureAwait(false);
                     await File.WriteAllTextAsync(kit.Proposal, "fn earlier() -> Int {\n    return 1\n}\n", rowToken).ConfigureAwait(false);
                     (int code, _, string error) = await kit.CliAsync(new RecordedModelConnection("alpha", DoubleFn), rowToken).ConfigureAwait(false);
                     Check.Equal(0, code, "exit code: " + error);
                     Check.True(!File.Exists(kit.Proposal), "the old proposal is removed");
-                    Check.DoesNotContain("left in place", error);
+                    Check.DoesNotContain("Move it away", error);
 
                     using AssistKit other = await OpenAsync("cli-other-proposal", rowToken).ConfigureAwait(false);
                     await File.WriteAllTextAsync(other.Proposal, "Notes for later: {", rowToken).ConfigureAwait(false);
                     (int otherCode, _, string otherError) = await other.CliAsync(new RecordedModelConnection("alpha", DoubleFn), rowToken).ConfigureAwait(false);
-                    Check.Equal(0, otherCode, "exit code: " + otherError);
+                    Check.Equal(2, otherCode, "exit code: " + otherError);
                     Check.Equal("Notes for later: {", await File.ReadAllTextAsync(other.Proposal, rowToken).ConfigureAwait(false));
-                    Check.Contains("shop.agni.assist was left in place: it does not look like a proposal agni assist wrote", otherError);
+                    Check.Contains("shop.agni.assist does not look like a proposal agni assist wrote", otherError);
                 }),
             ],
             cancellationToken);

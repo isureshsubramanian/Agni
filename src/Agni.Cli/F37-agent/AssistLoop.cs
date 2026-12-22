@@ -479,7 +479,7 @@ public static class AssistLoop
         }
 
         string shown = ShownPaths.Slashes(proposal);
-        string notWritten = $"The old {shown} was left in place: it does not look like a proposal agni assist wrote (Agni code in UTF-8 without a byte order mark). Move it away if it is not needed.";
+        string notWritten = $"The old {shown} does not look like a proposal agni assist wrote (Agni code in UTF-8 without a byte order mark), and assist would overwrite it. Move it away, then run assist again.";
         try
         {
             byte[] bytes = await File.ReadAllBytesAsync(proposal, cancellationToken).ConfigureAwait(false);
@@ -500,7 +500,7 @@ public static class AssistLoop
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return $"The old {shown} was left in place: it could not be removed ({exception.Message}). Move it away if it is not needed.";
+            return $"The old {shown} could not be removed ({exception.Message}). Move it away, then run assist again.";
         }
     }
 
