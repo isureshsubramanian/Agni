@@ -259,8 +259,9 @@ steps (exact rounding work)" with the code `solver-out-of-steps`. The limits are
 Other decimal and text limits read `it depends on decimals or text outside the prover's
 arithmetic model`, or for numeric interpolation such as `"{n}".length`
 `it depends on decimals or text outside the prover's arithmetic model: here a number is written as
-text (such as "{x}"), and the prover does not follow how a number is written`. Text keys or
-values inside a map do not by themselves cause this reason.
+text (such as "{x}"), and the prover does not follow how a number is written`. When lists or maps
+are compared, text in the collection type alone does not cause this reason. Comparing a text
+value read from a map can still give the decimals-or-text reason.
 
 ### Other reasons
 
@@ -294,8 +295,9 @@ of them is a bug report.
   package DLL; the run stops at the first package call. It is still checked when the program runs.
 - `a search also ran f with (x = 0), (x = 1) and did not confirm a break`: the inputs the search
   ran after screening, in run order. A longer list shows the first five tuples followed by
-  `and 1,234 more` before `and did not confirm a break`. In `verify --json`,
-  `searchInputCount` gives the total number of tuples in the search note.
+  `(1,234 more)` before `and did not confirm a break`. In `verify --json`,
+  `searchInputCount` gives the total number of tuples in the displayed note and appears only
+  when the reason includes that note.
 - `the candidate inputs ... do not meet '...', so they are not reported as broken`.
 - `the candidate inputs ... were not run, because the limit of 200 runs for this file was reached`
   (also for a test or `main()`): move some functions to another file, or write a test.

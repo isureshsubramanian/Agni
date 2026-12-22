@@ -126,13 +126,13 @@ public static class KeeperVerdicts
             string? cut = judged([found.Function]);
             if (found.Proved && cut is null)
             {
-                merged.Add(found with { Reason = Verifier.ProvedReason });
+                merged.Add(found with { Reason = Verifier.ProvedReason, SearchInputCount = null });
                 continue;
             }
 
             string reason = (cut ?? BoundedVerifier.Reason(bound, loops: true, recursion: false)) + (found.Proved ? string.Empty : "; " + found.Reason);
             merged.Add(reachable(mine)
-                ? before with { Bound = bound, Reason = reason }
+                ? before with { Bound = bound, Reason = reason, SearchInputCount = found.Proved ? null : found.SearchInputCount }
                 : before with { Reason = before.Reason + BoundedVerifier.Unreached(bound) });
         }
 

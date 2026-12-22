@@ -381,7 +381,7 @@ public static class ProofSteps
 
             if (LoopVerdicts.Unfinished(program, name, results) is { } unfinished)
             {
-                return unfinished;
+                return unfinished.Reason;
             }
 
             if (LemmaBody(name) is { } body)

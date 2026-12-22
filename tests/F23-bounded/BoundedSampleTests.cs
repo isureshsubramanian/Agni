@@ -88,6 +88,24 @@ internal static class BoundedSampleTests
                 ProvedKit.IsProved(await VerifyAsync(Source, 5, rowToken).ConfigureAwait(false), "count", "ensures result == n");
                 IsBounded(await VerifyAsync(Source, 4, rowToken).ConfigureAwait(false), "count", "ensures result == n", 4);
             }),
+            ("bounded reason drops the plain search count", static async rowToken =>
+            {
+                string source = await SampleAsync("countdown", rowToken).ConfigureAwait(false);
+                var program = CoreKit.Lower(source, FileName);
+                VerificationReport plain = Verifier.Verify(program, rowToken);
+                PromiseVerdict original = ProvedKit.Promise(plain, "count_down", "ensures result == 0");
+                PromiseVerdict searched = original with
+                {
+                    Reason = original.Reason + "; a search also ran count_down with (n = 0) and did not confirm a break",
+                    SearchInputCount = 1,
+                };
+                plain = plain with { Promises = [.. plain.Promises.Select(p => ReferenceEquals(p, original) ? searched : p)] };
+
+                BoundedRun bounded = BoundedVerifier.Verify(program, 4, rowToken);
+                PromiseVerdict verdict = IsBounded(BoundedVerifier.Merge(program, plain, bounded), "count_down", "ensures result == 0", 4);
+                Check.True(!verdict.Reason.Contains("a search also ran", StringComparison.Ordinal), "the bounded reason replaces the plain reason");
+                Check.True(verdict.SearchInputCount is null, "the plain count is absent with the plain note");
+            }),
             ("unqualified proof wins", static async rowToken =>
             {
                 const string Source = "fn fee(amount: Int) -> Int\n    requires amount >= 0 and amount <= 1000\n    ensures result > amount\n{\n    assert amount + 25 > amount\n    return amount + 25\n}\n";
