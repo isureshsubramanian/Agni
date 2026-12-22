@@ -17,6 +17,17 @@ internal static class LibraryProvided
     public static CoreProgram ForProjectVerification(CoreProgram program, ProjectPackages? project) =>
         LibraryBuild.IsLibrary(project) ? ForVerification(program) : program;
 
+    public static CoreProgram ForPackageVerification(CoreProgram program)
+    {
+        program = ForVerification(program);
+        return program.Tests.Count == 0 ? program : program with
+        {
+            Functions = [.. program.Functions.Where(function => function.Span.IsEmpty || !program.Tests.Any(test =>
+                test.Span.Start <= function.Span.Start && function.Span.End <= test.Span.End))],
+            Tests = [],
+        };
+    }
+
     public static LibraryContract WithImplementations(LibraryContract contract, CoreProgram program, VerificationReport report)
     {
         var verdicts = report.Promises.Where(static v => v.Promise.Kind == CorePromiseKind.Ensures)

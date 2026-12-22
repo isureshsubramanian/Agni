@@ -192,17 +192,7 @@ internal static class LibraryBuild
         LibraryPackageFile[] certificates = [];
         if (!checkedProgram.HasErrors)
         {
-            CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForVerification(CoreLowering.Lower(checkedProgram)), cancellationToken).ConfigureAwait(false);
-            if (program.Tests.Count > 0)
-            {
-                program = program with
-                {
-                    Functions = [.. program.Functions.Where(function => function.Span.IsEmpty || !program.Tests.Any(test =>
-                        test.Span.Start <= function.Span.Start && function.Span.End <= test.Span.End))],
-                    Tests = [],
-                };
-            }
-
+            CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForPackageVerification(CoreLowering.Lower(checkedProgram)), cancellationToken).ConfigureAwait(false);
             VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: true, cancellationToken).ConfigureAwait(false);
             Diagnostic[] broken = BrokenVerdicts(program, report);
             if (broken.Length > 0)
