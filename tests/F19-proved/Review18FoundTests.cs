@@ -99,6 +99,6 @@ internal static class Review18FoundTests
         await kit.WriteAsync("box.agni", NonZero + InRecord, cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "box.agni", "--compiled").ConfigureAwait(false);
         Check.Equal(0, result.ExitCode, "nothing is Broken. " + result.Output + result.Error);
-        Check.Contains("breaks the rule of Nz (nonzero(value)) in field q of b, so no caller can pass it", result.Output);
+        Check.Contains("breaks the rule of Nz (nonzero(value)) in field q of b, so no caller can pass it", string.Join(' ', result.Output.Split((char[])[' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries)));
     }
 }

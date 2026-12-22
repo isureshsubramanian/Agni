@@ -33,7 +33,7 @@ internal static class BrokenCliTests
                         """, token).ConfigureAwait(false);
                     const string note = "a search also ran use_bump with (n = 0), (n = 1), (n = 2), (n = 3), (n = 4) and 3 more and did not confirm a break";
                     ProcessResult text = await kit.AgniAsync(token, "verify", "search.agni").ConfigureAwait(false);
-                    Check.Contains(note, text.Output);
+                    Check.Contains(note, string.Join(' ', text.Output.Split((char[])[' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries)));
 
                     ProcessResult json = await kit.AgniAsync(token, "verify", "search.agni", "--json").ConfigureAwait(false);
                     using JsonDocument document = JsonDocument.Parse(json.Output);

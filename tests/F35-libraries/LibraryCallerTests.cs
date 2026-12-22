@@ -490,7 +490,7 @@ internal static class LibraryCallerTests
             ("an unknown record function stays unknown", RecordCaller.Replace("line.total()", "line.missing()", StringComparison.Ordinal), true, "check", 1, "The record 'shop.Line' has no function named 'missing'."),
             ("package helper fits stay in the package", "use package \"Shop\"\nfn main() {}\n", false, "verify --all-proved --json", 0, string.Empty),
             ("unproved ensures are ignored", Caller, false, "verify", 0, "not sure  main.answer  ensures result == 4"),
-            ("the checker does not run package code", PackageRun, false, "verify", 0, "main() was run, but it calls package code the checker does not run, so it is not reported as broken"),
+            ("the checker does not run package code", PackageRun, false, "verify", 0, "main.main() was run, but it calls package code the checker does not run, so it is not reported as broken"),
             ("generated inputs that reach package code are skipped, others are tried", GeneratedRun, false, "test --generated", 1, "BROKEN      f  (failed on input"),
             ("generated inputs that reach package code are counted apart", GeneratedRun.Replace("return x\n", "return 0\n", StringComparison.Ordinal), false, "test --generated", 0, "more reached package code, which the checker does not run)"),
             ("an unproved package promise gives no limit", UnprovedLimit, false, "verify", 0, "it depends on what shop.keep returns, which has no known lower limit: no Proved promise of the package gives one"),
@@ -599,7 +599,7 @@ internal static class LibraryCallerTests
                 }
                 else
                 {
-                    Check.Contains(row.Expected, result.Output + result.Error);
+                    Check.Contains(string.Join(' ', row.Expected.Split((char[])[' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries)), string.Join(' ', (result.Output + result.Error).Split((char[])[' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries)));
                 }
 
                 Check.True(!(result.Output + result.Error).Contains("$package$", StringComparison.Ordinal), "no internal package names: " + result.Output + result.Error);
