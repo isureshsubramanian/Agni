@@ -38,11 +38,14 @@ public static class LoopVerdicts
         return crowded;
     }
 
-    public static IEnumerable<(string Function, CoreLoopPromise Promise)> All(CoreProgram program)
+    public static IEnumerable<(string Function, CoreLoopPromise Promise)> All(CoreProgram program) => All(program, CancellationToken.None);
+
+    internal static IEnumerable<(string Function, CoreLoopPromise Promise)> All(CoreProgram program, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         foreach (CoreFunction function in program.Functions)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (CoreWalk.IsPromiseHelper(function.Name) || CoreDataNames.IsHelper(function.Name))
             {
                 continue;
@@ -61,6 +64,7 @@ public static class LoopVerdicts
 
         foreach (CoreFunction test in program.Tests)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             string caller = TestCaller(test.Name);
             foreach (CoreLoopPromise promise in CoreWalk.LoopPromises(test.Body))
             {
@@ -69,16 +73,16 @@ public static class LoopVerdicts
         }
     }
 
-    internal static List<LoopVerdict> Judge(CoreProgram program, ObligationSet set, IReadOnlyList<ObligationResult> results)
+    internal static List<LoopVerdict> Judge(CoreProgram program, ObligationSet set, IReadOnlyList<ObligationResult> results, CancellationToken cancellationToken = default)
     {
         var walked = set.Functions.Select(static f => f.Name)
             .Concat(set.Tests.Select(static t => TestCaller(t.Name)))
             .ToHashSet(StringComparer.Ordinal);
         Dictionary<string, string> crowded = Crowded(set);
-        var facts = new ProgramFacts(program);
         var verdicts = new List<LoopVerdict>();
-        foreach ((string function, CoreLoopPromise promise) in All(program))
+        foreach ((string function, CoreLoopPromise promise) in All(program, cancellationToken))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!walked.Contains(function))
             {
                 continue;

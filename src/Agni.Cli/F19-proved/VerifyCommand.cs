@@ -138,10 +138,10 @@ internal static class VerifyCommand
             int plainCount = report.Results.Count;
             if (run is not null)
             {
-                run = run with { Report = Verifier.Rebuild(program, run.Report, confirmed[plainCount..]) };
+                run = run with { Report = Verifier.RebuildReport(program, run.Report, confirmed[plainCount..], cancellationToken) };
             }
 
-            report = Verifier.Rebuild(program, report, confirmed[..plainCount]);
+            report = Verifier.RebuildReport(program, report, confirmed[..plainCount], cancellationToken);
             compiledDuration = watch.Elapsed;
         }
 
@@ -178,6 +178,7 @@ internal static class VerifyCommand
         await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
         foreach (CheckedFile file in ProgramCommands.InFileOrder(checkedProgram))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             SourceFile current = file.Tree.File;
             VerificationReport local = ProgramCommands.ForFile(program, report, current, includeLibraryRequires: true);
             await output.WriteAsync((Text(current == program.Source ? source.Path : ShownPaths.FromEntry(source.Path, current.Path), program, local, bound) + ProofOutput.Text(local, holes, program)).AsMemory(), cancellationToken).ConfigureAwait(false);
@@ -461,7 +462,7 @@ internal static class VerifyCommand
             return (null, null);
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
+        CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.LowerProgram(checkedProgram, cancellationToken), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
         VerificationReport report = await Counterexamples.VerifyAsync(
             program, new VerifyOptions { CertificateStore = store }, runMain: true, runs, progress, SolverBudget.Default, cancellationToken).ConfigureAwait(false);
         return (program, report);

@@ -8,7 +8,7 @@ public static partial class CoreLowering
 {
     public static CoreProgram Lower(CheckedFile file) => LowerFile(file, CoreNames.SingleFile);
 
-    private static CoreProgram LowerFile(CheckedFile file, CoreNames names, IReadOnlyDictionary<string, CoreDataType>? allTypes = null)
+    private static CoreProgram LowerFile(CheckedFile file, CoreNames names, IReadOnlyDictionary<string, CoreDataType>? allTypes = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(file);
         if (file.HasErrors)
@@ -25,6 +25,7 @@ public static partial class CoreLowering
         var lifted = new LiftedFunctions(names);
         foreach (SyntaxNode item in file.Tree.Root.ChildNodes())
         {
+            cancellationToken.ThrowIfCancellationRequested();
             switch (item.Kind)
             {
                 case SyntaxKind.FunctionDeclaration when file.SymbolOf(item) is FunctionSymbol lemma && ProofCode.IsLemma(lemma):
@@ -46,12 +47,13 @@ public static partial class CoreLowering
 
         foreach (RangeTypeSymbol range in file.RangeTypes)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             functions.Add(new FunctionLowerer(file, lifted).LowerRuleHelper(range));
         }
 
         functions.AddRange(InterfacePromiseHelpers(file, lifted));
         functions.AddRange(InterfaceRangeValidators(file, lifted));
-        return WithData(file, functions, tests, lifted, names, allTypes) with
+        return WithData(file, functions, tests, lifted, names, allTypes, cancellationToken) with
         {
             RangeTypes = [.. file.RangeTypes.Select(range => FunctionLowerer.DescribeRange(range, names))],
             Lemmas = lemmas,

@@ -11,6 +11,7 @@ internal sealed partial class FileChecker
 
     private readonly SyntaxTree _tree;
     private readonly SourceFile _file;
+    private readonly CancellationToken _cancellationToken;
     private readonly List<Diagnostic> _diagnostics = [];
     private readonly Dictionary<SyntaxNode, AgniType> _types = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SyntaxNode, Symbol> _symbols = new(ReferenceEqualityComparer.Instance);
@@ -29,8 +30,10 @@ internal sealed partial class FileChecker
     private Scope _scope;
     private BodyContext? _body;
 
-    public FileChecker(SyntaxTree tree, ModuleScope? modules)
+    public FileChecker(SyntaxTree tree, ModuleScope? modules, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        _cancellationToken = cancellationToken;
         _tree = tree;
         _file = tree.File;
         _scope = _fileScope;
@@ -54,6 +57,7 @@ internal sealed partial class FileChecker
         DeclareDataTypes(bodies);
         foreach (SyntaxNode item in _tree.Root.ChildNodes())
         {
+            _cancellationToken.ThrowIfCancellationRequested();
             switch (item.Kind)
             {
                 case SyntaxKind.FunctionDeclaration:
@@ -78,6 +82,7 @@ internal sealed partial class FileChecker
         CheckInterfacePromises();
         foreach ((SyntaxNode body, BodyContext context, IReadOnlyList<ParameterSymbol> parameters) in bodies)
         {
+            _cancellationToken.ThrowIfCancellationRequested();
             CheckBody(body, context, parameters);
         }
 
@@ -132,6 +137,7 @@ internal sealed partial class FileChecker
     {
         foreach (SyntaxNode item in _tree.Root.ChildNodes())
         {
+            _cancellationToken.ThrowIfCancellationRequested();
             if (item.Kind != SyntaxKind.NotYetSupported)
             {
                 continue;

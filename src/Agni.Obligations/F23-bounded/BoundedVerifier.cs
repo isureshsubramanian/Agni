@@ -74,13 +74,13 @@ public static class BoundedVerifier
         VerificationReport? replayed, CancellationToken cancellationToken)
     {
         program = ProofSteps.View(program);
-        var facts = new ProgramFacts(program);
+        var facts = new ProgramFacts(program, cancellationToken);
         var obligations = new List<Obligation>();
         var summaries = new List<FunctionSummary>();
         var cutoffs = new List<(string Function, Obligation Cutoff)>();
         var tallies = new Dictionary<string, BoundedTally>(StringComparer.Ordinal);
         var trusts = new List<ProofTrust>();
-        ParallelTasks tasks = ParallelTasks.Of(program);
+        ParallelTasks tasks = ParallelTasks.Of(program, cancellationToken);
         foreach (CoreFunction function in tasks.WalkOrder(program.Functions))
         {
             if (CoreWalk.IsPromiseHelper(function.Name) || CoreDataNames.IsHelper(function.Name) || tasks.SkipsWalk(function.Name, summaries))

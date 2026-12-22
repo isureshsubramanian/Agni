@@ -46,8 +46,9 @@ public static class ProgramLoader
         var contractModules = new Dictionary<string, PackageContractModule>(StringComparer.Ordinal);
         foreach (PackageContractModule contract in contracts ?? [])
         {
+            cancellationToken.ThrowIfCancellationRequested();
             string name = PackageContractModule.ModuleName(contract.Alias);
-            SyntaxTree tree = Parser.Parse(new SourceFile($"package {contract.Package} {contract.Version}", contract.Source));
+            SyntaxTree tree = Parser.ParseSource(new SourceFile($"package {contract.Package} {contract.Version}", contract.Source), cancellationToken);
             var imports = new Dictionary<string, CheckedFile?>(StringComparer.Ordinal);
             foreach ((string qualifier, string used) in contract.Imports)
             {
@@ -57,13 +58,14 @@ public static class ProgramLoader
                 }
             }
 
-            CheckedFile file = Checker.Run(tree, references, new ModuleScope(imports, declarations, null));
+            CheckedFile file = Checker.Run(tree, references, new ModuleScope(imports, declarations, null), cancellationToken);
             file.ModuleName = name;
             file.PackageContract = contract;
             checkedFiles.Add(name, file);
             contractModules.Add(name, contract);
             foreach (SyntaxNode node in tree.Root.DescendantNodesAndSelf())
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 declarations.Add(node, file);
             }
         }
@@ -84,7 +86,7 @@ public static class ProgramLoader
             {
                 throw new IOException($"The file '{ShownPaths.Slashes(filePath)}' is not valid UTF-8.", failure);
             }
-            SyntaxTree tree = Parser.Parse(new SourceFile(filePath, text) { TypedPath = typedPath });
+            SyntaxTree tree = Parser.ParseSource(new SourceFile(filePath, text) { TypedPath = typedPath }, token);
             active.Add(name, stack.Count);
             stack.Add(new PendingModule(name, tree));
         }
@@ -117,14 +119,15 @@ public static class ProgramLoader
 
                 CheckedFile file = await DeepWork.RunAsync(
                     () => entryText is not null && current.Name == entryName && current.Imports.Count == 0 && current.Uses.All(use => use.ChildNodes().Any())
-                        ? references is null ? Checker.Check(current.Tree) : Checker.Check(current.Tree, references)
-                        : Checker.Run(current.Tree, references, new ModuleScope(current.Imports, declarations, current.Refines)),
+                        ? Checker.CheckAndValidateFixes(current.Tree, references, cancellationToken)
+                        : Checker.Run(current.Tree, references, new ModuleScope(current.Imports, declarations, current.Refines), cancellationToken),
                     cancellationToken).ConfigureAwait(false);
                 file.ModuleName = current.Name;
                 file.Diagnostics = [.. current.Diagnostics, .. file.Diagnostics];
                 checkedFiles.Add(current.Name, file);
                 foreach (SyntaxNode node in current.Tree.Root.DescendantNodesAndSelf())
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     declarations.Add(node, file);
                 }
 

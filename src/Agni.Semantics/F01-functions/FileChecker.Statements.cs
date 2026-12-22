@@ -261,6 +261,7 @@ internal sealed partial class FileChecker
 
     private void CheckStatement(SyntaxNode statement)
     {
+        _cancellationToken.ThrowIfCancellationRequested();
         ReportLeavingTask(statement);
         switch (statement.Kind)
         {

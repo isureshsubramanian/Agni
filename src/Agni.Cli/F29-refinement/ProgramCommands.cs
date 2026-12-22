@@ -75,7 +75,7 @@ internal static class ProgramCommands
             return [];
         }
 
-        program ??= await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
+        program ??= await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.LowerProgram(checkedProgram, cancellationToken), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
         report ??= await Counterexamples.VerifyAsync(program, runMain: false, cancellationToken).ConfigureAwait(false);
         var diagnostics = new List<Diagnostic>();
         foreach (CheckedFile file in locked)

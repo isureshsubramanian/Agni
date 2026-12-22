@@ -128,12 +128,12 @@ public static class RangeHints
         Build(program, effort, verified, new HashSet<string>(StringComparer.Ordinal), null, cancellationToken);
 
     internal static ObligationSet Generate(CoreProgram program, ProofEffort effort, List<VerifiedHint>? verified, IReadOnlySet<string>? only, CancellationToken cancellationToken) =>
-        Build(program, effort, verified, new HashSet<string>(StringComparer.Ordinal), WalkTargets(program, only), cancellationToken);
+        Build(program, effort, verified, new HashSet<string>(StringComparer.Ordinal), WalkTargets(program, only, cancellationToken), cancellationToken);
 
     internal static ObligationSet Without(CoreProgram program, ProofEffort effort, IReadOnlySet<string> dropped, IReadOnlySet<string> only, CancellationToken cancellationToken) =>
         Build(program, effort, null, dropped, only, cancellationToken);
 
-    private static HashSet<string>? WalkTargets(CoreProgram program, IReadOnlySet<string>? only)
+    private static HashSet<string>? WalkTargets(CoreProgram program, IReadOnlySet<string>? only, CancellationToken cancellationToken)
     {
         if (only is null)
         {
@@ -141,10 +141,11 @@ public static class RangeHints
         }
 
         CoreProgram viewed = ProofSteps.View(program);
-        var facts = new ProgramFacts(viewed);
+        var facts = new ProgramFacts(viewed, cancellationToken);
         var targets = new HashSet<string>(StringComparer.Ordinal);
         foreach (CoreFunction function in viewed.Functions)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!CoreWalk.IsPromiseHelper(function.Name) && !CoreDataNames.IsHelper(function.Name)
                 && Verifier.IsNamedOrLifted(function.Name, only))
             {
@@ -154,6 +155,7 @@ public static class RangeHints
 
         foreach (CoreFunction test in viewed.Tests)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             string caller = LoopVerdicts.TestCaller(test.Name);
             if (only.Contains(test.Name) || only.Contains(caller))
             {
@@ -167,6 +169,7 @@ public static class RangeHints
         var pending = new Stack<string>(targets);
         while (pending.Count > 0)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (viewed.FindFunction(pending.Pop()) is not { } current)
             {
                 continue;
@@ -196,6 +199,7 @@ public static class RangeHints
 
         foreach (CoreFunction lifted in viewed.Functions)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!CoreWalk.IsPromiseHelper(lifted.Name) && !CoreDataNames.IsHelper(lifted.Name)
                 && Verifier.IsNamedOrLifted(lifted.Name, targets))
             {
@@ -210,23 +214,23 @@ public static class RangeHints
     {
         ArgumentNullException.ThrowIfNull(program);
         program = ProofSteps.View(program);
-        var facts = new ProgramFacts(program);
+        var facts = new ProgramFacts(program, cancellationToken);
         var obligations = new List<Obligation>();
         var functions = new List<FunctionSummary>();
         var trusts = new List<ProofTrust>();
         var proved = new Dictionary<string, bool>(StringComparer.Ordinal);
         int goals = 0;
         long hintWork = 0;
-        ParallelTasks tasks = ParallelTasks.Of(program);
+        ParallelTasks tasks = ParallelTasks.Of(program, cancellationToken);
         foreach (CoreFunction function in tasks.WalkOrder(program.Functions))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (CoreWalk.IsPromiseHelper(function.Name) || CoreDataNames.IsHelper(function.Name) || (only is not null && !only.Contains(function.Name))
                 || tasks.SkipsWalk(function.Name, functions))
             {
                 continue;
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
             string? mayNotFinish = Termination.Open(function, facts);
             IReadOnlyList<RangeHint> live = Candidates(function);
             Walker? walker = null;
@@ -243,6 +247,7 @@ public static class RangeHints
                 var failed = new HashSet<int>();
                 foreach (HintGoal goal in trial.HintGoals)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (failed.Contains(goal.Hint))
                     {
                         continue;
