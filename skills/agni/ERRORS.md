@@ -366,11 +366,10 @@ When compiled test confirmation cannot read a runtime asset or write its files,
 `test --generated` and `verify --compiled` keep the interpreter's failing verdict and report the
 confirmation problem. `verify --save` also requests compiled confirmation. If confirmation is
 unavailable or the source cannot be written, the failing test is not saved. Source updates are
-staged beside the source before replacement. Agni compares the file's bytes, including a byte
-order mark, with what it read, both before and after the swap. If the file was changed by another
-program during the run, even by a save that lands while Agni is replacing it, Agni keeps the other
-program's version, leaves it as it is and says so (`the file was changed by another program while
-agni was running, so agni left it as it is; run the command again`); run the command again.
+staged beside the source before replacement. Just before replacing the file in one step, Agni
+compares its bytes, including a byte order mark, with what it read. If another program changed the
+file during the run, Agni leaves it as it is and says so (`the file was changed by another program
+while agni was running, so agni left it as it is; run the command again`); run the command again.
 
 | Code | Fix |
 |---|---|

@@ -431,26 +431,6 @@ internal static class CliCheckBuildTests
                 Check.Equal(0, recovered.ExitCode, recovered.Output + recovered.Error);
                 Check.True(!Directory.Exists(Path.Combine(kit.Folder, staging)), "the recovered journal is removed");
             }),
-            ("a save landing while a test is written keeps the other program's version, byte order mark included", static async cancellationToken =>
-            {
-                using CliKit kit = CliKit.Open("save-race");
-                const string source = "fn half_up(n: Int) -> Int\n    requires n >= 0 and n <= 1000\n    ensures result * 2 >= n\n{\n    return n / 2\n}\n";
-                var environment = new Dictionary<string, string?>(CliKit.NoModelEnvironment, StringComparer.Ordinal)
-                {
-                    ["AGNI_TEST_SAVE_RACE"] = "1",
-                };
-                string[][] commands = [["test", "half.agni", "--generated", "--save"], ["verify", "half.agni", "--save"]];
-                foreach (string[] command in commands)
-                {
-                    string path = await kit.WriteAsync("half.agni", source, cancellationToken).ConfigureAwait(false);
-                    ProcessResult raced = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [Agni.Program, .. command],
-                        kit.Folder, environment, cancellationToken).ConfigureAwait(false);
-                    Check.Equal(1, raced.ExitCode, raced.Output + raced.Error);
-                    Check.Contains("the file was changed by another program while agni was running, so agni left it as it is; run the command again", raced.Output);
-                    Check.True(File.ReadAllBytes(path).AsSpan().SequenceEqual((byte[])[0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(source)]), "the other program's save is kept");
-                    Check.SameItems([], Directory.EnumerateFiles(kit.Folder, ".agni-save-*").Select(p => Path.GetFileName(p)), "no staged or backup file is left");
-                }
-            }),
             ("a writable failing source can be replaced by either save command", static async cancellationToken =>
             {
                 using CliKit kit = CliKit.Open("save-writable-source");
