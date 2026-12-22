@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Agni.Diagnostics;
 using Agni.TestRunner;
+using Agni.Tests.Foundation;
 using Agni.Tests.Functions;
 
 namespace Agni.Tests.Tooling;
@@ -219,6 +220,33 @@ internal static class CliCheckBuildTests
                     File.SetUnixFileMode(bin, open);
                     File.SetUnixFileMode(Path.Combine(kit.Folder, "half.agni"), UnixFileMode.UserRead | UnixFileMode.UserWrite);
                 }
+            }),
+            ("a bin holding Agni.Runtime.dll from another Agni version stops the build with AGNI3681 and stays as it was", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("build-other-runtime");
+                await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
+                string fixture = Path.Combine(kit.Folder, "fixture");
+                ProcessResult made = await ProcessRun.RunAsync(ProcessRun.DotnetPath(),
+                    ["build", Path.Combine(Repo.Root, "tests", "_fixtures", "Package", "Package.csproj"), "-nologo", "-v", "q", "-m:1", "-p:UseSharedCompilation=false",
+                        "-p:AssemblyName=Agni.Runtime", "-p:Version=0.9.9", "-p:ArtifactsPath=" + Path.Combine(Repo.Root, "artifacts", "OtherRuntimeFixture"), "-o", fixture],
+                    Repo.Root, environment: null, cancellationToken).ConfigureAwait(false);
+                Check.Equal(0, made.ExitCode, made.Output + made.Error);
+                string bin = Directory.CreateDirectory(Path.Combine(kit.Folder, "bin")).FullName;
+                string planted = Path.Combine(bin, "Agni.Runtime.dll");
+                File.Copy(Path.Combine(fixture, "Agni.Runtime.dll"), planted);
+                byte[] before = await File.ReadAllBytesAsync(planted, cancellationToken).ConfigureAwait(false);
+                string used = typeof(global::Agni.Runtime.SourceLocation).Assembly
+                    .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+                    .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion.Split('+')[0];
+                ProcessResult result = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
+                Check.Equal(1, result.ExitCode, "exit code: " + result.Output + result.Error);
+                Check.Contains("error: AGNI3681: The output folder '", result.Error);
+                Check.Contains("' already holds Agni.Runtime.dll from Agni 0.9.9, but this build uses Agni " + used + ", so nothing was written. "
+                    + "Programs and libraries built by different Agni versions cannot share one folder. "
+                    + "Rebuild everything in that folder with one Agni version, or build into a separate output folder.", result.Error);
+                Check.SameItems([planted], Directory.GetFileSystemEntries(bin), "bin/ is left as it was");
+                byte[] after = await File.ReadAllBytesAsync(planted, cancellationToken).ConfigureAwait(false);
+                Check.True(before.SequenceEqual(after), "the other runtime is kept");
             }),
             ("a failed lock open leaves writable output alone", static async cancellationToken =>
             {

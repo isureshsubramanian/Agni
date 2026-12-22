@@ -387,8 +387,14 @@ internal static class LibraryBuild
     {
         bool pack = !string.Equals(staging, folder, StringComparison.Ordinal);
         var library = new LibraryOutput(name, [new EmbeddedResource(LibraryAssemblies.ContractResourceName, [.. contract])]);
-        CompileResult result = await AgniCompiler.CompileLibraryAsync(
-            checkedProgram, staging, ProjectTarget.Current, SingleFileCommands.CompileRoot(), ProjectTarget.Namespace, library, cancellationToken).ConfigureAwait(false);
+        var options = new CompileOptions
+        {
+            NamespaceName = ProjectTarget.Namespace,
+            Library = library,
+            RuntimeFolder = pack ? folder : null,
+        };
+        CompileResult result = await AgniCompiler.CompileAsync(
+            checkedProgram, staging, ProjectTarget.Current, options, SingleFileCommands.CompileRoot(), allowLibrary: true, cancellationToken).ConfigureAwait(false);
         if (!result.Succeeded)
         {
             if (msbuild)

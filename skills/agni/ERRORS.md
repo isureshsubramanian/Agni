@@ -325,7 +325,8 @@ A command that cannot write its output stops with `AGNI3680` and exit code `2`, 
 `agni contracts --approve` when the baseline cannot be written. For example,
 `agni fmt` on a read-only file prints `error AGNI3680: agni could not write 'main.agni', so the command stopped: agni may not write there (the folder or the file is read-only). Make that folder and its files writable, or run the command in a folder agni can write to.` Its JSON status is `not-written`.
 An unreadable runtime dependency is a build failure that names
-the asset. A build stages its outputs before replacing individual files. If publication fails,
+the asset. A build whose output folder already holds `Agni.Runtime.dll` from another Agni version
+stops with `AGNI3681` before writing anything, for example `error: AGNI3681: The output folder '/home/asha/shop/bin' already holds Agni.Runtime.dll from Agni 1.0.0, but this build uses Agni 1.0.1, so nothing was written. Programs and libraries built by different Agni versions cannot share one folder. Rebuild everything in that folder with one Agni version, or build into a separate output folder.` A build stages its outputs before replacing individual files. If publication fails,
 Agni attempts to restore the previous files. If restoration fails, Agni reports the recovery
 folder and keeps the backups. The next build attempts to recover an interrupted publication
 before writing new output. A plain library build and the next pack also clean up what a killed
@@ -368,6 +369,7 @@ the run, Agni leaves it as it is and says so; run the command again.
 | Code | Fix |
 |---|---|
 | `AGNI3680` | Make the named folder and its files writable, or wait until the other program using the file has finished, and run the command again. |
+| `AGNI3681` | The output folder holds `Agni.Runtime.dll` from another Agni version. Remove the old outputs and rebuild everything in that folder with one Agni version, or build into a separate output folder. |
 
 ## Libraries
 

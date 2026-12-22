@@ -1752,6 +1752,13 @@ public static class DiagnosticCodes
         + "is read-only or another program is using it. The message names the file. Make it writable, or wait for the other "
         + "program to finish, and run the command again.");
 
+    public static readonly DiagnosticCodeInfo RuntimeVersionMixed = new(
+        "AGNI3681",
+        "Output folder holds another Agni version",
+        "The output folder already holds Agni.Runtime.dll from another Agni version, and programs built by different Agni versions "
+        + "cannot share one folder, so the build wrote nothing. Rebuild everything in that folder with one Agni version, or build "
+        + "into a separate output folder.");
+
     public static readonly DiagnosticCodeInfo ForeignGenericBinding = new(
         "AGNI3690",
         "Invalid generic .NET binding",
@@ -2037,6 +2044,7 @@ public static class DiagnosticCodes
         PackageLockNotUnderstood,
         PackageVersionConflict,
         FileNotWritten,
+        RuntimeVersionMixed,
         ForeignGenericBinding,
     ];
 

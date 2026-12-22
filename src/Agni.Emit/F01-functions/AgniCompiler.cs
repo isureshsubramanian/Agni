@@ -46,6 +46,8 @@ public sealed record CompileOptions
     public string? LockPath { get; init; }
 
     public Action? Waiting { get; init; }
+
+    public string? RuntimeFolder { get; init; }
 }
 
 public sealed record LibraryOutput(string AssemblyName, IReadOnlyList<EmbeddedResource> Resources);
@@ -276,6 +278,11 @@ public static class AgniCompiler
         string publicationFolder = OutputLock.ResolveOutputFolder(outputFolder);
         using IDisposable exclusive = await OutputLock.TakeAsync(
             options.LockPath ?? OutputLock.PathBeside(publicationFolder), options.Waiting, cancellationToken).ConfigureAwait(false);
+        if (RuntimeVersionCheck.MixedVersionProblem(options.RuntimeFolder ?? outputFolder, runtimeLibraryPath) is { } mixed)
+        {
+            return Refused(diagnostics, [mixed]);
+        }
+
         string staging = OutputFiles.Stage(publicationFolder);
         try
         {
