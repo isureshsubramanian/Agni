@@ -13,9 +13,11 @@ public static class SavedTest
         ArgumentNullException.ThrowIfNull(function);
         string type = function.Name[..Math.Max(0, function.Name.IndexOf('.', StringComparison.Ordinal))];
         var name = new StringBuilder();
-        foreach (char c in type)
+        for (int i = 0; i < type.Length; i++)
         {
-            if (char.IsUpper(c) && name.Length > 0)
+            char c = type[i];
+            if (char.IsUpper(c) && name.Length > 0
+                && (!char.IsUpper(type[i - 1]) || (i + 1 < type.Length && char.IsLower(type[i + 1]))))
             {
                 name.Append('_');
             }
@@ -23,7 +25,10 @@ public static class SavedTest
             name.Append(char.ToLowerInvariant(c));
         }
 
-        return name.Length == 0 ? "receiver" : name.ToString();
+        string receiver = name.Length == 0 ? "receiver" : name.ToString();
+        return Agni.Syntax.TokenFacts.ReservedWords.Contains(receiver, StringComparer.Ordinal)
+            || Agni.Syntax.TokenFacts.BuiltInNames.Contains(receiver, StringComparer.Ordinal)
+            ? receiver + "_value" : receiver;
     }
 
     internal static (IReadOnlyList<string> Setup, string Call) CallOf(CoreFunction function, Generated[] inputs) => CallOf(function, inputs, null);
