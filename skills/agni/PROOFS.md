@@ -409,11 +409,8 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
 - An Agni library call must satisfy its published `requires`. Only recorded Proved library
   `ensures` supply assumptions. `agni audit` lists them and reports Guarded package postconditions
   separately under `Guarded library promises checked at run time`. The audit trust total excludes
-  those Guarded promises. The approval lock records both verdicts by package and version
-  and counts both in the baseline's assumption total. A change between Proved and Guarded
-  requires re-approval (`AGNI3629`).
-  `agni verify --libraries` re-verifies the packaged sources
-  and stops before reporting caller verdicts if public signatures, type declarations (including range rules), type rules, keeper rules, promise verdicts, or interface coverage differ from the package record ([AGNI3628](PROOF-MESSAGES.md#libraries-and-the-proof-cache)).
+  those Guarded promises. The approval lock records both verdicts by package and version, counts both in its assumption total, and asks for re-approval (`AGNI3629`) when one changes.
+  `agni verify --libraries` re-verifies the packaged sources and stops before reporting caller verdicts if public signatures, type declarations (including range rules), type rules, keeper rules, promise verdicts, or interface coverage differ from the package record ([AGNI3628](PROOF-MESSAGES.md#libraries-and-the-proof-cache)).
 - Check, verify and program builds put kernel-accepted proofs in `.agni/cache` beside the project file
   or beside the source file. The kernel re-checks a cached certificate before use, so
   caching never changes an answer. `--no-cache` and a set `CI` variable disable reads and writes.
@@ -679,8 +676,7 @@ one `AGNI3042`. A baseline written before type facts existed has no `"typeFacts"
 approving no type rules, so every type rule on the sheet is reported as new (`AGNI3041`) until a
 person approves the sheet once; `--approve` lists them as added. Spacing and code inside a function do not count, except helpers that promises and type rules call (below).
 Never write, edit or delete a baseline file yourself. Put the approved promise back or ask a person to run `agni contracts name.agni --approve`, which writes the baseline and lists what changed. Only people approve. A new `foreign` binding is reported as `AGNI3044` alone.
-A refused `--approve` leaves the baseline as it was (AGNI3441 still records `--seen` marks). If it cannot be read or
-parsed, `--approve` reports `AGNI3046`. A person restores the reviewed baseline before retrying.
+A refused `--approve` leaves the baseline as it was (AGNI3441 still records `--seen` marks); an unreadable or damaged one gives `AGNI3046` until a person restores the reviewed copy.
 `agni assist` can write checked new functions with `requires`, `ensures`, `invariant` or `decreases` and new `type ... where` rules if verification finds nothing newly Broken and the lock allows the other changes.
 The baseline holds the pending marks. `agni audit` lists them as "added by assist, waiting for review" and exits 1 until a person runs `agni contracts --approve`. New or stronger contracts on existing functions still need prior approval.
 
