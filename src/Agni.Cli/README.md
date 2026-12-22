@@ -291,6 +291,40 @@ agni assist main.agni "add a function that applies a coupon"
 Agni checks and verifies each reply and sends any problems back, for up to 8 rounds. It writes
 the file only when the code is clean and nothing new is broken.
 
+### Connect Agni over MCP
+
+Run `agni mcp` to expose `check`, `verify`, `test`, `explain`, `audit` and `edit` to an
+MCP client over standard input and output. The server supports the MCP initialization
+handshake through protocol version `2025-11-25`. Put `agni` on the client's PATH and pass
+absolute file paths or paths relative to the server's working directory. Tools return the same
+JSON as the CLI's `--json` option. Edits go through the same approval lock as `agni edit`.
+
+**Claude Code**
+
+```sh
+claude mcp add agni -- agni mcp
+```
+
+**VS Code** (`.vscode/mcp.json`)
+
+```json
+{
+  "servers": {
+    "agni": { "type": "stdio", "command": "agni", "args": ["mcp"] }
+  }
+}
+```
+
+**Cursor** (`.cursor/mcp.json`)
+
+```json
+{
+  "mcpServers": {
+    "agni": { "command": "agni", "args": ["mcp"] }
+  }
+}
+```
+
 ## Things to try next
 
 Small challenges that show what Agni can do. Each takes a few minutes.

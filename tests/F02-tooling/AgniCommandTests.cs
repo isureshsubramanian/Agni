@@ -8,7 +8,7 @@ namespace Agni.Tests.Tooling;
 internal static class AgniCommandTests
 {
     private static readonly string[] CommandNames =
-        ["new", "build", "run", "test", "fmt", "check", "verify", "contracts", "spec", "audit", "explain", "add", "doc", "assist", "edit"];
+        ["new", "build", "run", "test", "fmt", "check", "verify", "contracts", "spec", "audit", "explain", "add", "doc", "mcp", "assist", "edit"];
 
     private static async Task<(int Code, string Out, string Err)> RunAsync(CancellationToken cancellationToken, params string[] args)
     {
@@ -162,7 +162,7 @@ internal static class AgniCommandTests
                     ["check"] = "F19", ["verify"] = "F19", ["contracts"] = "F17",
                     ["doc"] = "F35", ["edit"] = "F38",
                 };
-                Check.SameItems(CommandNames.Where(static name => name is not ("new" or "spec" or "audit" or "explain" or "assist" or "add")).ToArray(), expected.Keys.ToArray());
+                Check.SameItems(CommandNames.Where(static name => name is not ("new" or "spec" or "audit" or "explain" or "assist" or "add" or "mcp")).ToArray(), expected.Keys.ToArray());
                 foreach ((string name, string feature) in expected)
                 {
                     (int code, string output, string error) = await RunAsync(cancellationToken, name).ConfigureAwait(false);

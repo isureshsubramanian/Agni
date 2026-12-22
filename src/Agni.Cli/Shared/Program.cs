@@ -7,11 +7,19 @@ internal static class Program
     private static async Task<int> Main(string[] args)
     {
         ProgramOutput.UseUtf8();
+        TextWriter output = Console.Out;
+        (CommandLineInput? input, _) = CommandLineInput.Parse(args);
+        bool mcp = input is { Kind: RequestKind.Command, Command.Name: McpServer.Name, Operands.Count: 0 };
+        if (mcp)
+        {
+            Console.SetOut(Console.Error);
+        }
+
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
             Exception exception = e.ExceptionObject as Exception ?? new InvalidOperationException("an unknown failure");
             int code = InternalError
-                .ReportAsync(exception, args, null, CommandLineInput.AsksForJson(args), Console.Out, Console.Error)
+                .ReportAsync(exception, args, null, !mcp && CommandLineInput.AsksForJson(args), Console.Out, Console.Error)
                 .GetAwaiter()
                 .GetResult();
             Environment.Exit(code);
@@ -23,8 +31,8 @@ internal static class Program
             cancellation.Cancel();
         };
 
-        int code = await AgniCommandLine.RunAsync(args, Console.Out, Console.Error, cancellation.Token).ConfigureAwait(false);
-        await Console.Out.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+        int code = await AgniCommandLine.RunAsync(args, output, Console.Error, cancellation.Token).ConfigureAwait(false);
+        await output.FlushAsync(CancellationToken.None).ConfigureAwait(false);
         await Console.Error.FlushAsync(CancellationToken.None).ConfigureAwait(false);
         return code;
     }
