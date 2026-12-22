@@ -34,6 +34,14 @@ internal static class TwinTests
 
     private const string NestedSequence = "pub fn answer() -> Seq<Seq<Int>> { yield inner() }\nfn inner() -> Seq<Int> { yield 1 }";
 
+    private const string MutualSimple = "pub fn sum_to(n: Int) -> Int\n    requires 0 <= n and n <= 5\n{\n    var s = 0\n    for i in 0..n {\n        s += i + 1\n    }\n    return s\n}\n";
+
+    private static readonly string MutualFast = "refines simple\n"
+        + Intent + "lemma up_even(n: Int)\n    requires n >= 0 and n <= 5\n    ensures n + 1 > 0\n    decreases n\n{\n    if n > 0 {\n        up_odd(n - 1)\n    }\n}\n\n"
+        + Intent + "lemma up_odd(n: Int)\n    requires n >= 0 and n <= 5\n    ensures n + 1 > 0\n    decreases n\n{\n    if n > 0 {\n        up_even(n - 1)\n    }\n}\n\n"
+        + Intent + "lemma wrap(n: Int)\n    requires n >= 0 and n <= 5\n    ensures n + 1 > 0\n{\n    up_even(n)\n}\n\n"
+        + Intent + "pub fn sum_to(n: Int) -> Int {\n    wrap(n)\n    return n * (n + 1) / 2\n}\n";
+
     private const string SameMut = "pub fn update(mut n: Int) { n = 2 }";
     private const string DifferentMut = "pub fn update(mut n: Int) { n = 3 }";
 
@@ -63,6 +71,19 @@ internal static class TwinTests
                     "pub fn answer() -> Int { for i in 0..2 {}\n return 0 }",
                     "pub fn answer() -> Int { for i in 0..2 { calc { i == i } }\n return 0 }",
                     "Proved", token, "--bounded", "2")),
+                ("lemmas that call each other behind a twin are Proved on a clean and a warm run", async token =>
+                {
+                    using CliKit kit = await OpenAsync(MutualSimple, MutualFast, token).ConfigureAwait(false);
+                    var cacheOn = new Dictionary<string, string?>(CliKit.NoModelEnvironment, StringComparer.Ordinal) { ["CI"] = null };
+                    foreach (string run in (string[])["clean", "warm"])
+                    {
+                        ProcessResult result = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [Tooling.Agni.Program, "verify", "fast.agni", "--json", "--bounded", "6"],
+                            kit.Folder, cacheOn, token).ConfigureAwait(false);
+                        using JsonDocument json = JsonDocument.Parse(result.Output);
+                        Check.Equal("Proved", Twin(json).GetProperty("verdict").GetString(), run + " run: " + result.Output + result.Error);
+                        Check.True(Directory.EnumerateFiles(Path.Combine(kit.Folder, ".agni", "cache")).Any(), run + " run: the proof cache holds certificates");
+                    }
+                }),
                 ("a bound inside the simple twin's loop stays Bounded", async token =>
                 {
                     JsonElement twin = await VerifyAsync(LoopSum, FormulaSum, "Bounded", token, "--bounded", "3").ConfigureAwait(false);
