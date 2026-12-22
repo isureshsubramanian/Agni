@@ -99,6 +99,29 @@ internal static class GeneratedCommandTests
                 Check.Contains("NOT TESTED  rare: none of the 2001 generated inputs met its requires lines or type rules", retry.Output);
                 Check.Contains("TESTED      later  (1 input)", retry.Output);
             }),
+            ("large list requirements", static async token =>
+            {
+                using TestKit kit = TestKit.Open("generated-large-list");
+                string path = Path.Combine(kit.Folder, "long.agni");
+                await File.WriteAllTextAsync(path, """
+                    fn count(xs: List<Int>) -> Int
+                        requires xs.length <= 100000
+                        ensures result <= 100000
+                    { return xs.length }
+
+                    fn too_short(xs: List<Int>) -> Int
+                        requires xs.length <= 100000
+                        ensures result < 100000
+                    { return xs.length }
+                    """, token).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(token, "test", "long.agni", "--generated").ConfigureAwait(false);
+                Check.Equal(1, result.ExitCode, result.Output + result.Error);
+                Check.Contains("TESTED      count  (100 inputs)", result.Output);
+                Check.Contains("BROKEN      too_short  (failed on input 1)", result.Output);
+                Check.Contains("input: xs = [", result.Output);
+                Check.Contains("... (cut short)", result.Output);
+                Check.Contains("not saved: the failing input is too long to save as a test", result.Output);
+            }),
             ("text generation cap", static async token =>
             {
                 using TestKit kit = TestKit.Open("generated-text-cap");
