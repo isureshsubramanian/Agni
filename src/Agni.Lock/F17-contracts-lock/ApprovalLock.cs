@@ -28,11 +28,15 @@ public static class ApprovalLock
         ArgumentNullException.ThrowIfNull(currentOpinionFingerprint);
         foreach (string function in baseline?.Important ?? [])
         {
-            if (!quality.TryGetValue(function, out QualityRecord? record) || !record.ChecksRun
-                || !record.HasCurrentSecondOpinion(currentOpinionFingerprint(function)))
+            QualityRecord? record = quality.GetValueOrDefault(function);
+            bool checksRun = record?.ChecksRun == true;
+            bool hasOpinion = record?.HasCurrentSecondOpinion(currentOpinionFingerprint(function)) == true;
+            if (record is null || !checksRun || !hasOpinion)
             {
+                string missing = checksRun ? "a usable second opinion"
+                    : hasOpinion ? "specification checks" : "specification checks and a second opinion";
                 return (DiagnosticCodes.ApprovalQualityRequired,
-                    $"{function} needs specification checks and a second opinion for its current promise before approval.", function);
+                    $"{function} needs {missing} for its current promise before approval.", function);
             }
 
             if (record.Findings.Count > 0 && (reviewer is null || !record.ReviewerSawAll(reviewer)
