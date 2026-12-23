@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Agni.VisualStudio.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Agni.TestRunner/Agni.TestRunner.csproj" />
+    <Compile Include="../extension/ConsoleRun.cs;../extension/DotnetProgram.cs;../extension/FileUri.cs" LinkBase="Extension" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,66 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <UseWPF>true</UseWPF>
+    <VSSDKBuildToolsAutoSetup>true</VSSDKBuildToolsAutoSetup>
+    <GeneratePkgDefFile>true</GeneratePkgDefFile>
+    <UseCodebase>true</UseCodebase>
+    <IncludeAssemblyInVSIXContainer>true</IncludeAssemblyInVSIXContainer>
+    <IncludeDebugSymbolsInVSIXContainer>false</IncludeDebugSymbolsInVSIXContainer>
+    <CopyBuildOutputToOutputDirectory>true</CopyBuildOutputToOutputDirectory>
+    <!-- Deploy to the experimental instance only from Visual Studio / MSBuild.exe; 'dotnet build' cannot deploy. -->
+    <DeployExtension>false</DeployExtension>
+    <DeployExtension Condition="'$(Configuration)' == 'Debug' And '$(MSBuildRuntimeType)' == 'Full'">true</DeployExtension>
+    <StartAction>Program</StartAction>
+    <StartProgram>$(DevEnvDir)devenv.exe</StartProgram>
+    <StartArguments>/rootsuffix Exp</StartArguments>
+    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)'))=/_/</PathMap>
+    <EditorFolder>$(MSBuildThisFileDirectory)../../vscode/</EditorFolder>
+    <ServerFolder>$(MSBuildThisFileDirectory)obj/server/</ServerFolder>
+    <GrammarFolder>$(MSBuildThisFileDirectory)obj/grammar/</GrammarFolder>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Compiled against 17.14, so the same package runs in Visual Studio 2022 and 2026. -->
+    <PackageReference Include="Microsoft.VisualStudio.SDK" Version="17.14.40265" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="18.9.820" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.VisualStudio.Threading.Analyzers" Version="17.14.15" PrivateAssets="all" />
+    <Reference Include="System.ComponentModel.Composition" />
+    <Reference Include="System.Design" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="source.extension.vsixmanifest" SubType="Designer" />
+    <VSCTCompile Include="AgniPackage.vsct" ResourceName="Menus.ctmenu" />
+    <EmbeddedResource Update="VSPackage.resx" MergeWithCTO="true" ManifestResourceName="VSPackage" />
+    <Content Include="UnifiedSettings/registration.json" CopyToOutputDirectory="PreserveNewest" IncludeInVSIX="true" />
+    <Content Include="Resources/Agni-icon.png" IncludeInVSIX="true" />
+    <Content Include="Agni.Language.pkgdef" IncludeInVSIX="true" />
+  </ItemGroup>
+
+  <!-- The language server is the VS Code extension's own, published here unchanged. -->
+  <Target Name="PublishAgniServer" BeforeTargets="BeforeBuild">
+    <RemoveDir Directories="$(ServerFolder)" />
+    <Exec Command="dotnet publish &quot;$(EditorFolder)server&quot; -c Release -p:ContinuousIntegrationBuild=true -p:UseAppHost=false -p:RollForward=Major -o &quot;$(ServerFolder).&quot;" StandardOutputImportance="low" />
+  </Target>
+
+  <!-- The colour rules are shared too; Visual Studio also needs to be told which file type they are for. -->
+  <Target Name="CopyAgniLanguageFiles" BeforeTargets="BeforeBuild">
+    <PropertyGroup>
+      <GrammarText>$([System.IO.File]::ReadAllText('$(EditorFolder)syntaxes/agni.tmLanguage.json').Replace('"scopeName": "source.agni",', '"scopeName": "source.agni", "fileTypes": ["agni"],'))</GrammarText>
+    </PropertyGroup>
+    <Error Condition="!$(GrammarText.Contains('fileTypes'))" Text="The colour rules could not be marked for .agni files." />
+    <MakeDir Directories="$(GrammarFolder)" />
+    <WriteLinesToFile File="$(GrammarFolder)agni.tmLanguage.json" Lines="$([MSBuild]::Escape('$(GrammarText)'))" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <Copy SourceFiles="$(EditorFolder)language-configuration.json" DestinationFolder="$(GrammarFolder)" />
+    <Copy SourceFiles="$(EditorFolder)LICENSE" DestinationFiles="$(MSBuildThisFileDirectory)obj/LICENSE.txt" />
+  </Target>
+
+  <Target Name="AddAgniFilesToVsix" BeforeTargets="GetVsixSourceItems">
+    <ItemGroup>
+      <AgniServerFile Include="$(ServerFolder)**/*" Exclude="$(ServerFolder)**/*.pdb;$(ServerFolder)**/*.xml" />
+      <VSIXSourceItem Include="@(AgniServerFile)" VSIXSubPath="Server/%(AgniServerFile.RecursiveDir)" />
+      <VSIXSourceItem Include="$(GrammarFolder)*.json" VSIXSubPath="Grammars" />
+      <VSIXSourceItem Include="$(MSBuildThisFileDirectory)obj/LICENSE.txt" />
+    </ItemGroup>
+  </Target>
+</Project>

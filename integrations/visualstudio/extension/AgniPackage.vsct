@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable">
+  <Extern href="stdidcmd.h" />
+  <Extern href="vsshlids.h" />
+  <Commands package="guidAgniPackage">
+    <Menus>
+      <Menu guid="guidAgniCommands" id="ToolsSubmenu" priority="0x0100" type="Menu">
+        <Parent guid="guidAgniCommands" id="ToolsGroup" />
+        <Strings>
+          <ButtonText>Agni</ButtonText>
+          <CommandName>Agni</CommandName>
+        </Strings>
+      </Menu>
+    </Menus>
+    <Groups>
+      <Group guid="guidAgniCommands" id="ToolsGroup" priority="0x0100">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_MENU_TOOLS" />
+      </Group>
+      <Group guid="guidAgniCommands" id="ToolsSubmenuGroup" priority="0x0100">
+        <Parent guid="guidAgniCommands" id="ToolsSubmenu" />
+      </Group>
+      <Group guid="guidAgniCommands" id="ToolsSubmenuServerGroup" priority="0x0200">
+        <Parent guid="guidAgniCommands" id="ToolsSubmenu" />
+      </Group>
+      <Group guid="guidAgniCommands" id="EditorGroup" priority="0x0010">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_CODEWIN" />
+      </Group>
+    </Groups>
+    <Buttons>
+      <Button guid="guidAgniCommands" id="Run" priority="0x0100" type="Button">
+        <Parent guid="guidAgniCommands" id="ToolsSubmenuGroup" />
+        <Strings>
+          <ButtonText>Agni: Run This File</ButtonText>
+          <MenuText>Run This File</MenuText>
+          <CanonicalName>.Agni.Run</CanonicalName>
+          <LocCanonicalName>.Agni.Run</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidAgniCommands" id="Test" priority="0x0101" type="Button">
+        <Parent guid="guidAgniCommands" id="ToolsSubmenuGroup" />
+        <Strings>
+          <ButtonText>Agni: Test This File</ButtonText>
+          <MenuText>Test This File</MenuText>
+          <CanonicalName>.Agni.Test</CanonicalName>
+          <LocCanonicalName>.Agni.Test</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidAgniCommands" id="Verify" priority="0x0102" type="Button">
+        <Parent guid="guidAgniCommands" id="ToolsSubmenuGroup" />
+        <Strings>
+          <ButtonText>Agni: Verify Promises in This File</ButtonText>
+          <MenuText>Verify Promises in This File</MenuText>
+          <CanonicalName>.Agni.Verify</CanonicalName>
+          <LocCanonicalName>.Agni.Verify</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidAgniCommands" id="Restart" priority="0x0103" type="Button">
+        <Parent guid="guidAgniCommands" id="ToolsSubmenuServerGroup" />
+        <Strings>
+          <ButtonText>Agni: Restart Language Server</ButtonText>
+          <MenuText>Restart Language Server</MenuText>
+          <CanonicalName>.Agni.Restart</CanonicalName>
+          <LocCanonicalName>.Agni.Restart</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidAgniCommands" id="EditorRun" priority="0x0100" type="Button">
+        <Parent guid="guidAgniCommands" id="EditorGroup" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <Strings>
+          <ButtonText>Run This File (Agni)</ButtonText>
+          <CanonicalName>.Agni.EditorRun</CanonicalName>
+          <LocCanonicalName>.Agni.EditorRun</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidAgniCommands" id="EditorTest" priority="0x0101" type="Button">
+        <Parent guid="guidAgniCommands" id="EditorGroup" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <Strings>
+          <ButtonText>Test This File (Agni)</ButtonText>
+          <CanonicalName>.Agni.EditorTest</CanonicalName>
+          <LocCanonicalName>.Agni.EditorTest</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidAgniCommands" id="EditorVerify" priority="0x0102" type="Button">
+        <Parent guid="guidAgniCommands" id="EditorGroup" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <Strings>
+          <ButtonText>Verify Promises in This File (Agni)</ButtonText>
+          <CanonicalName>.Agni.EditorVerify</CanonicalName>
+          <LocCanonicalName>.Agni.EditorVerify</LocCanonicalName>
+        </Strings>
+      </Button>
+    </Buttons>
+  </Commands>
+  <VisibilityConstraints>
+    <VisibilityItem guid="guidAgniCommands" id="EditorRun" context="guidAgniFileOpen" />
+    <VisibilityItem guid="guidAgniCommands" id="EditorTest" context="guidAgniFileOpen" />
+    <VisibilityItem guid="guidAgniCommands" id="EditorVerify" context="guidAgniFileOpen" />
+  </VisibilityConstraints>
+  <Symbols>
+    <GuidSymbol name="guidAgniPackage" value="{3269777f-5dec-4de9-9894-41b555be481d}" />
+    <GuidSymbol name="guidAgniFileOpen" value="{9b7f01b7-ff77-4214-b627-8652ee3dfdbb}" />
+    <GuidSymbol name="guidAgniCommands" value="{d4dd41de-272a-4791-a5f4-10f96f8863ad}">
+      <IDSymbol name="ToolsGroup" value="0x1020" />
+      <IDSymbol name="ToolsSubmenu" value="0x1030" />
+      <IDSymbol name="ToolsSubmenuGroup" value="0x1031" />
+      <IDSymbol name="ToolsSubmenuServerGroup" value="0x1032" />
+      <IDSymbol name="EditorGroup" value="0x1023" />
+      <IDSymbol name="Run" value="0x0100" />
+      <IDSymbol name="Test" value="0x0101" />
+      <IDSymbol name="Verify" value="0x0102" />
+      <IDSymbol name="Restart" value="0x0103" />
+      <IDSymbol name="EditorRun" value="0x0110" />
+      <IDSymbol name="EditorTest" value="0x0111" />
+      <IDSymbol name="EditorVerify" value="0x0112" />
+    </GuidSymbol>
+  </Symbols>
+</CommandTable>

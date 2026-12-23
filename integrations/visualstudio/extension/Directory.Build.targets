@@ -1,0 +1,6 @@
+<Project>
+  <!--
+    Kept on purpose: it stops the repository's Directory.Build.targets, whose zero-package rule is for Agni itself.
+    A Visual Studio extension is built with Microsoft's own packages; nothing of Agni refers to this project.
+  -->
+</Project>

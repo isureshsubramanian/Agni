@@ -1,0 +1,7 @@
+# CA1001 (own a disposable field, be disposable): the editor never disposes the marks; closing the view cancels the last request.
+[extension/VerdictMarks.cs]
+dotnet_diagnostic.CA1001.severity = none
+
+# CA1707 (no underscores in names): test names read as sentences, as in Agni's own tests.
+[tests/**.cs]
+dotnet_diagnostic.CA1707.severity = none
