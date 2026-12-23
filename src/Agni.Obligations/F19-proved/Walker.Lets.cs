@@ -10,6 +10,10 @@ internal sealed partial class Walker
 {
     private readonly Dictionary<string, Formula> letRanges = new(StringComparer.Ordinal);
 
+    private readonly Dictionary<string, LetForm> letForms = new(StringComparer.Ordinal);
+
+    private readonly HashSet<Formula> letChain = new(ReferenceEqualityComparer.Instance);
+
     public List<LetGoal> LetGoals { get; } = [];
 
     public static HashSet<CoreStatement> NameableLets(CoreFunction function)
@@ -70,20 +74,119 @@ internal sealed partial class Walker
             return value;
         }
 
+        LetForm? form = LetForm.Of(term, letForms);
+        Term defining = form is not null && Logic.SubTerms(term).Any(t => t.Kind == TermKind.Name && letForms.ContainsKey(t.Text))
+            ? form.ToTerm()
+            : term;
         var sources = new List<Formula>();
-        if (Interval(term, path, sources) is not var (low, high) || low < Ranges.Smallest || high > Ranges.Largest)
+        if (Interval(defining, path, sources) is not var (low, high) || low < Ranges.Smallest || high > Ranges.Largest)
         {
             return value;
         }
 
         Term named = Term.Name(names.Fresh(set.Local.Name));
-        Formula defined = Formula.Equal(named, term);
+        Formula defined = Formula.Equal(named, defining);
         Formula range = Ranges.Within(named, low, high);
         LetGoals.Add(new LetGoal(set, new Obligation(function.Name, ObligationKind.Ensures, null, null, set.Span, range, [defined, .. sources], null)));
         path.Assume(defined);
         path.Assume(range);
         letRanges[named.Text] = range;
+        letChain.Add(defined);
+        letChain.Add(range);
+        if (form is not null)
+        {
+            letForms[named.Text] = form;
+        }
+
         return new IntSym(named);
+    }
+
+    private void ChainFact(Formula fact, Term value)
+    {
+        if (letRanges.Count > 0 && Logic.SubTerms(value).Any(t => t.Kind == TermKind.Name && letRanges.ContainsKey(t.Text)))
+        {
+            letChain.Add(fact);
+        }
+    }
+
+    private void PruneLetChains()
+    {
+        if (letChain.Count == 0)
+        {
+            return;
+        }
+
+        var lets = new Dictionary<Formula, List<string>>(ReferenceEqualityComparer.Instance);
+        for (int i = 0; i < Found.Count; i++)
+        {
+            Obligation obligation = Found[i];
+            if (!obligation.Assumptions.Any(letChain.Contains))
+            {
+                continue;
+            }
+
+            var needed = new HashSet<string>(StringComparer.Ordinal);
+            var pending = new Stack<string>();
+            var byLet = new Dictionary<string, List<Formula>>(StringComparer.Ordinal);
+            void Need(List<string> names)
+            {
+                foreach (string name in names.Where(needed.Add))
+                {
+                    pending.Push(name);
+                }
+            }
+
+            Need(LetsOf(obligation.Goal, lets));
+            foreach (Formula fact in obligation.Assumptions)
+            {
+                if (!letChain.Contains(fact))
+                {
+                    Need(LetsOf(fact, lets));
+                    continue;
+                }
+
+                foreach (string name in LetsOf(fact, lets))
+                {
+                    if (!byLet.TryGetValue(name, out List<Formula>? facts))
+                    {
+                        facts = [];
+                        byLet.Add(name, facts);
+                    }
+
+                    facts.Add(fact);
+                }
+            }
+
+            var kept = new HashSet<Formula>(ReferenceEqualityComparer.Instance);
+            while (pending.TryPop(out string? name))
+            {
+                foreach (Formula fact in byLet.GetValueOrDefault(name) ?? [])
+                {
+                    if (kept.Add(fact))
+                    {
+                        Need(LetsOf(fact, lets));
+                    }
+                }
+            }
+
+            bool Keep(Formula fact) => !letChain.Contains(fact) || kept.Contains(fact);
+            Found[i] = obligation with
+            {
+                Assumptions = [.. obligation.Assumptions.Where(Keep)],
+                Alone = obligation.Alone is null ? null : [.. obligation.Alone.Where(Keep)],
+            };
+        }
+    }
+
+    private List<string> LetsOf(Formula fact, Dictionary<Formula, List<string>> lets)
+    {
+        if (!lets.TryGetValue(fact, out List<string>? found))
+        {
+            found = [.. Logic.NamesOf(fact).Where(letRanges.ContainsKey).Distinct(StringComparer.Ordinal)];
+            lets.Add(fact, found);
+        }
+
+        return found;
     }
 
     private IReadOnlyList<Formula> OverflowFacts(Term value, PathState path)
