@@ -54,6 +54,8 @@ internal sealed class Server(Connection connection) : IDisposable
 
     private readonly Dictionary<string, long> _versions = new(Places.Paths);
 
+    private readonly Dictionary<string, long> _fullyVerified = new(Places.Paths);
+
     private readonly System.Threading.Lock _verdictGate = new();
 
     private readonly SemaphoreSlim _proofGate = new(MostProofs, MostProofs);
@@ -301,7 +303,7 @@ internal sealed class Server(Connection connection) : IDisposable
     {
         long version = VersionOf(document.Path);
         FullResult result = await Verdicts.FullAsync(document, cancellationToken).ConfigureAwait(false);
-        if (!TryStore(document, version, result.Verdicts, result.Findings))
+        if (!TryStore(document, version, result.Verdicts, result.Findings, full: true))
         {
             return new { summary = "A file changed while this was being verified. Verify it again.", ok = false, allProved = false, errors = 0, broken = 0 };
         }
@@ -391,7 +393,7 @@ internal sealed class Server(Connection connection) : IDisposable
         }
     }
 
-    private bool TryStore(OpenDocument document, long version, IReadOnlyList<Verdict> verdicts, IReadOnlyList<Finding> findings)
+    private bool TryStore(OpenDocument document, long version, IReadOnlyList<Verdict> verdicts, IReadOnlyList<Finding> findings, bool full)
     {
         lock (_verdictGate)
         {
@@ -400,7 +402,15 @@ internal sealed class Server(Connection connection) : IDisposable
                 return false;
             }
 
-            _versions[document.Path] = version + 1;
+            if (full)
+            {
+                _fullyVerified[document.Path] = version;
+            }
+            else if (_fullyVerified.TryGetValue(document.Path, out long verified) && verified == version)
+            {
+                return false;
+            }
+
             _verdicts[document.Path] = verdicts;
             _saved[document.Path] = findings;
             return true;
@@ -544,7 +554,7 @@ internal sealed class Server(Connection connection) : IDisposable
         }
 
         stop.ThrowIfCancellationRequested();
-        if (!TryStore(document, version, verdicts, findings))
+        if (!TryStore(document, version, verdicts, findings, full: false))
         {
             return;
         }

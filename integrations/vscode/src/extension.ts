@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { CloseAction, ErrorAction, LanguageClient, State, type LanguageClientOptions, type ServerOptions } from "vscode-languageclient/node";
+import { CloseAction, ErrorAction, LanguageClient, State } from "vscode-languageclient/node";
 import { z } from "zod";
 
 const verifyResult = z.object({
@@ -80,15 +80,8 @@ async function restart(context: vscode.ExtensionContext): Promise<void> {
 }
 
 class QuietClient extends LanguageClient {
-  constructor(
-    private readonly mayNotify: () => boolean,
-    ...settings: [id: string, name: string, server: ServerOptions, client: LanguageClientOptions]
-  ) {
-    super(...settings);
-  }
-
-  override error(message: string, data?: unknown, showNotification: boolean | "force" = true): void {
-    super.error(message, data, this.mayNotify() ? showNotification : false);
+  override error(message: string, data?: unknown): void {
+    super.error(message, data, false);
   }
 }
 
@@ -107,13 +100,15 @@ class Session {
 
   private stopped = false;
 
+  private restartTimer: NodeJS.Timeout | undefined;
+
   constructor(private readonly server: string) {
     this.ended = new Promise((resolve) => {
       this.end = () => {
         resolve("ended");
       };
     });
-    this.client = new QuietClient(() => this.started && !this.stopped, "agni", "Agni", () => this.launch(), {
+    this.client = new QuietClient("agni", "Agni", () => this.launch(), {
       documentSelector: [{ scheme: "file", language: "agni" }],
       synchronize: { fileEvents: [sourceFiles, projectFiles].filter((watcher) => watcher !== undefined) },
       initializationFailedHandler: () => false,
@@ -160,6 +155,7 @@ class Session {
 
   async stop(): Promise<void> {
     this.stopped = true;
+    clearTimeout(this.restartTimer);
     this.end();
     if (this.client.state === State.Running) {
       try {
@@ -199,8 +195,26 @@ class Session {
       child.once("error", (error) => {
         this.children.delete(child);
         reject(error);
+        if (this.started) {
+          this.giveUp();
+        }
       });
     });
+  }
+
+  private giveUp(): void {
+    if (this.stopped) {
+      return;
+    }
+
+    this.stopped = true;
+    clearTimeout(this.restartTimer);
+    this.end();
+    for (const child of this.children) {
+      child.kill("SIGKILL");
+    }
+
+    void vscode.window.showErrorMessage("The Agni language server stopped. Use the command Agni: Restart Language Server.");
   }
 
   private closed(): { action: CloseAction; handled: boolean } {
@@ -208,11 +222,17 @@ class Session {
     this.crashes.push(now);
     const recent = this.crashes.filter((time) => now - time < crashWindow).length;
     if (!this.stopped && this.started && recent <= mostCrashes) {
+      clearTimeout(this.restartTimer);
+      this.restartTimer = setTimeout(() => {
+        if (this.client.state !== State.Running) {
+          this.giveUp();
+        }
+      }, startLimit);
       return { action: CloseAction.Restart, handled: true };
     }
 
-    if (!this.stopped && this.started) {
-      void vscode.window.showErrorMessage("The Agni language server keeps stopping. Use the command Agni: Restart Language Server.");
+    if (this.started) {
+      this.giveUp();
     }
 
     this.end();
